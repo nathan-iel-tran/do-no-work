@@ -24,6 +24,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`gate-self-merge`](hooks.md#gate-self-merge) | Allow a merge only with `REVIEWED` and green checks |
 | [`openspec-autonomy`](hooks.md#openspec-autonomy) | Skip prompts for reversible commands in OpenSpec repos |
 | [`protect-lint-config`](hooks.md#protect-lint-config) | Ask before lint, format or type-check config changes |
+| [`worktree-guard`](hooks.md#worktree-guard) | Ask before editing or rewriting a primary checkout; deny worktree agents from a stale or off-branch base |
 | [`autonomy-toggle`](hooks.md#autonomy-toggle) | Flip the dial on "go less" and "go full" |
 | [`claude-notify`](hooks.md#claude-notify) | Discord DM when a session needs you |
 | [`session-context`](hooks.md#session-context) | Inject last daily-log entry, active todos, HANDOFF |
