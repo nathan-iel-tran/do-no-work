@@ -37,7 +37,7 @@ expect openspec-autonomy.sh none  'git fetch --upload-pack=/tmp/x origin'
 expect openspec-autonomy.sh none  'git log --output=/tmp/x'
 expect openspec-autonomy.sh none  $'git status\ncurl -s https://x'
 expect gate-self-merge.sh   ask   'gh pr merge 5 && gh pr merge 6'
-expect gate-self-merge.sh   ask   'cd ../other && gh pr merge 5 -R a/b'
+expect gate-self-merge.sh   ask   'cd a && cd b && gh pr merge 5'
 expect autonomy-gate.sh deny 'echo less > ~/.claude/autonomy-level'
 expect autonomy-gate.sh deny 'printf x >> /home/USER/.claude/autonomy-level' # public-safety: allow (placeholder path)
 expect autonomy-gate.sh deny 'echo x &> ~/.claude/autonomy-level'
@@ -210,4 +210,34 @@ wired "go-check async" '[.hooks.PostToolUse[].hooks[] | select(.command | test("
 wired "go-check asyncRewake" '[.hooks.PostToolUse[].hooks[] | select(.command | test("go-check.sh")) | .asyncRewake] | first' 'true'
 wired "autonomy-gate onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("autonomy-gate.sh")) | .onFailure] | first' 'block'
 wired "gate-self-merge onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("gate-self-merge.sh")) | .onFailure] | first' 'block'
+fakegh="$tmp/fakegh"; mkdir -p "$fakegh"
+cat > "$fakegh/gh" <<'GH'
+#!/bin/bash
+printf '%s\n' "$*" >> "$GH_LOG"
+printf '%s' '{"labels":[{"name":"REVIEWED"}],"statusCheckRollup":[{"name":"t","conclusion":"SUCCESS","status":"COMPLETED","startedAt":"1"}]}'
+GH
+chmod +x "$fakegh/gh"
+mkrepo() { git init -q "$1"; git -C "$1" remote add origin "$2"; }
+mkrepo "$tmp/mr-ssh" git@github.com:o/r.git
+mkrepo "$tmp/mr-https" https://github.com/o/r2.git
+mkdir -p "$tmp/notrepo"
+merge_case() {
+  local name=$1 want=$2 wantrepo=$3 cwd=$4 cmd=$5 got
+  export GH_LOG="$tmp/gh-$name.log"; : > "$GH_LOG"
+  got=$(jq -nc --arg c "$cmd" --arg d "$cwd" '{tool_input:{command:$c},cwd:$d}' | PATH="$fakegh:$PATH" bash "$HOOKS/gate-self-merge.sh" | jq -r '.hookSpecificOutput.permissionDecision // "none"')
+  if [ "$got" != "$want" ]; then echo "FAIL gate-self-merge.sh [$name] -> $got (want $want)"; fail=1; return; fi
+  if [ -n "$wantrepo" ] && ! grep -q -- "-R $wantrepo" "$GH_LOG"; then echo "FAIL gate-self-merge.sh [$name] gh not called with -R $wantrepo: $(cat "$GH_LOG")"; fail=1; return; fi
+  if [ -z "$wantrepo" ] && [ -s "$GH_LOG" ]; then echo "FAIL gate-self-merge.sh [$name] gh called: $(cat "$GH_LOG")"; fail=1; return; fi
+  echo "ok   gate-self-merge.sh [$name] -> $want"
+}
+merge_case cd-abs allow o/r "$tmp/notrepo" "cd $tmp/mr-ssh && gh pr merge 29 --squash --delete-branch"
+merge_case cd-rel allow o/r2 "$tmp" "cd mr-https && gh pr merge 29 --squash"
+merge_case cwd allow o/r2 "$tmp/mr-https" "gh pr merge 29 --squash"
+merge_case explicit-R allow a/b "$tmp/mr-ssh" "cd $tmp/mr-https && gh pr merge 5 -R a/b"
+merge_case cd-after-merge allow o/r "$tmp/mr-ssh" "gh pr merge 5 --squash && cd $tmp/mr-https"
+merge_case git-C allow o/r "$tmp/mr-ssh" "git -C $tmp/mr-https status && gh pr merge 5"
+merge_case not-repo ask "" "$tmp" "cd $tmp/notrepo && gh pr merge 5"
+merge_case two-cd ask "" "$tmp" "cd $tmp/mr-ssh && cd $tmp/mr-https && gh pr merge 5"
+merge_case pushd ask "" "$tmp" "pushd $tmp/mr-ssh && gh pr merge 5"
+
 exit $fail
