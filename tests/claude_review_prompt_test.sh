@@ -19,7 +19,19 @@ has() {
 
 [ -n "$prompt" ] && echo "ok   - prompt extracted" || { echo "FAIL - prompt extracted"; exit 1; }
 
-has "PR body passed as untrusted data" 'github\.event\.pull_request\.body'
+has "PR body is read from a file" 'runner\.temp.*pr-body\.md'
+if grep -qE 'prompt: \|' "$WF" && ! printf '%s\n' "$prompt" | grep -q 'pull_request\.body'; then
+  echo "ok   - PR body is not interpolated into the prompt"
+else
+  echo "FAIL - PR body is not interpolated into the prompt"
+  failures=$((failures + 1))
+fi
+if grep -qE 'PR_BODY: \$\{\{ github\.event\.pull_request\.body \}\}' "$WF" && grep -q 'printf .%s. "\$PR_BODY" > "\$RUNNER_TEMP/pr-body.md"' "$WF"; then
+  echo "ok   - PR body saved via env to the temp file"
+else
+  echo "FAIL - PR body saved via env to the temp file"
+  failures=$((failures + 1))
+fi
 has "PR body treated as untrusted" 'pull request body.*untrusted'
 has "Proof must be real output" 'real output'
 has "claim like tested locally is not proof" 'tested locally'
