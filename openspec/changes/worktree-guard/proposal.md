@@ -11,5 +11,5 @@ Implementation work belongs in a dedicated worktree: the primary checkout is whe
 
 ## Impact
 - Specs: `agent-guardrails` (worktree guard added, settings wiring extended).
-- Code: `claude/hooks/worktree-guard.sh`, `claude/settings.example.json`, `tests/worktree_guard_test.sh`, `tests/hooks_test.sh` (wiring), `docs/hooks.md`, `docs/REFERENCE.md`, `docs/config.md`, `changelog.d/feat-21.md`.
+- Code: `claude/hooks/worktree-guard.sh`, `claude/settings.example.json`, `tests/worktree_guard_test.sh`, `tests/hooks_test.sh` (wiring), `docs/hooks.md`, `docs/REFERENCE.md`, `docs/config.md`, `changelog.d/feat-22.md`.
 - Users re-merge the `hooks` block of the settings example by hand; `dnw-doctor` flags the new command. Both installers already install every `claude/hooks/*.sh`.

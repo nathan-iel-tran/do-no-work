@@ -48,8 +48,10 @@ Reusable workflow: Claude reviews the PR read-only, and `REVIEWED` is applied on
 2. Skips forks and drafts (no secrets on forks).
 3. Checks out the PR head, and a trusted copy of the verdict script from `tools-ref`.
 4. Claude reviews the diff read-only: Read, Grep, Glob, `git diff`, `git log`. Max 20 turns.
-5. Posts the findings as a comment.
-6. Applies `REVIEWED` only on a `PASS` for that commit.
+5. Verifies the PR body's `## Proof`: real output (not "tested locally") that covers the diff, with the named test file and test names cross-checked. A failed proof check is a `BLOCK`.
+6. Flags newly added comments that excuse questionable code.
+7. Posts the findings as a comment.
+8. Applies `REVIEWED` only on a `PASS` for that commit.
 
 - The verdict is read from the action's `structured_output` by [`claude-review-verdict.sh`](scripts.md#claude-review-verdictsh), always loaded from `tools-ref` (a pinned SHA in callers), not the PR.
 - A push after review removes the label and re-reviews.

@@ -49,6 +49,13 @@ run "lowercase pass is not accepted" 1 no '{"verdict":"pass","summary":"x"}'
 run "head SHA changed does not label" 1 no "$PASS" def456
 run "unreadable head SHA does not label" 1 no "$PASS" ""
 
+PROOF_BLOCK='{"verdict":"BLOCK","summary":"Proof is a claim.","findings":["PR body: Proof says tested locally with no output"]}'
+run "BLOCK for a failed proof check keeps REVIEWED off" 1 no "$PROOF_BLOCK"
+grep -q 'pr comment' "$LOG" && echo "ok   - proof BLOCK comment posted" || {
+  echo "FAIL - proof BLOCK comment posted"
+  failures=$((failures + 1))
+}
+
 run "BLOCK still posts the comment" 1 no "$BLOCK"
 grep -q 'pr comment' "$LOG" && echo "ok   - comment posted on BLOCK" || {
   echo "FAIL - comment posted on BLOCK"
