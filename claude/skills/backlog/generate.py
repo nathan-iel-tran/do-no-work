@@ -29,11 +29,8 @@ OUT = os.path.join(GITHUB, "personal-kb", "backlog.md")
 OPEN_RE = re.compile(r"^\s*-\s*\[ \]\s?(.*)")
 WITH_GH = "--no-gh" not in sys.argv
 
-# Comma-separated repo names to leave out of the rollup.
 SKIP = set(filter(None, os.environ.get("BACKLOG_SKIP", "").split(",")))
 
-# Change-ID: lowercase prefix of >= 2 letters, hyphen, digits (fix-129, feat-142).
-# A date like 2026-08-01 never matches because it starts with a digit.
 _CHANGEID_RE = re.compile(r"\b([a-z]{2,}-\d+)\b")
 _GHREF_RE = re.compile(r"#(\d+)")
 
@@ -73,7 +70,6 @@ def classify_priority(text: str) -> str:
 
 
 def is_real_repo(path):
-    # worktrees have `.git` as a FILE pointing at the primary; real repos as a DIR
     return os.path.isdir(os.path.join(path, ".git"))
 
 
@@ -152,7 +148,7 @@ def build_merged_index(repo_path: str) -> dict[str, tuple[int, str]]:
     index: dict[str, tuple[int, str]] = {}
     for pr in prs:
         pr_num: int = pr["number"]
-        merged_date = (pr.get("mergedAt") or "")[:10]  # YYYY-MM-DD
+        merged_date = (pr.get("mergedAt") or "")[:10]
         haystack = f"#{pr_num} {pr.get('title', '')} {pr.get('headRefName', '')}"
         for id_str in extract_ids(haystack):
             if id_str not in index:
@@ -180,12 +176,11 @@ def main():
     )
 
     all_items: list[tuple[str, str]] = []
-    repo_counts: dict[str, tuple[int, int]] = {}  # repo -> (todos, issues)
+    repo_counts: dict[str, tuple[int, int]] = {}
     total_todos = total_issues = total_flagged = 0
 
     for name in names:
         repo = os.path.join(GITHUB, name)
-        # personal-kb keeps its list in lowercase todo.md and is cross-repo, not repo-scoped
         if name == "personal-kb":
             continue
 
@@ -229,7 +224,6 @@ def main():
         priority = classify_priority(text)
         buckets[priority].append((repo_label, text))
 
-    # Stable sort keeps each repo's original item order.
     for key in buckets:
         buckets[key].sort(key=lambda x: x[0])
 

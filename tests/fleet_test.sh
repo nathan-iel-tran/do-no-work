@@ -1,5 +1,4 @@
 #!/bin/bash
-# Runs bin/fleet against a fake gh serving canned pr list JSON per repo and canned run logs.
 # shellcheck disable=SC2034 # vars are read inside check()'s eval strings
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -42,7 +41,7 @@ run='{"name":"test","status":"IN_PROGRESS","conclusion":""}'
 bad='{"name":"lint","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/a/actions/runs/777/job/1"}'
 rev='[{"name":"REVIEWED"}]'
 
-pr() { # number title head labels merge checks
+pr() {
   printf '{"number":%s,"title":"%s","headRefName":"%s","labels":%s,"mergeStateStatus":"%s","author":{"login":"me"},"statusCheckRollup":[%s]}' "$1" "$2" "$3" "$4" "$5" "$6"
 }
 put() { echo "[$2]" > "$TMP/data/$1.json"; }

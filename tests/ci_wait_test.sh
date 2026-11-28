@@ -1,5 +1,4 @@
 #!/bin/bash
-# Runs bin/ci-wait against a fake gh that serves canned statusCheckRollup JSON in sequence.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0

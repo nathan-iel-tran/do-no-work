@@ -1,5 +1,4 @@
 #!/bin/bash
-# Runs bin/repo-bootstrap against a fake gh that logs argv and returns canned JSON.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0

@@ -1,5 +1,4 @@
 #!/bin/bash
-# Runs go-check against stub go, gofmt and golangci-lint binaries and checks silence, stderr and exit codes.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOK="$REPO/claude/hooks/go-check.sh"

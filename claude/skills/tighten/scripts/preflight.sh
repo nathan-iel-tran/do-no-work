@@ -1,18 +1,4 @@
 #!/bin/bash
-# preflight.sh - PR state checks, re-entry guard, detached worktree, repo commands.
-#
-# Usage: preflight.sh [PR#] [--again] [--dry] [--tier N]      PR mode
-#        preflight.sh <path> [--dry]                             file mode (path must exist)
-#
-# Always exits 0 and prints ONE JSON object. `status` is one of:
-#   go      - proceed; `mode` is "pr" or "file" and the other fields follow from it
-#   skip    - nothing to do (already tightened, etc.); `reason` says why
-#   refuse  - cannot run safely (merged, fork, unpushed commits, binary, ...); `reason` says why
-# Exit 0 always because SKILL.md runs this as !` ` preprocessing, where a non-zero
-# exit would abort the invocation before the model can label or report.
-#
-# Env: TIGHTEN_REPOS_MD (default ~/Github/REPOS.md), TIGHTEN_WORKTREE_PARENT
-# (default: parent dir of the repo root).
 set -uo pipefail
 
 REPOS_MD="${TIGHTEN_REPOS_MD:-$HOME/Github/REPOS.md}"
@@ -21,7 +7,21 @@ PROSE_EXT='md|markdown|txt|rst|adoc|asciidoc|org'
 CODE_EXT='go|py|ts|tsx|js|jsx|mjs|cjs|sh|bash|zsh|rs|java|kt|rb|php|c|h|cpp|hpp|cs|swift|sql|yaml|yml|toml|json|css|scss|html|vue|svelte|lua|tf|hcl'
 AGAIN=0 DRY=0 FORCE_TIER="" PR="" FILE=""
 
-emit() { # emit <status> <reason> [extra jq object]
+usage() {
+  cat <<'USAGE'
+preflight.sh - PR state checks, re-entry guard, detached worktree, repo commands.
+Usage: preflight.sh [PR#] [--again] [--dry] [--tier N]      PR mode
+       preflight.sh <path> [--dry]                             file mode (path must exist)
+Always exits 0 and prints ONE JSON object. `status` is one of:
+  go      - proceed; `mode` is "pr" or "file" and the other fields follow from it
+  skip    - nothing to do (already tightened, etc.); `reason` says why
+  refuse  - cannot run safely (merged, fork, unpushed commits, binary, ...); `reason` says why
+Env: TIGHTEN_REPOS_MD (default ~/Github/REPOS.md), TIGHTEN_WORKTREE_PARENT (default: parent dir of the repo root).
+USAGE
+  exit 0
+}
+
+emit() {
   jq -cn --arg status "$1" --arg reason "$2" --argjson extra "${3:-{\}}" \
     '{status:$status, reason:$reason} + $extra'
   exit 0
@@ -30,6 +30,7 @@ emit() { # emit <status> <reason> [extra jq object]
 parse_args() {
   while [ $# -gt 0 ]; do
     case "$1" in
+      -h|--help) usage ;;
       --again) AGAIN=1 ;;
       --dry) DRY=1 ;;
       --tier) shift; FORCE_TIER="${1:-}" ;;
@@ -41,9 +42,8 @@ parse_args() {
   done
 }
 
-# --- PR facts -----------------------------------------------------------------
 
-fetch_pr() { # sets PR_JSON, DEFAULT_BRANCH, ME
+fetch_pr() {
   local err
   if [ -z "$PR" ]; then
     PR=$(gh pr view --json number --jq .number 2>&1) || emit refuse "no PR number given and gh pr view failed: $PR"
@@ -79,9 +79,8 @@ check_guard() {
   [ "$marked" = "true" ] && emit skip "PR #$PR already has a tighten comment (use --again to rerun)"
 }
 
-# --- git / worktree -----------------------------------------------------------
 
-locate_repo() { # sets ROOT, REPO, PARENT, BRANCH, WT
+locate_repo() {
   ROOT=$(git rev-parse --show-toplevel 2>&1) || emit refuse "not inside a git repository: $ROOT"
   REPO=$(basename "$ROOT")
   PARENT="${TIGHTEN_WORKTREE_PARENT:-$(dirname "$ROOT")}"
@@ -111,15 +110,14 @@ make_worktree() {
   out=$(git -C "$ROOT" worktree add --detach "$WT" "origin/$BRANCH" 2>&1) || emit refuse "git worktree add failed: $out"
 }
 
-# --- repo conventions -----------------------------------------------------------
 
-strip_cmd() { # table cell -> command or empty
+strip_cmd() {
   local c
   c=$(printf '%s' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's/^`//' -e 's/`$//')
   case "$c" in "(none)"|"") echo "" ;; *) echo "$c" ;; esac
 }
 
-repo_commands() { # sets LANG_, LINT, TEST, TYPECHECK from REPOS.md, else detection
+repo_commands() {
   local row
   LANG_="" LINT="" TEST="" TYPECHECK=""
   if [ -r "$REPOS_MD" ]; then
@@ -143,14 +141,14 @@ repo_commands() { # sets LANG_, LINT, TEST, TYPECHECK from REPOS.md, else detect
   fi
 }
 
-commit_prefix() { # sets PREFIX from recent subjects on the branch
+commit_prefix() {
   local subjects
   subjects=$(git -C "$WT" log -8 --format=%s 2>/dev/null)
   PREFIX=$(printf '%s\n' "$subjects" | grep -oE '^\[[A-Z]+-[0-9]+\]' | head -1)
   [ -n "$PREFIX" ] || PREFIX=$(printf '%s\n' "$subjects" | grep -oE '^\[NO-TICKET\]' | head -1)
 }
 
-changelog_scheme() { # sets CL_STYLE, CL_NEXT
+changelog_scheme() {
   local f="$WT/CHANGELOG.md" max
   CL_STYLE="none" CL_NEXT=0
   [ -r "$f" ] || { CL_STYLE="missing"; return; }
@@ -160,12 +158,11 @@ changelog_scheme() { # sets CL_STYLE, CL_NEXT
   if [ -n "$max" ]; then CL_STYLE="paren"; CL_NEXT=$((max + 1)); fi
 }
 
-# --- file mode --------------------------------------------------------------------
 
-file_kind() { # <path> -> prose | code | unknown
+file_kind() {
   local name ext
   name=$(basename "$1"); ext="${name##*.}"
-  if [ "$ext" = "$name" ]; then # no extension: shebang means code, else prose
+  if [ "$ext" = "$name" ]; then
     head -c 2 "$1" | grep -q '^#!' && echo code || echo prose
     return
   fi
@@ -175,7 +172,7 @@ file_kind() { # <path> -> prose | code | unknown
   else echo unknown; fi
 }
 
-file_checks() { # sets ABS, KIND, LINES; refuses on dir, unreadable, binary, empty, too large
+file_checks() {
   [ -f "$FILE" ] || emit refuse "$FILE is not a regular file"
   [ -r "$FILE" ] || emit refuse "$FILE is not readable"
   ABS=$(cd "$(dirname "$FILE")" && pwd)/$(basename "$FILE")
@@ -188,7 +185,7 @@ file_checks() { # sets ABS, KIND, LINES; refuses on dir, unreadable, binary, emp
   emit refuse "$ABS has an unsupported extension; prose: $PROSE_EXT; code: $CODE_EXT"
 }
 
-file_git_state() { # sets ROOT, REPO, TRACKED, DIRTY
+file_git_state() {
   local dir
   dir=$(dirname "$ABS")
   ROOT=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || { ROOT="" REPO="" TRACKED=false DIRTY=false; return; }
@@ -197,7 +194,7 @@ file_git_state() { # sets ROOT, REPO, TRACKED, DIRTY
   if [ -n "$(git -C "$dir" status --porcelain -- "$ABS")" ]; then DIRTY=true; else DIRTY=false; fi
 }
 
-file_out_path() { # sets OUT, WRITABLE
+file_out_path() {
   local dir name ext stem
   dir=$(dirname "$ABS"); name=$(basename "$ABS")
   if [ "$TRACKED" = true ] && [ "$DIRTY" = false ] && [ -w "$ABS" ]; then WRITABLE=true; OUT="$ABS"; return; fi
@@ -222,7 +219,6 @@ file_main() {
       lint:$lint, typecheck:$typecheck, flags:{dry:($dry==1)}}')"
 }
 
-# --- main -----------------------------------------------------------------------
 
 main() {
   parse_args "$@"

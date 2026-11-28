@@ -1,6 +1,4 @@
 #!/bin/bash
-# Fails on any relative link, image path or #anchor in README.md and docs/*.md that does not resolve.
-# Anchors follow GitHub's heading slug rules.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SELFTEST="$(mktemp -d)"

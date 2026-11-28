@@ -42,7 +42,6 @@ class AuthError(RuntimeError):
     pass
 
 
-# --- session persistence -------------------------------------------------
 
 def load_session() -> dict:
     if not SESSION_FILE.exists():
@@ -86,7 +85,6 @@ def pass_creds() -> tuple[str, str]:
     return email, password
 
 
-# --- HTTP ----------------------------------------------------------------
 
 def _request(method: str, path: str, session: dict, body: dict | None) -> tuple[int, dict, bytes]:
     url = path if path.startswith("http") else BASE + path
@@ -113,7 +111,7 @@ def _looks_unauthed(status: int, raw: bytes) -> bool:
     if status in (401, 403):
         return True
     text = raw[:200].lstrip()
-    if text.startswith(b"<"):  # SPA HTML instead of JSON => no session
+    if text.startswith(b"<"):
         return True
     try:
         j = json.loads(raw)
@@ -168,7 +166,6 @@ def _extract_sid(set_cookie: str) -> str:
     return ""
 
 
-# --- Quill-delta + formatting helpers ------------------------------------
 
 def delta_text(node: dict | None) -> str:
     if not node or "ops" not in node:
@@ -176,7 +173,6 @@ def delta_text(node: dict | None) -> str:
     return "".join(op.get("insert", "") for op in node["ops"] if isinstance(op.get("insert"), str)).strip()
 
 
-# --- write helpers: geo/place lookup -------------------------------------
 
 def geo_search(query: str, session: dict) -> dict:
     """Resolve a destination name to a Wanderlog geo (needs `id` for trip create)."""
@@ -223,7 +219,6 @@ def _uuid4() -> str:
     return f"{h[0:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:32]}"
 
 
-# --- write helpers: ShareDB (sharejs JSONv0) websocket -------------------
 
 class WSError(RuntimeError):
     pass
@@ -266,7 +261,7 @@ def _read_until(sock: socket.socket, marker: bytes) -> bytes:
 
 def _ws_send(sock: socket.socket, payload: dict) -> None:
     data = json.dumps(payload).encode()
-    header = bytearray([0x81])  # FIN + text frame
+    header = bytearray([0x81])
     mask = secrets.token_bytes(4)
     n = len(data)
     if n < 126:
@@ -291,7 +286,7 @@ def _ws_recv(sock: socket.socket) -> dict:
     elif length == 127:
         length = struct.unpack(">Q", _recv_exact(sock, 8))[0]
     payload = _recv_exact(sock, length) if length else b""
-    if (b0 & 0x0F) == 0x8:  # close frame
+    if (b0 & 0x0F) == 0x8:
         raise WSError("server closed websocket")
     return json.loads(payload) if payload else {}
 
@@ -370,7 +365,6 @@ def _note_block(text: str, session: dict) -> dict:
     }
 
 
-# --- commands ------------------------------------------------------------
 
 def cmd_trips(session: dict, args) -> None:
     data = api("GET", "/api/tripPlans", session)["data"]
@@ -445,12 +439,10 @@ def _render_block(blk: dict, pm: dict) -> str:
 def _extract_destinations(meta: dict, data: dict) -> list[str]:
     """Return a deduped ordered list of city/region names for a trip."""
     seen: dict[str, None] = {}
-    # trip-level geos from the listing metadata
     for geo in meta.get("geos") or []:
         name = geo.get("name") or geo.get("city") or geo.get("region") or ""
         if name and name not in seen:
             seen[name] = None
-    # fall back to place-level locality / admin-area from the places data
     for sec in data.get("sections", []):
         for blk in sec.get("blocks", []):
             pl = blk.get("place") or {}
@@ -536,7 +528,7 @@ def cmd_note_add(session: dict, args) -> None:
 
 def cmd_refresh(session: dict, args) -> None:
     refresh(session)
-    api("GET", "/api/user/emails", session)  # smoke-test the new cookie
+    api("GET", "/api/user/emails", session)
     print(f"refreshed — session valid for user {session.get('WL_USER_ID')}")
 
 

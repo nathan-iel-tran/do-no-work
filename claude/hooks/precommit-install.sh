@@ -1,7 +1,4 @@
 #!/bin/bash
-# SessionStart hook: install the repo's pre-commit git hooks when any are missing.
-# Runs only when origin is owned by a GitHub user/org in CLAUDE_STOP_GATE_OWNERS (space-separated).
-# Env: CLAUDE_PRECOMMIT_INSTALL_TIMEOUT (seconds, default 60).
 set -uo pipefail
 
 LIMIT="${CLAUDE_PRECOMMIT_INSTALL_TIMEOUT:-60}"

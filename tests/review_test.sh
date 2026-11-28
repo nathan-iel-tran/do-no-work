@@ -1,5 +1,4 @@
 #!/bin/bash
-# Runs repo-bootstrap --review and review-rollout against a fake gh that logs argv and stdin.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0

@@ -1,5 +1,4 @@
 #!/bin/bash
-# Runs install.sh into a throwaway HOME and checks the result.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0
@@ -24,7 +23,6 @@ run_mode() {
   else
     check "link mode: symlinked"   "[ -L '$home/.gitconfig' ]"
   fi
-  # Second run must be idempotent: rc line not duplicated
   HOME="$home" DOTFILES_SKIP_UPSTREAM=1 "$REPO/install.sh" --no-deps $mode >/dev/null </dev/null
   check "rerun makes no backups" "[ ! -d '$home/.dotfiles-backup' ]"
   if [ "$(uname)" = Darwin ]; then check "zshrc sources dotfiles" "grep -q dotfiles.sh '$home/.zshrc'"; fi

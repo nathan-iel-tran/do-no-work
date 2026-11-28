@@ -1,7 +1,4 @@
 #!/bin/bash
-# Plain-bash tests for scripts/preflight.sh.
-# Uses a real local git remote (bare repo + clone) and a fake `gh` on PATH that answers
-# from environment variables. Run: bash tests/preflight_test.sh
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 PREFLIGHT="$HERE/../scripts/preflight.sh"
@@ -9,7 +6,6 @@ TMP=$(mktemp -d)
 trap 'mv "$TMP" "${TMPDIR:-/tmp}/tighten-preflight-test-$$" 2>/dev/null' EXIT
 pass=0 fail=0
 
-# --- fake gh --------------------------------------------------------------------
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/gh" <<'EOF'
 #!/bin/bash
@@ -32,7 +28,6 @@ EOF
 chmod +x "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH"
 
-# --- real git fixture -----------------------------------------------------------
 git init -q --bare "$TMP/remote.git"
 git clone -q "$TMP/remote.git" "$TMP/work/demo_app" 2>/dev/null
 REPO="$TMP/work/demo_app"
@@ -54,7 +49,7 @@ mkdir -p "$TMP/wt"
 run() { (cd "$REPO" && bash "$PREFLIGHT" "$@"); }
 cleanup_wt() { git -C "$REPO" worktree remove --force "$TMP/wt/demo_app-tighten-7" 2>/dev/null; git -C "$REPO" worktree prune; }
 
-check() { # <name> <json> <jq expr> <want>
+check() {
   local got; got=$(printf '%s' "$2" | jq -r "$3")
   if [ "$got" = "$4" ]; then pass=$((pass+1)); echo "ok   $1"
   else fail=$((fail+1)); echo "FAIL $1: want '$4' got '$got'"; echo "     $2"; fi
@@ -70,13 +65,11 @@ out=$(GH_COMMENTS='["<!-- tighten:pass tier=1 -->\nstuff"]' run 7); check "comme
 out=$(run --followup 7);             check "--followup refuses" "$out" .status refuse
 out=$(run --bogus 7);                check "unknown flag refuses" "$out" .status refuse
 
-# unpushed commit on the branch in the primary checkout -> refuse
 git -C "$REPO" checkout -q feat; echo y > "$REPO/b.ts"; git -C "$REPO" add -A; git -C "$REPO" commit -qm "wip"
 out=$(run 7);                        check "unpushed commits refuse" "$out" .status refuse
 check "unpushed reason names the path" "$out" '.reason | contains("unpushed")' true
 git -C "$REPO" push -q origin feat; git -C "$REPO" checkout -q main
 
-# happy path
 out=$(run 7)
 check "happy path goes" "$out" .status go
 check "branch" "$out" .branch feat
@@ -94,35 +87,29 @@ check "changelog next id" "$out" .changelog.next 532
 check "other_checkout is empty when branch not checked out" "$out" .other_checkout ""
 check "flags default" "$out" '.flags | "\(.again) \(.dry) \(.tier)"' "false false "
 
-# stale worktree dir from a previous run -> refuse
 out=$(run 7);                        check "existing worktree dir refuses" "$out" .status refuse
 cleanup_wt
 
-# flags and --again bypass
 out=$(GH_LABELS='["tightened"]' run 7 --again --dry --tier 2)
 check "--again bypasses label guard" "$out" .status go
 check "--dry recorded" "$out" .flags.dry true
 check "--tier recorded" "$out" .flags.tier 2
 cleanup_wt
 
-# PR number resolved from gh when omitted
 out=$(run);                          check "PR number from gh pr view" "$out" .pr 7
 cleanup_wt
 
-# repo not in REPOS.md falls back to detection
 export TIGHTEN_REPOS_MD="$TMP/none.md"
 out=$(run 7);                        check "fallback test cmd" "$out" .test "npm test"
 check "fallback lint cmd" "$out" .lint "npm run lint"
 cleanup_wt
 
-# branch checked out elsewhere but fully pushed -> go, other_checkout reported
 git -C "$REPO" worktree add -q "$TMP/wt/elsewhere" feat
 out=$(run 7);                        check "pushed branch elsewhere goes" "$out" .status go
 check "other_checkout reported" "$out" .other_checkout "$TMP/wt/elsewhere"
 cleanup_wt
 git -C "$REPO" worktree remove --force "$TMP/wt/elsewhere"
 
-# --- file mode --------------------------------------------------------------------
 export TIGHTEN_REPOS_MD="$TMP/REPOS.md"
 NOTE="$REPO/notes/study.md"; mkdir -p "$REPO/notes"
 printf -- '---\ntags: [x]\n---\n# Note\n\nSee [[other]]. Built 9 Oct 2026.\n' > "$NOTE"

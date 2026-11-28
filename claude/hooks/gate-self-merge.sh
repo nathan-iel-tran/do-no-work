@@ -1,5 +1,4 @@
 #!/bin/bash
-# Auto-ALLOW `gh pr merge` only if the PR has the REVIEWED label AND no failing CI.
 set -uo pipefail
 input=$(cat)
 if ! command -v jq >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then

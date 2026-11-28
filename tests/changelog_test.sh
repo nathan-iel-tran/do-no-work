@@ -1,5 +1,4 @@
 #!/bin/bash
-# Exercises scripts/changelog.sh in a throwaway git repo.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CL="$REPO/scripts/changelog.sh"

@@ -1,13 +1,4 @@
 #!/bin/bash
-# Install dotfiles + Claude Code setup on macOS, Linux or WSL.
-# Usage: ./install.sh [--copy] [--no-deps] [--seed-overlay | --seed-overlay-from DIR]
-#   --copy                     copy files instead of symlinking (default: symlink)
-#   --no-deps                  skip package installs
-#   --seed-overlay             copy installed files that differ from the repo into the overlay, then exit
-#   --seed-overlay-from DIR    same, reading from a backup dir such as ~/.dotfiles-backup/<timestamp>
-#   --record-overlay           write .provenance rows for existing overlay files against the repo HEAD, copy nothing, then exit
-# Seeding never copies hooks, tests, settings/CLAUDE.md templates, install.sh, scripts/ or .github/ (see scripts/overlay-lib.sh).
-# Overlay root: $DOTFILES_OVERLAY, default ~/.config/do-no-work/overlay (mirrors repo paths; wins over the repo).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,8 +9,24 @@ DEPS=1
 SEED=""
 RECORD=0
 SEEDED_LIST=()
+
+usage() {
+  cat <<'USAGE'
+Install dotfiles + Claude Code setup on macOS, Linux or WSL.
+Usage: ./install.sh [--copy] [--no-deps] [--seed-overlay | --seed-overlay-from DIR]
+  --copy                     copy files instead of symlinking (default: symlink)
+  --no-deps                  skip package installs
+  --seed-overlay             copy installed files that differ from the repo into the overlay, then exit
+  --seed-overlay-from DIR    same, reading from a backup dir such as ~/.dotfiles-backup/<timestamp>
+  --record-overlay           write .provenance rows for existing overlay files against the repo HEAD, copy nothing, then exit
+Seeding never copies hooks, tests, settings/CLAUDE.md templates, install.sh, scripts/ or .github/.
+Overlay root: $DOTFILES_OVERLAY, default ~/.config/do-no-work/overlay (mirrors repo paths; wins over the repo).
+USAGE
+}
+
 while [ $# -gt 0 ]; do
   case "$1" in
+    -h|--help) usage; exit 0 ;;
     --copy) MODE=copy ;;
     --no-deps) DEPS=0 ;;
     --seed-overlay) SEED="$HOME" ;;
@@ -39,7 +46,6 @@ log() { printf '==> %s\n' "$*"; }
 
 BACKUP="$HOME/.dotfiles-backup/$(date +%Y%m%d%H%M%S)"
 
-# Back up a differing target outside the install dirs, then link or copy src -> dst.
 place() {
   local src="$1" dst="$2"
   mkdir -p "$(dirname "$dst")"
@@ -81,7 +87,6 @@ install_cli_tools() {
   fi
 }
 
-# A skill dir linked whole must not stay a symlink when its files are placed one by one.
 detach_linked_parent() {
   local skills="$HOME/.claude/skills" rest name d
   case "$1" in "$skills"/*/*) ;; *) return 0 ;; esac

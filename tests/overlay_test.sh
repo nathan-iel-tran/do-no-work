@@ -1,5 +1,4 @@
 #!/bin/bash
-# Personal overlay: install, seed and doctor against a throwaway HOME and overlay dir.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0

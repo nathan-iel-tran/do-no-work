@@ -1,5 +1,4 @@
 #!/bin/bash
-# Fails on shell patterns that broke on macOS (BSD tools, bash 3.2) in CI on 27 Nov 2026.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"

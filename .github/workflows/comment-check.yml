@@ -1,0 +1,15 @@
+name: Comment check
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  comment-check:
+    uses: nathanielgtran/.github/.github/workflows/comment-check.yml@31d67eda2898d85b9c94afdd310cb2d1dc2864f8
+    with:
+      ref: 31d67eda2898d85b9c94afdd310cb2d1dc2864f8
+      runs_on: '["ubuntu-latest"]'

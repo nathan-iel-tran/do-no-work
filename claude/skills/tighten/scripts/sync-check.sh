@@ -1,20 +1,23 @@
 #!/bin/bash
-# sync-check.sh - report whether the rubrics' pinned upstream sources have moved.
-#
-# Usage: sync-check.sh [rubric file ...]   (default: every rubric*.md in the skill dir)
-# Each rubric pins its sources on lines of the form:
-#   <!-- upstream: <owner/repo> <path> commit=<sha> blob=<sha> -->
-# This script asks GitHub for the latest commit touching that path and the current
-# blob sha, and prints OK or DRIFT per source. It never rewrites anything; when a
-# source drifted, read the upstream diff and update rubric.md and the pin by hand.
-#
-# Exit 0 = all pinned, 1 = at least one drift, 2 = usage or API error.
 set -uo pipefail
+
+usage() {
+  cat <<'USAGE'
+sync-check.sh - report whether the rubrics' pinned upstream sources have moved.
+Usage: sync-check.sh [rubric file ...]   (default: every rubric*.md in the skill dir)
+Each rubric pins its sources on lines of the form:
+  <!-- upstream: <owner/repo> <path> commit=<sha> blob=<sha> -->
+Prints OK or DRIFT per source; never rewrites anything.
+Exit 0 = all pinned, 1 = at least one drift, 2 = usage or API error.
+USAGE
+}
+
+case "${1:-}" in -h|--help) usage; exit 0 ;; esac
 
 if [ $# -gt 0 ]; then RUBRICS=("$@"); else RUBRICS=("$(dirname "$0")"/../rubric*.md); fi
 for r in "${RUBRICS[@]}"; do [ -r "$r" ] || { echo "sync-check: cannot read $r" >&2; exit 2; }; done
 
-check_one() { # <repo> <path> <pinned commit> <pinned blob>
+check_one() {
   local repo=$1 path=$2 commit=$3 blob=$4 latest_commit latest_blob
   latest_commit=$(gh api "repos/$repo/commits?path=$path&per_page=1" --jq '.[0].sha' 2>&1) \
     || { echo "ERROR $repo/$path: $latest_commit"; return 2; }

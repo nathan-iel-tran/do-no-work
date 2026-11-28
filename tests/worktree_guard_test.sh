@@ -1,5 +1,4 @@
 #!/bin/bash
-# Feeds PreToolUse JSON to worktree-guard against throwaway repos under a fake $HOME/Github.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0

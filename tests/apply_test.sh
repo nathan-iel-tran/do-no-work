@@ -1,5 +1,4 @@
 #!/bin/bash
-# dnw-apply against a temp bare origin, a clone, a throwaway HOME and a fake curl. Never touches the real HOME.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REAL_HOME="$HOME"
@@ -63,7 +62,7 @@ run_apply() {
     "$clone/bin/dnw-apply" --repo "$clone" "$@" </dev/null 2>&1)" || rc=$?
 }
 
-push_change() {  # push_change <file> <text>
+push_change() {
   mkdir -p "$(dirname "$pusher/$1")"
   printf '%s\n' "$2" >> "$pusher/$1"
   case "$1" in bin/*) chmod +x "$pusher/$1" ;; esac

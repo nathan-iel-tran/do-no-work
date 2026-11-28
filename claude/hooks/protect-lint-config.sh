@@ -1,6 +1,4 @@
 #!/bin/bash
-# PreToolUse (Edit|Write|MultiEdit): ask before changing lint, format or type-check config.
-# Agents tend to disable rules to pass; the prompt asks for the code fix first.
 set -uo pipefail
 
 INPUT=$(cat)
@@ -8,7 +6,6 @@ FILE=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty')
 [ -n "$FILE" ] || exit 0
 BASE=$(basename "$FILE")
 
-# All text the call would add or remove, for section sniffing.
 edit_text() {
   printf '%s' "$INPUT" | jq -r '
     .tool_input

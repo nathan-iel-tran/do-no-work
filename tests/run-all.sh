@@ -1,12 +1,9 @@
 #!/bin/bash
-# Usage: tests/run-all.sh [--list] [--only <glob>]
-# Runs every tests/*_test.sh plus the skill suites listed in EXTRA. TEST_TIMEOUT seconds each (default 300).
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 TEST_TIMEOUT="${TEST_TIMEOUT:-300}"
 
-# name|required tool|linux only (0/1)|directory|command
 EXTRA=(
   "wanderlog|python3|0|claude/skills/wanderlog|python3 -m unittest -q test_wl"
   "backlog|uvx|0|claude/skills/backlog|uvx pytest -q test_generate.py -p no:cacheprovider"
@@ -26,9 +23,17 @@ timeout_cmd() {
   fi
 }
 
+usage() {
+  cat <<'USAGE'
+Usage: tests/run-all.sh [--list] [--only <glob>]
+Runs every tests/*_test.sh plus the skill suites listed in EXTRA. TEST_TIMEOUT seconds each (default 300).
+USAGE
+}
+
 parse_args() {
   while [ $# -gt 0 ]; do
     case "$1" in
+      -h|--help) usage; exit 0 ;;
       --list) LIST=1 ;;
       --only)
         [ $# -ge 2 ] || { echo "--only needs a glob" >&2; exit 2; }
@@ -83,7 +88,7 @@ run_one() {
 run_extra() {
   local name tool linux dir cmd words
   IFS='|' read -r name tool linux dir cmd <<<"$1"
-  # shellcheck disable=SC2254
+  # shellcheck disable=SC2254 # $ONLY is an intended glob
   case "$name" in $ONLY) ;; *) return 0 ;; esac
   if [ "$linux" = 1 ] && [ "$(uname -s)" != Linux ]; then
     echo "== $name"
@@ -120,7 +125,7 @@ main() {
   local f name e
   for f in tests/*_test.sh; do
     name="$(basename "$f")"
-    # shellcheck disable=SC2254
+    # shellcheck disable=SC2254 # $ONLY is an intended glob
     case "$name" in $ONLY) ;; *) continue ;; esac
     run_one "$name" "$REPO" bash "$f"
   done

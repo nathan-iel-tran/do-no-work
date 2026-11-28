@@ -1,5 +1,4 @@
 #!/bin/bash
-# Guards CI test discovery: no per-test steps in ci.yml, run-all --list covers every test.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0

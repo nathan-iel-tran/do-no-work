@@ -1,7 +1,4 @@
 #!/bin/bash
-# Flip the autonomy dial from a plain chat phrase.
-# STRICT: the trimmed, lowercased prompt must be EXACTLY the phrase (+ optional . or !),
-# so "go fully autonomous" / "go less strict on X" never mis-fire.
 set -uo pipefail
 p=$(jq -r '.prompt // ""' 2>/dev/null | tr '[:upper:]' '[:lower:]' | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/[.!]+$//')
 f="$HOME/.claude/autonomy-level"

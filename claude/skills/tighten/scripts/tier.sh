@@ -1,14 +1,4 @@
 #!/bin/bash
-# tier.sh - deterministic tighten tier from a diff.
-#
-# Usage:
-#   tier.sh <base-ref> <head-ref>     numstat from `git diff --numstat base...head` in cwd
-#   tier.sh --numstat <file>          numstat from a file (tests / fixtures)
-#
-# Prints one JSON object: tier, loc, files, pkgs, risk, reasons.
-# Tier 0 = skip, 1 = lean checklist, 2 = + structure rubric, 3 = + cross-file tracing.
-# Thresholds can be overridden with TIGHTEN_T0_LOC, TIGHTEN_T1_LOC, TIGHTEN_T1_FILES,
-# TIGHTEN_T2_LOC, TIGHTEN_T3_PKGS.
 set -uo pipefail
 
 T0_LOC="${TIGHTEN_T0_LOC:-10}"
@@ -17,14 +7,20 @@ T1_FILES="${TIGHTEN_T1_FILES:-3}"
 T2_LOC="${TIGHTEN_T2_LOC:-600}"
 T3_PKGS="${TIGHTEN_T3_PKGS:-3}"
 
-# Files that never count as code to tighten.
 NOISE='(^|/)(package-lock\.json|yarn\.lock|pnpm-lock\.yaml|go\.sum|uv\.lock|poetry\.lock|Cargo\.lock)$|\.snap$|\.min\.(js|css)$|(^|/)(vendor|node_modules|dist|build|\.next|coverage)/|\.pb\.go$|\.gen\.(ts|go)$|\.(png|jpe?g|gif|svg|webp|ico|woff2?|ttf|pdf|lock)$|\.md$|(^|/)LICENSE$'
-# Config files: counted separately so a config-only PR is tier 0.
 CONFIG='\.(ya?ml|json|toml|ini|cfg|env|properties)$|(^|/)\.env(\..*)?$|(^|/)Dockerfile(\..*)?$|(^|/)Makefile$'
-# Paths whose change makes the PR tier 3 regardless of size.
 RISK='(^|/)[^/]*(auth|session|token|secret|crypt|payment|billing|migration|schema|middleware|rls|policy|webhook)[^/]*(/|$)|\.sql$|(^|/)Dockerfile|docker-compose|\.github/workflows/|(^|/)\.env(\..*)?$'
 
-usage() { echo "usage: tier.sh <base> <head> | tier.sh --numstat <file>" >&2; exit 2; }
+usage() {
+  cat >&2 <<'USAGE'
+usage: tier.sh <base-ref> <head-ref>   numstat from `git diff --numstat base...head` in cwd
+       tier.sh --numstat <file>        numstat from a file
+Prints one JSON object: tier, loc, files, pkgs, risk, reasons.
+Tier 0 = skip, 1 = lean checklist, 2 = + structure rubric, 3 = + cross-file tracing.
+Thresholds: TIGHTEN_T0_LOC, TIGHTEN_T1_LOC, TIGHTEN_T1_FILES, TIGHTEN_T2_LOC, TIGHTEN_T3_PKGS.
+USAGE
+  exit 2
+}
 
 read_numstat() {
   if [ "${1:-}" = "--numstat" ]; then
@@ -36,8 +32,6 @@ read_numstat() {
   git diff --numstat "$1...$2" || { echo "tier.sh: git diff failed" >&2; exit 2; }
 }
 
-# One awk pass: classify each path, sum code LOC, collect packages and risk paths.
-# Regexes come in through ENVIRON (awk -v would escape-process the backslashes).
 classify() {
   NOISE="$NOISE" CONFIG="$CONFIG" RISK="$RISK" awk '
     BEGIN { noise = ENVIRON["NOISE"]; config = ENVIRON["CONFIG"]; risk = ENVIRON["RISK"] }

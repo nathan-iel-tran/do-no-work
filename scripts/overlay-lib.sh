@@ -1,9 +1,4 @@
 #!/bin/bash
-# Shared overlay rules, sourced by install.sh, scripts/install-manifest.sh and bin/dnw-doctor.
-# overlayable REL        exit 1 for repo paths an overlay file must never replace (the single deny list)
-# prov_sha REPO REL      blob SHA of the repo file, empty if it has none
-# prov_lookup OV REL     SHA recorded in OV/.provenance for REL, empty if no row
-# prov_record OV REPO REL  append "REL<TAB>SHA<TAB>DATE" if REL has no row and the repo has the file
 
 overlayable() {
   case "$1" in

@@ -117,7 +117,7 @@ class ApiRefresh(unittest.TestCase):
         def fake_request(method, path, session, body):
             calls.append(1)
             if len(calls) == 1:
-                return 200, {}, b"<!DOCTYPE html>"  # unauthed
+                return 200, {}, b"<!DOCTYPE html>"
             return 200, {}, b'{"success":true,"data":[1]}'
 
         refreshed = []
@@ -243,7 +243,7 @@ class PlaceLookup(unittest.TestCase):
         u = wl._uuid4()
         parts = u.split("-")
         self.assertEqual([len(p) for p in parts], [8, 4, 4, 4, 12])
-        self.assertEqual(u[14], "4")  # version nibble
+        self.assertEqual(u[14], "4")
 
 
 class BlockBuilders(unittest.TestCase):
@@ -284,10 +284,9 @@ class WSFraming(unittest.TestCase):
         sock = mock.Mock()
         sock.sendall.side_effect = sent.extend
         wl._ws_send(sock, {"a": "op", "n": 1})
-        # client frame is masked; decode it as the server would, then re-emit unmasked
         self.assertEqual(sent[0], 0x81)
         masklen = sent[1] & 0x7F
-        self.assertTrue(sent[1] & 0x80)  # mask bit set
+        self.assertTrue(sent[1] & 0x80)
         mask = sent[2:6]
         payload = bytes(b ^ mask[i % 4] for i, b in enumerate(sent[6:6 + masklen]))
         self.assertEqual(json.loads(payload), {"a": "op", "n": 1})
@@ -513,9 +512,7 @@ class CmdArchive(unittest.TestCase):
                  mock.patch("sys.exit") as mock_exit:
                 wl.cmd_archive({}, args)
             mock_exit.assert_called_once_with(1)
-            # successful trip still written
             self.assertTrue(Path(tmp, "xyz", "trip.md").exists())
-            # failed trip not written
             self.assertFalse(Path(tmp, "abc", "trip.md").exists())
 
     def test_index_excludes_failed_trips(self):
