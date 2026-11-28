@@ -7,7 +7,7 @@ fail=0
 
 scan() {
   local name="$1" pattern="$2" hits
-  hits=$(git ls-files bin scripts tests install.sh claude/hooks |
+  hits=$(git ls-files bin scripts tests install.sh claude/hooks claude/settings.example.json |
     grep -v '^tests/portability_test.sh$' |
     xargs grep -nE -- "$pattern" 2>/dev/null || true)
   if [ -n "$hits" ]; then
@@ -19,7 +19,7 @@ scan() {
   fi
 }
 
-scan "no grep -P (BSD grep lacks it)" 'grep +-[a-zA-Z]*P'
+scan "no grep -P in scripts, hooks or the settings example (BSD grep lacks it)" 'grep +-[a-zA-Z]*P'
 scan "no string compare on wc -l (BSD wc pads)" '"\$\(wc -l[^)]*\)" *!?= '
 scan "no escaped quotes inside \${var:-default} (bash 3.2 keeps the backslashes)" '\$\{[A-Za-z_]+:-[^}]*\\"'
 exit $fail

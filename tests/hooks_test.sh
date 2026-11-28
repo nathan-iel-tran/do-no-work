@@ -139,6 +139,32 @@ expect autonomy-gate.sh deny  $'cat <<EOF |\nsh\ngit push origin main\nEOF'
 expect autonomy-gate.sh deny  $'cat <<EOF \\\n| sh\ngit push origin main\nEOF'
 expect gate-self-merge.sh ask  $'# <<EOF\ngh pr merge 5\nEOF'
 expect autonomy-gate.sh none  $'cat > x <<EOF # a comment\ndocs: git push origin main\nEOF'
+expect autonomy-gate.sh none  $'git commit -m "$(cat <<\'EOF\'\nfix: x\n\nmentions --no-verify, SKIP=gitleaks and git push origin main\nEOF\n)"'
+expect autonomy-gate.sh none  $'git commit -m "$(cat <<EOF\nmentions git push origin main\nEOF\n)"'
+expect autonomy-gate.sh deny  $'git commit -m "$(cat <<EOF\n$(git push origin main)\nEOF\n)"'
+expect autonomy-gate.sh deny  $'git commit --no-verify -m "$(cat <<\'EOF\'\nx\nEOF\n)"'
+expect autonomy-gate.sh deny  $'git commit -m "$(cat <<\'EOF\'\nx\nEOF\n)" && git push origin main'
+expect autonomy-gate.sh deny  $'git commit -m "$(cat <<\'EOF\'\nno terminator\n)"\ngit push origin main'
+expect autonomy-gate.sh deny  $'echo "$(bash <<EOF\ngit push origin main\nEOF\n)"'
+expect autonomy-gate.sh deny  $'echo "$(true) <<EOF"\ngit push origin main'
+expect autonomy-gate.sh deny  $'echo "$((1<<EOF))"\ngit push origin main'
+expect autonomy-gate.sh deny  $'echo "a $(echo "<<EOF") b"\ngit push origin main'
+
+big_commit() {
+  awk 'BEGIN { for (i = 0; i < 1700; i++) print "line " i " of a long body that mentions --no-verify and git push origin main" }' > "$tmp/big-body"
+  jq -n --rawfile b "$tmp/big-body" --arg t "$1" --arg d "$tmp/spec" \
+    '{tool_input:{command:("git commit -m \"$(cat <<'"'"'EOF'"'"'\n" + $b + "EOF\n)\"" + $t)},cwd:$d}'
+}
+now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
+for tail_cmd in "" $'\ngit push origin main'; do
+  start=$(now_ms)
+  got=$(big_commit "$tail_cmd" | bash "$HOOKS/autonomy-gate.sh" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecision // empty')
+  got=${got:-none}
+  ms=$(( $(now_ms) - start ))
+  want=none; [ -n "$tail_cmd" ] && want=deny
+  if [ "$got" = "$want" ] && [ "$ms" -lt 2000 ]; then echo "ok   autonomy-gate.sh [100 KB commit body, tail='${tail_cmd:+push}'] -> $want in ${ms}ms"
+  else echo "FAIL autonomy-gate.sh [100 KB commit body, tail='${tail_cmd:+push}'] -> $got in ${ms}ms (want $want under 2000ms)"; fail=1; fi
+done
 
 nopy="$tmp/nopy"; mkdir -p "$nopy"
 for b in jq cat dirname tr grep bash; do ln -sf "$(command -v "$b")" "$nopy/$b"; done
@@ -210,4 +236,7 @@ wired "go-check async" '[.hooks.PostToolUse[].hooks[] | select(.command | test("
 wired "go-check asyncRewake" '[.hooks.PostToolUse[].hooks[] | select(.command | test("go-check.sh")) | .asyncRewake] | first' 'true'
 wired "autonomy-gate onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("autonomy-gate.sh")) | .onFailure] | first' 'block'
 wired "gate-self-merge onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("gate-self-merge.sh")) | .onFailure] | first' 'block'
+wired "block-secrets matcher" '[.hooks.PreToolUse[] | select(.hooks[].command | test("block-secrets.sh")) | .matcher] | first' 'Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__.*'
+wired "block-secrets onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("block-secrets.sh")) | .onFailure] | first' 'block'
+wired "flip-todo if" '[.hooks.PostToolUse[].hooks[] | select(.command | test("flip-todo-on-merge")) | .if] | first' 'Bash(gh pr merge:*)'
 exit $fail

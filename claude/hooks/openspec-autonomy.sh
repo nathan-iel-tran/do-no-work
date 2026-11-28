@@ -8,24 +8,29 @@
 set -uo pipefail
 
 input=$(cat)
-cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // ""' 2>/dev/null) || exit 0
-cwd=$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null) || exit 0
+{ IFS= read -r cwd; IFS= read -r -d '' cmd; } < <(jq -r '(.cwd // ""), (.tool_input.command // "")' <<<"$input" 2>/dev/null)
+cmd=${cmd%"${cmd##*[!$'\n']}"}
 [ -n "$cmd" ] && [ -n "$cwd" ] || exit 0
 
 # Autonomy dial: only in full mode.
 f="$HOME/.claude/autonomy-level"
-level=full; [ -e "$f" ] && level=$(tr -d '[:space:]' < "$f" 2>/dev/null)
+level=full; [ -e "$f" ] && { level=$(<"$f") 2>/dev/null; level=${level//[[:space:]]/}; }
 [ "$level" = "full" ] || exit 0
 
 is_openspec() {
-  local top
-  top=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 1
-  # linked worktrees share the main repo's openspec/ via the checkout itself
+  local top=$1
+  [ -d "$top" ] || return 1
+  top=$(cd -P -- "$top" 2>/dev/null && pwd -P) || return 1
+  while [ ! -e "$top/.git" ]; do
+    [ "$top" = / ] && return 1
+    top=${top%/*}; top=${top:-/}
+  done
   [ -f "$top/openspec/config.yaml" ]
 }
 
 # A command that opens with `cd <dir>` runs there, not in the session cwd.
-lead=$(printf '%s' "$cmd" | sed -nE '1s/^[[:space:]]*cd[[:space:]]+([^[:space:];&|]+).*/\1/p')
+lead=""; first=${cmd%%$'\n'*}
+[[ $first =~ ^[[:space:]]*cd[[:space:]]+([^[:space:];\&|]+) ]] && lead=${BASH_REMATCH[1]}
 lead="${lead/#\~/$HOME}"
 if [ -n "$lead" ]; then
   case "$lead" in /*) ;; *) lead="$cwd/$lead" ;; esac
@@ -36,13 +41,15 @@ fi
 
 # Every directory the command moves into (cd X, git -C X) must also be an OpenSpec repo
 # or a scratch/temp dir.
-while read -r d; do
-  [ -z "$d" ] && continue
+cdre='(\bcd|\bgit[[:space:]]+-C)[[:space:]]+([^[:space:];&|)]+)'
+rest=$cmd
+while [[ $rest =~ $cdre ]]; do
+  d=${BASH_REMATCH[2]}; rest=${rest#*"${BASH_REMATCH[0]}"}
   d="${d/#\~/$HOME}"; d="${d%\"}"; d="${d#\"}"; d="${d%\'}"; d="${d#\'}"
   case "$d" in /*) ;; *) d="$cwd/$d" ;; esac
   case "$d" in /tmp/*) continue ;; esac
   is_openspec "$d" || exit 0
-done < <(printf '%s' "$cmd" | grep -oE '(\bcd|\bgit[[:space:]]+-C)[[:space:]]+[^[:space:];&|)]+' | awk '{print $NF}')
+done
 
 # Hard stops: never auto-allow these. Fall through to normal permission handling.
 hard='(^|[;&|(`[:space:]])(rm|sudo|dd|mkfs|shred|ssh|scp|rsync)([[:space:]]|$)'
@@ -55,20 +62,19 @@ hard+='|npm[[:space:]]+publish|wrangler[^;&|]*(deploy|publish|delete)|docker[[:s
 hard+='|curl[^;&|]*\|[[:space:]]*(ba)?sh|make[[:space:]]+release'
 hard+='|\.claude/(settings|autonomy-level|hooks/)|settings(\.local)?\.json'
 hard+='|\bpass[[:space:]]|send_message|sendmail|\bmail[[:space:]]'
-if printf '%s' "$cmd" | grep -Eq "$hard"; then
-  exit 0
-fi
+[[ $cmd =~ $hard ]] && exit 0
 
 # Allowlist: no pipes, substitution or redirects, and every segment starts with a known verb.
 case "$cmd" in *'|'*|*'`'*|*'$('*|*'>'*|*'<'*|*$'\n'*) exit 0 ;; esac
 case "${cmd//&&/}" in *'&'*) exit 0 ;; esac
-printf '%s' "$cmd" | grep -Eq -- '--(upload-pack|receive-pack|exec|output)([=[:space:]]|$)' && exit 0
+[[ $cmd =~ --(upload-pack|receive-pack|exec|output)([=[:space:]]|$) ]] && exit 0
 allow='^(cd [^[:space:]]+|git (add|commit|rebase|fetch|pull|switch|checkout|branch|worktree|status|log|diff|show|stash|push)|gh pr (create|view|edit|checks|list|comment|diff)|openspec|npm (test|ci|run (test|lint|build|typecheck))|pytest|uv run (pytest|ruff)|go (test|vet|build)|make (test|lint))([[:space:]]|$)'
+segs=${cmd//&&/$'\n'}; segs=${segs//;/$'\n'}
 while IFS= read -r seg; do
   seg="${seg#"${seg%%[![:space:]]*}"}"
   [ -z "$seg" ] && continue
-  printf '%s' "$seg" | grep -Eq "$allow" || exit 0
-done < <(printf '%s\n' "$cmd" | sed -E 's/(&&|;)/\n/g')
+  [[ $seg =~ $allow ]] || exit 0
+done <<<"$segs"
 
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"openspec-autonomy: OpenSpec repo, reversible command"}}\n'
 exit 0

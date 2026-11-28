@@ -7,7 +7,7 @@ or other protected-branch bypass) | PUSH | MERGE (only with --less) | ASK (canno
 Fails closed: any internal error is reported as ASK.
 Known limits: shell variables as command words, remote.<n>.push config, ssh/remote shells.
 """
-import json, os, re, shlex, subprocess, sys
+import json, os, re, shlex, sys
 
 PROT = {"main", "master"}
 RE_ENV = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
@@ -36,6 +36,7 @@ class Ctx:
 
 
 def git_out(cwd, gitdir, *a):
+    import subprocess
     env = dict(os.environ)
     if gitdir:
         env["GIT_DIR"] = gitdir
@@ -377,13 +378,17 @@ def heredoc_runs_as_shell(line):
 
 
 def heredoc_ops(line):
-    """Heredoc operators outside quotes and $((...)) arithmetic, in order."""
+    """Heredoc operators outside quotes and $((...)) arithmetic, in order. A `$(...)` inside
+    double quotes is command context again, so `"$(cat <<'EOF'` opens a real heredoc."""
     ops, q, arith, i = [], "", 0, 0
+    subs = []  # (quote state to restore, open parens) per `$(` entered from inside double quotes
     while i < len(line):
         c = line[i]
         if q:
             if c == "\\" and q == '"':
                 i += 1
+            elif q == '"' and line.startswith("$(", i) and not line.startswith("$((", i):
+                subs.append([q, 0]); q = ""; i += 1
             elif c == q:
                 q = ""
         elif c == "\\":
@@ -396,6 +401,13 @@ def heredoc_ops(line):
             arith += 1; i += 1
         elif line.startswith("))", i) and arith:
             arith -= 1; i += 1
+        elif subs and c == "(":
+            subs[-1][1] += 1
+        elif subs and c == ")":
+            if subs[-1][1]:
+                subs[-1][1] -= 1
+            else:
+                q = subs.pop()[0]
         elif c == "<" and not arith:
             m = HEREDOC.match(line, i)
             if m and not line.startswith("<<<", i):
@@ -437,26 +449,35 @@ def strip_heredocs(cmd):
     return "\n".join(out)
 
 
+def verdict(cmd, cwd, less):
+    """Verdict line for an already heredoc-stripped command."""
+    try:
+        ctx = Ctx(cwd or os.getcwd(), less)
+        scan(cmd, ctx, 0)
+    except Exception as e:  # fail closed: reported as ASK, never silently passed
+        return f"ASK\tpush-guard could not parse command: {type(e).__name__}: {e}".replace('"', "'")
+    for kind in ("MAIN", "HOOK", "PUSH", "MERGE", "ASK"):
+        for k, why in ctx.found:
+            if k == kind:
+                return f"{k}\t{why}"
+    return "OK\t"
+
+
 def main():
     less = "--less" in sys.argv
     try:
         d = json.load(sys.stdin)
         cmd = strip_heredocs((d.get("tool_input") or {}).get("command") or "").replace("\\\n", "")
-        if "--strip" in sys.argv:
-            print(cmd)
-            return
-        ctx = Ctx(d.get("cwd") or os.getcwd(), less)
-        scan(cmd, ctx, 0)
-    except Exception as e:  # fail closed: reported as ASK, never silently passed
+    except Exception as e:
         if "--strip" in sys.argv:
             sys.exit(f"push-guard --strip failed: {type(e).__name__}: {e}")
         print(f"ASK\tpush-guard could not parse command: {type(e).__name__}: {e}".replace('"', "'"))
         return
-    for kind in ("MAIN", "HOOK", "PUSH", "MERGE", "ASK"):
-        for k, why in ctx.found:
-            if k == kind:
-                print(f"{k}\t{why}"); return
-    print("OK\t")
+    if "--strip" in sys.argv:
+        print(cmd)
+        return
+    print(verdict(cmd, d.get("cwd"), less))
 
 
-main()
+if __name__ == "__main__":
+    main()

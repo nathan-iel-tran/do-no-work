@@ -8,7 +8,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 
 | Page | Covers |
 |---|---|
-| [hooks.md](hooks.md) | 11 hook scripts, plus 1 in a skill |
+| [hooks.md](hooks.md) | 12 hook scripts, plus 1 in a skill |
 | [commands.md](commands.md) | 7 slash commands |
 | [skills.md](skills.md) | 5 skills and the `reviewer` agent |
 | [scripts.md](scripts.md) | 15 `bin/` scripts, repo scripts, installers |
@@ -22,6 +22,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 |---|---|
 | [`autonomy-gate`](hooks.md#autonomy-gate) | Deny push/merge to `main`, git hook bypasses and dial writes; ask before hook writes |
 | [`gate-self-merge`](hooks.md#gate-self-merge) | Allow a merge only with `REVIEWED` and green checks |
+| [`block-secrets`](hooks.md#block-secrets) | Deny a literal credential in any tool input |
 | [`openspec-autonomy`](hooks.md#openspec-autonomy) | Skip prompts for reversible commands in OpenSpec repos |
 | [`protect-lint-config`](hooks.md#protect-lint-config) | Ask before lint, format or type-check config changes |
 | [`autonomy-toggle`](hooks.md#autonomy-toggle) | Flip the dial on "go less" and "go full" |
