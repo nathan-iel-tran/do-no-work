@@ -28,6 +28,9 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`claude-notify`](hooks.md#claude-notify) | Discord DM when a session needs you |
 | [`session-context`](hooks.md#session-context) | Inject last daily-log entry, active todos, HANDOFF |
 | [`compact-reinject`](hooks.md#compact-reinject) | Re-inject rules digest and HANDOFF after compaction |
+| [`block-secrets`](hooks.md#block-secrets) | Deny tool input that holds a literal secret |
+| [`auto-ff-pull`](hooks.md#auto-ff-pull) | Fast-forward a clean checkout that is only behind |
+| [`precommit-install`](hooks.md#precommit-install) | Install missing pre-commit git hooks in trusted repos |
 | [`go-check`](hooks.md#go-check) | gofmt, vet and lint on the edited Go package |
 | [`stop-gate`](hooks.md#stop-gate) | Refuse to stop while the fast check fails |
 | [`post-pr-create`](hooks.md#post-pr-create) | Tell the session how the new PR gets reviewed |

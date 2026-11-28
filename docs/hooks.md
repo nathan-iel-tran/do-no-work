@@ -17,8 +17,11 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 | [`claude-notify`](#claude-notify) | PermissionRequest, Notification: `idle_prompt` for Notification | Discord DM when a session needs you |
 | [`session-context`](#session-context) | SessionStart | Inject last daily-log entry, active todos, HANDOFF |
 | [`compact-reinject`](#compact-reinject) | SessionStart: `compact` | Re-inject a rules digest and HANDOFF after compaction |
+| [`block-secrets`](#block-secrets) | PreToolUse: `Bash\|Write\|Edit\|MultiEdit\|NotebookEdit\|mcp__.*` | Deny tool input that holds a literal secret (deny, fails closed) |
+| [`auto-ff-pull`](#auto-ff-pull) | SessionStart: `startup\|resume\|clear` | Fast-forward a clean checkout that is only behind upstream |
+| [`precommit-install`](#precommit-install) | SessionStart: `startup\|resume\|clear` | Install missing pre-commit git hooks in trusted repos |
 | [`go-check`](#go-check) | PostToolUse (async): `Write\|Edit\|MultiEdit` | gofmt, vet and lint on the edited package; wakes Claude on failure |
-| [`stop-gate`](#stop-gate) | Stop | Refuse to stop while the repo's fast check fails (block) |
+| [`stop-gate`](#stop-gate) | Stop; PreToolUse with `--baseline` | Refuse to stop while the repo's fast check fails (block) |
 | [`post-pr-create`](#post-pr-create) | PostToolUse: `Bash`, `if: Bash(gh pr create:*)` | Tell the session how the new PR gets reviewed |
 | [`flip-todo-on-merge`](#flip-todo-on-merge) | PostToolUse: `Bash` | Tick the matching TODO.md line after a merge |
 
@@ -250,6 +253,67 @@ Puts the rules digest and handoff note back into context after compaction.
 
 </details>
 
+### `block-secrets`
+
+Denies a tool call whose input contains a literal credential.
+
+| When it runs | PreToolUse on `Bash`, `Write`, `Edit`, `MultiEdit`, `NotebookEdit` and MCP tools |
+|---|---|
+| **Disable** | Remove the entry |
+| **Source** | [`block-secrets.sh`](../claude/hooks/block-secrets.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Scans every string in `tool_input` for AWS, GitHub, Anthropic, OpenAI, Slack, Stripe and Google keys, private key blocks, authorization header tokens and JWTs.
+- Matches that look like placeholders (`xxxxxx`, `EXAMPLE`, `your_`, `<name>`, `...`) pass.
+- The denial names the kind of secret, never the value. Use `$(pass ...)` or an env var instead.
+- Fails closed: no `jq`, unparseable input or any unexpected failure denies.
+
+</details>
+
+### `auto-ff-pull`
+
+Fast-forwards the session's checkout when it is clean and only behind upstream.
+
+| When it runs | SessionStart: `startup`, `resume`, `clear` |
+|---|---|
+| **Disable** | Remove the entry |
+| **Source** | [`auto-ff-pull.sh`](../claude/hooks/auto-ff-pull.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Fetches with an 8 s timeout, then runs `git pull --ff-only` only when the branch is behind and the tree is clean.
+- Dirty, diverged, fetch-failed and pull-failed checkouts are left alone and reported in the session context.
+- Silent when up to date, when there is no upstream and outside a repo.
+
+</details>
+
+### `precommit-install`
+
+Installs the repo's pre-commit git hooks at session start when they are missing.
+
+| When it runs | SessionStart: `startup`, `resume`, `clear` |
+|---|---|
+| **Disable** | Remove the entry |
+| **Source** | [`precommit-install.sh`](../claude/hooks/precommit-install.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Acts only when `.pre-commit-config.yaml` exists, `origin` is owned by a user or org in `CLAUDE_STOP_GATE_OWNERS`, and a hook type from `default_install_hook_types` (default `pre-commit`) is missing from `$(git rev-parse --git-common-dir)/hooks`.
+- Runs `pre-commit install --install-hooks --hook-type <each type>` with a timeout and reports the result in the session context. Reports it when `pre-commit` is not on PATH.
+- Silent and cheap when nothing is missing, the repo is untrusted or there is no config.
+- A worktree installs into the shared hooks directory, so the primary checkout gets them too.
+
+| Env | Meaning |
+|---|---|
+| `CLAUDE_PRECOMMIT_INSTALL_TIMEOUT` | Seconds, default 60 |
+| `CLAUDE_STOP_GATE_OWNERS` | Space-separated GitHub users or orgs |
+
+</details>
+
 ### `go-check`
 
 Runs gofmt, `go vet` and golangci-lint on the edited Go package in the background.
@@ -299,6 +363,8 @@ If the working tree has changes, it runs the check and blocks the stop with the 
 
 A failing run is never remembered.
 
+**Session scope.** Wire `stop-gate.sh --baseline` under PreToolUse. On the session's first tool call in a repo (the repo of the edited file, else the cwd) it records the tree fingerprint. At stop, a tree identical to that baseline is skipped: uncommitted edits that were already there, with the session changing nothing, do not run the check. Without a baseline the check runs as before. Edits you make to the tree mid-session count as the session's.
+
 Example: Claude edits a Go file and tries to finish with a failing test. The stop is blocked with the `go test` output.
 
 | Env | Meaning |
@@ -322,6 +388,8 @@ Tells the session how its new PR gets reviewed and merged.
 
 <details>
 <summary>Details and examples</summary>
+
+The repo comes from the PR URL, not the hook cwd. Local workflows are used when the cwd is that repo; otherwise the workflows at the PR head are read with `gh api`. If neither can be read it says the review path is unknown instead of "no CI review".
 
 **Repo has a workflow mentioning `claude-review`:**
 

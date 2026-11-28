@@ -49,6 +49,20 @@
             "command": "bash ~/.claude/hooks/protect-lint-config.sh"
           }
         ]
+      },
+      {
+        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/block-secrets.sh",
+            "onFailure": "block"
+          },
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/stop-gate.sh --baseline"
+          }
+        ]
       }
     ],
     "UserPromptSubmit": [
@@ -102,6 +116,21 @@
             "command": "bash ~/.claude/hooks/session-context.sh",
             "timeout": 5,
             "statusMessage": "Checking session context..."
+          }
+        ]
+      },
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/auto-ff-pull.sh",
+            "timeout": 12
+          },
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/precommit-install.sh",
+            "timeout": 90
           }
         ]
       }
