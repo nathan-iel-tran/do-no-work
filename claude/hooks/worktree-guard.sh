@@ -90,9 +90,14 @@ default_branch() {
 }
 
 fetch_origin() {
-  local t
-  t=$(command -v timeout || command -v gtimeout) || return 1
-  GIT_TERMINAL_PROMPT=0 "$t" 8 git -C "$1" fetch -q origin >/dev/null 2>&1
+  local pid killer rc
+  GIT_TERMINAL_PROMPT=0 git -C "$1" fetch -q origin >/dev/null 2>&1 &
+  pid=$!
+  { sleep 8; kill "$pid" 2>/dev/null; } >/dev/null 2>&1 &
+  killer=$!
+  wait "$pid"; rc=$?
+  kill "$killer" 2>/dev/null
+  return "$rc"
 }
 
 check_agent() {

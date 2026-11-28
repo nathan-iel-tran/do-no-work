@@ -188,7 +188,7 @@ A primary checkout is one where `--git-dir` equals `--git-common-dir`, under `~/
 - Example: an agent runs `git stash` in a primary checkout where you have uncommitted edits. You get the prompt instead of losing the work.
 - The Bash match reads the command after heredoc bodies are stripped, so a commit message that says `git commit` does not fire it. `cd` is not followed; `git -C <dir>` is.
 - No `onFailure: block`: a crash lets the call through. Without `jq` it does nothing.
-- The default branch is `origin/HEAD`, else `origin/main`, else `origin/master`. The fetch needs `timeout` or `gtimeout`; without one the behind check is skipped.
+- The default branch is `origin/HEAD`, else `origin/main`, else `origin/master`. The fetch is killed after 8 seconds and counts as failed.
 
 </details>
 
