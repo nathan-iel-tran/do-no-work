@@ -4,7 +4,8 @@
 # Repo-defined checks (.claude/stop-gate, auto-detect) run only when origin is owned by a
 # GitHub user/org in CLAUDE_STOP_GATE_OWNERS (space-separated), so a cloned repo can't run code.
 # Env: CLAUDE_STOP_GATE_TIMEOUT (seconds, default 120).
-# Allows the stop when not in git, the tree is clean, the tree matches the last passing run, or the same failure repeats under stop_hook_active.
+# Allows the stop when not in git, the tree is clean, the tree matches the last passing run, the tree is unchanged since
+# the session's first tool call there (run with --baseline from PreToolUse), or the same failure repeats under stop_hook_active.
 set -uo pipefail
 export PATH="/usr/local/go/bin:$HOME/go/bin:$PATH"
 
@@ -67,10 +68,37 @@ block() {
   jq -n --arg r "$1" '{decision:"block",reason:$r}'
 }
 
+baseline_path() {
+  printf '%s.base.%s' "$STATE" "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
+}
+
+baseline_dir() {
+  local dir
+  dir=$(dirname "$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty')")
+  while [ "$dir" != / ] && [ "$dir" != . ] && [ ! -d "$dir" ]; do dir=$(dirname "$dir"); done
+  [ -d "$dir" ] && [ "$dir" != . ] && { printf '%s' "$dir"; return; }
+  printf '%s' "$CWD"
+}
+
+record_baseline() {
+  local dir root file
+  dir=$(baseline_dir)
+  [ -n "$dir" ] || exit 0
+  root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || exit 0
+  file=$(baseline_path "$root")
+  [ -e "$file" ] && exit 0
+  cd "$root" || exit 0
+  tree_fingerprint "" > "$file"
+  exit 0
+}
+
 INPUT=$(cat)
 CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty')
 ACTIVE=$(printf '%s' "$INPUT" | jq -r '.stop_hook_active // false')
 SESSION=$(printf '%s' "$INPUT" | jq -r '.session_id // "none"' | tr -c 'A-Za-z0-9_-' '_')
+
+STATE="${TMPDIR:-/tmp}/claude-stop-gate-$SESSION"
+[ "${1:-}" = --baseline ] && record_baseline
 
 [ -n "$CWD" ] && { cd "$CWD" || exit 0; }
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
@@ -80,7 +108,9 @@ cd "$ROOT" || exit 0
 CMD=$(select_cmd)
 [ -n "$CMD" ] || exit 0
 
-STATE="${TMPDIR:-/tmp}/claude-stop-gate-$SESSION"
+BASELINE=$(baseline_path "$ROOT")
+[ -f "$BASELINE" ] && [ "$(cat "$BASELINE")" = "$(tree_fingerprint "")" ] && exit 0
+
 GREEN="$STATE.green"
 FINGERPRINT=$(tree_fingerprint "$CMD")
 [ "$(cat "$GREEN" 2>/dev/null)" = "$FINGERPRINT" ] && exit 0

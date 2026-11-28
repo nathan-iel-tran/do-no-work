@@ -39,6 +39,33 @@ case "$reason" in *boom*) pass "block reason carries output" ;; *) bad "block re
 check_gate "same failure under stop_hook_active allows" allow "$tmp/dirty" true "echo boom; false"
 check_gate "different failure under stop_hook_active blocks" block "$tmp/dirty" true "echo other; false"
 
+git init -q "$tmp/mine"
+git -C "$tmp/mine" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+echo user-edit > "$tmp/mine/TODO.md"
+baseline() {
+  jq -n --arg d "$1" --arg f "${2:-}" '{cwd:$d,session_id:"s2",tool_input:(if $f == "" then {command:"git fetch"} else {file_path:$f} end)}' |
+    bash "$HOOKS/stop-gate.sh" --baseline 2>/dev/null
+}
+gate2() {
+  jq -n --arg d "$1" '{cwd:$d,session_id:"s2",stop_hook_active:false}' |
+    CLAUDE_STOP_GATE_CMD="echo ran; false" bash "$HOOKS/stop-gate.sh" 2>/dev/null | jq -r '.decision // empty'
+}
+out="$(baseline "$tmp/mine")"
+[ -z "$out" ] && pass "baseline prints nothing" || bad "baseline printed: $out"
+[ -z "$(gate2 "$tmp/mine")" ] && pass "user-dirty tree untouched by session skips the check" || bad "user-dirty tree ran the check"
+echo session-edit > "$tmp/mine/new.txt"
+[ "$(gate2 "$tmp/mine")" = block ] && pass "session-edited tree runs the check" || bad "session-edited tree skipped the check"
+git -C "$tmp/mine" -c user.name=t -c user.email=t@t add -A
+baseline "$tmp/mine" >/dev/null
+[ "$(gate2 "$tmp/mine")" = block ] && pass "baseline is not retaken after the first call" || bad "baseline moved"
+mkdir "$tmp/other"; git init -q "$tmp/other"
+git -C "$tmp/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+echo x > "$tmp/other/a.txt"
+baseline "$tmp/plain" "$tmp/other/sub/dir/new.go"
+[ -z "$(gate2 "$tmp/other")" ] && pass "baseline root comes from file_path, not cwd" || bad "file_path baseline ignored"
+echo y > "$tmp/other/b.txt"
+[ "$(gate2 "$tmp/other")" = block ] && pass "edit after file_path baseline runs the check" || bad "edit after baseline skipped"
+
 mkdir -p "$tmp/dirty/.claude"
 echo "echo filecmd; false" > "$tmp/dirty/.claude/stop-gate"
 got="$(gate "$tmp/dirty" false | jq -r '.decision // empty')"

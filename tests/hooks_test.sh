@@ -201,6 +201,8 @@ echo "-- post-pr-create"
 mkdir -p "$tmp/ci/.github/workflows" "$tmp/noci/.github/workflows"
 git init -q "$tmp/ci"
 git init -q "$tmp/noci"
+git -C "$tmp/ci" remote add origin git@github.com:o/r.git
+git -C "$tmp/noci" remote add origin git@github.com:o/r.git
 printf 'jobs:\n  review:\n    uses: x/y/.github/workflows/claude-review.yml@v1\n' > "$tmp/ci/.github/workflows/review.yml"
 printf 'name: ci\n' > "$tmp/noci/.github/workflows/ci.yml"
 prc() {
@@ -233,6 +235,42 @@ silent "failed create" 'gh pr create --fill' 'pull request create failed: GraphQ
 silent "url mid-line only" 'gh pr create --fill' 'see https://github.com/o/r/pull/42 for details'
 out="$(prc_raw 'git push -u origin x && gh pr create --fill' "$(printf 'Creating pull request\nhttps://github.com/o/r/pull/7')" | jq -r '.hookSpecificOutput.additionalContext // empty')"
 ctx_has "compound create uses PR number" "$out" 'gh pr checks 7 --watch'
+mkdir -p "$tmp/fakegh" "$tmp/remote/.github/workflows" "$tmp/remote-bare/.github/workflows"
+cp "$REPO/.github/workflows/review.yml" "$REPO/.github/workflows/claude-review.yml" "$tmp/remote/.github/workflows/"
+cp "$REPO/.github/workflows/ci.yml" "$tmp/remote-bare/.github/workflows/"
+cat > "$tmp/fakegh/gh" <<'FAKE'
+#!/bin/bash
+case "$1" in
+  pr) [ "${FAKE_GH_FAIL:-}" = 1 ] && exit 1; echo deadbeef ;;
+  api)
+    [ "${FAKE_GH_FAIL:-}" = 1 ] && exit 1
+    last=""
+    for a in "$@"; do case "$a" in repos/*) last="$a" ;; esac; done
+    case "$last" in
+      *contents/.github/workflows\?ref=*) ls "$FAKE_GH_WORKFLOWS" ;;
+      *contents/.github/workflows/*) f="${last#*workflows/}"; cat "$FAKE_GH_WORKFLOWS/${f%%\?*}" ;;
+    esac ;;
+esac
+FAKE
+chmod +x "$tmp/fakegh/gh"
+mkdir -p "$tmp/elsewhere"
+git init -q "$tmp/elsewhere/repo"
+prc_remote() {
+  jq -n --arg d "$1" '{cwd:$d,tool_input:{command:"cd ../do-no-work && gh pr create --fill"},tool_response:{stdout:"https://github.com/o/do-no-work/pull/29"}}' |
+    PATH="$tmp/fakegh:$PATH" FAKE_GH_WORKFLOWS="$2" FAKE_GH_FAIL="${3:-}" bash "$HOOKS/post-pr-create.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext // empty'
+}
+out="$(prc_remote "$tmp/plain-none" "$tmp/remote/.github/workflows")"
+ctx_has "non-repo cwd, real do-no-work layout: claude-review" "$out" 'CI claude-review will review'
+out="$(prc_remote "$tmp/elsewhere/repo" "$tmp/remote/.github/workflows")"
+ctx_has "other repo cwd, real do-no-work layout: claude-review" "$out" 'CI claude-review will review'
+mv "$tmp/remote/.github/workflows/claude-review.yml" "$tmp/remote/.github/workflows/not-it.txt.bak"
+out="$(prc_remote "$tmp/plain-none" "$tmp/remote/.github/workflows")"
+ctx_has "caller-only layout (review.yml mentions claude-review) detected" "$out" 'CI claude-review will review'
+out="$(prc_remote "$tmp/plain-none" "$tmp/remote-bare/.github/workflows")"
+ctx_has "remote without review workflow: no CI review" "$out" 'no CI review'
+out="$(prc_remote "$tmp/plain-none" "$tmp/remote/.github/workflows" 1)"
+ctx_has "remote unreadable: review path unknown" "$out" 'review path is unknown'
+ctx_lacks "remote unreadable: not claimed as no CI review" "$out" 'no CI review'
 rc=0; jq -n --arg d "$tmp/plain-none" '{cwd:$d}' | bash "$HOOKS/post-pr-create.sh" >/dev/null 2>&1 || rc=$?
 if [ "$rc" = 0 ]; then echo "ok   post-pr-create exits 0 outside a repo"; else echo "FAIL post-pr-create rc=$rc"; fail=1; fi
 
@@ -250,6 +288,9 @@ wired "go-check async" '[.hooks.PostToolUse[].hooks[] | select(.command | test("
 wired "go-check asyncRewake" '[.hooks.PostToolUse[].hooks[] | select(.command | test("go-check.sh")) | .asyncRewake] | first' 'true'
 wired "worktree-guard matcher" '[.hooks.PreToolUse[] | select(.hooks[].command | test("worktree-guard.sh")) | .matcher] | first' 'Edit|Write|MultiEdit|Bash|Agent'
 wired "worktree-guard no onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("worktree-guard.sh")) | .onFailure] | first' 'null'
+wired "stop-gate baseline under PreToolUse" '[.hooks.PreToolUse[].hooks[] | select(.command | test("stop-gate.sh --baseline"))] | length' '1'
+wired "precommit-install under SessionStart" '[.hooks.SessionStart[].hooks[] | select(.command | test("precommit-install.sh"))] | length' '1'
+wired "auto-ff-pull under SessionStart" '[.hooks.SessionStart[].hooks[] | select(.command | test("auto-ff-pull.sh"))] | length' '1'
 wired "autonomy-gate onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("autonomy-gate.sh")) | .onFailure] | first' 'block'
 wired "gate-self-merge onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("gate-self-merge.sh")) | .onFailure] | first' 'block'
 wired "block-secrets matcher" '[.hooks.PreToolUse[] | select(.hooks[].command | test("block-secrets.sh")) | .matcher] | first' 'Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__.*'
