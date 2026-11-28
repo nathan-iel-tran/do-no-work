@@ -41,10 +41,10 @@ fi
 
 # Every directory the command moves into (cd X, git -C X) must also be an OpenSpec repo
 # or a scratch/temp dir.
-cdre='(\bcd|\bgit[[:space:]]+-C)[[:space:]]+([^[:space:];&|)]+)'
+cdre='(^|[^[:alnum:]_])(cd|git[[:space:]]+-C)[[:space:]]+([^[:space:];&|)]+)'
 rest=$cmd
 while [[ $rest =~ $cdre ]]; do
-  d=${BASH_REMATCH[2]}; rest=${rest#*"${BASH_REMATCH[0]}"}
+  d=${BASH_REMATCH[3]}; rest=${rest#*"${BASH_REMATCH[0]}"}
   d="${d/#\~/$HOME}"; d="${d%\"}"; d="${d#\"}"; d="${d%\'}"; d="${d#\'}"
   case "$d" in /*) ;; *) d="$cwd/$d" ;; esac
   case "$d" in /tmp/*) continue ;; esac
@@ -61,7 +61,7 @@ hard+='|gh[[:space:]]+repo[[:space:]]+(delete|edit|rename)|gh[[:space:]]+secret'
 hard+='|npm[[:space:]]+publish|wrangler[^;&|]*(deploy|publish|delete)|docker[[:space:]]+(push|rm|system)'
 hard+='|curl[^;&|]*\|[[:space:]]*(ba)?sh|make[[:space:]]+release'
 hard+='|\.claude/(settings|autonomy-level|hooks/)|settings(\.local)?\.json'
-hard+='|\bpass[[:space:]]|send_message|sendmail|\bmail[[:space:]]'
+hard+='|(^|[^[:alnum:]_])(pass|mail)[[:space:]]|send_message|sendmail'
 [[ $cmd =~ $hard ]] && exit 0
 
 # Allowlist: no pipes, substitution or redirects, and every segment starts with a known verb.
