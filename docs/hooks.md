@@ -11,6 +11,7 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 |---|---|---|
 | [`autonomy-gate`](#autonomy-gate) | PreToolUse: `Bash` | Guard the dial, the hooks, `main` and git hook bypasses (deny, ask) |
 | [`gate-self-merge`](#gate-self-merge) | PreToolUse: `Bash`, `if: Bash(gh pr merge:*)` | Merge only with `REVIEWED` and green checks (allow, ask) |
+| [`block-secrets`](#block-secrets) | PreToolUse: `Bash\|Write\|Edit\|MultiEdit\|NotebookEdit\|mcp__.*` | Deny a literal credential in any tool input (deny) |
 | [`openspec-autonomy`](#openspec-autonomy) | PreToolUse: `Bash` | Skip prompts for reversible commands in OpenSpec repos (allow, else no opinion) |
 | [`protect-lint-config`](#protect-lint-config) | PreToolUse: `Edit\|Write\|MultiEdit` | Ask before lint, format or type-check config changes (ask) |
 | [`autonomy-toggle`](#autonomy-toggle) | UserPromptSubmit | Flip the dial on "go less" and "go full" |
@@ -20,7 +21,7 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 | [`go-check`](#go-check) | PostToolUse (async): `Write\|Edit\|MultiEdit` | gofmt, vet and lint on the edited package; wakes Claude on failure |
 | [`stop-gate`](#stop-gate) | Stop | Refuse to stop while the repo's fast check fails (block) |
 | [`post-pr-create`](#post-pr-create) | PostToolUse: `Bash`, `if: Bash(gh pr create:*)` | Tell the session how the new PR gets reviewed |
-| [`flip-todo-on-merge`](#flip-todo-on-merge) | PostToolUse: `Bash` | Tick the matching TODO.md line after a merge |
+| [`flip-todo-on-merge`](#flip-todo-on-merge) | PostToolUse: `Bash`, `if: Bash(gh pr merge:*)` | Tick the matching TODO.md line after a merge |
 
 ---
 
@@ -31,7 +32,7 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 | When it runs | PreToolUse on every Bash call, no `if` filter |
 |---|---|
 | **Disable** | Remove the `autonomy-gate.sh` entry under `PreToolUse` > `Bash` |
-| **Source** | [`autonomy-gate.sh`](../claude/hooks/autonomy-gate.sh), [`push-guard.py`](../claude/hooks/push-guard.py) |
+| **Source** | [`autonomy-gate.sh`](../claude/hooks/autonomy-gate.sh), [`autonomy_gate.py`](../claude/hooks/autonomy_gate.py), [`push-guard.py`](../claude/hooks/push-guard.py) |
 
 <details>
 <summary>Details and examples</summary>
@@ -51,7 +52,8 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 
 - `push-guard.py` is the shared parser. It sees through refspecs, `-C`, `-c`, `bash -c`, `eval`, `$(...)`, aliases, quote splitting, line continuations and `gh api`.
 - No `if` filter, so `git -C`, `cd && git push` and `VAR=1 git push` are all seen.
-- The push normaliser only runs when `push`, `merge`, `api`, `graphql` or `update-ref` appears.
+- `autonomy-gate.sh` exits without forking when the command text holds no push, merge, commit or hook-bypass keyword, `claude`, `autonomy-level` or an escape (payloads under 20 KB). Everything else runs one python process, `autonomy_gate.py`, which strips heredocs, scans for tampering and asks `push-guard.py` for the verdict. `git status` takes about 4 ms.
+- A heredoc opened inside `$(...)` in double quotes (`git commit -m "$(cat <<'EOF'`) is stripped too, so a commit message that mentions `--no-verify` passes.
 - Heredoc bodies that are data (`cat > f <<EOF`, `python3 - <<EOF`) are removed before matching (`push-guard.py --strip`).
 - A body on a line that names a shell (`bash <<EOF`, `cat <<EOF | sh`) is still checked.
 - The tamper guard inspects write targets (redirects, cp/mv/tee/sed -i operands and similar). Reading or mentioning those paths passes.
@@ -64,7 +66,7 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 - `echo x > ~/.claude/hooks/a.sh`: prompts. `cat ~/.claude/hooks/a.sh`: passes.
 - Dial at `less`: `git push origin feat` is denied.
 - `git push origin HEAD:main` and `git commit --no-verify`: denied at both levels.
-- `git commit -m "mention --no-verify"`: passes.
+- `git commit -m "mention --no-verify"`: passes, also when the message comes from a heredoc in `$(...)`.
 
 **Configure**
 
@@ -100,6 +102,27 @@ Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is gr
 | `cd ~/Github/x && gh pr merge 12 --squash` (no `-R`), reviewed and green | allow; repo read from `x`'s GitHub `origin` |
 | Two `cd`s or a `pushd` before the merge without `-R`, or a directory with no GitHub `origin` | ask |
 | A shell variable instead of a literal PR number | ask |
+
+</details>
+
+### `block-secrets`
+
+Denies a tool call whose input holds a literal credential.
+
+| When it runs | PreToolUse on `Bash`, `Write`, `Edit`, `MultiEdit`, `NotebookEdit` and MCP tools, `onFailure: block` |
+|---|---|
+| **Disable** | Remove its PreToolUse entry |
+| **Source** | [`block-secrets.sh`](../claude/hooks/block-secrets.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Scans every string in `tool_input` for AWS, GitHub, Anthropic, OpenAI, Slack, Stripe and Google keys, private key blocks, `Authorization` bearer tokens and JWTs.
+- Placeholders pass: a run of `x`, `...`, `EXAMPLE`, `placeholder`, `your_`, `<name>`.
+- One combined `grep -qE` decides the common case (about 14 ms); the per-pattern loop runs only on a hit.
+- The reason names the kind of secret, never the value.
+- Fails closed: missing `jq`, unparseable input or an unexpected error denies.
+- Fix a denial by reading the secret from a password manager or an env var instead of writing it into the call.
 
 </details>
 
@@ -346,7 +369,7 @@ Tells the session how its new PR gets reviewed and merged.
 
 Ticks the matching `TODO.md` line after a PR merges.
 
-| When it runs | PostToolUse on Bash (second entry in the example); ignores other commands |
+| When it runs | PostToolUse on Bash, `if: Bash(gh pr merge:*)` (second entry in the example) |
 |---|---|
 | **Disable** | Remove the second PostToolUse Bash entry |
 | **Source** | [`claude/skills/backlog/flip-todo-on-merge.sh`](../claude/skills/backlog/flip-todo-on-merge.sh) |
@@ -354,6 +377,7 @@ Ticks the matching `TODO.md` line after a PR merges.
 <details>
 <summary>Details and examples</summary>
 
+- The example extracts the PR number with portable `sed -nE`, no GNU `grep -P`.
 - After `gh pr merge <N>`, flips the matching open `- [ ]` line in the repo's `TODO.md` to `- [x]`.
 - `gh pr merge 154` ticks the TODO line that mentions PR 154.
 - Supports `--dry-run`.

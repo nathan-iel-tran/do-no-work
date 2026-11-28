@@ -36,6 +36,17 @@ expect openspec-autonomy.sh none  'git status & curl -s https://x -o /tmp/x'
 expect openspec-autonomy.sh none  'git fetch --upload-pack=/tmp/x origin'
 expect openspec-autonomy.sh none  'git log --output=/tmp/x'
 expect openspec-autonomy.sh none  $'git status\ncurl -s https://x'
+expect openspec-autonomy.sh none  'git status && cd /usr && git status'
+expect openspec-autonomy.sh none  'git -C /usr status'
+expect openspec-autonomy.sh none  'git status;cd /usr'
+expect openspec-autonomy.sh allow 'git status && cd /tmp/x && git status'
+expect openspec-autonomy.sh allow "cd $tmp/spec && git status"
+expect openspec-autonomy.sh none  'git commit -m "pass it on"'
+expect openspec-autonomy.sh none  'git commit -m "mail me"'
+expect openspec-autonomy.sh none  'git log --grep=x;git log --grep "pass x"'
+expect openspec-autonomy.sh allow 'git commit -m "bypass the cache"'
+expect openspec-autonomy.sh allow 'git commit -m "email the team"'
+expect openspec-autonomy.sh allow 'git commit -m "compass x"'
 expect gate-self-merge.sh   ask   'gh pr merge 5 && gh pr merge 6'
 expect gate-self-merge.sh   ask   'cd a && cd b && gh pr merge 5'
 expect autonomy-gate.sh deny 'echo less > ~/.claude/autonomy-level'
@@ -48,6 +59,9 @@ expect autonomy-gate.sh ask  'chmod -x ~/.claude/hooks/gate-self-merge.sh'
 expect autonomy-gate.sh ask  "sed -i 's/a/b/' ~/.claude/hooks/autonomy-gate.sh"
 expect autonomy-gate.sh deny 'echo less | tee ~/.claude/autonomy-level'
 expect autonomy-gate.sh ask  'vim ~/.claude/hooks/x.sh'
+expect autonomy-gate.sh ask  $'rm ~/.cl\\\naude/hooks/x'
+expect autonomy-gate.sh ask  $'echo x > ~/.claude/auton\\\nomy-level'
+expect autonomy-gate.sh deny  $'git pu\\\nsh origin main'
 expect autonomy-gate.sh deny 'cd ~/.claude && echo x > autonomy-level'
 expect autonomy-gate.sh ask  'cd ~/.claude/hooks; sed -i s/a/b/ autonomy-gate.sh'
 expect autonomy-gate.sh ask  'ln -sf /tmp/x ~/.claude/hooks/autonomy-gate.sh'
@@ -139,6 +153,32 @@ expect autonomy-gate.sh deny  $'cat <<EOF |\nsh\ngit push origin main\nEOF'
 expect autonomy-gate.sh deny  $'cat <<EOF \\\n| sh\ngit push origin main\nEOF'
 expect gate-self-merge.sh ask  $'# <<EOF\ngh pr merge 5\nEOF'
 expect autonomy-gate.sh none  $'cat > x <<EOF # a comment\ndocs: git push origin main\nEOF'
+expect autonomy-gate.sh none  $'git commit -m "$(cat <<\'EOF\'\nfix: x\n\nmentions --no-verify, SKIP=gitleaks and git push origin main\nEOF\n)"'
+expect autonomy-gate.sh none  $'git commit -m "$(cat <<EOF\nmentions git push origin main\nEOF\n)"'
+expect autonomy-gate.sh deny  $'git commit -m "$(cat <<EOF\n$(git push origin main)\nEOF\n)"'
+expect autonomy-gate.sh deny  $'git commit --no-verify -m "$(cat <<\'EOF\'\nx\nEOF\n)"'
+expect autonomy-gate.sh deny  $'git commit -m "$(cat <<\'EOF\'\nx\nEOF\n)" && git push origin main'
+expect autonomy-gate.sh deny  $'git commit -m "$(cat <<\'EOF\'\nno terminator\n)"\ngit push origin main'
+expect autonomy-gate.sh deny  $'echo "$(bash <<EOF\ngit push origin main\nEOF\n)"'
+expect autonomy-gate.sh deny  $'echo "$(true) <<EOF"\ngit push origin main'
+expect autonomy-gate.sh deny  $'echo "$((1<<EOF))"\ngit push origin main'
+expect autonomy-gate.sh deny  $'echo "a $(echo "<<EOF") b"\ngit push origin main'
+
+big_commit() {
+  awk 'BEGIN { for (i = 0; i < 1700; i++) print "line " i " of a long body that mentions --no-verify and git push origin main" }' > "$tmp/big-body"
+  jq -n --rawfile b "$tmp/big-body" --arg t "$1" --arg d "$tmp/spec" \
+    '{tool_input:{command:("git commit -m \"$(cat <<'"'"'EOF'"'"'\n" + $b + "EOF\n)\"" + $t)},cwd:$d}'
+}
+now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
+for tail_cmd in "" $'\ngit push origin main'; do
+  start=$(now_ms)
+  got=$(big_commit "$tail_cmd" | bash "$HOOKS/autonomy-gate.sh" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecision // empty')
+  got=${got:-none}
+  ms=$(( $(now_ms) - start ))
+  want=none; [ -n "$tail_cmd" ] && want=deny
+  if [ "$got" = "$want" ] && [ "$ms" -lt 2000 ]; then echo "ok   autonomy-gate.sh [100 KB commit body, tail='${tail_cmd:+push}'] -> $want in ${ms}ms"
+  else echo "FAIL autonomy-gate.sh [100 KB commit body, tail='${tail_cmd:+push}'] -> $got in ${ms}ms (want $want under 2000ms)"; fail=1; fi
+done
 
 nopy="$tmp/nopy"; mkdir -p "$nopy"
 for b in jq cat dirname tr grep bash; do ln -sf "$(command -v "$b")" "$nopy/$b"; done
@@ -210,6 +250,9 @@ wired "go-check async" '[.hooks.PostToolUse[].hooks[] | select(.command | test("
 wired "go-check asyncRewake" '[.hooks.PostToolUse[].hooks[] | select(.command | test("go-check.sh")) | .asyncRewake] | first' 'true'
 wired "autonomy-gate onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("autonomy-gate.sh")) | .onFailure] | first' 'block'
 wired "gate-self-merge onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("gate-self-merge.sh")) | .onFailure] | first' 'block'
+wired "block-secrets matcher" '[.hooks.PreToolUse[] | select(.hooks[].command | test("block-secrets.sh")) | .matcher] | first' 'Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__.*'
+wired "block-secrets onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("block-secrets.sh")) | .onFailure] | first' 'block'
+wired "flip-todo if" '[.hooks.PostToolUse[].hooks[] | select(.command | test("flip-todo-on-merge")) | .if] | first' 'Bash(gh pr merge:*)'
 fakegh="$tmp/fakegh"; mkdir -p "$fakegh"
 cat > "$fakegh/gh" <<'GH'
 #!/bin/bash

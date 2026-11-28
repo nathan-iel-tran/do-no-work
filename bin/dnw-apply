@@ -16,6 +16,7 @@ set -euo pipefail
 
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/do-no-work"
 GUARD_FILES="claude/hooks/autonomy-gate.sh
+claude/hooks/autonomy_gate.py
 claude/hooks/autonomy-toggle.sh
 claude/hooks/gate-self-merge.sh
 claude/hooks/openspec-autonomy.sh

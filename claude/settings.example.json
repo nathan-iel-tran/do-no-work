@@ -42,6 +42,16 @@
         ]
       },
       {
+        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/block-secrets.sh",
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
           {
@@ -118,7 +128,8 @@
           },
           {
             "type": "command",
-            "command": "jq -r '.tool_input.command' | { read -r cmd; echo \"$cmd\" | grep -q 'gh pr merge' && { pr=$(echo \"$cmd\" | grep -oP 'gh pr merge \\K[0-9]+' || true); if [ -n \"$pr\" ]; then ~/.claude/skills/backlog/flip-todo-on-merge.sh \"$pr\"; else ~/.claude/skills/backlog/flip-todo-on-merge.sh; fi; }; true; }",
+            "command": "jq -r '.tool_input.command' | { cmd=$(cat); pr=$(printf '%s' \"$cmd\" | sed -nE 's/.*gh pr merge[[:space:]]+([0-9]+).*/\\1/p' | head -1); ~/.claude/skills/backlog/flip-todo-on-merge.sh $pr; true; }",
+            "if": "Bash(gh pr merge:*)",
             "statusMessage": "Flipping merged TODO..."
           }
         ]

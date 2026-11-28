@@ -171,7 +171,7 @@ Installs merged main onto this machine, and alerts you when a guard hook changed
 
 Output: `applied 1a2b3c4..5d6e7f8, 3 files changed, overlay seeded no, guard change no, doctor 0 fail / 1 warn`.
 
-**Guard alert.** If `autonomy-gate.sh`, `autonomy-toggle.sh`, `gate-self-merge.sh`, `openspec-autonomy.sh`, `push-guard.py` or `settings.example.json` changed since the last applied commit:
+**Guard alert.** If `autonomy-gate.sh`, `autonomy_gate.py`, `autonomy-toggle.sh`, `gate-self-merge.sh`, `openspec-autonomy.sh`, `push-guard.py` or `settings.example.json` changed since the last applied commit:
 
 - it appends `<ISO time> <old>..<new> <files>` to `audit.log` in the same state dir
 - it DMs you `do-no-work applied <old>..<new>: guard hooks changed: <files>. Audit: <path>` through `claude-notify.sh --message`
