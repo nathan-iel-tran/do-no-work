@@ -14,6 +14,7 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 | [`block-secrets`](#block-secrets) | PreToolUse: `Bash\|Write\|Edit\|MultiEdit\|NotebookEdit\|mcp__.*` | Deny a literal credential in any tool input (deny) |
 | [`openspec-autonomy`](#openspec-autonomy) | PreToolUse: `Bash` | Skip prompts for reversible commands in OpenSpec repos (allow, else no opinion) |
 | [`protect-lint-config`](#protect-lint-config) | PreToolUse: `Edit\|Write\|MultiEdit` | Ask before lint, format or type-check config changes (ask) |
+| [`worktree-guard`](#worktree-guard) | PreToolUse: `Edit\|Write\|MultiEdit\|Bash\|Agent` | Keep work out of primary checkouts; keep worktree agents off stale bases (ask, deny) |
 | [`autonomy-toggle`](#autonomy-toggle) | UserPromptSubmit | Flip the dial on "go less" and "go full" |
 | [`claude-notify`](#claude-notify) | PermissionRequest, Notification: `idle_prompt` for Notification | Discord DM when a session needs you |
 | [`session-context`](#session-context) | SessionStart | Inject last daily-log entry, active todos, HANDOFF |
@@ -181,6 +182,37 @@ Asks before an edit touches lint, format or type-check config, because agents di
 - Adding `"noImplicitAny": false` to `tsconfig.json` asks with "lint/type config change: fix the code instead, or confirm".
 - Editing `src/app.ts` does not ask.
 - No env vars. Add file names to `is_plain_config` to extend it.
+
+</details>
+
+### `worktree-guard`
+
+Keeps implementation in worktrees. Asks before an edit or a history-rewriting git command lands in a primary checkout, and denies worktree agents cut from a stale primary.
+
+| When it runs | PreToolUse on `Edit\|Write\|MultiEdit\|Bash\|Agent` |
+|---|---|
+| **Disable** | Remove its PreToolUse entry |
+| **Source** | [`worktree-guard.sh`](../claude/hooks/worktree-guard.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+A primary checkout is one where `--git-dir` equals `--git-common-dir`, under `~/Github`, and not listed in `push-main-allow.txt` beside the hook (the file `push-guard.py` reads for repos that go straight to `main`). Linked worktrees, including agent worktrees, never trigger it. Paths outside `~/Github` exit before any git call.
+
+| Action | Result |
+|---|---|
+| Edit, Write or MultiEdit of a tracked file in a primary checkout | ask, with the `git worktree add` command |
+| New untracked file, missing file, file outside a repo | no opinion |
+| Bash `git stash`, `checkout`, `switch`, `reset`, `restore` or `commit` in a primary checkout with tracked changes | ask |
+| `git status`, `log`, `diff`, `fetch`, `show`, `stash list`, `worktree ...`, or any git in a clean checkout | no opinion |
+| Agent with `isolation: "worktree"` while the primary checkout is off the default branch | deny: `git -C <repo> fetch && git -C <repo> switch <default>` |
+| The same agent while the primary checkout is behind `origin/<default>` after an 8 second fetch | deny: `git -C <repo> pull --ff-only` |
+| Fetch fails (offline), no default branch found | no opinion |
+
+- Example: an agent runs `git stash` in a primary checkout where you have uncommitted edits. You get the prompt instead of losing the work.
+- The Bash match reads the command after heredoc bodies are stripped, so a commit message that says `git commit` does not fire it. `cd` is not followed; `git -C <dir>` is.
+- No `onFailure: block`: a crash lets the call through. Without `jq` it does nothing.
+- The default branch is `origin/HEAD`, else `origin/main`, else `origin/master`. The fetch is killed after 8 seconds and counts as failed.
 
 </details>
 

@@ -1,0 +1,1 @@
+Add the `worktree-guard` PreToolUse hook: asks before editing a tracked file or running a mutating git command in a dirty primary checkout under `~/Github`, and denies worktree-isolated agents spawned from a primary checkout that is off the default branch or behind origin

@@ -142,7 +142,7 @@ The wiring for every hook, plus permissions, statusline, sandbox and auto mode e
 |---|---|
 | `permissions.deny` | rm, sudo, push to main or master, force push, `--admin` merge, edits to settings and the dial |
 | `permissions.ask` | Edits to hooks |
-| `hooks` | All [hooks](hooks.md). `autonomy-gate`, `gate-self-merge` and `block-secrets` carry `onFailure: block`, so a crashed guard blocks the call. `go-check` is `async` + `asyncRewake` |
+| `hooks` | All [hooks](hooks.md). `autonomy-gate`, `gate-self-merge` and `block-secrets` carry `onFailure: block`, so a crashed guard blocks the call. `go-check` is `async` + `asyncRewake`. `worktree-guard` has no `onFailure` |
 | `statusLine` | [`pstack-budget-statusline`](scripts.md#pstack-budget-statusline) |
 | `sandbox` | OS sandbox with `denyRead` for `~/.password-store`, `~/.gnupg`, `~/.ssh`, and a strict network allowlist |
 | `autoMode.environment` | Starts with `$defaults` plus your own lines (user settings only) |
