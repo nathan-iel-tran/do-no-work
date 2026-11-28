@@ -7,7 +7,7 @@ fail=0
 
 scan() {
   local name="$1" pattern="$2" hits
-  hits=$(git ls-files bin scripts tests install.sh claude/hooks |
+  hits=$(git ls-files bin scripts tests install.sh claude/hooks claude/settings.example.json |
     grep -v '^tests/portability_test.sh$' |
     xargs grep -nE -- "$pattern" 2>/dev/null || true)
   if [ -n "$hits" ]; then
@@ -19,7 +19,22 @@ scan() {
   fi
 }
 
-scan "no grep -P (BSD grep lacks it)" 'grep +-[a-zA-Z]*P'
+scan "no grep -P in scripts, hooks or the settings example (BSD grep lacks it)" 'grep +-[a-zA-Z]*P'
 scan "no string compare on wc -l (BSD wc pads)" '"\$\(wc -l[^)]*\)" *!?= '
 scan "no escaped quotes inside \${var:-default} (bash 3.2 keeps the backslashes)" '\$\{[A-Za-z_]+:-[^}]*\\"'
+
+bre_hits=""
+for f in $(git ls-files 'claude/hooks/*.sh' 'bin/*' install.sh); do
+  head -1 "$f" | grep -q bash || continue
+  vars=$(grep -oE '=~ +"?\$\{?[A-Za-z_][A-Za-z_0-9]*' "$f" | grep -oE '[A-Za-z_][A-Za-z_0-9]*$' | sort -u | paste -sd'|' - || true)
+  hits=$(grep -nE -- "=~.*\\\\b${vars:+|^[[:space:]]*($vars)[+]?=.*\\\\b}" "$f" || true)
+  [ -n "$hits" ] && bre_hits+=$(printf '%s\n' "$hits" | sed "s#^#$f:#")$'\n'
+done
+if [ -n "$bre_hits" ]; then
+  echo "FAIL no \\b in a bash [[ =~ ]] pattern (bash 3.2 on macOS has no word boundary; use (^|[^[:alnum:]_]))"
+  printf '%s' "$bre_hits" | sed 's/^/     /'
+  fail=1
+else
+  echo "ok   no \\b in a bash [[ =~ ]] pattern (bash 3.2 on macOS has no word boundary)"
+fi
 exit $fail
