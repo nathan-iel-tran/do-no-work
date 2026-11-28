@@ -1,12 +1,18 @@
 #!/bin/bash
-# Turn Claude's structured review result into a PR comment and, only on a clean
-# PASS for the commit that was reviewed, the REVIEWED label. Fails closed.
-#
-# Env: REPO (owner/name), PR (number), EXPECTED_SHA (head commit the job started on),
-#      STRUCTURED_OUTPUT (JSON from the action: {verdict, summary, findings[]}).
-#      GH overrides the gh binary (tests).
-# Exit 0 only when the label was applied.
 set -euo pipefail
+
+case "${1:-}" in
+  -h | --help)
+    cat <<'USAGE'
+Turn Claude's structured review result into a PR comment and, only on a clean PASS for the
+commit that was reviewed, the REVIEWED label. Fails closed. Exit 0 only when the label was applied.
+Env: REPO (owner/name), PR (number), EXPECTED_SHA (head commit the job started on),
+     STRUCTURED_OUTPUT (JSON from the action: {verdict, summary, findings[]}).
+     GH overrides the gh binary (tests).
+USAGE
+    exit 0
+    ;;
+esac
 
 GH="${GH:-gh}"
 : "${REPO:?}" "${PR:?}" "${EXPECTED_SHA:?}"
@@ -28,7 +34,6 @@ findings=$(printf '%s' "$out" | jq -r '(.findings // [])[] | "- " + .')
 body=$(printf '## Claude review\n\n%s\n\n%s\n\nReviewed commit: `%s`\n\nVERDICT: %s\n' \
   "$summary" "$findings" "$EXPECTED_SHA" "$verdict")
 
-# A failed comment must not hide the verdict, but it is surfaced.
 printf '%s' "$body" | "$GH" pr comment "$PR" -R "$REPO" --body-file - \
   || echo "::warning::could not post the review comment"
 

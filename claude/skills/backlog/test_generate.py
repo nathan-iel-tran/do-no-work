@@ -27,9 +27,7 @@ class TestExtractIds:
         assert "sec-48" in ids
 
     def test_date_not_matched(self):
-        # dates like 2026-08-01 start with digits — must NOT match as change-id
         ids = extract_ids("Added 2026-08-01 to schedule")
-        # numeric-prefix tokens must not appear as change-ids
         change_ids = [i for i in ids if not i.startswith("#")]
         for ci in change_ids:
             assert not ci[0].isdigit(), f"Date fragment matched as change-id: {ci}"
@@ -43,7 +41,6 @@ class TestExtractIds:
         assert "feat-142" in ids
 
     def test_short_prefix_excluded(self):
-        # single-char prefix like "a-1" should NOT match (prefix must be >= 2 chars)
         ids = extract_ids("something a-1 in prose")
         change_ids = [i for i in ids if not i.startswith("#")]
         assert "a-1" not in change_ids
@@ -93,7 +90,6 @@ class TestAnnotateLine:
         }
         result = annotate_line("Resolves #45 and ci-124", index)
         assert "likely-done" in result
-        # ensure only one annotation appended
         assert result.count("likely-done") == 1
 
     def test_no_ids_in_line(self):

@@ -1,5 +1,4 @@
 #!/bin/bash
-# Feeds JSON to stop-gate and protect-lint-config in temp repos and checks decisions.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOKS="$REPO/claude/hooks"

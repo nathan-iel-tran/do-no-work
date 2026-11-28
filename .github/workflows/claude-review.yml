@@ -1,7 +1,6 @@
-# Reusable workflow: Claude reviews a PR and applies REVIEWED only on a clean
-# PASS for the exact head commit. Any new push removes the label first.
-# Caller: see examples/claude-review-caller.yml (trigger: pull_request, never pull_request_target).
 name: claude-review
+
+# Callers must trigger on pull_request, never pull_request_target: https://securitylab.github.com/resources/github-actions-preventing-pwn-requests/
 
 on:
   workflow_call:
@@ -34,10 +33,9 @@ jobs:
   review:
     runs-on: ${{ fromJSON(inputs.runs-on) }}
     timeout-minutes: 15
-    # No id-token: auth is the OAuth token plus github_token below, not the Claude GitHub App.
     permissions:
       contents: read
-      pull-requests: write # comment + add/remove REVIEWED label on the PR
+      pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}

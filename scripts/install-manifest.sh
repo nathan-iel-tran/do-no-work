@@ -1,10 +1,18 @@
 #!/bin/bash
-# Print "src<TAB>dst<TAB>origin" for every file install.sh places. Shared by install.sh and bin/dnw-doctor.
-# origin is "repo" or "overlay". A file under the overlay root ($DOTFILES_OVERLAY, default
-# ~/.config/do-no-work/overlay) replaces the repo file at the same relative path; overlay-only
-# files under known dirs are added. A skill dir touched by the overlay is listed per file.
-# Usage: install-manifest.sh [REPO]   (dst paths are rooted at $HOME)
 set -euo pipefail
+
+case "${1:-}" in
+  -h | --help)
+    cat <<'USAGE'
+Usage: install-manifest.sh [REPO]   (dst paths are rooted at $HOME)
+Prints "src<TAB>dst<TAB>origin" for every file install.sh places; origin is "repo" or "overlay".
+A file under the overlay root ($DOTFILES_OVERLAY, default ~/.config/do-no-work/overlay) replaces the
+repo file at the same relative path; overlay-only files under known dirs are added.
+A skill dir touched by the overlay is listed per file.
+USAGE
+    exit 0
+    ;;
+esac
 
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/overlay-lib.sh
@@ -31,7 +39,6 @@ dst_for() {
   esac
 }
 
-# An overlay file on a non-overlayable path is never applied; warn and fall back to the repo file.
 ignore_overlay() {
   [ -f "$OV/$1" ] || return 1
   overlayable "$1" && return 1

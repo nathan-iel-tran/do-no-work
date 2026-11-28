@@ -1,11 +1,4 @@
 #!/bin/bash
-# Stop hook: block the stop while the repo's fast check fails.
-# Check, first match wins: $CLAUDE_STOP_GATE_CMD, .claude/stop-gate (one line), auto-detect.
-# Repo-defined checks (.claude/stop-gate, auto-detect) run only when origin is owned by a
-# GitHub user/org in CLAUDE_STOP_GATE_OWNERS (space-separated), so a cloned repo can't run code.
-# Env: CLAUDE_STOP_GATE_TIMEOUT (seconds, default 120).
-# Allows the stop when not in git, the tree is clean, the tree matches the last passing run, the tree is unchanged since
-# the session's first tool call there (run with --baseline from PreToolUse), or the same failure repeats under stop_hook_active.
 set -uo pipefail
 export PATH="/usr/local/go/bin:$HOME/go/bin:$PATH"
 

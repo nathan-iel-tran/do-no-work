@@ -1,5 +1,4 @@
 #!/bin/bash
-# Installs into a throwaway HOME, then checks dnw-doctor's report before and after drift.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DOC="$REPO/bin/dnw-doctor"

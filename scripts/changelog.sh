@@ -1,12 +1,17 @@
 #!/bin/bash
-# Usage: scripts/changelog.sh next <feat|fix|docs|chore>
-#        scripts/changelog.sh check
-#        scripts/changelog.sh compile [--version vX.Y.Z]
-# Changelog fragments: one changelog.d/<type-N>.md per PR, merged into CHANGELOG.md at release.
 set -euo pipefail
 
 TYPES="feat fix docs chore"
 NAME_RE='^(feat|fix|docs|chore)-[0-9]+\.md$'
+
+usage() {
+  cat <<'USAGE'
+Usage: scripts/changelog.sh next <feat|fix|docs|chore>
+       scripts/changelog.sh check
+       scripts/changelog.sh compile [--version vX.Y.Z]
+Changelog fragments: one changelog.d/<type-N>.md per PR, merged into CHANGELOG.md at release.
+USAGE
+}
 
 root() { git rev-parse --show-toplevel 2>/dev/null || pwd; }
 
@@ -128,7 +133,8 @@ main() {
     next) shift; cmd_next "$@" ;;
     check) cmd_check ;;
     compile) shift; cmd_compile "$@" ;;
-    *) sed -n '2,4p' "$0" >&2; return 2 ;;
+    -h|--help) usage; return 0 ;;
+    *) usage >&2; return 2 ;;
   esac
 }
 

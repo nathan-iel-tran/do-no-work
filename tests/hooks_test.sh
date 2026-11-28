@@ -1,5 +1,4 @@
 #!/bin/bash
-# Feeds PreToolUse JSON to the permission hooks and checks their decisions.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOKS="$REPO/claude/hooks"

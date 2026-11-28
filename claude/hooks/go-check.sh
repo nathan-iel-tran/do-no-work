@@ -1,6 +1,5 @@
 #!/bin/bash
-# PostToolUse hook, wired async + asyncRewake: silent on success; on failure prints a report to
-# stderr and exits 2 so Claude Code wakes the session with it. Tests stay with stop-gate.
+# With asyncRewake, exit 2 plus stderr wakes the session: https://code.claude.com/docs/en/hooks
 set -uo pipefail
 export PATH="$PATH:/usr/local/go/bin:$HOME/go/bin"
 

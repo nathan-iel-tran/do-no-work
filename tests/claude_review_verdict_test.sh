@@ -1,5 +1,4 @@
 #!/bin/bash
-# Tests for scripts/claude-review-verdict.sh. Run: bash tests/claude_review_verdict_test.sh
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
@@ -8,7 +7,6 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 failures=0
 
-# Stub gh: logs every call, answers `pr view` with $STUB_HEAD (or fails if unset).
 cat > "$work/gh" <<'STUB'
 #!/bin/bash
 cat >/dev/null 2>&1 || true
@@ -20,7 +18,6 @@ fi
 STUB
 chmod +x "$work/gh"
 
-# run <name> <want-exit> <want-label:yes|no> <structured-output> [head-sha]
 run() {
   local name="$1" want="$2" want_label="$3" out="$4" head="${5-abc123}"
   local got=0 label=no

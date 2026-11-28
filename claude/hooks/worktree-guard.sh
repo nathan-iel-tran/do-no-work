@@ -1,5 +1,4 @@
 #!/bin/bash
-# Keeps implementation out of primary checkouts and worktree agents off stale bases. Silent unless it objects.
 set -uo pipefail
 
 command -v jq >/dev/null 2>&1 || exit 0
@@ -27,7 +26,6 @@ allowlisted() {
   return 1
 }
 
-# Sets TOP and succeeds only for a primary checkout under ROOT that is not allowlisted.
 primary_top() {
   local out gitdir common
   out=$(git -C "$1" rev-parse --path-format=absolute --git-dir --git-common-dir --show-toplevel 2>/dev/null) || return 1

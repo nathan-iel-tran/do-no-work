@@ -1,9 +1,5 @@
 #!/bin/bash
-# claude-notify: Discord DM when a Claude Code session needs a human.
-# Events: PermissionRequest (tool + command) and Notification idle_prompt.
-# Notify-only: prints nothing on stdout, so no permission decision is made.
-# `claude-notify.sh --message "<text>"` sends one arbitrary DM synchronously (exit 1 if it could not be sent).
-# Always exits 0. Works on bash 3.2 (macOS) and GNU bash (WSL).
+# Empty stdout from a PermissionRequest hook makes no permission decision: https://code.claude.com/docs/en/hooks
 
 ENV_FILE="${CLAUDE_NOTIFY_ENV:-$HOME/.config/claude-notify/env}"
 STATE_DIR="${CLAUDE_NOTIFY_STATE:-$HOME/.local/state/claude-notify}"
@@ -35,7 +31,7 @@ main() {
 
 log() { printf '%s %s\n' "$(date '+%Y-%m-%dT%H:%M:%S')" "$1" >>"$LOG" 2>/dev/null; }
 
-dedupe() {  # one DM per session per window
+dedupe() {
   local stamp="$STATE_DIR/last-$1" now last
   now="$(date +%s)"
   last="$(cat "$stamp" 2>/dev/null)"
@@ -51,7 +47,7 @@ try: print(json.load(sys.stdin).get("id",""))
 except Exception: print("")' 2>/dev/null
 }
 
-bot_post() {  # bot_post <url> <payload>; token via --config stdin, never argv
+bot_post() {
   printf 'header = "Authorization: Bot %s"\n' "$DISCORD_BOT_TOKEN" \
     | "$CURL" -s --fail -X POST "$1" -H 'Content-Type: application/json' \
         -H 'User-Agent: DiscordBot (claude-notify, 1.0)' --max-time 5 \
@@ -60,7 +56,7 @@ bot_post() {  # bot_post <url> <payload>; token via --config stdin, never argv
 
 send() {
   local msg="$1" chan sent payload
-  # shellcheck disable=SC1090
+  # shellcheck disable=SC1090 # env file path is set at runtime
   . "$ENV_FILE" 2>/dev/null
   if [ -z "${DISCORD_BOT_TOKEN:-}" ] || [ -z "${DISCORD_OWNER_ID:-}" ]; then
     log "env file missing DISCORD_BOT_TOKEN/DISCORD_OWNER_ID"; return 1

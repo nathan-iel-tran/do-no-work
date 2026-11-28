@@ -1,5 +1,4 @@
 #!/bin/bash
-# Runs precommit-install against temp repos with a fake pre-commit on PATH.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOK="$REPO/claude/hooks/precommit-install.sh"

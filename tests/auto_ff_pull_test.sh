@@ -1,5 +1,4 @@
 #!/bin/bash
-# Runs auto-ff-pull against temp clones of a temp bare origin.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOK="$REPO/claude/hooks/auto-ff-pull.sh"

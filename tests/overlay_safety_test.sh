@@ -1,6 +1,4 @@
 #!/bin/bash
-# Overlay safety: seeding never copies hooks/tests, the manifest ignores non-overlayable overlay files,
-# provenance is recorded, and dnw-doctor warns when a shadowed repo file changes.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0

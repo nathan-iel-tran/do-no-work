@@ -1,17 +1,17 @@
 #!/bin/bash
-# flip-todo-on-merge.sh — flip matching open TODO.md checkbox to [x] when a PR merges.
-# Usage:
-#   ./flip-todo-on-merge.sh [PR_NUMBER] [--dry-run]
-#   echo '{"tool":"Bash","tool_input":{"command":"gh pr merge 154 --merge"}}' | ./flip-todo-on-merge.sh [--dry-run]
-# PostToolUse hook: reads stdin JSON; falls back to CLI arg; falls back to most recent merged PR.
-
 set -euo pipefail
 
 log() { echo "[flip-todo] $*" >&2; }
 die() { echo "[flip-todo] ERROR: $*" >&2; exit 1; }
 
 usage() {
-  echo "Usage: $0 [PR_NUMBER] [--dry-run]" >&2
+  cat >&2 <<'USAGE'
+flip-todo-on-merge.sh - flip the matching open TODO.md checkbox to [x] when a PR merges.
+Usage:
+  ./flip-todo-on-merge.sh [PR_NUMBER] [--dry-run]
+  echo '{"tool":"Bash","tool_input":{"command":"gh pr merge 154 --merge"}}' | ./flip-todo-on-merge.sh [--dry-run]
+PostToolUse hook: reads stdin JSON; falls back to the CLI arg, then to the most recent merged PR.
+USAGE
   exit 1
 }
 
@@ -72,8 +72,6 @@ PR_BRANCH=$(echo "$PR_JSON" | python3 -c "import sys,json; d=json.load(sys.stdin
 log "PR title : ${PR_TITLE}"
 log "PR branch: ${PR_BRANCH}"
 
-# Change-ID priority: [fix-129] in title, then fix-129-... branch prefix,
-# then a bare fix-129 in the title as a last resort.
 extract_bracket_ids() {
   echo "$1" | grep -oP '(?<=\[)[a-z]+-\d+(?=\])' || true
 }

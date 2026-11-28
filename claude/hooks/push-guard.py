@@ -91,7 +91,7 @@ def strip_wrap(b, rest):
     if rest and rest[0] == "--":
         rest = rest[1:]
     if b in ("timeout",) and rest:
-        rest = rest[1:]  # duration
+        rest = rest[1:]
     return rest
 
 
@@ -381,7 +381,7 @@ def heredoc_ops(line):
     """Heredoc operators outside quotes and $((...)) arithmetic, in order. A `$(...)` inside
     double quotes is command context again, so `"$(cat <<'EOF'` opens a real heredoc."""
     ops, q, arith, i = [], "", 0, 0
-    subs = []  # (quote state to restore, open parens) per `$(` entered from inside double quotes
+    subs = []
     while i < len(line):
         c = line[i]
         if q:
@@ -454,7 +454,7 @@ def verdict(cmd, cwd, less):
     try:
         ctx = Ctx(cwd or os.getcwd(), less)
         scan(cmd, ctx, 0)
-    except Exception as e:  # fail closed: reported as ASK, never silently passed
+    except Exception as e:
         return f"ASK\tpush-guard could not parse command: {type(e).__name__}: {e}".replace('"', "'")
     for kind in ("MAIN", "HOOK", "PUSH", "MERGE", "ASK"):
         for k, why in ctx.found:

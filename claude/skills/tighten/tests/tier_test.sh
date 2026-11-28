@@ -1,5 +1,4 @@
 #!/bin/bash
-# Plain-bash tests for scripts/tier.sh. Run: bash tests/tier_test.sh
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 TIER="$HERE/../scripts/tier.sh"
@@ -7,7 +6,7 @@ TMP=$(mktemp -d)
 trap 'mv "$TMP" "${TMPDIR:-/tmp}/tighten-tier-test-$$" 2>/dev/null' EXIT
 pass=0 fail=0
 
-expect() { # <name> <expected tier> <numstat lines via stdin>
+expect() {
   local name=$1 want=$2 got json
   cat > "$TMP/numstat"
   json=$(bash "$TIER" --numstat "$TMP/numstat") || { echo "FAIL $name: tier.sh exited non-zero"; fail=$((fail+1)); return; }

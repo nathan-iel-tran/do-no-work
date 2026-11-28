@@ -1,5 +1,4 @@
 #!/bin/bash
-# Exercises scripts/public-safety-check.sh with synthetic values only.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHECK="$REPO/scripts/public-safety-check.sh"

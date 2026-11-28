@@ -1,10 +1,5 @@
 #!/bin/bash
-# OpenSpec standing autonomy (see CLAUDE.md), enforced as a hook.
-# Inside a repo with openspec/config.yaml, auto-ALLOW Bash so reversible ceremony
-# (commit, rebase, force-with-lease, worktree/branch cleanup, PR plumbing) doesn't prompt.
-# Falls through (no decision) on anything in the hard-stop list or outside an OpenSpec repo.
-# Deny rules in settings.json and other hooks (autonomy-gate deny, gate-self-merge ask)
-# still win: the most restrictive decision across hooks applies.
+# No output means no decision, and the most restrictive decision across hooks wins: https://code.claude.com/docs/en/hooks
 set -uo pipefail
 
 input=$(cat)
@@ -12,7 +7,6 @@ input=$(cat)
 cmd=${cmd%"${cmd##*[!$'\n']}"}
 [ -n "$cmd" ] && [ -n "$cwd" ] || exit 0
 
-# Autonomy dial: only in full mode.
 f="$HOME/.claude/autonomy-level"
 level=full; [ -e "$f" ] && { level=$(<"$f") 2>/dev/null; level=${level//[[:space:]]/}; }
 [ "$level" = "full" ] || exit 0
@@ -28,7 +22,6 @@ is_openspec() {
   [ -f "$top/openspec/config.yaml" ]
 }
 
-# A command that opens with `cd <dir>` runs there, not in the session cwd.
 lead=""; first=${cmd%%$'\n'*}
 [[ $first =~ ^[[:space:]]*cd[[:space:]]+([^[:space:];\&|]+) ]] && lead=${BASH_REMATCH[1]}
 lead="${lead/#\~/$HOME}"
@@ -39,8 +32,6 @@ else
   is_openspec "$cwd" || exit 0
 fi
 
-# Every directory the command moves into (cd X, git -C X) must also be an OpenSpec repo
-# or a scratch/temp dir.
 cdre='(^|[^[:alnum:]_])(cd|git[[:space:]]+-C)[[:space:]]+([^[:space:];&|)]+)'
 rest=$cmd
 while [[ $rest =~ $cdre ]]; do
@@ -51,7 +42,6 @@ while [[ $rest =~ $cdre ]]; do
   is_openspec "$d" || exit 0
 done
 
-# Hard stops: never auto-allow these. Fall through to normal permission handling.
 hard='(^|[;&|(`[:space:]])(rm|sudo|dd|mkfs|shred|ssh|scp|rsync)([[:space:]]|$)'
 hard+='|git[^;&|]*push[^;&|]*[[:space:]:/](main|master)([[:space:]]|$)'
 hard+='|git[^;&|]*push[^;&|]*[[:space:]](-f|--force)([[:space:]]|$)'
@@ -64,7 +54,6 @@ hard+='|\.claude/(settings|autonomy-level|hooks/)|settings(\.local)?\.json'
 hard+='|(^|[^[:alnum:]_])(pass|mail)[[:space:]]|send_message|sendmail'
 [[ $cmd =~ $hard ]] && exit 0
 
-# Allowlist: no pipes, substitution or redirects, and every segment starts with a known verb.
 case "$cmd" in *'|'*|*'`'*|*'$('*|*'>'*|*'<'*|*$'\n'*) exit 0 ;; esac
 case "${cmd//&&/}" in *'&'*) exit 0 ;; esac
 [[ $cmd =~ --(upload-pack|receive-pack|exec|output)([=[:space:]]|$) ]] && exit 0

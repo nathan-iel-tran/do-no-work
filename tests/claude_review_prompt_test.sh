@@ -1,5 +1,4 @@
 #!/bin/bash
-# Checks the claude-review prompt carries the proof and comment review rules. Run: bash tests/claude_review_prompt_test.sh
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1

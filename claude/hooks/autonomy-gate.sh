@@ -1,6 +1,4 @@
 #!/bin/bash
-# Autonomy dial enforcement + tamper guard. Runs on EVERY Bash call. Fork-free fast exit when the
-# command text cannot trigger any check; otherwise one python process (autonomy_gate.py) decides.
 set -uo pipefail
 IFS= read -r -d '' input
 if ! command -v jq >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then

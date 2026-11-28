@@ -1,11 +1,4 @@
 #!/bin/bash
-# Fails if tracked files contain personal data that must not enter this public repo.
-# Usage: scripts/public-safety-check.sh [file...]   (no args: every tracked file)
-# Sources: builtin generic patterns; values derived from this machine ($USER, git
-# user.email/user.name); a private list (one ERE per line, # comments) at
-# ${PUBLIC_SAFETY_DENY:-$HOME/.config/do-no-work/public-safety-deny), or in CI the
-# PUBLIC_SAFETY_DENY_LIST env var. Private patterns are never printed.
-# A line containing "public-safety: allow" is skipped.
 set -euo pipefail
 
 SELF="scripts/public-safety-check.sh"
@@ -93,8 +86,21 @@ collect_files() {
     done
 }
 
+usage() {
+  cat <<'USAGE'
+Fails if tracked files contain personal data that must not enter this public repo.
+Usage: scripts/public-safety-check.sh [file...]   (no args: every tracked file)
+Sources: builtin generic patterns; values derived from this machine ($USER, git
+user.email/user.name); a private list (one ERE per line, # comments) at
+${PUBLIC_SAFETY_DENY:-$HOME/.config/do-no-work/public-safety-deny), or in CI the
+PUBLIC_SAFETY_DENY_LIST env var. Private patterns are never printed.
+A line containing "public-safety: allow" is skipped.
+USAGE
+}
+
 main() {
   local files=() f found=0 src
+  case "${1:-}" in -h|--help) usage; return 0 ;; esac
   while IFS= read -r f; do files+=("$f"); done < <(collect_files "$@")
   [ "${#files[@]}" -gt 0 ] || exit 0
   builtin_patterns >"$tmp/builtin"

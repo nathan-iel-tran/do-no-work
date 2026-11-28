@@ -1,6 +1,4 @@
 #!/bin/bash
-# block-secrets: literal credentials in any tool input are denied, placeholders and ordinary text are not.
-# Token-shaped test values are built by concatenation so this file never holds one whole.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOK="$REPO/claude/hooks/block-secrets.sh"
