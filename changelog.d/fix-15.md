@@ -1,1 +1,1 @@
-guard hooks are 3 to 40x faster: autonomy-gate exits without forking when a command cannot trigger a check and otherwise runs one python process, a heredoc commit body no longer takes minutes or trips the guards, openspec-autonomy and the new packaged block-secrets hook run in about 10 ms, and the merge-TODO hook no longer needs GNU grep
+gate-self-merge resolves the repo from a leading cd or the session cwd instead of prompting on any cd
