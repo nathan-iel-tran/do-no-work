@@ -98,7 +98,8 @@ Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is gr
 | `gh pr merge 12 -R owner/repo --squash` with `REVIEWED` and green checks | allow |
 | Red check, no label, or no checks at all | ask |
 | A second `gh pr merge` in the same command | ask |
-| `cd` or `git -C` in the command | ask |
+| `cd ~/Github/x && gh pr merge 12 --squash` (no `-R`), reviewed and green | allow; repo read from `x`'s GitHub `origin` |
+| Two `cd`s or a `pushd` before the merge without `-R`, or a directory with no GitHub `origin` | ask |
 | A shell variable instead of a literal PR number | ask |
 
 </details>
