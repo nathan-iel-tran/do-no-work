@@ -32,7 +32,6 @@ patterns=(
 # A match containing any of these is a placeholder, not a credential.
 placeholder='x{6,}|X{6,}|\.\.\.|EXAMPLE|example|placeholder|your[_-]|<[a-z_-]+>|0{10,}|\*{4,}'
 
-# One grep over every pattern; the per-pattern loop below only runs when something matches.
 all_re=""
 for entry in "${patterns[@]}"; do all_re+="${all_re:+|}(${entry#*|})"; done
 if ! printf '%s' "$text" | grep -qE -- "$all_re"; then finished=1; exit 0; fi
