@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Gate fast path and single process
-`autonomy-gate` SHALL make no decision, without starting any process, when the payload is under 20000 bytes, the dial file is absent or readable, and the JSON-escaped command contains none of: `push`, `merge`, `api`, `graphql`, `update-ref`, `commit`, `verify`, `hookspath`, `SKIP=`, `HUSKY=`, `GIT_CONFIG`, `alias`, `claude`, `autonomy-level` (case-insensitive, quotes and backslashes removed), `$'`, `\u` or `\/`. Otherwise it SHALL run one python process, `autonomy_gate.py`, that strips data heredocs, runs the tamper scan, reads the dial and asks `push-guard.py` for the verdict, with decisions and reasons identical to those described by the other requirements. `push-guard.py` SHALL keep its `--strip` and `--less` command-line forms, which `gate-self-merge` uses. Missing `jq` or `python3` SHALL be answered with `ask`.
+`autonomy-gate` SHALL make no decision, without starting any process, when the payload is under 20000 bytes, the dial file is absent or readable, and the JSON-escaped command contains none of: `push`, `merge`, `api`, `graphql`, `update-ref`, `commit`, `verify`, `hookspath`, `SKIP=`, `HUSKY=`, `GIT_CONFIG`, `alias`, `claude`, `autonomy-level` (case-insensitive, with backslash-newline continuations joined and quotes and backslashes removed), `$'`, `\u` or `\/`. Otherwise it SHALL run one python process, `autonomy_gate.py`, that strips data heredocs, runs the tamper scan, reads the dial and asks `push-guard.py` for the verdict, with decisions and reasons identical to those described by the other requirements. `push-guard.py` SHALL keep its `--strip` and `--less` command-line forms, which `gate-self-merge` uses. Missing `jq` or `python3` SHALL be answered with `ask`.
 
 #### Scenario: Plain command
 - **WHEN** the command is `git status` or `ls -la`
@@ -10,6 +10,10 @@
 #### Scenario: Large payload
 - **WHEN** the command is a 100 KB `git commit` heredoc followed by `git push origin main`
 - **THEN** the answer is `deny`, reached in under 2 seconds
+
+#### Scenario: Continuation splits a keyword
+- **WHEN** the command is `rm ~/.cl\` then a newline then `aude/hooks/x`
+- **THEN** the python process runs and the answer is `ask`
 
 #### Scenario: Escapes hide keywords
 - **WHEN** the JSON text spells a keyword with a `\u` escape

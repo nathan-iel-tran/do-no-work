@@ -9,12 +9,14 @@ if ! command -v jq >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
 fi
 # Necessary conditions for any non-silent verdict, checked on the JSON-escaped command text (a superset of
 # the decoded, heredoc-stripped text): push-guard keywords, ANSI-C quoting, a path naming the dial or hooks,
-# JSON escapes that could hide any of those. False positives only cost a python run.
+# JSON escapes that could hide any of those, and backslash-newline continuations, which the tokenizer joins.
+# False positives only cost a python run.
 f="${HOME:-}/.claude/autonomy-level"
 if [ "${#input}" -lt 20000 ] && { [ ! -e "$f" ] || [ -r "$f" ]; } \
    && [[ $input =~ \"command\"[[:space:]]*:[[:space:]]*\"(([^\"\\]|\\.)*)\" ]]; then
   esc=${BASH_REMATCH[1]}
-  flat=${esc//[\"\'\\]/}
+  flat=${esc//'\\\n'/}
+  flat=${flat//[\"\'\\]/}
   shopt -s nocasematch
   case $esc in
     *'\u'*|*'\/'*|*"\$'"*) ;;
