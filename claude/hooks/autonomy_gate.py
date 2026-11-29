@@ -219,18 +219,27 @@ def tamper_scan(s):
     return False
 
 
-def emit(decision, reason):
+CALL = {"cmd": "", "cwd": ""}
+
+
+def emit(decision, reason, rule):
+    if decision != "allow":
+        load_module("guard_log").log("autonomy-gate", rule, decision, CALL["cmd"], CALL["cwd"])
     sys.stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision,
                                                         "permissionDecisionReason": reason}}, separators=(",", ":"), ensure_ascii=False) + "\n")
     sys.exit(0)
 
 
-def load_guard():
+def load_module(name, filename=None):
     import importlib.util
-    spec = importlib.util.spec_from_file_location("push_guard", os.path.join(HERE, "push-guard.py"))
+    spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, filename or name + ".py"))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
+
+
+def load_guard():
+    return load_module("push_guard", "push-guard.py")
 
 
 def main():
@@ -240,36 +249,37 @@ def main():
         if not isinstance(cmd, str):
             cmd = str(cmd)
     except Exception:
-        emit("ask", "autonomy-gate: could not parse command (jq failed) — prompting.")
+        emit("ask", "autonomy-gate: could not parse command (jq failed) — prompting.", "parse-failed")
+    CALL.update(cmd=cmd, cwd=d.get("cwd") or "")
     cmd = cmd.rstrip("\n")
     g = load_guard()
     try:
         scmd = g.strip_heredocs(cmd).replace("\\\n", "")
     except Exception as e:
-        emit("ask", f"autonomy-gate: push-guard could not parse command: {type(e).__name__}: {e}".replace('"', "'"))
+        emit("ask", f"autonomy-gate: push-guard could not parse command: {type(e).__name__}: {e}".replace('"', "'"), "pushguard-parse-failed")
     scmd = scmd.rstrip("\n")
     if tamper_scan(scmd):
         if "autonomy-level" in cmd or "$HOME" in cmd or "${HOME}" in cmd:
-            emit("deny", "autonomy-gate: refusing to WRITE the autonomy dial from Bash. The user flips it with 'go less' / 'go full'.")
-        emit("ask", "autonomy-gate: this writes a guard hook. Approve only if you asked for this hook change.")
+            emit("deny", "autonomy-gate: refusing to WRITE the autonomy dial from Bash. The user flips it with 'go less' / 'go full'.", "dial-write")
+        emit("ask", "autonomy-gate: this writes a guard hook. Approve only if you asked for this hook change.", "hook-write")
     f = os.path.join(os.environ.get("HOME", ""), ".claude/autonomy-level")
     level = "full"
     if os.path.exists(f):
         try:
             level = "".join(open(f).read().split())
         except OSError:
-            emit("ask", "autonomy-gate: state file unreadable — prompting.")
+            emit("ask", "autonomy-gate: state file unreadable — prompting.", "state-unreadable")
     flat = scmd.translate({ord(c): None for c in "\"'\\"})
     if "$'" not in scmd and not KEYWORDS.search(flat):
         return
     v = g.verdict(scmd, d.get("cwd"), level == "less")
     kind, _, why = v.partition("\t")
     if kind == "OK": return
-    if kind == "MAIN": emit("deny", f"autonomy-gate: {why}. Never push or merge to main/master; open a PR.")
-    if kind == "HOOK": emit("deny", f"autonomy-gate: {why}. Git hooks (gitleaks, commit-msg) must run; fix what they flag instead.")
-    if kind == "PUSH": emit("deny", f"autonomy=less: PUSH blocked ({why}). The user pushes manually in less mode. Say 'go full' to restore.")
-    if kind == "MERGE": emit("deny", f"autonomy=less: MERGE blocked ({why}). Route this PR to a human. Say 'go full' to restore.")
-    emit("ask", f"autonomy-gate: {why}")
+    if kind == "MAIN": emit("deny", f"autonomy-gate: {why}. Never push or merge to main/master; open a PR.", "push-main")
+    if kind == "HOOK": emit("deny", f"autonomy-gate: {why}. Git hooks (gitleaks, commit-msg) must run; fix what they flag instead.", "git-hook-bypass")
+    if kind == "PUSH": emit("deny", f"autonomy=less: PUSH blocked ({why}). The user pushes manually in less mode. Say 'go full' to restore.", "less-push")
+    if kind == "MERGE": emit("deny", f"autonomy=less: MERGE blocked ({why}). Route this PR to a human. Say 'go full' to restore.", "less-merge")
+    emit("ask", f"autonomy-gate: {why}", "push-guard-ask")
 
 
 main()

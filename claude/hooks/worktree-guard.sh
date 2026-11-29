@@ -4,9 +4,10 @@ set -uo pipefail
 command -v jq >/dev/null 2>&1 || exit 0
 input=$(cat)
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/guard-log.sh" || guard_log() { echo "guard-log: helper missing, not logging" >&2; }
 ROOT=$(cd "${HOME:-/nonexistent}/Github" 2>/dev/null && pwd -P) || exit 0
 
-emit() { jq -nc --arg d "$1" --arg r "$2" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:$d,permissionDecisionReason:$r}}'; exit 0; }
+emit() { guard_log worktree-guard "$3" "$1" "${cmd:-$file}" "$cwd"; jq -nc --arg d "$1" --arg r "$2" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:$d,permissionDecisionReason:$r}}'; exit 0; }
 
 fields=$(printf '%s' "$input" | jq -r '[.tool_name // "", .cwd // "", .tool_input.file_path // "", .tool_input.isolation // ""] | join("\u001f")' 2>/dev/null) || exit 0
 IFS=$'\x1f' read -r tool cwd file isolation <<<"$fields"
@@ -48,7 +49,7 @@ check_edit() {
   [ -e "$dir/$base" ] || exit 0
   primary_top "$dir" || exit 0
   git -C "$TOP" ls-files --error-unmatch -- "$dir/$base" >/dev/null 2>&1 || exit 0
-  emit ask "worktree-guard: $base is tracked in the primary checkout $TOP, where the owner edits live. $(worktree_hint "$TOP"). Approve only for a trivial single-file edit."
+  emit ask "worktree-guard: $base is tracked in the primary checkout $TOP, where the owner edits live. $(worktree_hint "$TOP"). Approve only for a trivial single-file edit." tracked-edit
 }
 
 GIT_ARGS='([[:space:]]+(-C[[:space:]]+[^[:space:]]+|-c[[:space:]]+[^[:space:]]+|--no-pager|-P))*'
@@ -75,7 +76,7 @@ check_bash() {
   under_root "$dir" || exit 0
   primary_top "$dir" || exit 0
   [ -n "$(git -C "$TOP" status --porcelain --untracked-files=no 2>/dev/null)" ] || exit 0
-  emit ask "worktree-guard: this git command rewrites the dirty primary checkout $TOP, where the owner has uncommitted work. $(worktree_hint "$TOP"). Never stash, switch, reset or commit over changes you did not make."
+  emit ask "worktree-guard: this git command rewrites the dirty primary checkout $TOP, where the owner has uncommitted work. $(worktree_hint "$TOP"). Never stash, switch, reset or commit over changes you did not make." dirty-primary
 }
 
 default_branch() {
@@ -107,12 +108,12 @@ check_agent() {
   def=$(default_branch "$TOP") || exit 0
   cur=$(git -C "$TOP" branch --show-current 2>/dev/null)
   if [ "$cur" != "$def" ]; then
-    emit deny "worktree-guard: a worktree agent branches from the primary checkout $TOP, which is on '${cur:-detached HEAD}', not $def. Fix: git -C $TOP fetch && git -C $TOP switch $def"
+    emit deny "worktree-guard: a worktree agent branches from the primary checkout $TOP, which is on '${cur:-detached HEAD}', not $def. Fix: git -C $TOP fetch && git -C $TOP switch $def" agent-wrong-branch
   fi
   fetch_origin "$TOP" || exit 0
   behind=$(git -C "$TOP" rev-list --count "HEAD..origin/$def" 2>/dev/null) || exit 0
   [ "${behind:-0}" -gt 0 ] || exit 0
-  emit deny "worktree-guard: the primary checkout $TOP is $behind commit(s) behind origin/$def, so a worktree agent would start from a stale base. Fix: git -C $TOP pull --ff-only"
+  emit deny "worktree-guard: the primary checkout $TOP is $behind commit(s) behind origin/$def, so a worktree agent would start from a stale base. Fix: git -C $TOP pull --ff-only" agent-stale-base
 }
 
 case $tool in

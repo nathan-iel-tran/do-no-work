@@ -2,6 +2,8 @@
 set -uo pipefail
 IFS= read -r -d '' input
 if ! command -v jq >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+  . "$(dirname "$0")/guard-log.sh" || guard_log() { echo "guard-log: helper missing, not logging" >&2; }
+  guard_log autonomy-gate deps-missing ask "$input" ""
   printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"autonomy-gate: jq or python3 missing, prompting."}}'
   exit 0
 fi

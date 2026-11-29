@@ -1,21 +1,23 @@
 #!/bin/bash
 set -uo pipefail
 input=$(cat)
+. "$(dirname "$0")/guard-log.sh" || guard_log() { echo "guard-log: helper missing, not logging" >&2; }
 if ! command -v jq >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+  guard_log gate-self-merge deps-missing ask "$input" ""
   printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"gate-self-merge: jq or python3 missing, prompting."}}'
   exit 0
 fi
-decision() { jq -nc --arg d "$1" --arg r "$2" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:$d,permissionDecisionReason:$r}}'; exit 0; }
-cmd=$(printf '%s' "$input" | python3 "$(dirname "$0")/push-guard.py" --strip) || decision ask "gate-self-merge: push-guard --strip failed"
+decision() { [ "$1" = allow ] || guard_log gate-self-merge "$3" "$1" "${cmd:-$input}" "$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)"; jq -nc --arg d "$1" --arg r "$2" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:$d,permissionDecisionReason:$r}}'; exit 0; }
+cmd=$(printf '%s' "$input" | python3 "$(dirname "$0")/push-guard.py" --strip) || decision ask "gate-self-merge: push-guard --strip failed" strip-failed
 case "$cmd" in *"gh pr merge"*) ;; *) exit 0 ;; esac
-[ "$(printf '%s' "$cmd" | grep -oE 'gh[[:space:]]+pr[[:space:]]+merge' | wc -l)" -eq 1 ] || decision ask "one gh pr merge per command"
+[ "$(printf '%s' "$cmd" | grep -oE 'gh[[:space:]]+pr[[:space:]]+merge' | wc -l)" -eq 1 ] || decision ask "one gh pr merge per command" multi-merge
 num=$(printf '%s' "$cmd" | grep -oE 'merge[[:space:]]+[0-9]+' | grep -oE '[0-9]+' | head -1)
 repo=$(printf '%s' "$cmd" | grep -oE '(-R|--repo)[[:space:]=]+[^[:space:];&|]+' | head -1 | sed -E 's/^(-R|--repo)[[:space:]=]+//')
 if [ -z "$repo" ]; then
   pre=$(printf '%s' "$cmd" | python3 -c 'import re,sys; print(re.split(r"gh\s+pr\s+merge", sys.stdin.read(), maxsplit=1)[0])')
-  printf '%s' "$pre" | grep -Eq '(^|[;&|[:space:]])pushd[[:space:]]' && decision ask "pushd with gh pr merge: pass -R owner/repo"
+  printf '%s' "$pre" | grep -Eq '(^|[;&|[:space:]])pushd[[:space:]]' && decision ask "pushd with gh pr merge: pass -R owner/repo" pushd
   cds=$(printf '%s' "$pre" | grep -oE '(^|[;&|[:space:]])cd[[:space:]]+[^[:space:];&|]+' | sed -E 's/^[;&|[:space:]]*cd[[:space:]]+//')
-  [ "$(printf '%s' "$cds" | grep -c .)" -le 1 ] || decision ask "several cd with gh pr merge: pass -R owner/repo"
+  [ "$(printf '%s' "$cds" | grep -c .)" -le 1 ] || decision ask "several cd with gh pr merge: pass -R owner/repo" multi-cd
   dir=$(printf '%s' "$input" | jq -r '.cwd // empty')
   [ -n "$dir" ] || dir=$PWD
   if [ -n "$cds" ]; then
@@ -24,22 +26,22 @@ if [ -z "$repo" ]; then
   fi
   url=$(git -C "$dir" remote get-url origin 2>/dev/null)
   repo=$(printf '%s' "$url" | sed -nE 's#^(https://|ssh://)?([^@/]+@)?github\.com[:/]([^/]+/[^/]+)$#\3#p' | sed -E 's/\.git$//')
-  [ -n "$repo" ] || decision ask "could not resolve the GitHub repo for gh pr merge in $dir: pass -R owner/repo"
+  [ -n "$repo" ] || decision ask "could not resolve the GitHub repo for gh pr merge in $dir: pass -R owner/repo" repo-unresolved
 fi
 if [ -z "$num" ]; then
   ref=$(printf '%s' "$cmd" | grep -oE 'pr[[:space:]]+merge([[:space:]]+[^[:space:];&|]+)*' | tr -s ' \t' '\n' | tail -n +3 | grep -vE '^-' | head -1)
   [ -n "$ref" ] && num=$(gh pr view "$ref" -R "$repo" --json number -q .number 2>/dev/null)
 fi
-[ -n "$num" ] || decision ask "no PR number parsed: run one gh pr merge per command with a literal PR number and -R repo (no loops or shell variables) so REVIEWED + CI can be checked"
+[ -n "$num" ] || decision ask "no PR number parsed: run one gh pr merge per command with a literal PR number and -R repo (no loops or shell variables) so REVIEWED + CI can be checked" no-pr-number
 data=$(gh pr view "$num" -R "$repo" --json labels,statusCheckRollup 2>/dev/null)
-[ -n "$data" ] || decision ask "gh pr view failed for #$num"
+[ -n "$data" ] || decision ask "gh pr view failed for #$num" gh-view-failed
 rev=$(printf '%s' "$data" | jq -r '[.labels[].name] | index("REVIEWED") // empty')
-checks=$(printf '%s' "$data" | jq -c '[.statusCheckRollup[]? | {n:(.name // .context), t:(.startedAt // .createdAt // ""), c:((.conclusion // .state // "") | ascii_upcase), s:((.status // "COMPLETED") | ascii_upcase)}] | group_by(.n) | map(max_by(.t))') || decision ask "could not parse checks for #$num"
+checks=$(printf '%s' "$data" | jq -c '[.statusCheckRollup[]? | {n:(.name // .context), t:(.startedAt // .createdAt // ""), c:((.conclusion // .state // "") | ascii_upcase), s:((.status // "COMPLETED") | ascii_upcase)}] | group_by(.n) | map(max_by(.t))') || decision ask "could not parse checks for #$num" checks-parse
 total=$(printf '%s' "$checks" | jq 'length')
 fail=$(printf '%s' "$checks" | jq '[.[] | select(.c=="FAILURE" or .c=="CANCELLED" or .c=="TIMED_OUT" or .c=="STARTUP_FAILURE" or .c=="ERROR" or .c=="ACTION_REQUIRED")] | length')
 pend=$(printf '%s' "$checks" | jq '[.[] | select(.s!="COMPLETED" or .c=="" or .c=="PENDING" or .c=="EXPECTED")] | length')
-[ -n "$rev" ] || decision ask "PR #$num lacks REVIEWED label"
-[ "${total:-0}" -gt 0 ] || decision ask "PR #$num has no CI checks"
-[ "${fail:-1}" = "0" ] || decision ask "PR #$num has ${fail:-?} failing check(s)"
-[ "${pend:-1}" = "0" ] || decision ask "PR #$num has ${pend:-?} pending check(s); wait for CI"
+[ -n "$rev" ] || decision ask "PR #$num lacks REVIEWED label" not-reviewed
+[ "${total:-0}" -gt 0 ] || decision ask "PR #$num has no CI checks" no-checks
+[ "${fail:-1}" = "0" ] || decision ask "PR #$num has ${fail:-?} failing check(s)" failing-checks
+[ "${pend:-1}" = "0" ] || decision ask "PR #$num has ${pend:-?} pending check(s); wait for CI" pending-checks
 decision allow "PR #$num REVIEWED + CI green"
