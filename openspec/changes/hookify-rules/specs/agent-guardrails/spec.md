@@ -16,7 +16,7 @@
 - **THEN** the rule does not apply
 
 ### Requirement: Rule loading protections
-`rules-gate` SHALL skip a rule, naming the file and reason once on stderr, when its frontmatter is missing or malformed, a required field is missing, the event or action is unsupported (including `prompt` and `stop`), the regex does not compile, the pattern exceeds 512 characters, or the file exceeds 64 KiB. It SHALL load at most 100 rules, SHALL abandon a single regex match after 25 ms and warn once, and SHALL never exit non-zero because of a rule.
+`rules-gate` SHALL skip a rule, naming the file and reason once on stderr, when its frontmatter is missing or malformed, a required field is missing, the event or action is unsupported (including `prompt` and `stop`), the regex does not compile, the pattern exceeds 512 characters, or the file exceeds 64 KiB. It SHALL also skip a rule whose file is not a regular file or whose frontmatter holds a block scalar, accept a BOM and CRLF, and report input over 256 KiB as truncated while matching its head and tail. Where `setitimer` is unavailable it SHALL report that the per-regex timeout is unavailable and still run rules under the total budget. It SHALL skip malformed tool input with a message. It SHALL load at most 100 rules, SHALL abandon a single regex match after 25 ms and warn once, and SHALL never exit non-zero because of a rule.
 
 #### Scenario: Broken rule among good ones
 - **WHEN** `rules.d/` holds a rule with an invalid regex and a valid blocking rule that matches

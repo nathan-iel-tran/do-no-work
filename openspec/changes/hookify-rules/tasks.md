@@ -9,7 +9,9 @@
 - [x] 2.2 `claude/rules.d/*.md` seed rules; `scripts/install-manifest.sh` places them
 - [x] 2.3 `claude/settings.example.json` entry
 - [x] 2.4 `claude/skills/hookify/SKILL.md`
-## 3. Docs
-- [x] 3.1 `docs/hooks.md`, `docs/skills.md`, `docs/REFERENCE.md`, `docs/config.md`, README
-- [x] 3.2 `changelog.d/feat-25.md`, `TODO.md` follow-ups (prompt and stop events, conditions)
-- [x] 3.3 `./tests/run-all.sh` and `openspec validate hookify-rules --strict`
+## 3. Hardening after review
+- [x] 3.0 Bad rules (overflow, recursion, FIFO, block scalar), malformed payloads, newline and wrapper prefixes, all stash and sed forms, truncation head and tail, no-setitimer platforms, BOM and CRLF, 100-rule cap and time budget each have a failing-first test
+## 4. Docs
+- [x] 4.1 `docs/hooks.md`, `docs/skills.md`, `docs/REFERENCE.md`, `docs/config.md`, README
+- [x] 4.2 `changelog.d/feat-25.md`, `TODO.md` follow-ups (prompt and stop events, conditions)
+- [x] 4.3 `./tests/run-all.sh` and `openspec validate hookify-rules --strict`

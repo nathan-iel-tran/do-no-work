@@ -259,8 +259,10 @@ message: Ask the user to run it via the `!` prefix.
 | No match, no `rules.d/`, or a tool that is not Bash/Edit/Write/MultiEdit | no opinion |
 
 - Bash rules see the command text; file rules see `content` and `new_string` (every edit of a MultiEdit).
-- A rule is skipped with one `rules-gate: skipped <file>: <reason>` line on stderr and in `systemMessage` when its frontmatter is missing or malformed, a field is missing, the regex does not compile, the pattern is over 512 characters, the file is over 64 KiB, or the event is `prompt` or `stop` (not supported yet). The other rules still run, and the hook never exits non-zero.
-- A regex that takes longer than 25 ms is abandoned, reported once, and does not block. The whole run has a 0.5 second budget, 100 rules at most, 256 KiB of input per match.
+- A rule is skipped with one `rules-gate: skipped <file>: <reason>` line on stderr and in `systemMessage` when its frontmatter is missing or malformed, a field is missing, a value is a YAML block scalar (`|` or `>`; write the message on one line), the regex does not compile or is too large or deeply nested, the pattern is over 512 characters, the file is over 64 KiB or not a regular file, or the event is `prompt` or `stop` (not supported yet). A leading BOM and CRLF line endings are accepted. The other rules still run, and the hook never exits non-zero.
+- A regex that takes longer than 25 ms is abandoned, reported once, and does not block. On a platform without `setitimer` (native Windows Python) the per-regex timeout is unavailable; the hook says so and still runs every rule under the total budget. The whole run has a 0.5 second budget and 100 rules at most. Input over 256 KiB is reported and matched as its first and last 128 KiB, so padding cannot hide a match.
+- Malformed payloads (a `tool_input` or command that is not the expected type, bad `edits` entries) are skipped with a message, never a crash.
+- Rule prefixes match a command at the start of any line or after `;`, `&`, `|`, `(`, a backtick or `$(`, and past `sudo`, `env`, `time`, `timeout N`, `then`, `do` and `VAR=x`. `warn-git-stash` fires on every stash form except `list`, `show` and `branch`.
 - No `onFailure: block`: a crash lets the call through. Without `python3` it does nothing and says so.
 - Speed: about 45 ms per call with three rules, mostly Python start-up.
 - Seed rules: `block-pass-noninteractive` (pass hangs without a TTY), `warn-git-stash` (use a WIP commit), `warn-gnu-sed-in-place` (`sed -i` without a suffix breaks on macOS).

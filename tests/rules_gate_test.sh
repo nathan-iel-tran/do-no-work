@@ -191,6 +191,146 @@ check "no rules.d is silent" "[ ! -s '$n/stderr' ]"
 expect "empty rules.d is no opinion" "$(mkenv empty)" none "$(bash_json 'git stash')"
 expect "malformed hook input is no opinion" "$seed" none 'not json'
 
+echo "-- hardening: crashes"
+h=$(mkenv hard)
+cat > "$h/rules.d/0-overflow.md" <<'R'
+---
+name: overflow
+event: bash
+pattern: a{99999999999}
+action: block
+message: x
+---
+R
+deep=$(python3 -c 'print("(" * 5000 + "a" + ")" * 5000)')
+printf -- '---\nname: deep\nevent: bash\npattern: %s\naction: block\nmessage: x\n---\n' "$deep" > "$h/rules.d/1-deep.md"
+mkfifo "$h/rules.d/2-fifo.md"
+printf -- '---\nname: scalar\nevent: bash\npattern: x\naction: block\nmessage: |\n  multi\n---\n' > "$h/rules.d/3-scalar.md"
+cat > "$h/rules.d/9-good.md" <<'R'
+---
+name: good
+event: bash
+pattern: forbidden
+action: block
+message: good rule fired
+---
+R
+code=0
+printf '%s' "$(bash_json 'run forbidden')" | timeout 10 bash "$h/hooks/rules-gate.sh" >"$h/out" 2>"$h/stderr" || code=$?
+check "overflow, deep-nesting, FIFO and block-scalar rules do not crash or hang the hook" "[ $code = 0 ]"
+check "valid block rule still denies" "jq -e '.hookSpecificOutput.permissionDecision == \"deny\"' '$h/out' >/dev/null"
+for f in 0-overflow 1-deep 2-fifo 3-scalar; do check "stderr names $f.md" "grep -q '$f.md' '$h/stderr'"; done
+check "block scalar is named in its skip reason" "grep -q 'block scalars unsupported' '$h/stderr'"
+
+echo "-- hardening: malformed payloads"
+for payload in \
+  '{"tool_name":"Bash","tool_input":"oops"}' \
+  '{"tool_name":"Bash","tool_input":{"command":["a"]}}' \
+  '{"tool_name":"MultiEdit","tool_input":{"file_path":"/a.sh","edits":["x",3,{"new_string":"ok"}]}}' \
+  '{"tool_name":"MultiEdit","tool_input":{"file_path":"/a.sh","edits":"x"}}' \
+  '{"tool_name":"Write","tool_input":{"file_path":7,"content":"x"}}' \
+  '[1,2]'; do
+  code=0
+  printf '%s' "$payload" | bash "$seed/hooks/rules-gate.sh" >/dev/null 2>"$seed/stderr" || code=$?
+  check "payload $payload exits 0" "[ $code = 0 ]"
+  check "payload $payload leaves no traceback" "! grep -q Traceback '$seed/stderr'"
+done
+check "non-string command is reported" "printf '%s' '{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":[1]}}' | bash '$seed/hooks/rules-gate.sh' 2>&1 | grep -q 'not a string'"
+good_edit='{"tool_name":"MultiEdit","tool_input":{"file_path":"/r/a.sh","edits":["x",{"new_string":"TODO(x)"}]}}'
+expect "bad edits entry does not hide a good one" "$e" deny "$good_edit"
+
+echo "-- hardening: multi-line and wrapped commands"
+expect "pass after a newline" "$seed" deny "$(bash_json $'cd x\npass show personal/x')"
+expect "pass after sudo" "$seed" deny "$(bash_json 'sudo pass show personal/x')"
+expect "pass after env VAR=x" "$seed" deny "$(bash_json 'env GNUPGHOME=/x pass show personal/x')"
+expect "pass after timeout N" "$seed" deny "$(bash_json 'timeout 5 pass personal/x')"
+expect "pass after then" "$seed" deny "$(bash_json $'if true; then pass personal/x; fi')"
+expect "pass after do" "$seed" deny "$(bash_json 'for i in 1; do pass personal/x; done')"
+expect "pass in a backtick" "$seed" deny "$(bash_json $'T=\x60pass personal/x\x60')"
+expect "echo pass is not pass" "$seed" none "$(bash_json 'echo pass personal/x')"
+expect "git stash after a newline" "$seed" warn "$(bash_json $'git add -A\ngit stash')"
+expect "sed -i after a newline" "$seed" warn "$(bash_json $'cd x\nsed -i s/a/b/ f')"
+expect "commit message mentioning git stash" "$seed" none "$(bash_json 'git commit -m "avoid git stash here"')"
+expect "commit message mentioning pass" "$seed" none "$(bash_json 'git commit -m "docs: pass personal/x"')"
+
+echo "-- hardening: stash forms"
+for c in 'git stash -u' 'git stash --include-untracked' 'git stash -m x' 'git stash drop' 'git stash -- file' 'git --no-pager stash' 'git -c k=v stash' 'git stash push -m x' 'git stash apply' 'git stash clear'; do
+  expect "$c" "$seed" warn "$(bash_json "$c")"
+done
+for c in 'git stash list' 'git stash show -p' 'git stash branch b' 'git stash list --oneline'; do
+  expect "$c" "$seed" none "$(bash_json "$c")"
+done
+
+echo "-- hardening: sed forms"
+for c in "sed -e 's/a/b/' -i f" "sed -n -e p -i f" "sed --in-place s/a/b/ f" "sed -ni p f" "sed -E -e 's/a b/c/' -i f"; do
+  expect "$c" "$seed" warn "$(bash_json "$c")"
+done
+for c in "sed -i.bak 's/a/b/' f" "sed -i '' s/a/b/ f" "sed --in-place=.bak s/a/b/ f" "sed -n -e p f" "sed -e 's/a/b/' -i.bak f"; do
+  expect "$c" "$seed" none "$(bash_json "$c")"
+done
+
+echo "-- hardening: truncation"
+t=$(mkenv trunc)
+cat > "$t/rules.d/1-block.md" <<'R'
+---
+name: tail-block
+event: file
+pattern: BADWORD
+action: block
+message: no badword
+---
+R
+huge_json() { python3 -c 'import json,sys; print(json.dumps({"tool_name":"Write","tool_input":{"file_path":"/r/a.sh","content":sys.argv[1].replace("PAD"," " * 300000)}}))' "$1"; }
+expect "block word at the head of a huge file" "$t" deny "$(huge_json BADWORDPAD)"
+expect "block word at the tail of a huge file" "$t" deny "$(huge_json PADBADWORD)"
+run "$t" "$(huge_json PADclean)" >"$t/out" || true
+check "truncation is reported" "grep -q 'truncated' '$t/stderr' && jq -e '.systemMessage | contains(\"truncated\")' '$t/out' >/dev/null"
+
+echo "-- hardening: platforms without setitimer"
+harness() {
+  python3 -S -c '
+import signal, sys
+del signal.setitimer
+sys.path.insert(0, sys.argv[1])
+import rules_gate
+rules_gate.HAS_TIMER = False
+sys.argv = ["x", sys.argv[2]]
+sys.exit(rules_gate.main())' "$1/hooks" "$1/rules.d"
+}
+code=0
+bash_json 'run forbidden' | harness "$p" >"$p/out" 2>"$p/stderr" || code=$?
+check "no setitimer: exits 0 and still denies" "[ $code = 0 ] && jq -e '.hookSpecificOutput.permissionDecision == \"deny\"' '$p/out' >/dev/null"
+check "no setitimer: reports the missing per-regex timeout" "grep -q 'per-regex timeout unavailable' '$p/stderr'"
+
+echo "-- hardening: encodings"
+x=$(mkenv enc)
+printf '\xef\xbb\xbf---\r\nname: bom-crlf\r\nevent: bash\r\npattern: forbidden\r\naction: block\r\nmessage: bom crlf rule fired\r\n---\r\n' > "$x/rules.d/1-bom.md"
+printf -- '---\r\nname: crlf\r\nevent: bash\r\npattern: banned\r\naction: block\r\nmessage: crlf rule fired\r\n---\r\n' > "$x/rules.d/2-crlf.md"
+expect "BOM and CRLF rule loads" "$x" deny "$(bash_json 'run forbidden')"
+expect "CRLF rule loads" "$x" deny "$(bash_json 'run banned')"
+check "CRLF does not leak into the message" "run '$x' '$(bash_json 'run banned')' | jq -r .hookSpecificOutput.permissionDecisionReason | grep -qv $'\\r'"
+check "BOM and CRLF rules load without a skip warning" "[ ! -s '$x/stderr' ]"
+
+echo "-- hardening: limits"
+l=$(mkenv cap)
+for i in $(seq 100); do
+  printf -- '---\nname: r%s\nevent: bash\npattern: neverhere%s\naction: warn\nmessage: x\n---\n' "$i" "$i" > "$l/rules.d/$(printf 'r%03d' "$i").md"
+done
+printf -- '---\nname: late\nevent: bash\npattern: forbidden\naction: block\nmessage: late\n---\n' > "$l/rules.d/z-late.md"
+expect "rule past the 100-rule cap is not loaded" "$l" diag "$(bash_json 'run forbidden')"
+check "the cap is reported" "grep -q 'over the limit of 100' '$l/stderr'"
+b=$(mkenv budget)
+cp "$seed"/rules.d/*.md "$b/rules.d/"
+code=0
+bash_json 'pass personal/x' | python3 -S -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+import rules_gate
+rules_gate.TOTAL_BUDGET_S = -1
+sys.argv = ["x", sys.argv[2]]
+sys.exit(rules_gate.main())' "$b/hooks" "$b/rules.d" >"$b/out" 2>"$b/stderr" || code=$?
+check "spent budget: exits 0, runs no rule, says so" "[ $code = 0 ] && grep -q 'time budget spent' '$b/stderr' && ! jq -e '.hookSpecificOutput.permissionDecision' '$b/out' >/dev/null 2>&1"
+
 echo "-- speed"
 runs=20
 payload="$(bash_json 'git status')"
