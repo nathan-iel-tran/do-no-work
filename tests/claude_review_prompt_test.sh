@@ -46,4 +46,20 @@ has "fix is to change the code" 'change the code'
 has "comment policy: license headers" 'license headers'
 has "comment policy: lint suppressions" 'suppressions with a reason'
 
+gate=$(awk '/- name: Reset REVIEWED and gate/{on=1; next} on && /^      - name:/{exit} on' "$WF")
+if printf '%s\n' "$gate" | grep -qE 'HAS_TOKEN: \$\{\{ secrets\.CLAUDE_CODE_OAUTH_TOKEN != '"''"' \}\}'; then
+  echo "ok   - gate reads whether the token secret is set"
+else
+  echo "FAIL - gate reads whether the token secret is set"
+  failures=$((failures + 1))
+fi
+reset_line=$(printf '%s\n' "$gate" | grep -n 'remove-label REVIEWED' | head -1 | cut -d: -f1)
+skip_line=$(printf '%s\n' "$gate" | grep -n 'HAS_TOKEN" != "true"' | head -1 | cut -d: -f1)
+if [ -n "$reset_line" ] && [ -n "$skip_line" ] && [ "$skip_line" -gt "$reset_line" ]; then
+  echo "ok   - no-token skip runs after the label reset"
+else
+  echo "FAIL - no-token skip runs after the label reset"
+  failures=$((failures + 1))
+fi
+
 [ "$failures" -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }

@@ -112,7 +112,7 @@ CLAUDE_CODE_OAUTH_TOKEN=... review-rollout owner/repo1 owner/repo2
 4. It adds `REVIEWED` only on a PASS for the same head commit.
 
 - A BLOCK, a missing or unparseable verdict, or a head that moved mid-review fails the job with no label.
-- Fork PRs and drafts are skipped (no secrets on forks).
+- Fork PRs, drafts and PRs without the `CLAUDE_CODE_OAUTH_TOKEN` secret (Dependabot) are skipped; a human applies `REVIEWED` to those.
 - The label is read from the action's `structured_output` via `scripts/claude-review-verdict.sh`, always loaded from `tools-ref` (a pinned SHA in callers), not the PR.
 
 **Enable it in a repo** (easiest: `repo-bootstrap owner/repo --review`, which fills in the SHA pin):
