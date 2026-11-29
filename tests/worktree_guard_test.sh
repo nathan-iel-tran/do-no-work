@@ -9,7 +9,7 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT
 G="$HOME/Github"
 HOOKDIR="$tmp/hooks"
 mkdir -p "$G" "$HOOKDIR" "$tmp/outside"
-cp "$REPO/claude/hooks/worktree-guard.sh" "$REPO/claude/hooks/push-guard.py" "$HOOKDIR/"
+cp "$REPO/claude/hooks/worktree-guard.sh" "$REPO/claude/hooks/push-guard.py" "$REPO/claude/hooks/guard-log.sh" "$HOOKDIR/"
 HOOK="$HOOKDIR/worktree-guard.sh"
 
 git init -q --bare -b main "$tmp/origin.git"

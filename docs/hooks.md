@@ -6,6 +6,7 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 - `permissions.deny` rules in settings beat every hook.
 - To disable a hook, delete its entry from `~/.claude/settings.json`. The installer never edits that file.
 - Editing hook files or settings from inside a Claude session is blocked on purpose. Use a `!` command or edit by hand.
+- Every deny or ask from `autonomy-gate`, `gate-self-merge`, `block-secrets`, `protect-lint-config` and `worktree-guard` is logged; see [Decision log](#decision-log).
 
 | Hook | Runs on | Does |
 |---|---|---|
@@ -26,6 +27,28 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 | [`stop-gate`](#stop-gate) | Stop; PreToolUse with `--baseline` | Refuse to stop while the repo's fast check fails (block) |
 | [`post-pr-create`](#post-pr-create) | PostToolUse: `Bash`, `if: Bash(gh pr create:*)` | Tell the session how the new PR gets reviewed |
 | [`flip-todo-on-merge`](#flip-todo-on-merge) | PostToolUse: `Bash`, `if: Bash(gh pr merge:*)` | Tick the matching TODO.md line after a merge |
+
+---
+
+## Decision log
+
+Each deny or ask appends one JSON line to `${CLAUDE_GUARD_LOG:-~/.claude/guard-log.jsonl}`. Allow and no-opinion exits write nothing.
+
+```json
+{"ts":"2026-11-29T03:45:16Z","hook":"autonomy-gate","rule":"push-main","decision":"deny","cmd_sha":"16f880284c51","cwd_repo":"my-repo"}
+```
+
+- `cmd_sha` is the first 12 hex of the SHA-256 of what the hook inspected. The text itself is never written, so a secret in it stays out of the log.
+  - `autonomy-gate`: the Bash command. `gate-self-merge`: the Bash command after heredoc bodies are stripped.
+  - `block-secrets`: the whole hook input, so a secret in file content is hashed with the rest.
+  - `protect-lint-config`: the edited file path. `worktree-guard`: the Bash command, or the file path for an edit.
+  - When a hook cannot parse its input (`deps-missing`, `parse-failed`), the raw hook input.
+- No log is written when neither `HOME` nor an absolute `CLAUDE_GUARD_LOG` is set; the hook warns once on stderr instead.
+- `rule` is a short id per exit path (`push-main`, `not-reviewed`, `secret-detected`, `tracked-edit` and so on).
+- A failed write prints one `guard-log:` line on stderr and leaves the decision and exit code alone.
+- The helpers are [`guard-log.sh`](../claude/hooks/guard-log.sh) and [`guard_log.py`](../claude/hooks/guard_log.py). They install beside the hooks.
+- Read it with [`dnw-guard-stats`](scripts.md#dnw-guard-stats), for example `dnw-guard-stats -d 30`.
+- The log is never rotated. Delete it by hand when it grows.
 
 ---
 

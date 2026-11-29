@@ -1,0 +1,63 @@
+#!/bin/bash
+set -euo pipefail
+
+DAYS=7
+LOG="${CLAUDE_GUARD_LOG:-$HOME/.claude/guard-log.jsonl}"
+
+usage() {
+  cat <<'USAGE'
+Usage: dnw-guard-stats [-d DAYS]
+Counts guard hook deny/ask decisions per hook, rule and decision, highest first.
+  -d, --days DAYS  look back this many days (default 7)
+  -h, --help       show this help
+Reads ${CLAUDE_GUARD_LOG:-$HOME/.claude/guard-log.jsonl}.
+USAGE
+}
+
+die() { echo "dnw-guard-stats: $*" >&2; exit 2; }
+
+parse_args() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -h|--help) usage; exit 0 ;;
+      -d|--days)
+        [ $# -ge 2 ] || die "$1 needs a number of days"
+        DAYS="$2"
+        shift
+        ;;
+      *) die "unknown option: $1" ;;
+    esac
+    shift
+  done
+  case "$DAYS" in ''|*[!0-9]*) die "days must be a whole number: $DAYS" ;; esac
+}
+
+count_bad() {
+  jq -R 'select((try fromjson catch null) == null)' "$LOG" | grep -c . || true
+}
+
+report() {
+  jq -R -r --argjson days "$DAYS" '
+    (now - $days * 86400) as $cut
+    | try fromjson catch empty
+    | select((.ts | fromdateiso8601) >= $cut)
+    | [.hook, .rule, .decision] | @tsv' "$LOG" |
+    sort | uniq -c | sort -k1,1nr -k2 |
+    awk 'BEGIN { print "COUNT\tHOOK\tRULE\tDECISION" } { n = $1; sub(/^ *[0-9]+ /, ""); print n "\t" $0 }' |
+    column -t -s "$(printf '\t')"
+}
+
+main() {
+  parse_args "$@"
+  command -v jq >/dev/null 2>&1 || die "jq not found"
+  if [ ! -r "$LOG" ]; then
+    echo "no guard log at $LOG"
+    return 0
+  fi
+  local bad
+  bad=$(count_bad)
+  [ "$bad" = 0 ] || echo "dnw-guard-stats: skipped $bad unparseable line(s) in $LOG" >&2
+  report
+}
+
+main "$@"

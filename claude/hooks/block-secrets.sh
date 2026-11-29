@@ -2,17 +2,21 @@
 set -uo pipefail
 
 finished=0
+guard_log() { . "$(dirname "$0")/guard-log.sh" 2>/dev/null || { echo "guard-log: helper missing, not logging" >&2; return 0; }; guard_log "$@"; }
+input=""
+cwd_of() { printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null; }
 deny() {
   finished=1
+  guard_log block-secrets "$2" deny "$input" "$(cwd_of)"
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1"
   exit 0
 }
-trap '[ "$finished" = 1 ] || deny "block-secrets hook failed unexpectedly (fail closed); fix or remove the hook"' EXIT
+trap '[ "$finished" = 1 ] || deny "block-secrets hook failed unexpectedly (fail closed); fix or remove the hook" hook-failed' EXIT
 
-command -v jq >/dev/null 2>&1 || deny "block-secrets: jq not found, failing closed. Install jq."
-input=$(cat) || deny "block-secrets: could not read stdin (fail closed)"
+command -v jq >/dev/null 2>&1 || deny "block-secrets: jq not found, failing closed. Install jq." jq-missing
+input=$(cat) || deny "block-secrets: could not read stdin (fail closed)" stdin-failed
 text=$(printf '%s' "$input" | jq -er 'if (.tool_input | type) != "object" then error("no tool_input") else . end | [.tool_input | .. | strings] | join("\n")' 2>/dev/null) \
-  || deny "block-secrets: could not parse hook JSON or tool_input (fail closed)"
+  || deny "block-secrets: could not parse hook JSON or tool_input (fail closed)" parse-failed
 
 patterns=(
   'AWS access key|\b(AKIA|ASIA)[0-9A-Z]{16}\b'
@@ -35,10 +39,10 @@ if ! printf '%s' "$text" | grep -qE -- "$all_re"; then finished=1; exit 0; fi
 for entry in "${patterns[@]}"; do
   name=${entry%%|*}; re=${entry#*|}
   hits=$(printf '%s' "$text" | grep -oE -- "$re") ; rc=$?
-  [ "$rc" -le 1 ] || deny "block-secrets: grep error (fail closed)"
+  [ "$rc" -le 1 ] || deny "block-secrets: grep error (fail closed)" grep-failed
   [ -n "$hits" ] || continue
   if printf '%s\n' "$hits" | grep -vqE -- "$placeholder"; then
-    deny "Blocked: $name detected in tool input (value not shown). Use \$(pass personal/<name>) or an env var instead of a literal secret."
+    deny "Blocked: $name detected in tool input (value not shown). Use \$(pass personal/<name>) or an env var instead of a literal secret." secret-detected
   fi
 done
 finished=1
