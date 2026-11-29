@@ -1,0 +1,1 @@
+docs and the caller example describe the runner label as the repo single `nuc-*` label if present, else the shared org label `["self-hosted","nuc"]` (deploy jobs `nuc-deploy`), matching `repo-bootstrap`.
