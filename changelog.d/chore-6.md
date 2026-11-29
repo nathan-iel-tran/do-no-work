@@ -1,1 +1,1 @@
-Owner refs (reusable workflow checkout, `repo-bootstrap` default source, install and operations docs, caller example) point at the `nathan-iel-tran` org. Merge after the repo transfer.
+docs and the caller example describe the runner label as the repo single `nuc-*` label if present, else the shared org label `["self-hosted","nuc"]` (deploy jobs `nuc-deploy`), matching `repo-bootstrap`.
