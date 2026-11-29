@@ -479,7 +479,7 @@ A failing run is never remembered.
 - A missing `tsc` or `ruff` skips that check with one stderr note. It is neither a failure nor silent.
 - A `tsc` that crashes (exit above 2, or non-zero with no `error TS` line) is reported in the stop's `systemMessage` and does not block, so a broken tool cannot trap the session. A crashed `HEAD` run counts as an empty baseline, so current findings still block.
 - `tsc` runs with `--incremental --tsBuildInfoFile` pointing into a temp dir, so a repo with `incremental` or `composite` gets no `.tsbuildinfo` written into it. The check never writes to your files.
-- The check has its own timeout, `CLAUDE_STOP_TYPECHECK_TIMEOUT` (default 90 s), on top of `CLAUDE_STOP_GATE_TIMEOUT` (120 s). The whole process group is killed on timeout. The example Stop hook timeout is 240 s so both fit.
+- The check has its own timeout, `CLAUDE_STOP_TYPECHECK_TIMEOUT` (default 90 s), on top of `CLAUDE_STOP_GATE_TIMEOUT` (120 s). Both limits use a perl watchdog (present on macOS and Linux; falls back to `timeout`/`gtimeout`) that kills the whole process group on timeout. The example Stop hook timeout is 240 s so both fit.
 - Findings are compared as a set of `file` + message. If `HEAD` already has an error with the same message in the same file, a second identical new error in that file does not block (known limit).
 - Loop breaker, intended: a failing edited-file check blocks once. If Claude stops again under `stop_hook_active` with the identical output, the stop is allowed with a message; a different failure blocks again.
 

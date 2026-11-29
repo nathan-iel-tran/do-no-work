@@ -49,7 +49,7 @@ mkrepo() {
   cp "$TSC_STUB" "$r/node_modules/.bin/tsc"
   chmod +x "$r/node_modules/.bin/tsc"
   commit "$r" init
-  printf '%s' "$r"
+  (cd -P "$r" && pwd -P)
 }
 
 accumulate() {
@@ -286,6 +286,16 @@ accumulate w1 "$repo" "$repo/src/a.ts"
 expect "repo path with # and & still blocks on a new error" '[ "$(decision w1 "$repo")" = block ]'
 : > "$repo/tsc-out"
 expect "repo path with # and & allows when clean" '[ "$(decision w1 "$repo")" = allow ]'
+
+echo "-- symlinked paths"
+real_repo="$(mkrepo lnk-real)"
+ln -s "$real_repo" "$tmp/lnk"
+echo '// edit' >> "$real_repo/src/a.ts"
+echo 'src/a.ts(3,5): error TS2322: via link.' > "$real_repo/tsc-out"
+accumulate ln1 "$tmp/lnk" "$tmp/lnk/src/a.ts"
+accumulate ln1 "$tmp/lnk" "$tmp/lnk/src/brand/new.ts"
+expect "symlinked repo path is recorded as the physical path" 'grep -qxF "$real_repo/src/a.ts" "$XDG_RUNTIME_DIR/claude-edited-ln1_" && grep -qxF "$real_repo/src/brand/new.ts" "$XDG_RUNTIME_DIR/claude-edited-ln1_"'
+expect "stop through a symlinked cwd still checks the edited file" '[ "$(decision ln1 "$tmp/lnk")" = block ]'
 
 echo "-- accumulator location"
 repo="$(mkrepo loc1)"

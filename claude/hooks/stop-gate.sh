@@ -6,10 +6,24 @@ MAX_LINES=40
 LIMIT="${CLAUDE_STOP_GATE_TIMEOUT:-120}"
 EDIT_LIMIT="${CLAUDE_STOP_TYPECHECK_TIMEOUT:-90}"
 
+WATCHDOG='
+my $limit = shift;
+my $pid = fork();
+die "fork: $!" unless defined $pid;
+if (!$pid) { setpgrp(0, 0); exec @ARGV or exit 127; }
+setpgrp($pid, $pid);
+$SIG{ALRM} = sub { kill "TERM", -$pid; sleep 1; kill "KILL", -$pid; waitpid($pid, 0); exit 124; };
+alarm $limit;
+waitpid($pid, 0);
+my $st = $?;
+exit($st & 127 ? 128 + ($st & 127) : $st >> 8);
+'
+
 run_timed() {
   local limit="$1"
   shift
-  if command -v gtimeout >/dev/null; then gtimeout "$limit" "$@"
+  if command -v perl >/dev/null; then perl -e "$WATCHDOG" "$limit" "$@"
+  elif command -v gtimeout >/dev/null; then gtimeout "$limit" "$@"
   elif [ -n "$(type -P timeout)" ]; then command timeout "$limit" "$@"
   else "$@"
   fi

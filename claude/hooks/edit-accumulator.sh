@@ -19,8 +19,14 @@ case "$FILE" in
   /*) ;;
   *) FILE="${CWD:-.}/$FILE" ;;
 esac
-DIR=$(cd "$(dirname "$FILE")" 2>/dev/null && pwd -P) || exit 0
-FILE="$DIR/$(basename "$FILE")"
+REST=$(basename "$FILE")
+DIR=$(dirname "$FILE")
+while [ ! -d "$DIR" ] && [ "$DIR" != / ]; do
+  REST="$(basename "$DIR")/$REST"
+  DIR=$(dirname "$DIR")
+done
+DIR=$(cd "$DIR" 2>/dev/null && pwd -P) || exit 0
+FILE="${DIR%/}/$REST"
 
 grep -qxF -- "$FILE" "$ACC" 2>/dev/null || printf '%s\n' "$FILE" >> "$ACC"
 exit 0
