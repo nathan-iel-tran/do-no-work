@@ -173,6 +173,15 @@
             "timeout": 180
           }
         ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/edit-accumulator.sh"
+          }
+        ]
       }
     ],
     "Stop": [

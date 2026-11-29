@@ -57,8 +57,44 @@ tree_fingerprint() {
   } | cksum
 }
 
+gate_fail() {
+  local label="$1" rc="$2" out="$3" sum clipped
+  sum=$(printf '%s' "$out" | cksum)
+  if [ "$ACTIVE" = true ] && [ "$(cat "$STATE" 2>/dev/null)" = "$sum" ]; then
+    echo "{\"systemMessage\":\"stop-gate: same failure after a retry, allowing stop\"}"
+    exit 0
+  fi
+  printf '%s' "$sum" > "$STATE"
+  clipped=$(printf '%s\n' "$out" | head -n "$MAX_LINES")
+  [ "$rc" -eq 124 ] && clipped="timed out after ${LIMIT}s
+$clipped"
+  block "stop-gate: $label failed (exit $rc). Fix before finishing.
+$clipped"
+  exit 0
+}
+
 block() {
   jq -n --arg r "$1" '{decision:"block",reason:$r}'
+}
+
+edited_list() {
+  trusted_repo && [ -s "$ACC" ] && printf '%s' "$ACC"
+}
+
+run_cmd_check() {
+  local fingerprint out rc
+  fingerprint=$(tree_fingerprint "$CMD")
+  [ "$(cat "$GREEN" 2>/dev/null)" = "$fingerprint" ] && return 0
+  rc=0
+  out=$(run_timed bash -c "$CMD" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || gate_fail "\`$CMD\`" "$rc" "$out"
+  printf '%s' "$fingerprint" > "$GREEN"
+}
+
+run_edited_check() {
+  local out rc=0
+  out=$(run_timed bash "$(dirname "$0")/stop-typecheck.sh" "$ROOT" "$EDITED") || rc=$?
+  [ "$rc" -eq 0 ] || gate_fail "type/lint check of edited files" "$rc" "$out"
 }
 
 baseline_path() {
@@ -91,40 +127,27 @@ ACTIVE=$(printf '%s' "$INPUT" | jq -r '.stop_hook_active // false')
 SESSION=$(printf '%s' "$INPUT" | jq -r '.session_id // "none"' | tr -c 'A-Za-z0-9_-' '_')
 
 STATE="${TMPDIR:-/tmp}/claude-stop-gate-$SESSION"
+ACC="${XDG_RUNTIME_DIR:-/tmp}/claude-edited-$SESSION"
 [ "${1:-}" = --baseline ] && record_baseline
 
 [ -n "$CWD" ] && { cd "$CWD" || exit 0; }
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$ROOT" || exit 0
-[ -n "$(git status --porcelain)" ] || exit 0
+if [ -z "$(git status --porcelain)" ]; then
+  [ -e "$ACC" ] && : > "$ACC"
+  exit 0
+fi
 
 CMD=$(select_cmd)
-[ -n "$CMD" ] || exit 0
+EDITED=$(edited_list)
+[ -n "$CMD" ] || [ -n "$EDITED" ] || exit 0
 
 BASELINE=$(baseline_path "$ROOT")
 [ -f "$BASELINE" ] && [ "$(cat "$BASELINE")" = "$(tree_fingerprint "")" ] && exit 0
 
 GREEN="$STATE.green"
-FINGERPRINT=$(tree_fingerprint "$CMD")
-[ "$(cat "$GREEN" 2>/dev/null)" = "$FINGERPRINT" ] && exit 0
-
-OUT=$(run_timed bash -c "$CMD" 2>&1)
-RC=$?
-if [ "$RC" -eq 0 ]; then
-  [ -e "$STATE" ] && : > "$STATE"
-  printf '%s' "$FINGERPRINT" > "$GREEN"
-  exit 0
-fi
-
-SUM=$(printf '%s' "$OUT" | cksum)
-if [ "$ACTIVE" = true ] && [ "$(cat "$STATE" 2>/dev/null)" = "$SUM" ]; then
-  echo "{\"systemMessage\":\"stop-gate: same failure after a retry, allowing stop\"}"
-  exit 0
-fi
-printf '%s' "$SUM" > "$STATE"
-
-CLIPPED=$(printf '%s\n' "$OUT" | head -n "$MAX_LINES")
-[ "$RC" -eq 124 ] && CLIPPED="timed out after ${LIMIT}s
-$CLIPPED"
-block "stop-gate: \`$CMD\` failed (exit $RC). Fix before finishing.
-$CLIPPED"
+[ -n "$CMD" ] && run_cmd_check
+[ -n "$EDITED" ] && run_edited_check
+[ -e "$STATE" ] && : > "$STATE"
+[ -n "$EDITED" ] && : > "$EDITED"
+exit 0

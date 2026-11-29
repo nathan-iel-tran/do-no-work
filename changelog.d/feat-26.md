@@ -1,0 +1,1 @@
+`stop-gate` also type-checks and lints the files edited this session: `tsc --noEmit` per tsconfig and `ruff check` where configured, blocking only on findings that are new against `HEAD`; new `edit-accumulator` hook records the edited files.

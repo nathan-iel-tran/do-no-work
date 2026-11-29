@@ -33,7 +33,8 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`auto-ff-pull`](hooks.md#auto-ff-pull) | Fast-forward a clean checkout that is only behind |
 | [`precommit-install`](hooks.md#precommit-install) | Install missing pre-commit git hooks in trusted repos |
 | [`go-check`](hooks.md#go-check) | gofmt, vet and lint on the edited Go package |
-| [`stop-gate`](hooks.md#stop-gate) | Refuse to stop while the fast check fails |
+| [`edit-accumulator`](hooks.md#edit-accumulator) | Record the files edited this session for `stop-gate` |
+| [`stop-gate`](hooks.md#stop-gate) | Refuse to stop while the fast check fails or edited files have new tsc or ruff errors |
 | [`post-pr-create`](hooks.md#post-pr-create) | Tell the session how the new PR gets reviewed |
 | [`flip-todo-on-merge`](hooks.md#flip-todo-on-merge) | Tick the matching TODO.md line after a merge |
 

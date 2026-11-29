@@ -285,6 +285,8 @@ wired "no inline gh pr create hook" '[.hooks.PostToolUse[].hooks[] | select(.com
 wired "go-check matcher" '[.hooks.PostToolUse[] | select(.hooks[].command | test("go-check.sh")) | .matcher] | first' 'Write|Edit|MultiEdit'
 wired "go-check async" '[.hooks.PostToolUse[].hooks[] | select(.command | test("go-check.sh")) | .async] | first' 'true'
 wired "go-check asyncRewake" '[.hooks.PostToolUse[].hooks[] | select(.command | test("go-check.sh")) | .asyncRewake] | first' 'true'
+wired "edit-accumulator matcher" '[.hooks.PostToolUse[] | select(.hooks[].command | test("edit-accumulator.sh")) | .matcher] | first' 'Write|Edit|MultiEdit'
+wired "edit-accumulator is synchronous" '[.hooks.PostToolUse[].hooks[] | select(.command | test("edit-accumulator.sh")) | .async] | first' 'null'
 wired "worktree-guard matcher" '[.hooks.PreToolUse[] | select(.hooks[].command | test("worktree-guard.sh")) | .matcher] | first' 'Edit|Write|MultiEdit|Bash|Agent'
 wired "worktree-guard no onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("worktree-guard.sh")) | .onFailure] | first' 'null'
 wired "stop-gate baseline under PreToolUse" '[.hooks.PreToolUse[].hooks[] | select(.command | test("stop-gate.sh --baseline"))] | length' '1'
