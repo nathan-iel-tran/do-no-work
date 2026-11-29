@@ -287,6 +287,8 @@ wired "go-check async" '[.hooks.PostToolUse[].hooks[] | select(.command | test("
 wired "go-check asyncRewake" '[.hooks.PostToolUse[].hooks[] | select(.command | test("go-check.sh")) | .asyncRewake] | first' 'true'
 wired "worktree-guard matcher" '[.hooks.PreToolUse[] | select(.hooks[].command | test("worktree-guard.sh")) | .matcher] | first' 'Edit|Write|MultiEdit|Bash|Agent'
 wired "worktree-guard no onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("worktree-guard.sh")) | .onFailure] | first' 'null'
+wired "rules-gate matcher" '[.hooks.PreToolUse[] | select(.hooks[].command | test("rules-gate.sh")) | .matcher] | first' 'Bash|Edit|Write|MultiEdit'
+wired "rules-gate no onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("rules-gate.sh")) | .onFailure] | first' 'null'
 wired "stop-gate baseline under PreToolUse" '[.hooks.PreToolUse[].hooks[] | select(.command | test("stop-gate.sh --baseline"))] | length' '1'
 wired "precommit-install under SessionStart" '[.hooks.SessionStart[].hooks[] | select(.command | test("precommit-install.sh"))] | length' '1'
 wired "auto-ff-pull under SessionStart" '[.hooks.SessionStart[].hooks[] | select(.command | test("auto-ff-pull.sh"))] | length' '1'

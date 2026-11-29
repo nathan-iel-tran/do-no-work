@@ -56,6 +56,8 @@ Every Bash call passes through the hooks before it runs. The strictest decision 
 
 Every hook, with exact rules: [docs/hooks.md](docs/hooks.md).
 
+Turn a correction into a rule with one markdown file: [`rules-gate`](docs/hooks.md#rules-gate) reads `claude/rules.d/*.md`, and the `/hookify` skill writes the file and its test.
+
 ## autobuild: hands-off feature loop
 
 [`autobuild`](claude/skills/autobuild/SKILL.md) is for when you'd rather the agent decide what to build.
@@ -94,7 +96,7 @@ Windows, flags, packages and the personal overlay: [docs/install.md](docs/instal
 | [Catalogue](docs/REFERENCE.md) | Every hook, command, skill, script and config file, one line each |
 | [Hooks](docs/hooks.md) | Guard, gate and context hooks |
 | [Commands](docs/commands.md) | `/log`, `/prune`, `/test`, `/review-pr`, `/deploy`, `/hc`, `/rollback` |
-| [Skills and agents](docs/skills.md) | `autobuild`, `backlog`, `call`, `tighten`, `wanderlog`, `reviewer` |
+| [Skills and agents](docs/skills.md) | `autobuild`, `backlog`, `call`, `hookify`, `tighten`, `wanderlog`, `reviewer` |
 | [Scripts](docs/scripts.md) | `bin/` CLI scripts, repo scripts and installers |
 | [Config and CI](docs/config.md) | Settings example, templates, CI workflows |
 | [Install](docs/install.md) | Install steps, what lands where, personal overlay |

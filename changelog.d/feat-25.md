@@ -1,0 +1,1 @@
+New `rules-gate` hook turns a correction into an enforced rule with one markdown file in `claude/rules.d/` (hookify-compatible format, regex timeout, skip-and-warn on bad rules), with three seed rules and a `hookify` skill that writes a rule and its test.
