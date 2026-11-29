@@ -7,3 +7,4 @@
 - [x] 1.5 Measure the gate hook before and after
 - [x] 1.6 `docs/hooks.md`, `docs/scripts.md`, README, changelog fragment, TODO
 - [x] 1.7 `./tests/run-all.sh` and `openspec validate --all --strict`
+- [x] 1.8 Hardening: logging never changes a decision (any exception, surrogate input, missing helper), no relative log paths, helper loaded only on deny/ask, helper files count as guard files in `dnw-apply`

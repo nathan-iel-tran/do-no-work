@@ -86,4 +86,86 @@ check "stats: missing log is not an error" "CLAUDE_GUARD_LOG='$tmp/none' '$STATS
 check "stats: -h prints usage" "'$STATS' -h | grep -q '^Usage:'"
 check "stats: bad days rejected" "! '$STATS' -d abc >/dev/null 2>&1"
 
+
+lone=$(printf '\\ud800')
+sur_json=$(printf '{"tool_input":{"command":"git push origin main # %s"},"cwd":"/x/r"}' "$lone")
+one_json() { [ "$(printf '%s\n' "$1" | wc -l)" = 1 ] && printf '%s' "$1" | jq -e 'select(.hookSpecificOutput.permissionDecision != null)' >/dev/null; }
+dec() { printf '%s' "$1" | jq -r '.hookSpecificOutput.permissionDecision'; }
+
+nohelp="$tmp/nohelp"; mkdir -p "$nohelp"
+cp "$HOOKS"/{autonomy-gate.sh,autonomy_gate.py,push-guard.py,gate-self-merge.sh,block-secrets.sh,protect-lint-config.sh,worktree-guard.sh} "$nohelp/"
+gp="$tmp/Gh"; mkdir -p "$gp"
+export GP_HOME="$tmp/wthome"; mkdir -p "$GP_HOME/Github"
+git init -q "$GP_HOME/Github/app"; echo a > "$GP_HOME/Github/app/t.txt"
+git -C "$GP_HOME/Github/app" add t.txt
+git -c user.name=t -c user.email=t@e.x -C "$GP_HOME/Github/app" commit -q -m i
+wt_json=$(jq -nc --arg f "$GP_HOME/Github/app/t.txt" --arg d "$GP_HOME/Github/app" '{tool_name:"Edit",tool_input:{file_path:$f},cwd:$d}')
+tok2="gh$(printf p)_$(printf 'b%.0s' $(seq 40))"
+sec_json=$(jq -nc --arg c "echo $tok2" '{tool_input:{command:$c},cwd:"/x/s"}')
+merge_json='{"tool_input":{"command":"gh pr merge 5 && gh pr merge 6"},"cwd":"/x/y"}'
+push_json='{"tool_input":{"command":"git push origin main"},"cwd":"/x/y"}'
+lint_json='{"tool_input":{"file_path":"/a/.eslintrc.json"},"cwd":"/x/l"}'
+
+: > "$LOG"
+out=$(HOME="$GP_HOME" bash "$HOOKS/worktree-guard.sh" <<<"$wt_json" 2>/dev/null) || true
+check "worktree-guard ask logged" "[ \"\$(dec \"\$out\")\" = ask ] && [ \"\$(field hook)\" = worktree-guard ] && [ \"\$(field rule)\" = tracked-edit ] && [ \"\$(field cwd_repo)\" = app ]"
+
+for case in "autonomy-gate.sh|$push_json|deny" "autonomy-gate.sh|$sur_json|deny" "gate-self-merge.sh|$merge_json|ask" "block-secrets.sh|$sec_json|deny" "protect-lint-config.sh|$lint_json|ask"; do
+  IFS='|' read -r h j want <<<"$case"
+  got=$(HOME="$tmp/home" bash "$nohelp/$h" <<<"$j" 2>"$tmp/err") || true
+  check "$h without helper still decides $want" "[ \"\$(dec \"\$got\")\" = $want ] && grep -q '^guard-log:' '$tmp/err'"
+done
+got=$(HOME="$GP_HOME" bash "$nohelp/worktree-guard.sh" <<<"$wt_json" 2>"$tmp/err") || true
+check "worktree-guard without helper still asks" "[ \"\$(dec \"\$got\")\" = ask ] && grep -q '^guard-log:' '$tmp/err'"
+
+for h in autonomy-gate.sh gate-self-merge.sh block-secrets.sh; do
+  case $h in gate-self-merge.sh) j=$merge_json ;; block-secrets.sh) j=$sec_json ;; *) j=$push_json ;; esac
+  got=$(bash "$HOOKS/$h" <<<"$j" 2>/dev/null) || true
+  check "$h stdout is exactly one decision line with logging ok" "one_json \"\$got\""
+  got=$(CLAUDE_GUARD_LOG=/proc/nope/g.jsonl bash "$HOOKS/$h" <<<"$j" 2>/dev/null) || true
+  check "$h stdout is exactly one decision line when logging fails" "one_json \"\$got\""
+done
+
+got=$(CLAUDE_GUARD_LOG=/proc/nope/g.jsonl bash "$nohelp/autonomy-gate.sh" <<<"$sur_json" 2>/dev/null) || true
+check "surrogate command with failing log: one deny line" "one_json \"\$got\" && [ \"\$(dec \"\$got\")\" = deny ]"
+: > "$LOG"
+bash "$HOOKS/autonomy-gate.sh" <<<"$sur_json" >/dev/null 2>&1 || true
+check "surrogate command is still logged" "[ \"\$(wc -l < '$LOG')\" = 1 ] && tail -n 1 '$LOG' | jq -e .cmd_sha >/dev/null"
+
+weird=$(jq -nc '{tool_input:{command:"git push origin main"},cwd:"/x/a\"b\nc\\d"}')
+empty=$(jq -nc '{tool_input:{command:"git push origin main"},cwd:""}')
+for j in "$weird" "$empty"; do
+  for h in autonomy-gate.sh; do
+    : > "$LOG"
+    got=$(bash "$HOOKS/$h" <<<"$j" 2>/dev/null) || true
+    check "$h odd cwd: stdout one deny line, log line valid JSON" "one_json \"\$got\" && [ \"\$(wc -l < '$LOG')\" = 1 ] && tail -n 1 '$LOG' | jq -e '.cwd_repo | type == \"string\"' >/dev/null"
+  done
+done
+for j in "$(jq -nc '{tool_input:{command:"gh pr merge 5 && gh pr merge 6"},cwd:"/x/a\"b\nc"}')" "$(jq -nc '{tool_input:{command:"gh pr merge 5 && gh pr merge 6"},cwd:""}')"; do
+  : > "$LOG"
+  got=$(bash "$HOOKS/gate-self-merge.sh" <<<"$j" 2>/dev/null) || true
+  check "gate-self-merge odd cwd: one ask line, log valid" "one_json \"\$got\" && tail -n 1 '$LOG' | jq -e '.cwd_repo | type == \"string\"' >/dev/null"
+done
+
+relwork="$tmp/rel"; mkdir -p "$relwork"
+for h in autonomy-gate.sh gate-self-merge.sh; do
+  case $h in gate-self-merge.sh) j=$merge_json ;; *) j=$push_json ;; esac
+  (cd "$relwork" && env -u CLAUDE_GUARD_LOG HOME= bash "$HOOKS/$h" <<<"$j" >"$tmp/o" 2>"$tmp/err") || true
+  check "$h with empty HOME logs nothing, warns once, no .claude dir" "[ -z \"\$(ls -A '$relwork')\" ] && [ \"\$(grep -c '^guard-log:' '$tmp/err')\" = 1 ] && one_json \"\$(cat '$tmp/o')\""
+  (cd "$relwork" && CLAUDE_GUARD_LOG=rel/g.jsonl bash "$HOOKS/$h" <<<"$j" >"$tmp/o" 2>"$tmp/err") || true
+  check "$h with relative log path logs nothing, warns once" "[ -z \"\$(ls -A '$relwork')\" ] && [ \"\$(grep -c '^guard-log:' '$tmp/err')\" = 1 ] && one_json \"\$(cat '$tmp/o')\""
+done
+
+nosha="$tmp/nosha"; mkdir -p "$nosha"
+for b in jq cat dirname grep bash; do ln -sf "$(command -v "$b")" "$nosha/$b"; done
+: > "$LOG"
+got=$(PATH="$nosha" bash "$HOOKS/block-secrets.sh" <<<"$sec_json" 2>"$tmp/err") || true
+check "no sha tool: block-secrets still denies, warns, writes nothing" "[ \"\$(dec \"\$got\")\" = deny ] && grep -q 'no sha256 tool' '$tmp/err' && [ ! -s '$LOG' ]"
+
+stub="$tmp/stub"; mkdir -p "$stub"
+for b in jq cat dirname bash; do ln -sf "$(command -v "$b")" "$stub/$b"; done
+printf '#!/bin/bash\nkill -TERM "$PPID"\nsleep 1\nexit 0\n' > "$stub/grep"; chmod +x "$stub/grep"
+got=$(CLAUDE_GUARD_LOG=/proc/nope/g.jsonl PATH="$stub" bash "$HOOKS/block-secrets.sh" <<<"$sec_json" 2>"$tmp/err") || true
+check "block-secrets EXIT trap fails closed with an unwritable log" "one_json \"\$got\" && [ \"\$(dec \"\$got\")\" = deny ] && printf '%s' \"\$got\" | grep -q 'failed unexpectedly'"
+
 exit $fail

@@ -27,14 +27,17 @@ _guard_log_sha() {
 
 guard_log() {
   local hook=$1 rule=$2 decision=$3 cmd=${4-} cwd=${5-}
-  local log=${CLAUDE_GUARD_LOG:-${HOME:-}/.claude/guard-log.jsonl} ts sha repo
+  local log=${CLAUDE_GUARD_LOG:-${HOME:+$HOME/.claude/guard-log.jsonl}} dir ts sha repo
+  case $log in /*) ;; *) _guard_log_warn "no absolute log path (set HOME or CLAUDE_GUARD_LOG), entry not written"; return 0 ;; esac
   _guard_log_ts ts
   _guard_log_sha sha "$cmd"
   [ "${#sha}" = 12 ] || { _guard_log_warn "no sha256 tool, entry not written"; return 0; }
   cwd=${cwd%/}
   repo=${cwd##*/}
   repo=${repo//[^A-Za-z0-9._-]/_}
-  [ -d "${log%/*}" ] || mkdir -p "${log%/*}" 2>/dev/null
+  dir=${log%/*}
+  dir=${dir:-/}
+  [ -d "$dir" ] || mkdir -p "$dir" 2>/dev/null
   { printf '{"ts":"%s","hook":"%s","rule":"%s","decision":"%s","cmd_sha":"%s","cwd_repo":"%s"}\n' \
       "$ts" "$hook" "$rule" "$decision" "$sha" "$repo" >>"$log"; } 2>/dev/null \
     || _guard_log_warn "cannot write $log, decision unchanged"

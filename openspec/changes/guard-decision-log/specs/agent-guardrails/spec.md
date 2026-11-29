@@ -18,3 +18,11 @@ Every guard hook that answers `deny` or `ask` SHALL append one JSON line to `${C
 #### Scenario: Stats
 - **WHEN** the log holds entries older and newer than N days
 - **THEN** `dnw-guard-stats -d N` counts only the newer entries, one row per hook, rule and decision, highest first
+
+#### Scenario: Logging never changes the decision
+- **WHEN** the helper is missing, throws, or the command holds a lone surrogate
+- **THEN** the hook still prints exactly one decision JSON line, with one `guard-log:` warning on stderr
+
+#### Scenario: No relative log path
+- **WHEN** `HOME` is empty and `CLAUDE_GUARD_LOG` is unset, or `CLAUDE_GUARD_LOG` is relative
+- **THEN** nothing is written and one `guard-log:` warning is printed

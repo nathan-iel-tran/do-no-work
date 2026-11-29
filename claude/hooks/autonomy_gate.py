@@ -224,7 +224,10 @@ CALL = {"cmd": "", "cwd": ""}
 
 def emit(decision, reason, rule):
     if decision != "allow":
-        load_module("guard_log").log("autonomy-gate", rule, decision, CALL["cmd"], CALL["cwd"])
+        try:
+            load_module("guard_log").log("autonomy-gate", rule, decision, CALL["cmd"], CALL["cwd"])
+        except Exception as e:
+            sys.stderr.write(f"guard-log: helper failed, decision unchanged: {type(e).__name__}: {e}\n")
     sys.stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision,
                                                         "permissionDecisionReason": reason}}, separators=(",", ":"), ensure_ascii=False) + "\n")
     sys.exit(0)

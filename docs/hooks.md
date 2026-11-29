@@ -37,7 +37,12 @@ Each deny or ask appends one JSON line to `${CLAUDE_GUARD_LOG:-~/.claude/guard-l
 {"ts":"2026-11-29T03:45:16Z","hook":"autonomy-gate","rule":"push-main","decision":"deny","cmd_sha":"16f880284c51","cwd_repo":"my-repo"}
 ```
 
-- `cmd_sha` is the first 12 hex of the SHA-256 of the command. The command itself is never written, so a secret in it stays out of the log.
+- `cmd_sha` is the first 12 hex of the SHA-256 of what the hook inspected. The text itself is never written, so a secret in it stays out of the log.
+  - `autonomy-gate`: the Bash command. `gate-self-merge`: the Bash command after heredoc bodies are stripped.
+  - `block-secrets`: the whole hook input, so a secret in file content is hashed with the rest.
+  - `protect-lint-config`: the edited file path. `worktree-guard`: the Bash command, or the file path for an edit.
+  - When a hook cannot parse its input (`deps-missing`, `parse-failed`), the raw hook input.
+- No log is written when neither `HOME` nor an absolute `CLAUDE_GUARD_LOG` is set; the hook warns once on stderr instead.
 - `rule` is a short id per exit path (`push-main`, `not-reviewed`, `secret-detected`, `tracked-edit` and so on).
 - A failed write prints one `guard-log:` line on stderr and leaves the decision and exit code alone.
 - The helpers are [`guard-log.sh`](../claude/hooks/guard-log.sh) and [`guard_log.py`](../claude/hooks/guard_log.py). They install beside the hooks.

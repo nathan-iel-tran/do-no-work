@@ -141,6 +141,13 @@ case_guard() {
   run_apply
   check "notify failure warns but finishes" "has 'warning: Discord notify failed' && [ \"\$(cat '$(state applied)')\" = \"\$(head_of '$clone')\" ]"
   check "audit has two lines" "[ \"\$(wc -l < '$(state audit.log)')\" -eq 2 ]"
+  local f
+  for f in guard-log.sh guard_log.py block-secrets.sh worktree-guard.sh; do
+    rm -f "$cap/payload"
+    push_change "claude/hooks/$f" '# tweak'
+    run_apply
+    check "$f counts as a guard change" "grep -q 'guard hooks changed: claude/hooks/$f' '$cap/payload'"
+  done
 }
 
 case_overlay_and_copy() {

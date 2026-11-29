@@ -1,7 +1,7 @@
 #!/bin/bash
 set -uo pipefail
 input=$(cat)
-. "$(dirname "$0")/guard-log.sh" || guard_log() { echo "guard-log: helper missing, not logging" >&2; }
+guard_log() { . "$(dirname "$0")/guard-log.sh" 2>/dev/null || { echo "guard-log: helper missing, not logging" >&2; return 0; }; guard_log "$@"; }
 if ! command -v jq >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
   guard_log gate-self-merge deps-missing ask "$input" ""
   printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"ask","permissionDecisionReason":"gate-self-merge: jq or python3 missing, prompting."}}'

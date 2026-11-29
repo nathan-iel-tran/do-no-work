@@ -4,7 +4,7 @@ set -uo pipefail
 command -v jq >/dev/null 2>&1 || exit 0
 input=$(cat)
 HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/guard-log.sh" || guard_log() { echo "guard-log: helper missing, not logging" >&2; }
+guard_log() { . "$HERE/guard-log.sh" 2>/dev/null || { echo "guard-log: helper missing, not logging" >&2; return 0; }; guard_log "$@"; }
 ROOT=$(cd "${HOME:-/nonexistent}/Github" 2>/dev/null && pwd -P) || exit 0
 
 emit() { guard_log worktree-guard "$3" "$1" "${cmd:-$file}" "$cwd"; jq -nc --arg d "$1" --arg r "$2" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:$d,permissionDecisionReason:$r}}'; exit 0; }

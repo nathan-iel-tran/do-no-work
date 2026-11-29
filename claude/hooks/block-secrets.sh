@@ -2,7 +2,7 @@
 set -uo pipefail
 
 finished=0
-. "$(dirname "$0")/guard-log.sh" || guard_log() { echo "guard-log: helper missing, not logging" >&2; }
+guard_log() { . "$(dirname "$0")/guard-log.sh" 2>/dev/null || { echo "guard-log: helper missing, not logging" >&2; return 0; }; guard_log "$@"; }
 input=""
 cwd_of() { printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null; }
 deny() {
