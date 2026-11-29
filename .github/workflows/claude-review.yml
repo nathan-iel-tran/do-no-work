@@ -47,18 +47,23 @@ jobs:
         env:
           IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
           IS_DRAFT: ${{ github.event.pull_request.draft }}
+          HAS_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
         run: |
           if [ "$IS_FORK" = "true" ]; then
             echo "::notice::Fork PR: no secrets available, review skipped (REVIEWED must be applied by a human)."
             echo "run=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # A new push invalidates any earlier review.
           if gh pr view "$PR" -R "$REPO" --json labels --jq '.labels[].name' | grep -qx REVIEWED; then
             gh pr edit "$PR" -R "$REPO" --remove-label REVIEWED
           fi
           if [ "$IS_DRAFT" = "true" ]; then
             echo "::notice::Draft PR: review skipped."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$HAS_TOKEN" != "true" ]; then
+            echo "::notice::No CLAUDE_CODE_OAUTH_TOKEN (Dependabot PR): review skipped (REVIEWED must be applied by a human)."
             echo "run=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
