@@ -17,14 +17,14 @@
 #                      the repo's single nuc-* runner label, else nuc, else ubuntu-latest
 #   BOOTSTRAP_REVIEW_REF      --review: ref of BOOTSTRAP_REVIEW_SRC to pin the caller to (default: HEAD of
 #                      its default branch); resolved to a 40-hex commit SHA
-#   BOOTSTRAP_REVIEW_SRC      --review: repo holding the reusable workflow (default nathanielgtran/do-no-work)
+#   BOOTSTRAP_REVIEW_SRC      --review: repo holding the reusable workflow (default nathan-iel-tran/do-no-work)
 set -euo pipefail
 
 DRY_RUN=0
 PUBLIC=0
 REVIEW=0
 REPO=""
-REVIEW_SRC="${BOOTSTRAP_REVIEW_SRC:-nathanielgtran/do-no-work}"
+REVIEW_SRC="${BOOTSTRAP_REVIEW_SRC:-nathan-iel-tran/do-no-work}"
 REVIEW_BRANCH="NO-TICKET-claude-review"
 HARDEN_BRANCH="NO-TICKET-claude-review-harden"
 HARDEN_TITLE="[NO-TICKET] ci: harden Claude review caller (pin SHA, fork guard)"

@@ -77,7 +77,7 @@ Turn a correction into a rule with one markdown file: [`rules-gate`](docs/hooks.
 1. Clone and run the installer:
 
    ```bash
-   git clone https://github.com/nathanielgtran/do-no-work ~/Github/do-no-work  # public-safety: allow (public repo URL)
+   git clone https://github.com/nathan-iel-tran/do-no-work ~/Github/do-no-work  # public-safety: allow (public repo URL)
    cd ~/Github/do-no-work && ./install.sh
    ```
 

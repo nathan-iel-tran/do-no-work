@@ -2,7 +2,7 @@
 # `repo-bootstrap owner/repo --review` render it (it fills the placeholders below).
 # Needs the secret: gh secret set CLAUDE_CODE_OAUTH_TOKEN -R owner/repo  (token from `claude setup-token`)
 # and a label named REVIEWED in the repo.
-# Placeholders: __SHA__ = full 40-char commit SHA of nathanielgtran/do-no-work to pin (used for the
+# Placeholders: __SHA__ = full 40-char commit SHA of nathan-iel-tran/do-no-work to pin (used for the
 # workflow ref and tools-ref), __SHORT__ = its first 7 chars, __RUNS_ON__ = runner JSON.
 # The job-level `if` skips fork PRs entirely: on pull_request the workflow file comes from the PR,
 # so without it a fork could schedule a job on a self-hosted runner.
@@ -22,7 +22,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: nathanielgtran/do-no-work/.github/workflows/claude-review.yml@__SHA__ # do-no-work __SHORT__
+    uses: nathan-iel-tran/do-no-work/.github/workflows/claude-review.yml@__SHA__ # do-no-work __SHORT__
     with:
       tools-ref: __SHA__
       runs-on: '__RUNS_ON__'
