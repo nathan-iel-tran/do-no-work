@@ -118,7 +118,7 @@ Template to copy into another repo as `.github/workflows/review.yml`.
 - Placeholders `__SHA__`, `__SHORT__`, `__RUNS_ON__` are filled by `repo-bootstrap --review`.
 - Job-level fork guard, `contents: read` and `pull-requests: write`.
 - Setup: create a `REVIEWED` label, set the secret, run `repo-bootstrap owner/repo --review`.
-- Private repos pass `runs-on` as their repo-specific runner, for example `'["self-hosted","nuc-myrepo"]'`. Public repos drop the line.
+- Private repos pass `runs-on` as the shared org runner label, `'["self-hosted","nuc"]'` (deploy jobs use `nuc-deploy`). Public repos drop the line.
 
 </details>
 

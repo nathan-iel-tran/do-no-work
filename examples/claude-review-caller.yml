@@ -7,7 +7,7 @@
 # The job-level `if` skips fork PRs entirely: on pull_request the workflow file comes from the PR,
 # so without it a fork could schedule a job on a self-hosted runner.
 # Public repos: delete the runs-on line (default ubuntu-latest), never self-hosted.
-# Private fleet repos: runs-on is the repo's self-hosted label, e.g. '["self-hosted","nuc-myrepo"]'.
+# Private fleet repos: runs-on is the shared org runner label, '["self-hosted","nuc"]' (deploy jobs: nuc-deploy).
 name: review
 
 on:
