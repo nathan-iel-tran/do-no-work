@@ -120,29 +120,37 @@ def edit_texts(ti, diags):
     return [p for p in parts if isinstance(p, str)]
 
 
-HEREDOC_START = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_]\w*)\2")
+LINE_TOKEN = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|\$?\(\(.*?\)\)|<<<|<<(-?)[ \t]*(['"])(\w+)\2|.""")
 QUOTED_OR_CHAR = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|.""", re.DOTALL)
 BACKTICK_SPAN = re.compile(r"`(?:\\.|[^`\\])*`", re.DOTALL)
 
 
 def heredoc_tag(line):
-    m = HEREDOC_START.search(line)
-    if not m:
-        return None
-    return m.group(3), m.group(1) == "-"
+    for m in LINE_TOKEN.finditer(line):
+        if m.group(3):
+            return m.group(3), m.group(1) == "-"
+    return None
+
+
+def terminator_index(lines, start, tag):
+    name, indented = tag
+    for i in range(start, len(lines)):
+        if (lines[i].lstrip("\t") if indented else lines[i]) == name:
+            return i
+    return None
 
 
 def strip_heredocs(text):
+    lines = text.split("\n")
     kept = []
-    tag = None
-    for line in text.split("\n"):
-        if tag is not None:
-            name, indented = tag
-            if (line.lstrip("\t") if indented else line) == name:
-                tag = None
-            continue
-        kept.append(line)
-        tag = heredoc_tag(line)
+    i = 0
+    while i < len(lines):
+        kept.append(lines[i])
+        tag = heredoc_tag(lines[i])
+        i += 1
+        end = terminator_index(lines, i, tag) if tag else None
+        if end is not None:
+            i = end + 1
     return "\n".join(kept)
 
 
@@ -170,7 +178,7 @@ def subject(payload, diags):
         if not isinstance(cmd, str):
             diags.append("rules-gate: ignored a command that is not a string")
             return None, "", ""
-        return "bash", normalise_bash(cmd), ""
+        return "bash", cmd, ""
     path = ti.get("file_path")
     return "file", "\n".join(edit_texts(ti, diags)), path if isinstance(path, str) else ""
 
@@ -206,6 +214,8 @@ def evaluate(rules, kind, text, file_path, diags):
     hits = []
     deadline = time.monotonic() + TOTAL_BUDGET_S
     chunks = windows(text, diags)
+    if kind == "bash":
+        chunks = [normalise_bash(c) for c in chunks]
     for rule in rules:
         if rule["event"] != kind or (kind == "file" and not path_applies(rule, file_path)):
             continue

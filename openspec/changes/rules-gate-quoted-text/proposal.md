@@ -4,7 +4,7 @@ The `block-pass-noninteractive` rule treats a backtick as a command boundary, so
 
 ## What Changes
 
-- `rules-gate` normalises Bash command text before matching: heredoc bodies are removed and backtick spans inside quotes are removed. Real command substitution outside quotes is still matched.
+- `rules-gate` normalises Bash command text before matching: quoted-tag heredoc bodies are removed (unquoted-tag bodies expand substitutions and are kept) and backtick spans inside quotes are removed. Real command substitution outside quotes is still matched.
 
 ## Impact
 
