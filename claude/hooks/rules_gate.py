@@ -120,16 +120,58 @@ def edit_texts(ti, diags):
     return [p for p in parts if isinstance(p, str)]
 
 
-LINE_TOKEN = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|\$?\(\(.*?\)\)|<<<|<<(-?)[ \t]*(['"])(\w+)\2|.""")
+HEREDOC_OP = re.compile(r"<<(-?)[ \t]*(['\"])(\w+)\2")
+SHELL_WORD = re.compile(r"(?:^|[\s;&|(])(?:sh|bash|zsh|dash|eval|source)(?=\s|$)")
 QUOTED_OR_CHAR = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|.""", re.DOTALL)
 BACKTICK_SPAN = re.compile(r"`(?:\\.|[^`\\])*`", re.DOTALL)
 
 
-def heredoc_tag(line):
-    for m in LINE_TOKEN.finditer(line):
-        if m.group(3):
-            return m.group(3), m.group(1) == "-"
-    return None
+def skip_quoted(line, i, quote):
+    n = len(line)
+    while i < n:
+        c = line[i]
+        if c == "\\" and quote == '"':
+            i += 2
+        elif c == quote:
+            return i + 1, None
+        else:
+            i += 1
+    return n, quote
+
+
+def heredoc_at(line, i):
+    m = HEREDOC_OP.match(line, i)
+    if not m or SHELL_WORD.search(line, 0, i):
+        return None, m.end() if m else i + 2
+    return (m.group(3), m.group(1) == "-"), m.end()
+
+
+def scan_line(line, quote, arith):
+    n = len(line)
+    i = 0
+    tag = None
+    if quote:
+        i, quote = skip_quoted(line, 0, quote)
+    while i < n:
+        c = line[i]
+        if c == "\\":
+            i += 2
+        elif c in "'\"":
+            i, quote = skip_quoted(line, i + 1, c)
+        elif c == "#" and (i == 0 or line[i - 1] in " \t;&|("):
+            break
+        elif line.startswith("((", i):
+            arith, i = arith + 1, i + 2
+        elif line.startswith("))", i) and arith:
+            arith, i = arith - 1, i + 2
+        elif line.startswith("<<<", i):
+            i += 3
+        elif line.startswith("<<", i) and not arith:
+            found, i = heredoc_at(line, i)
+            tag = tag or found
+        else:
+            i += 1
+    return tag, quote, arith
 
 
 def terminator_index(lines, start, tag):
@@ -143,13 +185,18 @@ def terminator_index(lines, start, tag):
 def strip_heredocs(text):
     lines = text.split("\n")
     kept = []
-    i = 0
+    missing = set()
+    quote, arith, i = None, 0, 0
     while i < len(lines):
         kept.append(lines[i])
-        tag = heredoc_tag(lines[i])
+        tag, quote, arith = scan_line(lines[i], quote, arith)
         i += 1
-        end = terminator_index(lines, i, tag) if tag else None
-        if end is not None:
+        if not tag or tag in missing:
+            continue
+        end = terminator_index(lines, i, tag)
+        if end is None:
+            missing.add(tag)
+        else:
             i = end + 1
     return "\n".join(kept)
 

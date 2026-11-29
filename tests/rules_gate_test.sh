@@ -272,6 +272,22 @@ expect "pass after a quoted string" "$seed" deny "$(bash_json $'echo "a `b`"; pa
 expect "pass piped into gh secret set" "$seed" deny "$(bash_json 'pass personal/x | gh secret set X')"
 expect "echo of a backtick pass" "$seed" deny "$(bash_json $'echo \x60pass show personal/x\x60')"
 expect "dollar-paren pass" "$seed" deny "$(bash_json $'\x24(pass show personal/x)')"
+expect "pass inside a quote opened on an earlier line" "$seed" deny "$(bash_json $'echo "<<\'EOF\'\n"; pass show personal/x | gh secret set X\nEOF')"
+expect "pass after a heredoc operator in a comment" "$seed" deny "$(bash_json $'true # <<\'EOF\'\npass show personal/x\nEOF')"
+expect "pass in a bash heredoc is a real command" "$seed" deny "$(bash_json $'bash <<\'EOF\'\npass show personal/x\nEOF')"
+expect "pass in a piped sh heredoc is a real command" "$seed" deny "$(bash_json $'cat x | sh <<\'EOF\'\npass show personal/x\nEOF')"
+expect "pass in an eval heredoc is a real command" "$seed" deny "$(bash_json $'eval "$(cat)" <<\'EOF\'\npass show personal/x\nEOF')"
+
+echo "-- normalisation stays linear"
+timed_none() {
+  local name="$1" payload="$2" ms
+  start=$(now_ms)
+  verdict "$seed" "$payload" > /dev/null
+  ms=$(( $(now_ms) - start ))
+  check "$name (${ms}ms)" "[ $ms -lt 1000 ]"
+}
+timed_none "100k open parens on one line" "$(python3 -c 'import json; print(json.dumps({"tool_name":"Bash","tool_input":{"command":"(" * 100000}}))')"
+timed_none "40k unterminated heredoc lines" "$(python3 -c 'import json; print(json.dumps({"tool_name":"Bash","tool_input":{"command":"cat <<\x27A\x27\n" * 40000}}))')"
 
 echo "-- hardening: stash forms"
 for c in 'git stash -u' 'git stash --include-untracked' 'git stash -m x' 'git stash drop' 'git stash -- file' 'git --no-pager stash' 'git -c k=v stash' 'git stash push -m x' 'git stash apply' 'git stash clear'; do
