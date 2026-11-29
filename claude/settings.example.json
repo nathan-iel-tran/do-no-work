@@ -190,7 +190,7 @@
           {
             "type": "command",
             "command": "bash ~/.claude/hooks/stop-gate.sh",
-            "timeout": 150,
+            "timeout": 240,
             "statusMessage": "Running done gate..."
           }
         ]

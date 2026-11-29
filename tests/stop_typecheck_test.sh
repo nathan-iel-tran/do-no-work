@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2034 # variables are read by the eval in expect
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOKS="$REPO/claude/hooks"
@@ -75,7 +76,6 @@ expect "records each path once, relative made absolute" '[ "$(sort "$XDG_RUNTIME
 accumulate s2 "$repo" "$repo/src/a.ts"
 expect "sessions are separate" '[ "$(grep -c "" "$XDG_RUNTIME_DIR/claude-edited-s2_")" = 1 ]'
 rc=0
-# shellcheck disable=SC2034 # read by the eval in expect
 echo '{"session_id":"s3","tool_input":{}}' | bash "$HOOKS/edit-accumulator.sh" >"$tmp/o" 2>&1 || rc=$?
 expect "no file_path: silent exit 0" '[ "$rc" = 0 ] && [ ! -s "$tmp/o" ] && [ ! -e "$XDG_RUNTIME_DIR/claude-edited-s3_" ]'
 
@@ -88,7 +88,7 @@ accumulate t1 "$repo" "$repo/src/a.ts"
 got="$(stop t1 "$repo")"
 expect "new error in edited file blocks" '[ "$(printf "%s" "$got" | jq -r .decision)" = block ]'
 expect "block reason names the check and the error" 'printf "%s" "$got" | jq -r .reason | grep -q "type/lint check of edited files failed" && printf "%s" "$got" | jq -r .reason | grep -q "TS2322"'
-expect "tsc ran with --noEmit -p ." 'grep -q -- "--noEmit -p \\." "$tmp/tsc.log"'
+expect "tsc ran with --noEmit -p . and its build info outside the repo" 'grep -q -- "--noEmit .*--tsBuildInfoFile .* -p \\." "$tmp/tsc.log" && ! grep -q -- "--tsBuildInfoFile $repo" "$tmp/tsc.log"'
 expect "accumulator kept after a blocked stop" '[ -s "$XDG_RUNTIME_DIR/claude-edited-t1_" ]'
 : > "$repo/tsc-out"
 expect "clean after the fix allows" '[ "$(decision t1 "$repo")" = allow ]'
@@ -214,6 +214,100 @@ ln -sf "$(command -v jq)" "$tmp/jqbin/jq"
 got="$(PATH="$tmp/jqbin:$(path_without ruff)" decision r4 "$repo")"
 expect "missing ruff allows with one stderr note" '[ "$got" = allow ] && [ "$(grep -c "ruff not on PATH" "$tmp/err")" = 1 ]'
 
+echo "-- hardening"
+crash_stub() {
+  printf '#!/bin/bash\necho "tsc \$PWD \$*" >> "%s"\n%s\n' "$tmp/tsc.log" "$2" > "$1/node_modules/.bin/tsc"
+}
+dec_of() { printf '%s' "$1" | jq -r '.decision // empty'; }
+msg_of() { printf '%s' "$1" | jq -r '.systemMessage // empty'; }
+
+repo="$(mkrepo crash1)"
+echo '// edit' >> "$repo/src/a.ts"
+crash_stub "$repo" 'echo "Segmentation fault" >&2; exit 139'
+accumulate k1 "$repo" "$repo/src/a.ts"
+got="$(stop k1 "$repo")"
+expect "crashed tsc does not block" '[ -z "$(dec_of "$got")" ]'
+expect "crashed tsc is reported in systemMessage" 'msg_of "$got" | grep -q "tsc crashed.*exit 139"'
+
+repo="$(mkrepo crash2)"
+echo '// edit' >> "$repo/src/a.ts"
+crash_stub "$repo" 'echo "boom without diagnostics"; exit 1'
+accumulate k2 "$repo" "$repo/src/a.ts"
+got="$(stop k2 "$repo")"
+expect "non-zero exit without diagnostics is a crash, not a block" 'msg_of "$got" | grep -q "tsc crashed" && [ -z "$(dec_of "$got")" ]'
+
+repo="$(mkrepo crash3)"
+echo '// edit' >> "$repo/src/a.ts"
+echo 'src/a.ts(3,5): error TS2322: current finding.' > "$repo/tsc-out"
+crash_stub "$repo" 'case "$PWD" in */base|*/base/*) exit 139 ;; esac; cat tsc-out; exit 2'
+accumulate k3 "$repo" "$repo/src/a.ts"
+got="$(stop k3 "$repo")"
+expect "crashed base run does not hide current findings" '[ "$(printf "%s" "$got" | jq -r .decision)" = block ] && printf "%s" "$got" | jq -r .reason | grep -q "current finding"'
+
+repo="$(mkrepo slow1)"
+echo '// edit' >> "$repo/src/a.ts"
+crash_stub "$repo" 'sleep 30 & echo $! > "'"$tmp"'/slow.pid"; wait'
+accumulate sl1 "$repo" "$repo/src/a.ts"
+got="$(CLAUDE_STOP_TYPECHECK_TIMEOUT=1 stop sl1 "$repo")"
+sleep 1
+expect "slow tool: blocked with a timeout reason" '[ "$(printf "%s" "$got" | jq -r .decision)" = block ] && printf "%s" "$got" | jq -r .reason | grep -q "timed out after 1s"'
+expect "slow tool: child process group is killed" '! kill -0 "$(cat "$tmp/slow.pid")" 2>/dev/null'
+expect "Stop hook timeout covers both limits" '[ "$(jq -r "[.hooks.Stop[].hooks[] | select(.command | test(\"stop-gate.sh\")) | .timeout] | first" "$REPO/claude/settings.example.json")" -ge 210 ]'
+
+repo_a="$(mkrepo xa)"
+repo_b="$(mkrepo xb)"
+echo '// e' >> "$repo_a/src/a.ts"
+echo '// e' >> "$repo_b/src/a.ts"
+accumulate x1 "$repo_a" "$repo_a/src/a.ts"
+accumulate x1 "$repo_b" "$repo_b/src/a.ts"
+decision x1 "$repo_a" >/dev/null
+expect "stop in one repo keeps the other repo's entries" 'grep -qxF "$repo_b/src/a.ts" "$XDG_RUNTIME_DIR/claude-edited-x1_" && ! grep -qF "$repo_a/" "$XDG_RUNTIME_DIR/claude-edited-x1_"'
+accumulate x1 "$repo_a" "$repo_a/src/a.ts"
+commit "$repo_b" finished
+decision x1 "$repo_b" >/dev/null
+expect "clean-tree stop drops only its own repo" 'grep -qxF "$repo_a/src/a.ts" "$XDG_RUNTIME_DIR/claude-edited-x1_" && ! grep -qF "$repo_b/" "$XDG_RUNTIME_DIR/claude-edited-x1_"'
+
+repo="$(mkrepo loop1)"
+echo '// edit' >> "$repo/src/a.ts"
+echo 'src/a.ts(3,5): error TS2322: stuck.' > "$repo/tsc-out"
+accumulate lp "$repo" "$repo/src/a.ts"
+first="$(stop lp "$repo")"
+retry="$(jq -n --arg d "$repo" '{session_id:"lp",cwd:$d,stop_hook_active:true}' | bash "$HOOKS/stop-gate.sh" 2>/dev/null)"
+expect "edited-file failure blocks the first stop" '[ "$(printf "%s" "$first" | jq -r .decision)" = block ]'
+expect "same failure on the active retry is let through with a message" '[ -z "$(dec_of "$retry")" ] && msg_of "$retry" | grep -q "same failure after a retry"'
+echo 'src/a.ts(4,1): error TS2304: different.' > "$repo/tsc-out"
+other="$(jq -n --arg d "$repo" '{session_id:"lp",cwd:$d,stop_hook_active:true}' | bash "$HOOKS/stop-gate.sh" 2>/dev/null)"
+expect "a different failure on the active retry blocks again" '[ "$(printf "%s" "$other" | jq -r .decision)" = block ]'
+
+repo="$(mkrepo "we#ir&d")"
+echo '// edit' >> "$repo/src/a.ts"
+echo 'src/a.ts(3,5): error TS2322: odd path.' > "$repo/tsc-out"
+accumulate w1 "$repo" "$repo/src/a.ts"
+expect "repo path with # and & still blocks on a new error" '[ "$(decision w1 "$repo")" = block ]'
+: > "$repo/tsc-out"
+expect "repo path with # and & allows when clean" '[ "$(decision w1 "$repo")" = allow ]'
+
+echo "-- accumulator location"
+repo="$(mkrepo loc1)"
+echo '// edit' >> "$repo/src/a.ts"
+echo 'src/a.ts(3,5): error TS2322: no xdg.' > "$repo/tsc-out"
+uid="$(id -u)"
+jq -n --arg s u1 --arg d "$repo" --arg f "$repo/src/a.ts" '{session_id:$s,cwd:$d,tool_input:{file_path:$f}}' |
+  env -u XDG_RUNTIME_DIR bash "$HOOKS/edit-accumulator.sh"
+expect "no XDG_RUNTIME_DIR: per-user dir under TMPDIR, mode 700" '[ -s "$TMPDIR/claude-$uid/claude-edited-u1_" ] && [ "$(stat -c %a "$TMPDIR/claude-$uid" 2>/dev/null || stat -f %Lp "$TMPDIR/claude-$uid")" = 700 ]'
+got="$(jq -n --arg d "$repo" '{session_id:"u1",cwd:$d,stop_hook_active:false}' | env -u XDG_RUNTIME_DIR bash "$HOOKS/stop-gate.sh" 2>/dev/null)"
+expect "stop-gate reads the per-user location" '[ "$(printf "%s" "$got" | jq -r .decision)" = block ]'
+
+repo="$(mkrepo sym1)"
+echo '// edit' >> "$repo/src/a.ts"
+printf 'victim\n' > "$tmp/victim"
+ln -s "$tmp/victim" "$XDG_RUNTIME_DIR/claude-edited-sy_"
+accumulate sy "$repo" "$repo/src/a.ts"
+decision sy "$repo" >/dev/null
+commit "$repo" sym
+decision sy "$repo" >/dev/null
+expect "symlinked accumulator is never written or truncated" '[ "$(cat "$tmp/victim")" = victim ]'
+
 echo "-- real tsc"
 real="$tmp/real-ts"
 mkdir -p "$real"
@@ -227,11 +321,17 @@ if (cd "$real" && echo '{"private":true}' > package.json && npm i typescript@5 -
   commit "$real" init
   echo 'export const s: number = "str";' >> "$real/src/a.ts"
   accumulate z1 "$real" "$real/src/a.ts"
-  # shellcheck disable=SC2034 # read by the eval in expect
-  got="$(stop z1 "$real")"
+    got="$(stop z1 "$real")"
   expect "real tsc: type error in edited file blocks" '[ "$(printf "%s" "$got" | jq -r .decision)" = block ] && printf "%s" "$got" | jq -r .reason | grep -q "TS2322"'
   echo 'export const s: number = 2;' > "$real/src/a.ts"
   expect "real tsc: fixed file allows" '[ "$(decision z1 "$real")" = allow ]'
+  echo '{"compilerOptions":{"strict":true,"incremental":true,"target":"es2020","module":"esnext","moduleResolution":"bundler"},"include":["src"]}' > "$real/tsconfig.json"
+  echo 'export const m: number = 3;' > "$real/src/a.ts"
+  commit "$real" incr
+  echo '// edit' >> "$real/src/a.ts"
+  accumulate z2 "$real" "$real/src/a.ts"
+  decision z2 "$real" >/dev/null
+  expect "real tsc with incremental: no tsbuildinfo written into the repo" '[ -z "$(find "$real" -name "*.tsbuildinfo" -not -path "*/node_modules/*")" ]'
 else
   echo "skip real tsc (typescript not installable offline)"
 fi

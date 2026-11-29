@@ -384,8 +384,9 @@ Records the absolute path of every file Claude writes or edits, so `stop-gate` c
 <details>
 <summary>Details and examples</summary>
 
-- Appends `tool_input.file_path` (made absolute against `cwd`) to `${XDG_RUNTIME_DIR:-/tmp}/claude-edited-<session_id>`, once per path. Prints nothing and always exits 0.
-- `stop-gate` empties the file after a clean stop.
+- Appends `tool_input.file_path` (made absolute against `cwd`) to `claude-edited-<session_id>` in `$XDG_RUNTIME_DIR`, or in `${TMPDIR:-/tmp}/claude-<uid>` (created mode 700) when that is unset, once per path. Prints nothing and always exits 0.
+- A symlinked accumulator file, or a directory that is a symlink or not yours, is ignored: nothing is written or truncated through it.
+- `stop-gate` drops the entries under the repo it just checked after a clean stop (or a clean tree) and keeps entries for other repos edited in the same session.
 - Never formats or writes to the edited files.
 
 </details>
@@ -424,7 +425,11 @@ A failing run is never remembered.
 - `ruff check --no-cache` on edited `.py` files whose nearest `pyproject.toml` has `[tool.ruff`, `ruff.toml` or `.ruff.toml`.
 - Only findings in edited files that are new against `HEAD` block. The same check is run on a `git archive` of `HEAD` and findings are compared without line and column numbers, so an old error that moved does not block. With no `HEAD`, every finding counts.
 - A missing `tsc` or `ruff` skips that check with one stderr note. It is neither a failure nor silent.
-- A clean stop empties the accumulator. The check never writes to your files.
+- A `tsc` that crashes (exit above 2, or non-zero with no `error TS` line) is reported in the stop's `systemMessage` and does not block, so a broken tool cannot trap the session. A crashed `HEAD` run counts as an empty baseline, so current findings still block.
+- `tsc` runs with `--incremental --tsBuildInfoFile` pointing into a temp dir, so a repo with `incremental` or `composite` gets no `.tsbuildinfo` written into it. The check never writes to your files.
+- The check has its own timeout, `CLAUDE_STOP_TYPECHECK_TIMEOUT` (default 90 s), on top of `CLAUDE_STOP_GATE_TIMEOUT` (120 s). The whole process group is killed on timeout. The example Stop hook timeout is 240 s so both fit.
+- Findings are compared as a set of `file` + message. If `HEAD` already has an error with the same message in the same file, a second identical new error in that file does not block (known limit).
+- Loop breaker, intended: a failing edited-file check blocks once. If Claude stops again under `stop_hook_active` with the identical output, the stop is allowed with a message; a different failure blocks again.
 
 Example block, after editing `src/a.ts`:
 
@@ -442,6 +447,7 @@ Example: Claude edits a Go file and tries to finish with a failing test. The sto
 |---|---|
 | `CLAUDE_STOP_GATE_CMD` | Check command; runs in any repo |
 | `CLAUDE_STOP_GATE_TIMEOUT` | Seconds, default 120 |
+| `CLAUDE_STOP_TYPECHECK_TIMEOUT` | Seconds for the edited-file check, default 90 |
 | `CLAUDE_STOP_GATE_OWNERS` | Space-separated GitHub users or orgs |
 
 Repo-defined checks (`.claude/stop-gate`, auto-detect) run only when `origin` is owned by one of those owners, so a cloned repo cannot run code. Keep the check fast.

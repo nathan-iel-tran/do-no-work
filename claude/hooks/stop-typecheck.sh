@@ -9,6 +9,7 @@ BASE_STATE=""
 NOTED=""
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
+trap 'exit 143' TERM INT
 cd "$ROOT" || exit 0
 
 note() { echo "stop-typecheck: $*" >&2; }
@@ -45,6 +46,10 @@ config_dir() {
     dir=$(dirname "$dir")
     case "$dir" in "$ROOT" | "$ROOT"/*) ;; *) return 1 ;; esac
   done
+}
+
+under_dir() {
+  awk -v d="$1/" 'index($0, d) == 1 { print substr($0, length(d) + 1) }' "$2"
 }
 
 has_tsconfig() { [ -f "$1/tsconfig.json" ]; }
@@ -116,24 +121,32 @@ report() {
   printf '%s\n' "$2"
 }
 
-tsc_keyed() {
-  (cd "$1" && "$2" --noEmit -p . --pretty false 2>&1) | key_tsc
+tsc_run() {
+  local dir="$1" tsc="$2" info="$3" out="$4" raw rc=0
+  raw=$(cd "$dir" && "$tsc" --noEmit --incremental --tsBuildInfoFile "$info" -p . --pretty false 2>&1) || rc=$?
+  if [ "$rc" -gt 2 ] || { [ "$rc" -ne 0 ] && ! printf '%s\n' "$raw" | grep -q 'error TS[0-9]'; }; then
+    TSC_CRASH="exit $rc: $(printf '%s\n' "$raw" | head -n 1)"
+    : > "$out"
+    return 1
+  fi
+  printf '%s\n' "$raw" | key_tsc > "$out"
 }
 
 check_tsc_dir() {
-  local dir="$1" tsc rel wanted="$WORK/want" cur="$WORK/cur" base="$WORK/basekeys" fresh
+  local dir="$1" tsc rel wanted="$WORK/want" cur="$WORK/cur" base="$WORK/basekeys" all="$WORK/allkeys" fresh
   tsc=$(find_bin "$dir") || { note_once tsc "no node_modules/.bin/tsc above $dir; skipping type check"; return 0; }
   rel=${dir#"$ROOT"}
   rel=${rel#/}
   : "${rel:=.}"
-  grep -F -- "$dir/" "$WORK/ts-files" | sed "s#^$dir/##" > "$wanted"
-  tsc_keyed "$dir" "$tsc" | only_wanted "$wanted" > "$cur"
+  under_dir "$dir" "$WORK/ts-files" > "$wanted"
+  tsc_run "$dir" "$tsc" "$WORK/cur.tsbuildinfo" "$all" || { note "tsc crashed in $rel ($TSC_CRASH); skipping type check"; return 0; }
+  only_wanted "$wanted" < "$all" > "$cur"
   [ -s "$cur" ] || return 0
   : > "$base"
   ensure_base
   if [ "$BASE_STATE" = ok ] && [ -d "$WORK/base/$rel" ]; then
     link_modules "$rel"
-    tsc_keyed "$WORK/base/$rel" "$tsc" > "$base"
+    tsc_run "$WORK/base/$rel" "$tsc" "$WORK/base.tsbuildinfo" "$base" || note "tsc crashed on HEAD in $rel ($TSC_CRASH); every finding counts"
   fi
   fresh=$(new_only "$base" "$cur")
   [ -n "$fresh" ] && report "tsc --noEmit -p $rel: new errors" "$fresh"
@@ -170,7 +183,7 @@ check_ruff_dir() {
   : "${rel:=.}"
   while IFS= read -r f; do
     files+=("$f")
-  done < <(grep -F -- "$dir/" "$WORK/py-files" | sed "s#^$dir/##")
+  done < <(under_dir "$dir" "$WORK/py-files")
   ruff_keyed "$dir" "${files[@]}" > "$cur"
   [ -s "$cur" ] || return 0
   : > "$base"

@@ -9,7 +9,11 @@ INPUT=$(cat)
 [ -n "${FILE:-}" ] || exit 0
 
 SESSION=$(printf '%s\n' "$SESSION" | tr -c 'A-Za-z0-9_-' '_')
-ACC="${XDG_RUNTIME_DIR:-/tmp}/claude-edited-$SESSION"
+ACC_DIR="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}/claude-$(id -u)}"
+[ -d "$ACC_DIR" ] || mkdir -m 700 "$ACC_DIR" 2>/dev/null
+[ -d "$ACC_DIR" ] && [ ! -L "$ACC_DIR" ] && [ -O "$ACC_DIR" ] || exit 0
+ACC="$ACC_DIR/claude-edited-$SESSION"
+[ -L "$ACC" ] && exit 0
 
 case "$FILE" in
   /*) ;;

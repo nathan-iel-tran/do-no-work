@@ -4,10 +4,13 @@ export PATH="/usr/local/go/bin:$HOME/go/bin:$PATH"
 
 MAX_LINES=40
 LIMIT="${CLAUDE_STOP_GATE_TIMEOUT:-120}"
+EDIT_LIMIT="${CLAUDE_STOP_TYPECHECK_TIMEOUT:-90}"
 
 run_timed() {
-  if command -v gtimeout >/dev/null; then gtimeout "$LIMIT" "$@"
-  elif [ -n "$(type -P timeout)" ]; then command timeout "$LIMIT" "$@"
+  local limit="$1"
+  shift
+  if command -v gtimeout >/dev/null; then gtimeout "$limit" "$@"
+  elif [ -n "$(type -P timeout)" ]; then command timeout "$limit" "$@"
   else "$@"
   fi
 }
@@ -58,7 +61,7 @@ tree_fingerprint() {
 }
 
 gate_fail() {
-  local label="$1" rc="$2" out="$3" sum clipped
+  local label="$1" rc="$2" out="$3" limit="$4" sum clipped
   sum=$(printf '%s' "$out" | cksum)
   if [ "$ACTIVE" = true ] && [ "$(cat "$STATE" 2>/dev/null)" = "$sum" ]; then
     echo "{\"systemMessage\":\"stop-gate: same failure after a retry, allowing stop\"}"
@@ -66,7 +69,7 @@ gate_fail() {
   fi
   printf '%s' "$sum" > "$STATE"
   clipped=$(printf '%s\n' "$out" | head -n "$MAX_LINES")
-  [ "$rc" -eq 124 ] && clipped="timed out after ${LIMIT}s
+  [ "$rc" -eq 124 ] && clipped="timed out after ${limit}s
 $clipped"
   block "stop-gate: $label failed (exit $rc). Fix before finishing.
 $clipped"
@@ -77,8 +80,20 @@ block() {
   jq -n --arg r "$1" '{decision:"block",reason:$r}'
 }
 
+root_entries() {
+  awk -v r="$ROOT/" 'index($0, r) == 1 { found = 1 } END { exit !found }' "$ACC"
+}
+
+drop_root_entries() {
+  local keep
+  [ -f "$ACC" ] && [ ! -L "$ACC" ] || return 0
+  keep=$(awk -v r="$ROOT/" 'index($0, r) != 1' "$ACC")
+  printf '%s' "$keep" > "$ACC"
+  [ -z "$keep" ] || printf '\n' >> "$ACC"
+}
+
 edited_list() {
-  trusted_repo && [ -s "$ACC" ] && printf '%s' "$ACC"
+  trusted_repo && [ -f "$ACC" ] && [ ! -L "$ACC" ] && root_entries && printf '%s' "$ACC"
 }
 
 run_cmd_check() {
@@ -86,15 +101,18 @@ run_cmd_check() {
   fingerprint=$(tree_fingerprint "$CMD")
   [ "$(cat "$GREEN" 2>/dev/null)" = "$fingerprint" ] && return 0
   rc=0
-  out=$(run_timed bash -c "$CMD" 2>&1) || rc=$?
-  [ "$rc" -eq 0 ] || gate_fail "\`$CMD\`" "$rc" "$out"
+  out=$(run_timed "$LIMIT" bash -c "$CMD" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || gate_fail "\`$CMD\`" "$rc" "$out" "$LIMIT"
   printf '%s' "$fingerprint" > "$GREEN"
 }
 
 run_edited_check() {
   local out rc=0
-  out=$(run_timed bash "$(dirname "$0")/stop-typecheck.sh" "$ROOT" "$EDITED") || rc=$?
-  [ "$rc" -eq 0 ] || gate_fail "type/lint check of edited files" "$rc" "$out"
+  NOTES=$(mktemp)
+  trap 'rm -f "$NOTES"' EXIT
+  out=$(run_timed "$EDIT_LIMIT" bash "$(dirname "$0")/stop-typecheck.sh" "$ROOT" "$EDITED" 2>"$NOTES") || rc=$?
+  cat "$NOTES" >&2
+  [ "$rc" -eq 0 ] || gate_fail "type/lint check of edited files" "$rc" "$out" "$EDIT_LIMIT"
 }
 
 baseline_path() {
@@ -127,14 +145,14 @@ ACTIVE=$(printf '%s' "$INPUT" | jq -r '.stop_hook_active // false')
 SESSION=$(printf '%s' "$INPUT" | jq -r '.session_id // "none"' | tr -c 'A-Za-z0-9_-' '_')
 
 STATE="${TMPDIR:-/tmp}/claude-stop-gate-$SESSION"
-ACC="${XDG_RUNTIME_DIR:-/tmp}/claude-edited-$SESSION"
+ACC="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}/claude-$(id -u)}/claude-edited-$SESSION"
 [ "${1:-}" = --baseline ] && record_baseline
 
 [ -n "$CWD" ] && { cd "$CWD" || exit 0; }
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$ROOT" || exit 0
 if [ -z "$(git status --porcelain)" ]; then
-  [ -e "$ACC" ] && : > "$ACC"
+  drop_root_entries
   exit 0
 fi
 
@@ -149,5 +167,6 @@ GREEN="$STATE.green"
 [ -n "$CMD" ] && run_cmd_check
 [ -n "$EDITED" ] && run_edited_check
 [ -e "$STATE" ] && : > "$STATE"
-[ -n "$EDITED" ] && : > "$EDITED"
+drop_root_entries
+[ -s "${NOTES:-}" ] && jq -n --rawfile n "$NOTES" '{systemMessage:$n}'
 exit 0
