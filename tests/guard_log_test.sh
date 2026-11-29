@@ -12,14 +12,16 @@ LOG="$tmp/guard.jsonl"
 export CLAUDE_GUARD_LOG="$LOG"
 
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
+lines() { awk 'END{print NR}' "$1"; }
+sha12() { { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12; }
 field() { tail -n 1 "$LOG" | jq -r ".$1"; }
 run_gate() { jq -nc --arg c "$1" --arg d "$tmp/work/my-repo" '{tool_input:{command:$c},cwd:$d}' | bash "$HOOKS/autonomy-gate.sh" 2>"$tmp/err"; }
 
 cmd='git push origin main # token-looking-text-xyz'
-want_sha=$(printf '%s' "$cmd" | sha256sum | cut -c1-12)
+want_sha=$(printf '%s' "$cmd" | sha12)
 out=$(run_gate "$cmd")
 check "deny decision unchanged" "[ \"\$(printf '%s' \"\$out\" | jq -r .hookSpecificOutput.permissionDecision)\" = deny ]"
-check "one line appended" "[ \"\$(wc -l < '$LOG')\" = 1 ]"
+check "one line appended" "[ \"\$(lines '$LOG')\" = 1 ]"
 check "line is valid JSON with six fields" "[ \"\$(tail -n 1 '$LOG' | jq -r 'keys | join(\",\")')\" = 'cmd_sha,cwd_repo,decision,hook,rule,ts' ]"
 check "hook and decision recorded" "[ \"\$(field hook)\" = autonomy-gate ] && [ \"\$(field decision)\" = deny ]"
 check "rule id recorded" "[ \"\$(field rule)\" = push-main ]"
@@ -29,9 +31,9 @@ check "ts is UTC ISO 8601" "field ts | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-
 check "raw command never written" "! grep -q 'token-looking-text-xyz' '$LOG'"
 check "no stderr noise on success" "[ ! -s '$tmp/err' ]"
 
-before=$(wc -l < "$LOG")
+before=$(lines "$LOG")
 run_gate 'git status' >/dev/null
-check "allow path writes nothing" "[ \"\$(wc -l < '$LOG')\" = '$before' ]"
+check "allow path writes nothing" "[ \"\$(lines '$LOG')\" = '$before' ]"
 
 run_gate 'cp x ~/.claude/hooks/autonomy-gate.sh' >/dev/null
 check "ask path logged as ask" "[ \"\$(field decision)\" = ask ] && [ \"\$(field rule)\" = hook-write ]"
@@ -77,7 +79,7 @@ line() { printf '{"ts":"%s","hook":"%s","rule":"%s","decision":"%s","cmd_sha":"a
 out=$(CLAUDE_GUARD_LOG="$stats_log" "$STATS" 2>"$tmp/err")
 export out
 check "stats: highest count first" "[ \"\$(printf '%s\n' \"\$out\" | sed -n 2p | awk '{print \$1, \$2, \$3, \$4}')\" = '3 autonomy-gate push-main deny' ]"
-check "stats: one row per hook/rule/decision" "[ \"\$(printf '%s\n' \"\$out\" | wc -l)\" = 3 ]"
+check "stats: one row per hook/rule/decision" "[ \"\$(printf '%s\n' \"\$out\" | awk 'END{print NR}')\" = 3 ]"
 check "stats: default window is 7 days" "! printf '%s' \"\$out\" | grep -q worktree-guard && printf '%s\n' \"\$out\" | sed -n 2p | grep -q '^3 '"
 check "stats: unparseable line reported on stderr" "grep -q 'skipped 1 unparseable' '$tmp/err'"
 check "stats: -d widens the window" "CLAUDE_GUARD_LOG='$stats_log' '$STATS' -d 14 2>/dev/null | sed -n 2p | grep -q '^4 '"
@@ -89,7 +91,7 @@ check "stats: bad days rejected" "! '$STATS' -d abc >/dev/null 2>&1"
 
 lone=$(printf '\\ud800')
 sur_json=$(printf '{"tool_input":{"command":"git push origin main # %s"},"cwd":"/x/r"}' "$lone")
-one_json() { [ "$(printf '%s\n' "$1" | wc -l)" = 1 ] && printf '%s' "$1" | jq -e 'select(.hookSpecificOutput.permissionDecision != null)' >/dev/null; }
+one_json() { [ "$(printf '%s\n' "$1" | awk 'END{print NR}')" = 1 ] && printf '%s' "$1" | jq -e 'select(.hookSpecificOutput.permissionDecision != null)' >/dev/null; }
 dec() { printf '%s' "$1" | jq -r '.hookSpecificOutput.permissionDecision'; }
 
 nohelp="$tmp/nohelp"; mkdir -p "$nohelp"
@@ -130,14 +132,14 @@ got=$(CLAUDE_GUARD_LOG=/proc/nope/g.jsonl bash "$nohelp/autonomy-gate.sh" <<<"$s
 check "surrogate command with failing log: one deny line" "one_json \"\$got\" && [ \"\$(dec \"\$got\")\" = deny ]"
 : > "$LOG"
 bash "$HOOKS/autonomy-gate.sh" <<<"$sur_json" >/dev/null 2>&1 || true
-check "surrogate command is still logged" "[ \"\$(wc -l < '$LOG')\" = 1 ] && tail -n 1 '$LOG' | jq -e .cmd_sha >/dev/null"
+check "surrogate command is still logged" "[ \"\$(lines '$LOG')\" = 1 ] && tail -n 1 '$LOG' | jq -e .cmd_sha >/dev/null"
 
 weird=$(jq -nc '{tool_input:{command:"git push origin main"},cwd:"/x/a\"b\nc\\d"}')
 empty=$(jq -nc '{tool_input:{command:"git push origin main"},cwd:""}')
 for j in "$weird" "$empty"; do
   : > "$LOG"
   got=$(bash "$HOOKS/autonomy-gate.sh" <<<"$j" 2>/dev/null) || true
-  check "autonomy-gate odd cwd: stdout one deny line, log line valid JSON" "one_json \"\$got\" && [ \"\$(wc -l < '$LOG')\" = 1 ] && tail -n 1 '$LOG' | jq -e '.cwd_repo | type == \"string\"' >/dev/null"
+  check "autonomy-gate odd cwd: stdout one deny line, log line valid JSON" "one_json \"\$got\" && [ \"\$(lines '$LOG')\" = 1 ] && tail -n 1 '$LOG' | jq -e '.cwd_repo | type == \"string\"' >/dev/null"
 done
 for j in "$(jq -nc '{tool_input:{command:"gh pr merge 5 && gh pr merge 6"},cwd:"/x/a\"b\nc"}')" "$(jq -nc '{tool_input:{command:"gh pr merge 5 && gh pr merge 6"},cwd:""}')"; do
   : > "$LOG"
