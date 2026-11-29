@@ -16,7 +16,7 @@ Running the workflow day to day: PRs, changelog, new repos, the CI review, secre
 
 ## PR format
 
-PR bodies follow the fleet template, [`PULL_REQUEST_TEMPLATE.md`](https://github.com/nathanielgtran/.github/blob/main/PULL_REQUEST_TEMPLATE.md):
+PR bodies follow the fleet template, [`PULL_REQUEST_TEMPLATE.md`](https://github.com/nathan-iel-tran/.github/blob/main/PULL_REQUEST_TEMPLATE.md):
 
 `## What` · `## Why` · `## Proof` · `## Risk + rollback` · `## Checklist`
 
@@ -142,7 +142,7 @@ Public repos keep `ubuntu-latest`. If the repo restricts allowed actions, allow 
 In CI the private list comes from the optional `PUBLIC_SAFETY_DENY_LIST` repo secret (empty on fork PRs). Set it with:
 
 ```bash
-gh secret set PUBLIC_SAFETY_DENY_LIST -R nathanielgtran/do-no-work < ~/.config/do-no-work/public-safety-deny  # public-safety: allow (public repo name)
+gh secret set PUBLIC_SAFETY_DENY_LIST -R nathan-iel-tran/do-no-work < ~/.config/do-no-work/public-safety-deny  # public-safety: allow (public repo name)
 ```
 
 - Output names the file, line and source, but never prints a private pattern.

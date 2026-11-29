@@ -49,7 +49,7 @@ export FAKE_CR="$TMP/cr.yml" FAKE_ACTION="$TMP/action.yml" FAKE_SELECTED="$TMP/s
 export FAKE_CALLER="$TMP/caller.yml" FAKE_BRANCH_CALLER="$TMP/branch.yml" FAKE_EXAMPLE="$REPO/examples/claude-review-caller.yml"
 BS="$REPO/bin/repo-bootstrap"
 GOOD_CALLER=""
-OLD_CALLER=$'permissions:\n  pull-requests: write\nuses: nathanielgtran/do-no-work/.github/workflows/claude-review.yml@main\n'
+OLD_CALLER=$'permissions:\n  pull-requests: write\nuses: nathan-iel-tran/do-no-work/.github/workflows/claude-review.yml@main\n'
 decode() { grep -o 'content=[^ ]*' "$GH_LOG" | head -1 | cut -d= -f2- | base64 -d > "$1"; }
 
 reset() {
@@ -132,7 +132,7 @@ check "not pinned to main" "! grep -q '@main' '$TMP/r.yml'"
 check "reads example at the SHA" "grep -q 'claude-review-caller.yml?ref=$SHA' '$GH_LOG'"
 reset; rm_caller
 BOOTSTRAP_REVIEW_REF=v9.9 "$BS" o/r --review > "$TMP/out"
-check "ref override resolved via commits api" "grep -q 'repos/nathanielgtran/do-no-work/commits/v9.9' '$GH_LOG'"
+check "ref override resolved via commits api" "grep -q 'repos/nathan-iel-tran/do-no-work/commits/v9.9' '$GH_LOG'"
 reset; rm_caller
 check "non-hex resolved ref rejected" "! FAKE_SHA=main '$BS' o/r --review >/dev/null 2>&1"
 check "non-hex rejection makes no writes" "! grep -q -- '-X ' '$GH_LOG'"

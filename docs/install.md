@@ -14,14 +14,14 @@ How to install, what lands where, and how to keep private versions of files. [Ba
 **macOS / Linux / WSL**
 
 ```bash
-git clone https://github.com/nathanielgtran/do-no-work ~/Github/do-no-work  # public-safety: allow (public repo URL)
+git clone https://github.com/nathan-iel-tran/do-no-work ~/Github/do-no-work  # public-safety: allow (public repo URL)
 cd ~/Github/do-no-work && ./install.sh     # symlinks; --copy to copy, --no-deps to skip packages
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
-git clone https://github.com/nathanielgtran/do-no-work $HOME\Github\do-no-work  # public-safety: allow (public repo URL)
+git clone https://github.com/nathan-iel-tran/do-no-work $HOME\Github\do-no-work  # public-safety: allow (public repo URL)
 cd $HOME\Github\do-no-work; powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
