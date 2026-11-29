@@ -75,6 +75,29 @@ Transcribes the newest call recording on your machine and summarises it.
 
 </details>
 
+### `hookify`
+
+Turns a correction into an enforced rule: one markdown file for [`rules-gate`](hooks.md#rules-gate) plus a test case.
+
+| When it runs | Say "/hookify" or "make that a rule" (never loads on its own) |
+|---|---|
+| **Disable** | Delete the skill folder |
+| **Source** | [`claude/skills/hookify/SKILL.md`](../claude/skills/hookify/SKILL.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+1. Quote the real past instance.
+2. Check no hook already guards it.
+3. Write `claude/rules.d/<action>-<what>.md`.
+4. Add a case that fails on the instance, and near misses that pass, to `tests/rules_gate_test.sh`.
+5. Run the suite and update the hooks doc.
+
+- `disable-model-invocation: true`, so it costs no always-loaded tokens.
+- `prompt` and `stop` rules are not supported yet; it says so and stops.
+
+</details>
+
 ### `tighten`
 
 Cleanup that fixes what it reviews, for a PR or a single file.

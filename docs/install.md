@@ -43,9 +43,10 @@ Flags and env for each installer: [`install.sh`](scripts.md#installsh), [`instal
 | Path | Installs to | What | Catalogue |
 |---|---|---|---|
 | `claude/hooks/` | `~/.claude/hooks/` | Guard, gate and context hooks | [hooks.md](hooks.md) |
+| `claude/rules.d/` | `~/.claude/rules.d/` | One-file rules read by `rules-gate` | [hooks.md](hooks.md#rules-gate) |
 | `claude/agents/` | `~/.claude/agents/` | `reviewer` read-only review subagent | [skills.md](skills.md#agents) |
 | `claude/commands/` | `~/.claude/commands/` | `/log`, `/prune`, `/test`, `/review-pr`, `/deploy`, `/hc`, `/rollback` | [commands.md](commands.md) |
-| `claude/skills/` | `~/.claude/skills/` | `autobuild`, `tighten`, `backlog`, `call`, `wanderlog` | [skills.md](skills.md) |
+| `claude/skills/` | `~/.claude/skills/` | `autobuild`, `tighten`, `backlog`, `call`, `hookify`, `wanderlog` | [skills.md](skills.md) |
 | `claude/CLAUDE.md.example` | `~/CLAUDE.md` if you have none | Global instructions template | [config.md](config.md#claudemdexample) |
 | `bin/` | `~/.local/bin/` | CLI scripts | [scripts.md](scripts.md) |
 | `home/` | home config | `gitconfig` (identity in `~/.gitconfig.local`), `gitignore_global`, oh-my-posh theme, `bashrc.d/dotfiles.sh` (brew, PATH, prompt, `pass`-backed secrets) | [config.md](config.md#other-files) |
@@ -100,7 +101,7 @@ The repo ships generic versions of some tools, such as a `/hc` that needs `$HOME
 **How install uses it**
 
 - An overlay file replaces the repo file at install time.
-- Overlay-only files under `claude/hooks|commands|agents|skills`, `bin` and `home/bashrc.d` are installed too.
+- Overlay-only files under `claude/hooks|rules.d|commands|agents|skills`, `bin` and `home/bashrc.d` are installed too.
 - A skill the overlay touches is installed per file (overlay files plus the repo's other files). Untouched skills stay whole-dir links.
 - `home/bashrc.d/local.sh` lands at `~/.config/dotfiles/local.sh`, which `dotfiles.sh` sources.
 - `install.sh` and `dnw-doctor` both read the overlay through `scripts/install-manifest.sh`. Its third column, `origin`, is `repo` or `overlay`.

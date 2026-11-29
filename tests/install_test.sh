@@ -11,6 +11,8 @@ run_mode() {
     HOME="$home" DOTFILES_SKIP_UPSTREAM=1 "$REPO/install.sh" --no-deps $mode >/dev/null
   echo "-- mode: ${mode:-link}"
   check "hook installed"        "[ -e '$home/.claude/hooks/autonomy-gate.sh' ]"
+  check "rules.d installed beside the hooks" "[ -e '$home/.claude/rules.d/block-pass-noninteractive.md' ]"
+  check "rules-gate finds them" "printf '%s' '{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"pass personal/x\"}}' | HOME='$home' bash '$home/.claude/hooks/rules-gate.sh' | grep -q deny"
   check "agent installed"       "[ -e '$home/.claude/agents/reviewer.md' ]"
   check "command installed"     "[ -e '$home/.claude/commands/log.md' ]"
   check "skill installed"       "[ -e '$home/.claude/skills/tighten/SKILL.md' ]"
