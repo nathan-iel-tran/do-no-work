@@ -15,6 +15,7 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 | [`openspec-autonomy`](#openspec-autonomy) | PreToolUse: `Bash` | Skip prompts for reversible commands in OpenSpec repos (allow, else no opinion) |
 | [`protect-lint-config`](#protect-lint-config) | PreToolUse: `Edit\|Write\|MultiEdit` | Ask before lint, format or type-check config changes (ask) |
 | [`worktree-guard`](#worktree-guard) | PreToolUse: `Edit\|Write\|MultiEdit\|Bash\|Agent` | Keep work out of primary checkouts; keep worktree agents off stale bases (ask, deny) |
+| [`rules-gate`](#rules-gate) | PreToolUse: `Bash\|Edit\|Write\|MultiEdit` | Enforce markdown rule files from `rules.d/`: one file per correction (deny, warn) |
 | [`autonomy-toggle`](#autonomy-toggle) | UserPromptSubmit | Flip the dial on "go less" and "go full" |
 | [`claude-notify`](#claude-notify) | PermissionRequest, Notification: `idle_prompt` for Notification | Discord DM when a session needs you |
 | [`session-context`](#session-context) | SessionStart | Inject last daily-log entry, active todos, HANDOFF |
@@ -216,6 +217,57 @@ A primary checkout is one where `--git-dir` equals `--git-common-dir`, under `~/
 - The Bash match reads the command after heredoc bodies are stripped, so a commit message that says `git commit` does not fire it. `cd` is not followed; `git -C <dir>` is.
 - No `onFailure: block`: a crash lets the call through. Without `jq` it does nothing.
 - The default branch is `origin/HEAD`, else `origin/main`, else `origin/master`. The fetch is killed after 8 seconds and counts as failed.
+
+</details>
+
+### `rules-gate`
+
+Turns a correction into an enforced rule with one markdown file. It reads `~/.claude/rules.d/*.md` and matches each rule against the Bash command or the new content of an edit.
+
+| When it runs | PreToolUse on `Bash\|Edit\|Write\|MultiEdit` |
+|---|---|
+| **Disable** | Remove its PreToolUse entry, or delete or set `enabled: false` in one rule file |
+| **Source** | [`rules-gate.sh`](../claude/hooks/rules-gate.sh), [`rules_gate.py`](../claude/hooks/rules_gate.py), rules in [`claude/rules.d/`](../claude/rules.d) |
+
+<details>
+<summary>Details and examples</summary>
+
+The format follows the official Anthropic hookify plugin, so rule files stay portable; the loading limits follow ECC's hookify runtime.
+
+```
+---
+name: block-pass-noninteractive
+event: bash
+pattern: (?:^|[;&|(]|\$\()\s*pass\s+(?:personal/|show\b)
+action: block
+message: Ask the user to run it via the `!` prefix.
+---
+```
+
+| Field | Meaning |
+|---|---|
+| `name`, `event`, `pattern` | Required. `event` is `bash` or `file`. `pattern` is a Python regex, written bare, 512 characters at most |
+| `action` | `warn` (default) or `block` |
+| `path` | `file` events only: glob matched against the full path or the basename |
+| `message` | Shown to Claude. Defaults to the body after the frontmatter, then the name |
+| `enabled` | `false` skips the rule |
+
+| Match | Result |
+|---|---|
+| `block` rule | deny with the message |
+| `warn` rule | message as `additionalContext` and `systemMessage`; no permission decision, so other prompts still apply |
+| Several rules | any `block` wins; every message of the winning kind is listed, in filename order |
+| No match, no `rules.d/`, or a tool that is not Bash/Edit/Write/MultiEdit | no opinion |
+
+- Bash rules see the command text; file rules see `content` and `new_string` (every edit of a MultiEdit).
+- A rule is skipped with one `rules-gate: skipped <file>: <reason>` line on stderr and in `systemMessage` when its frontmatter is missing or malformed, a field is missing, a value is a YAML block scalar (`|` or `>`; write the message on one line), the regex does not compile or is too large or deeply nested, the pattern is over 512 characters, the file is over 64 KiB or not a regular file, or the event is `prompt` or `stop` (not supported yet). A leading BOM and CRLF line endings are accepted. The other rules still run, and the hook never exits non-zero.
+- A regex that takes longer than 25 ms is abandoned, reported once, and does not block. On a platform without `setitimer` (native Windows Python) the per-regex timeout is unavailable; the hook says so and still runs every rule under the total budget. The whole run has a 0.5 second budget and 100 rules at most. Input over 256 KiB is reported and matched as its first and last 128 KiB, so padding cannot hide a match.
+- Malformed payloads (a `tool_input` or command that is not the expected type, bad `edits` entries) are skipped with a message, never a crash.
+- Rule prefixes match a command at the start of any line or after `;`, `&`, `|`, `(`, a backtick or `$(`, and past `sudo`, `env`, `time`, `timeout N`, `then`, `do` and `VAR=x`. `warn-git-stash` fires on every stash form except `list`, `show` and `branch`.
+- No `onFailure: block`: a crash lets the call through. Without `python3` it does nothing and says so.
+- Speed: about 45 ms per call with three rules, mostly Python start-up.
+- Seed rules: `block-pass-noninteractive` (pass hangs without a TTY), `warn-git-stash` (use a WIP commit), `warn-gnu-sed-in-place` (`sed -i` without a suffix breaks on macOS).
+- Add a rule with the [`hookify`](skills.md#hookify) skill. Personal rules go in the overlay at `claude/rules.d/`; they install beside the repo's.
 
 </details>
 

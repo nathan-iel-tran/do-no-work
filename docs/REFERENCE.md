@@ -26,6 +26,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`openspec-autonomy`](hooks.md#openspec-autonomy) | Skip prompts for reversible commands in OpenSpec repos |
 | [`protect-lint-config`](hooks.md#protect-lint-config) | Ask before lint, format or type-check config changes |
 | [`worktree-guard`](hooks.md#worktree-guard) | Ask before editing or rewriting a primary checkout; deny worktree agents from a stale or off-branch base |
+| [`rules-gate`](hooks.md#rules-gate) | Enforce one-file markdown rules from `rules.d/`: deny or warn on a matching command or edit |
 | [`autonomy-toggle`](hooks.md#autonomy-toggle) | Flip the dial on "go less" and "go full" |
 | [`claude-notify`](hooks.md#claude-notify) | Discord DM when a session needs you |
 | [`session-context`](hooks.md#session-context) | Inject last daily-log entry, active todos, HANDOFF |
@@ -57,6 +58,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`autobuild`](skills.md#autobuild) | Hands-off feature loop for OpenSpec repos |
 | [`backlog`](skills.md#backlog) | Cross-repo TODO and issue rollup |
 | [`call`](skills.md#call) | Call recording to local transcript and notes |
+| [`hookify`](skills.md#hookify) | Turn a correction into a `rules.d` rule file plus a test case |
 | [`tighten`](skills.md#tighten) | Post-PR or single-file cleanup that fixes what it reviews |
 | [`wanderlog`](skills.md#wanderlog) | Wanderlog trip API CLI |
 | [`reviewer`](skills.md#reviewer) | Read-only review subagent, ends with a verdict |
