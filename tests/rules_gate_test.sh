@@ -216,7 +216,8 @@ message: good rule fired
 ---
 R
 code=0
-printf '%s' "$(bash_json 'run forbidden')" | timeout 10 bash "$h/hooks/rules-gate.sh" >"$h/out" 2>"$h/stderr" || code=$?
+bounded() { python3 -c 'import subprocess,sys; sys.exit(subprocess.run(sys.argv[1:], stdin=sys.stdin, timeout=10).returncode)' "$@"; }
+printf '%s' "$(bash_json 'run forbidden')" | bounded bash "$h/hooks/rules-gate.sh" >"$h/out" 2>"$h/stderr" || code=$?
 check "overflow, deep-nesting, FIFO and block-scalar rules do not crash or hang the hook" "[ $code = 0 ]"
 check "valid block rule still denies" "jq -e '.hookSpecificOutput.permissionDecision == \"deny\"' '$h/out' >/dev/null"
 for f in 0-overflow 1-deep 2-fifo 3-scalar; do check "stderr names $f.md" "grep -q '$f.md' '$h/stderr'"; done
@@ -235,7 +236,8 @@ for payload in \
   check "payload $payload exits 0" "[ $code = 0 ]"
   check "payload $payload leaves no traceback" "! grep -q Traceback '$seed/stderr'"
 done
-check "non-string command is reported" "printf '%s' '{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":[1]}}' | bash '$seed/hooks/rules-gate.sh' 2>&1 | grep -q 'not a string'"
+printf '%s' '{"tool_name":"Bash","tool_input":{"command":[1]}}' | bash "$seed/hooks/rules-gate.sh" >"$seed/out" 2>"$seed/stderr" || true
+check "non-string command is reported" "grep -q 'not a string' '$seed/stderr'"
 good_edit='{"tool_name":"MultiEdit","tool_input":{"file_path":"/r/a.sh","edits":["x",{"new_string":"TODO(x)"}]}}'
 expect "bad edits entry does not hide a good one" "$e" deny "$good_edit"
 
