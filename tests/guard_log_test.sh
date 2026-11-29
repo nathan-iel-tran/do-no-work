@@ -135,11 +135,9 @@ check "surrogate command is still logged" "[ \"\$(wc -l < '$LOG')\" = 1 ] && tai
 weird=$(jq -nc '{tool_input:{command:"git push origin main"},cwd:"/x/a\"b\nc\\d"}')
 empty=$(jq -nc '{tool_input:{command:"git push origin main"},cwd:""}')
 for j in "$weird" "$empty"; do
-  for h in autonomy-gate.sh; do
-    : > "$LOG"
-    got=$(bash "$HOOKS/$h" <<<"$j" 2>/dev/null) || true
-    check "$h odd cwd: stdout one deny line, log line valid JSON" "one_json \"\$got\" && [ \"\$(wc -l < '$LOG')\" = 1 ] && tail -n 1 '$LOG' | jq -e '.cwd_repo | type == \"string\"' >/dev/null"
-  done
+  : > "$LOG"
+  got=$(bash "$HOOKS/autonomy-gate.sh" <<<"$j" 2>/dev/null) || true
+  check "autonomy-gate odd cwd: stdout one deny line, log line valid JSON" "one_json \"\$got\" && [ \"\$(wc -l < '$LOG')\" = 1 ] && tail -n 1 '$LOG' | jq -e '.cwd_repo | type == \"string\"' >/dev/null"
 done
 for j in "$(jq -nc '{tool_input:{command:"gh pr merge 5 && gh pr merge 6"},cwd:"/x/a\"b\nc"}')" "$(jq -nc '{tool_input:{command:"gh pr merge 5 && gh pr merge 6"},cwd:""}')"; do
   : > "$LOG"
