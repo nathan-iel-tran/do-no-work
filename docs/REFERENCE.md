@@ -72,6 +72,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`repo-bootstrap`](scripts.md#repo-bootstrap) | Fleet GitHub defaults, or the CI review only |
 | [`review-rollout`](scripts.md#review-rollout) | Enable the CI review on many repos |
 | [`dnw-doctor`](scripts.md#dnw-doctor) | Read-only drift check of the live install |
+| [`dnw-guard-stats`](scripts.md#dnw-guard-stats) | Count guard deny/ask decisions by hook and rule |
 | [`dnw-apply`](scripts.md#dnw-apply) | Install merged main; alert on guard changes |
 | [`ci-wait`](scripts.md#ci-wait) | Block until a PR's checks finish |
 | [`fleet`](scripts.md#fleet) | Open PRs across many repos |

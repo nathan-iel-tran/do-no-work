@@ -86,6 +86,8 @@ Turn a correction into a rule with one markdown file: [`rules-gate`](docs/hooks.
 
 Windows, flags, packages and the personal overlay: [docs/install.md](docs/install.md).
 
+Every guard deny or ask is logged to `~/.claude/guard-log.jsonl` (hashed command, no raw text). `dnw-guard-stats` shows which guards fire most: [docs/hooks.md](docs/hooks.md#decision-log).
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/install-dark.svg">
   <img src="docs/diagrams/install.svg" alt="Install map: install.ps1 and install.sh place home config, bin scripts, Claude config, upstream skills and dependencies; settings merge and the diagram-design plugin are manual">

@@ -40,4 +40,6 @@ needs_ask() {
 }
 
 needs_ask || exit 0
+guard_log() { . "$(dirname "$0")/guard-log.sh" 2>/dev/null || { echo "guard-log: helper missing, not logging" >&2; return 0; }; guard_log "$@"; }
+guard_log protect-lint-config lint-config ask "$FILE" "$(printf '%s' "$INPUT" | jq -r '.cwd // empty')"
 jq -n '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:"lint/type config change: fix the code instead, or confirm"}}'

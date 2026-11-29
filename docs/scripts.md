@@ -151,6 +151,36 @@ Exit 1 on any `fail`.
 
 </details>
 
+### `dnw-guard-stats`
+
+Shows which guard hooks fire most, from the [decision log](hooks.md#decision-log).
+
+| When it runs | By hand |
+|---|---|
+| **Disable** | Don't call it. It only reads the log |
+| **Source** | [`bin/dnw-guard-stats`](../bin/dnw-guard-stats) |
+
+<details>
+<summary>Details and examples</summary>
+
+```
+$ dnw-guard-stats
+COUNT  HOOK             RULE          DECISION
+3      autonomy-gate    push-main     deny
+1      gate-self-merge  not-reviewed  ask
+```
+
+| Flag | Meaning |
+|---|---|
+| `-d`, `--days N` | Look back N days (default 7) |
+| `-h`, `--help` | Usage |
+
+- Reads `${CLAUDE_GUARD_LOG:-~/.claude/guard-log.jsonl}`. A missing log prints `no guard log at <path>` and exits 0.
+- Unparseable lines are skipped and counted on stderr.
+- A rule that fires often on harmless commands is a guard bug to fix. Needs `jq`.
+
+</details>
+
 ### `dnw-apply`
 
 Installs merged main onto this machine, and alerts you when a guard hook changed.
