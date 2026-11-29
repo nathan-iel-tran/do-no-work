@@ -4,10 +4,27 @@ export PATH="/usr/local/go/bin:$HOME/go/bin:$PATH"
 
 MAX_LINES=40
 LIMIT="${CLAUDE_STOP_GATE_TIMEOUT:-120}"
+EDIT_LIMIT="${CLAUDE_STOP_TYPECHECK_TIMEOUT:-90}"
+
+WATCHDOG='
+my $limit = shift;
+my $pid = fork();
+die "fork: $!" unless defined $pid;
+if (!$pid) { setpgrp(0, 0); exec @ARGV or exit 127; }
+setpgrp($pid, $pid);
+$SIG{ALRM} = sub { kill "TERM", -$pid; sleep 1; kill "KILL", -$pid; waitpid($pid, 0); exit 124; };
+alarm $limit;
+waitpid($pid, 0);
+my $st = $?;
+exit($st & 127 ? 128 + ($st & 127) : $st >> 8);
+'
 
 run_timed() {
-  if command -v gtimeout >/dev/null; then gtimeout "$LIMIT" "$@"
-  elif [ -n "$(type -P timeout)" ]; then command timeout "$LIMIT" "$@"
+  local limit="$1"
+  shift
+  if command -v perl >/dev/null; then perl -e "$WATCHDOG" "$limit" "$@"
+  elif command -v gtimeout >/dev/null; then gtimeout "$limit" "$@"
+  elif [ -n "$(type -P timeout)" ]; then command timeout "$limit" "$@"
   else "$@"
   fi
 }
@@ -57,8 +74,59 @@ tree_fingerprint() {
   } | cksum
 }
 
+gate_fail() {
+  local label="$1" rc="$2" out="$3" limit="$4" sum clipped
+  sum=$(printf '%s' "$out" | cksum)
+  if [ "$ACTIVE" = true ] && [ "$(cat "$STATE" 2>/dev/null)" = "$sum" ]; then
+    echo "{\"systemMessage\":\"stop-gate: same failure after a retry, allowing stop\"}"
+    exit 0
+  fi
+  printf '%s' "$sum" > "$STATE"
+  clipped=$(printf '%s\n' "$out" | head -n "$MAX_LINES")
+  [ "$rc" -eq 124 ] && clipped="timed out after ${limit}s
+$clipped"
+  block "stop-gate: $label failed (exit $rc). Fix before finishing.
+$clipped"
+  exit 0
+}
+
 block() {
   jq -n --arg r "$1" '{decision:"block",reason:$r}'
+}
+
+root_entries() {
+  awk -v r="$ROOT/" 'index($0, r) == 1 { found = 1 } END { exit !found }' "$ACC"
+}
+
+drop_root_entries() {
+  local keep
+  [ -f "$ACC" ] && [ ! -L "$ACC" ] || return 0
+  keep=$(awk -v r="$ROOT/" 'index($0, r) != 1' "$ACC")
+  printf '%s' "$keep" > "$ACC"
+  [ -z "$keep" ] || printf '\n' >> "$ACC"
+}
+
+edited_list() {
+  trusted_repo && [ -f "$ACC" ] && [ ! -L "$ACC" ] && root_entries && printf '%s' "$ACC"
+}
+
+run_cmd_check() {
+  local fingerprint out rc
+  fingerprint=$(tree_fingerprint "$CMD")
+  [ "$(cat "$GREEN" 2>/dev/null)" = "$fingerprint" ] && return 0
+  rc=0
+  out=$(run_timed "$LIMIT" bash -c "$CMD" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || gate_fail "\`$CMD\`" "$rc" "$out" "$LIMIT"
+  printf '%s' "$fingerprint" > "$GREEN"
+}
+
+run_edited_check() {
+  local out rc=0
+  NOTES=$(mktemp)
+  trap 'rm -f "$NOTES"' EXIT
+  out=$(run_timed "$EDIT_LIMIT" bash "$(dirname "$0")/stop-typecheck.sh" "$ROOT" "$EDITED" 2>"$NOTES") || rc=$?
+  cat "$NOTES" >&2
+  [ "$rc" -eq 0 ] || gate_fail "type/lint check of edited files" "$rc" "$out" "$EDIT_LIMIT"
 }
 
 baseline_path() {
@@ -91,40 +159,28 @@ ACTIVE=$(printf '%s' "$INPUT" | jq -r '.stop_hook_active // false')
 SESSION=$(printf '%s' "$INPUT" | jq -r '.session_id // "none"' | tr -c 'A-Za-z0-9_-' '_')
 
 STATE="${TMPDIR:-/tmp}/claude-stop-gate-$SESSION"
+ACC="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}/claude-$(id -u)}/claude-edited-$SESSION"
 [ "${1:-}" = --baseline ] && record_baseline
 
 [ -n "$CWD" ] && { cd "$CWD" || exit 0; }
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 cd "$ROOT" || exit 0
-[ -n "$(git status --porcelain)" ] || exit 0
+if [ -z "$(git status --porcelain)" ]; then
+  drop_root_entries
+  exit 0
+fi
 
 CMD=$(select_cmd)
-[ -n "$CMD" ] || exit 0
+EDITED=$(edited_list)
+[ -n "$CMD" ] || [ -n "$EDITED" ] || exit 0
 
 BASELINE=$(baseline_path "$ROOT")
 [ -f "$BASELINE" ] && [ "$(cat "$BASELINE")" = "$(tree_fingerprint "")" ] && exit 0
 
 GREEN="$STATE.green"
-FINGERPRINT=$(tree_fingerprint "$CMD")
-[ "$(cat "$GREEN" 2>/dev/null)" = "$FINGERPRINT" ] && exit 0
-
-OUT=$(run_timed bash -c "$CMD" 2>&1)
-RC=$?
-if [ "$RC" -eq 0 ]; then
-  [ -e "$STATE" ] && : > "$STATE"
-  printf '%s' "$FINGERPRINT" > "$GREEN"
-  exit 0
-fi
-
-SUM=$(printf '%s' "$OUT" | cksum)
-if [ "$ACTIVE" = true ] && [ "$(cat "$STATE" 2>/dev/null)" = "$SUM" ]; then
-  echo "{\"systemMessage\":\"stop-gate: same failure after a retry, allowing stop\"}"
-  exit 0
-fi
-printf '%s' "$SUM" > "$STATE"
-
-CLIPPED=$(printf '%s\n' "$OUT" | head -n "$MAX_LINES")
-[ "$RC" -eq 124 ] && CLIPPED="timed out after ${LIMIT}s
-$CLIPPED"
-block "stop-gate: \`$CMD\` failed (exit $RC). Fix before finishing.
-$CLIPPED"
+[ -n "$CMD" ] && run_cmd_check
+[ -n "$EDITED" ] && run_edited_check
+[ -e "$STATE" ] && : > "$STATE"
+drop_root_entries
+[ -s "${NOTES:-}" ] && jq -n --rawfile n "$NOTES" '{systemMessage:$n}'
+exit 0

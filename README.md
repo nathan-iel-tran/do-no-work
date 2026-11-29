@@ -54,6 +54,8 @@ Every Bash call passes through the hooks before it runs. The strictest decision 
 
 > **Warning:** `openspec-autonomy` auto-approves allowlisted commands in any repo with `openspec/config.yaml`, and a cloned repo can contain that file. Only wire it if you keep the `permissions.deny` block from [`claude/settings.example.json`](claude/settings.example.json).
 
+- At turn end `stop-gate` runs the repo's tests, then `tsc --noEmit` and `ruff check` on the files edited this session (recorded by `edit-accumulator`). Only errors new against `HEAD` block; a missing tool is skipped with a note.
+
 Every hook, with exact rules: [docs/hooks.md](docs/hooks.md).
 
 Turn a correction into a rule with one markdown file: [`rules-gate`](docs/hooks.md#rules-gate) reads `claude/rules.d/*.md`, and the `/hookify` skill writes the file and its test.

@@ -24,7 +24,8 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 | [`auto-ff-pull`](#auto-ff-pull) | SessionStart: `startup\|resume\|clear` | Fast-forward a clean checkout that is only behind upstream |
 | [`precommit-install`](#precommit-install) | SessionStart: `startup\|resume\|clear` | Install missing pre-commit git hooks in trusted repos |
 | [`go-check`](#go-check) | PostToolUse (async): `Write\|Edit\|MultiEdit` | gofmt, vet and lint on the edited package; wakes Claude on failure |
-| [`stop-gate`](#stop-gate) | Stop; PreToolUse with `--baseline` | Refuse to stop while the repo's fast check fails (block) |
+| [`edit-accumulator`](#edit-accumulator) | PostToolUse: `Write\|Edit\|MultiEdit` | Record the files edited this session for `stop-gate` |
+| [`stop-gate`](#stop-gate) | Stop; PreToolUse with `--baseline` | Refuse to stop while the repo's fast check fails, or edited files have new type or lint errors (block) |
 | [`post-pr-create`](#post-pr-create) | PostToolUse: `Bash`, `if: Bash(gh pr create:*)` | Tell the session how the new PR gets reviewed |
 | [`flip-todo-on-merge`](#flip-todo-on-merge) | PostToolUse: `Bash`, `if: Bash(gh pr merge:*)` | Tick the matching TODO.md line after a merge |
 
@@ -446,9 +447,28 @@ Runs gofmt, `go vet` and golangci-lint on the edited Go package in the backgroun
 
 </details>
 
+### `edit-accumulator`
+
+Records the absolute path of every file Claude writes or edits, so `stop-gate` can check just those files.
+
+| When it runs | PostToolUse on `Write\|Edit\|MultiEdit`, synchronous |
+|---|---|
+| **Disable** | Remove the entry (`stop-gate` then skips the edited-file check) |
+| **Source** | [`edit-accumulator.sh`](../claude/hooks/edit-accumulator.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Appends `tool_input.file_path` (made absolute against `cwd`) to `claude-edited-<session_id>` in `$XDG_RUNTIME_DIR`, or in `${TMPDIR:-/tmp}/claude-<uid>` (created mode 700) when that is unset, once per path. Prints nothing and always exits 0.
+- A symlinked accumulator file, or a directory that is a symlink or not yours, is ignored: nothing is written or truncated through it.
+- `stop-gate` drops the entries under the repo it just checked after a clean stop (or a clean tree) and keeps entries for other repos edited in the same session.
+- Never formats or writes to the edited files.
+
+</details>
+
 ### `stop-gate`
 
-Refuses to let Claude stop while the repo's fast check fails.
+Refuses to let Claude stop while the repo's fast check fails or the files edited this session have new type or lint errors.
 
 | When it runs | Stop |
 |---|---|
@@ -474,6 +494,26 @@ If the working tree has changes, it runs the check and blocks the stop with the 
 
 A failing run is never remembered.
 
+**Edited-file check** (trusted repos only; needs `edit-accumulator` wired). After the check above passes, or when there is none, `stop-gate` runs `stop-typecheck.sh` on the files recorded this session:
+
+- `tsc --noEmit -p .` once per distinct nearest `tsconfig.json`, using the nearest `node_modules/.bin/tsc`.
+- `ruff check --no-cache` on edited `.py` files whose nearest `pyproject.toml` has `[tool.ruff`, `ruff.toml` or `.ruff.toml`.
+- Only findings in edited files that are new against `HEAD` block. The same check is run on a `git archive` of `HEAD` and findings are compared without line and column numbers, so an old error that moved does not block. With no `HEAD`, every finding counts.
+- A missing `tsc` or `ruff` skips that check with one stderr note. It is neither a failure nor silent.
+- A `tsc` that crashes (exit above 2, or non-zero with no `error TS` line) is reported in the stop's `systemMessage` and does not block, so a broken tool cannot trap the session. A crashed `HEAD` run counts as an empty baseline, so current findings still block.
+- `tsc` runs with `--incremental --tsBuildInfoFile` pointing into a temp dir, so a repo with `incremental` or `composite` gets no `.tsbuildinfo` written into it. The check never writes to your files.
+- The check has its own timeout, `CLAUDE_STOP_TYPECHECK_TIMEOUT` (default 90 s), on top of `CLAUDE_STOP_GATE_TIMEOUT` (120 s). Both limits use a perl watchdog (present on macOS and Linux; falls back to `timeout`/`gtimeout`) that kills the whole process group on timeout. The example Stop hook timeout is 240 s so both fit.
+- Findings are compared as a set of `file` + message. If `HEAD` already has an error with the same message in the same file, a second identical new error in that file does not block (known limit).
+- Loop breaker, intended: a failing edited-file check blocks once. If Claude stops again under `stop_hook_active` with the identical output, the stop is allowed with a message; a different failure blocks again.
+
+Example block, after editing `src/a.ts`:
+
+```
+stop-gate: type/lint check of edited files failed (exit 1). Fix before finishing.
+tsc --noEmit -p .: new errors
+src/a.ts(3,5): error TS2322: Type 'string' is not assignable to type 'number'.
+```
+
 **Session scope.** Wire `stop-gate.sh --baseline` under PreToolUse. On the session's first tool call in a repo (the repo of the edited file, else the cwd) it records the tree fingerprint. At stop, a tree identical to that baseline is skipped: uncommitted edits that were already there, with the session changing nothing, do not run the check. Without a baseline the check runs as before. Edits you make to the tree mid-session count as the session's.
 
 Example: Claude edits a Go file and tries to finish with a failing test. The stop is blocked with the `go test` output.
@@ -482,6 +522,7 @@ Example: Claude edits a Go file and tries to finish with a failing test. The sto
 |---|---|
 | `CLAUDE_STOP_GATE_CMD` | Check command; runs in any repo |
 | `CLAUDE_STOP_GATE_TIMEOUT` | Seconds, default 120 |
+| `CLAUDE_STOP_TYPECHECK_TIMEOUT` | Seconds for the edited-file check, default 90 |
 | `CLAUDE_STOP_GATE_OWNERS` | Space-separated GitHub users or orgs |
 
 Repo-defined checks (`.claude/stop-gate`, auto-detect) run only when `origin` is owned by one of those owners, so a cloned repo cannot run code. Keep the check fast.
