@@ -575,6 +575,7 @@ Ticks the matching `TODO.md` line after a PR merges.
 
 - The example extracts the PR number with portable `sed -nE`, no GNU `grep -P`.
 - After `gh pr merge <N>`, flips the matching open `- [ ]` line in the repo's `TODO.md` to `- [x]`.
+- Lines the merged PR added to `TODO.md` (read from `gh pr diff <N>`) are left open, so a PR's own follow-ups are not ticked. If the diff cannot be read, nothing is flipped and the reason is logged.
 - `gh pr merge 154` ticks the TODO line that mentions PR 154.
 - Supports `--dry-run`.
 - Wiring notes: [`claude/skills/backlog/hook-install.md`](../claude/skills/backlog/hook-install.md).

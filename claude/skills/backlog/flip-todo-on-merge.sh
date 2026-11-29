@@ -11,170 +11,193 @@ Usage:
   ./flip-todo-on-merge.sh [PR_NUMBER] [--dry-run]
   echo '{"tool":"Bash","tool_input":{"command":"gh pr merge 154 --merge"}}' | ./flip-todo-on-merge.sh [--dry-run]
 PostToolUse hook: reads stdin JSON; falls back to the CLI arg, then to the most recent merged PR.
+Lines the merged PR itself added to TODO.md are never flipped; if the PR diff cannot be read, nothing is flipped.
 USAGE
   exit 1
 }
 
 DRY_RUN=false
 PR_NUMBER=""
+ALL_IDS=""
+WORK_DIR=""
 
-for arg in "$@"; do
-  case "$arg" in
-    --dry-run) DRY_RUN=true ;;
-    --help|-h) usage ;;
-    [0-9]*) PR_NUMBER="$arg" ;;
-    *) die "Unknown argument: $arg" ;;
-  esac
-done
+cleanup() { [[ -z "$WORK_DIR" ]] || rm -rf "$WORK_DIR"; }
+trap cleanup EXIT
 
-if ! git rev-parse --show-toplevel &>/dev/null; then
-  die "Not inside a git repository. Run from within a repo."
-fi
+parse_args() {
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      --dry-run) DRY_RUN=true ;;
+      --help|-h) usage ;;
+      [0-9]*) PR_NUMBER="$arg" ;;
+      *) die "Unknown argument: $arg" ;;
+    esac
+  done
+}
 
-REPO_ROOT="$(git rev-parse --show-toplevel)"
-TODO_FILE="${REPO_ROOT}/TODO.md"
+pr_from_stdin() {
+  local json=""
+  [[ -t 0 ]] && return 0
+  IFS= read -r -t 2 json 2>/dev/null || true
+  [[ -n "$json" ]] || return 0
+  printf '%s\n' "$json" | sed -nE 's/.*gh pr merge[[:space:]]+([0-9]+).*/\1/p' | head -1
+}
 
-if [[ ! -f "$TODO_FILE" ]]; then
-  log "No TODO.md found at ${TODO_FILE}. Nothing to flip."
-  exit 0
-fi
-
-if [[ -z "$PR_NUMBER" ]] && [[ ! -t 0 ]]; then
-  STDIN_JSON=""
-  if IFS= read -r -t 2 STDIN_JSON 2>/dev/null || true; then
-    if [[ -n "$STDIN_JSON" ]]; then
-      EXTRACTED=$(echo "$STDIN_JSON" | grep -oP '(?<=gh pr merge )\d+' || true)
-      if [[ -n "$EXTRACTED" ]]; then
-        PR_NUMBER="$EXTRACTED"
-        log "Detected PR #${PR_NUMBER} from hook stdin."
-      fi
-    fi
+resolve_pr_number() {
+  if [[ -z "$PR_NUMBER" ]]; then
+    PR_NUMBER="$(pr_from_stdin)"
+    [[ -z "$PR_NUMBER" ]] || log "Detected PR #${PR_NUMBER} from hook stdin."
   fi
-fi
-
-if [[ -z "$PR_NUMBER" ]]; then
+  [[ -z "$PR_NUMBER" ]] || return 0
   log "No PR number provided or detected. Querying most recently merged PR..."
   PR_NUMBER=$(gh pr list --state merged --limit 1 --json number --jq '.[0].number' 2>/dev/null || true)
-  if [[ -z "$PR_NUMBER" ]]; then
-    die "Could not determine PR number. Pass it as an argument or run from a hook."
-  fi
+  [[ -n "$PR_NUMBER" ]] || die "Could not determine PR number. Pass it as an argument or run from a hook."
   log "Using most recently merged PR: #${PR_NUMBER}"
-fi
-
-log "Fetching PR #${PR_NUMBER} metadata..."
-
-PR_JSON=$(gh pr view "$PR_NUMBER" --json title,headRefName,number 2>/dev/null) \
-  || die "Failed to fetch PR #${PR_NUMBER}. Check the number and gh auth."
-
-PR_TITLE=$(echo "$PR_JSON" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['title'])" 2>/dev/null || true)
-PR_BRANCH=$(echo "$PR_JSON" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['headRefName'])" 2>/dev/null || true)
-
-log "PR title : ${PR_TITLE}"
-log "PR branch: ${PR_BRANCH}"
-
-extract_bracket_ids() {
-  echo "$1" | grep -oP '(?<=\[)[a-z]+-\d+(?=\])' || true
 }
 
-extract_branch_prefix_id() {
-  echo "$1" | grep -oP '^[a-z]+-\d+(?=-|$)' || true
+is_change_id() {
+  [[ "$1" =~ ^[a-z]+-[0-9]+$ ]]
 }
 
-extract_bare_ids() {
-  echo "$1" | grep -oP '\b[a-z]+-\d+\b' || true
+words_of() {
+  printf '%s\n' "$1" | tr -c 'A-Za-z0-9_-' ' '
 }
-
-ALL_IDS=""
 
 add_id() {
-  local id="$1"
-  if [[ -n "$id" ]] && ! echo " ${ALL_IDS} " | grep -qw "$id"; then
-    ALL_IDS="${ALL_IDS} ${id}"
-  fi
+  [[ -n "$1" ]] || return 0
+  case " ${ALL_IDS} " in *" $1 "*) return 0 ;; esac
+  ALL_IDS="${ALL_IDS} $1"
 }
 
-for id in $(extract_bracket_ids "$PR_TITLE"); do add_id "$id"; done
-for id in $(extract_branch_prefix_id "$PR_BRANCH"); do add_id "$id"; done
-
-if [[ -z "${ALL_IDS// /}" ]]; then
-  for id in $(extract_bare_ids "$PR_TITLE"); do add_id "$id"; done
-fi
-
-ALL_IDS="${ALL_IDS# }"
-
-if [[ -z "$ALL_IDS" ]]; then
-  log "No change-IDs found in PR #${PR_NUMBER} title or branch. Nothing to flip."
-  exit 0
-fi
-
-log "Change-IDs found: ${ALL_IDS}"
-
-FLIPPED=0
-NOT_FOUND=()
-ALREADY_DONE=()
-
-flip_id() {
-  local id="$1"
-
-  local open_lines
-  open_lines=$(grep -n "^- \[ \]" "$TODO_FILE" | grep -P "\b${id}\b" || true)
-
-  if [[ -z "$open_lines" ]]; then
-    local closed_line
-    closed_line=$(grep -n "^- \[x\]" "$TODO_FILE" | grep -P "\b${id}\b" || true)
-    if [[ -n "$closed_line" ]]; then
-      log "ID '${id}': already marked [x] — skipping."
-      ALREADY_DONE+=("$id")
-    else
-      log "ID '${id}': no matching open line in TODO.md — no change."
-      NOT_FOUND+=("$id")
-    fi
-    return
-  fi
-
-  while IFS= read -r match; do
-    local lineno linetext
-    lineno=$(echo "$match" | cut -d: -f1)
-    linetext=$(echo "$match" | cut -d: -f2-)
-
-    if [[ "$DRY_RUN" == "true" ]]; then
-      log "[DRY-RUN] Would flip line ${lineno}: ${linetext:0:80}"
-      FLIPPED=$((FLIPPED + 1))
-    else
-      local tmp_file
-      tmp_file="${TODO_FILE}.flip.tmp"
-      awk \
-        -v target="$lineno" \
-        -v id="$id" \
-        'NR == target && /^- \[ \]/ && index($0, id) {
-           sub(/^- \[ \]/, "- [x]")
-         }
-         { print }' \
-        "$TODO_FILE" > "$tmp_file"
-      mv "$tmp_file" "$TODO_FILE"
-      log "ID '${id}': flipped line ${lineno} to [x]."
-      FLIPPED=$((FLIPPED + 1))
-    fi
-  done <<< "$open_lines"
+add_bracket_ids() {
+  local word
+  for word in $(printf '%s\n' "$1" | grep -oE '\[[a-z]+-[0-9]+\]' | tr -d '[]' || true); do
+    add_id "$word"
+  done
 }
 
-for id in $ALL_IDS; do
-  flip_id "$id"
-done
+add_branch_id() {
+  local id
+  id=$(printf '%s\n' "$1" | sed -nE 's/^([a-z]+-[0-9]+)(-.*)?$/\1/p')
+  add_id "$id"
+}
 
-echo ""
-echo "[flip-todo] === Summary for PR #${PR_NUMBER} ==="
-echo "[flip-todo] Change-IDs scanned : ${ALL_IDS}"
-if [[ "$DRY_RUN" == "true" ]]; then
-  echo "[flip-todo] Mode              : DRY-RUN (no changes written)"
-else
-  echo "[flip-todo] Mode              : LIVE"
-fi
-echo "[flip-todo] Lines flipped      : ${FLIPPED}"
-if [[ ${#ALREADY_DONE[@]} -gt 0 ]]; then
-  echo "[flip-todo] Already done       : ${ALREADY_DONE[*]}"
-fi
-if [[ ${#NOT_FOUND[@]} -gt 0 ]]; then
-  echo "[flip-todo] Not found in TODO  : ${NOT_FOUND[*]}"
-fi
-echo "[flip-todo] TODO.md            : ${TODO_FILE}"
+add_bare_ids() {
+  local word
+  for word in $(words_of "$1"); do
+    if is_change_id "$word"; then add_id "$word"; fi
+  done
+}
+
+collect_ids() {
+  add_bracket_ids "$1"
+  add_branch_id "$2"
+  [[ -n "${ALL_IDS// /}" ]] || add_bare_ids "$1"
+  ALL_IDS="${ALL_IDS# }"
+}
+
+added_todo_lines() {
+  gh pr diff "$PR_NUMBER" | awk '
+    /^diff --git / { intodo = ($NF == "b/TODO.md"); next }
+    intodo && /^\+- \[ \]/ { sub(/^\+- \[ \] ?/, ""); print }
+  '
+}
+
+apply_flips() {
+  local added_file="$1" events_file="$2" out_file="$3"
+  awk -v ids="$ALL_IDS" -v addedfile="$added_file" -v events="$events_file" '
+    BEGIN {
+      while ((getline line < addedfile) > 0) added[line] = 1
+      n = split(ids, idlist, " ")
+    }
+    function mentions(text, id,    re) {
+      re = "(^|[^[:alnum:]_])" id "([^[:alnum:]_]|$)"
+      return text ~ re
+    }
+    function hit(text,    i) {
+      for (i = 1; i <= n; i++) if (mentions(text, idlist[i])) return idlist[i]
+      return ""
+    }
+    {
+      id = hit($0)
+      if (id == "") { print; next }
+      if ($0 ~ /^- \[x\]/) { print "done " id > events; print; next }
+      if ($0 !~ /^- \[ \]/) { print; next }
+      body = $0
+      sub(/^- \[ \] ?/, "", body)
+      if (body in added) { print "added " NR " " id > events; print; next }
+      print "flip " NR " " id > events
+      sub(/^- \[ \]/, "- [x]")
+      print
+    }
+  ' "$TODO_FILE" > "$out_file"
+}
+
+count_events() {
+  local n
+  n=$(grep -c "^$1 " "$2" || true)
+  echo "${n:-0}"
+}
+
+report() {
+  local events="$1" mode="LIVE"
+  [[ "$DRY_RUN" == "true" ]] && mode="DRY-RUN (no changes written)"
+  local line
+  while IFS= read -r line; do
+    case "$line" in
+      "flip "*) log "$([[ "$DRY_RUN" == "true" ]] && echo "[DRY-RUN] Would flip" || echo "Flipped") line ${line#flip }" ;;
+      "added "*) log "Skipped line added by PR #${PR_NUMBER}: ${line#added }" ;;
+    esac
+  done < "$events"
+  echo ""
+  echo "[flip-todo] === Summary for PR #${PR_NUMBER} ==="
+  echo "[flip-todo] Change-IDs scanned : ${ALL_IDS}"
+  echo "[flip-todo] Mode              : ${mode}"
+  echo "[flip-todo] Lines flipped      : $(count_events flip "$events")"
+  echo "[flip-todo] Skipped (added by PR): $(count_events added "$events")"
+  echo "[flip-todo] Already done       : $(count_events "done" "$events")"
+  echo "[flip-todo] TODO.md            : ${TODO_FILE}"
+}
+
+main() {
+  parse_args "$@"
+  git rev-parse --show-toplevel &>/dev/null || die "Not inside a git repository. Run from within a repo."
+  TODO_FILE="$(git rev-parse --show-toplevel)/TODO.md"
+  if [[ ! -f "$TODO_FILE" ]]; then
+    log "No TODO.md found at ${TODO_FILE}. Nothing to flip."
+    exit 0
+  fi
+
+  resolve_pr_number
+  log "Fetching PR #${PR_NUMBER} metadata..."
+  local pr_json title branch
+  pr_json=$(gh pr view "$PR_NUMBER" --json title,headRefName,number 2>/dev/null) \
+    || die "Failed to fetch PR #${PR_NUMBER}. Check the number and gh auth."
+  title=$(printf '%s' "$pr_json" | jq -r '.title')
+  branch=$(printf '%s' "$pr_json" | jq -r '.headRefName')
+  log "PR title : ${title}"
+  log "PR branch: ${branch}"
+
+  collect_ids "$title" "$branch"
+  if [[ -z "$ALL_IDS" ]]; then
+    log "No change-IDs found in PR #${PR_NUMBER} title or branch. Nothing to flip."
+    exit 0
+  fi
+  log "Change-IDs found: ${ALL_IDS}"
+
+  local work added events out
+  work="$(mktemp -d)"
+  WORK_DIR="$work"
+  added="$work/added" events="$work/events" out="$work/todo"
+  : > "$events"
+  if ! added_todo_lines > "$added" 2> "$work/err"; then
+    log "gh pr diff #${PR_NUMBER} failed ($(tr '\n' ' ' < "$work/err")); nothing flipped."
+    exit 0
+  fi
+  apply_flips "$added" "$events" "$out"
+  [[ "$DRY_RUN" == "true" ]] || cat "$out" > "$TODO_FILE"
+  report "$events"
+}
+
+main "$@"
