@@ -255,6 +255,19 @@ expect "sed -i after a newline" "$seed" warn "$(bash_json $'cd x\nsed -i s/a/b/ 
 expect "commit message mentioning git stash" "$seed" none "$(bash_json 'git commit -m "avoid git stash here"')"
 expect "commit message mentioning pass" "$seed" none "$(bash_json 'git commit -m "docs: pass personal/x"')"
 
+echo "-- quoted and heredoc text"
+heredoc_log=$'python3 - <<\'EOF\'\nopen("log.md","a").write("- rules-gate denied multi-line `pass show | gh secret set` earlier\\n")\nEOF'
+expect "backtick pass inside a quoted heredoc" "$seed" none "$(bash_json "$heredoc_log")"
+expect "backtick pass inside an unquoted heredoc" "$seed" none "$(bash_json $'cat <<EOF\nnote `pass show x`\nEOF')"
+expect "backtick pass inside an indented heredoc" "$seed" none "$(bash_json $'cat <<-EOF\n\tnote `pass show x`\n\tEOF')"
+expect "backtick pass inside a commit message" "$seed" none "$(bash_json $'git commit -m "fix \x60pass show x\x60 handling"')"
+expect "backtick pass inside single quotes" "$seed" none "$(bash_json "echo 'see \`pass show x\`'")"
+expect "pass after a closed heredoc" "$seed" deny "$(bash_json $'cat <<EOF\nhi\nEOF\npass show personal/x')"
+expect "pass after a quoted string" "$seed" deny "$(bash_json $'echo "a `b`"; pass show personal/x')"
+expect "pass piped into gh secret set" "$seed" deny "$(bash_json 'pass personal/x | gh secret set X')"
+expect "echo of a backtick pass" "$seed" deny "$(bash_json $'echo \x60pass show personal/x\x60')"
+expect "dollar-paren pass" "$seed" deny "$(bash_json $'\x24(pass show personal/x)')"
+
 echo "-- hardening: stash forms"
 for c in 'git stash -u' 'git stash --include-untracked' 'git stash -m x' 'git stash drop' 'git stash -- file' 'git --no-pager stash' 'git -c k=v stash' 'git stash push -m x' 'git stash apply' 'git stash clear'; do
   expect "$c" "$seed" warn "$(bash_json "$c")"

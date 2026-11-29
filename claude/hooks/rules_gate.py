@@ -120,6 +120,43 @@ def edit_texts(ti, diags):
     return [p for p in parts if isinstance(p, str)]
 
 
+HEREDOC_START = re.compile(r"<<(-?)\s*(['\"]?)([A-Za-z_]\w*)\2")
+QUOTED_OR_CHAR = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*"|.""", re.DOTALL)
+BACKTICK_SPAN = re.compile(r"`(?:\\.|[^`\\])*`", re.DOTALL)
+
+
+def heredoc_tag(line):
+    m = HEREDOC_START.search(line)
+    if not m:
+        return None
+    return m.group(3), m.group(1) == "-"
+
+
+def strip_heredocs(text):
+    kept = []
+    tag = None
+    for line in text.split("\n"):
+        if tag is not None:
+            name, indented = tag
+            if (line.lstrip("\t") if indented else line) == name:
+                tag = None
+            continue
+        kept.append(line)
+        tag = heredoc_tag(line)
+    return "\n".join(kept)
+
+
+def unquote_backticks(match):
+    token = match.group(0)
+    if len(token) > 1 and token[0] in "'\"":
+        return token[0] + BACKTICK_SPAN.sub("", token[1:-1]) + token[-1]
+    return token
+
+
+def normalise_bash(text):
+    return QUOTED_OR_CHAR.sub(unquote_backticks, strip_heredocs(text))
+
+
 def subject(payload, diags):
     tool = payload.get("tool_name", "")
     ti = payload.get("tool_input") or {}
@@ -133,7 +170,7 @@ def subject(payload, diags):
         if not isinstance(cmd, str):
             diags.append("rules-gate: ignored a command that is not a string")
             return None, "", ""
-        return "bash", cmd, ""
+        return "bash", normalise_bash(cmd), ""
     path = ti.get("file_path")
     return "file", "\n".join(edit_texts(ti, diags)), path if isinstance(path, str) else ""
 
