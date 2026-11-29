@@ -1,6 +1,6 @@
 ## Why
 
-The repo is moving from `nathanielgtran` to the `nathan-iel-tran` org. The reusable `claude-review.yml`, its caller example, `repo-bootstrap` and the install docs hard-code the old owner.
+The repo is moving from the personal account to the `nathan-iel-tran` org. The reusable `claude-review.yml`, its caller example, `repo-bootstrap` and the install docs hard-code the old owner.
 
 ## What Changes
 
@@ -18,4 +18,4 @@ No spec delta: default repo owner string only.
 
 ## Impact
 
-- `.github/workflows/*.yml`, `bin/repo-bootstrap`, `docs/`, `examples/`, `README.md`, `tests/review_test.sh`; changelog fragment chore-6.
+- `.github/workflows/*.yml`, `bin/repo-bootstrap`, `docs/`, `examples/`, `README.md`, `tests/review_test.sh`; changelog fragment chore-7.
