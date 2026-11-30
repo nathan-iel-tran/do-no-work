@@ -1,0 +1,338 @@
+#!/bin/bash
+# Bump the claude-review reusable-workflow pin in fleet callers by PR.
+#
+# Usage: review-pin-bump [--ref <ref>] [--dry-run] [--repos owner/a,owner/b | owner/repo...]
+#
+# Per repo, rewrites only the SHA on the `uses: <owner>/<name>/.github/workflows/claude-review.yml@<sha>`
+# line (plus its `# do-no-work <short>` comment, and the owner when a renamed repo still points at the
+# old one) and the `tools-ref:` SHA in .github/workflows/review.yml. Everything else stays byte-identical.
+# Opens NO-TICKET-review-pin-<short>; an open PR is refreshed, other open pin PRs are reported as
+# stale-pr=<url>, never closed. Continues past failures; exit 1 if any repo failed.
+#
+# Target: BOOTSTRAP_REVIEW_SRC (default nathan-iel-tran/do-no-work) at --ref (default HEAD), resolved to a SHA.
+# Repo list: arguments, --repos, else ${FLEET_FILE:-$HOME/.config/do-no-work/fleet.txt} (one owner/repo
+# per line, # comments). --dry-run prints the planned mutating calls and the diff and makes none.
+set -uo pipefail
+
+SRC="${BOOTSTRAP_REVIEW_SRC:-nathan-iel-tran/do-no-work}"
+SRC_OWNER="${SRC%%/*}"
+SRC_NAME="${SRC#*/}"
+CALLER=".github/workflows/review.yml"
+BRANCH_PREFIX="NO-TICKET-review-pin-"
+REF="HEAD"
+DRY_RUN=0
+REPOS_ARG=""
+POSITIONAL=""
+REPOS=""
+TARGET=""
+SHORT=""
+ROWS=()
+FAILS=0
+
+die() { echo "review-pin-bump: $*" >&2; exit "${2:-2}"; }
+
+need_val() { [ "$1" -ge 2 ] || die "$2 needs a value"; }
+
+parse_args() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --ref) need_val $# "$1"; REF="$2"; shift 2 ;;
+      --repos) need_val $# "$1"; REPOS_ARG="$2"; shift 2 ;;
+      --dry-run) DRY_RUN=1; shift ;;
+      -*) die "unknown flag: $1" ;;
+      *) POSITIONAL="$POSITIONAL $1"; shift ;;
+    esac
+  done
+}
+
+read_repo_file() {
+  local file="$1"
+  [ -r "$file" ] || die "no repo list: pass --repos owner/a,owner/b or create $file (see examples/fleet.txt)"
+  sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$file" | grep -v '^$'
+}
+
+load_repos() {
+  if [ -n "$REPOS_ARG" ] || [ -n "$POSITIONAL" ]; then
+    REPOS=$({ printf '%s\n' "$REPOS_ARG" | tr ',' '\n'; printf '%s\n' $POSITIONAL; } | grep -v '^$')
+  else
+    REPOS=$(read_repo_file "${FLEET_FILE:-$HOME/.config/do-no-work/fleet.txt}") || exit 2
+  fi
+  [ -n "$REPOS" ] || die "repo list is empty"
+  local r
+  for r in $REPOS; do
+    [[ "$r" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "bad repo name: $r (want owner/repo)"
+  done
+}
+
+resolve_target() {
+  [[ "$REF" =~ ^[A-Za-z0-9._/-]+$ ]] || die "invalid --ref: $REF"
+  TARGET=$(gh api "repos/$SRC/commits/$REF" --jq .sha) || die "failed to resolve $REF in $SRC" 1
+  [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]] || die "$SRC $REF did not resolve to a 40-hex commit SHA: $TARGET" 1
+  SHORT="${TARGET:0:7}"
+}
+
+raw_file() {
+  gh api -H 'Accept: application/vnd.github.raw' "$1"
+}
+
+read_caller() {
+  local out
+  BODY="" BLOB=""
+  if ! out=$(raw_file "repos/$1/contents/$CALLER?ref=$2" 2>&1 && printf x); then
+    grep -qi 'not found' <<<"$out" && return 2
+    echo "read of $CALLER failed: $out" >&2
+    return 1
+  fi
+  BODY=${out%x}
+  BLOB=$(gh api "repos/$1/contents/$CALLER?ref=$2" --jq .sha) || { echo "blob sha read failed" >&2; return 1; }
+  return 0
+}
+
+escaped_src_name() { printf '%s' "$SRC_NAME" | sed 's/[.]/\\./g'; }
+
+uses_re() { printf '^[[:space:]]*uses:[[:space:]]*[A-Za-z0-9_.-]+/%s/\\.github/workflows/claude-review\\.yml@[0-9a-f]{40}' "$(escaped_src_name)"; }
+
+parse_pins() {
+  local uses tools
+  uses=$(printf '%s' "$BODY" | grep -E "$(uses_re)" || true)
+  tools=$(printf '%s' "$BODY" | grep -E '^[[:space:]]*tools-ref:[[:space:]]*[0-9a-f]{40}' || true)
+  [ -n "$uses" ] || { REASON="no-pin"; return 1; }
+  [ "$(printf '%s\n' "$uses" | wc -l | tr -d ' ')" = 1 ] || { REASON="multi-pin"; return 1; }
+  [ -n "$tools" ] || { REASON="no-tools-ref"; return 1; }
+  [ "$(printf '%s\n' "$tools" | wc -l | tr -d ' ')" = 1 ] || { REASON="multi-tools-ref"; return 1; }
+  OLD_USES_SHA=$(grep -oE '@[0-9a-f]{40}' <<<"$uses" | tr -d @)
+  OLD_TOOLS_SHA=$(grep -oE '[0-9a-f]{40}' <<<"$tools")
+  OLD_OWNER=$(sed -E 's#^[[:space:]]*uses:[[:space:]]*([A-Za-z0-9_.-]+)/.*#\1#' <<<"$uses")
+}
+
+rewrite_caller() {
+  printf '%s' "$BODY" | awk -v name="$SRC_NAME" -v oo="$OLD_OWNER" -v no="$SRC_OWNER" \
+    -v os="$OLD_USES_SHA" -v ot="$OLD_TOOLS_SHA" -v sha="$TARGET" -v short="$SHORT" '
+    $0 ~ /^[ \t]*uses:/ && index($0, oo "/" name "/.github/workflows/claude-review.yml@" os) {
+      old = oo "/" name "/.github/workflows/claude-review.yml@" os
+      i = index($0, old)
+      rest = substr($0, i + length(old))
+      if (rest !~ /^[ \t]*(#.*)?$/) { print; next }
+      print substr($0, 1, i - 1) no "/" name "/.github/workflows/claude-review.yml@" sha " # do-no-work " short
+      next
+    }
+    $0 ~ /^[ \t]*tools-ref:/ && index($0, ot) {
+      i = index($0, ot)
+      print substr($0, 1, i - 1) sha substr($0, i + length(ot))
+      next
+    }
+    { print }'
+}
+
+diff_guard() {
+  local old="$1" new="$2" res n bad
+  [ -n "$new" ] || { echo "new content is empty"; return 1; }
+  [ "$(printf '%s' "$old" | awk 'END{print NR}')" = "$(printf '%s' "$new" | awk 'END{print NR}')" ] \
+    || { echo "line count changed"; return 1; }
+  res=$(awk 'NR == FNR { a[NR] = $0; next }
+    a[FNR] != $0 { n++
+      if (a[FNR] !~ /^[ \t]*(uses:.*claude-review\.yml@|tools-ref:)/ || $0 !~ /^[ \t]*(uses:.*claude-review\.yml@|tools-ref:)/) bad++ }
+    END { print n + 0, bad + 0 }' <(printf '%s' "$old") <(printf '%s' "$new"))
+  n=${res% *}; bad=${res#* }
+  [ "$bad" = 0 ] && [ "$n" -ge 1 ] && [ "$n" -le 2 ] || { echo "diff touches lines other than the pin lines ($n changed, $bad foreign)"; return 1; }
+}
+
+changed_lines() {
+  awk 'NR == FNR { a[NR] = $0; next } a[FNR] != $0 { print "- " a[FNR]; print "+ " $0 }' \
+    <(printf '%s' "$1") <(printf '%s' "$2")
+}
+
+build_new() {
+  NEW=$(rewrite_caller; printf x)
+  NEW=${NEW%x}
+  if [ -n "$BODY" ] && [ "${BODY: -1}" != $'\n' ]; then NEW=${NEW%$'\n'}; fi
+}
+
+add_row() { ROWS+=("$1 ${2:--} ${3:--} $4 ${5:--}"); }
+
+fail_row() {
+  echo "review-pin-bump: $1: $2" >&2
+  add_row "$1" "${3:--}" "-" "FAILED($2)" "-"
+  FAILS=$((FAILS + 1))
+}
+
+mutate() {
+  local label="$1"
+  shift
+  if [ "$DRY_RUN" = 1 ]; then printf 'dry  %s\n' "$label"; return 0; fi
+  "$@" >/dev/null || { echo "review-pin-bump: failed: $label" >&2; return 1; }
+  printf 'ok   %s\n' "$label"
+}
+
+has_skip_label() {
+  gh api --paginate "repos/$1/labels?per_page=100" --jq '.[].name' | grep -qx skip-changelog
+}
+
+pr_body() {
+  cat <<BODY
+## What
+Bumps the claude-review pin in $CALLER to $SHORT.
+
+## Why
+Callers pin the reusable workflow and tools-ref by SHA; this moves both to $TARGET of $SRC.
+
+## Proof
+Only the pin lines change (line count unchanged):
+
+\`\`\`diff
+$DIFF_TEXT
+\`\`\`
+
+## Risk + rollback
+**Risk:** the review runs the workflow at the new SHA from the next PR on.
+**Rollback:** revert this PR.
+
+## Checklist
+- [x] Only $CALLER changed
+- [x] uses and tools-ref carry the same SHA
+BODY
+}
+
+branch_exists() { gh api "repos/$1/branches/$2" --jq .name >/dev/null 2>&1; }
+
+create_branch() {
+  local repo="$1" br="$2" base_sha
+  base_sha=$(gh api "repos/$repo/git/ref/heads/$BASE" --jq .object.sha) || return 1
+  mutate "branch $br from $BASE" gh api -X POST "repos/$repo/git/refs" -f "ref=refs/heads/$br" -f "sha=$base_sha"
+}
+
+put_file() {
+  local repo="$1" br="$2" blob="$3"
+  mutate "write $CALLER on $br" gh api -X PUT "repos/$repo/contents/$CALLER" \
+    -f "message=[NO-TICKET] chore: bump claude-review pin to $SHORT" -f "branch=$br" \
+    -f "content=$(printf '%s' "$NEW" | base64 | tr -d '\n')" -f "sha=$blob"
+}
+
+create_pr() {
+  local repo="$1" br="$2" label=()
+  has_skip_label "$repo" && label=(--label skip-changelog)
+  if [ "$DRY_RUN" = 1 ]; then
+    printf 'dry  gh pr create -R %s --base %s --head %s %s\n' "$repo" "$BASE" "$br" "${label[*]:-}"
+    PR_URL="-"; RESULT="planned"
+    return 0
+  fi
+  PR_URL=$(pr_body | gh pr create -R "$repo" --base "$BASE" --head "$br" \
+    --title "[NO-TICKET] chore: bump claude-review pin to $SHORT" --body-file - ${label[@]+"${label[@]}"}) || return 1
+  RESULT="pr-opened"
+}
+
+sync_branch() {
+  local repo="$1" br="$2"
+  BRANCH_CHANGED=0
+  if ! branch_exists "$repo" "$br"; then
+    create_branch "$repo" "$br" || return 1
+    if [ "$DRY_RUN" = 1 ]; then
+      put_file "$repo" "$br" "$BLOB" || return 1
+      BRANCH_CHANGED=1
+      return 0
+    fi
+  fi
+  read_caller_into "$repo" "$br" || return 1
+  [ "$BRANCH_BODY" != "$NEW" ] || return 0
+  put_file "$repo" "$br" "$BRANCH_BLOB" || return 1
+  BRANCH_CHANGED=1
+}
+
+read_caller_into() {
+  local sb="$BODY" sl="$BLOB" rc=0
+  read_caller "$1" "$2" || rc=$?
+  BRANCH_BODY="$BODY" BRANCH_BLOB="$BLOB"
+  BODY="$sb" BLOB="$sl"
+  return "$rc"
+}
+
+pr_lookup() {
+  local repo="$1" br="$2" list
+  list=$(gh pr list -R "$repo" --state open --limit 100 --json url,headRefName) || return 1
+  OPEN_PR=$(jq -r --arg b "$br" '[.[] | select(.headRefName == $b) | .url][0] // empty' <<<"$list") || return 1
+  STALE=$(jq -r --arg b "$br" --arg p "$BRANCH_PREFIX" \
+    '[.[] | select((.headRefName | startswith($p)) and .headRefName != $b) | .url] | join(",")' <<<"$list") || return 1
+}
+
+publish() {
+  local repo="$1" br="${BRANCH_PREFIX}${SHORT}"
+  pr_lookup "$repo" "$br" || { fail_row "$repo" "pr-list" "${OLD_USES_SHA:0:7}"; return 1; }
+  sync_branch "$repo" "$br" || { fail_row "$repo" "write" "${OLD_USES_SHA:0:7}"; return 1; }
+  if [ -n "$OPEN_PR" ]; then
+    PR_URL="$OPEN_PR"
+    RESULT="pr-open"
+    [ "$BRANCH_CHANGED" = 0 ] || RESULT="pr-updated"
+  else
+    create_pr "$repo" "$br" || { fail_row "$repo" "pr-create" "${OLD_USES_SHA:0:7}"; return 1; }
+  fi
+}
+
+finish_row() {
+  local pr="$PR_URL" result="$RESULT"
+  [ "$OWNER_FIXED" = 0 ] || result="$result,owner-fixed"
+  if [ -n "$STALE" ]; then
+    echo "stale-pr=$STALE"
+    pr="${pr},stale-pr=$STALE"
+  fi
+  add_row "$1" "${OLD_USES_SHA:0:7}" "$SHORT" "$result" "$pr"
+}
+
+prepare() {
+  local repo="$1" rc=0
+  read_caller "$repo" "$BASE" || rc=$?
+  if [ "$rc" = 2 ]; then add_row "$repo" "-" "-" "skip(no-caller)" "-"; return 3; fi
+  [ "$rc" = 0 ] || { fail_row "$repo" "read" ""; return 1; }
+  [ -n "$BODY" ] || { fail_row "$repo" "empty-body" ""; return 1; }
+  if ! parse_pins; then
+    if grep -qE '^[[:space:]]*uses:[[:space:]]*\./' <<<"$BODY"; then add_row "$repo" "-" "-" "skip(local)" "-"; return 3; fi
+    fail_row "$repo" "$REASON" ""; return 1
+  fi
+  [ "$OLD_USES_SHA" = "$OLD_TOOLS_SHA" ] || { fail_row "$repo" "lockstep" "${OLD_USES_SHA:0:7}"; return 1; }
+  if [ "$OLD_USES_SHA" = "$TARGET" ] && [ "$OLD_OWNER" = "$SRC_OWNER" ]; then
+    add_row "$repo" "${OLD_USES_SHA:0:7}" "$SHORT" "ok(current)" "-"
+    return 3
+  fi
+}
+
+guard_new() {
+  local repo="$1" msg
+  build_new
+  if ! msg=$(diff_guard "$BODY" "$NEW"); then fail_row "$repo" "diff-guard: $msg" "${OLD_USES_SHA:0:7}"; return 1; fi
+  DIFF_TEXT=$(changed_lines "$BODY" "$NEW")
+  OWNER_FIXED=0
+  [ "$OLD_OWNER" = "$SRC_OWNER" ] || OWNER_FIXED=1
+}
+
+process_repo() {
+  local repo="$1" rc=0
+  PR_URL="-" RESULT="" STALE="" BRANCH_CHANGED=0
+  BASE=$(gh api "repos/$repo" --jq .default_branch) || { fail_row "$repo" "default-branch" ""; return 0; }
+  prepare "$repo" || rc=$?
+  [ "$rc" = 0 ] || return 0
+  guard_new "$repo" || return 0
+  [ "$DRY_RUN" = 0 ] || printf '%s\n' "$DIFF_TEXT"
+  publish "$repo" || return 0
+  finish_row "$repo"
+}
+
+print_summary() {
+  echo
+  printf '%s\n' "repo from to result pr" "${ROWS[@]}" | column -t
+}
+
+main() {
+  parse_args "$@"
+  command -v gh >/dev/null || die "gh not found" 1
+  command -v jq >/dev/null || die "jq not found" 1
+  load_repos
+  resolve_target
+  local repo
+  for repo in $REPOS; do
+    echo "== $repo"
+    process_repo "$repo"
+  done
+  print_summary
+  [ "$FAILS" = 0 ]
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

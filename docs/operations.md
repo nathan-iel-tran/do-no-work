@@ -100,7 +100,18 @@ CLAUDE_CODE_OAUTH_TOKEN=... review-rollout owner/repo1 owner/repo2
 
 - A difference opens `NO-TICKET-claude-review-harden` with a `[NO-TICKET] ci: harden Claude review caller (pin SHA, fork guard)` PR, or updates the open caller PR's branch and comments on it.
 - Identical prints `ok`.
-- Bump a pin by re-running after merging a change here.
+- To only bump the pin, use `review-pin-bump` below; it keeps the rest of the caller as is.
+
+### Bump the review pin
+
+When the reusable workflow changes on main, `review-pin-bump` moves every fleet caller to the new SHA. It edits only the pin lines of `.github/workflows/review.yml`, so custom `runs-on` values survive (`repo-bootstrap --review` would re-render the whole file).
+
+```bash
+review-pin-bump --dry-run          # fleet.txt, plan and diff only
+review-pin-bump --repos owner/a,owner/b
+```
+
+It opens one `NO-TICKET-review-pin-<short>` PR per repo, refreshes an open one, and lists older pin PRs as `stale-pr=<url>` without closing them.
 
 ## Claude review
 

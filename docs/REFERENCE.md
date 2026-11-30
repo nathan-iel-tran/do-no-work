@@ -71,6 +71,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`safe-worktree-remove`](scripts.md#safe-worktree-remove) | Remove a worktree only when nothing uses it |
 | [`repo-bootstrap`](scripts.md#repo-bootstrap) | Fleet GitHub defaults, or the CI review only |
 | [`review-rollout`](scripts.md#review-rollout) | Enable the CI review on many repos |
+| [`review-pin-bump`](scripts.md#review-pin-bump) | Bump the claude-review pin in fleet callers by PR |
 | [`dnw-doctor`](scripts.md#dnw-doctor) | Read-only drift check of the live install |
 | [`dnw-guard-stats`](scripts.md#dnw-guard-stats) | Count guard deny/ask decisions by hook and rule |
 | [`dnw-apply`](scripts.md#dnw-apply) | Install merged main; alert on guard changes |
