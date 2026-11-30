@@ -14,7 +14,8 @@ context: |
   Layout:
     install.sh, install.ps1        installers; install.ps1 runs install.sh --copy through Git Bash
     bin/                           CLI scripts, installed to ~/.local/bin (dnw-apply, dnw-doctor,
-                                   ci-wait, fleet, safe-worktree-remove, repo-bootstrap, ...)
+                                   ci-wait, fleet, safe-worktree-remove, repo-bootstrap,
+                                   review-pin-bump, ...)
     claude/hooks/*.sh              Claude Code hooks, installed to ~/.claude/hooks
     claude/commands, agents        installed to ~/.claude/commands and ~/.claude/agents
     claude/skills/<name>/          installed whole (or per file when the overlay touches the skill)
