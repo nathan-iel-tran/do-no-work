@@ -105,6 +105,7 @@ Every guard deny or ask is logged to `~/.claude/guard-log.jsonl` (hashed command
 | [Config and CI](docs/config.md) | Settings example, templates, CI workflows |
 | [Install](docs/install.md) | Install steps, what lands where, personal overlay |
 | [Operations](docs/operations.md) | PR format, changelog, new repos, CI review, secrets, tests |
+| [Diagrams](docs/diagrams.md) | Every diagram in one place: workflow, guardrails, session start, autobuild, install |
 | [Workflow research](docs/workflow-research.md) | What was adopted and what to try next |
 
 ## License

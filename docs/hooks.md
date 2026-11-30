@@ -31,6 +31,15 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 
 ---
 
+Session-start hooks and what they feed into context:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/session-start-dark.svg">
+  <img alt="Session start: the SessionStart event fans out to auto-ff-pull, precommit-install, session-context and compact-reinject. Each reports into Claude's context and none of them can block the session." src="diagrams/session-start.svg">
+</picture>
+
+---
+
 ## Decision log
 
 Each deny or ask appends one JSON line to `${CLAUDE_GUARD_LOG:-~/.claude/guard-log.jsonl}`. Allow and no-opinion exits write nothing.

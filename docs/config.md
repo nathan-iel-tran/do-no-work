@@ -215,5 +215,5 @@ Third-party skills installed from their own repos, plus a list of plugins to ins
 |---|---|
 | [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) | gitleaks and the public-safety check |
 | [`home/`](../home) | `gitconfig` (identity in `~/.gitconfig.local`), `gitignore_global`, oh-my-posh theme, `bashrc.d/dotfiles.sh` (brew, PATH, prompt, `pass`-backed secrets) |
-| [`docs/diagrams/`](diagrams) | HTML sources and SVGs for the README diagrams; `.diagram-design` selects the style profile |
+| [`docs/diagrams/`](diagrams) | HTML sources and SVGs for the diagrams, indexed in [diagrams.md](diagrams.md); `.diagram-design` selects the style profile |
 | [`docs/workflow-research.md`](workflow-research.md) | What was adopted and what to try next |
