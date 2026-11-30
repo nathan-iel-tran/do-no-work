@@ -173,7 +173,7 @@ caller nathan-iel-tran "$OLD" "" > "$TMP/fx/o_a.yml"
 guard_out=$(
   exec 2>&1
   set +e
-  # shellcheck disable=SC1090
+  # shellcheck disable=SC1090 -- path is computed at runtime; sourcing the script under test
   . "$BIN"
   ERRF=$(mktemp)
   rewrite_caller() { printf '%s' "$BODY" | sed -e "s/$OLD/$NEW/g" -e 's/name: review/name: reviewed/'; }
