@@ -23,7 +23,7 @@ case "$*" in
   "pr create"*) cat > "$GH_PRBODY"; echo "https://github.com/o/a/pull/7" ;;
   "pr list"*) cat "$FX/prs.json" 2>/dev/null || echo '[]' ;;
   *"/commits/"*) echo "${FAKE_SHA:-cccccccccccccccccccccccccccccccccccccccc}" ;;
-  *"--paginate"*"/labels?"*) cat "$FX/labels" 2>/dev/null || true ;;
+  *"--paginate"*"/labels?"*) [ -z "${FAKE_LABELS_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }; cat "$FX/labels" 2>/dev/null || true ;;
   *"/branches/"*) r=$(repo_of "$*"); [ -f "$FX/$(key "$r").branch" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }; echo name ;;
   *"-X "*) echo '{}' ;;
   *"contents/.github/workflows/review.yml?ref=NO-TICKET"*"--jq .sha"*)
@@ -38,7 +38,9 @@ case "$*" in
   *"contents/.github/workflows/review.yml"*)
     r=$(repo_of "$*"); f="$FX/$(key "$r").yml"
     case "$*" in *vnd.github.raw*) ;; *) echo '{"content":""}'; exit 0 ;; esac
+    [ -z "${FAKE_WARN:-}" ] || echo "gh: warning: upgrade available" >&2
     if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
+  *"repos/o/gone "*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   *"--jq .default_branch"*) echo main ;;
   *"--jq .object.sha"*) echo basesha ;;
   *) echo '{}' ;;
@@ -59,7 +61,7 @@ caller() {
 reset() {
   find "$TMP/fx" -type f -delete
   : > "$GH_LOG"; : > "$GH_PRBODY"
-  unset FAKE_SHA || true
+  unset FAKE_SHA FAKE_WARN FAKE_LABELS_FAIL || true
 }
 mutations() { grep -cE -- '-X |^pr create' "$GH_LOG" || true; }
 put_content() { grep -o 'content=[^ ]*' "$GH_LOG" | head -1 | cut -d= -f2- | base64 -d; }
@@ -76,7 +78,9 @@ check "only the pin lines changed" "cmp -s '$TMP/want.yml' '$TMP/got.yml'"
 check "branch created from default head" "grep -q 'POST repos/o/a/git/refs -f ref=refs/heads/NO-TICKET-review-pin-ccccccc -f sha=basesha' '$GH_LOG'"
 check "PUT carries the blob sha" "grep -q -- '-f sha=blob123' '$GH_LOG'"
 check "only review.yml written" "! grep -E -- '-X PUT' '$GH_LOG' | grep -v 'review.yml'"
-check "reads use the raw media type" "! grep 'contents/.github/workflows/review.yml' '$GH_LOG' | grep -v -e '-X ' -e vnd.github.raw -e 'jq .sha'"
+reads=$(grep 'contents/.github/workflows/review.yml' "$GH_LOG" | grep -v -e '-X ' || true)
+check "every review.yml read uses the raw media type or the blob-sha query" "[ -n \"\$reads\" ] && [ \"\$(grep -c . <<<\"\$reads\")\" = \"\$(grep -c -e vnd.github.raw -e 'jq .sha' <<<\"\$reads\")\" ]"
+check "the body read is raw" "grep -q 'vnd.github.raw.*contents/.github/workflows/review.yml' '$GH_LOG'"
 check "PR opened on the deterministic branch" "grep -q 'pr create -R o/a --base main --head NO-TICKET-review-pin-ccccccc' '$GH_LOG'"
 check "PR body has the template sections" "grep -q '^## What' '$GH_PRBODY' && grep -q '^## Why' '$GH_PRBODY' && grep -q '^## Proof' '$GH_PRBODY' && grep -q '^## Risk + rollback' '$GH_PRBODY' && grep -q '^## Checklist' '$GH_PRBODY'"
 check "proof shows before and after" "grep -q -- '^- .*@$OLD' '$GH_PRBODY' && grep -q -- '^+ .*@$NEW' '$GH_PRBODY'"
@@ -171,6 +175,7 @@ guard_out=$(
   set +e
   # shellcheck disable=SC1090
   . "$BIN"
+  ERRF=$(mktemp)
   rewrite_caller() { printf '%s' "$BODY" | sed -e "s/$OLD/$NEW/g" -e 's/name: review/name: reviewed/'; }
   resolve_target
   process_repo o/a
@@ -182,6 +187,7 @@ guard_out=$(
   exec 2>&1
   set +e
   . "$BIN"
+  ERRF=$(mktemp)
   rewrite_caller() { printf '%s\nextra: line\n' "$BODY"; }
   resolve_target
   process_repo o/a
@@ -192,12 +198,44 @@ guard_out=$(
   exec 2>&1
   set +e
   . "$BIN"
+  ERRF=$(mktemp)
   rewrite_caller() { :; }
   resolve_target
   process_repo o/a
   echo "fails=$FAILS"
 )
 check "empty new content refused" "grep -q 'new content is empty' <<<\"\$guard_out\" && [ \$(mutations) = 0 ]"
+
+echo "-- lockstep after rewrite"
+reset
+{ caller nathan-iel-tran "$OLD" " extra-token"; } > "$TMP/fx/o_a.yml"
+run --repos o/a
+check "unrewritable uses line fails, never half-bumps" "grep -q 'FAILED(lockstep-after)' '$TMP/out' && [ \$(mutations) = 0 ] && [ $RC = 1 ]"
+
+echo "-- CRLF"
+reset
+caller nathan-iel-tran "$OLD" " # do-no-work 1111111" | sed 's/$/\r/' > "$TMP/fx/o_a.yml"
+run --repos o/a
+check "CRLF caller refused, no write" "grep -q 'FAILED(crlf)' '$TMP/out' && [ \$(mutations) = 0 ] && [ $RC = 1 ]"
+
+echo "-- stderr stays out of the body"
+reset
+caller nathan-iel-tran "$OLD" " # do-no-work 1111111" > "$TMP/fx/o_a.yml"
+FAKE_WARN=1 run --repos o/a
+put_content > "$TMP/got.yml"
+caller nathan-iel-tran "$NEW" " # do-no-work ccccccc" > "$TMP/want.yml"
+check "a gh warning on stderr is not written into the file" "cmp -s '$TMP/want.yml' '$TMP/got.yml'"
+
+echo "-- label lookup failure"
+reset
+caller nathan-iel-tran "$OLD" "" > "$TMP/fx/o_a.yml"
+FAKE_LABELS_FAIL=1 run --repos o/a
+check "gh failure on labels fails the repo, no PR" "grep -q 'FAILED(pr-create)' '$TMP/out' && ! grep -q '^pr create' '$GH_LOG' && [ $RC = 1 ]"
+
+echo "-- inaccessible repo"
+reset
+run --repos o/gone
+check "inaccessible repo fails instead of skipping" "grep -q 'FAILED(default-branch)' '$TMP/out' && ! grep -q 'skip(no-caller)' '$TMP/out' && [ $RC = 1 ]"
 
 echo "-- fleet file and continue on error"
 reset

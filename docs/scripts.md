@@ -134,7 +134,7 @@ Bumps the `claude-review` pin in each fleet repo's `review.yml` by PR, touching 
 
 - `review-pin-bump [--ref <ref>] [--dry-run] [--repos owner/a,owner/b | owner/repo...]`; no repos reads `FLEET_FILE` or `~/.config/do-no-work/fleet.txt`.
 - Rewrites the SHA on the `uses:` line, its `# do-no-work <short>` comment, `tools-ref`, and the owner of a renamed repo. Everything else stays byte-identical.
-- Reads file bodies with the raw media type only (the plain contents API returns an empty `content` over 1 MB). Refuses to write on an empty body, a changed line count or a change outside the pin lines.
+- Reads file bodies with the raw media type only (the plain contents API returns an empty `content` over 1 MB). Refuses to write on an empty body, a CRLF file, a changed line count, a change outside the pin lines, or when `uses:` and `tools-ref` do not both end up at the target (`lockstep-after`).
 - Fails a repo whose `uses:` and `tools-ref` SHAs differ (`lockstep`); skips repos with no caller or a local `uses: ./`.
 - Opens `NO-TICKET-review-pin-<short>`, refreshes it if open, reports other open pin PRs as `stale-pr=<url>`. Prints a repo / from / to / result / pr table; exit 1 if any repo failed.
 - `--dry-run` prints the planned calls and the diff and writes nothing.

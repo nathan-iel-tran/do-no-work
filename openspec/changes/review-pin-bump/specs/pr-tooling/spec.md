@@ -28,6 +28,26 @@
 - **WHEN** the new content has a different line count, or differs on a line other than the pin lines
 - **THEN** the repo fails and no write is made
 
+#### Scenario: Half-bump refused
+- **WHEN** after the rewrite the `uses:` SHA and the `tools-ref` SHA are not both the target (for example the `uses:` line has an unrecognised trailing token)
+- **THEN** the repo fails with `lockstep-after` and no write is made
+
+#### Scenario: CRLF caller
+- **WHEN** the caller contains carriage returns
+- **THEN** the repo fails with `crlf` and no write is made
+
+#### Scenario: Reads never mix stderr into the body
+- **WHEN** `gh` prints a warning on stderr while reading the caller
+- **THEN** the warning is not part of the written content
+
+#### Scenario: Label lookup failure
+- **WHEN** listing the repo's labels fails
+- **THEN** the repo fails and no PR is created, rather than assuming the label is absent
+
+#### Scenario: Inaccessible repo
+- **WHEN** the repo cannot be read
+- **THEN** it fails and is not reported as `skip(no-caller)`
+
 #### Scenario: Renamed owner
 - **WHEN** the `uses:` owner differs and the repo name equals the source's
 - **THEN** the owner is rewritten and the result is `owner-fixed`

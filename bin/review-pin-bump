@@ -28,6 +28,7 @@ TARGET=""
 SHORT=""
 ROWS=()
 FAILS=0
+ERRF=""
 
 die() { echo "review-pin-bump: $*" >&2; exit "${2:-2}"; }
 
@@ -76,11 +77,12 @@ raw_file() {
 }
 
 read_caller() {
-  local out
+  local out err
   BODY="" BLOB=""
-  if ! out=$(raw_file "repos/$1/contents/$CALLER?ref=$2" 2>&1 && printf x); then
-    grep -qi 'not found' <<<"$out" && return 2
-    echo "read of $CALLER failed: $out" >&2
+  if ! out=$(raw_file "repos/$1/contents/$CALLER?ref=$2" 2>"$ERRF" && printf x); then
+    err=$(cat "$ERRF")
+    grep -qi 'not found' <<<"$err" && return 2
+    echo "read of $CALLER failed: $err" >&2
     return 1
   fi
   BODY=${out%x}
@@ -164,8 +166,8 @@ mutate() {
   printf 'ok   %s\n' "$label"
 }
 
-has_skip_label() {
-  gh api --paginate "repos/$1/labels?per_page=100" --jq '.[].name' | grep -qx skip-changelog
+repo_labels() {
+  gh api --paginate "repos/$1/labels?per_page=100" --jq '.[].name'
 }
 
 pr_body() {
@@ -209,8 +211,9 @@ put_file() {
 }
 
 create_pr() {
-  local repo="$1" br="$2" label=()
-  has_skip_label "$repo" && label=(--label skip-changelog)
+  local repo="$1" br="$2" label=() labels
+  labels=$(repo_labels "$repo") || { echo "review-pin-bump: $repo: could not list labels" >&2; return 1; }
+  if grep -qx skip-changelog <<<"$labels"; then label=(--label skip-changelog); fi
   if [ "$DRY_RUN" = 1 ]; then
     printf 'dry  gh pr create -R %s --base %s --head %s %s\n' "$repo" "$BASE" "$br" "${label[*]:-}"
     PR_URL="-"; RESULT="planned"
@@ -283,6 +286,7 @@ prepare() {
   if [ "$rc" = 2 ]; then add_row "$repo" "-" "-" "skip(no-caller)" "-"; return 3; fi
   [ "$rc" = 0 ] || { fail_row "$repo" "read" ""; return 1; }
   [ -n "$BODY" ] || { fail_row "$repo" "empty-body" ""; return 1; }
+  if grep -q $'\r' <<<"$BODY"; then fail_row "$repo" "crlf" ""; return 1; fi
   if ! parse_pins; then
     if grep -qE '^[[:space:]]*uses:[[:space:]]*\./' <<<"$BODY"; then add_row "$repo" "-" "-" "skip(local)" "-"; return 3; fi
     fail_row "$repo" "$REASON" ""; return 1
@@ -294,10 +298,18 @@ prepare() {
   fi
 }
 
+lockstep_after() {
+  local uses tools
+  uses=$(printf '%s' "$NEW" | grep -E "$(uses_re)" | grep -oE '@[0-9a-f]{40}' | tr -d @ || true)
+  tools=$(printf '%s' "$NEW" | grep -E '^[[:space:]]*tools-ref:[[:space:]]*[0-9a-f]{40}' | grep -oE '[0-9a-f]{40}' || true)
+  [ "$uses" = "$TARGET" ] && [ "$tools" = "$TARGET" ]
+}
+
 guard_new() {
   local repo="$1" msg
   build_new
   if ! msg=$(diff_guard "$BODY" "$NEW"); then fail_row "$repo" "diff-guard: $msg" "${OLD_USES_SHA:0:7}"; return 1; fi
+  lockstep_after || { fail_row "$repo" "lockstep-after" "${OLD_USES_SHA:0:7}"; return 1; }
   DIFF_TEXT=$(changed_lines "$BODY" "$NEW")
   OWNER_FIXED=0
   [ "$OLD_OWNER" = "$SRC_OWNER" ] || OWNER_FIXED=1
@@ -325,6 +337,7 @@ main() {
   command -v gh >/dev/null || die "gh not found" 1
   command -v jq >/dev/null || die "jq not found" 1
   load_repos
+  ERRF=$(mktemp) || die "mktemp failed" 1
   resolve_target
   local repo
   for repo in $REPOS; do
