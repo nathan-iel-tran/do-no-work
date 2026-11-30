@@ -3,6 +3,9 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 TEST_TIMEOUT="${TEST_TIMEOUT:-300}"
+GUARD_LOG_DIR="$(mktemp -d)"
+trap 'rm -rf "$GUARD_LOG_DIR"' EXIT
+export CLAUDE_GUARD_LOG="$GUARD_LOG_DIR/guard-log.jsonl"
 
 EXTRA=(
   "wanderlog|python3|0|claude/skills/wanderlog|python3 -m unittest -q test_wl"

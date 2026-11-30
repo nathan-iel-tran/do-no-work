@@ -5,6 +5,8 @@ HOOKS="$REPO/claude/hooks"
 fail=0
 tmp="$(mktemp -d)"
 export TMPDIR="$tmp"
+trap 'rm -rf "$tmp"' EXIT
+export CLAUDE_GUARD_LOG="$tmp/guard-log.jsonl"
 unset CLAUDE_STOP_GATE_CMD
 
 git init -q "$tmp/clean"
