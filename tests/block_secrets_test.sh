@@ -3,6 +3,9 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOK="$REPO/claude/hooks/block-secrets.sh"
 fail=0
+guard_tmp="$(mktemp -d)"
+trap 'rm -rf "$guard_tmp"' EXIT
+export CLAUDE_GUARD_LOG="$guard_tmp/guard-log.jsonl"
 
 run() {
   local out; out="$(bash "$HOOK" <<<"$1" 2>/dev/null)"

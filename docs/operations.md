@@ -156,6 +156,7 @@ gh secret set PUBLIC_SAFETY_DENY_LIST -R nathan-iel-tran/do-no-work < ~/.config/
 ./tests/run-all.sh --list           # what would run
 ```
 
+- `run-all.sh` exports a temp `CLAUDE_GUARD_LOG`, so tests never write `~/.claude/guard-log.jsonl`; `tests/test_isolation_test.sh` fails if a hook suite does.
 - Name new tests `tests/<x>_test.sh`. CI picks them up; don't edit `ci.yml`.
 - `tests/docs_links_test.sh` fails on any broken relative link or `#anchor` in `README.md` and `docs/*.md`.
 
