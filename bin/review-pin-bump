@@ -338,6 +338,7 @@ main() {
   command -v jq >/dev/null || die "jq not found" 1
   load_repos
   ERRF=$(mktemp) || die "mktemp failed" 1
+  trap 'rm -f "$ERRF"' EXIT
   resolve_target
   local repo
   for repo in $REPOS; do
