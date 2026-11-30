@@ -484,7 +484,7 @@ If the working tree has changes, it runs the check and blocks the stop with the 
 
 1. `$CLAUDE_STOP_GATE_CMD`
 2. The first line of `.claude/stop-gate`
-3. Auto-detect: `go vet ./... && go test ./...`, `npm test --silent` or `pytest -q -x`, plus `openspec validate --strict --all` when `openspec/config.yaml` exists
+3. Auto-detect: `go vet ./... && go test ./...`, `npm test --silent`, `uv run --frozen pytest -q -x` (uv.lock repos) or `python3 -m pytest -q -x`, plus `openspec validate --strict --all` when `openspec/config.yaml` exists
 
 **Lets the stop through when**
 

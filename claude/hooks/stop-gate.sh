@@ -35,6 +35,8 @@ detect_cmd() {
     parts+=("go vet ./... && go test ./...")
   elif [ -f package.json ] && jq -e '.scripts.test' package.json >/dev/null 2>&1; then
     parts+=("npm test --silent")
+  elif [ -f uv.lock ] && grep -qs pytest pyproject.toml && command -v uv >/dev/null; then
+    parts+=("uv run --frozen pytest -q -x")
   elif [ -f pytest.ini ] || grep -qs pytest pyproject.toml; then
     parts+=("python3 -m pytest -q -x")
   fi
