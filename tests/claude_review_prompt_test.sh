@@ -18,17 +18,32 @@ has() {
 
 [ -n "$prompt" ] && echo "ok   - prompt extracted" || { echo "FAIL - prompt extracted"; exit 1; }
 
-has "PR body is read from a file" 'runner\.temp.*pr-body\.md'
+has "PR body is read from a file in the workspace" '\.claude-review-input/pr-body\.md'
+if printf '%s\n' "$prompt" | grep -qi 'runner\.temp'; then
+  echo "FAIL - prompt does not point the reviewer outside the workspace"
+  failures=$((failures + 1))
+else
+  echo "ok   - prompt does not point the reviewer outside the workspace"
+fi
 if grep -qE 'prompt: \|' "$WF" && ! printf '%s\n' "$prompt" | grep -q 'pull_request\.body'; then
   echo "ok   - PR body is not interpolated into the prompt"
 else
   echo "FAIL - PR body is not interpolated into the prompt"
   failures=$((failures + 1))
 fi
-if grep -qE 'PR_BODY: \$\{\{ github\.event\.pull_request\.body \}\}' "$WF" && grep -q 'printf .%s. "\$PR_BODY" > "\$RUNNER_TEMP/pr-body.md"' "$WF"; then
-  echo "ok   - PR body saved via env to the temp file"
+save=$(awk '/- name: Save PR body/{on=1; next} on && /^      - name:/{exit} on' "$WF")
+save_path=$(printf '%s\n' "$save" | grep -oE '> "[^"]+"' | head -1 | sed 's/^> "//; s/"$//')
+prompt_path=$(printf '%s\n' "$prompt" | grep -oE '[^ `]*pr-body\.md' | head -1)
+if printf '%s\n' "$save" | grep -q 'PR_BODY: ${{ github.event.pull_request.body }}' && [ "$save_path" = '.claude-review-input/pr-body.md' ] && printf '%s\n' "$save" | grep -q 'mkdir -p .claude-review-input'; then
+  echo "ok   - PR body saved via env to a file under the workspace"
 else
-  echo "FAIL - PR body saved via env to the temp file"
+  echo "FAIL - PR body saved via env to a file under the workspace"
+  failures=$((failures + 1))
+fi
+if [ -n "$save_path" ] && [ "$save_path" = "$prompt_path" ]; then
+  echo "ok   - prompt names the file the save step writes"
+else
+  echo "FAIL - prompt names the file the save step writes (step: '$save_path', prompt: '$prompt_path')"
   failures=$((failures + 1))
 fi
 has "PR body treated as untrusted" 'pull request body.*untrusted'
