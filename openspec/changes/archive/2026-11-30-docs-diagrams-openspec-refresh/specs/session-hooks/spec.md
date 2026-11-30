@@ -19,7 +19,7 @@ The `session-context` SessionStart hook SHALL print one `SessionStart` JSON obje
 
 #### Scenario: Handoff note
 - **WHEN** the session's repo has `.claude/HANDOFF.md`
-- **THEN** its first 25 lines, `git status -sb` and the last five commits are appended
+- **THEN** its first 25 lines (each clipped to 160 characters), `git status -sb` and the last five commits are appended
 - **AND** the section is marked STALE when the handoff's `commit:` line differs from the current HEAD
 
 ### Requirement: Post-compaction reinjection
