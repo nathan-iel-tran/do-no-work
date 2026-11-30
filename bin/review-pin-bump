@@ -4,10 +4,11 @@
 # Usage: review-pin-bump [--ref <ref>] [--dry-run] [--repos owner/a,owner/b | owner/repo...]
 #
 # Per repo, rewrites only the SHA on the `uses: <owner>/<name>/.github/workflows/claude-review.yml@<sha>`
-# line (plus its `# do-no-work <short>` comment, and the owner when a renamed repo still points at the
+# line (dropping any trailing comment, and fixing the owner when a renamed repo still points at the
 # old one) and the `tools-ref:` SHA in .github/workflows/review.yml. Everything else stays byte-identical.
-# Opens NO-TICKET-review-pin-<short>; an open PR is refreshed, other open pin PRs are reported as
-# stale-pr=<url>, never closed. Continues past failures; exit 1 if any repo failed.
+# Adds one `chore-N` line to CHANGELOG.md when the repo has one. Opens NO-TICKET-review-pin-<short>;
+# an open PR is refreshed (files, title, body), other open pin PRs are reported as stale-pr=<url>,
+# never closed. Archived repos are skipped. Continues past failures; exit 1 if any repo failed.
 #
 # Target: BOOTSTRAP_REVIEW_SRC (default nathan-iel-tran/do-no-work) at --ref (default HEAD), resolved to a SHA.
 # Repo list: arguments, --repos, else ${FLEET_FILE:-$HOME/.config/do-no-work/fleet.txt} (one owner/repo
@@ -26,6 +27,13 @@ POSITIONAL=""
 REPOS=""
 TARGET=""
 SHORT=""
+SRC_SUBJECT=""
+CL_FILE="CHANGELOG.md"
+HAS_CL=0
+CL_N=""
+CL_BODY=""
+CL_BLOB=""
+NEWCL=""
 ROWS=()
 FAILS=0
 ERRF=""
@@ -70,24 +78,33 @@ resolve_target() {
   TARGET=$(gh api "repos/$SRC/commits/$REF" --jq .sha) || die "failed to resolve $REF in $SRC" 1
   [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]] || die "$SRC $REF did not resolve to a 40-hex commit SHA: $TARGET" 1
   SHORT="${TARGET:0:7}"
+  SRC_SUBJECT=$(gh api "repos/$SRC/commits/$TARGET" --jq .commit.message | sed -n 1p) \
+    || die "failed to read commit $TARGET in $SRC" 1
 }
 
 raw_file() {
   gh api -H 'Accept: application/vnd.github.raw' "$1"
 }
 
-read_caller() {
+read_file() {
   local out err
-  BODY="" BLOB=""
-  if ! out=$(raw_file "repos/$1/contents/$CALLER?ref=$2" 2>"$ERRF" && printf x); then
+  FBODY="" FBLOB=""
+  if ! out=$(raw_file "repos/$1/contents/$2?ref=$3" 2>"$ERRF" && printf x); then
     err=$(cat "$ERRF")
     grep -qi 'not found' <<<"$err" && return 2
-    echo "read of $CALLER failed: $err" >&2
+    echo "read of $2 failed: $err" >&2
     return 1
   fi
-  BODY=${out%x}
-  BLOB=$(gh api "repos/$1/contents/$CALLER?ref=$2" --jq .sha) || { echo "blob sha read failed" >&2; return 1; }
+  FBODY=${out%x}
+  FBLOB=$(gh api "repos/$1/contents/$2?ref=$3" --jq .sha) || { echo "blob sha read failed" >&2; return 1; }
   return 0
+}
+
+read_caller() {
+  local rc=0
+  read_file "$1" "$CALLER" "$2" || rc=$?
+  BODY="$FBODY" BLOB="$FBLOB"
+  return "$rc"
 }
 
 escaped_src_name() { printf '%s' "$SRC_NAME" | sed 's/[.]/\\./g'; }
@@ -109,13 +126,13 @@ parse_pins() {
 
 rewrite_caller() {
   printf '%s' "$BODY" | awk -v name="$SRC_NAME" -v oo="$OLD_OWNER" -v no="$SRC_OWNER" \
-    -v os="$OLD_USES_SHA" -v ot="$OLD_TOOLS_SHA" -v sha="$TARGET" -v short="$SHORT" '
+    -v os="$OLD_USES_SHA" -v ot="$OLD_TOOLS_SHA" -v sha="$TARGET" '
     $0 ~ /^[ \t]*uses:/ && index($0, oo "/" name "/.github/workflows/claude-review.yml@" os) {
       old = oo "/" name "/.github/workflows/claude-review.yml@" os
       i = index($0, old)
       rest = substr($0, i + length(old))
       if (rest !~ /^[ \t]*(#.*)?$/) { print; next }
-      print substr($0, 1, i - 1) no "/" name "/.github/workflows/claude-review.yml@" sha " # do-no-work " short
+      print substr($0, 1, i - 1) no "/" name "/.github/workflows/claude-review.yml@" sha
       next
     }
     $0 ~ /^[ \t]*tools-ref:/ && index($0, ot) {
@@ -170,27 +187,98 @@ repo_labels() {
   gh api --paginate "repos/$1/labels?per_page=100" --jq '.[].name'
 }
 
+commit_prefix() {
+  if [ -n "$CL_N" ]; then printf '[chore-%s]' "$CL_N"; else printf '[NO-TICKET]'; fi
+}
+
+commit_title() { printf '%s ci: bump claude-review to do-no-work %s' "$(commit_prefix)" "$SHORT"; }
+
+sha_count() { printf '%s' "$NEW" | grep -c "$1" || true; }
+
+cl_next_n() {
+  local max
+  max=$(printf '%s' "$1" | grep -oE 'chore-[0-9]+' | sed 's/chore-//' | sort -n | tail -1)
+  echo $(( ${max:-0} + 1 ))
+}
+
+cl_entry() { printf -- '- chore-%s: `claude-review` caller pinned to do-no-work %s.' "$1" "$SHORT"; }
+
+cl_existing_n() {
+  printf '%s' "$1" | grep -E -- "^- chore-[0-9]+: \`claude-review\` caller pinned to do-no-work $SHORT\\.\$" \
+    | head -1 | sed -E 's/^- chore-([0-9]+):.*/\1/'
+}
+
+cl_insert() {
+  local body="$1" entry="$2" ln res
+  ln=$(printf '%s' "$body" | awk '/^## / { if (!first) first = NR; if (/[Uu]nreleased/) { print NR; found = 1; exit } } END { if (!found) print first + 0 }')
+  if [ "$ln" = 0 ]; then
+    [ -z "$body" ] || [ "${body: -1}" = $'\n' ] || body="$body"$'\n'
+    printf '%s%s\n' "$body" "$entry"
+    return 0
+  fi
+  res=$(printf '%s' "$body" | awk -v ln="$ln" -v entry="$entry" '
+    NR < ln { print; next }
+    NR == ln { print; pending = 1; blank = 0; next }
+    pending && $0 == "" { print; blank = 1; next }
+    pending {
+      if (!blank) print ""
+      print entry
+      if ($0 !~ /^[-*] /) print ""
+      pending = 0
+    }
+    { print }
+    END { if (pending) { if (!blank) print ""; print entry } }'; printf x)
+  res=${res%x}
+  [ "${body: -1}" = $'\n' ] || res=${res%$'\n'}
+  printf '%s' "$res"
+}
+
+cl_build() {
+  local body="$1" n out
+  n=$(cl_existing_n "$body")
+  if [ -n "$n" ]; then CL_N="$n"; NEWCL="$body"; return 0; fi
+  CL_N=$(cl_next_n "$body")
+  out=$(cl_insert "$body" "$(cl_entry "$CL_N")"; printf x)
+  NEWCL=${out%x}
+}
+
 pr_body() {
+  local why_id="NO-TICKET" cl_line=""
+  if [ -n "$CL_N" ]; then
+    why_id="chore-$CL_N"
+    cl_line="- Adds the CHANGELOG entry the repo requires per PR."
+  fi
   cat <<BODY
 ## What
-Bumps the claude-review pin in $CALLER to $SHORT.
+Bumps the claude-review caller pin in $CALLER to $SHORT.
 
 ## Why
-Callers pin the reusable workflow and tools-ref by SHA; this moves both to $TARGET of $SRC.
-
+$why_id
+- Callers pin the reusable workflow and tools-ref by SHA; this moves both to $TARGET of $SRC.
+${cl_line:+$cl_line
+}
 ## Proof
-Only the pin lines change (line count unchanged):
+Target commit exists in $SRC; the new SHA appears $(sha_count "$TARGET") times in $CALLER and the old SHA $(sha_count "$OLD_USES_SHA") times.
 
-\`\`\`diff
-$DIFF_TEXT
+<details><summary>Full output</summary>
+
 \`\`\`
+\$ gh api repos/$SRC/commits/$TARGET --jq .commit.message | head -1
+$SRC_SUBJECT
+\$ grep -c $TARGET $CALLER
+$(sha_count "$TARGET")
+\$ grep -c $OLD_USES_SHA $CALLER
+$(sha_count "$OLD_USES_SHA")
+\`\`\`
+
+</details>
 
 ## Risk + rollback
 **Risk:** the review runs the workflow at the new SHA from the next PR on.
 **Rollback:** revert this PR.
 
 ## Checklist
-- [x] Only $CALLER changed
+- [x] Only $CALLER${cl_line:+ and $CL_FILE} changed
 - [x] uses and tools-ref carry the same SHA
 BODY
 }
@@ -203,10 +291,18 @@ create_branch() {
   mutate "branch $br from $BASE" gh api -X POST "repos/$repo/git/refs" -f "ref=refs/heads/$br" -f "sha=$base_sha"
 }
 
+put_changelog() {
+  local repo="$1" br="$2" blob="$3"
+  if [ "$DRY_RUN" = 1 ]; then printf 'dry  write %s on %s\n' "$CL_FILE" "$br"; return 0; fi
+  printf '%s' "$NEWCL" | base64 | tr -d '\n' \
+    | jq -c -Rs --arg m "$(commit_title)" --arg b "$br" --arg s "$blob" '{message: $m, branch: $b, sha: $s, content: .}' \
+    | mutate "write $CL_FILE on $br" gh api -X PUT "repos/$repo/contents/$CL_FILE" --input -
+}
+
 put_file() {
   local repo="$1" br="$2" blob="$3"
   mutate "write $CALLER on $br" gh api -X PUT "repos/$repo/contents/$CALLER" \
-    -f "message=[NO-TICKET] chore: bump claude-review pin to $SHORT" -f "branch=$br" \
+    -f "message=$(commit_title)" -f "branch=$br" \
     -f "content=$(printf '%s' "$NEW" | base64 | tr -d '\n')" -f "sha=$blob"
 }
 
@@ -220,7 +316,7 @@ create_pr() {
     return 0
   fi
   PR_URL=$(pr_body | gh pr create -R "$repo" --base "$BASE" --head "$br" \
-    --title "[NO-TICKET] chore: bump claude-review pin to $SHORT" --body-file - ${label[@]+"${label[@]}"}) || return 1
+    --title "$(commit_title)" --body-file - ${label[@]+"${label[@]}"}) || return 1
   RESULT="pr-opened"
 }
 
@@ -231,14 +327,30 @@ sync_branch() {
     create_branch "$repo" "$br" || return 1
     if [ "$DRY_RUN" = 1 ]; then
       put_file "$repo" "$br" "$BLOB" || return 1
+      [ "$HAS_CL" = 0 ] || put_changelog "$repo" "$br" "$CL_BLOB" || return 1
       BRANCH_CHANGED=1
       return 0
     fi
   fi
+  sync_changelog_state "$repo" "$br" || return 1
   read_caller_into "$repo" "$br" || return 1
-  [ "$BRANCH_BODY" != "$NEW" ] || return 0
-  put_file "$repo" "$br" "$BRANCH_BLOB" || return 1
-  BRANCH_CHANGED=1
+  if [ "$BRANCH_BODY" != "$NEW" ]; then
+    put_file "$repo" "$br" "$BRANCH_BLOB" || return 1
+    BRANCH_CHANGED=1
+  fi
+  [ "$HAS_CL" = 0 ] || [ "$BRANCH_CL" = "$NEWCL" ] || put_changelog "$repo" "$br" "$BRANCH_CL_BLOB" || return 1
+  [ "$HAS_CL" = 0 ] || [ "$BRANCH_CL" = "$NEWCL" ] || BRANCH_CHANGED=1
+  return 0
+}
+
+sync_changelog_state() {
+  local rc=0
+  BRANCH_CL="" BRANCH_CL_BLOB=""
+  [ "$HAS_CL" = 1 ] || return 0
+  read_file "$1" "$CL_FILE" "$2" || rc=$?
+  [ "$rc" = 0 ] || return 1
+  BRANCH_CL="$FBODY" BRANCH_CL_BLOB="$FBLOB"
+  cl_build "$BRANCH_CL"
 }
 
 read_caller_into() {
@@ -257,6 +369,11 @@ pr_lookup() {
     '[.[] | select((.headRefName | startswith($p)) and .headRefName != $b) | .url] | join(",")' <<<"$list") || return 1
 }
 
+refresh_pr() {
+  [ "$DRY_RUN" = 0 ] || return 0
+  pr_body | mutate "update PR $OPEN_PR" gh pr edit "$OPEN_PR" -R "$1" --title "$(commit_title)" --body-file -
+}
+
 publish() {
   local repo="$1" br="${BRANCH_PREFIX}${SHORT}"
   pr_lookup "$repo" "$br" || { fail_row "$repo" "pr-list" "${OLD_USES_SHA:0:7}"; return 1; }
@@ -264,7 +381,10 @@ publish() {
   if [ -n "$OPEN_PR" ]; then
     PR_URL="$OPEN_PR"
     RESULT="pr-open"
-    [ "$BRANCH_CHANGED" = 0 ] || RESULT="pr-updated"
+    if [ "$BRANCH_CHANGED" = 1 ]; then
+      RESULT="pr-updated"
+      refresh_pr "$repo" || { fail_row "$repo" "pr-edit" "${OLD_USES_SHA:0:7}"; return 1; }
+    fi
   else
     create_pr "$repo" "$br" || { fail_row "$repo" "pr-create" "${OLD_USES_SHA:0:7}"; return 1; }
   fi
@@ -298,6 +418,17 @@ prepare() {
   fi
 }
 
+prepare_changelog() {
+  local repo="$1" rc=0
+  HAS_CL=0 CL_N="" CL_BODY="" CL_BLOB="" NEWCL=""
+  read_file "$repo" "$CL_FILE" "$BASE" || rc=$?
+  [ "$rc" != 2 ] || return 0
+  [ "$rc" = 0 ] || { fail_row "$repo" "read-changelog" "${OLD_USES_SHA:0:7}"; return 1; }
+  if grep -q $'\r' <<<"$FBODY"; then fail_row "$repo" "crlf-changelog" "${OLD_USES_SHA:0:7}"; return 1; fi
+  HAS_CL=1 CL_BODY="$FBODY" CL_BLOB="$FBLOB"
+  cl_build "$CL_BODY"
+}
+
 lockstep_after() {
   local uses tools
   uses=$(printf '%s' "$NEW" | grep -E "$(uses_re)" | grep -oE '@[0-9a-f]{40}' | tr -d @ || true)
@@ -316,12 +447,16 @@ guard_new() {
 }
 
 process_repo() {
-  local repo="$1" rc=0
+  local repo="$1" rc=0 meta
   PR_URL="-" RESULT="" STALE="" BRANCH_CHANGED=0
-  BASE=$(gh api "repos/$repo" --jq .default_branch) || { fail_row "$repo" "default-branch" ""; return 0; }
+  meta=$(gh api "repos/$repo" --jq '.default_branch + " " + (.archived | tostring)') \
+    || { fail_row "$repo" "default-branch" ""; return 0; }
+  BASE=${meta% *}
+  if [ "${meta#* }" = true ]; then add_row "$repo" "-" "-" "skip(archived)" "-"; return 0; fi
   prepare "$repo" || rc=$?
   [ "$rc" = 0 ] || return 0
   guard_new "$repo" || return 0
+  prepare_changelog "$repo" || return 0
   [ "$DRY_RUN" = 0 ] || printf '%s\n' "$DIFF_TEXT"
   publish "$repo" || return 0
   finish_row "$repo"
