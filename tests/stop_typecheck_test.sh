@@ -198,6 +198,29 @@ accumulate r3 "$repo" "$repo/app.py"
 : > "$tmp/ruff.log"
 expect "ruff not configured: not run" '[ "$(decision r3 "$repo")" = allow ] && [ ! -s "$tmp/ruff.log" ]'
 
+echo "-- uv project test command"
+cat > "$tmp/bin/uv" <<STUB
+#!/bin/bash
+echo "uv \$*" >> "$tmp/uv.log"
+exit 1
+STUB
+chmod +x "$tmp/bin/uv"
+repo="$(mkpy uv1)"
+printf '[dependency-groups]\ndev = ["pytest>=8"]\n' > "$repo/pyproject.toml"
+: > "$repo/uv.lock"
+commit "$repo" uv
+echo 'y = 2' >> "$repo/app.py"
+: > "$tmp/uv.log"
+got="$(stop u1 "$repo")"
+expect "uv.lock repo runs pytest through uv and blocks on failure" 'grep -q "^uv run --frozen pytest -q -x" "$tmp/uv.log" && [ "$(printf "%s" "$got" | jq -r .decision)" = block ]'
+plain_repo="$(mkpy uv2)"
+printf '[dependency-groups]\ndev = ["pytest>=8"]\n' > "$plain_repo/pyproject.toml"
+commit "$plain_repo" nouv
+echo 'y = 2' >> "$plain_repo/app.py"
+: > "$tmp/uv.log"
+got="$(stop u2 "$plain_repo")"
+expect "no uv.lock keeps python3 -m pytest" '[ ! -s "$tmp/uv.log" ] && printf "%s" "$got" | jq -r .reason | grep -q "python3 -m pytest"'
+
 repo="$(mkpy py4)"
 echo 'y = 2' >> "$repo/app.py"
 echo 'app.py:2:1: F401 unused import' > "$repo/ruff-out"
