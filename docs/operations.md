@@ -111,7 +111,7 @@ review-pin-bump --dry-run          # fleet.txt, plan and diff only
 review-pin-bump --repos owner/a,owner/b
 ```
 
-It opens one `NO-TICKET-review-pin-<short>` PR per repo, refreshes an open one, and lists older pin PRs as `stale-pr=<url>` without closing them.
+It opens one `NO-TICKET-review-pin-<short>` PR per repo, refreshes an open one (title and body too), adds the `chore-N` CHANGELOG line the fleet requires, and lists older pin PRs as `stale-pr=<url>` without closing them.
 
 ## Claude review
 

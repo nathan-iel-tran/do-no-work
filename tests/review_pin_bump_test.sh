@@ -21,11 +21,24 @@ key() { echo "$1" | tr '/' '_'; }
 repo_of() { sed -n 's#.*repos/\([^/]*/[^/?]*\)/.*#\1#p' <<<"$*" | head -1; }
 case "$*" in
   "pr create"*) cat > "$GH_PRBODY"; echo "https://github.com/o/a/pull/7" ;;
+  "pr edit"*) cat > "$GH_PRBODY" ;;
+  *"--input -"*) cat >> "$GH_INPUT"; echo >> "$GH_INPUT"; echo '{}' ;;
+  *"/commits/"*".commit.message"*) printf 'chore: the target commit subject\n\nbody line\n' ;;
   "pr list"*) cat "$FX/prs.json" 2>/dev/null || echo '[]' ;;
   *"/commits/"*) echo "${FAKE_SHA:-cccccccccccccccccccccccccccccccccccccccc}" ;;
   *"--paginate"*"/labels?"*) [ -z "${FAKE_LABELS_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }; cat "$FX/labels" 2>/dev/null || true ;;
   *"/branches/"*) r=$(repo_of "$*"); [ -f "$FX/$(key "$r").branch" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }; echo name ;;
   *"-X "*) echo '{}' ;;
+  *"contents/CHANGELOG.md?ref=NO-TICKET"*"--jq .sha"*) echo clbranchblob ;;
+  *"contents/CHANGELOG.md"*"--jq .sha"*) echo clblob ;;
+  *"contents/CHANGELOG.md?ref=NO-TICKET"*)
+    r=$(repo_of "$*"); f="$FX/$(key "$r").clbranch"
+    if [ -f "$f" ]; then cat "$f"
+    elif grep -q 'git/refs' "$GH_LOG" && [ -f "$FX/$(key "$r").cl" ]; then cat "$FX/$(key "$r").cl"
+    else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
+  *"contents/CHANGELOG.md"*)
+    r=$(repo_of "$*"); f="$FX/$(key "$r").cl"
+    if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
   *"contents/.github/workflows/review.yml?ref=NO-TICKET"*"--jq .sha"*)
     r=$(repo_of "$*"); if [ -f "$FX/$(key "$r").branch" ]; then echo branchblob; else echo blob123; fi ;;
   *"contents/.github/workflows/review.yml"*"--jq .sha"*) echo blob123 ;;
@@ -41,14 +54,14 @@ case "$*" in
     [ -z "${FAKE_WARN:-}" ] || echo "gh: warning: upgrade available" >&2
     if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
   *"repos/o/gone "*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
-  *"--jq .default_branch"*) echo main ;;
+  *"default_branch"*) echo "main ${FAKE_ARCHIVED:-false}" ;;
   *"--jq .object.sha"*) echo basesha ;;
   *) echo '{}' ;;
 esac
 FAKE
 chmod +x "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH"
-export GH_LOG="$TMP/log" GH_PRBODY="$TMP/prbody" FAKE_DIR="$TMP/fx"
+export GH_LOG="$TMP/log" GH_PRBODY="$TMP/prbody" GH_INPUT="$TMP/input" FAKE_DIR="$TMP/fx"
 
 caller() {
   local owner="$1" sha="$2" comment="$3" tools="${4:-$2}"
@@ -60,10 +73,11 @@ caller() {
 
 reset() {
   find "$TMP/fx" -type f -delete
-  : > "$GH_LOG"; : > "$GH_PRBODY"
-  unset FAKE_SHA FAKE_WARN FAKE_LABELS_FAIL || true
+  : > "$GH_LOG"; : > "$GH_PRBODY"; : > "$GH_INPUT"
+  unset FAKE_SHA FAKE_WARN FAKE_LABELS_FAIL FAKE_ARCHIVED || true
 }
-mutations() { grep -cE -- '-X |^pr create' "$GH_LOG" || true; }
+mutations() { grep -cE -- '-X |^pr create|^pr edit' "$GH_LOG" || true; }
+cl_content() { head -1 "$GH_INPUT" | jq -r .content | base64 -d; }
 put_content() { grep -o 'content=[^ ]*' "$GH_LOG" | head -1 | cut -d= -f2- | base64 -d; }
 run() { "$BIN" "$@" > "$TMP/out" 2> "$TMP/err" && RC=0 || RC=$?; }
 
@@ -71,28 +85,31 @@ echo "-- bump"
 reset
 caller nathan-iel-tran "$OLD" " # do-no-work 1111111" > "$TMP/fx/o_a.yml"
 run --repos o/a
-{ caller nathan-iel-tran "$NEW" " # do-no-work ccccccc"; } > "$TMP/want.yml"
+{ caller nathan-iel-tran "$NEW" ""; } > "$TMP/want.yml"
 put_content > "$TMP/got.yml"
 check "exit 0" "[ $RC = 0 ]"
 check "only the pin lines changed" "cmp -s '$TMP/want.yml' '$TMP/got.yml'"
 check "branch created from default head" "grep -q 'POST repos/o/a/git/refs -f ref=refs/heads/NO-TICKET-review-pin-ccccccc -f sha=basesha' '$GH_LOG'"
 check "PUT carries the blob sha" "grep -q -- '-f sha=blob123' '$GH_LOG'"
-check "only review.yml written" "! grep -E -- '-X PUT' '$GH_LOG' | grep -v 'review.yml'"
+check "only review.yml written (no CHANGELOG in this repo)" "! grep -E -- '-X PUT' '$GH_LOG' | grep -v 'review.yml'"
 reads=$(grep 'contents/.github/workflows/review.yml' "$GH_LOG" | grep -v -e '-X ' || true)
 check "every review.yml read uses the raw media type or the blob-sha query" "[ -n \"\$reads\" ] && [ \"\$(grep -c . <<<\"\$reads\")\" = \"\$(grep -c -e vnd.github.raw -e 'jq .sha' <<<\"\$reads\")\" ]"
 check "the body read is raw" "grep -q 'vnd.github.raw.*contents/.github/workflows/review.yml' '$GH_LOG'"
 check "PR opened on the deterministic branch" "grep -q 'pr create -R o/a --base main --head NO-TICKET-review-pin-ccccccc' '$GH_LOG'"
 check "PR body has the template sections" "grep -q '^## What' '$GH_PRBODY' && grep -q '^## Why' '$GH_PRBODY' && grep -q '^## Proof' '$GH_PRBODY' && grep -q '^## Risk + rollback' '$GH_PRBODY' && grep -q '^## Checklist' '$GH_PRBODY'"
-check "proof shows before and after" "grep -q -- '^- .*@$OLD' '$GH_PRBODY' && grep -q -- '^+ .*@$NEW' '$GH_PRBODY'"
+check "proof is real output in a details block, not the diff" "grep -q '<details><summary>Full output</summary>' '$GH_PRBODY' && grep -q 'the target commit subject' '$GH_PRBODY' && ! grep -q -- '^[-+] .*uses:' '$GH_PRBODY'"
+check "proof counts: new SHA twice, old SHA zero times" "grep -A1 'grep -c $NEW' '$GH_PRBODY' | tail -1 | grep -qx 2 && grep -A1 'grep -c $OLD' '$GH_PRBODY' | tail -1 | grep -qx 0"
+check "no CHANGELOG in the repo: NO-TICKET title and Why" "grep -q 'pr create.*--title \\[NO-TICKET\\] ci: bump claude-review to do-no-work ccccccc' '$GH_LOG' && sed -n '/^## Why/{n;p;}' '$GH_PRBODY' | grep -qx NO-TICKET"
+check "no CHANGELOG in the repo: no CHANGELOG write" "! grep -q 'contents/CHANGELOG.md' <(grep -- '-X ' '$GH_LOG')"
 check "summary row" "grep -qE '^o/a +1111111 +ccccccc +pr-opened +https://github.com/o/a/pull/7' '$TMP/out'"
 
-echo "-- missing comment gets added, trailing newline kept"
+echo "-- no comment is added, trailing newline kept"
 reset
 { caller nathan-iel-tran "$OLD" ""; printf '\n\n'; } > "$TMP/fx/o_a.yml"
 run --repos o/a
 put_content > "$TMP/got.yml"
-{ caller nathan-iel-tran "$NEW" " # do-no-work ccccccc"; printf '\n\n'; } > "$TMP/want.yml"
-check "comment added and trailing blank lines kept" "cmp -s '$TMP/want.yml' '$TMP/got.yml'"
+{ caller nathan-iel-tran "$NEW" ""; printf '\n\n'; } > "$TMP/want.yml"
+check "no comment added and trailing blank lines kept" "cmp -s '$TMP/want.yml' '$TMP/got.yml'"
 
 echo "-- current"
 reset
@@ -117,7 +134,7 @@ reset
 caller old-owner "$OLD" "" > "$TMP/fx/o_a.yml"
 run --repos o/a
 put_content > "$TMP/got.yml"
-check "owner rewritten" "grep -q 'uses: nathan-iel-tran/do-no-work/.github/workflows/claude-review.yml@$NEW # do-no-work ccccccc' '$TMP/got.yml'"
+check "owner rewritten" "grep -q 'uses: nathan-iel-tran/do-no-work/.github/workflows/claude-review.yml@$NEW$' '$TMP/got.yml'"
 check "reported as owner-fixed" "grep -q 'pr-opened,owner-fixed' '$TMP/out'"
 reset
 caller old-owner "$NEW" "" > "$TMP/fx/o_a.yml"
@@ -154,7 +171,7 @@ check "no label when absent" "! grep 'pr create' '$GH_LOG' | grep -q -- '--label
 echo "-- existing PR"
 reset
 caller nathan-iel-tran "$OLD" "" > "$TMP/fx/o_a.yml"
-caller nathan-iel-tran "$NEW" " # do-no-work ccccccc" > "$TMP/fx/o_a.branch"
+caller nathan-iel-tran "$NEW" "" > "$TMP/fx/o_a.branch"
 printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc"},{"url":"https://github.com/o/a/pull/2","headRefName":"NO-TICKET-review-pin-aaaaaaa"},{"url":"https://github.com/o/a/pull/1","headRefName":"feat-x"}]' > "$TMP/fx/prs.json"
 run --repos o/a
 check "current PR: pr-open, no mutation" "grep -qE 'pr-open[ ,]' '$TMP/out' && [ \$(mutations) = 0 ]"
@@ -223,7 +240,7 @@ reset
 caller nathan-iel-tran "$OLD" " # do-no-work 1111111" > "$TMP/fx/o_a.yml"
 FAKE_WARN=1 run --repos o/a
 put_content > "$TMP/got.yml"
-caller nathan-iel-tran "$NEW" " # do-no-work ccccccc" > "$TMP/want.yml"
+caller nathan-iel-tran "$NEW" "" > "$TMP/want.yml"
 check "a gh warning on stderr is not written into the file" "cmp -s '$TMP/want.yml' '$TMP/got.yml'"
 
 echo "-- label lookup failure"
@@ -259,6 +276,89 @@ run --ref v1.2 --dry-run --repos o/a
 check "ref resolved through the commits API" "grep -q 'commits/v1.2' '$GH_LOG'"
 FAKE_SHA=zzz run --repos o/a
 check "non-SHA resolution rejected" "[ $RC = 1 ] && grep -q '40-hex' '$TMP/err'"
+
+cl_fixture() {
+  printf '# Changelog\n\n## [Unreleased]\n\n- chore-3: older.\n- feat-9: other.\n- chore-9: newer.\n\n## v1.0.0\n\n- chore-12: released.\n'
+}
+CLLINE='- chore-13: `claude-review` caller pinned to do-no-work ccccccc.'
+
+echo "-- changelog entry"
+reset
+caller nathan-iel-tran "$OLD" " # do-no-work 1111111" > "$TMP/fx/o_a.yml"
+cl_fixture > "$TMP/fx/o_a.cl"
+run --repos o/a
+cl_content > "$TMP/got.cl"
+{ printf '# Changelog\n\n## [Unreleased]\n\n%s\n- chore-3: older.\n- feat-9: other.\n- chore-9: newer.\n\n## v1.0.0\n\n- chore-12: released.\n' "$CLLINE"; } > "$TMP/want.cl"
+check "exit 0" "[ $RC = 0 ]"
+check "one line under Unreleased with max chore-N + 1 over the whole file" "cmp -s '$TMP/want.cl' '$TMP/got.cl'"
+check "CHANGELOG written via --input - JSON on stdin, never argv" "grep -q 'PUT repos/o/a/contents/CHANGELOG.md --input -' '$GH_LOG' && ! grep -q 'CHANGELOG.md.*content=' '$GH_LOG' && grep -q 'CHANGELOG.md.*--input -' '$GH_LOG'"
+check "CHANGELOG PUT carries the branch, blob and message" "head -1 '$GH_INPUT' | jq -e '.branch == \"NO-TICKET-review-pin-ccccccc\" and .sha == \"clbranchblob\" and .message == \"[chore-13] ci: bump claude-review to do-no-work ccccccc\"' >/dev/null"
+check "review.yml commit message uses the chore prefix" "grep -q -- '-f message=\\[chore-13\\] ci: bump claude-review to do-no-work ccccccc' '$GH_LOG'"
+check "PR title uses the chore prefix" "grep 'pr create' '$GH_LOG' | grep -q -- '--title \\[chore-13\\] ci: bump claude-review to do-no-work ccccccc'"
+check "Why starts with chore-N" "sed -n '/^## Why/{n;p;}' '$GH_PRBODY' | grep -qx chore-13"
+check "body sections in order" "[ \"\$(grep '^## ' '$GH_PRBODY' | tr '\n' '|')\" = '## What|## Why|## Proof|## Risk + rollback|## Checklist|' ]"
+check "risk and rollback lines" "grep -q '^\\*\\*Risk:\\*\\*' '$GH_PRBODY' && grep -q '^\\*\\*Rollback:\\*\\*' '$GH_PRBODY'"
+check "the uses line carries no comment" "! put_content | grep -q '#'"
+
+echo "-- changelog: no Unreleased heading, then no heading"
+reset
+caller nathan-iel-tran "$OLD" "" > "$TMP/fx/o_a.yml"
+printf '# Changelog\n\n## v2.0.0\n\n- feat-1: x.\n' > "$TMP/fx/o_a.cl"
+run --repos o/a
+cl_content > "$TMP/got.cl"
+check "first ## heading when no Unreleased, N starts at 1" "[ \"\$(sed -n 5p '$TMP/got.cl')\" = '- chore-1: \`claude-review\` caller pinned to do-no-work ccccccc.' ] && [ \"\$(wc -l < '$TMP/got.cl' | tr -d ' ')\" = 6 ]"
+reset
+caller nathan-iel-tran "$OLD" "" > "$TMP/fx/o_a.yml"
+printf 'plain notes without headings' > "$TMP/fx/o_a.cl"
+run --repos o/a
+cl_content > "$TMP/got.cl"
+printf 'plain notes without headings\n- chore-1: `claude-review` caller pinned to do-no-work ccccccc.\n' > "$TMP/want.cl"
+check "no heading: appended on its own line" "cmp -s '$TMP/want.cl' '$TMP/got.cl'"
+
+echo "-- changelog: large file via the raw path"
+reset
+caller nathan-iel-tran "$OLD" "" > "$TMP/fx/o_a.yml"
+{ printf '# Changelog\n\n## Unreleased\n\n'; i=0; while [ $i -lt 30000 ]; do echo "- fix-$i: filler line to push the file well past one megabyte of text, padding padding padding padding."; i=$((i+1)); done; } > "$TMP/fx/o_a.cl"
+BIG=$(wc -c < "$TMP/fx/o_a.cl" | tr -d ' ')
+run --repos o/a
+cl_content > "$TMP/got.cl"
+check "file is over 1 MB" "[ $BIG -gt 1000000 ]"
+check "raw read keeps every old line and adds exactly one" "[ \$(wc -l < '$TMP/got.cl' | tr -d ' ') = \$(( \$(wc -l < '$TMP/fx/o_a.cl' | tr -d ' ') + 1 )) ] && grep -q 'chore-1: .claude-review. caller pinned' '$TMP/got.cl' && [ \$(grep -c 'fix-29999' '$TMP/got.cl') = 1 ]"
+check "the CHANGELOG body is not in argv" "! grep -q 'filler line' '$GH_LOG'"
+
+echo "-- archived repo"
+reset
+caller nathan-iel-tran "$OLD" "" > "$TMP/fx/o_a.yml"
+FAKE_ARCHIVED=true run --repos o/a
+check "skip(archived), exit 0, no read of the caller, no mutation" "grep -q 'skip(archived)' '$TMP/out' && ! grep -q FAILED '$TMP/out' && [ \$(mutations) = 0 ] && ! grep -q 'contents/' '$GH_LOG' && [ $RC = 0 ]"
+
+echo "-- refresh is idempotent"
+reset
+caller nathan-iel-tran "$OLD" " # do-no-work 1111111" > "$TMP/fx/o_a.yml"
+cl_fixture > "$TMP/fx/o_a.cl"
+caller nathan-iel-tran "$FAR" " # do-no-work 2222222" > "$TMP/fx/o_a.branch"
+cl_fixture > "$TMP/fx/o_a.clbranch"
+: > "$TMP/fx/o_a.cl.keep"
+printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc"}]' > "$TMP/fx/prs.json"
+run --repos o/a
+cl_content > "$TMP/got.cl"
+check "stale branch refresh adds the entry once" "grep -q 'pr-updated' '$TMP/out' && [ \$(grep -c 'pinned to do-no-work ccccccc' '$TMP/got.cl') = 1 ] && grep -q 'chore-13' '$TMP/got.cl'"
+check "PR title and body refreshed" "grep -q 'pr edit https://github.com/o/a/pull/3 -R o/a --title \\[chore-13\\] ci: bump claude-review to do-no-work ccccccc' '$GH_LOG' && sed -n '/^## Why/{n;p;}' '$GH_PRBODY' | grep -qx chore-13"
+reset
+caller nathan-iel-tran "$OLD" "" > "$TMP/fx/o_a.yml"
+cl_fixture > "$TMP/fx/o_a.cl"
+caller nathan-iel-tran "$NEW" "" > "$TMP/fx/o_a.branch"
+printf '# Changelog\n\n## [Unreleased]\n\n%s\n- chore-3: older.\n' "$CLLINE" > "$TMP/fx/o_a.clbranch"
+printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc"}]' > "$TMP/fx/prs.json"
+run --repos o/a
+check "branch already has the entry: pr-open, no write, no second entry, no edit" "grep -qE 'pr-open[ ,]' '$TMP/out' && [ \$(mutations) = 0 ] && [ ! -s '$GH_INPUT' ]"
+
+echo "-- dry run with a CHANGELOG"
+reset
+caller nathan-iel-tran "$OLD" "" > "$TMP/fx/o_a.yml"
+cl_fixture > "$TMP/fx/o_a.cl"
+run --dry-run --repos o/a
+check "dry run plans the CHANGELOG write and makes no mutating call" "grep -q 'dry  write CHANGELOG.md on NO-TICKET-review-pin-ccccccc' '$TMP/out' && [ \$(mutations) = 0 ] && [ ! -s '$GH_INPUT' ]"
 
 echo "-- class guard: contents reads need the raw media type"
 bad_reads() {
