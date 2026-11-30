@@ -330,7 +330,7 @@ Sends you a Discord DM when a session needs approval or has gone idle.
 - Secret-like strings in the message are redacted.
 - Prints nothing on stdout, so it never decides a permission.
 - One DM per session per 120 s.
-- Example: `[WSL] Approval needed - owner/repo (a1b2c3d4)` followed by `Bash: gh pr merge 12 ...`.
+- Format: Discord markdown. Approval is `### 🔐 Approval needed · <worktree dir>`, then `-# WSL · <session tag> · Bash`, then the command in a code block (backticks replaced so it cannot break out). Idle is `### ⏳ Waiting for you · <dir>`; other types use `### 🔔 <type> · <dir>`.
 - `claude-notify.sh --message "<text>"` sends one DM synchronously. `dnw-apply` uses it. Exit 1 if it could not be sent.
 - Needs `python3` and `curl`.
 

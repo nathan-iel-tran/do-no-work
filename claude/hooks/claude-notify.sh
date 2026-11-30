@@ -122,17 +122,22 @@ def trunc(s, n):
     s = " ".join(s.split())
     return s if len(s) <= n else s[: n - 1] + "…"
 
+def clean(s):
+    return s.replace("`", "\u2019")
+
 host = "macOS" if os.uname().sysname == "Darwin" else "WSL"
 parts = [p for p in cwd.rstrip("/").split("/") if p]
-where = "/".join(parts[-2:]) if parts else "?"
+where = clean(trunc(parts[-1], 60)) if parts else "?"
 name = ""
 for k in ("session_name", "name", "title"):
     if isinstance(d.get(k), str) and d[k]:
         name = d[k]; break
-tag = trunc(redact(name), 40) if name else sid[:8]
+tag = clean(trunc(redact(name), 40)) if name else sid[:8]
 
+DEFAULT_WAIT = "Claude is waiting for your input"
+body = ""
 if ev == "PermissionRequest":
-    tool = str(d.get("tool_name", "?"))
+    tool = clean(trunc(str(d.get("tool_name", "?")), 60))
     ti = d.get("tool_input") or {}
     detail = ""
     if isinstance(ti, dict):
@@ -141,15 +146,24 @@ if ev == "PermissionRequest":
                 detail = ti[k]; break
         if not detail and ti:
             detail = json.dumps(ti)
-    head = "Approval needed"
-    body = trunc(tool, 60) + (": " + trunc(redact(detail), 140) if detail else "")
+    title = "### \U0001F510 Approval needed \u00b7 " + where
+    sub = " \u00b7 ".join([host, tag, tool])
+    if detail:
+        body = "```\n" + clean(trunc(redact(detail), 140)) + "\n```"
 elif ev == "Notification":
     nt = str(d.get("notification_type", ""))
-    head = "Waiting for input" if nt in ("", "idle_prompt") else "Needs attention (" + trunc(nt, 30) + ")"
-    body = trunc(redact(str(d.get("message", ""))), 140)
+    text = trunc(redact(str(d.get("message", ""))), 140)
+    sub = " \u00b7 ".join([host, tag])
+    if nt in ("", "idle_prompt"):
+        title = "### \u23f3 Waiting for you \u00b7 " + where
+        if text != DEFAULT_WAIT:
+            body = clean(text)
+    else:
+        title = "### \U0001F514 " + clean(trunc(nt, 30)) + " \u00b7 " + where
+        body = clean(text)
 else:
     sys.exit(0)
-msg = "[%s] %s - %s (%s)" % (host, head, where, tag)
+msg = title + "\n-# " + sub
 if body:
     msg += "\n" + body
 print(re.sub(r"[^A-Za-z0-9_-]", "_", sid))
