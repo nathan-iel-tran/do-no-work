@@ -16,4 +16,4 @@ A public Claude Code setup plus dotfiles: guard hooks, commands, skills, CLI scr
 - Never hand-edit `openspec/specs/` outside a change. Archive a change only via the repo's release flow or when told.
 - Run `openspec validate --all --strict` before opening a PR that touches `openspec/`.
 - Project context and per-artifact rules live in `openspec/config.yaml`.
-- Not yet specified: `claude/skills/`, `claude/commands/`, `claude/agents/`, `bin/` scripts other than `dnw-apply`, `dnw-doctor`, `ci-wait`, `fleet`, `safe-worktree-remove` and `repo-bootstrap`, and the hooks `session-context.sh`, `compact-reinject.sh` and `claude-notify.sh` (beyond `--message`). Add a spec in the change that first alters one of them.
+- Not yet specified: `claude/skills/`, `claude/commands/`, `claude/agents/`, `bin/` scripts other than `dnw-apply`, `dnw-doctor`, `ci-wait`, `fleet`, `safe-worktree-remove`, `repo-bootstrap` and `review-pin-bump`, and the hooks `session-context.sh`, `compact-reinject.sh` and `claude-notify.sh` (beyond `--message`). Add a spec in the change that first alters one of them.
