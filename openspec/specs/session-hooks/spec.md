@@ -1,7 +1,7 @@
 # session-hooks Specification
 
 ## Purpose
-TBD - created by archiving change docs-diagrams-openspec-refresh. Update Purpose after archive.
+Define what the session-start and PR context hooks inject into a Claude Code session and the limits each applies, so the docs and diagrams have a spec to match.
 ## Requirements
 ### Requirement: Session context injection
 The `session-context` SessionStart hook SHALL print one `SessionStart` JSON object whose `additionalContext` carries the working context for a new session, and SHALL always exit 0.
