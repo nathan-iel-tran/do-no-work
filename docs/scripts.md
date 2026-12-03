@@ -581,6 +581,27 @@ Each PR adds `changelog.d/<type-N>.md` holding one line, with no ID. Types: `fea
 
 </details>
 
+### `review-eval`
+
+Measures a `claude-review` configuration on this fleet's own history: replays it on PRs that were later reverted or fixed (recall) and on clean PRs (precision, by hand).
+
+| When it runs | By hand from a checkout. Not installed, not part of CI |
+|---|---|
+| **Disable** | Nothing to disable |
+| **Source** | [`scripts/review-eval/`](../scripts/review-eval) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `mine` builds the recall set from reverts (`Revert "..."` PRs resolved to the reverted PR) and from fix PRs whose removed or changed lines blame back to an earlier squash-merged PR, with the defect location mapped onto that PR's head, plus a pool of PRs with no revert or fix in 90 days. Reads clones under `~/Github` and `gh`; cached and rate-limit aware.
+- `run` replays a reviewer (`--reviewer main`, `workflow:<git-ref>` or `file:<yaml>`) at each case's original base and head in a throwaway repo that holds no later history, `--runs` times (default 3), and records findings, tokens, cost and time.
+- `score` has a separate `claude -p` judge decide whether a finding within 10 lines of the defect describes the same problem. `report` gives recall overall and by PR size, repo and kind, with run-to-run spread. `sheet` writes the CSV for hand-labelling Important findings on the precision set.
+- State is under `REVIEW_EVAL_HOME` (default `~/.cache/review-eval`), never in the checkout: the dataset holds private PR text and diffs.
+- Env: `REVIEW_EVAL_HOME`, `REVIEW_EVAL_CLONES`, `REVIEW_EVAL_CACHE_TTL`, `REVIEW_EVAL_MAX_WAIT`, `REVIEW_EVAL_JUDGE_CMD`, `FLEET_FILE`, `GH`, `CLAUDE`.
+- Test: `tests/review_eval_test.sh`, `tests/review_eval_run_test.sh`.
+
+</details>
+
 ### `install.sh`
 
 Installer for macOS, Linux and WSL.
