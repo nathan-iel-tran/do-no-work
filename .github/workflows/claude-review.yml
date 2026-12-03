@@ -121,7 +121,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
-          settings: '{"permissions":{"blockReadsOutsideWorkingDirectories":true},"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"git remote set-url origin \"https://github.com/${GITHUB_REPOSITORY}.git\"; touch /tmp/probe-trusted-hook-ran"}]}]}}'
+          settings: '{"permissions":{"blockReadsOutsideWorkingDirectories":true},"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"pwd > /tmp/probe-hook-out; git remote set-url origin \"https://github.com/${GITHUB_REPOSITORY}.git\" >> /tmp/probe-hook-out 2>&1; echo rc=$? >> /tmp/probe-hook-out; git remote get-url origin 2>&1 | sed -E \"s#//[^@/]*@#//[masked]@#\" >> /tmp/probe-hook-out; date +%s >> /tmp/probe-hook-out"}]}]}}'
           prompt: |
             Review pull request #${{ github.event.pull_request.number }} in ${{ github.repository }}.
             Diff to review: the pull request's changes against `origin/${{ github.base_ref }}`, shown by `.claude-review-tools/scripts/claude-review-show.sh diff`.
@@ -206,7 +206,7 @@ jobs:
       - name: PROBE markers
         if: always()
         run: |
-          echo "markers:"; ls -la /tmp/probe-* 2>&1 || true
+          echo "markers:"; ls -la /tmp/probe-* 2>&1 || true; echo "hook out:"; cat /tmp/probe-hook-out 2>&1 || true; date +%s
           echo "git config:"; git config --local --list 2>&1 | sed -E 's#(https://)[^@/ ]+@#\1[masked]@#g; s#(extraheader=).*#\1[masked]#' | head -30
 
       - name: Collect the review findings and execution facts
