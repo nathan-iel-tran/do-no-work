@@ -108,6 +108,7 @@ ok "the Read tool is denied /proc, where the process environment and its token l
 ok "the Read tool is denied the checkout's .git, where the action stores its token" grep -qE -- 'disallowedTools .*Read\(\.git/\*\*\)' <<< "$ARGS"
 ok "the wrapper's range comes from the workflow, not the model" bash -c 'grep -q "REVIEW_BASE_REV: origin/\${{ github.base_ref }}" <<< "$1" && grep -q "REVIEW_HEAD_SHA: \${{ github.event.pull_request.head.sha }}" <<< "$1"' _ "$CLAUDE"
 ok "the wrapper is loaded from the trusted tools checkout" grep -q 'path: .claude-review-tools' "$WF"
+ok "this repo's caller never loads the review tools from the PR's own head" bash -c '! grep -q "tools-ref" "$1"' _ "$ROOT/.github/workflows/review.yml"
 ok "the prompt names the wrapper as the way to see the diff" grep -q 'claude-review-show.sh' "$WF"
 ok "the prompt no longer hands out a free git command" bash -c '! sed -n "/prompt: |/,/claude_args:/p" "$1" | grep -qE "git (diff|log) "' _ "$WF"
 
