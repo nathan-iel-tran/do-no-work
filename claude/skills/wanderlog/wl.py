@@ -6,16 +6,15 @@ Auth model: a `connect.sid` Express session cookie (stable per session) plus an
 refreshed over plain HTTP via POST /api/user/login using credentials from
 `pass personal/wanderlog` (line 1 = password, line 2 = `login: <email>`).
 
-No browser required at runtime. A Google-SSO account needs a password set once
-("Forgot password"); this logs in with email/password, which Google's headless
-block does not touch.
+No browser required at runtime — Google SSO is only needed once to set the
+password; this logs in with email/password, which Google's headless block does
+not touch.
 """
 from __future__ import annotations
 
 import argparse
 import base64
 import json
-import os
 import secrets
 import socket
 import ssl
@@ -183,13 +182,8 @@ def geo_search(query: str, session: dict) -> dict:
     return data[0]
 
 
-def place_search(query: str, session: dict, *, lat: float | None = None, lng: float | None = None) -> dict:
-    """Autocomplete a place query -> first prediction (carries `place_id`).
-
-    lat/lng bias the search; default from WL_LAT/WL_LNG env, else 0,0.
-    """
-    lat = float(os.environ.get("WL_LAT", 0)) if lat is None else lat
-    lng = float(os.environ.get("WL_LNG", 0)) if lng is None else lng
+def place_search(query: str, session: dict, *, lat: float, lng: float) -> dict:
+    """Autocomplete a place query -> first prediction (carries `place_id`)."""
     req = {
         "input": query, "sessiontoken": str(_uuid4()),
         "location": {"longitude": lng, "latitude": lat},
@@ -321,29 +315,81 @@ def _section_index(snapshot: dict, heading: str) -> tuple[int, int]:
     raise WSError(f"section {heading!r} not found in trip")
 
 
+def _ws_submit(sock: socket.socket, key: str, version: int, ops: list[dict]) -> None:
+    """Send one op message and wait for its ack."""
+    _ws_send(sock, {"a": "op", "c": "TripPlans", "d": key, "v": version, "seq": 1, "x": {}, "op": ops})
+    for _ in range(20):
+        ack = _ws_recv(sock)
+        if ack.get("a") == "op" and ack.get("seq") == 1:
+            if ack.get("error"):
+                raise WSError(f"op rejected: {ack['error']}")
+            return
+        if ack.get("error"):
+            raise WSError(f"op rejected: {ack['error']}")
+    raise WSError("no ack for op")
+
+
 def ws_append_block(key: str, block: dict, session: dict, *, heading: str = "Places to visit") -> None:
     """Open the trip socket and list-insert `block` at the end of a section."""
     sock = _ws_connect(key, session)
     try:
         snap = _ws_subscribe(sock, key)
         sec_idx, blk_idx = _section_index(snap, heading)
-        op = {
-            "a": "op", "c": "TripPlans", "d": key,
-            "v": snap["v"], "seq": 1, "x": {},
-            "op": [{"p": ["itinerary", "sections", sec_idx, "blocks", blk_idx], "li": block}],
-        }
-        _ws_send(sock, op)
-        for _ in range(20):
-            ack = _ws_recv(sock)
-            if ack.get("a") == "op" and ack.get("seq") == 1:
-                if ack.get("error"):
-                    raise WSError(f"op rejected: {ack['error']}")
-                return
-            if ack.get("error"):
-                raise WSError(f"op rejected: {ack['error']}")
-        raise WSError("no ack for op")
+        op = {"p": ["itinerary", "sections", sec_idx, "blocks", blk_idx], "li": block}
+        _ws_submit(sock, key, snap["v"], [op])
     finally:
         sock.close()
+
+
+def find_place_blocks(snapshot: dict, needle: str) -> list[tuple[int, int, dict]]:
+    """(section idx, block idx, block) for place blocks whose name contains `needle`."""
+    needle = needle.casefold()
+    sections = (((snapshot.get("data") or {}).get("itinerary") or {}).get("sections")) or []
+    return [
+        (si, bi, blk)
+        for si, sec in enumerate(sections)
+        for bi, blk in enumerate(sec.get("blocks") or [])
+        if blk.get("type") == "place"
+        and needle in str((blk.get("place") or {}).get("name") or "").casefold()
+    ]
+
+
+def build_delete_ops(matches: list[tuple[int, int, dict]]) -> list[dict]:
+    """JSON0 list-delete ops, descending index order so earlier deletes don't shift later ones."""
+    return [
+        {"p": ["itinerary", "sections", si, "blocks", bi], "ld": blk}
+        for si, bi, blk in sorted(matches, key=lambda m: (m[0], m[1]), reverse=True)
+    ]
+
+
+def ws_remove_places(key: str, needle: str, session: dict, *, remove_all: bool = False) -> list[str]:
+    """Delete place blocks matching `needle`; return removed names."""
+    sock = _ws_connect(key, session)
+    try:
+        snap = _ws_subscribe(sock, key)
+        matches = find_place_blocks(snap, needle)
+        if not matches:
+            raise WSError(f"no place matching {needle!r} in trip {key}")
+        if len(matches) > 1 and not remove_all:
+            names = ", ".join(repr(b["place"].get("name")) for _, _, b in matches)
+            raise WSError(f"{len(matches)} places match {needle!r} ({names}); be specific or pass --all")
+        _ws_submit(sock, key, snap["v"], build_delete_ops(matches))
+        return [b["place"].get("name") for _, _, b in matches]
+    finally:
+        sock.close()
+
+
+def trip_location(data: dict) -> tuple[float, float]:
+    """Search-bias (lat, lng) from a /places response: trip geos, else the first place with geometry."""
+    for geo in data.get("geos") or []:
+        if geo.get("latitude") is not None and geo.get("longitude") is not None:
+            return float(geo["latitude"]), float(geo["longitude"])
+    for sec in data.get("sections") or []:
+        for blk in sec.get("blocks") or []:
+            loc = ((blk.get("place") or {}).get("geometry") or {}).get("location") or {}
+            if loc.get("lat") is not None and loc.get("lng") is not None:
+                return float(loc["lat"]), float(loc["lng"])
+    raise RuntimeError("trip has no geos or placed locations to bias the search; pass --near \"<city>\"")
 
 
 def _place_block(place: dict, session: dict) -> dict:
@@ -515,10 +561,21 @@ def cmd_trip_create(session: dict, args) -> None:
 
 
 def cmd_place_add(session: dict, args) -> None:
-    pred = place_search(args.query, session)
+    if args.near:
+        geo = geo_search(args.near, session)
+        lat, lng = float(geo["latitude"]), float(geo["longitude"])
+    else:
+        lat, lng = trip_location(api("GET", f"/api/tripPlans/{args.key}/places", session)["data"])
+    pred = place_search(args.query, session, lat=lat, lng=lng)
     place = place_details(pred["place_id"], session)
     ws_append_block(args.key, _place_block(place, session), session)
     print(f"added place '{place.get('name')}' to trip {args.key}")
+
+
+def cmd_place_remove(session: dict, args) -> None:
+    names = ws_remove_places(args.key, args.name, session, remove_all=args.all)
+    for name in names:
+        print(f"removed place '{name}' from trip {args.key}")
 
 
 def cmd_note_add(session: dict, args) -> None:
@@ -561,7 +618,13 @@ def main() -> int:
     p = sub.add_parser("place-add", help="resolve a place query and add it to a trip")
     p.add_argument("key")
     p.add_argument("query")
+    p.add_argument("--near", default=None, help="bias search to this city instead of the trip's location")
     p.set_defaults(fn=cmd_place_add)
+    p = sub.add_parser("place-remove", help="delete place blocks whose name contains a substring")
+    p.add_argument("key")
+    p.add_argument("name")
+    p.add_argument("--all", action="store_true", help="remove every match instead of requiring exactly one")
+    p.set_defaults(fn=cmd_place_remove)
     p = sub.add_parser("note-add", help="add a free-text note block to a trip")
     p.add_argument("key")
     p.add_argument("text")

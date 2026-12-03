@@ -1,0 +1,1 @@
+wanderlog `place-add` searched near Singapore for every query: it now biases to the trip's location (trip geos, else the first place's coordinates) or `--near <place>`; new `place-remove`; tests cover both

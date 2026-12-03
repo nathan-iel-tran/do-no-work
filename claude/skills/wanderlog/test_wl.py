@@ -227,12 +227,12 @@ class PlaceLookup(unittest.TestCase):
     def test_place_search_returns_first(self):
         resp = {"data": [{"place_id": "P1"}, {"place_id": "P2"}]}
         with mock.patch.object(wl, "api", return_value=resp):
-            self.assertEqual(wl.place_search("zoo", {})["place_id"], "P1")
+            self.assertEqual(wl.place_search("zoo", {}, lat=1.0, lng=2.0)["place_id"], "P1")
 
     def test_place_search_empty_raises(self):
         with mock.patch.object(wl, "api", return_value={"data": []}):
             with self.assertRaises(RuntimeError):
-                wl.place_search("zoo", {})
+                wl.place_search("zoo", {}, lat=1.0, lng=2.0)
 
     def test_place_details_validates_place_id(self):
         with mock.patch.object(wl, "api", return_value={"data": {"name": "X"}}):
@@ -344,15 +344,104 @@ class WSAppendBlock(unittest.TestCase):
                 wl.ws_append_block("k", {"id": 1}, {})
 
 
+def _pl(name, lat, lng):
+    return {"type": "place", "place": {"name": name, "geometry": {"location": {"lat": lat, "lng": lng}}}}
+
+
+PLACES_TOKYO = {"sections": [{"blocks": [{"type": "note"}, _pl("Shibuya Sky", 35.66, 139.70)]}]}
+
+
+class TripLocation(unittest.TestCase):
+    def test_prefers_trip_geos(self):
+        data = {"geos": [{"latitude": 43.0, "longitude": 141.3}], **PLACES_TOKYO}
+        self.assertEqual(wl.trip_location(data), (43.0, 141.3))
+
+    def test_falls_back_to_first_place_geometry(self):
+        self.assertEqual(wl.trip_location(PLACES_TOKYO), (35.66, 139.70))
+
+    def test_no_location_raises(self):
+        with self.assertRaises(RuntimeError):
+            wl.trip_location({"sections": [{"blocks": [{"type": "note"}]}]})
+
+
+class PlaceAddBias(unittest.TestCase):
+    def _run(self, near):
+        seen = {}
+        geo = {"latitude": 34.69, "longitude": 135.50}
+        with mock.patch.object(wl, "api", return_value={"data": PLACES_TOKYO}), \
+             mock.patch.object(wl, "geo_search", return_value=geo) as gs, \
+             mock.patch.object(wl, "place_search",
+                               side_effect=lambda q, s, **kw: seen.update(kw) or {"place_id": "P"}), \
+             mock.patch.object(wl, "place_details", return_value={"name": "Z", "place_id": "P"}), \
+             mock.patch.object(wl, "ws_append_block"), mock.patch("builtins.print"):
+            wl.cmd_place_add({}, mock.Mock(key="k", query="q", near=near))
+        return seen, gs
+
+    def test_biases_to_trip_location(self):
+        seen, gs = self._run(None)
+        self.assertEqual(seen, {"lat": 35.66, "lng": 139.70})
+        gs.assert_not_called()
+
+    def test_near_overrides_via_geo_search(self):
+        seen, gs = self._run("Osaka")
+        self.assertEqual(seen, {"lat": 34.69, "lng": 135.50})
+        gs.assert_called_once()
+
+
+SNAP = {"v": 9, "data": {"itinerary": {"sections": [
+    {"heading": "Notes", "blocks": []},
+    {"heading": "Places to visit", "blocks": [
+        _pl("Shinjuku Restaurant A", 1, 1), {"type": "note"},
+        _pl("Shinjuku Restaurant B", 1, 1), _pl("Ramen Ichiran", 1, 1)]}]}}}
+
+
+class PlaceRemove(unittest.TestCase):
+    def test_delete_ops_descending_with_exact_block(self):
+        m = wl.find_place_blocks(SNAP, "shinjuku")
+        ops = wl.build_delete_ops(m)
+        blocks = SNAP["data"]["itinerary"]["sections"][1]["blocks"]
+        self.assertEqual([o["p"] for o in ops], [
+            ["itinerary", "sections", 1, "blocks", 2], ["itinerary", "sections", 1, "blocks", 0]])
+        self.assertIs(ops[0]["ld"], blocks[2])
+        self.assertIs(ops[1]["ld"], blocks[0])
+
+    def _remove(self, needle, **kw):
+        sent = {}
+        with mock.patch.object(wl, "_ws_connect", return_value=mock.Mock()), \
+             mock.patch.object(wl, "_ws_subscribe", return_value=SNAP), \
+             mock.patch.object(wl, "_ws_send", side_effect=lambda s, p: sent.update(p)), \
+             mock.patch.object(wl, "_ws_recv", return_value={"a": "op", "seq": 1}):
+            names = wl.ws_remove_places("k", needle, {}, **kw)
+        return names, sent
+
+    def test_single_match_uses_snapshot_version(self):
+        names, sent = self._remove("ichiran")
+        self.assertEqual(names, ["Ramen Ichiran"])
+        self.assertEqual(sent["v"], 9)
+        self.assertEqual(len(sent["op"]), 1)
+
+    def test_multiple_matches_require_all(self):
+        with self.assertRaises(wl.WSError):
+            self._remove("shinjuku")
+        names, sent = self._remove("shinjuku", remove_all=True)
+        self.assertEqual(len(names), 2)
+        self.assertEqual(len(sent["op"]), 2)
+
+    def test_no_match_raises_without_sending(self):
+        with self.assertRaises(wl.WSError):
+            self._remove("nonexistent")
+
+
 class PlaceAddCommand(unittest.TestCase):
     def test_resolves_and_appends(self):
         flow = {}
-        with mock.patch.object(wl, "place_search", return_value={"place_id": "P1"}), \
+        with mock.patch.object(wl, "api", return_value={"data": PLACES_TOKYO}), \
+             mock.patch.object(wl, "place_search", return_value={"place_id": "P1"}), \
              mock.patch.object(wl, "place_details", return_value={"name": "Zoo", "place_id": "P1"}), \
              mock.patch.object(wl, "ws_append_block",
                                side_effect=lambda k, b, s, **kw: flow.update(key=k, block=b)), \
              mock.patch("builtins.print"):
-            wl.cmd_place_add({"WL_USER_ID": "42"}, mock.Mock(key="trip1", query="zoo"))
+            wl.cmd_place_add({"WL_USER_ID": "42"}, mock.Mock(key="trip1", query="zoo", near=None))
         self.assertEqual(flow["key"], "trip1")
         self.assertEqual(flow["block"]["type"], "place")
         self.assertEqual(flow["block"]["place"]["name"], "Zoo")

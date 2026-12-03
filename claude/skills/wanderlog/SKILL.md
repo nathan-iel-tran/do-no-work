@@ -22,7 +22,8 @@ Run `python3 ~/.claude/skills/wanderlog/wl.py <cmd>`:
 | `places <key>` | Raw `places` JSON for a trip (sections + placeMetadata). |
 | `archive [--out DIR]` | Backup ALL trips to a local directory as `trip.md` + `raw.json` per trip, plus an `index.json` summary. Default: `~/Github/personal-kb/travel/wanderlog`. Idempotent — re-running overwrites. |
 | `trip-create <title> [--start D] [--end D]` | Create a trip (resolves a geo from the title); prints the new key. |
-| `place-add <key> "<query>"` | Resolve a place by search and append it to the trip's "Places to visit" list. |
+| `place-add <key> "<query>" [--near "<city>"]` | Resolve a place by search and append it to the trip's "Places to visit" list. Search is biased to the trip's location (first existing place in the trip); `--near` overrides via a geo lookup. Errors if the trip has no location and no `--near`. |
+| `place-remove <key> "<name substring>" [--all]` | Delete place blocks whose name contains the substring (case-insensitive). Needs exactly one match unless `--all`; prints each removed place. |
 | `note-add <key> "<text>"` | Append a free-text note block to the trip. |
 | `refresh` | Force a cookie refresh via login (needs GPG unlocked for `pass`). |
 | `raw <path> [--method M] [--body JSON]` | Arbitrary authenticated API call. |
@@ -56,8 +57,8 @@ address components on individual places. Deduped, order-preserving.
   line 2 = `login: <email>`). `pass` needs GPG unlocked — if it times out,
   run any `pass` command in a real shell first (GPG agent caches ~1h), or have
   the user run `! cd ~/.claude/skills/wanderlog && python3 wl.py refresh`.
-- For a Google-SSO account, set a password once via "Forgot password" so
-  email/password login works (Google's headless-browser block does not apply
+- The account is Google-SSO; a password was added once via "Forgot password"
+  so email/password login works (Google's headless-browser block does not apply
   to Wanderlog's own login form).
 
 ## API map (verified)
@@ -89,7 +90,11 @@ Response: `{"success":true,"data":{"key","viewKey","id","title"}}`.
 
 **Place search** — `GET /api/placesAPI/autocomplete/v2?request=<json-url-encoded>`,
 request = `{input, sessiontoken(uuid), location:{longitude,latitude}, radius, language}`.
-Returns predictions each with a Google `place_id`. `location`+`radius` are required.
+Returns predictions each with a Google `place_id`. `location`+`radius` are required, and
+the bias decides the result: there is no default, `place-add` derives it from the trip. The
+`/places` response has no trip-level geos (only `sections` and `placeMetadata`), so it uses the
+first place's `geometry.location`; on a multi-region trip (Hokkaido + Tokyo) pass `--near` for
+places outside that first region. `--near` resolves via `GET /api/geo/autocomplete/{q}` (`latitude`/`longitude` on the first hit).
 
 **Place details** — `GET /api/placesAPI/getPlaceDetails/v2?placeId=<id>&language=en`
 → `{success, data:{name, place_id, geometry, formatted_address, rating, …}}`, i.e.
@@ -109,6 +114,11 @@ collaborative websocket**:
    "op":[{"p":["itinerary","sections",<secIdx>,"blocks",<blockCount>],"li":<block>}]}
   ```
   Ack is `{"a":"op","seq":<n>,"v":<version>,...}` (an `error` field = rejected).
+- Remove a block (list-delete; `ld` must equal the current block exactly):
+  ```json
+  {"p":["itinerary","sections",<secIdx>,"blocks",<idx>],"ld":<current block object>}
+  ```
+  `place-remove` sends all matches in one op, descending index order.
 - `<secIdx>` is the section index in the **websocket snapshot** (which includes the
   empty "Notes" section), NOT the filtered `/places` read. `wl.py` matches by heading.
 - Block shapes:
