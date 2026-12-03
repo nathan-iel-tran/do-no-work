@@ -143,6 +143,29 @@ body_s=$(render "$(jq -c --arg t "$ALL" --argjson f "$LEAKY" '.review_summary = 
 for t in "$T_ANT" "$T_GHP" "$T_GHO" "$T_GHS" "$T_PAT" "$T_AWS" "$T_B64"; do
   check "render: ${t:0:6}... shaped secret is not posted" "[[ \"\$body_s\" != *'$t'* ]]"
 done
+T_PEM_B="-----BEGIN OPENSSH PRIVATE"" KEY-----"
+T_PEM_E="-----END OPENSSH PRIVATE"" KEY-----"
+T_PEM_BODY="b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ"
+T_AWS_SECRET="wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEYab12"
+PEMTXT="before $T_PEM_B
+$T_PEM_BODY
+second line of the key $T_AWS_SECRET
+$T_PEM_E after"
+LEAKY2=$(jq -c --arg t "$PEMTXT" '. + {id:"f1", in_diff:true, severity:"important", trigger:$t, evidence:$t, rule_quote:""}' <<< "$F")
+body_k=$(render "$(jq -c --arg t "$PEMTXT" --argjson f "$LEAKY2" '.review_summary = $t | .findings = [$f]' <<< "$L0")")
+check "render: a private key block is removed whole, header and body" "[[ \"\$body_k\" != *'$T_PEM_B'* && \"\$body_k\" != *'$T_PEM_BODY'* && \"\$body_k\" != *'second line of the key'* ]]"
+check "render: the text around a key block survives" "[[ \"\$body_k\" == *'before'* && \"\$body_k\" == *'after'* ]]"
+check "render: a base64 secret with + and / is not posted" "[[ \"\$body_k\" != *'$T_AWS_SECRET'* ]]"
+UNTERM="start $T_PEM_B
+$T_PEM_BODY"
+body_u=$(render "$(jq -c --arg t "$UNTERM" '.review_summary = $t' <<< "$L0")")
+check "render: a key block with no end is removed to the end of the text" "[[ \"\$body_u\" != *'$T_PEM_BODY'* ]]"
+PATHLEAK=$(jq -c --arg p "src/Components/VeryLongDirectoryNameNumber2Here/index.ts" '. + {id:"f1", in_diff:true, severity:"nit", path:$p, trigger:"t", evidence:"e", rule_quote:""}' <<< "$F")
+body_p=$(render "$(jq -c --argjson f "$PATHLEAK" '.findings = [$f]' <<< "$L0")")
+check "render: an ordinary long path in a finding is not mangled" "[[ \"\$body_p\" == *'src/Components/VeryLongDirectoryNameNumber2Here/index.ts'* ]]"
+SECPATH=$(jq -c --arg p "src/$T_ANT" '. + {id:"f1", in_diff:false, severity:"nit", path:$p, trigger:"t", evidence:"e", rule_quote:""}' <<< "$F")
+body_sp=$(render "$(jq -c --argjson f "$SECPATH" '.findings = [$f]' <<< "$L0")")
+check "render: a token-shaped prefix in a finding's path is redacted" "[[ \"\$body_sp\" != *'$T_ANT'* ]]"
 check "render: the redaction is visible" "[[ \"\$body_s\" == *'[redacted]'* ]]"
 check "render: a commit id is not mistaken for a secret" "[[ \"\$body_s\" == *'Reviewed commit: \`abc123\`'* ]]"
 SHA40="0123456789abcdef0123456789abcdef01234567"
