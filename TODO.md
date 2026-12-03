@@ -1,6 +1,8 @@
 # TODO
 
-- [ ] `claude-review` (feat-29 follow-up): credit a `Read` of a saved `git diff` result (tool-results file) as diff coverage; the model's Bash tool ran `cat` and `grep` in `permissionMode: auto` despite `--allowedTools`, so decide on `--permission-mode` for the `analyze` job.
+- [ ] `claude-review` (feat-29 follow-up): the reviewer's tool list is only an allowlist if `--permission-mode dontAsk` holds in the action (check the first live run after the hardening); use an ephemeral runner or a per-job container for self-hosted fleet runners so a model's Bash cannot leave anything behind; credit a `Read` of a saved `git diff` result (tool-results file) as diff coverage.
+- [ ] Add `edited` to each fleet repo's `pull_request` types in `.github/workflows/review.yml` (re-render from `examples/claude-review-caller.yml`) so retargeting a PR, or editing its title or body, drops `REVIEWED`; until then a retarget keeps the label.
+- [ ] `claude-review`: lines longer than 2000 characters are cut by the Read tool, so a Read credits them in full; require the diff for any changed line over 2000 characters.
 - [ ] `claude-review` phase 2: eval harness from reverts and fix PRs to baseline the check before changing it.
 - [ ] `claude-review` phase 3: per-finding verifier on a different model, fingerprint dedupe, shadow mode first. Decide then whether a dropped out-of-diff `important` finding should escalate to `needs-human`.
 - [ ] Re-export the workflow diagrams with the diagram-design plugin; feat-29 only edited the review label text (`REVIEWED by policy`) in the four `workflow*` files.

@@ -123,9 +123,9 @@ It opens one `NO-TICKET-review-pin-<short>` PR per repo, refreshes an open one (
 3. Code builds a coverage ledger from the model's tool calls and applies the risk policy.
 4. It posts one comment and adds either `REVIEWED` (only for the same head commit) or `needs-human`.
 
-- `REVIEWED` needs: not a T2 path, no `important` finding in the diff, every changed file opened, a diff under the size cap (default 2000 lines), and no change to the review workflow, scripts or policy file. Anything else is `needs-human`, with the reasons in the comment.
-- T2 is auth, session, token, crypto, payments, migrations and SQL, workflows, infra, Dockerfiles, `.claude/**`, `CLAUDE.md` and the review config itself. A repo can add paths in `.github/review-policy.json` on its base branch: [`review-policy.json`](config.md#review-policyjson).
-- A `needs-human` PR gets a red `claude-review / review` check. Merge it yourself after reading the comment; agents must not wait for `REVIEWED` on it. Pushing again removes both labels and re-reviews.
+- `REVIEWED` needs: not a T2 path, no `important` finding in the diff or `important`/`security` finding outside it, every changed line shown or read, a diff under the size cap (default 2000 lines), and no change to the review workflow, scripts or policy file. Anything else is `needs-human`, with the reasons in the comment.
+- T2 is auth, session, token, crypto, payments, migrations and SQL, workflows, infra, Dockerfiles, `.claude/**` at any depth, `CLAUDE.md`, symlinks, `.gitattributes` and the review config itself. A repo can add paths in `.github/review-policy.json` on its base branch: [`review-policy.json`](config.md#review-policyjson).
+- A `needs-human` PR gets a red `claude-review / review` check. Merge it yourself after reading the comment; agents must not wait for `REVIEWED` on it. Pushing again, retargeting the PR or editing its title or body removes both labels and re-reviews. Fleet callers need `edited` in their `pull_request` types for the last two (`examples/claude-review-caller.yml`).
 - A malformed result, a failed model job, a missing execution log or a head that moved mid-review is never `REVIEWED`.
 - Fork PRs, drafts and PRs without the `CLAUDE_CODE_OAUTH_TOKEN` secret (Dependabot) are skipped; a human applies `REVIEWED` to those.
 - The outcome comes from `scripts/claude-review-verdict.sh`, always loaded from `tools-ref` (a pinned SHA in callers), not the PR. After the workflow changes on main, run `review-pin-bump` to move the fleet.

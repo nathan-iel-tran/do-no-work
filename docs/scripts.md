@@ -528,12 +528,13 @@ Computes the review outcome in code and applies `REVIEWED` or `needs-human`. The
 <details>
 <summary>Details and examples</summary>
 
-- Reads the model's `{summary, findings[]}`, the action's execution file and the diff at the pinned SHAs (`BASE_REV...EXPECTED_SHA`), and reads the risk policy from `BASE_REV`.
-- Builds `ledger.json` itself: per file tier, lines, status (`skipped`, `diff_seen`, `read`, `unseen`). `read` and `diff_seen` come from the model's tool calls in the execution file. Findings outside the diff are dropped and listed.
+- Reads the model's `{summary, findings[]}`, the action's execution file and the diff at the pinned SHAs (`BASE_REV...EXPECTED_SHA`), and reads the risk policy from `POLICY_REV` (the repository's default branch).
+- Builds `ledger.json` itself: per file tier, lines, status (`skipped`, `diff_seen`, `read`, `unseen`). A file is `diff_seen` when plain `git diff` or `git log` output in the execution file shows every one of its changed lines, and `read` when Read windows cover the rest (a Read shows added lines only; deleted lines need the diff). Binary means a NUL byte in the blob, never a `.gitattributes` setting. Findings outside the diff are listed, and an `important` or `security` one needs a human.
 - `REVIEWED` only when the tier is not T2, no in-diff finding is `important`, the ledger is complete, the diff is under the cap and the PR leaves the review workflow, scripts and policy alone. Otherwise it removes `REVIEWED`, creates and applies `needs-human`, and lists every reason in the comment.
-- Fails closed with `needs-human` and exit 1 on a malformed or missing result, a failed model job, an unreadable policy, a missing or unparseable execution file, or an unexpected error. A PR head that moved, or cannot be read, is a `needs-human` outcome in the comment and ledger, but the labels are left alone and it exits 1. Model text in the comment cannot forge the hidden marker.
+- Reads `GH_TOKEN` once and hands it only to `gh`; every `git` call runs with fsmonitor, hooks, attributes file and external diff neutralised.
+- Fails closed with `needs-human` and exit 1 on a malformed or missing result, a failed model job, an unreadable policy, a missing or unparseable execution file, or an unexpected error. A PR head that moved, a base branch that changed since the run started, or a PR that cannot be read, is a `needs-human` outcome in the comment and ledger, but the labels are left alone and it exits 1. Model text in the comment cannot forge the hidden marker.
 - Exit 0 only when `REVIEWED` was applied.
-- Env: `REPO`, `PR`, `EXPECTED_SHA`, `BASE_REV`, `STRUCTURED_OUTPUT_FILE`, `EXECUTION_FILE`, `LOG_WORKSPACE`, `REVIEW_JOB_RESULT`, `POLICY_PATH`, `LEDGER_OUT`. `GH` overrides the gh binary for tests.
+- Env: `REPO`, `PR`, `EXPECTED_SHA`, `BASE_REV`, `POLICY_REV`, `EXPECTED_BASE_REF`, `STRUCTURED_OUTPUT_FILE`, `EXECUTION_FILE`, `LOG_WORKSPACE`, `REVIEW_JOB_RESULT`, `POLICY_PATH`, `LEDGER_OUT`. `GH` overrides the gh binary for tests.
 - Tests: `tests/claude_review_verdict_test.sh` (end to end), `claude_review_policy_test.sh`, `claude_review_ledger_test.sh`, `claude_review_outcome_test.sh`, `claude_review_workflow_test.sh`, `claude_review_prompt_test.sh`.
 
 </details>
@@ -553,6 +554,7 @@ Writes the PR title, body and commit messages to fenced files the reviewer reads
 - `claude-review-inputs.sh <out-dir>` writes `pr-title.txt`, `pr-body.md` and `commit-messages.txt`.
 - Each file is wrapped in `<<<UNTRUSTED-DATA <fence> BEGIN>>>` and `END` lines. The fence is a random per-run value, printed as `fence=` to `GITHUB_OUTPUT` and named in the prompt, so a body cannot forge the closing line.
 - Title and body arrive through env, never through the shell line or the prompt.
+- Recreates `<out-dir>` first, so a symlink the PR committed there is never written through.
 - Env: `PR_TITLE`, `PR_BODY`, `BASE_REV`, `HEAD_SHA`.
 - Test: `tests/claude_review_inputs_test.sh`.
 
