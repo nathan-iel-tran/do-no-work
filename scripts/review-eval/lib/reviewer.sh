@@ -16,6 +16,7 @@ reviewer_expand() {
   text=${text//'{{EXPR:github.event.pull_request.number}}'/'{{PR}}'}
   text=${text//'{{EXPR:github.repository}}'/'{{REPO}}'}
   text=${text//'{{EXPR:github.base_ref}}'/'{{BASE_REF}}'}
+  text=${text//'{{EXPR:github.event.pull_request.head.sha}}'/'{{HEAD_SHA}}'}
   text=${text//'{{EXPR:steps.inputs.outputs.fence}}'/'{{FENCE}}'}
   text=${text//'{{EXPR:inputs.model}}'/$model}
   text=${text//'{{EXPR:inputs.max-turns}}'/$turns}
@@ -53,7 +54,7 @@ reviewer_load() {
     *) die "reviewer spec must be main, workflow:<git-ref> or file:<path>, got '$spec'" 2 ;;
   esac
 
-  local model turns prompt args allowed disallowed schema_raw fenced
+  local model turns prompt args allowed disallowed schema_raw fenced settings permission_mode setting_sources step_env sanitize
   model=$(printf '%s\n' "$yaml" | awk -v name=model -f "$RE_DIR/lib/input-default.awk")
   turns=$(printf '%s\n' "$yaml" | awk -v name=max-turns -f "$RE_DIR/lib/input-default.awk")
   prompt=$(printf '%s\n' "$yaml" | awk -v key=prompt -f "$RE_DIR/lib/extract-block.awk")
@@ -70,14 +71,24 @@ reviewer_load() {
   model=$(reviewer_flag "$args" '--model')
   turns=$(reviewer_flag "$args" '--max-turns')
   [ -n "$model" ] && [ -n "$turns" ] || die "claude_args of $label need --model and --max-turns" 2
+  settings=$(printf '%s\n' "$yaml" | awk -v key=settings -f "$RE_DIR/lib/extract-scalar.awk")
+  permission_mode=$(reviewer_flag "$args" '--permission-mode')
+  setting_sources=$(reviewer_flag "$args" '--setting-sources')
+  step_env=$(printf '%s\n' "$yaml" | awk -f "$RE_DIR/lib/step-env.awk")
+  step_env=$(reviewer_expand "$step_env" "$turns" "$model")
+  sanitize=$(printf '%s\n' "$yaml" | awk -f "$RE_DIR/lib/step-run.awk")
   fenced=false
   case "$prompt" in *UNTRUSTED-DATA*) fenced=true ;; esac
   jq -S -n --arg source "$spec" --arg label "$label" --arg commit "$commit" --arg blob "$blob" --arg prompt "$prompt" \
     --arg model "$model" --argjson turns "$turns" --arg allowed "$allowed" --arg disallowed "$disallowed" \
-    --arg schema "$schema_raw" --argjson fenced "$fenced" \
+    --arg schema "$schema_raw" --argjson fenced "$fenced" --arg settings "$settings" --arg permission_mode "$permission_mode" \
+    --arg setting_sources "$setting_sources" --arg step_env "$step_env" --arg sanitize "$sanitize" \
     '{source: $source, id: ($label | gsub("[^A-Za-z0-9._-]"; "_")) + "@" + $blob[0:7], ref_commit: $commit, workflow_blob: $blob,
       prompt: $prompt, model: $model, max_turns: $turns, allowed_tools: $allowed, disallowed_tools: $disallowed,
-      json_schema: ($schema | fromjson), fenced_inputs: $fenced}'
+      json_schema: ($schema | fromjson), fenced_inputs: $fenced,
+      settings: $settings, permission_mode: $permission_mode, setting_sources: $setting_sources,
+      step_env: ($step_env | split("\n") | map(select(length > 0) | capture("^(?<k>[^=]+)=(?<v>.*)$") | {(.k): .v}) | add // {}),
+      sanitize_script: $sanitize}'
 }
 
 reviewer_main() {

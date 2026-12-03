@@ -14,6 +14,7 @@ Measure a claude-review configuration against this fleet's own history.
   report    recall overall, by size, repo and kind, with run-to-run variance
   sheet     hand-labelling sheet of Important findings on precision-set runs
   reviewer  print the reviewer snapshot for main, workflow:<git-ref> or file:<path>
+  adversarial  list, build, check and tabulate the attack cases that `run --set adversarial` replays
   stats     dataset counts
 State lives in REVIEW_EVAL_HOME (default ~/.cache/review-eval), never in the checkout.
 Run `review-eval <command> --help` for the options of one command.
@@ -27,7 +28,7 @@ esac
 shift
 
 case "$cmd" in
-  mine | run | score | report | sheet | reviewer | stats)
+  mine | run | score | report | sheet | reviewer | stats | adversarial)
     for lib in "$RE_DIR"/lib/*.sh; do
       . "$lib"
     done
