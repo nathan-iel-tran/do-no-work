@@ -118,14 +118,18 @@ It opens one `NO-TICKET-review-pin-<short>` PR per repo, refreshes an open one (
 
 `.github/workflows/claude-review.yml` is a reusable workflow. On each PR:
 
-1. It removes `REVIEWED`.
-2. Claude reviews the diff read-only (Read/Grep/Glob, `git diff`/`git log`).
-3. It posts the findings as a comment.
-4. It adds `REVIEWED` only on a PASS for the same head commit.
+1. It removes `REVIEWED` and `needs-human`.
+2. Claude reviews the diff read-only (Read/Grep/Glob, `git diff`/`git log`) and returns findings, never a verdict.
+3. Code builds a coverage ledger from the model's tool calls and applies the risk policy.
+4. It posts one comment and adds either `REVIEWED` (only for the same head commit) or `needs-human`.
 
-- A BLOCK, a missing or unparseable verdict, or a head that moved mid-review fails the job with no label.
+- `REVIEWED` needs: not a T2 path, no `important` finding in the diff, every changed file opened, a diff under the size cap (default 2000 lines), and no change to the review workflow, scripts or policy file. Anything else is `needs-human`, with the reasons in the comment.
+- T2 is auth, session, token, crypto, payments, migrations and SQL, workflows, infra, Dockerfiles, `.claude/**`, `CLAUDE.md` and the review config itself. A repo can add paths in `.github/review-policy.json` on its base branch: [`review-policy.json`](config.md#review-policyjson).
+- A `needs-human` PR gets a red `claude-review / review` check. Merge it yourself after reading the comment; agents must not wait for `REVIEWED` on it. Pushing again removes both labels and re-reviews.
+- A malformed result, a failed model job, a missing execution log or a head that moved mid-review is never `REVIEWED`.
 - Fork PRs, drafts and PRs without the `CLAUDE_CODE_OAUTH_TOKEN` secret (Dependabot) are skipped; a human applies `REVIEWED` to those.
-- The label is read from the action's `structured_output` via `scripts/claude-review-verdict.sh`, always loaded from `tools-ref` (a pinned SHA in callers), not the PR.
+- The outcome comes from `scripts/claude-review-verdict.sh`, always loaded from `tools-ref` (a pinned SHA in callers), not the PR. After the workflow changes on main, run `review-pin-bump` to move the fleet.
+- `ledger.json` per head SHA is kept as the Actions artifact `claude-review-ledger-<sha>`.
 
 **Enable it in a repo** (easiest: `repo-bootstrap owner/repo --review`, which fills in the SHA pin):
 

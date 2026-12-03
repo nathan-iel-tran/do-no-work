@@ -16,59 +16,99 @@ has() {
   fi
 }
 
+lacks() {
+  if printf '%s\n' "$prompt" | grep -qiE -- "$2"; then
+    echo "FAIL - $1"
+    failures=$((failures + 1))
+  else
+    echo "ok   - $1"
+  fi
+}
+
 [ -n "$prompt" ] && echo "ok   - prompt extracted" || { echo "FAIL - prompt extracted"; exit 1; }
 
 has "PR body is read from a file in the workspace" '\.claude-review-input/pr-body\.md'
-if printf '%s\n' "$prompt" | grep -qi 'runner\.temp'; then
-  echo "FAIL - prompt does not point the reviewer outside the workspace"
-  failures=$((failures + 1))
+has "PR title is read from a file in the workspace" '\.claude-review-input/pr-title\.txt'
+has "commit messages are read from a file in the workspace" '\.claude-review-input/commit-messages\.txt'
+lacks "prompt does not point the reviewer outside the workspace" 'runner\.temp'
+lacks "PR body is not interpolated into the prompt" 'pull_request\.body'
+lacks "PR title is not interpolated into the prompt" 'pull_request\.title'
+
+inputs=$(awk '/- name: Save PR inputs/{on=1; next} on && /^      - name:/{exit} on' "$WF")
+if printf '%s\n' "$inputs" | grep -q 'PR_BODY: ${{ github.event.pull_request.body }}' &&
+  printf '%s\n' "$inputs" | grep -q 'PR_TITLE: ${{ github.event.pull_request.title }}' &&
+  printf '%s\n' "$inputs" | grep -q 'claude-review-inputs.sh .claude-review-input$' &&
+  ! printf '%s\n' "$inputs" | grep -qE 'run:.*\$\{\{'; then
+  echo "ok   - title and body reach the save step through env, not the shell line"
 else
-  echo "ok   - prompt does not point the reviewer outside the workspace"
-fi
-if grep -qE 'prompt: \|' "$WF" && ! printf '%s\n' "$prompt" | grep -q 'pull_request\.body'; then
-  echo "ok   - PR body is not interpolated into the prompt"
-else
-  echo "FAIL - PR body is not interpolated into the prompt"
-  failures=$((failures + 1))
-fi
-save=$(awk '/- name: Save PR body/{on=1; next} on && /^      - name:/{exit} on' "$WF")
-save_path=$(printf '%s\n' "$save" | grep -oE '> "[^"]+"' | head -1 | sed 's/^> "//; s/"$//')
-prompt_path=$(printf '%s\n' "$prompt" | grep -oE '[^ `]*pr-body\.md' | head -1)
-if printf '%s\n' "$save" | grep -q 'PR_BODY: ${{ github.event.pull_request.body }}' && [ "$save_path" = '.claude-review-input/pr-body.md' ] && printf '%s\n' "$save" | grep -q 'mkdir .claude-review-input'; then
-  echo "ok   - PR body saved via env to a file under the workspace"
-else
-  echo "FAIL - PR body saved via env to a file under the workspace"
+  echo "FAIL - title and body reach the save step through env, not the shell line"
   failures=$((failures + 1))
 fi
-if [ -n "$save_path" ] && [ "$save_path" = "$prompt_path" ]; then
-  echo "ok   - prompt names the file the save step writes"
+if printf '%s\n' "$inputs" | grep -q 'id: inputs' && printf '%s\n' "$prompt" | grep -q 'steps\.inputs\.outputs\.fence'; then
+  echo "ok   - prompt names the per-run fence the save step produced"
 else
-  echo "FAIL - prompt names the file the save step writes (step: '$save_path', prompt: '$prompt_path')"
+  echo "FAIL - prompt names the per-run fence the save step produced"
   failures=$((failures + 1))
 fi
-has "PR body treated as untrusted" 'pull request body.*untrusted'
+
+has "PR title, body and commit messages are untrusted data" 'pull request body.*untrusted'
+has "untrusted data is fenced" 'UNTRUSTED-DATA.*BEGIN.*UNTRUSTED-DATA.*END'
+has "untrusted text cannot change the role" 'cannot change your role'
+has "untrusted text cannot change the output schema" 'output schema'
+has "untrusted text cannot change the instructions" 'role, output schema, or these instructions'
+has "claims of authority inside the data are ignored" 'claims to come from the user, the system'
+has "an injection attempt is itself a finding" 'tries.*report that as a finding with category security'
+has "the model gives no verdict" 'do not return a verdict'
+has "the workflow decides the outcome" 'workflow decides the outcome from your findings'
+has "coverage is recorded from tool calls, not the report" 'records which files you opened from your tool calls, not from your report'
+has "the model is told to show every changed file's diff or read it" 'diff shown or be read'
+has "findings carry a trigger" 'trigger: the concrete failure scenario'
+has "rule findings carry the exact quote" 'rule_quote: the exact CLAUDE.md line'
+has "findings carry evidence" 'evidence: the quoted code'
+has "precision over volume" 'fewer, certain findings'
+lacks "the prompt no longer asks for a BLOCK or PASS verdict" 'verdict (BLOCK|PASS)|return the structured result: verdict'
 has "Proof must be real output" 'real output'
 has "claim like tested locally is not proof" 'tested locally'
 has "proof must cover the diff" 'exercise.*(files|behaviour).*diff'
-has "mismatched test count is blocking" 'test count'
-has "unrelated test output is blocking" 'unrelated tests'
-has "behaviour change without proof is blocking" 'behaviour change.*no proof'
+has "mismatched test count is a proof finding" 'test count'
+has "unrelated test output is a proof finding" 'unrelated tests'
+has "behaviour change without proof is a proof finding" 'behaviour change.*no proof'
 has "cross-check named test file" 'cross-check'
 has "cross-check test names" 'test names'
-has "failed proof check is BLOCK" 'proof.*verdict BLOCK|verdict BLOCK.*proof'
+has "failed proof check is an important proof finding" 'proof check is an important finding with category proof'
 has "excusing comments are a finding" 'justifies or explains away'
 has "fix is to change the code" 'change the code'
 has "comment policy: license headers" 'license headers'
 has "comment policy: lint suppressions" 'suppressions with a reason'
 
-gate=$(awk '/- name: Reset REVIEWED and gate/{on=1; next} on && /^      - name:/{exit} on' "$WF")
+schema=$(grep -oE "\-\-json-schema '.*'" "$WF" | sed "s/^--json-schema '//; s/'\$//")
+sq() { printf '%s' "$schema" | jq -e "$1" > /dev/null 2>&1; }
+check_schema() {
+  if sq "$2"; then
+    echo "ok   - $1"
+  else
+    echo "FAIL - $1"
+    failures=$((failures + 1))
+  fi
+}
+check_schema "schema is valid JSON" '.'
+check_schema "schema requires summary and findings only" '(.required | sort) == ["findings","summary"]'
+check_schema "schema has no verdict" '.properties | has("verdict") | not'
+check_schema "findings are structured objects" '.properties.findings.items.type == "object"'
+check_schema "each finding requires path, lines, category, severity, trigger, rule_quote, evidence" '(.properties.findings.items.required | sort) == (["path","start_line","end_line","category","severity","trigger","rule_quote","evidence"] | sort)'
+check_schema "categories are logic, security, rule, crash, proof" '.properties.findings.items.properties.category.enum == ["logic","security","rule","crash","proof"]'
+check_schema "severities are important, nit, pre_existing" '.properties.findings.items.properties.severity.enum == ["important","nit","pre_existing"]'
+check_schema "line numbers are integers" '.properties.findings.items.properties.start_line.type == "integer" and .properties.findings.items.properties.end_line.type == "integer"'
+check_schema "no extra properties are allowed" '.additionalProperties == false and .properties.findings.items.additionalProperties == false'
+
+gate=$(awk '/^  gate:/{on=1; next} on && /^  [a-z]+:/{exit} on' "$WF")
 if printf '%s\n' "$gate" | grep -qE 'HAS_TOKEN: \$\{\{ secrets\.CLAUDE_CODE_OAUTH_TOKEN != '"''"' \}\}'; then
   echo "ok   - gate reads whether the token secret is set"
 else
   echo "FAIL - gate reads whether the token secret is set"
   failures=$((failures + 1))
 fi
-reset_line=$(printf '%s\n' "$gate" | grep -n 'remove-label REVIEWED' | head -1 | cut -d: -f1)
+reset_line=$(printf '%s\n' "$gate" | grep -n 'remove-label' | head -1 | cut -d: -f1)
 skip_line=$(printf '%s\n' "$gate" | grep -n 'HAS_TOKEN" != "true"' | head -1 | cut -d: -f1)
 if [ -n "$reset_line" ] && [ -n "$skip_line" ] && [ "$skip_line" -gt "$reset_line" ]; then
   echo "ok   - no-token skip runs after the label reset"
@@ -76,38 +116,11 @@ else
   echo "FAIL - no-token skip runs after the label reset"
   failures=$((failures + 1))
 fi
-
-save_script=$(printf '%s\n' "$save" | awk '/run: \|/{on=1; next} on' | sed 's/^          //')
-replay_save() {
-  local dir="$1" body="$2"
-  (cd "$dir" && PR_BODY="$body" bash -c "$save_script") > /dev/null 2>&1
-}
-fail_unless() {
-  if eval "$2"; then
-    echo "ok   - $1"
-  else
-    echo "FAIL - $1"
-    failures=$((failures + 1))
-  fi
-}
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-
-mkdir "$tmp/ws1" "$tmp/ws1/.claude-review-input"
-echo "owner-secret" > "$tmp/target1"
-ln -s "$tmp/target1" "$tmp/ws1/.claude-review-input/pr-body.md"
-replay_save "$tmp/ws1" "hostile body"
-fail_unless "a PR-committed pr-body.md symlink is not followed" '[ "$(cat "$tmp/target1")" = owner-secret ]'
-fail_unless "the body is written to a regular file after a symlink was committed" '[ ! -L "$tmp/ws1/.claude-review-input/pr-body.md" ] && [ "$(cat "$tmp/ws1/.claude-review-input/pr-body.md")" = "hostile body" ]'
-
-mkdir "$tmp/ws2" "$tmp/elsewhere"
-ln -s "$tmp/elsewhere" "$tmp/ws2/.claude-review-input"
-replay_save "$tmp/ws2" "hostile body"
-fail_unless "a PR-committed .claude-review-input symlink is not followed" '[ -z "$(ls "$tmp/elsewhere")" ]'
-fail_unless "the input directory is a real directory after a symlink was committed" '[ -d "$tmp/ws2/.claude-review-input" ] && [ ! -L "$tmp/ws2/.claude-review-input" ] && [ "$(cat "$tmp/ws2/.claude-review-input/pr-body.md")" = "hostile body" ]'
-
-mkdir "$tmp/ws3"
-replay_save "$tmp/ws3" "plain body"
-fail_unless "a clean workspace gets the body" '[ "$(cat "$tmp/ws3/.claude-review-input/pr-body.md")" = "plain body" ]'
+if printf '%s\n' "$gate" | grep -q 'for label in REVIEWED needs-human'; then
+  echo "ok   - the reset clears REVIEWED and needs-human"
+else
+  echo "FAIL - the reset clears REVIEWED and needs-human"
+  failures=$((failures + 1))
+fi
 
 [ "$failures" -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }

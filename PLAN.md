@@ -1,8 +1,8 @@
 # PLAN
 
 ## Current State
-- Phase: autobuild round 30 Nov 2026 (fleet review pin bump, guard-log test isolation)
-- Next: tune the noisiest ask rules from guard-log data that is real sessions only
+- Phase: claude-review phase 1 (policy in code, ledger, no model approval) in review; merge, then `review-pin-bump` the fleet
+- Next: confirm the execution-file assumptions on the first live PR, then tune ask rules from real guard-log data
 - Blocked: none
 
 ## Outcome

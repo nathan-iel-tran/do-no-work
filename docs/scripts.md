@@ -518,22 +518,43 @@ Runs `mcp-proxy` behind a Host and Origin allowlist.
 
 ### `claude-review-verdict.sh`
 
-Turns the review's verdict into a PR comment, and the `REVIEWED` label only on a PASS.
+Computes the review outcome in code and applies `REVIEWED` or `needs-human`. The model's output never decides it.
 
-| When it runs | Last step of the [`claude-review` workflow](config.md#claude-review); loaded from `main`, never from the PR |
+| When it runs | Last job of the [`claude-review` workflow](config.md#claude-review); loaded from `tools-ref`, never from the PR |
 |---|---|
 | **Disable** | Part of the workflow; disable the workflow |
-| **Source** | [`scripts/claude-review-verdict.sh`](../scripts/claude-review-verdict.sh) |
+| **Source** | [`scripts/claude-review-verdict.sh`](../scripts/claude-review-verdict.sh), with its parts in [`scripts/claude-review-lib/`](../scripts/claude-review-lib) |
 
 <details>
 <summary>Details and examples</summary>
 
-- Reads the review action's structured output.
-- Labels only on `PASS` for the commit that was reviewed.
-- Fails closed on a missing or unparseable verdict, a `BLOCK`, or a head commit that moved.
-- `PASS` at the expected sha adds the label. `BLOCK` posts the comment and exits 1.
-- Env: `REPO`, `PR`, `EXPECTED_SHA`, `STRUCTURED_OUTPUT`. `GH` overrides the gh binary for tests.
-- Test: `tests/claude_review_verdict_test.sh`.
+- Reads the model's `{summary, findings[]}`, the action's execution file and the diff at the pinned SHAs (`BASE_REV...EXPECTED_SHA`), and reads the risk policy from `BASE_REV`.
+- Builds `ledger.json` itself: per file tier, lines, status (`skipped`, `diff_seen`, `read`, `unseen`). `read` and `diff_seen` come from the model's tool calls in the execution file. Findings outside the diff are dropped and listed.
+- `REVIEWED` only when the tier is not T2, no in-diff finding is `important`, the ledger is complete, the diff is under the cap and the PR leaves the review workflow, scripts and policy alone. Otherwise it removes `REVIEWED`, creates and applies `needs-human`, and lists every reason in the comment.
+- Fails closed with `needs-human` and exit 1 on a malformed or missing result, a failed model job, an unreadable policy, a missing or unparseable execution file, or an unexpected error. A head that moved leaves the labels alone and exits 1.
+- Exit 0 only when `REVIEWED` was applied.
+- Env: `REPO`, `PR`, `EXPECTED_SHA`, `BASE_REV`, `STRUCTURED_OUTPUT_FILE`, `EXECUTION_FILE`, `LOG_WORKSPACE`, `REVIEW_JOB_RESULT`, `POLICY_PATH`, `LEDGER_OUT`. `GH` overrides the gh binary for tests.
+- Tests: `tests/claude_review_verdict_test.sh` (end to end), `claude_review_policy_test.sh`, `claude_review_ledger_test.sh`, `claude_review_outcome_test.sh`, `claude_review_workflow_test.sh`, `claude_review_prompt_test.sh`.
+
+</details>
+
+### `claude-review-inputs.sh`
+
+Writes the PR title, body and commit messages to fenced files the reviewer reads as untrusted data.
+
+| When it runs | `analyze` job of the [`claude-review` workflow](config.md#claude-review), before Claude runs |
+|---|---|
+| **Disable** | Part of the workflow |
+| **Source** | [`scripts/claude-review-inputs.sh`](../scripts/claude-review-inputs.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `claude-review-inputs.sh <out-dir>` writes `pr-title.txt`, `pr-body.md` and `commit-messages.txt`.
+- Each file is wrapped in `<<<UNTRUSTED-DATA <fence> BEGIN>>>` and `END` lines. The fence is a random per-run value, printed as `fence=` to `GITHUB_OUTPUT` and named in the prompt, so a body cannot forge the closing line.
+- Title and body arrive through env, never through the shell line or the prompt.
+- Env: `PR_TITLE`, `PR_BODY`, `BASE_REV`, `HEAD_SHA`.
+- Test: `tests/claude_review_inputs_test.sh`.
 
 </details>
 

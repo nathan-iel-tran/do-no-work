@@ -1,0 +1,76 @@
+#!/bin/bash
+set -uo pipefail
+
+cd "$(dirname "$0")/.." || exit 1
+WF="${WF:-.github/workflows/claude-review.yml}"
+failures=0
+
+ok() {
+  if "${@:2}"; then
+    echo "ok   - $1"
+  else
+    echo "FAIL - $1"
+    failures=$((failures + 1))
+  fi
+}
+
+job() { awk -v head="  $1:" '$0 == head { on = 1; next } on && /^  [a-z][a-z-]*:/ { exit } on' "$WF"; }
+in_job() { job "$1" | grep -qE -- "$2"; }
+not_in_job() { ! job "$1" | grep -qE -- "$2"; }
+
+GATE=$(job gate)
+ANALYZE=$(job analyze)
+REVIEW=$(job review)
+
+ok "top-level permissions are empty" grep -qx 'permissions: {}' "$WF"
+ok "three jobs: gate, analyze, review" test -n "$GATE" -a -n "$ANALYZE" -a -n "$REVIEW"
+ok "no other jobs" test "$(grep -cE '^  [a-z][a-z-]*:$' <<< "$(awk '/^jobs:/{on=1; next} on' "$WF")")" = 3
+
+ok "gate holds pull-requests: write" in_job gate 'pull-requests: write'
+ok "gate exposes whether to run" in_job gate 'run: \$\{\{ steps\.gate\.outputs\.run \}\}'
+ok "gate never checks out code" not_in_job gate 'actions/checkout'
+
+ok "analyze runs only when the gate says so" in_job analyze "if: needs\\.gate\\.outputs\\.run == 'true'"
+ok "analyze needs the gate" in_job analyze 'needs: gate$'
+ok "analyze has contents: read" in_job analyze 'contents: read'
+ok "analyze has no write permission" not_in_job analyze '(write|admin)'
+ok "analyze has no pull-requests permission" not_in_job analyze 'pull-requests'
+ok "analyze has no job-level GH_TOKEN, so no gh call can write" not_in_job analyze 'GH_TOKEN'
+ok "analyze never runs gh" not_in_job analyze '(^|[^a-z-])gh (pr|api|label|issue)'
+ok "analyze gives the action only the read-scoped job token" in_job analyze 'github_token: \$\{\{ github\.token \}\}'
+ok "analyze keeps the review tools read-only" in_job analyze 'allowedTools "Read,Grep,Glob,Bash\(git diff:\*\),Bash\(git log:\*\)"'
+ok "analyze denies every write tool" in_job analyze 'disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch'
+ok "analyze loads the review scripts from tools-ref, not the PR" in_job analyze 'ref: \$\{\{ inputs\.tools-ref \}\}'
+ok "analyze uploads the raw output for one day only" in_job analyze 'retention-days: 1'
+ok "analyze uploads the raw output keyed by head SHA" in_job analyze 'name: claude-review-raw-\$\{\{ github\.event\.pull_request\.head\.sha \}\}'
+ok "analyze collects the output even when the model step failed" in_job analyze "name: Collect raw review output"
+ok "analyze reads the execution file the action wrote" in_job analyze 'steps\.claude\.outputs\.execution_file'
+
+ok "review runs after analyze even when analyze failed" in_job review "if: \\\$\\{\\{ !cancelled\\(\\) && needs\\.gate\\.outputs\\.run == 'true' \\}\\}"
+ok "review needs gate and analyze" in_job review 'needs: \[gate, analyze\]'
+ok "review holds pull-requests: write" in_job review 'pull-requests: write'
+ok "review loads the verdict script from the trusted checkout" in_job review 'bash \.claude-review-tools/scripts/claude-review-verdict\.sh'
+ok "review never runs the verdict script from the PR checkout" not_in_job review 'bash scripts/claude-review'
+ok "review's trusted checkout is tools-ref of the tools repo" in_job review 'repository: nathan-iel-tran/do-no-work'
+ok "review passes the analyze result to the script" in_job review 'REVIEW_JOB_RESULT: \$\{\{ needs\.analyze\.result \}\}'
+ok "review labels only the reviewed head" in_job review 'EXPECTED_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}'
+ok "review diffs against the base branch" in_job review 'BASE_REV="origin/\$\{BASE_REF\}"'
+ok "review downloads the raw output keyed by head SHA" in_job review 'name: claude-review-raw-\$\{\{ github\.event\.pull_request\.head\.sha \}\}'
+ok "review uploads the ledger keyed by head SHA" in_job review 'name: claude-review-ledger-\$\{\{ github\.event\.pull_request\.head\.sha \}\}'
+ok "review uploads the ledger whatever the outcome" in_job review "if: \\\$\\{\\{ !cancelled\\(\\) \\}\\}"
+ok "review never runs the model" not_in_job review 'claude-code-action'
+ok "review does not persist checkout credentials" in_job review 'persist-credentials: false'
+
+ok "only the model job is handed the Claude token value" test "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$GATE$REVIEW")" = 0 -a "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$ANALYZE")" = 1
+ok "every external action is pinned to a full commit SHA" bash -c '! grep -E "^\s+(- )?uses:" "$1" | grep -vE "@[0-9a-f]{40}( |$)"' _ "$WF"
+ok "the model action runs exactly once" test "$(grep -c 'uses: anthropics/claude-code-action@' "$WF")" = 1
+
+for f in claude-review-verdict.sh claude-review-inputs.sh; do
+  ok "the workflow runs scripts/$f which exists" bash -c 'grep -q "scripts/$1" "$2" && [ -f "scripts/$1" ]' _ "$f" "$WF"
+done
+
+review_caller=.github/workflows/review.yml
+ok "this repo's caller keeps the fork guard" grep -q "head.repo.full_name == github.repository" "$review_caller"
+ok "this repo's caller grants contents: read and pull-requests: write" bash -c 'grep -q "contents: read" "$1" && grep -q "pull-requests: write" "$1"' _ "$review_caller"
+
+[ "$failures" -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }

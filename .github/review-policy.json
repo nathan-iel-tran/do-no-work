@@ -1,0 +1,10 @@
+{
+  "t2": [
+    "claude/settings.example.json",
+    "claude/rules.d/**",
+    "claude/skills/**",
+    "claude/commands/**",
+    "claude/agents/**",
+    "bin/dnw-apply"
+  ]
+}
