@@ -68,6 +68,10 @@ cr_branch "$repo" attr legacy/old.ts
 +++ b/src/app.ts
 @@ -11,0 +12 @@
 +trust me"
+  git checkout -q -B exact main
+  echo "exact" >> src/app.ts
+  git diff -U0 --text > "$work/exact.diff"
+  git add -A && git commit -qF "$work/exact.diff"
   git checkout -q -B symlink main
   ln -s docs .claude
   git add -A && git commit -qm symlink
@@ -100,7 +104,7 @@ exec_full() {
 }
 exec_text() {
   local f="$work/exec-text-$1.json"
-  cr_exec "$f" "$WS" '[]' "$(cd "$repo" && git diff --text "main...$1")" success 'git diff --text origin/main...HEAD'
+  cr_exec "$f" "$WS" '[]' "$(cd "$repo" && git diff --text "main...$1")" success '.claude-review-tools/scripts/claude-review-show.sh diff'
   echo "$f"
 }
 
@@ -327,12 +331,21 @@ go attrbig "$CLEAN" "$(exec_text attrbig)"
 ok "a -diff file still counts toward the size cap" refused
 ok "the cap reason gives the numbers" said 'over the cap of 20'
 
-go t1 "$CLEAN" "$(cr_exec "$work/hdr.json" "$WS" '[]' "$(cd "$repo" && git diff main...t1 | grep '^diff --git')" success 'git diff origin/main...HEAD | grep "^diff --git"'; echo "$work/hdr.json")"
+go t1 "$CLEAN" "$(cr_exec "$work/hdr.json" "$WS" '[]' "$(cd "$repo" && git diff main...t1 | grep '^diff --git')" success '.claude-review-tools/scripts/claude-review-show.sh diff | grep "^diff --git"'; echo "$work/hdr.json")"
 ok "headers filtered out of a diff with grep are not coverage" refused
-go t1 "$CLEAN" "$(cr_exec "$work/piped.json" "$WS" '[]' "$(cd "$repo" && git diff main...t1)" success 'git diff origin/main...HEAD | head -50'; echo "$work/piped.json")"
+go t1 "$CLEAN" "$(cr_exec "$work/piped.json" "$WS" '[]' "$(cd "$repo" && git diff main...t1)" success '.claude-review-tools/scripts/claude-review-show.sh diff | head -50'; echo "$work/piped.json")"
 ok "a piped command is not credited even with the whole diff in its output" refused
-go t1 "$CLEAN" "$(cr_exec "$work/chain.json" "$WS" '[]' "$(cd "$repo" && git diff main...t1)" success 'git diff origin/main...HEAD; echo done'; echo "$work/chain.json")"
+go t1 "$CLEAN" "$(cr_exec "$work/chain.json" "$WS" '[]' "$(cd "$repo" && git diff main...t1)" success '.claude-review-tools/scripts/claude-review-show.sh diff; echo done'; echo "$work/chain.json")"
 ok "a chained command is not credited" refused
+go t1 "$CLEAN" "$(cr_exec "$work/plain.json" "$WS" '[]' "$(cd "$repo" && git diff main...t1)" success 'git diff origin/main...HEAD'; echo "$work/plain.json")"
+ok "a plain git diff is not credited, only the fixed wrapper is" refused
+go t1 "$CLEAN" "$(cr_exec "$work/plainlog.json" "$WS" '[]' "$(cd "$repo" && git log -p main..t1)" success 'git log -p origin/main..HEAD'; echo "$work/plainlog.json")"
+ok "a plain git log -p is not credited either" refused
+go exact "$CLEAN" "$(cr_exec "$work/exactlog.json" "$WS" '[]' "$(cd "$repo" && git log -1 --format=%B exact)" success 'git log -1 --format=%B origin/main..HEAD'; echo "$work/exactlog.json")"
+ok "a commit message holding the exact real hunk text is not coverage" refused
+ok "the file stays unseen" test "$(ledger '.files[] | select(.path == "src/app.ts") | .status')" = unseen
+go exact "$CLEAN" "$(exec_full exact)"
+ok "the same PR is approved with the real wrapper diff" approved
 go t1 "$CLEAN" "$(cr_exec "$work/cut.json" "$WS" '[]' "$(cd "$repo" && git diff main...t1 | head -6)"; echo "$work/cut.json")"
 ok "a diff cut before its changed lines is not coverage" refused
 go fake "$CLEAN" "$(cr_exec "$work/log.json" "$WS" '[]' "$(cd "$repo" && git log -1 --format=%B fake)" success 'git log -1 --format=%B origin/main..HEAD'; echo "$work/log.json")"
@@ -380,5 +393,13 @@ ok "the run still approves with the token set" approved
 ok "git was called" test -s "$GITLOG"
 ok "git never sees a token in its environment" bash -c '[ "$(sort -u "$1")" = "unset:unset" ]' _ "$GITLOG"
 ok "gh is handed the token" grep -q '^sekret$' "$TOKLOG"
+
+T_ANT="sk-""ant-oat01-AbCdEf123456_xyzQ"
+T_GHS="gh""s_abcdefghijklmnopqrstuv0123456789"
+LEAK=$(jq -n -c --arg t "evidence $T_ANT and $T_GHS" '{summary: $t, findings: [{path: "src/app.ts", start_line: 11, end_line: 11, category: "logic", severity: "nit", trigger: $t, rule_quote: "", evidence: $t}]}')
+go t1 "$LEAK" "$(exec_full t1)"
+ok "a token-shaped string from the model is not posted in the comment" bash -c '! grep -q -e "$1" -e "$2" "$3"' _ "$T_ANT" "$T_GHS" "$COMMENT"
+ok "nor stored in the ledger artifact" bash -c '! grep -q -e "$1" -e "$2" "$3"' _ "$T_ANT" "$T_GHS" "$work/ledger.json"
+ok "the redaction does not change the outcome" approved
 
 [ "$failures" -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }

@@ -189,6 +189,7 @@ build_ledger() {
   scoped=$(findings_scope "$FINDINGS" "$RANGES")
   EXEC=$(exec_log_analyze "$EXECUTION_FILE" "$LOG_WORKSPACE")
   LEDGER=$(ledger_build "$files" "$EXEC" "$scoped" "$(errors_json)" "$POLICY" "$SUMMARY" "$REPO" "$PR" "$EXPECTED_SHA" "$BASE_REV" "$CHANGES")
+  LEDGER=$(printf '%s' "$LEDGER" | jq -c -L "$CR_LIB_DIR" 'include "redact"; .review_summary |= redact | .findings |= map(redact_finding)')
   outcome=$(printf '%s' "$LEDGER" | outcome_compute)
   LEDGER=$(printf '%s' "$LEDGER" | jq -c --argjson outcome "$outcome" '. + {outcome: $outcome}')
 }

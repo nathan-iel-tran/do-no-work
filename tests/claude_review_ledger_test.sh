@@ -27,7 +27,7 @@ analyze() { exec_log_analyze "$1" "$WS"; }
 field() { jq -c "$2" <<< "$1"; }
 
 exec_for() {
-  local name="$1" diff="$2" cmd="${3:-git diff origin/main...HEAD}" reads="${4:-[]}"
+  local name="$1" diff="$2" cmd="${3:-.claude-review-tools/scripts/claude-review-show.sh diff}" reads="${4:-[]}"
   cr_exec "$TMP/$name.json" "$WS" "$reads" "$diff" success "$cmd"
   analyze "$TMP/$name.json"
 }
@@ -36,7 +36,7 @@ A_DIFF="$(cr_header src/a.ts)"
 B_DIFF="$(cr_header src/b.ts)"
 
 R=$(exec_for plain "$A_DIFF
-$B_DIFF" "git diff origin/main...HEAD" '["src/r.ts"]')
+$B_DIFF" ".claude-review-tools/scripts/claude-review-show.sh diff" '["src/r.ts"]')
 eq "exec log: state ok" '"ok"' "$(field "$R" .state)"
 eq "exec log: Read paths are made relative to the workspace" '"src/r.ts"' "$(field "$R" '.reads[0].path')"
 eq "exec log: a Read with no window covers the first 2000 lines" '[1,2000]' "$(field "$R" '.reads[0] | [.start, .end]')"
@@ -111,12 +111,15 @@ R=$(exec_for spaced "diff --git a/src/x b/y.ts b/src/x b/y.ts
 +y")
 eq "exec log: a path containing ' b/' is read whole from the header" '["src/x b/y.ts"]' "$(field "$R" '.shown | keys')"
 
-for pair in "pipe:git diff origin/main...HEAD | head -50" "grep:git diff origin/main...HEAD | grep '^diff --git'" "chain:git diff origin/main...HEAD; echo hi" "and:git diff origin/main...HEAD && echo hi" \
-  "subshell:git diff \$(echo origin/main)...HEAD" "backtick:git diff \`echo origin/main\`...HEAD" "redirect:git diff origin/main...HEAD > /tmp/x" "show:git show HEAD" "cat:cat patch.diff" "echo:echo hi" "cd:cd /tmp && git diff"; do
+W=.claude-review-tools/scripts/claude-review-show.sh
+for pair in "pipe:$W diff | head -50" "grep:$W diff | grep '^diff --git'" "chain:$W diff; echo hi" "and:$W diff && echo hi" \
+  "subshell:$W diff \$(echo src/a.ts)" "backtick:$W diff \`echo src/a.ts\`" "redirect:$W diff > /tmp/x" "stat:$W stat" "other:$W show" \
+  "plaingitdiff:git diff origin/main...HEAD" "plaingitlog:git log -p origin/main..HEAD" "plaingitlogb:git log --format=%B origin/main..HEAD" "show:git show HEAD" \
+  "diffnoindex:git diff --no-index /dev/null src/a.ts" "cat:cat patch.diff" "echo:echo hi" "cd:cd /tmp && $W diff" "otherdir:scripts/claude-review-show.sh diff"; do
   R=$(exec_for "cmd_${pair%%:*}" "$A_DIFF" "${pair#*:}")
   eq "exec log: ${pair#*:} is not credited" '{}' "$(field "$R" .shown)"
 done
-for pair in "diff:git diff origin/main...HEAD" "text:git diff --text --no-renames origin/main...HEAD -- src/a.ts" "log:git log -p origin/main..HEAD" "quoted:git diff origin/main...HEAD -- 'src/*.ts'"; do
+for pair in "diff:$W diff" "path:$W diff src/a.ts" "log:$W log" "quoted:$W diff 'src/a.ts' \"src/b.ts\"" "dotslash:./$W diff"; do
   R=$(exec_for "ok_${pair%%:*}" "$A_DIFF" "${pair#*:}")
   eq "exec log: ${pair#*:} is credited" '["src/a.ts"]' "$(field "$R" '.shown | keys')"
 done
@@ -128,15 +131,15 @@ jq -n --arg ws "$WS" '[{type:"system",subtype:"init",cwd:$ws},
   {type:"user",message:{content:[{type:"tool_result",tool_use_id:"x2",content:"root"}]}},
   {type:"assistant",message:{content:[{type:"tool_use",id:"x3",name:"Grep",input:{pattern:"foo",path:($ws+"/src/g.ts")}}]}},
   {type:"user",message:{content:[{type:"tool_result",tool_use_id:"x3",content:"src/g.ts:1:foo"}]}},
-  {type:"assistant",message:{content:[{type:"tool_use",id:"x4",name:"Bash",input:{command:"git diff origin/main...HEAD"}}]}},
-  {type:"user",message:{content:[{type:"tool_result",tool_use_id:"x4",is_error:true,content:"fatal: bad revision"}]}},
+  {type:"assistant",message:{content:[{type:"tool_use",id:"x4",name:"Bash",input:{command:".claude-review-tools/scripts/claude-review-show.sh diff src/zzz.ts"}}]}},
+  {type:"user",message:{content:[{type:"tool_result",tool_use_id:"x4",is_error:true,content:"claude-review-show: not a file this pull request changes: src/zzz.ts"}]}},
   {type:"assistant",message:{content:[{type:"tool_use",id:"x5",name:"Read",input:{file_path:"./src/never_answered.ts"}}]}},
   {type:"result",subtype:"success",is_error:false}]' > "$TMP/e4.json"
 E4=$(analyze "$TMP/e4.json")
 eq "exec log: a Read that errored is not a read" '["/etc/passwd"]' "$(field "$E4" '[.reads[].path]')"
 eq "exec log: a Read outside the workspace stays outside" '"/etc/passwd"' "$(field "$E4" '.reads[0].path')"
 eq "exec log: Grep is recorded but is not a read" '["src/g.ts"]' "$(field "$E4" .greps)"
-eq "exec log: a git diff that errored shows nothing" '{}' "$(field "$E4" .shown)"
+eq "exec log: a wrapper call that errored shows nothing" '{}' "$(field "$E4" .shown)"
 
 cr_exec "$TMP/e5.json" "$WS" '[]' "$A_DIFF" error_max_turns
 eq "exec log: a run that hit max turns is unfinished" '"unfinished"' "$(field "$(analyze "$TMP/e5.json")" .state)"
@@ -301,7 +304,19 @@ eq "ledger: summary counts the skipped and the unseen" '[1,1]' "$(field "$L" '.s
 
 BIG='{"src/a.ts":[["+",2500,"x"]],"src/b.ts":[]}'
 BIGFILES=$(jq -c -n '[{path:"src/a.ts",tier:"T1",skip_reason:null,review_config:false,lines_changed:1},{path:"src/b.ts",tier:"T1",skip_reason:null,review_config:false,lines_changed:0}]')
+LONG_OK=$(printf 'x%.0s' $(seq 1 2000))
+LONG_BAD="${LONG_OK}y"
+long_build() {
+  ledger_build "$BIGFILES" '{"state":"ok","reads":[{"path":"src/a.ts","start":1,"end":2000}],"greps":[],"shown":{},"headers":["src/b.ts"]}' '[]' '[]' "$DEF" s o/r 7 abc main "$1"
+}
+
 big_build() { ledger_build "$BIGFILES" "$1" '[]' '[]' "$DEF" s o/r 7 abc main "$BIG"; }
+L=$(long_build "{\"src/a.ts\":[[\"+\",5,\"$LONG_OK\"]],\"src/b.ts\":[]}")
+eq "ledger: a Read credits an added line of exactly 2000 characters" '"read"' "$(status_of "$L" src/a.ts)"
+L=$(long_build "{\"src/a.ts\":[[\"+\",5,\"$LONG_BAD\"]],\"src/b.ts\":[]}")
+eq "ledger: a Read never credits an added line over 2000 characters, which the Read tool cuts" '"unseen"' "$(status_of "$L" src/a.ts)"
+L=$(ledger_build "$BIGFILES" "$(jq -c -n --arg t "$LONG_BAD" '{state:"ok",reads:[],greps:[],shown:{"src/a.ts":[["+",5,$t]]},headers:["src/a.ts","src/b.ts"]}')" '[]' '[]' "$DEF" s o/r 7 abc main "{\"src/a.ts\":[[\"+\",5,\"$LONG_BAD\"]],\"src/b.ts\":[]}")
+eq "ledger: the same long line is covered when the diff shows it" '"diff_seen"' "$(status_of "$L" src/a.ts)"
 L=$(big_build '{"state":"ok","reads":[{"path":"src/a.ts","start":1,"end":2000}],"greps":[],"shown":{},"headers":[]}')
 eq "ledger: a Read stopping at line 2000 does not cover line 2500" '"unseen"' "$(status_of "$L" src/a.ts)"
 L=$(big_build '{"state":"ok","reads":[{"path":"src/a.ts","start":2400,"end":2599}],"greps":[],"shown":{},"headers":[]}')

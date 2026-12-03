@@ -130,6 +130,23 @@ body_f=$(render "$(jq -c --arg m "$MARKER" --argjson f "$FORGED" '.review_summar
 check "render: model and path text cannot forge the hidden marker" "[ \"\$(printf '%s\n' \"\$body_f\" | grep -c '<!-- claude-review sha=')\" = 1 ] && [[ \"\$(printf '%s\n' \"\$body_f\" | tail -1)\" == '<!-- claude-review sha=abc123 outcome=needs-human -->' ]]"
 check "render: no HTML comment can be opened by model text" "[ \"\$(printf '%s\n' \"\$body_f\" | grep -c '<!--')\" = 1 ]"
 
+T_ANT="sk-""ant-oat01-AbCdEf123456_xyzQ"
+T_GHP="gh""p_abcdefghijklmnopqrstuv0123456789"
+T_GHO="gh""o_abcdefghijklmnopqrstuv0123456789"
+T_GHS="gh""s_abcdefghijklmnopqrstuv0123456789"
+T_PAT="github""_pat_11ABCDEFG0abcdefghijKLMN_opqrstuvwxyz"
+T_AWS="AK""IAABCDEFGHIJKLMNOP"
+T_B64="QmFzZTY0TG9va3NMaWtlQVNlY3JldFZhbHVlMTIzNDU2Nzg5MA"
+ALL="$T_ANT $T_GHP $T_GHO $T_GHS $T_PAT $T_AWS $T_B64"
+LEAKY=$(jq -c --arg t "$ALL" '. + {id:"f1", in_diff:true, severity:"important", trigger:$t, evidence:$t, rule_quote:$t}' <<< "$F")
+body_s=$(render "$(jq -c --arg t "$ALL" --argjson f "$LEAKY" '.review_summary = $t | .findings = [$f]' <<< "$L0")")
+for t in "$T_ANT" "$T_GHP" "$T_GHO" "$T_GHS" "$T_PAT" "$T_AWS" "$T_B64"; do
+  check "render: ${t:0:6}... shaped secret is not posted" "[[ \"\$body_s\" != *'$t'* ]]"
+done
+check "render: the redaction is visible" "[[ \"\$body_s\" == *'[redacted]'* ]]"
+check "render: a commit id is not mistaken for a secret" "[[ \"\$body_s\" == *'Reviewed commit: \`abc123\`'* ]]"
+SHA40="0123456789abcdef0123456789abcdef01234567"
+check "render: a 40-character commit id in model text is kept" "[[ \"\$(render \"\$(jq -c --arg t \"fixed in $SHA40\" '.review_summary = \$t' <<< \"\$L0\")\")\" == *'$SHA40'* ]]"
 MANY=$(jq -c -n --argjson f "$FIND_NIT" '[range(0;40) | $f]')
 body_m=$(render "$(ledger_with "$L0" ".findings=$MANY")")
 check "render: long finding lists are capped" "[[ \"\$body_m\" == *'and 15 more in the ledger artifact'* ]]"

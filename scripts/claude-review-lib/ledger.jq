@@ -10,12 +10,13 @@ $files[0] as $fl
   def missing($f): (shown_keys($f)) as $k | [real($f)[] | select($k[key] | not)];
   def reads_of($f): [$x.reads[] | select(.path == $f.path)];
   def in_reads($f; $n): any(reads_of($f)[]; .start <= $n and $n <= .end);
+  def readable($e): ($e[2] | length) <= 2000;
   def header_seen($f): any($x.headers[]; . == $f.path);
   def diff_covered($f):
     if (real($f) | length) == 0 then header_seen($f) else (missing($f) | length) == 0 end;
   def read_covered($f):
     if (real($f) | length) == 0 then (reads_of($f) | length) > 0
-    else all(missing($f)[]; .[0] == "+" and in_reads($f; .[1])) end;
+    else all(missing($f)[]; .[0] == "+" and readable(.) and in_reads($f; .[1])) end;
   def grepped($f): any($x.greps[]; . == $f.path);
   def status($f):
     if $f.skip_reason != null then "skipped"

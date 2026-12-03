@@ -7,5 +7,5 @@ outcome_compute() {
 }
 
 render_comment() {
-  jq -r -f "$CR_LIB_DIR/render.jq"
+  jq -r -L "$CR_LIB_DIR" -f "$CR_LIB_DIR/render.jq"
 }

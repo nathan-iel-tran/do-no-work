@@ -27,6 +27,7 @@
     ".github/workflows/claude-review.yml",
     "scripts/claude-review-verdict.sh",
     "scripts/claude-review-inputs.sh",
+    "scripts/claude-review-show.sh",
     "scripts/claude-review-lib/**"
   ]
 }

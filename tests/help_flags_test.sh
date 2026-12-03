@@ -5,7 +5,7 @@ fail=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
 for s in install.sh scripts/changelog.sh scripts/public-safety-check.sh scripts/install-manifest.sh \
-  scripts/claude-review-verdict.sh scripts/claude-review-inputs.sh scripts/review-eval/review-eval tests/run-all.sh \
+  scripts/claude-review-verdict.sh scripts/claude-review-inputs.sh scripts/claude-review-show.sh scripts/review-eval/review-eval tests/run-all.sh \
   claude/skills/tighten/scripts/preflight.sh claude/skills/tighten/scripts/sync-check.sh; do
   out="$(cd "$REPO" && bash "$s" --help 2>&1)" && rc=0 || rc=$?
   check "$s --help exits 0" "[ $rc -eq 0 ]"

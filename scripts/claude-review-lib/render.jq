@@ -1,3 +1,5 @@
+include "redact";
+
 def flat: tostring | gsub("[\\r\\n\\t]+"; " ") | gsub("`"; "'");
 def cap($n): if length > $n then .[:$n] + "..." else . end;
 def code($n): "`" + (flat | cap($n)) + "`";
@@ -8,7 +10,8 @@ def where:
   else "\(.path):\(.start_line)-\(.end_line)" end;
 
 def finding_line:
-  "- \(.severity) \(.category) " + (where | code) + " " + (.trigger | code)
+  redact_finding
+  | "- \(.severity) \(.category) " + (where | code) + " " + (.trigger | code)
   + (if .rule_quote != "" then " Rule: " + (.rule_quote | code) else "" end)
   + (if .evidence != "" then " Evidence: " + (.evidence | code) else "" end);
 
@@ -45,7 +48,7 @@ def neutralise_markers: gsub("<!--"; "<! --") | gsub("-->"; "-- >");
   "**Outcome: \(.outcome.decision)**",
   "",
   coverage,
-  (if .review_summary == "" then empty else "", "Reviewer summary (model output, untrusted):", "", "```text", (.review_summary | gsub("`"; "'") | cap(1500)), "```" end)
+  (if .review_summary == "" then empty else "", "Reviewer summary (model output, untrusted):", "", "```text", (.review_summary | redact | gsub("`"; "'") | cap(1500)), "```" end)
 ]
 + reasons_block
 + findings_block

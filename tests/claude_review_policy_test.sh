@@ -24,7 +24,7 @@ for p in src/auth/login.ts auth/login.ts src/auth.ts src/session.ts lib/token.go
   app/billing/invoice.ts app/payments/charge.ts db/migrations/001_init.sql queries/report.sql \
   .github/workflows/ci.yml infra/main.tf modules/db.tfvars Dockerfile svc/Dockerfile docker-compose.yml \
   compose.yaml .claude/settings.json .claude/notes.md CLAUDE.md packages/x/CLAUDE.md claude/hooks/gate.sh \
-  .github/review-policy.json scripts/claude-review-verdict.sh scripts/claude-review-lib/ledger.sh; do
+  .github/review-policy.json scripts/claude-review-verdict.sh scripts/claude-review-show.sh scripts/claude-review-lib/ledger.sh; do
   check "default T2: $p" "tier_is T2 '$p'"
 done
 

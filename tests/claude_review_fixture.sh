@@ -1,7 +1,7 @@
 #!/bin/bash
 
 cr_exec() {
-  jq -n --arg ws "$2" --argjson reads "$3" --arg diff "$4" --arg sub "${5:-success}" --arg cmd "${6:-git diff origin/main...HEAD}" '
+  jq -n --arg ws "$2" --argjson reads "$3" --arg diff "$4" --arg sub "${5:-success}" --arg cmd "${6:-.claude-review-tools/scripts/claude-review-show.sh diff}" '
     def use($id; $name; $input): {type: "assistant", message: {content: [{type: "tool_use", id: $id, name: $name, input: $input}]}};
     def res($id; $text): {type: "user", message: {content: [{type: "tool_result", tool_use_id: $id, content: $text}]}};
     def read_input: if type == "string" then {file_path: ($ws + "/" + .)} else {file_path: ($ws + "/" + .path)} + del(.path) end;
