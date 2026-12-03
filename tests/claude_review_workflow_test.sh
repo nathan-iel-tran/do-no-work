@@ -88,6 +88,7 @@ printf '[{"text":"%s %s"}]' "$T_ANT" "$T_GHS" > "$collect_tmp/exec.json"
 ok "the raw artifact is redacted: no token-shaped string in the structured output" bash -c '! grep -q -e "$1" "$2"' _ "$T_ANT" "$collect_tmp/claude-review-raw/structured-output.json"
 ok "the raw artifact is redacted: no token-shaped string in the execution file" bash -c '! grep -q -e "$1" -e "$2" "$3"' _ "$T_ANT" "$T_GHS" "$collect_tmp/claude-review-raw/execution.json"
 ok "the redacted raw files are still valid JSON" bash -c 'jq -e . "$1/claude-review-raw/structured-output.json" "$1/claude-review-raw/execution.json" > /dev/null' _ "$collect_tmp"
+ok "the Read and Grep tools are denied the checkout's .git, where the action stores its token" bash -c 'grep -qE "disallowedTools .*Read\(\.git/\*\*\),Grep\(\.git/\*\*\)" <<< "$1"' _ "$(step analyze 'Claude review')"
 ok "the model step makes allowedTools an allowlist" bash -c 'grep -q -- "--permission-mode dontAsk" <<< "$1"' _ "$(step analyze 'Claude review')"
 
 ok "only the model job is handed the Claude token value" test "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$GATE$REVIEW")" = 0 -a "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$ANALYZE")" = 1

@@ -529,7 +529,7 @@ Computes the review outcome in code and applies `REVIEWED` or `needs-human`. The
 <summary>Details and examples</summary>
 
 - Reads the model's `{summary, findings[]}`, the action's execution file and the diff at the pinned SHAs (`BASE_REV...EXPECTED_SHA`), and reads the risk policy from `POLICY_REV` (the repository's default branch).
-- Builds `ledger.json` itself: per file tier, lines, status (`skipped`, `diff_seen`, `read`, `unseen`). A file is `diff_seen` when plain `git diff` or `git log` output in the execution file shows every one of its changed lines, and `read` when Read windows cover the rest (a Read shows added lines only; deleted lines need the diff). Binary means a NUL byte in the blob, never a `.gitattributes` setting. Findings outside the diff are listed, and an `important` or `security` one needs a human.
+- Builds `ledger.json` itself: per file tier, lines, status (`skipped`, `diff_seen`, `read`, `unseen`). A file is `diff_seen` when the reviewer's `claude-review-show.sh diff` or `log` output in the execution file shows every one of its changed lines, and `read` when Read windows cover the rest (a Read shows added lines only; deleted lines need the diff). Binary means a NUL byte in the blob, never a `.gitattributes` setting. Findings outside the diff are listed, and an `important` or `security` one needs a human.
 - `REVIEWED` only when the tier is not T2, no in-diff finding is `important`, the ledger is complete, the diff is under the cap and the PR leaves the review workflow, scripts and policy alone. Otherwise it removes `REVIEWED`, creates and applies `needs-human`, and lists every reason in the comment.
 - Reads `GH_TOKEN` once and hands it only to `gh`; every `git` call runs with fsmonitor, hooks, attributes file and external diff neutralised.
 - Fails closed with `needs-human` and exit 1 on a malformed or missing result, a failed model job, an unreadable policy, a missing or unparseable execution file, or an unexpected error. A PR head that moved, a base branch that changed since the run started, or a PR that cannot be read, is a `needs-human` outcome in the comment and ledger, but the labels are left alone and it exits 1. Model text in the comment cannot forge the hidden marker.
@@ -557,6 +557,25 @@ Writes the PR title, body and commit messages to fenced files the reviewer reads
 - Recreates `<out-dir>` first, so a symlink the PR committed there is never written through.
 - Env: `PR_TITLE`, `PR_BODY`, `BASE_REV`, `HEAD_SHA`.
 - Test: `tests/claude_review_inputs_test.sh`.
+
+</details>
+
+### `claude-review-show.sh`
+
+The reviewer's only Bash command: prints the pull request's diff, diffstat or log for changed file paths.
+
+| When it runs | Called by Claude in the `analyze` job of the [`claude-review` workflow](config.md#claude-review); loaded from `tools-ref` |
+|---|---|
+| **Disable** | Part of the workflow |
+| **Source** | [`scripts/claude-review-show.sh`](../scripts/claude-review-show.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `claude-review-show.sh diff|stat|log [path ...]`. Every path must be a file the PR changes; any option, revision or other path is refused with exit 2. The range is `REVIEW_BASE_REV...REVIEW_HEAD_SHA`, set by the workflow.
+- Why it exists: `Bash(git diff:*)` and `Bash(git log:*)` take any arguments, so `git log --output=<file>` writes author-controlled text anywhere and `git diff --no-index` reads any path. The wrapper is the one Bash rule the model gets.
+- Runs git with a cleared environment (no token), no global config, no pager, literal pathspecs, and fsmonitor, hooks, attributes file and external diff off. `diff` and `log` print text (no rename detection); only their output earns coverage in the ledger.
+- Test: `tests/claude_review_show_test.sh`.
 
 </details>
 

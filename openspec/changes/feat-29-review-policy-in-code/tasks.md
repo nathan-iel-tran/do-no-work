@@ -20,3 +20,4 @@
 - [x] 4.2 `scripts/claude-review-lib/{git.sh,diff-parse.jq}`, hunk-level coverage in `exec-log.jq` and `ledger.jq`, `POLICY_REV` and `EXPECTED_BASE_REF`, token handling in `claude-review-verdict.sh`, recreated input directory in `claude-review-inputs.sh`
 - [x] 4.3 Workflow: wipe step per job, token only on the verdict step, policy from the default branch, `edited` trigger in `review.yml` and the caller template, `dontAsk`, `Read` denied under `/proc`
 - [x] 4.4 Spec deltas, design and docs updated; `openspec validate --all --strict`
+- [x] 4.5 Tool sandbox: `scripts/claude-review-show.sh` as the only Bash rule, `Read(.git/**)` and `Grep(.git/**)` denied, wrapper-only coverage credit, token-shape redaction, no coverage for Read lines over 2000 characters (`tests/claude_review_show_test.sh` and the verdict, ledger, outcome and workflow suites)

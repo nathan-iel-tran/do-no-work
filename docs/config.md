@@ -47,7 +47,7 @@ Reusable workflow: Claude reviews the PR read-only and returns findings; code, n
 Three jobs:
 
 1. `gate` (`pull-requests: write`): removes `REVIEWED` and `needs-human` if present on every run (a push, a retarget or an edit), then skips forks, drafts and PRs without the secret (Dependabot). A human labels those.
-2. `analyze` (`contents: read` only, no `GH_TOKEN`): wipes the workspace, checks out the PR head and a trusted copy of the review scripts from `tools-ref`, saves the PR title, body and commit messages to fenced files, and runs Claude read-only (Read, Grep, Glob, `git diff`, `git log`; max 30 turns; `--permission-mode dontAsk` so those tools are an allowlist; `Read` denied under `/proc`, where the process environment lives). Claude returns `{summary, findings[]}` and no verdict. The raw output and the action's execution file are uploaded for one day.
+2. `analyze` (`contents: read` only, no `GH_TOKEN`): wipes the workspace, checks out the PR head and a trusted copy of the review scripts from `tools-ref`, saves the PR title, body and commit messages to fenced files, and runs Claude read-only (Read, Grep, Glob and one Bash rule, [`claude-review-show.sh`](scripts.md#claude-review-showsh), which takes only changed file paths; max 30 turns; `--permission-mode dontAsk` so those tools are an allowlist; `Read` denied under `/proc`, where the process environment lives, and `Read` and `Grep` under `.git`, where the action keeps its token). Claude returns `{summary, findings[]}` and no verdict. The raw output and the action's execution file are uploaded for one day.
 3. `review` (`pull-requests: write`; runs even when `analyze` failed): wipes the workspace, then runs [`claude-review-verdict.sh`](scripts.md#claude-review-verdictsh) from `tools-ref`, which posts one comment and applies `REVIEWED` or `needs-human`, then uploads `ledger.json` as artifact `claude-review-ledger-<head sha>`.
 
 The model job has no write token: the action stores its token in the checkout's git config, where the model's `Read` can see it, so that token is read-only. Only trusted code from `tools-ref` posts comments and labels.
@@ -56,7 +56,7 @@ The model job has no write token: the action stores its token in the checkout's 
 
 - the risk tier is not T2 ([policy file](#review-policyjson) below)
 - no finding in the diff has severity `important`
-- every changed line of every file, except lockfile, generated, vendored and binary ones, was shown by plain `git diff`/`git log` output or, for added lines, inside a Read window (the ledger is built from the execution file, not from the model's report; piped, chained or filtered commands and a preview of output saved to a file count only for the lines they actually show, so the reviewer runs `git diff --text --no-renames` per few paths)
+- every changed line of every file, except lockfile, generated, vendored and binary ones, was shown by the reviewer's `claude-review-show.sh diff`/`log` output or, for added lines (not over 2000 characters), inside a Read window (the ledger is built from the execution file, not from the model's report; piped, chained or filtered commands and a preview of output saved to a file count only for the lines they actually show, so the reviewer runs `git diff --text --no-renames` per few paths)
 - the diff is at most `max_changed_lines` (default 2000) outside skipped files
 - the PR changes none of the review workflow, review scripts or policy file
 - the PR head still equals the commit that was reviewed and its base branch is the one the run started on

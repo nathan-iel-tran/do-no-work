@@ -119,7 +119,7 @@ It opens one `NO-TICKET-review-pin-<short>` PR per repo, refreshes an open one (
 `.github/workflows/claude-review.yml` is a reusable workflow. On each PR:
 
 1. It removes `REVIEWED` and `needs-human`.
-2. Claude reviews the diff read-only (Read/Grep/Glob, `git diff`/`git log`) and returns findings, never a verdict.
+2. Claude reviews the diff read-only (Read/Grep/Glob and one fixed Bash wrapper, `scripts/claude-review-show.sh`, that takes only changed file paths) and returns findings, never a verdict.
 3. Code builds a coverage ledger from the model's tool calls and applies the risk policy.
 4. It posts one comment and adds either `REVIEWED` (only for the same head commit) or `needs-human`.
 
