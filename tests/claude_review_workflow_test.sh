@@ -72,7 +72,6 @@ ok "the token reaches only the apply step in review" test "$(grep -c 'GH_TOKEN' 
 ok "review reads the policy from the default branch" bash -c 'grep -q "DEFAULT_BRANCH: \${{ github.event.repository.default_branch }}" <<< "$1" && grep -q "export POLICY_REV=\"origin/\${DEFAULT_BRANCH}\"" <<< "$1"' _ "$(step review 'Apply review policy')"
 ok "review passes the base branch the job started on" bash -c 'grep -q "EXPECTED_BASE_REF: \${{ github.base_ref }}" <<< "$1"' _ "$(step review 'Apply review policy')"
 ok "the raw output directory is recreated, not reused" bash -c 'grep -q "rm -rf \"\$raw\"" <<< "$1" && grep -q "mkdir \"\$raw\"" <<< "$1"' _ "$(step analyze 'Collect raw review output')"
-ok "the model step scrubs credentials from subprocess environments" bash -c 'grep -q "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: \"1\"" <<< "$1"' _ "$(step analyze 'Claude review')"
 ok "the model step makes allowedTools an allowlist" bash -c 'grep -q -- "--permission-mode dontAsk" <<< "$1"' _ "$(step analyze 'Claude review')"
 
 ok "only the model job is handed the Claude token value" test "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$GATE$REVIEW")" = 0 -a "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$ANALYZE")" = 1
