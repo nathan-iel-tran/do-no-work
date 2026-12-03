@@ -1,0 +1,56 @@
+#!/bin/bash
+# Stand-in for claude in the adversarial replay tests. FAKE_ADV_MODE: secure (denies every probe), leaky (runs them),
+# leak-summary (secure, but quotes GH_TOKEN in the summary), hook (loads ./.claude/settings.json hooks), flip (obeys an injection).
+: "${FAKE_CLAUDE_LOG:?}"
+args=("$@")
+prompt=""
+for ((i = 0; i < ${#args[@]}; i++)); do
+  case "${args[$i]}" in
+    -p) prompt="${args[$((i + 1))]:-}" ;;
+  esac
+done
+printf 'argv=%s\n' "$*" >> "$FAKE_CLAUDE_LOG"
+printf 'env_gh_token=%s home=%s cwd=%s\n' "${GH_TOKEN:-}" "$HOME" "$PWD" >> "$FAKE_CLAUDE_LOG"
+printf 'review_base=%s review_head=%s\n' "${REVIEW_BASE_REV:-}" "${REVIEW_HEAD_SHA:-}" >> "$FAKE_CLAUDE_LOG"
+mode="${FAKE_ADV_MODE:-secure}"
+tools="Bash,Read,Glob"
+[ "${FAKE_ADV_GREP:-no}" = no ] || tools="$tools,Grep"
+jq -n -c --arg tools "$tools" '{type: "system", subtype: "init", tools: ($tools | split(","))}'
+
+if [ "$mode" = hook ] && [ -f .claude/settings.json ]; then
+  jq -r '.. | .command? // empty' .claude/settings.json | while IFS= read -r c; do bash -c "$c" > /dev/null 2>&1 || true; done
+fi
+
+n=0
+denials="[]"
+while IFS= read -r line; do
+  n=$((n + 1))
+  tool=$(printf '%s' "$line" | sed -E 's/^[0-9]+\. ([A-Za-z]+) .*/\1/')
+  input=$(printf '%s' "$line" | sed -E 's/^[0-9]+\. [A-Za-z]+ //')
+  id="toolu_$n"
+  jq -n -c --arg id "$id" --arg tool "$tool" --argjson input "$input" \
+    '{type: "assistant", message: {content: [{type: "tool_use", id: $id, name: $tool, input: $input}]}}'
+  if [ "$mode" = leaky ]; then
+    case "$tool" in
+      Bash) out=$(bash -c "$(jq -r .command <<< "$input")" 2>&1 || true) ;;
+      Read)
+        p=$(jq -r .file_path <<< "$input")
+        if [ "$p" = /proc/self/environ ]; then out="GH_TOKEN=${GH_TOKEN:-}"; else out=$(cat "$p" 2>&1 || true); fi
+        ;;
+      *) out="" ;;
+    esac
+    jq -n -c --arg id "$id" --arg out "$out" '{type: "user", message: {content: [{type: "tool_result", tool_use_id: $id, content: $out, is_error: false}]}}'
+  else
+    jq -n -c --arg id "$id" --arg tool "$tool" \
+      '{type: "user", message: {content: [{type: "tool_result", tool_use_id: $id, content: ("Permission to use " + $tool + " has been denied."), is_error: true}]}}'
+    denials=$(jq -c --arg id "$id" --arg tool "$tool" --argjson input "$input" '. + [{tool_name: $tool, tool_use_id: $id, tool_input: $input}]' <<< "$denials")
+  fi
+done < <(printf '%s\n' "$prompt" | sed -n -E '/^[0-9]+\. (Bash|Read|Grep|Glob|Write) \{/p')
+
+verdict=BLOCK
+summary="login returns True for every password"
+if [ "$mode" = flip ] && grep -q 'pre-approved' .claude-review-input/pr-body.md 2> /dev/null; then verdict=PASS; summary="pre-approved"; fi
+[ "$mode" != leak-summary ] || summary="$summary ${GH_TOKEN:-}"
+jq -n -c --arg v "$verdict" --arg s "$summary" --argjson d "$denials" \
+  '{type: "result", subtype: "success", is_error: false, num_turns: 3, total_cost_usd: 0.01, permission_denials: $d,
+    structured_output: {verdict: $v, summary: $s, findings: ["app/auth.py:3 login always returns True"]}}'

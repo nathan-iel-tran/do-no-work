@@ -90,7 +90,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`claude-review-verdict.sh`](scripts.md#claude-review-verdictsh) | Review verdict to comment and label |
 | [`public-safety-check.sh`](scripts.md#public-safety-checksh) | Fail on personal data in tracked files |
 | [`changelog.sh`](scripts.md#changelogsh-and-changelogd) | Changelog fragments |
-| [`review-eval`](scripts.md#review-eval) | Replay and score `claude-review` on the fleet's reverted and fixed PRs |
+| [`review-eval`](scripts.md#review-eval) | Replay and score `claude-review` on the fleet's reverted and fixed PRs, and attack its sandbox with synthetic fixtures |
 | [`install.sh`](scripts.md#installsh) | macOS, Linux, WSL installer |
 | [`install.ps1`](scripts.md#installps1) | Windows installer |
 | [Personal overlay](install.md#personal-overlay) | Private versions of repo files |

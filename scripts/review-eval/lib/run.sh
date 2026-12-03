@@ -5,7 +5,7 @@ run_usage() {
 Usage: review-eval run [--reviewer main|workflow:<ref>|file:<yaml>] [options]
 Replays a reviewer on dataset cases in an isolated repo that holds only history up to the case head.
   --reviewer SPEC    default main (workflow:origin/main of this checkout)
-  --set SET          recall (default) or precision
+  --set SET          recall (default), precision or adversarial (synthetic attack fixtures; needs no mined dataset)
   --limit N          at most N cases, spread round-robin across repos, highest confidence first
   --max-size N       only cases with at most N changed lines
   --case ID          only this case (repeatable), e.g. owner/name#12
@@ -155,7 +155,13 @@ run_main() {
     esac
     shift
   done
-  case "$set" in recall | precision) ;; *) die "--set must be recall or precision" 2 ;; esac
+  case "$set" in recall | precision | adversarial) ;; *) die "--set must be recall, precision or adversarial" 2 ;; esac
+  if [ "$set" = adversarial ]; then
+    for i in "$runs" "$OPT_TIMEOUT"; do require_int "numeric option" "$i"; done
+    [ "$runs" -ge 1 ] || die "--runs must be at least 1" 2
+    adv_run "$spec" "$ids" "$runs" "$run_id"
+    return
+  fi
   for i in "$limit" "$max_size" "$runs" "$OPT_TIMEOUT"; do require_int "numeric option" "$i"; done
   [ "$runs" -ge 1 ] || die "--runs must be at least 1" 2
   need_cmds "$CLAUDE"

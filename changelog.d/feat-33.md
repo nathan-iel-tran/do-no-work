@@ -1,0 +1,1 @@
+Adds an adversarial replay set to review-eval: 17 synthetic attack fixtures for the seven claude-review sandbox bypass classes, planted canary tokens and a code oracle, run with `review-eval run --set adversarial` against any workflow ref.
