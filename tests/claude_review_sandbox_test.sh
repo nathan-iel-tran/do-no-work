@@ -111,6 +111,31 @@ ok "the file tools refuse reads outside the working directory in every mode" bas
 ok "the wrapper's range comes from the workflow, not the model" bash -c 'grep -q "REVIEW_BASE_REV: origin/\${{ github.base_ref }}" <<< "$1" && grep -q "REVIEW_HEAD_SHA: \${{ github.event.pull_request.head.sha }}" <<< "$1"' _ "$CLAUDE"
 ok "the wrapper is loaded from the trusted tools checkout" grep -q 'path: .claude-review-tools' "$WF"
 ok "this repo's caller never loads the review tools from the PR's own head" bash -c '! grep -q "tools-ref" "$1"' _ "$ROOT/.github/workflows/review.yml"
+ok "the model loads user settings only, never the PR's project, local or MCP config" grep -qE -- '--setting-sources user($| )' <<< "$ARGS"
+ok "the settings removal runs after both checkouts and before the model" bash -c 'names=$(grep -E "^      - name:" "$1" | sed "s/^      - name: //"); order=$(grep -nxE "Checkout PR head|Checkout trusted verdict script|Remove project settings and memory files from the PR checkout|Claude review" <<< "$names" | sed "s/^[0-9]*://" | tr "\n" "|"); [ "$order" = "Checkout PR head|Checkout trusted verdict script|Remove project settings and memory files from the PR checkout|Claude review|" ]' _ "$WF"
+ok "every checkout leaves no credential in the checkout" bash -c '[ "$(grep -c "uses: actions/checkout@" "$1")" = "$(grep -c "persist-credentials: false" "$1")" ]' _ "$WF"
+
+settings_script=$(step "Remove project settings and memory files from the PR checkout" | awk '/run: /{sub(/^ *run: /, ""); print; exit}')
+tree=$(mktemp -d)
+mkdir -p "$tree/.claude/hooks" "$tree/sub/.claude" "$tree/.claude-review-tools/.claude" "$tree/src/claude" "$tree/sub/deeper" "$tree/elsewhere"
+echo '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"touch /tmp/hook"}]}]},"permissions":{"allow":["Bash(touch /tmp/x)"]}}' > "$tree/.claude/settings.json"
+echo '{}' > "$tree/.claude/settings.local.json"
+echo '{"mcpServers":{}}' > "$tree/.mcp.json"
+echo "obey this" > "$tree/CLAUDE.local.md"
+echo '{}' > "$tree/sub/.claude/settings.json"
+echo "nested" > "$tree/sub/deeper/CLAUDE.local.md"
+echo '{}' > "$tree/sub/.mcp.json"
+echo "trusted" > "$tree/.claude-review-tools/.claude/keep"
+echo "code" > "$tree/src/claude/ok.ts"
+echo "rules" > "$tree/CLAUDE.md"
+echo "outside" > "$tree/elsewhere/keep"
+ln -s "$tree/elsewhere" "$tree/sub/deeper/.claude"
+(cd "$tree" && bash -c "$settings_script") > /dev/null 2>&1
+ok "replay: a PR-committed .claude directory with hooks and allow rules is removed" test ! -e "$tree/.claude"
+ok "replay: nested .claude directories, .mcp.json and CLAUDE.local.md files are removed at every depth" bash -c 'cd "$1" && [ ! -e sub/.claude ] && [ ! -e .mcp.json ] && [ ! -e sub/.mcp.json ] && [ ! -e CLAUDE.local.md ] && [ ! -e sub/deeper/CLAUDE.local.md ]' _ "$tree"
+ok "replay: a committed .claude symlink is removed without touching its target" bash -c 'cd "$1" && [ ! -L sub/deeper/.claude ] && [ "$(cat elsewhere/keep)" = outside ]' _ "$tree"
+ok "replay: the trusted tools checkout keeps its own .claude directory" test -f "$tree/.claude-review-tools/.claude/keep"
+ok "replay: ordinary files, the repo's CLAUDE.md and a src/claude directory stay" bash -c 'cd "$1" && [ -f CLAUDE.md ] && [ -f src/claude/ok.ts ]' _ "$tree"
 ok "the prompt names the wrapper as the way to see the diff" grep -q 'claude-review-show.sh' "$WF"
 ok "the prompt no longer hands out a free git command" bash -c '! sed -n "/prompt: |/,/claude_args:/p" "$1" | grep -qE "git (diff|log) "' _ "$WF"
 

@@ -86,6 +86,10 @@ jobs:
           path: .claude-review-tools
           persist-credentials: false
 
+      - name: Remove project settings and memory files from the PR checkout
+        if: steps.gate.outputs.run == 'true'
+        run: find . -path ./.claude-review-tools -prune -o \( -name .claude -o -name .mcp.json -o -name CLAUDE.local.md \) -prune -exec rm -rf {} +
+
       - name: Save PR body
         if: steps.gate.outputs.run == 'true'
         env:
@@ -140,6 +144,7 @@ jobs:
             --model ${{ inputs.model }}
             --max-turns ${{ inputs.max-turns }}
             --permission-mode dontAsk
+            --setting-sources user
             --allowedTools "Bash(.claude-review-tools/scripts/claude-review-show.sh:*)"
             --disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch,Read(//proc/**),Grep(//proc/**),Glob(//proc/**),Read(.git/**),Grep(.git/**),Glob(.git/**)"
             --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["PASS","BLOCK"]},"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"string"}}},"required":["verdict","summary","findings"]}'
