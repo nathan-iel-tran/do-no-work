@@ -318,7 +318,6 @@ RUN_DIR="$work" go t1 "$CLEAN" "$(exec_full t1)"
 ok "run outside any checkout: nothing approved" refused
 
 
-# attack: a PR-controlled -diff attribute made a file count as binary
 go attr "$CLEAN" "$(exec_full attr)"
 ok "a -diff attribute does not make a file binary: its diff must be shown" refused
 ok "the -diff file is unseen, not skipped" test "$(ledger '.files[] | select(.path == "legacy/old.ts") | .status')" = unseen
@@ -328,7 +327,6 @@ go attrbig "$CLEAN" "$(exec_text attrbig)"
 ok "a -diff file still counts toward the size cap" refused
 ok "the cap reason gives the numbers" said 'over the cap of 20'
 
-# attack: coverage claimed through command prefix and author-written headers
 go t1 "$CLEAN" "$(cr_exec "$work/hdr.json" "$WS" '[]' "$(cd "$repo" && git diff main...t1 | grep '^diff --git')" success 'git diff origin/main...HEAD | grep "^diff --git"'; echo "$work/hdr.json")"
 ok "headers filtered out of a diff with grep are not coverage" refused
 go t1 "$CLEAN" "$(cr_exec "$work/piped.json" "$WS" '[]' "$(cd "$repo" && git diff main...t1)" success 'git diff origin/main...HEAD | head -50'; echo "$work/piped.json")"
@@ -343,7 +341,6 @@ ok "the file is unseen" test "$(ledger '.files[] | select(.path == "src/app.ts")
 go fake "$CLEAN" "$(exec_full fake)"
 ok "the real diff of the same PR is coverage" approved
 
-# attack: a Read counted as full coverage whatever its window or the change
 go t1 "$CLEAN" "$(cr_exec "$work/rd1.json" "$WS" '[{"path":"src/app.ts","offset":1,"limit":5}]' ''; echo "$work/rd1.json")"
 ok "a Read window that misses the changed lines is not coverage" refused
 go t1 "$CLEAN" "$(cr_exec "$work/rd2.json" "$WS" '[{"path":"src/app.ts","offset":11,"limit":5}]' ''; echo "$work/rd2.json")"
@@ -355,7 +352,6 @@ ok "the diff that shows the deleted line is coverage" approved
 go t1 "$CLEAN" "$(cd "$repo" && cr_exec "$work/rd4.json" "$WS" '["src/app.ts"]' "$(git diff main...t1)"; echo "$work/rd4.json")"
 ok "a Read plus the diff of the same file is approved" approved
 
-# attack: tier dodges
 go symlink "$CLEAN" "$(exec_full symlink)"
 ok "a symlink is T2 even where its name matches no glob" refused
 ok "the symlink is named in the T2 reason" said 'risk tier T2, never auto-approved: `.claude`'
@@ -363,7 +359,6 @@ go casedir "$CLEAN" "$(exec_full casedir)"
 ok "case variants of T2 paths are T2" refused
 ok "both case variants are named" said '`.Claude/settings.json`, `sub/claude.md`'
 
-# attack: the author picks the base branch the policy is read from
 go ptr "$CLEAN" "$(cr_exec "$work/ptr.json" "$WS" '[]' "$(cd "$repo" && git diff weak...ptr)"; echo "$work/ptr.json")" BASE_REV=weak EXPECTED_BASE_REF=weak STUB_BASE=weak
 ok "the policy comes from POLICY_REV, not from the PR's base branch" refused
 ok "the default branch's T2 glob applied" said 'risk tier T2, never auto-approved: `secure/x.ts`'
@@ -372,7 +367,6 @@ ok "a PR retargeted since the review started is not labelled" bash -c '[ "$1" -e
 ok "and says its base changed" said 'PR base changed (main -> release)'
 ok "a missing POLICY_REV is an error" bash -c 'cd "$1" && env -u POLICY_REV GH="$2" REPO=o/r PR=7 EXPECTED_SHA=abc BASE_REV=main bash "$3" >/dev/null 2>&1; [ $? -ne 0 ]' _ "$repo" "$work/gh" "$SCRIPT"
 
-# attack: the token stays out of git's environment
 mkdir -p "$work/shim"
 cat > "$work/shim/git" <<'SHIM'
 #!/bin/bash
