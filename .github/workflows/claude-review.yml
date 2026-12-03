@@ -91,7 +91,8 @@ jobs:
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: |
-          mkdir -p .claude-review-input
+          rm -rf .claude-review-input
+          mkdir .claude-review-input
           printf '%s' "$PR_BODY" > ".claude-review-input/pr-body.md"
 
       - name: Claude review

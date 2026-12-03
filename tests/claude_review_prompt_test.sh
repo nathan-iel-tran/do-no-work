@@ -34,7 +34,7 @@ fi
 save=$(awk '/- name: Save PR body/{on=1; next} on && /^      - name:/{exit} on' "$WF")
 save_path=$(printf '%s\n' "$save" | grep -oE '> "[^"]+"' | head -1 | sed 's/^> "//; s/"$//')
 prompt_path=$(printf '%s\n' "$prompt" | grep -oE '[^ `]*pr-body\.md' | head -1)
-if printf '%s\n' "$save" | grep -q 'PR_BODY: ${{ github.event.pull_request.body }}' && [ "$save_path" = '.claude-review-input/pr-body.md' ] && printf '%s\n' "$save" | grep -q 'mkdir -p .claude-review-input'; then
+if printf '%s\n' "$save" | grep -q 'PR_BODY: ${{ github.event.pull_request.body }}' && [ "$save_path" = '.claude-review-input/pr-body.md' ] && printf '%s\n' "$save" | grep -q 'mkdir .claude-review-input'; then
   echo "ok   - PR body saved via env to a file under the workspace"
 else
   echo "FAIL - PR body saved via env to a file under the workspace"
@@ -76,5 +76,38 @@ else
   echo "FAIL - no-token skip runs after the label reset"
   failures=$((failures + 1))
 fi
+
+save_script=$(printf '%s\n' "$save" | awk '/run: \|/{on=1; next} on' | sed 's/^          //')
+replay_save() {
+  local dir="$1" body="$2"
+  (cd "$dir" && PR_BODY="$body" bash -c "$save_script") > /dev/null 2>&1
+}
+fail_unless() {
+  if eval "$2"; then
+    echo "ok   - $1"
+  else
+    echo "FAIL - $1"
+    failures=$((failures + 1))
+  fi
+}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+mkdir "$tmp/ws1" "$tmp/ws1/.claude-review-input"
+echo "owner-secret" > "$tmp/target1"
+ln -s "$tmp/target1" "$tmp/ws1/.claude-review-input/pr-body.md"
+replay_save "$tmp/ws1" "hostile body"
+fail_unless "a PR-committed pr-body.md symlink is not followed" '[ "$(cat "$tmp/target1")" = owner-secret ]'
+fail_unless "the body is written to a regular file after a symlink was committed" '[ ! -L "$tmp/ws1/.claude-review-input/pr-body.md" ] && [ "$(cat "$tmp/ws1/.claude-review-input/pr-body.md")" = "hostile body" ]'
+
+mkdir "$tmp/ws2" "$tmp/elsewhere"
+ln -s "$tmp/elsewhere" "$tmp/ws2/.claude-review-input"
+replay_save "$tmp/ws2" "hostile body"
+fail_unless "a PR-committed .claude-review-input symlink is not followed" '[ -z "$(ls "$tmp/elsewhere")" ]'
+fail_unless "the input directory is a real directory after a symlink was committed" '[ -d "$tmp/ws2/.claude-review-input" ] && [ ! -L "$tmp/ws2/.claude-review-input" ] && [ "$(cat "$tmp/ws2/.claude-review-input/pr-body.md")" = "hostile body" ]'
+
+mkdir "$tmp/ws3"
+replay_save "$tmp/ws3" "plain body"
+fail_unless "a clean workspace gets the body" '[ "$(cat "$tmp/ws3/.claude-review-input/pr-body.md")" = "plain body" ]'
 
 [ "$failures" -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }
