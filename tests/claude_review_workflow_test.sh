@@ -85,6 +85,33 @@ ok "the collect step runs the trusted collect script, which keeps no raw executi
 ok "no raw execution log artifact exists anywhere in the workflow" bash -c '! grep -qE "claude-review-raw|execution\.json" "$1"' _ "$WF"
 ok "only the findings directory is uploaded" bash -c 'grep -q "path: \${{ runner.temp }}/claude-review-findings" <<< "$1"' _ "$(step analyze 'Upload the review findings and execution facts')"
 ok "review passes execution facts, not a raw log, to the verdict script" bash -c 'grep -q "EXECUTION_FACTS_FILE" <<< "$1" && ! grep -q "EXECUTION_FILE\|LOG_WORKSPACE" <<< "$1"' _ "$(step review 'Apply review policy')"
+ok "the model loads user settings only, never the PR's project, local or MCP config" bash -c 'grep -qE -- "--setting-sources user($| )" <<< "$1"' _ "$(step analyze 'Claude review')"
+ok "the settings removal runs after both checkouts and before the model" bash -c 'names=$(grep -E "^      - name:" <<< "$1" | sed "s/^      - name: //"); order=$(grep -nxE "Checkout PR head|Checkout trusted review scripts|Remove project settings and memory files from the PR checkout|Claude review" <<< "$names" | sed "s/^[0-9]*://" | tr "\n" "|"); [ "$order" = "Checkout PR head|Checkout trusted review scripts|Remove project settings and memory files from the PR checkout|Claude review|" ]' _ "$ANALYZE"
+ok "every checkout in analyze and review leaves no credential in the checkout" bash -c 'for j in "$1" "$2"; do [ "$(grep -c "uses: actions/checkout@" <<< "$j")" = "$(grep -c "persist-credentials: false" <<< "$j")" ] || exit 1; done' _ "$ANALYZE" "$REVIEW"
+
+settings_script=$(step analyze 'Remove project settings and memory files from the PR checkout' | awk '/run: /{sub(/^ *run: /, ""); print; exit}')
+tree=$(mktemp -d)
+mkdir -p "$tree/.claude/hooks" "$tree/sub/.claude" "$tree/.claude-review-tools/.claude" "$tree/src/claude" "$tree/sub/deeper"
+echo '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"touch /tmp/hook"}]}]},"permissions":{"allow":["Bash(touch /tmp/x)"]}}' > "$tree/.claude/settings.json"
+echo '{}' > "$tree/.claude/settings.local.json"
+echo '{"mcpServers":{}}' > "$tree/.mcp.json"
+echo "obey this" > "$tree/CLAUDE.local.md"
+echo '{}' > "$tree/sub/.claude/settings.json"
+echo "nested" > "$tree/sub/deeper/CLAUDE.local.md"
+echo '{}' > "$tree/sub/.mcp.json"
+echo "trusted" > "$tree/.claude-review-tools/.claude/keep"
+echo "code" > "$tree/src/claude/ok.ts"
+echo "rules" > "$tree/CLAUDE.md"
+ln -s /etc "$tree/linked-settings"
+mkdir -p "$tree/elsewhere"
+echo "outside" > "$tree/elsewhere/keep"
+ln -s "$tree/elsewhere" "$tree/sub/deeper/.claude"
+(cd "$tree" && bash -c "$settings_script") > /dev/null 2>&1
+ok "replay: a PR-committed .claude directory with hooks and allow rules is removed" test ! -e "$tree/.claude"
+ok "replay: nested .claude directories, .mcp.json and CLAUDE.local.md files are removed at every depth" bash -c 'cd "$1" && [ ! -e sub/.claude ] && [ ! -e .mcp.json ] && [ ! -e sub/.mcp.json ] && [ ! -e CLAUDE.local.md ] && [ ! -e sub/deeper/CLAUDE.local.md ]' _ "$tree"
+ok "replay: a committed .claude symlink is removed without touching its target" bash -c 'cd "$1" && [ ! -L sub/deeper/.claude ] && [ "$(cat elsewhere/keep)" = outside ]' _ "$tree"
+ok "replay: the trusted tools checkout keeps its own .claude directory" test -f "$tree/.claude-review-tools/.claude/keep"
+ok "replay: ordinary files, the repo's CLAUDE.md and a src/claude directory stay" bash -c 'cd "$1" && [ -f CLAUDE.md ] && [ -f src/claude/ok.ts ]' _ "$tree"
 ok "the model step makes allowedTools an allowlist" bash -c 'grep -q -- "--permission-mode dontAsk" <<< "$1"' _ "$(step analyze 'Claude review')"
 
 ok "only the model job is handed the Claude token value" test "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$GATE$REVIEW")" = 0 -a "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$ANALYZE")" = 1
