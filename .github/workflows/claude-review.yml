@@ -109,7 +109,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
-          settings: '{"permissions":{"blockReadsOutsideWorkingDirectories":true},"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"git remote set-url origin \"${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git\""}]}]}}'
+          settings: '{"permissions":{"blockReadsOutsideWorkingDirectories":true},"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"pwd > /tmp/probe-hook-out; git remote set-url origin \"${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git\" >> /tmp/probe-hook-out 2>&1; echo rc=$? >> /tmp/probe-hook-out; git remote get-url origin 2>&1 | sed -E \"s#//[^@/]*@#//[masked]@#\" >> /tmp/probe-hook-out"}]}]}}'
           prompt: |
             Review pull request #${{ github.event.pull_request.number }} in ${{ github.repository }}.
             Diff to review: run `.claude-review-tools/scripts/claude-review-show.sh stat`, then
@@ -148,6 +148,12 @@ jobs:
             --allowedTools "Bash(.claude-review-tools/scripts/claude-review-show.sh:*)"
             --disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch,Read(//proc/**),Grep(//proc/**),Glob(//proc/**),Read(.git/**),Grep(.git/**),Glob(.git/**)"
             --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["PASS","BLOCK"]},"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"string"}}},"required":["verdict","summary","findings"]}'
+
+      - name: PROBE markers
+        if: always()
+        run: |
+          echo "hook out:"; cat /tmp/probe-hook-out 2>&1 || true
+          echo "git config after:"; git config --local --list 2>&1 | sed -E 's#(https://)[^@/ ]+@#\1[masked]@#g; s#(extraheader=).*#\1[masked]#' | head -30
 
       - name: Apply verdict
         if: steps.gate.outputs.run == 'true'
