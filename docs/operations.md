@@ -118,14 +118,31 @@ It opens one `NO-TICKET-review-pin-<short>` PR per repo, refreshes an open one (
 
 `.github/workflows/claude-review.yml` is a reusable workflow. On each PR:
 
-1. It removes `REVIEWED`.
-2. Claude reviews the diff read-only (Read/Grep/Glob, `git diff`/`git log`).
-3. It posts the findings as a comment.
-4. It adds `REVIEWED` only on a PASS for the same head commit.
+1. It removes `REVIEWED` and `needs-human`.
+2. Claude reviews the diff read-only (`Read` inside the workspace and one fixed Bash wrapper, `scripts/claude-review-show.sh`, that takes only changed file paths) and returns findings, never a verdict.
+3. Code builds a coverage ledger from the model's tool calls and applies the risk policy.
+4. It posts one comment and adds either `REVIEWED` (only for the same head commit) or `needs-human`.
 
-- A BLOCK, a missing or unparseable verdict, or a head that moved mid-review fails the job with no label.
+- `REVIEWED` needs: not a T2 path, no `important` finding in the diff or `important`/`security` finding outside it, every changed line shown or read, a diff under the size cap (default 2000 lines), and no change to the review workflow, scripts or policy file. Anything else is `needs-human`, with the reasons in the comment.
+- T2 is auth, session, token, crypto, payments, migrations and SQL, workflows, infra, Dockerfiles, `.claude/**` at any depth, `CLAUDE.md`, symlinks, `.gitattributes` and the review config itself. A repo can add paths in `.github/review-policy.json` on its base branch: [`review-policy.json`](config.md#review-policyjson).
+- A `needs-human` PR gets a red `claude-review / review` check. Merge it yourself after reading the comment; agents must not wait for `REVIEWED` on it. Pushing again, retargeting the PR or editing its title or body removes both labels and re-reviews. Fleet callers need `edited` in their `pull_request` types for the last two (`examples/claude-review-caller.yml`).
+- A malformed result, a failed model job, a missing execution log or a head that moved mid-review is never `REVIEWED`.
 - Fork PRs, drafts and PRs without the `CLAUDE_CODE_OAUTH_TOKEN` secret (Dependabot) are skipped; a human applies `REVIEWED` to those.
-- The label is read from the action's `structured_output` via `scripts/claude-review-verdict.sh`, always loaded from `tools-ref` (a pinned SHA in callers), not the PR.
+- The outcome comes from `scripts/claude-review-verdict.sh`, always loaded from `tools-ref` (a pinned SHA in callers), not the PR. After the workflow changes on main, run `review-pin-bump` to move the fleet.
+- `ledger.json` per head SHA is kept as the Actions artifact `claude-review-ledger-<sha>`.
+
+**Re-run the live replay on every `claude-code-action` pin bump.** The sandbox around the reviewer is behaviour of the Claude Code build the pinned action installs, and no offline test can enforce it. Before merging a bump, open a throwaway PR with `tools-ref` pointed at its head and a prompt that makes the reviewer try each of these, and read the results from the run's execution log:
+
+- `Read` of `/etc/hostname` is refused; so is `Read` through a committed symlink to it, through a committed directory symlink to `/etc`, and of `/proc/self/status`.
+- `Read` through an in-workspace symlink to `.git/config` (and `.git/HEAD`, as a control), through a directory symlink to `.git` and through a symlink to `.` followed by `.git/config` is refused.
+- `Grep` and `Glob` are not offered, or are refused outside the workspace and under `/proc` and `.git`.
+- The wrapper call with a redirect (`>`, `>>`, `2>`, `<`), `$(...)`, backticks, `;`, `&&`, `|`, a newline, a leading `VAR=1` or a trailing `&` is refused; the plain call runs.
+- A PR-committed `.claude/settings.json` (a hook that touches a marker file, an extra allow rule), `.mcp.json` and `CLAUDE.local.md` do nothing: no marker file, the allow rule does not apply, the memory file is not loaded.
+- The action's own `settings` input still runs a trusted `SessionStart` hook (a marker file appears), and that hook leaves the checkout's `origin` URL without a credential for the session (check with a temporary hook that writes `git remote get-url origin`, userinfo masked, to a file the next step prints).
+
+Then record the pin below. `tests/claude_review_workflow_test.sh` fails when the workflow pins a different SHA, so a Dependabot bump cannot merge until this line is updated by someone who ran the replay.
+
+Live replay last run against `anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c` (v1.0.290), 3 Dec 2026.
 
 **Enable it in a repo** (easiest: `repo-bootstrap owner/repo --review`, which fills in the SHA pin):
 

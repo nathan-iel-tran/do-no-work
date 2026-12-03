@@ -45,7 +45,7 @@ review_path() {
 
 review_path
 case $? in
-  0) MSG="A PR was just created. CI claude-review will review it and apply REVIEWED. Wait with: gh pr checks $PR --watch --interval 20. Merge with one literal PR number, gh pr merge $PR --squash --delete-branch, only when REVIEWED is on and all checks are green. Never add REVIEWED yourself. A claude-review block is a red check: fix the findings and push." ;;
+  0) MSG="A PR was just created. CI claude-review will review it and apply REVIEWED. Wait with: gh pr checks $PR --watch --interval 20. Merge with one literal PR number, gh pr merge $PR --squash --delete-branch, only when REVIEWED is on and all checks are green. Never add REVIEWED yourself. A claude-review block is a red check: fix the findings and push. If the PR gets the needs-human label, stop: a human merges it." ;;
   1) MSG="A PR was just created. This repo has no CI review. Spawn one reviewer agent with the PR diff and report its findings. Leave REVIEWED and the merge to the user." ;;
   *) MSG="A PR was just created. The review path is unknown: could not read the workflows of $SLUG. Check with: gh pr checks $PR. If claude-review runs, wait for it and never add REVIEWED yourself; otherwise spawn one reviewer agent and leave REVIEWED and the merge to the user." ;;
 esac
