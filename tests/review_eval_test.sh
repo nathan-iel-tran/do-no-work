@@ -74,7 +74,7 @@ check "PR 9: base is the merge base before PR 10 landed" "[ \"\$(cj 9 '.base_sha
 echo "# reverts"
 check "PR 2: revert named in the body is a high confidence defect with the stated reason" "[ \"\$(cj 2 '.defects[0] | [.fix_pr, .kind, .confidence, .reason_stated, .description]')\" = '[4,\"revert\",\"high\",true,\"Breaks the nightly job when FEATURE is unset\"]' ]"
 check "PR 2: the location is the whole reverted file" "[ \"\$(cj 2 '.defects[0].locations | map([.path, .start_line, .end_line])')\" = '[[\"src/feature.sh\",1,11]]' ]"
-check "PR 5: a revert named only by 'This reverts commit' resolves, no reason stated" "[ \"\$(cj 5 '.defects[0] | [.fix_pr, .kind, .reason_stated, .description]')\" = '[6,\"revert\",false,\"Reverted: feat: add other\"]' ]"
+check "PR 5: a revert PR with an ordinary title is found by its commit subject and 'This reverts commit', no reason stated" "[ \"\$(cj 5 '.defects[0] | [.fix_pr, .kind, .reason_stated, .description]')\" = '[6,\"revert\",false,\"Reverted: feat: add other\"]' ]"
 check "PR 7: a revert named only by the title (#7) resolves" "[ \"\$(cj 7 '.defects[0] | [.fix_pr, .kind, .confidence]')\" = '[8,\"revert\",\"high\"]' ]"
 
 echo "# options"

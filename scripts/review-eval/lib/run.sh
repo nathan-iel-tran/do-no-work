@@ -29,8 +29,8 @@ run_select_cases() {
       | map(select(.size.changed <= $max) | select(($want | length) == 0 or (.id as $i | $want | index($i))))
       | group_by(.repo)
       | map(sort_by([-((.defects | map(.confidence | cr) | max) // 0), .rank, .pr]))
-      | [.[] | to_entries[] | {i: .key, repo: .value.repo, id: .value.id}]
-      | sort_by(.i, .repo)
+      | [.[] | to_entries[] | {i: .key, conf: (-((.value.defects | map(.confidence | cr) | max) // 0)), rank: .value.rank, id: .value.id}]
+      | sort_by(.i, .conf, .rank)
       | map(.id)
       | .[:$limit][]'
 }

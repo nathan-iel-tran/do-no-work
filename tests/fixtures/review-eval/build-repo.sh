@@ -135,7 +135,7 @@ F
 pr_commit 5 other 15
 pr_end 5 "feat: add other" 16
 M5=$(sha main)
-revert_pr 6 "$M5" 'Revert "add other"' 17 "" $'Revert "add other" (#6)\n\nThis reverts commit '"$M5"'.'
+revert_pr 6 "$M5" '[NO-TICKET] chore: undo add other' 17 "" $'Revert "add other" (#6)\n\nThis reverts commit '"$M5"'.'
 
 pr_begin 7
 put src/third.sh <<'F'

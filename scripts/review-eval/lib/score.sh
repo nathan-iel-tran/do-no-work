@@ -55,7 +55,7 @@ score_ask_judge() {
   out=$(cd "$dir" && printf '%s' "$prompt" | "$CLAUDE" -p --model "$model" --tools "" --max-turns 3 --json-schema "$(jq -c . "$RE_DIR/lib/judge-schema.json")" \
     --output-format json --restricted --permission-prompts none --no-session-persistence --strict-mcp-config) || { rm -rf "$dir"; return 1; }
   rm -rf "$dir"
-  jq -c '.structured_output' <<< "$out"
+  jq -c '.structured_output + {cost_usd: (.total_cost_usd // null)}' <<< "$out"
 }
 
 score_judge() {
@@ -88,22 +88,23 @@ score_run_file() {
     defect=$(jq -c ".defects[$i]" "$case_file")
     cands=$(jq -c --argjson defect "$defect" --argjson range "$range" "$SCORE_CANDIDATES" "$rf")
     cand_idx=$(jq -c '[.[].index]' <<< "$cands")
-    local covering="[]" unscored=false reason=""
+    local covering="[]" unscored=false reason="" jcost=null
     if [ "$cand_idx" != "[]" ]; then
       cprompt=$(score_judge_prompt "$defect" "$cands")
       if ans=$(score_judge "$cprompt" "$model" "$cands"); then
         covering=$(jq -c .covering <<< "$ans")
         reason=$(jq -r .reason <<< "$ans")
+        jcost=$(jq -c '.cost_usd // null' <<< "$ans")
       else
         unscored=true
       fi
     fi
     jq -n -c --slurpfile run "$rf" --slurpfile cs "$case_file" --argjson defect "$defect" --argjson cands "$cand_idx" \
-      --argjson covering "$covering" --argjson unscored "$unscored" --arg reason "$reason" '
+      --argjson covering "$covering" --argjson unscored "$unscored" --arg reason "$reason" --argjson jcost "$jcost" '
       $run[0] as $r | $cs[0] as $c
       | {case: $r.case, run: $r.run, repo: $c.repo, pr: $c.pr, changed: $c.size.changed, run_status: $r.status,
          defect: $defect.fix_pr, kind: $defect.kind, confidence: $defect.confidence, reason_stated: $defect.reason_stated,
-         candidates: $cands, covering: $covering, unscored: $unscored, reason: $reason,
+         candidates: $cands, covering: $covering, unscored: $unscored, reason: $reason, judge_cost_usd: $jcost,
          covered: (($covering | length) > 0),
          covered_important: ([$r.normalized.findings[] | select(.index as $i | $covering | index($i)) | select(.severity == "important")] | length > 0)}'
   done

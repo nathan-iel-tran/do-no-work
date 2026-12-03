@@ -12,7 +12,7 @@
 - **THEN** the dataset, cache and runs are all under it
 
 ### Requirement: Recall set from reverts
-`review-eval mine` SHALL read a repo list from `--repo owner/name[=path]` (repeatable) or `--repos-file` (one `owner/name[=path]` per line, default `FLEET_FILE`, else `~/.config/do-no-work/fleet.txt`), resolve each clone from the path, else by matching `origin` of the directories under `REVIEW_EVAL_CLONES` (default `~/Github`), and skip a repo with no clone, printing `no_clone`. For each merged PR whose title starts with `Revert "` it SHALL resolve the reverted PR from, in order, `Reverts owner/name#N` in the PR body, `This reverts commit <sha>` in the merge commit message resolved through the merge-commit map, and the last `(#N)` in the title. A revert whose target is unknown, not merged earlier or not squash-merged SHALL be skipped with a reason, and a repo given with no clone SHALL be reported as `no_clone` and skipped; when no repo can be mined the command SHALL exit 1. Each resolved revert SHALL produce a `high` confidence defect on the reverted PR whose description is the revert's stated reason, else `Reverted: <target title>` with `reason_stated` false.
+`review-eval mine` SHALL read a repo list from `--repo owner/name[=path]` (repeatable) or `--repos-file` (one `owner/name[=path]` per line, default `FLEET_FILE`, else `~/.config/do-no-work/fleet.txt`), resolve each clone from the path, else by matching `origin` of the directories under `REVIEW_EVAL_CLONES` (default `~/Github`), and skip a repo with no clone, printing `no_clone`. For each merged PR whose title or merge commit subject starts with `Revert "`, or whose merge commit message has a line `This reverts commit <sha>`, it SHALL resolve the reverted PR from, in order, `Reverts owner/name#N` in the PR body, `This reverts commit <sha>` in the merge commit message resolved through the merge-commit map, and the last `(#N)` in the title. A revert whose target is unknown, not merged earlier or not squash-merged SHALL be skipped with a reason, and a repo given with no clone SHALL be reported as `no_clone` and skipped; when no repo can be mined the command SHALL exit 1. Each resolved revert SHALL produce a `high` confidence defect on the reverted PR whose description is the revert's stated reason, else `Reverted: <target title>` with `reason_stated` false.
 
 #### Scenario: Body reference
 - **WHEN** a revert PR body says `Reverts example/widget#2`
@@ -21,6 +21,10 @@
 #### Scenario: Commit message fallback
 - **WHEN** the body has no reference and the merge commit says `This reverts commit <sha>` for PR 2's merge commit
 - **THEN** PR 2 gets the defect
+
+#### Scenario: Ordinary PR title
+- **WHEN** the PR title is `chore: undo add other` but its merge commit subject is `Revert "add other" (#6)`
+- **THEN** it is treated as a revert
 
 #### Scenario: Title fallback
 - **WHEN** neither the body nor the commit message names the target and the title is `Revert "feat: x (#2)"`

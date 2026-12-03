@@ -146,6 +146,15 @@ review-eval run --reviewer main --limit 10 --runs 1 --max-size 600 --run-id smok
 review-eval score --run-id smoke && review-eval report --run-id smoke
 ```
 
+Full baseline (about 75 cases, 3 runs each; measured on a 10-case smoke at roughly 14 cents and 25 s per run, so about 225 runs, 30 dollars of list-price usage and an hour and a half of wall time, plus about 340 judge calls at 1 to 2 cents):
+
+```bash
+review-eval run --reviewer main --limit 75 --runs 3 --max-size 1500 --run-id baseline-main
+review-eval score --run-id baseline-main && review-eval report --run-id baseline-main
+review-eval run --reviewer main --set precision --runs 1 --run-id baseline-main-precision
+review-eval sheet --run-id baseline-main-precision
+```
+
 - Compare configurations with the same cases and `--runs`: `--reviewer main` (the workflow at `origin/main`) against `workflow:<git-ref>` or `file:<yaml>`. Change one variable per run.
 - Precision is by hand: `review-eval run --set precision`, then `review-eval sheet --run-id <id>`, then fill `label` in the CSV.
 - Past PR bodies predate the proof rule, so the proof findings of a replay are noise for recall; they are `proof` category with no location and cannot match a defect.

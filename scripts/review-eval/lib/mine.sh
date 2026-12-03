@@ -110,6 +110,11 @@ mine_fragment_fix_shas() {
   ' | sort -u
 }
 
+mine_revert_commit_shas() {
+  local clone=$1 ref=$2
+  git -C "$clone" log "$ref" -E --grep='^Revert "' --grep='^This reverts commit' --format=%H 2> /dev/null | sort -u
+}
+
 mine_blame_rows() {
   local clone=$1 msha=$2 out=$3 p a b kind nlines os oc ns nc tmp
   tmp="$out.tmp.$$"
@@ -209,7 +214,15 @@ mine_repo() {
   prs_json=$(mine_gh_prs "$slug")
   jq -r "$MINE_PR_TSV" <<< "$prs_json" > "$w/prs0.tsv"
   mine_fragment_fix_shas "$clone" "$ref" > "$w/fixfrag.txt" || true
-  awk -F'\t' -v OFS='\t' -v ff="$w/fixfrag.txt" 'BEGIN { while ((getline l < ff) > 0) f[l] = 1 } $4 == "other" && ($2 in f) { $4 = "fix" } { print }' "$w/prs0.tsv" > "$w/prs.tsv"
+  mine_revert_commit_shas "$clone" "$ref" > "$w/revertcommits.txt" || true
+  awk -F'\t' -v OFS='\t' -v ff="$w/fixfrag.txt" -v rc="$w/revertcommits.txt" '
+    BEGIN {
+      while ((getline l < ff) > 0) f[l] = 1
+      while ((getline l < rc) > 0) r[l] = 1
+    }
+    ($2 in r) { $4 = "revert" }
+    $4 == "other" && ($2 in f) { $4 = "fix" }
+    { print }' "$w/prs0.tsv" > "$w/prs.tsv"
   awk -F'\t' '{ print $2 "\t" $1 }' "$w/prs.tsv" > "$w/shas.tsv"
 
   local num msha mep kind isbot bref head adds dels author title
@@ -436,7 +449,7 @@ mine_select_precision() {
        base_ref: $pj.baseRefName, base_sha: $base, head_sha: $pj.headRefOid, merge_sha: $tm, merged_at: $pj.mergedAt,
        size: $size, pr_body: ($pj.body // ""), defects: []}' > "$out/${key}__$pr.json"
     count=$((count + 1))
-  done < <(jq -s -c '[.[] | sort_by(.rank, .pr) | to_entries[] | {i: .key, c: .value}] | sort_by(.i, .c.repo) | .[].c' "$RE_HOME"/dataset/pool/*.json)
+  done < <(jq -s -c '[.[] | sort_by(.rank, .pr) | to_entries[] | {i: .key, c: .value}] | sort_by(.i, .c.rank) | .[].c' "$RE_HOME"/dataset/pool/*.json)
   log "precision set: $count of $n requested"
 }
 

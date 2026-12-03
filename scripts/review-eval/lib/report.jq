@@ -63,5 +63,5 @@ def health($runs):
     by_repo: groups($rows; .repo),
     by_kind: groups($rows; .kind),
     by_confidence: groups($rows; .confidence),
-    health: health($runs)
+    health: health($runs) + {judge_cost_usd: ($rows | map(.judge_cost_usd // 0) | add // 0 | r3), judge_calls: ($rows | map(select(.candidates | length > 0)) | length)}
   }
