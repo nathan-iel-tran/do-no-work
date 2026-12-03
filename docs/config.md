@@ -56,7 +56,7 @@ The model job has no write token: the action stores its token in the checkout's 
 
 - the risk tier is not T2 ([policy file](#review-policyjson) below)
 - no finding in the diff has severity `important`
-- every changed file, except lockfile, generated, vendored and binary ones, was read or its diff appeared in the model's `git diff` output (the ledger is built from the execution file, not from the model's report)
+- every changed file, except lockfile, generated, vendored and binary ones, was read or its diff appeared in the model's `git diff` output (the ledger is built from the execution file, not from the model's report; a `git diff` result too large to show is saved to a file and counts only for the files fully shown in its preview, so the reviewer re-runs it for fewer paths)
 - the diff is at most `max_changed_lines` (default 2000) outside skipped files
 - the PR changes none of the review workflow, review scripts or policy file
 - the PR head still equals the commit that was reviewed

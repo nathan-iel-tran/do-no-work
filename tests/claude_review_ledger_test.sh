@@ -42,6 +42,14 @@ $(cr_header src/c.ts)
 $(cr_header src/d.ts)"
 check "exec log: a result cut in the middle loses the file before the cut and the last one" "[ \"\$(field \"\$(analyze \$TMP/e3b.json)\" .diffs)\" = '[\"src/a.ts\",\"src/c.ts\"]' ]"
 
+cr_exec "$TMP/e3c.json" "$WS" '[]' "<persisted-output>
+Output too large (30.2KB). Full output saved to: /runner/.claude/projects/p/tool-results/b3cmu2u8w.txt
+
+Preview (first 2KB):
+$(cr_header src/a.ts)
+$(cr_header src/b.ts)"
+check "exec log: a preview of output saved to a file loses its last file" "[ \"\$(field \"\$(analyze \$TMP/e3c.json)\" .diffs)\" = '[\"src/a.ts\"]' ]"
+
 jq -n --arg ws "$WS" '[{type:"system",subtype:"init",cwd:$ws},
   {type:"assistant",message:{content:[{type:"tool_use",id:"x1",name:"Read",input:{file_path:($ws+"/src/gone.ts")}}]}},
   {type:"user",message:{content:[{type:"tool_result",tool_use_id:"x1",is_error:true,content:"File does not exist"}]}},

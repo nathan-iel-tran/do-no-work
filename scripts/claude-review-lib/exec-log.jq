@@ -13,8 +13,11 @@ def header_paths:
   split("\n")
   | map(select(startswith("diff --git a/")) | sub("^diff --git a/"; "") | split(" b/") | .[-1]);
 
+def saved_to_file: startswith("<persisted-output>");
+
 def diff_paths:
-  if truncated then
+  if saved_to_file then header_paths[:-1]
+  elif truncated then
     [splits(truncation_marker)] as $parts
     | ($parts[0] | header_paths)[:-1] + ($parts[1:] | join("\n") | header_paths)[:-1]
   else header_paths end;

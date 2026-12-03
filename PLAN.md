@@ -2,7 +2,7 @@
 
 ## Current State
 - Phase: claude-review phase 1 (policy in code, ledger, no model approval) in review; merge, then `review-pin-bump` the fleet
-- Next: confirm the execution-file assumptions on the first live PR, then tune ask rules from real guard-log data
+- Next: merge, `review-pin-bump` the fleet (expect T2 PRs to need a human merge), then tune ask rules from real guard-log data
 - Blocked: none
 
 ## Outcome

@@ -1,6 +1,6 @@
 # TODO
 
-- [ ] `claude-review` first live run (feat-29): confirm `execution_file` holds the SDK message array with `Read` and `Bash` tool calls, that `contents: read` is enough for the action in the `analyze` job, that a truncated Bash result carries a `[N lines truncated]` marker (the code assumes it cuts the middle), and that the action accepts the `--json-schema`; adjust `scripts/claude-review-lib/exec-log.jq` if not.
+- [ ] `claude-review` (feat-29 follow-up): credit a `Read` of a saved `git diff` result (tool-results file) as diff coverage; the model's Bash tool ran `cat` and `grep` in `permissionMode: auto` despite `--allowedTools`, so decide on `--permission-mode` for the `analyze` job.
 - [ ] `claude-review` phase 2: eval harness from reverts and fix PRs to baseline the check before changing it.
 - [ ] `claude-review` phase 3: per-finding verifier on a different model, fingerprint dedupe, shadow mode first. Decide then whether a dropped out-of-diff `important` finding should escalate to `needs-human`.
 - [ ] Re-export the workflow diagrams with the diagram-design plugin; feat-29 only edited the review label text (`REVIEWED by policy`) in the four `workflow*` files.

@@ -136,9 +136,11 @@ jobs:
             Coverage. The workflow records which files you opened from your tool calls, not from your
             report. Run `git diff origin/${{ github.base_ref }}...HEAD --stat` first, then
             `git diff origin/${{ github.base_ref }}...HEAD -- <paths>` for the changed files, a few files
-            per call so each output stays short, and use Read for the surrounding code you need. Every
-            changed file that is not a lockfile, generated, vendored or binary file must have its diff
-            shown or be read; a file you did not open sends the pull request to a human.
+            per call so each output stays short (a result that says "Output too large" was saved to a
+            file and only its preview counts: run it again for fewer paths), and use Read for the
+            surrounding code you need. Every changed file that is not a lockfile, generated, vendored
+            or binary file must have its diff shown or be read; a file you did not open sends the
+            pull request to a human.
 
             Check for: correctness bugs (category logic or crash), security issues (category security),
             and violations of the repo's CLAUDE.md if one exists (category rule). Missing tests for

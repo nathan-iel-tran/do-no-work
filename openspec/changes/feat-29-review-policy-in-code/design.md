@@ -38,7 +38,7 @@ Written by code. Inputs: `git diff --numstat --no-renames <BASE_REV>...<EXPECTED
 
 Execution file (`claude-code-action` output `execution_file`, a JSON array of SDK messages in `RUNNER_TEMP`): `assistant` messages carry `tool_use` blocks (`name`, `input`), `user` messages carry `tool_result` blocks (`tool_use_id`, `is_error`, `content` string or `{text}` list). Per file:
 - `read`: a `Read` tool call whose `file_path`, made relative to the model job's workspace, equals the path, and whose result is not an error.
-- `diff_seen`: a `Bash` `git diff` or `git log` result that contains the `diff --git a/<p> b/<p>` header for the path. A result with a `[N lines truncated]` marker loses the last header before the marker and the last header of the result, since the Bash tool cuts the middle of long output and either file may be partial.
+- `diff_seen`: a `Bash` `git diff` or `git log` result that contains the `diff --git a/<p> b/<p>` header for the path. A result saved to a file (`<persisted-output>` with a preview) loses its last header, and a result with a `[N lines truncated]` marker loses the last header before the marker and the last header of the result, since either file may be partial.
 - `grepped` is recorded under `tools` for information; a `Grep` alone is not coverage.
 - Otherwise `unseen`.
 The log is valid only if it parses as a JSON array and holds a `result` message with subtype `success`. Missing, unparseable or unfinished: ledger incomplete, `exec_log` recorded as `missing`, `unparseable` or `unfinished`.
@@ -61,11 +61,13 @@ The PR head is read before the outcome is computed and again before any label ch
 ## Comment rendering
 Model strings are single-lined, capped, and sit in code spans (inline code does not render HTML or notify a mention) or one fenced block for the summary; the whole body has `<!--` and `-->` neutralised so model or path text cannot forge the hidden marker, which is appended last. A hidden marker `<!-- claude-review sha=<sha> outcome=<outcome> -->` keys the comment to the head SHA for later phases.
 
-## Assumptions to verify on first live run
-- `steps.claude.outputs.execution_file` exists in `claude-code-action` v1.0.290 (confirmed in `action.yml`) and holds the JSON array written by `writeExecutionFile`.
-- Tool names in the log are `Read`, `Grep`, `Glob`, `Bash`.
-- `contents: read` is enough for the action in agent mode (it checks the actor's permission with the collaborator API and does not comment in agent mode).
-- Bash tool output over the CLI limit is cut with a `[N lines truncated]` marker; if the marker differs, a cut-off last file may count as seen.
+## Assumptions, checked on the first live run (this change's own PR)
+- `steps.claude.outputs.execution_file` holds a JSON array of SDK messages; tool names are `Bash`, `Read` and `StructuredOutput`; the last message is a `result` with subtype `success`. Confirmed.
+- `contents: read` is enough for the action in agent mode: the permission check passed and the structured output was returned. Confirmed.
+- The JSON schema is accepted without `minimum` constraints; the verdict code validates the integers. Confirmed.
+- A Bash result over about 30KB is not cut with `[N lines truncated]`: it is saved to a file and the result is `<persisted-output>` with the path and a 2KB preview. The ledger treats that as a cut result: the last header of the preview does not count. A `[N lines truncated]` marker is still handled in case it appears.
+- Not covered: a `Read` of the saved file is not credited as diff coverage, so a model that reads it instead of re-running `git diff` for fewer paths leaves files `unseen` (a needs-human, never a wrong approval). The prompt tells it to re-run for fewer paths.
+- Open: the action ran the model in `permissionMode: auto`, and the model's `cat` and `grep` Bash calls were allowed although `--allowedTools` lists only `git diff` and `git log`. The tool list is therefore not a hard sandbox. This predates this change; with it, the model job holds no write token.
 
 ## Tradeoffs
 - Bash and jq only, no new dependency; the cost is a JSON policy file with no comments.
