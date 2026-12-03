@@ -8,6 +8,7 @@ Running the workflow day to day: PRs, changelog, new repos, the CI review, secre
 - [New repo](#new-repo)
 - [Roll out the review](#roll-out-the-review)
 - [Claude review](#claude-review)
+- [Measure the review](#measure-the-review)
 - [Secrets](#secrets)
 - [Keeping it public-safe](#keeping-it-public-safe)
 - [Test](#test)
@@ -133,6 +134,31 @@ It opens one `NO-TICKET-review-pin-<short>` PR per repo, refreshes an open one (
 3. Render `examples/claude-review-caller.yml` into `.github/workflows/review.yml`.
 
 Public repos keep `ubuntu-latest`. If the repo restricts allowed actions, allow `anthropics/claude-code-action@*`. Workflow inputs: [`claude-review`](config.md#claude-review).
+
+## Measure the review
+
+`scripts/review-eval/review-eval` scores a review configuration against the fleet's reverted and fixed PRs, so a change to `claude-review` is judged on data. It lives in the checkout and keeps its dataset under `~/.cache/review-eval` (private PR text never enters the repo).
+
+```bash
+review-eval mine --repos-file ~/.config/do-no-work/fleet.txt --repo owner/not-in-fleet --precision 40
+review-eval stats
+review-eval run --reviewer main --limit 10 --runs 1 --max-size 600 --run-id smoke
+review-eval score --run-id smoke && review-eval report --run-id smoke
+```
+
+Full baseline (about 75 cases, 3 runs each; measured on a 10-case smoke at roughly 14 cents and 25 s per run, so about 225 runs, 30 dollars of list-price usage and an hour and a half of wall time, plus about 340 judge calls at 1 to 2 cents):
+
+```bash
+review-eval run --reviewer main --limit 75 --runs 3 --max-size 1500 --run-id baseline-main
+review-eval score --run-id baseline-main && review-eval report --run-id baseline-main
+review-eval run --reviewer main --set precision --runs 1 --run-id baseline-main-precision
+review-eval sheet --run-id baseline-main-precision
+```
+
+- Compare configurations with the same cases and `--runs`: `--reviewer main` (the workflow at `origin/main`) against `workflow:<git-ref>` or `file:<yaml>`. Change one variable per run.
+- Precision is by hand: `review-eval run --set precision`, then `review-eval sheet --run-id <id>`, then fill `label` in the CSV.
+- Past PR bodies predate the proof rule, so the proof findings of a replay are noise for recall; they are `proof` category with no location and cannot match a defect.
+- A rate limit stops a run with exit 75; rerun with the same `--run-id` to continue.
 
 ## Secrets
 

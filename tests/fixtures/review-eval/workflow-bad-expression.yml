@@ -1,0 +1,17 @@
+on:
+  workflow_call:
+    inputs:
+      model:
+        type: string
+        default: claude-sonnet-5-5
+jobs:
+  review:
+    steps:
+      - uses: anthropics/claude-code-action@0000000000000000000000000000000000000000
+        with:
+          prompt: |
+            Review with ${{ secrets.EXAMPLE }} for #${{ github.event.pull_request.number }}.
+          claude_args: |
+            --model ${{ inputs.model }}
+            --max-turns 5
+            --json-schema '{"type":"object"}'

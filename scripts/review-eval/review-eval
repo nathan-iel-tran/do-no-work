@@ -1,0 +1,41 @@
+#!/bin/bash
+set -euo pipefail
+
+RE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+export RE_DIR
+
+usage() {
+  cat <<'USAGE'
+Usage: review-eval <command> [options]
+Measure a claude-review configuration against this fleet's own history.
+  mine      build the recall set (reverted and fixed PRs) and the precision pool from clones and gh
+  run       replay a reviewer on the cases, N runs each, in an isolated repo
+  score     judge whether each run's findings cover the known defects
+  report    recall overall, by size, repo and kind, with run-to-run variance
+  sheet     hand-labelling sheet of Important findings on precision-set runs
+  reviewer  print the reviewer snapshot for main, workflow:<git-ref> or file:<path>
+  stats     dataset counts
+State lives in REVIEW_EVAL_HOME (default ~/.cache/review-eval), never in the checkout.
+Run `review-eval <command> --help` for the options of one command.
+USAGE
+}
+
+cmd="${1:-}"
+case "$cmd" in
+  "" | -h | --help) usage; exit 0 ;;
+esac
+shift
+
+case "$cmd" in
+  mine | run | score | report | sheet | reviewer | stats)
+    for lib in "$RE_DIR"/lib/*.sh; do
+      . "$lib"
+    done
+    "${cmd}_main" "$@"
+    ;;
+  *)
+    echo "review-eval: unknown command '$cmd'" >&2
+    usage >&2
+    exit 2
+    ;;
+esac
