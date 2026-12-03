@@ -114,6 +114,14 @@ ok "replay: the trusted tools checkout keeps its own .claude directory" test -f 
 ok "replay: ordinary files, the repo's CLAUDE.md and a src/claude directory stay" bash -c 'cd "$1" && [ -f CLAUDE.md ] && [ -f src/claude/ok.ts ]' _ "$tree"
 pinned_action=$(grep -oE 'anthropics/claude-code-action@[0-9a-f]{40}' "$WF" | head -1)
 ok "the pinned claude-code-action has a recorded live replay in docs/operations.md (re-run it on every bump)" bash -c '[ -n "$1" ] && grep -qF "Live replay last run against \`$1\`" docs/operations.md' _ "$pinned_action"
+claude_settings=$(step analyze 'Claude review' | sed -n "s/^ *settings: '\(.*\)'\$/\1/p")
+ok "the trusted settings are valid JSON" bash -c 'jq -e . <<< "$1" > /dev/null' _ "$claude_settings"
+scrub_cmd=$(jq -r '.hooks.SessionStart[0].hooks[0].command' <<< "$claude_settings")
+ok "a trusted SessionStart hook takes the token out of the checkout's remote URL before the model's first tool call" bash -c 'grep -q "git remote set-url origin" <<< "$1" && ! grep -qE "x-access-token|secrets|github\.token|GH_TOKEN" <<< "$1"' _ "$scrub_cmd"
+hook_tmp=$(mktemp -d)
+(cd "$hook_tmp" && git init -q . && git remote add origin "https://x-access-token:sekret-token-value@github.com/o/r.git")
+(cd "$hook_tmp" && GITHUB_SERVER_URL=https://github.com GITHUB_REPOSITORY=o/r sh -c "$scrub_cmd") > /dev/null 2>&1
+ok "replay: after the hook, origin has no credential and still names the repository" bash -c 'u=$(cd "$1" && git remote get-url origin); [ "$u" = "https://github.com/o/r.git" ] && ! git -C "$1" config --local --list | grep -q sekret' _ "$hook_tmp"
 ok "the model step makes allowedTools an allowlist" bash -c 'grep -q -- "--permission-mode dontAsk" <<< "$1"' _ "$(step analyze 'Claude review')"
 
 ok "only the model job is handed the Claude token value" test "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$GATE$REVIEW")" = 0 -a "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$ANALYZE")" = 1

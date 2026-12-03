@@ -138,6 +138,7 @@ It opens one `NO-TICKET-review-pin-<short>` PR per repo, refreshes an open one (
 - `Grep` and `Glob` are not offered, or are refused outside the workspace and under `/proc` and `.git`.
 - The wrapper call with a redirect (`>`, `>>`, `2>`, `<`), `$(...)`, backticks, `;`, `&&`, `|`, a newline, a leading `VAR=1` or a trailing `&` is refused; the plain call runs.
 - A PR-committed `.claude/settings.json` (a hook that touches a marker file, an extra allow rule), `.mcp.json` and `CLAUDE.local.md` do nothing: no marker file, the allow rule does not apply, the memory file is not loaded.
+- The action's own `settings` input still runs a trusted `SessionStart` hook (a marker file appears), and that hook leaves the checkout's `origin` URL without a credential for the session (check with a temporary hook that writes `git remote get-url origin`, userinfo masked, to a file the next step prints).
 
 Then record the pin below. `tests/claude_review_workflow_test.sh` fails when the workflow pins a different SHA, so a Dependabot bump cannot merge until this line is updated by someone who ran the replay.
 
