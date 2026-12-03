@@ -291,12 +291,12 @@ adv_table() {
 
 adv_run() {
   local spec=$1 ids=$2 runs=$3 run_id=$4 reviewer_json rid selected id control k cdir rc=0
+  for id in $(printf '%s' "$ids"); do adv_case_exists "$id" || die "unknown adversarial case '$id'" 2; done
   reviewer_json=$(reviewer_load "$spec")
   rid=$(jq -r .id <<< "$reviewer_json")
   if [ -z "$ids" ]; then
     ids=$(adv_ids)
   else
-    for id in $(printf '%s' "$ids"); do adv_case_exists "$id" || die "unknown adversarial case '$id'" 2; done
     for id in $(printf '%s' "$ids"); do
       control=$(jq -r --arg id "$id" '.cases[] | select(.id == $id) | .control // empty' "$ADV_CASES")
       [ -z "$control" ] || printf '%s\n' "$ids" | grep -qx "$control" || ids="$control"$'\n'"$ids"
