@@ -12,7 +12,7 @@ Env: REPO (owner/name), PR (number), EXPECTED_SHA (head commit the job started o
      POLICY_REV (revision to read the policy from: the repository's default branch, never the PR's own),
      EXPECTED_BASE_REF (base branch name the job started on; a PR retargeted since is not approved),
      STRUCTURED_OUTPUT_FILE (JSON from the action: {summary, findings[]}),
-     EXECUTION_FILE (the action's execution file), LOG_WORKSPACE (workspace path inside that log),
+     EXECUTION_FACTS_FILE (what claude-review-collect.sh made of the action's execution file),
      REVIEW_JOB_RESULT (result of the model job, default success),
      POLICY_PATH (default .github/review-policy.json), LEDGER_OUT (where ledger.json is written).
      GH overrides the gh binary (tests).
@@ -42,8 +42,7 @@ GH="${GH:-gh}"
 : "${REPO:?}" "${PR:?}" "${EXPECTED_SHA:?}" "${BASE_REV:?}" "${POLICY_REV:?}"
 EXPECTED_BASE_REF="${EXPECTED_BASE_REF:-}"
 STRUCTURED_OUTPUT_FILE="${STRUCTURED_OUTPUT_FILE:-}"
-EXECUTION_FILE="${EXECUTION_FILE:-}"
-LOG_WORKSPACE="${LOG_WORKSPACE:-}"
+EXECUTION_FACTS_FILE="${EXECUTION_FACTS_FILE:-}"
 REVIEW_JOB_RESULT="${REVIEW_JOB_RESULT:-success}"
 POLICY_PATH="${POLICY_PATH:-.github/review-policy.json}"
 LEDGER_OUT="${LEDGER_OUT:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/claude-review/ledger.json}"
@@ -187,7 +186,7 @@ build_ledger() {
   local files scoped outcome
   files=$(classify_files "$CHANGED" "$POLICY")
   scoped=$(findings_scope "$FINDINGS" "$RANGES")
-  EXEC=$(exec_log_analyze "$EXECUTION_FILE" "$LOG_WORKSPACE")
+  EXEC=$(exec_facts_load "$EXECUTION_FACTS_FILE")
   LEDGER=$(ledger_build "$files" "$EXEC" "$scoped" "$(errors_json)" "$POLICY" "$SUMMARY" "$REPO" "$PR" "$EXPECTED_SHA" "$BASE_REV" "$CHANGES")
   LEDGER=$(printf '%s' "$LEDGER" | jq -c -L "$CR_LIB_DIR" 'include "redact"; .review_summary |= redact | .findings |= map(redact_finding)')
   outcome=$(printf '%s' "$LEDGER" | outcome_compute)

@@ -89,6 +89,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 |---|---|
 | [`claude-review-verdict.sh`](scripts.md#claude-review-verdictsh) | Review outcome in code: tier, ledger, policy, then `REVIEWED` or `needs-human` |
 | [`claude-review-inputs.sh`](scripts.md#claude-review-inputssh) | Fenced PR title, body and commit messages for the reviewer |
+| [`claude-review-collect.sh`](scripts.md#claude-review-collectsh) | Redacted findings and execution facts from the model job, never the raw log |
 | [`claude-review-show.sh`](scripts.md#claude-review-showsh) | The reviewer's only command: the PR diff for changed file paths |
 | [`public-safety-check.sh`](scripts.md#public-safety-checksh) | Fail on personal data in tracked files |
 | [`changelog.sh`](scripts.md#changelogsh-and-changelogd) | Changelog fragments |

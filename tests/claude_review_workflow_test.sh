@@ -40,7 +40,8 @@ ok "analyze has no pull-requests permission" not_in_job analyze 'pull-requests'
 ok "analyze has no job-level GH_TOKEN, so no gh call can write" not_in_job analyze 'GH_TOKEN'
 ok "analyze never runs gh" not_in_job analyze '(^|[^a-z-])gh (pr|api|label|issue)'
 ok "analyze gives the action only the read-scoped job token" in_job analyze 'github_token: \$\{\{ github\.token \}\}'
-ok "analyze keeps the review tools read-only: Read, Grep, Glob and the fixed wrapper" in_job analyze 'allowedTools "Read,Grep,Glob,Bash\(\.claude-review-tools/scripts/claude-review-show\.sh:\*\)"'
+ok "analyze allows only the fixed wrapper: no allow rule for any file tool, so reads outside the workspace are refused under dontAsk" in_job analyze 'allowedTools "Bash\(\.claude-review-tools/scripts/claude-review-show\.sh:\*\)"'
+ok "no bare Read, Grep or Glob allow rule approves an absolute path" bash -c '! grep -E -- "--allowedTools" <<< "$1" | grep -qE "(Read|Grep|Glob)"' _ "$ANALYZE"
 ok "no Bash rule admits git or any other command with free arguments" bash -c '! grep -E -- "--allowedTools" <<< "$1" | grep -qE "Bash\((git|cat|env|printenv|sh|bash|curl)"' _ "$ANALYZE"
 ok "the only Bash rule is the fixed wrapper" test "$(grep -E -- '--allowedTools' <<< "$ANALYZE" | grep -o 'Bash([^)]*)' | sort -u)" = 'Bash(.claude-review-tools/scripts/claude-review-show.sh:*)'
 ok "the wrapper the rule names exists and is executable" test -x scripts/claude-review-show.sh
@@ -49,8 +50,8 @@ ok "the wrapper's range comes from the workflow, not the model" bash -c 'grep -q
 ok "analyze denies every write tool" in_job analyze 'disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch'
 ok "analyze loads the review scripts from tools-ref, not the PR" in_job analyze 'ref: \$\{\{ inputs\.tools-ref \}\}'
 ok "analyze uploads the raw output for one day only" in_job analyze 'retention-days: 1'
-ok "analyze uploads the raw output keyed by head SHA" in_job analyze 'name: claude-review-raw-\$\{\{ github\.event\.pull_request\.head\.sha \}\}'
-ok "analyze collects the output even when the model step failed" in_job analyze "name: Collect raw review output"
+ok "analyze uploads the findings and facts keyed by head SHA" in_job analyze 'name: claude-review-findings-\$\{\{ github\.event\.pull_request\.head\.sha \}\}'
+ok "analyze collects the output even when the model step failed" in_job analyze "name: Collect the review findings and execution facts"
 ok "analyze reads the execution file the action wrote" in_job analyze 'steps\.claude\.outputs\.execution_file'
 
 ok "review runs after analyze even when analyze failed" in_job review "if: \\\$\\{\\{ !cancelled\\(\\) && needs\\.gate\\.outputs\\.run == 'true' \\}\\}"
@@ -62,7 +63,7 @@ ok "review's trusted checkout is tools-ref of the tools repo" in_job review 'rep
 ok "review passes the analyze result to the script" in_job review 'REVIEW_JOB_RESULT: \$\{\{ needs\.analyze\.result \}\}'
 ok "review labels only the reviewed head" in_job review 'EXPECTED_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}'
 ok "review diffs against the base branch" in_job review 'BASE_REV="origin/\$\{EXPECTED_BASE_REF\}"'
-ok "review downloads the raw output keyed by head SHA" in_job review 'name: claude-review-raw-\$\{\{ github\.event\.pull_request\.head\.sha \}\}'
+ok "review downloads the findings and facts keyed by head SHA" in_job review 'name: claude-review-findings-\$\{\{ github\.event\.pull_request\.head\.sha \}\}'
 ok "review uploads the ledger keyed by head SHA" in_job review 'name: claude-review-ledger-\$\{\{ github\.event\.pull_request\.head\.sha \}\}'
 ok "review uploads the ledger whatever the outcome" in_job review "if: \\\$\\{\\{ !cancelled\\(\\) \\}\\}"
 ok "review never runs the model" not_in_job review 'claude-code-action'
@@ -76,19 +77,14 @@ ok "review has no job-level token" bash -c '! awk "/^    env:/{on=1; next} on &&
 ok "the token reaches only the apply step in review" test "$(grep -c 'GH_TOKEN' <<< "$REVIEW")" = 1 -a "$(step review 'Apply review policy' | grep -c 'GH_TOKEN: \${{ github.token }}')" = 1
 ok "review reads the policy from the default branch" bash -c 'grep -q "DEFAULT_BRANCH: \${{ github.event.repository.default_branch }}" <<< "$1" && grep -q "export POLICY_REV=\"origin/\${DEFAULT_BRANCH}\"" <<< "$1"' _ "$(step review 'Apply review policy')"
 ok "review passes the base branch the job started on" bash -c 'grep -q "EXPECTED_BASE_REF: \${{ github.base_ref }}" <<< "$1"' _ "$(step review 'Apply review policy')"
-ok "the raw output directory is recreated, not reused" bash -c 'grep -q "rm -rf \"\$raw\"" <<< "$1" && grep -q "mkdir \"\$raw\"" <<< "$1"' _ "$(step analyze 'Collect raw review output')"
-ok "the Read tool is denied /proc (its Bash cannot reach it: only the wrapper runs)" bash -c 'grep -q "disallowedTools .*Read(//proc/\*\*)" <<< "$1"' _ "$(step analyze 'Claude review')"
+ok "Read, Grep and Glob are each denied /proc, where the process environment and its token live" bash -c 'for t in Read Grep Glob; do grep -qF "disallowedTools" <<< "$1" && grep -F -- "--disallowedTools" <<< "$1" | grep -qF "$t(//proc/**)" || exit 1; done' _ "$(step analyze 'Claude review')"
 ok "no temporary probe is left in the workflow" bash -c '! grep -qi "TEMPORARY" "$1" && ! grep -q "tools-ref: \${{ github.event.pull_request.head.sha }}" "$2"' _ "$WF" .github/workflows/review.yml
-collect_script=$(step analyze 'Collect raw review output' | awk '/run: \|/{on=1; next} on' | sed 's/^          //')
-collect_tmp=$(mktemp -d)
-T_ANT="sk-""ant-oat01-AbCdEf123456_xyzQ"
-T_GHS="gh""s_abcdefghijklmnopqrstuv0123456789"
-printf '[{"text":"%s %s"}]' "$T_ANT" "$T_GHS" > "$collect_tmp/exec.json"
-(RUNNER_TEMP="$collect_tmp" GITHUB_WORKSPACE=/w STRUCTURED_OUTPUT="{\"summary\":\"$T_ANT\"}" EXECUTION_FILE="$collect_tmp/exec.json" bash -c "$collect_script") > /dev/null 2>&1
-ok "the raw artifact is redacted: no token-shaped string in the structured output" bash -c '! grep -q -e "$1" "$2"' _ "$T_ANT" "$collect_tmp/claude-review-raw/structured-output.json"
-ok "the raw artifact is redacted: no token-shaped string in the execution file" bash -c '! grep -q -e "$1" -e "$2" "$3"' _ "$T_ANT" "$T_GHS" "$collect_tmp/claude-review-raw/execution.json"
-ok "the redacted raw files are still valid JSON" bash -c 'jq -e . "$1/claude-review-raw/structured-output.json" "$1/claude-review-raw/execution.json" > /dev/null' _ "$collect_tmp"
-ok "the Read and Grep tools are denied the checkout's .git, where the action stores its token" bash -c 'grep -qE "disallowedTools .*Read\(\.git/\*\*\),Grep\(\.git/\*\*\)" <<< "$1"' _ "$(step analyze 'Claude review')"
+ok "Read, Grep and Glob are each denied the checkout's .git, where the action stores its token" bash -c 'for t in Read Grep Glob; do grep -F -- "--disallowedTools" <<< "$1" | grep -qF "$t(.git/**)" || exit 1; done' _ "$(step analyze 'Claude review')"
+ok "the file tools refuse reads outside the working directory in every mode" bash -c 'grep -qF "blockReadsOutsideWorkingDirectories\":true" <<< "$1"' _ "$(step analyze 'Claude review')"
+ok "the collect step runs the trusted collect script, which keeps no raw execution log" bash -c 'grep -q "bash .claude-review-tools/scripts/claude-review-collect.sh" <<< "$1"' _ "$(step analyze 'Collect the review findings and execution facts')"
+ok "no raw execution log artifact exists anywhere in the workflow" bash -c '! grep -qE "claude-review-raw|execution\.json" "$1"' _ "$WF"
+ok "only the findings directory is uploaded" bash -c 'grep -q "path: \${{ runner.temp }}/claude-review-findings" <<< "$1"' _ "$(step analyze 'Upload the review findings and execution facts')"
+ok "review passes execution facts, not a raw log, to the verdict script" bash -c 'grep -q "EXECUTION_FACTS_FILE" <<< "$1" && ! grep -q "EXECUTION_FILE\|LOG_WORKSPACE" <<< "$1"' _ "$(step review 'Apply review policy')"
 ok "the model step makes allowedTools an allowlist" bash -c 'grep -q -- "--permission-mode dontAsk" <<< "$1"' _ "$(step analyze 'Claude review')"
 
 ok "only the model job is handed the Claude token value" test "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$GATE$REVIEW")" = 0 -a "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$ANALYZE")" = 1

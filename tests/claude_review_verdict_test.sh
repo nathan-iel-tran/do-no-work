@@ -9,6 +9,8 @@ trap 'rm -rf "$work"' EXIT
 failures=0
 # shellcheck source=/dev/null
 . "$ROOT/tests/claude_review_fixture.sh"
+# shellcheck source=/dev/null
+. "$ROOT/scripts/claude-review-lib/ledger.sh"
 
 cat > "$work/gh" <<'STUB'
 echo "$*" >> "$LOG"
@@ -115,11 +117,12 @@ go() {
   : > "$LOG"
   : > "$COMMENT"
   printf '%s' "$review" > "$work/review.json"
+  exec_log_analyze "$exe" "$WS" > "$work/facts.json"
   sha=$(cd "$repo" && git rev-parse "$br")
   (
     cd "${RUN_DIR:-$repo}" || exit 1
     env GH="$work/gh" REPO=o/r PR=7 EXPECTED_SHA="$sha" BASE_REV=main POLICY_REV=main EXPECTED_BASE_REF=main \
-      STRUCTURED_OUTPUT_FILE="$work/review.json" EXECUTION_FILE="$exe" LOG_WORKSPACE="$WS" \
+      STRUCTURED_OUTPUT_FILE="$work/review.json" EXECUTION_FACTS_FILE="$work/facts.json" \
       LEDGER_OUT="$work/ledger.json" STUB_HEAD="$sha" STUB_REPO_LABELS="needs-human,REVIEWED" "$@" \
       bash "$SCRIPT"
   ) > "$work/out" 2>&1
@@ -401,5 +404,16 @@ go t1 "$LEAK" "$(exec_full t1)"
 ok "a token-shaped string from the model is not posted in the comment" bash -c '! grep -q -e "$1" -e "$2" "$3"' _ "$T_ANT" "$T_GHS" "$COMMENT"
 ok "nor stored in the ledger artifact" bash -c '! grep -q -e "$1" -e "$2" "$3"' _ "$T_ANT" "$T_GHS" "$work/ledger.json"
 ok "the redaction does not change the outcome" approved
+
+go t1 "$CLEAN" "$(exec_full t1)" EXECUTION_FACTS_FILE="$work/no-such-facts.json"
+ok "a missing execution facts file needs a human" refused
+ok "the missing facts are the reason" said 'the execution log is missing'
+echo '{"state":"ok","reads":"nope"}' > "$work/badfacts.json"
+go t1 "$CLEAN" "$(exec_full t1)" EXECUTION_FACTS_FILE="$work/badfacts.json"
+ok "malformed execution facts need a human" refused
+ok "malformed facts are reported as unparseable" said 'could not be parsed'
+echo '{"state":"ok","reads":[],"greps":[],"shown":{},"headers":[]}' > "$work/emptyfacts.json"
+go t1 "$CLEAN" "$(exec_full t1)" EXECUTION_FACTS_FILE="$work/emptyfacts.json"
+ok "facts that show nothing leave every file unseen" refused
 
 [ "$failures" -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }

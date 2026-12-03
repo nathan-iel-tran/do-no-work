@@ -80,6 +80,24 @@ exec_log_analyze() {
   echo '{"state":"unparseable","reads":[],"greps":[],"shown":{},"headers":[]}'
 }
 
+exec_facts_load() {
+  local f="$1" out
+  if [ ! -s "$f" ]; then
+    echo '{"state":"missing","reads":[],"greps":[],"shown":{},"headers":[]}'
+    return 0
+  fi
+  if out=$(jq -c '
+      if type == "object"
+        and (.state | IN("ok", "unfinished", "missing", "unparseable"))
+        and (.reads | type) == "array" and (.greps | type) == "array"
+        and (.headers | type) == "array" and (.shown | type) == "object"
+      then {state, reads, greps, shown, headers} else error("malformed execution facts") end' "$f" 2> /dev/null); then
+    printf '%s\n' "$out"
+    return 0
+  fi
+  echo '{"state":"unparseable","reads":[],"greps":[],"shown":{},"headers":[]}'
+}
+
 ledger_build() {
   local dir
   dir=$(mktemp -d)
