@@ -105,6 +105,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
+          settings: '{"permissions":{"blockReadsOutsideWorkingDirectories":true}}'
           prompt: |
             Review pull request #${{ github.event.pull_request.number }} in ${{ github.repository }}.
             Diff to review: run `.claude-review-tools/scripts/claude-review-show.sh stat`, then
@@ -139,8 +140,8 @@ jobs:
             --model ${{ inputs.model }}
             --max-turns ${{ inputs.max-turns }}
             --permission-mode dontAsk
-            --allowedTools "Read,Grep,Glob,Bash(.claude-review-tools/scripts/claude-review-show.sh:*)"
-            --disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch,Read(//proc/**),Read(.git/**),Grep(.git/**)"
+            --allowedTools "Bash(.claude-review-tools/scripts/claude-review-show.sh:*)"
+            --disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch,Read(//proc/**),Grep(//proc/**),Glob(//proc/**),Read(.git/**),Grep(.git/**),Glob(.git/**)"
             --json-schema '{"type":"object","properties":{"verdict":{"type":"string","enum":["PASS","BLOCK"]},"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"string"}}},"required":["verdict","summary","findings"]}'
 
       - name: Apply verdict

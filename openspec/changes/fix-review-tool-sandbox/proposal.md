@@ -4,7 +4,7 @@ The reviewer may run `Bash(git diff:*)` and `Bash(git log:*)`: both take any arg
 ## What Changes
 - The model's only Bash rule is `scripts/claude-review-show.sh` (loaded from `tools-ref`): `diff`, `stat` or `log` plus the paths of files the PR changes, no options and no revisions, range from `REVIEW_BASE_REV` and `REVIEW_HEAD_SHA` set by the workflow, git run with a cleared environment and no config that can run code.
 - `--permission-mode dontAsk`, so the allowed tools are an allowlist (the action's default mode let `cat` and `grep` run beyond the list).
-- `Read` denied under `/proc` and `.git`, `Grep` denied under `.git`.
+- No allow rule for any file tool (a bare `Read`, `Grep` or `Glob` rule approves any absolute path), `blockReadsOutsideWorkingDirectories` so reads outside the workspace and through symlinks that resolve outside are refused, and `Read`, `Grep` and `Glob` each denied under `/proc` and `.git`.
 - The prompt points the reviewer at the wrapper.
 
 ## Non-goals

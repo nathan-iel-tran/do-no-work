@@ -104,8 +104,10 @@ ARGS=$(printf '%s\n' "$CLAUDE" | sed -n '/claude_args: |/,$p')
 ok "the only Bash rule the model gets is the fixed wrapper" test "$(grep -E -- '--allowedTools' <<< "$ARGS" | grep -o 'Bash([^)]*)' | sort -u)" = 'Bash(.claude-review-tools/scripts/claude-review-show.sh:*)'
 ok "no allow rule admits git, cat, env or a shell with free arguments" bash -c '! grep -E -- "--allowedTools" <<< "$1" | grep -qE "Bash\((git|cat|env|printenv|sh|bash|curl)"' _ "$ARGS"
 ok "the allowed tools are an allowlist: dontAsk" grep -q -- '--permission-mode dontAsk' <<< "$ARGS"
-ok "the Read tool is denied /proc, where the process environment and its token live" grep -qE -- 'disallowedTools .*Read\(//proc/\*\*\)' <<< "$ARGS"
-ok "the Read tool is denied the checkout's .git, where the action stores its token" grep -qE -- 'disallowedTools .*Read\(\.git/\*\*\)' <<< "$ARGS"
+ok "Read, Grep and Glob are each denied /proc, where the process environment and its token live" bash -c 'for t in Read Grep Glob; do grep -F -- "--disallowedTools" <<< "$1" | grep -qF "$t(//proc/**)" || exit 1; done' _ "$ARGS"
+ok "Read, Grep and Glob are each denied the checkout's .git, where the action stores its token" bash -c 'for t in Read Grep Glob; do grep -F -- "--disallowedTools" <<< "$1" | grep -qF "$t(.git/**)" || exit 1; done' _ "$ARGS"
+ok "no bare Read, Grep or Glob allow rule approves an absolute path" bash -c '! grep -E -- "--allowedTools" <<< "$1" | grep -qE "(Read|Grep|Glob)"' _ "$ARGS"
+ok "the file tools refuse reads outside the working directory in every mode" bash -c 'grep -qF "blockReadsOutsideWorkingDirectories\":true" <<< "$1"' _ "$CLAUDE"
 ok "the wrapper's range comes from the workflow, not the model" bash -c 'grep -q "REVIEW_BASE_REV: origin/\${{ github.base_ref }}" <<< "$1" && grep -q "REVIEW_HEAD_SHA: \${{ github.event.pull_request.head.sha }}" <<< "$1"' _ "$CLAUDE"
 ok "the wrapper is loaded from the trusted tools checkout" grep -q 'path: .claude-review-tools' "$WF"
 ok "this repo's caller never loads the review tools from the PR's own head" bash -c '! grep -q "tools-ref" "$1"' _ "$ROOT/.github/workflows/review.yml"

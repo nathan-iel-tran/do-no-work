@@ -47,7 +47,7 @@ Reusable workflow: Claude reviews the PR read-only, and `REVIEWED` is applied on
 1. Removes `REVIEWED` if present.
 2. Skips forks and drafts (no secrets on forks).
 3. Checks out the PR head, and a trusted copy of the verdict script from `tools-ref`.
-4. Claude reviews the diff read-only: Read, Grep, Glob and one Bash rule, [`claude-review-show.sh`](scripts.md#claude-review-showsh), which takes only changed file paths (no `git` rule: `git log --output=<file>` would write files); `--permission-mode dontAsk` makes that list an allowlist; `Read` is denied under `/proc` and `.git`. Max 20 turns.
+4. Claude reviews the diff read-only: Read, Grep, Glob and one Bash rule, [`claude-review-show.sh`](scripts.md#claude-review-showsh), which takes only changed file paths (no `git` rule: `git log --output=<file>` would write files); `--permission-mode dontAsk` makes that list an allowlist; there is no allow rule for a file tool, `blockReadsOutsideWorkingDirectories` keeps `Read` inside the workspace (symlinks included), and Read, Grep and Glob are denied `/proc` and `.git`. Max 20 turns.
 5. Verifies the PR body's `## Proof`: real output (not "tested locally") that covers the diff, with the named test file and test names cross-checked. A failed proof check is a `BLOCK`.
 6. Flags newly added comments that excuse questionable code.
 7. Posts the findings as a comment.
