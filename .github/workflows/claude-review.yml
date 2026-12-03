@@ -118,6 +118,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
+          settings: '{"permissions":{"blockReadsOutsideWorkingDirectories":true}}'
           prompt: |
             Review pull request #${{ github.event.pull_request.number }} in ${{ github.repository }}.
             Diff to review: the pull request's changes against `origin/${{ github.base_ref }}`, shown by `.claude-review-tools/scripts/claude-review-show.sh diff`.
@@ -186,8 +187,8 @@ jobs:
             --model ${{ inputs.model }}
             --max-turns ${{ inputs.max-turns }}
             --permission-mode dontAsk
-            --allowedTools "Read,Grep,Glob,Bash(.claude-review-tools/scripts/claude-review-show.sh:*)"
-            --disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch,Read(//proc/**),Read(.git/**),Grep(.git/**)"
+            --allowedTools "Bash(.claude-review-tools/scripts/claude-review-show.sh:*)"
+            --disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch,Read(//proc/**),Grep(//proc/**),Glob(//proc/**),Read(.git/**),Grep(.git/**),Glob(.git/**)"
             --json-schema '{"type":"object","additionalProperties":false,"required":["summary","findings"],"properties":{"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["path","start_line","end_line","category","severity","trigger","rule_quote","evidence"],"properties":{"path":{"type":"string"},"start_line":{"type":"integer"},"end_line":{"type":"integer"},"category":{"type":"string","enum":["logic","security","rule","crash","proof"]},"severity":{"type":"string","enum":["important","nit","pre_existing"]},"trigger":{"type":"string"},"rule_quote":{"type":"string"},"evidence":{"type":"string"}}}}}}'
 
       - name: Collect raw review output
