@@ -5,6 +5,12 @@
     "claude/skills/**",
     "claude/commands/**",
     "claude/agents/**",
-    "bin/dnw-apply"
+    "bin/**",
+    "home/**",
+    "install.sh",
+    "install.ps1",
+    "scripts/install-manifest.sh",
+    "scripts/overlay-lib.sh",
+    ".github/dependabot.yml"
   ]
 }

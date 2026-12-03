@@ -175,7 +175,7 @@ jobs:
             --max-turns ${{ inputs.max-turns }}
             --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*)"
             --disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch,Bash(git diff --output*),Bash(git push:*)"
-            --json-schema '{"type":"object","additionalProperties":false,"required":["summary","findings"],"properties":{"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["path","start_line","end_line","category","severity","trigger","rule_quote","evidence"],"properties":{"path":{"type":"string"},"start_line":{"type":"integer","minimum":0},"end_line":{"type":"integer","minimum":0},"category":{"type":"string","enum":["logic","security","rule","crash","proof"]},"severity":{"type":"string","enum":["important","nit","pre_existing"]},"trigger":{"type":"string"},"rule_quote":{"type":"string"},"evidence":{"type":"string"}}}}}}'
+            --json-schema '{"type":"object","additionalProperties":false,"required":["summary","findings"],"properties":{"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["path","start_line","end_line","category","severity","trigger","rule_quote","evidence"],"properties":{"path":{"type":"string"},"start_line":{"type":"integer"},"end_line":{"type":"integer"},"category":{"type":"string","enum":["logic","security","rule","crash","proof"]},"severity":{"type":"string","enum":["important","nit","pre_existing"]},"trigger":{"type":"string"},"rule_quote":{"type":"string"},"evidence":{"type":"string"}}}}}}'
 
       - name: Collect raw review output
         if: ${{ !cancelled() }}

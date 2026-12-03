@@ -99,10 +99,12 @@ check "policy: skip lists add to the built-in reason" "[ \"\$(tier_of lib/deps.t
 
 OWN=$(jq -c --argjson user "$(cat "$REPO/.github/review-policy.json")" --arg version own -f "$LIB/policy-merge.jq" "$LIB/default-policy.json")
 check "this repo's own policy file is valid" "[ -n \"\$OWN\" ]"
-for p in claude/settings.example.json claude/rules.d/block.md claude/skills/autobuild/SKILL.md claude/commands/log.md claude/agents/reviewer.md bin/dnw-apply claude/hooks/autonomy-gate.sh; do
+for p in claude/settings.example.json claude/rules.d/block.md claude/skills/autobuild/SKILL.md claude/commands/log.md claude/agents/reviewer.md bin/dnw-apply bin/fleet home/gitconfig install.sh install.ps1 scripts/install-manifest.sh scripts/overlay-lib.sh .github/dependabot.yml claude/hooks/autonomy-gate.sh; do
   check "this repo's policy: $p is T2" "tier_is T2 '$p' \"\$OWN\""
 done
 check "this repo's policy: docs stay T0" "tier_is T0 docs/config.md \"\$OWN\""
+check "this repo's policy: tests stay T1" "tier_is T1 tests/hooks_test.sh \"\$OWN\""
+check "this repo's policy: the changelog script stays T1" "tier_is T1 scripts/changelog.sh \"\$OWN\""
 
 commit_policy t0db '{"t0": ["db/**"]}'
 check "policy: a T0 glob cannot lower a default T2 path" "tier_is T2 db/migrations/001.sql \"\$(load t0db)\""
