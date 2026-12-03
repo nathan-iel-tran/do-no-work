@@ -1,0 +1,9 @@
+#!/bin/bash
+echo "$*" >> "$GH_LOG"
+case "$*" in
+  "api rate_limit")
+    jq -n --argjson r "${FAKE_QUOTA_REMAINING:-5000}" --argjson t "${FAKE_QUOTA_RESET:-0}" '{resources: {core: {remaining: $r, reset: $t}, graphql: {remaining: $r, reset: $t}}}'
+    ;;
+  "pr list"*) cat "$FAKE_DIR/prs.json" ;;
+  *) echo "fake gh: unhandled: $*" >&2; exit 1 ;;
+esac

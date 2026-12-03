@@ -1,0 +1,1 @@
+{"type":"object","additionalProperties":false,"required":["covering","reason"],"properties":{"covering":{"type":"array","items":{"type":"integer"}},"reason":{"type":"string"}}}

@@ -141,7 +141,7 @@ CLI (`wl.py`) for Wanderlog's internal JSON API.
 <summary>Details and examples</summary>
 
 - Lists trips, exports a trip to markdown, archives all trips, creates trips, adds places and notes, or makes a raw call.
-- Commands: `trips`, `export`, `places`, `archive`, `trip-create`, `place-add`, `note-add`, `refresh`, `raw`.
+- Commands: `trips`, `export`, `places`, `archive`, `trip-create`, `place-add` (biased to the trip location, or `--near <place>`), `place-remove`, `note-add`, `refresh`, `raw`.
 - Typical use: `wl.py trips`, then `wl.py export <key>`.
 - Auth is a `connect.sid` cookie cached at `~/.config/wanderlog/session`, refreshed with credentials from `pass personal/wanderlog`.
 - `archive` writes under `~/Github/personal-kb/travel/wanderlog` by default; `--out` overrides.
