@@ -28,7 +28,7 @@ Run `python3 ~/.claude/skills/wanderlog/wl.py <cmd>`:
 | `refresh` | Force a cookie refresh via login (needs GPG unlocked for `pass`). |
 | `raw <path> [--method M] [--body JSON]` | Arbitrary authenticated API call. |
 
-`<key>` is the trip key from `trips` (e.g. `qntnxgojrwxxrcsj`), i.e. the slug in
+`<key>` is the trip key from `trips` (e.g. `abcdefghijklmnop`), i.e. the slug in
 `wanderlog.com/plan/<key>/...`.
 
 ### `archive` output layout
