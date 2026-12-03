@@ -54,12 +54,26 @@ ok "review never runs the verdict script from the PR checkout" not_in_job review
 ok "review's trusted checkout is tools-ref of the tools repo" in_job review 'repository: nathan-iel-tran/do-no-work'
 ok "review passes the analyze result to the script" in_job review 'REVIEW_JOB_RESULT: \$\{\{ needs\.analyze\.result \}\}'
 ok "review labels only the reviewed head" in_job review 'EXPECTED_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \}\}'
-ok "review diffs against the base branch" in_job review 'BASE_REV="origin/\$\{BASE_REF\}"'
+ok "review diffs against the base branch" in_job review 'BASE_REV="origin/\$\{EXPECTED_BASE_REF\}"'
 ok "review downloads the raw output keyed by head SHA" in_job review 'name: claude-review-raw-\$\{\{ github\.event\.pull_request\.head\.sha \}\}'
 ok "review uploads the ledger keyed by head SHA" in_job review 'name: claude-review-ledger-\$\{\{ github\.event\.pull_request\.head\.sha \}\}'
 ok "review uploads the ledger whatever the outcome" in_job review "if: \\\$\\{\\{ !cancelled\\(\\) \\}\\}"
 ok "review never runs the model" not_in_job review 'claude-code-action'
 ok "review does not persist checkout credentials" in_job review 'persist-credentials: false'
+
+step() { job "$1" | awk -v head="      - name: $2" '$0 == head { on = 1; print; next } on && /^      - name:/ { exit } on'; }
+first_step_name() { job "$1" | grep -m1 -E '^      - name:' | sed 's/^      - name: //'; }
+
+ok "analyze starts by wiping the workspace" test "$(first_step_name analyze)" = "Wipe the workspace"
+ok "review starts by wiping the workspace" test "$(first_step_name review)" = "Wipe the workspace"
+ok "the wipe removes everything in the workspace" bash -c 'grep -q "find \"\$GITHUB_WORKSPACE\" -mindepth 1 -maxdepth 1 -exec rm -rf {} +" <<< "$1"' _ "$(step review 'Wipe the workspace')"
+ok "review has no job-level token" bash -c '! awk "/^    env:/{on=1; next} on && /^    [a-z]/{exit} on" <<< "$1" | grep -q TOKEN' _ "$REVIEW"
+ok "the token reaches only the apply step in review" test "$(grep -c 'GH_TOKEN' <<< "$REVIEW")" = 1 -a "$(step review 'Apply review policy' | grep -c 'GH_TOKEN: \${{ github.token }}')" = 1
+ok "review reads the policy from the default branch" bash -c 'grep -q "DEFAULT_BRANCH: \${{ github.event.repository.default_branch }}" <<< "$1" && grep -q "export POLICY_REV=\"origin/\${DEFAULT_BRANCH}\"" <<< "$1"' _ "$(step review 'Apply review policy')"
+ok "review passes the base branch the job started on" bash -c 'grep -q "EXPECTED_BASE_REF: \${{ github.base_ref }}" <<< "$1"' _ "$(step review 'Apply review policy')"
+ok "the raw output directory is recreated, not reused" bash -c 'grep -q "rm -rf \"\$raw\"" <<< "$1" && grep -q "mkdir \"\$raw\"" <<< "$1"' _ "$(step analyze 'Collect raw review output')"
+ok "the model step scrubs credentials from subprocess environments" bash -c 'grep -q "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: \"1\"" <<< "$1"' _ "$(step analyze 'Claude review')"
+ok "the model step makes allowedTools an allowlist" bash -c 'grep -q -- "--permission-mode dontAsk" <<< "$1"' _ "$(step analyze 'Claude review')"
 
 ok "only the model job is handed the Claude token value" test "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$GATE$REVIEW")" = 0 -a "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$ANALYZE")" = 1
 ok "every external action is pinned to a full commit SHA" bash -c '! grep -E "^\s+(- )?uses:" "$1" | grep -vE "@[0-9a-f]{40}( |$)"' _ "$WF"
@@ -70,6 +84,8 @@ for f in claude-review-verdict.sh claude-review-inputs.sh; do
 done
 
 review_caller=.github/workflows/review.yml
+ok "this repo's caller re-reviews when the PR is edited, so a retarget drops the label" grep -qE "types: \\[.*edited.*\\]" "$review_caller"
+ok "the caller template re-reviews when the PR is edited" grep -qE "types: \\[.*edited.*\\]" examples/claude-review-caller.yml
 ok "this repo's caller keeps the fork guard" grep -q "head.repo.full_name == github.repository" "$review_caller"
 ok "this repo's caller grants contents: read and pull-requests: write" bash -c 'grep -q "contents: read" "$1" && grep -q "pull-requests: write" "$1"' _ "$review_caller"
 

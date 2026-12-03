@@ -81,6 +81,9 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Wipe the workspace
+        run: find "$GITHUB_WORKSPACE" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+
       - name: Checkout PR head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -109,6 +112,8 @@ jobs:
       - name: Claude review
         id: claude
         uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
+        env:
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
@@ -133,14 +138,16 @@ jobs:
             decides the outcome from your findings with fixed rules. You are read-only and cannot post
             comments or labels.
 
-            Coverage. The workflow records which files you opened from your tool calls, not from your
-            report. Run `git diff origin/${{ github.base_ref }}...HEAD --stat` first, then
-            `git diff origin/${{ github.base_ref }}...HEAD -- <paths>` for the changed files, a few files
-            per call so each output stays short (a result that says "Output too large" was saved to a
-            file and only its preview counts: run it again for fewer paths), and use Read for the
-            surrounding code you need. Every changed file that is not a lockfile, generated, vendored
-            or binary file must have its diff shown or be read; a file you did not open sends the
-            pull request to a human.
+            Coverage. The workflow records which changed lines you saw from your tool calls, not from your
+            report. Run `git diff --text --no-renames origin/${{ github.base_ref }}...HEAD --stat` first, then
+            `git diff --text --no-renames origin/${{ github.base_ref }}...HEAD -- <paths>` for the changed
+            files, a few files per call so each output stays short. Run each git command on its own: a
+            command with a pipe, `;`, `&&`, `cd` or a subshell, or filtered or cut output, is not counted.
+            A result that says "Output too large" was saved to a file and only its preview counts: run it
+            again for fewer paths. Use Read for the surrounding code you need, but a Read only counts
+            for the added lines inside the offset and limit you read, never for deleted lines. Every
+            changed file that is not a lockfile, generated, vendored or binary file must have all its
+            changed lines shown; a file you did not fully see sends the pull request to a human.
 
             Check for: correctness bugs (category logic or crash), security issues (category security),
             and violations of the repo's CLAUDE.md if one exists (category rule). Missing tests for
@@ -175,6 +182,7 @@ jobs:
           claude_args: |
             --model ${{ inputs.model }}
             --max-turns ${{ inputs.max-turns }}
+            --permission-mode dontAsk
             --allowedTools "Read,Grep,Glob,Bash(git diff:*),Bash(git log:*)"
             --disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch,Bash(git diff --output*),Bash(git push:*)"
             --json-schema '{"type":"object","additionalProperties":false,"required":["summary","findings"],"properties":{"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["path","start_line","end_line","category","severity","trigger","rule_quote","evidence"],"properties":{"path":{"type":"string"},"start_line":{"type":"integer"},"end_line":{"type":"integer"},"category":{"type":"string","enum":["logic","security","rule","crash","proof"]},"severity":{"type":"string","enum":["important","nit","pre_existing"]},"trigger":{"type":"string"},"rule_quote":{"type":"string"},"evidence":{"type":"string"}}}}}}'
@@ -186,7 +194,8 @@ jobs:
           EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
         run: |
           raw="$RUNNER_TEMP/claude-review-raw"
-          mkdir -p "$raw"
+          rm -rf "$raw"
+          mkdir "$raw"
           printf '%s' "$STRUCTURED_OUTPUT" > "$raw/structured-output.json"
           printf '%s' "$GITHUB_WORKSPACE" > "$raw/workspace.txt"
           if [ -n "$EXECUTION_FILE" ] && [ -f "$EXECUTION_FILE" ]; then
@@ -211,10 +220,12 @@ jobs:
       contents: read
       pull-requests: write
     env:
-      GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       PR: ${{ github.event.pull_request.number }}
     steps:
+      - name: Wipe the workspace
+        run: find "$GITHUB_WORKSPACE" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+
       - name: Checkout PR head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -239,13 +250,16 @@ jobs:
 
       - name: Apply review policy
         env:
+          GH_TOKEN: ${{ github.token }}
           EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_REF: ${{ github.base_ref }}
+          EXPECTED_BASE_REF: ${{ github.base_ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           REVIEW_JOB_RESULT: ${{ needs.analyze.result }}
           LEDGER_OUT: ${{ runner.temp }}/claude-review/ledger.json
         run: |
           raw="$RUNNER_TEMP/claude-review-raw"
-          export BASE_REV="origin/${BASE_REF}"
+          export BASE_REV="origin/${EXPECTED_BASE_REF}"
+          export POLICY_REV="origin/${DEFAULT_BRANCH}"
           export STRUCTURED_OUTPUT_FILE="$raw/structured-output.json"
           export EXECUTION_FILE="$raw/execution.json"
           if [ -f "$raw/workspace.txt" ]; then

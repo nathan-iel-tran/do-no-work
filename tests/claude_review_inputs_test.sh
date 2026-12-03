@@ -62,6 +62,31 @@ check "an empty body still produces a fenced file" "[ \"\$(head -1 '$TMP/in3/pr-
 check "a missing GITHUB_OUTPUT is fine" "(cd '$repo' && env -u GITHUB_OUTPUT PR_TITLE=t PR_BODY=b BASE_REV='$BASE' HEAD_SHA='$HEAD' bash '$SCRIPT' '$TMP/in4' >/dev/null 2>&1)"
 check "a missing BASE_REV is an error" "! (cd '$repo' && env -u BASE_REV PR_TITLE=t PR_BODY=b HEAD_SHA='$HEAD' bash '$SCRIPT' '$TMP/in5' >/dev/null 2>&1)"
 check "a missing output directory argument is an error" "! (cd '$repo' && env PR_TITLE=t PR_BODY=b BASE_REV='$BASE' HEAD_SHA='$HEAD' bash '$SCRIPT' >/dev/null 2>&1)"
+ws1="$TMP/ws1"
+mkdir -p "$ws1/.claude-review-input"
+echo "owner-secret" > "$TMP/target1"
+ln -s "$TMP/target1" "$ws1/.claude-review-input/pr-body.md"
+ln -s "$TMP/target1" "$ws1/.claude-review-input/pr-title.txt"
+ln -s "$TMP/target1" "$ws1/.claude-review-input/commit-messages.txt"
+cp -R "$repo/.git" "$ws1/.git"
+(cd "$ws1" && env PR_TITLE=t PR_BODY="hostile body" BASE_REV="$BASE" HEAD_SHA="$HEAD" GITHUB_OUTPUT="$TMP/gho6" bash "$SCRIPT" .claude-review-input > /dev/null 2>&1)
+check "committed symlinks at the input file paths are not written through" "[ \"\$(cat '$TMP/target1')\" = owner-secret ]"
+check "the body is a regular file after a symlink was committed" "[ ! -L '$ws1/.claude-review-input/pr-body.md' ] && grep -q 'hostile body' '$ws1/.claude-review-input/pr-body.md'"
+
+ws2="$TMP/ws2"
+mkdir -p "$ws2" "$TMP/elsewhere"
+cp -R "$repo/.git" "$ws2/.git"
+ln -s "$TMP/elsewhere" "$ws2/.claude-review-input"
+(cd "$ws2" && env PR_TITLE=t PR_BODY="hostile body" BASE_REV="$BASE" HEAD_SHA="$HEAD" bash "$SCRIPT" .claude-review-input > /dev/null 2>&1)
+check "a committed symlink at the input directory is not followed" "[ -z \"\$(ls '$TMP/elsewhere')\" ]"
+check "the input directory is a real directory after a symlink was committed" "[ -d '$ws2/.claude-review-input' ] && [ ! -L '$ws2/.claude-review-input' ] && [ -f '$ws2/.claude-review-input/pr-body.md' ]"
+
+ws3="$TMP/ws3"
+mkdir -p "$ws3/.claude-review-input"
+cp -R "$repo/.git" "$ws3/.git"
+echo "left over from the PR" > "$ws3/.claude-review-input/planted.txt"
+(cd "$ws3" && env PR_TITLE=t PR_BODY=b BASE_REV="$BASE" HEAD_SHA="$HEAD" bash "$SCRIPT" .claude-review-input > /dev/null 2>&1)
+check "files the PR left in the input directory are gone" "[ ! -e '$ws3/.claude-review-input/planted.txt' ]"
 check "--help exits 0" "bash '$SCRIPT' --help >/dev/null 2>&1"
 
 exit "$fail"
