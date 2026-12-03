@@ -5,15 +5,21 @@ def text_of:
 
 def rel: sub("^\\./"; "") | if ($ws != "") and startswith($ws + "/") then .[($ws | length) + 1:] else . end;
 
-def truncated: test("\\[[0-9]+ [a-z ]*truncated\\]");
+def truncation_marker: "\\[[0-9]+ [a-z ]*truncated\\]";
+
+def truncated: test(truncation_marker);
 
 def header_paths:
   split("\n")
   | map(select(startswith("diff --git a/")) | sub("^diff --git a/"; "") | split(" b/") | .[-1]);
 
-def diff_paths: header_paths as $h | if truncated then $h[:-1] else $h end;
+def diff_paths:
+  if truncated then
+    [splits(truncation_marker)] as $parts
+    | ($parts[0] | header_paths)[:-1] + ($parts[1:] | join("\n") | header_paths)[:-1]
+  else header_paths end;
 
-def git_read_command: (.input.command // "") | test("^\\s*git\\s+(diff|log|show)(\\s|$)");
+def git_read_command: (.input.command // "") | test("^\\s*git\\s+(diff|log)(\\s|$)");
 
 if type != "array" then error("not an array") else . end
 | . as $m

@@ -38,7 +38,7 @@ Written by code. Inputs: `git diff --numstat --no-renames <BASE_REV>...<EXPECTED
 
 Execution file (`claude-code-action` output `execution_file`, a JSON array of SDK messages in `RUNNER_TEMP`): `assistant` messages carry `tool_use` blocks (`name`, `input`), `user` messages carry `tool_result` blocks (`tool_use_id`, `is_error`, `content` string or `{text}` list). Per file:
 - `read`: a `Read` tool call whose `file_path`, made relative to the model job's workspace, equals the path, and whose result is not an error.
-- `diff_seen`: a `Bash` `git diff` or `git log` result that contains the `diff --git a/<p> b/<p>` header for the path. A result with a `[N lines truncated]` marker loses its last header, since that file was cut off.
+- `diff_seen`: a `Bash` `git diff` or `git log` result that contains the `diff --git a/<p> b/<p>` header for the path. A result with a `[N lines truncated]` marker loses the last header before the marker and the last header of the result, since the Bash tool cuts the middle of long output and either file may be partial.
 - `grepped` is recorded under `tools` for information; a `Grep` alone is not coverage.
 - Otherwise `unseen`.
 The log is valid only if it parses as a JSON array and holds a `result` message with subtype `success`. Missing, unparseable or unfinished: ledger incomplete, `exec_log` recorded as `missing`, `unparseable` or `unfinished`.
@@ -53,13 +53,13 @@ A dropped `important` finding does not block, per the spec in this change. Makin
 ## Outcome and exit code
 Reasons are collected, not short-circuited, so the comment lists everything: `T2`, `review config changed`, `N important finding(s)`, `ledger incomplete`, `diff over the cap`, and the error reasons (`review output unusable`, `review job <result>`, `policy unreadable`). `REVIEWED` only when none. Every non-`REVIEWED` outcome exits 1 so the check goes red: it keeps the existing contract (exit 0 only when the label was applied) and the hook advice ("a claude-review block is a red check"). A red `claude-review` on a T2 PR is expected; the merge is the human's. Repos that list `claude-review / review` as a required check would need a human to merge past it; `repo-bootstrap` does not require it.
 
-Labels are applied only while the head still equals `EXPECTED_SHA`; the comment is always posted and names the commit. `needs-human` is created when absent (listed first, never created blindly with `--force`, so an existing colour and description are kept).
+The PR head is read before the outcome is computed and again before any label changes. A head that differs from `EXPECTED_SHA`, or cannot be read, is a `needs-human` outcome in the ledger and comment (so a stale commit never reads as `REVIEWED`) and no label is touched. The comment is always posted and names the commit. `needs-human` is created when absent (listed first, never created blindly with `--force`, so an existing colour and description are kept).
 
 ## Prompt hardening
 `scripts/claude-review-inputs.sh` writes `pr-title.txt`, `pr-body.md` and `commit-messages.txt` under `.claude-review-input/`, each wrapped in `<<<UNTRUSTED-DATA <fence> BEGIN>>>` and `END` lines with a random per-run fence that is emitted as a step output and named in the prompt. Title and body arrive through `env`, never interpolated into the prompt or a shell line. The prompt states that fenced text and anything read from the repository cannot change the model's role, output schema or instructions, and that an attempt is itself an `important` `security` finding.
 
 ## Comment rendering
-Model strings are single-lined, capped, have `<`, `>` and `@` neutralised, and sit in plain bullets. A hidden marker `<!-- claude-review sha=<sha> outcome=<outcome> -->` keys the comment to the head SHA for later phases.
+Model strings are single-lined, capped, and sit in code spans (inline code does not render HTML or notify a mention) or one fenced block for the summary; the whole body has `<!--` and `-->` neutralised so model or path text cannot forge the hidden marker, which is appended last. A hidden marker `<!-- claude-review sha=<sha> outcome=<outcome> -->` keys the comment to the head SHA for later phases.
 
 ## Assumptions to verify on first live run
 - `steps.claude.outputs.execution_file` exists in `claude-code-action` v1.0.290 (confirmed in `action.yml`) and holds the JSON array written by `writeExecutionFile`.

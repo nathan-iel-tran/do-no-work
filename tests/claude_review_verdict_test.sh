@@ -19,6 +19,8 @@ case "$1 $2" in
     ;;
   "pr view")
     [ -n "${STUB_HEAD:-}" ] || exit 1
+    views=$(grep -c '^pr view' "$LOG")
+    [ "$views" -le 1 ] || [ -z "${STUB_HEAD_LATER:-}" ] || STUB_HEAD="$STUB_HEAD_LATER"
     jq -n -c --arg h "$STUB_HEAD" --arg l "${STUB_PR_LABELS:-}" '{headRefOid: $h, labels: ($l | split(",") | map(select(length > 0) | {name: .}))}'
     ;;
   "label list")
@@ -207,8 +209,16 @@ ok "a cancelled review job fails closed" refused
 go t1 "$CLEAN" "$(exec_full t1)" STUB_HEAD=ffffffffffffffffffffffffffffffffffffffff
 ok "a head that moved is not labelled" bash -c '[ "$1" -eq 1 ] && ! grep -q "pr edit" "$2"' _ "$RC" "$LOG"
 ok "the comment is still posted when the head moved" said 'Outcome:'
+ok "a moved head is a needs-human outcome in the comment" said '**Outcome: needs-human**'
+ok "the comment names the moved head" said 'PR head moved'
+ok "a moved head is a needs-human outcome in the ledger" test "$(ledger .outcome.decision)" = needs-human
+go t1 "$CLEAN" "$(exec_full t1)" STUB_HEAD_LATER=ffffffffffffffffffffffffffffffffffffffff
+ok "a head that moves after the outcome was computed is not labelled" bash -c '[ "$1" -eq 1 ] && ! grep -q "pr edit" "$2"' _ "$RC" "$LOG"
 go t1 "$CLEAN" "$(exec_full t1)" STUB_HEAD=
 ok "an unreadable head SHA is not labelled" bash -c '[ "$1" -eq 1 ] && ! grep -q -- "--add-label" "$2"' _ "$RC" "$LOG"
+ok "an unreadable head SHA is a needs-human outcome in the comment" said '**Outcome: needs-human**'
+ok "the comment says the head could not be read" said 'could not read the PR head SHA'
+ok "an unreadable head SHA is a needs-human outcome in the ledger" test "$(ledger .outcome.decision)" = needs-human
 
 go t2 "$CLEAN" "$(exec_full t2)" STUB_REPO_LABELS=REVIEWED
 ok "needs-human is created when the repo lacks it" grep -q 'label create needs-human -R o/r' "$LOG"

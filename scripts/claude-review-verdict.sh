@@ -42,7 +42,6 @@ REVIEW_JOB_RESULT="${REVIEW_JOB_RESULT:-success}"
 POLICY_PATH="${POLICY_PATH:-.github/review-policy.json}"
 LEDGER_OUT="${LEDGER_OUT:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/claude-review/ledger.json}"
 
-WORK=$(mktemp -d)
 ERRORS=""
 FINISHED=""
 POLICY=""
@@ -52,6 +51,8 @@ SUMMARY=""
 FINDINGS="[]"
 EXEC=""
 LEDGER=""
+PR_STATE=""
+HEAD_PROBLEM=""
 
 fail() {
   FINISHED=1
@@ -79,7 +80,6 @@ ensure_needs_human_label() {
 
 on_exit() {
   local rc=$?
-  rm -rf "$WORK"
   if [ "$rc" -eq 0 ] || [ -n "$FINISHED" ]; then
     return 0
   fi
@@ -114,6 +114,26 @@ load_diff() {
     return 0
   fi
   RANGES="$out"
+}
+
+check_head() {
+  local head
+  HEAD_PROBLEM=""
+  if ! PR_STATE=$("$GH" pr view "$PR" -R "$REPO" --json headRefOid,labels); then
+    HEAD_PROBLEM="could not read the PR head SHA"
+    return 0
+  fi
+  head=$(printf '%s' "$PR_STATE" | jq -r '.headRefOid')
+  if [ "$head" != "$EXPECTED_SHA" ]; then
+    HEAD_PROBLEM="PR head moved (${EXPECTED_SHA} -> ${head})"
+  fi
+}
+
+load_head() {
+  check_head
+  if [ -n "$HEAD_PROBLEM" ]; then
+    add_error "$HEAD_PROBLEM; labels untouched"
+  fi
 }
 
 load_review() {
@@ -170,12 +190,11 @@ mark_needs_human() {
 }
 
 apply_labels() {
-  local state head decision
+  local decision
   decision=$(printf '%s' "$LEDGER" | jq -r '.outcome.decision')
-  state=$("$GH" pr view "$PR" -R "$REPO" --json headRefOid,labels) || fail "could not read the PR head SHA; labels untouched"
-  head=$(printf '%s' "$state" | jq -r '.headRefOid')
-  if [ "$head" != "$EXPECTED_SHA" ]; then
-    fail "PR head moved (${EXPECTED_SHA} -> ${head}) during review; labels untouched"
+  check_head
+  if [ -n "$HEAD_PROBLEM" ]; then
+    fail "$HEAD_PROBLEM; labels untouched"
   fi
   if [ "$decision" = REVIEWED ]; then
     "$GH" pr edit "$PR" -R "$REPO" --add-label REVIEWED
@@ -183,13 +202,14 @@ apply_labels() {
     echo "Applied REVIEWED to ${REPO}#${PR} at ${EXPECTED_SHA}"
     return 0
   fi
-  mark_needs_human "$state"
+  mark_needs_human "$PR_STATE"
   fail "not auto-approved, labelled needs-human: $(printf '%s' "$LEDGER" | jq -r '[.outcome.reasons[].code] | join(", ")')"
 }
 
 main() {
   load_policy
   load_diff
+  load_head
   load_review
   build_ledger
   write_ledger

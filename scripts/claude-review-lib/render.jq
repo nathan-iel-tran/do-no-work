@@ -38,7 +38,9 @@ def dropped_block:
   | if ($out | length) == 0 then []
     else ["", "Dropped, outside the diff (\($out | length), not counted):"] + bullets($out; 10) end;
 
-[ "## Claude review",
+def neutralise_markers: gsub("<!--"; "<! --") | gsub("-->"; "-- >");
+
+([ "## Claude review",
   "",
   "**Outcome: \(.outcome.decision)**",
   "",
@@ -48,5 +50,6 @@ def dropped_block:
 + reasons_block
 + findings_block
 + dropped_block
-+ ["", "Reviewed commit: `\(.head_sha)`", "", "<!-- claude-review sha=\(.head_sha) outcome=\(.outcome.decision) -->"]
-| join("\n")
++ ["", "Reviewed commit: `\(.head_sha)`"]
+| join("\n") | neutralise_markers)
++ "\n\n<!-- claude-review sha=\(.head_sha) outcome=\(.outcome.decision) -->"

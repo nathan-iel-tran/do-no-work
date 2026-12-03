@@ -35,6 +35,13 @@ cr_exec "$TMP/e3.json" "$WS" '[]' "$DIFF2
 ... [412 lines truncated] ..."
 check "exec log: a truncated diff loses its last file" "[ \"\$(field \"\$(analyze \$TMP/e3.json)\" .diffs)\" = '[\"src/b.ts\"]' ]"
 
+cr_exec "$TMP/e3b.json" "$WS" '[]' "$(cr_header src/a.ts)
+$(cr_header src/b.ts)
+... [412 lines truncated] ...
+$(cr_header src/c.ts)
+$(cr_header src/d.ts)"
+check "exec log: a result cut in the middle loses the file before the cut and the last one" "[ \"\$(field \"\$(analyze \$TMP/e3b.json)\" .diffs)\" = '[\"src/a.ts\",\"src/c.ts\"]' ]"
+
 jq -n --arg ws "$WS" '[{type:"system",subtype:"init",cwd:$ws},
   {type:"assistant",message:{content:[{type:"tool_use",id:"x1",name:"Read",input:{file_path:($ws+"/src/gone.ts")}}]}},
   {type:"user",message:{content:[{type:"tool_result",tool_use_id:"x1",is_error:true,content:"File does not exist"}]}},
@@ -54,6 +61,14 @@ check "exec log: Grep is recorded but is not a read" "[ \"\$(field \"\$E4\" .gre
 check "exec log: diff headers from a non-git command do not count" "[ \"\$(field \"\$E4\" .diffs)\" = '[]' ]"
 
 cr_exec "$TMP/e5.json" "$WS" '[]' "$DIFF2" error_max_turns
+for pair in "show:git show HEAD" "log:git log -p origin/main..HEAD"; do
+  jq -n --arg ws "$WS" --arg cmd "${pair#*:}" --arg d "$(cr_header src/shown.ts)" '[{type:"system",subtype:"init",cwd:$ws},
+    {type:"assistant",message:{content:[{type:"tool_use",id:"s1",name:"Bash",input:{command:$cmd}}]}},
+    {type:"user",message:{content:[{type:"tool_result",tool_use_id:"s1",content:$d}]}},
+    {type:"result",subtype:"success",is_error:false}]' > "$TMP/cmd_${pair%%:*}.json"
+done
+check "exec log: git log output counts as diff_seen" "[ \"\$(field \"\$(analyze \$TMP/cmd_log.json)\" .diffs)\" = '[\"src/shown.ts\"]' ]"
+check "exec log: git show output does not count, only git diff and git log" "[ \"\$(field \"\$(analyze \$TMP/cmd_show.json)\" .state)\" = '\"ok\"' ] && [ \"\$(field \"\$(analyze \$TMP/cmd_show.json)\" .diffs)\" = '[]' ]"
 check "exec log: a run that hit max turns is unfinished" "[ \"\$(field \"\$(analyze \$TMP/e5.json)\" .state)\" = '\"unfinished\"' ]"
 jq 'map(select(.type != "result"))' "$TMP/e1.json" > "$TMP/e6.json"
 check "exec log: no result message is unfinished" "[ \"\$(field \"\$(analyze \$TMP/e6.json)\" .state)\" = '\"unfinished\"' ]"
@@ -95,6 +110,10 @@ check "ranges: an added file covers all its lines" "[ \"\$(field \"\$RNG\" '.[\"
 check "ranges: a deleted file accepts any line" "[ \"\$(field \"\$RNG\" '.[\"src/util.ts\"][0][0]')\" = 0 ] && [ \"\$(field \"\$RNG\" '.[\"src/util.ts\"][0][1] > 1000000')\" = true ]"
 check "ranges: a pure deletion hunk covers the line it sits after and the next" "[ \"\$(field \"\$RNG\" '.[\"src/auth/login.ts\"]')\" = '[[0,1]]' ]"
 check "ranges: a binary file has no ranges" "[ \"\$(field \"\$RNG\" '.[\"assets.bin\"]')\" = null ]"
+(cd "$repo" && git config diff.noprefix true && git config diff.mnemonicPrefix true)
+RNG_CFG=$(cd "$repo" && diff_ranges_json main "$HEAD_SHA")
+(cd "$repo" && git config --unset diff.noprefix && git config --unset diff.mnemonicPrefix)
+check "ranges: a user git config for diff prefixes does not change them" "[ \"\$RNG_CFG\" = \"\$RNG\" ]"
 
 DEF=$(policy_defaults)
 FILES=$(classify_files "$CHG" "$DEF")

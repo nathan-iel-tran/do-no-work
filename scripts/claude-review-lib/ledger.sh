@@ -13,7 +13,7 @@ changed_files_json() {
 }
 
 diff_ranges_json() {
-  git -c core.quotepath=false diff --unified=0 --no-renames "$1...$2" |
+  git -c core.quotepath=false diff --unified=0 --no-renames --no-ext-diff --src-prefix=a/ --dst-prefix=b/ "$1...$2" |
     awk '
       /^diff --git / { inhdr = 1; path = ""; oldp = ""; next }
       inhdr && /^--- a\// { oldp = substr($0, 7); sub(/\t.*$/, "", oldp); next }
