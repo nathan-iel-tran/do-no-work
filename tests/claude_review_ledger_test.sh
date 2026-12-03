@@ -86,7 +86,7 @@ repo="$TMP/repo"
 cr_repo "$repo"
 (
   cd "$repo" || exit 1
-  git checkout -q -B head main
+  git checkout -q -B pr-branch main
   printf 'line 1\nCHANGED 2\nCHANGED 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\n' > src/app.ts
   seq 1 3 | sed 's/^/new /' > src/added.ts
   git rm -q src/util.ts
@@ -94,10 +94,10 @@ cr_repo "$repo"
   printf 'one\ntwo\nthree\nfour\n' > docs/guide.md
   sed -i.bak '1d' src/auth/login.ts && rm -f src/auth/login.ts.bak
   git add -A
-  git commit -qm head
+  git commit -qm pr-branch
   git checkout -q main
 )
-HEAD_SHA=$(cd "$repo" && git rev-parse head)
+HEAD_SHA=$(cd "$repo" && git rev-parse pr-branch)
 CHG=$(cd "$repo" && changed_files_json main "$HEAD_SHA")
 check "changed files: paths" "[ \"\$(field \"\$CHG\" 'map(.path) | sort')\" = '[\"assets.bin\",\"docs/guide.md\",\"src/added.ts\",\"src/app.ts\",\"src/auth/login.ts\",\"src/util.ts\"]' ]"
 check "changed files: added and deleted counts" "[ \"\$(field \"\$CHG\" '.[] | select(.path == \"src/app.ts\") | [.added, .deleted]')\" = '[2,2]' ]"

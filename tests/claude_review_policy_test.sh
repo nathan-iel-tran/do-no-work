@@ -112,12 +112,12 @@ check "policy: a T0 glob cannot lower a default T2 path" "tier_is T2 db/migratio
 commit_policy secure '{"t2": ["secure/**"]}'
 (
   cd "$repo" || exit 1
-  git checkout -q -B head secure
+  git checkout -q -B pr-branch secure
   printf '{}' > .github/review-policy.json
   git commit -qam "PR empties the policy"
   git checkout -q main
 )
-check "policy is read from the base revision, not the PR head" "tier_is T2 secure/a.ts \"\$(load secure)\" && [ \"\$(cd '$repo' && git show head:.github/review-policy.json)\" = '{}' ]"
+check "policy is read from the base revision, not the PR head" "tier_is T2 secure/a.ts \"\$(load secure)\" && [ \"\$(cd '$repo' && git show pr-branch:.github/review-policy.json)\" = '{}' ]"
 
 commit_policy notjson 'not json'
 commit_policy unknownkey '{"max_lines": 5}'
