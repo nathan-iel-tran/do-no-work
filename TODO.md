@@ -1,6 +1,6 @@
 # TODO
 
-- [ ] `claude-review` (feat-29 follow-up): the reviewer's tool list is only an allowlist if `--permission-mode dontAsk` holds in the action (check the first live run after the hardening); use an ephemeral runner or a per-job container for self-hosted fleet runners so a model's Bash cannot leave anything behind; credit a `Read` of a saved `git diff` result (tool-results file) as diff coverage.
+- [ ] `claude-review` (feat-29 follow-up): the OAuth token is still in the model process's environment (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` does not hide it in claude-code-action v1.0.290 and needs bubblewrap and socat); ask for or build an action change that keeps it out, deny credential files outside the workspace by path for the `Read` tool, and use an ephemeral runner or a per-job container for self-hosted fleet runners so a model's Bash cannot leave anything behind; credit a `Read` of a saved `git diff` result (tool-results file) as diff coverage.
 - [ ] Add `edited` to each fleet repo's `pull_request` types in `.github/workflows/review.yml` (re-render from `examples/claude-review-caller.yml`) so retargeting a PR, or editing its title or body, drops `REVIEWED`; until then a retarget keeps the label.
 - [ ] `claude-review`: lines longer than 2000 characters are cut by the Read tool, so a Read credits them in full; require the diff for any changed line over 2000 characters.
 - [ ] `claude-review` phase 2: eval harness from reverts and fix PRs to baseline the check before changing it.

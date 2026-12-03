@@ -18,5 +18,5 @@
 ## 4. Hostile-PR hardening (independent review findings)
 - [x] 4.1 Tests that replay each attack, red before and green after: `-diff` attribute and size cap, command-prefix and author-written header coverage, partial and deletion-blind Reads, symlink and case T2 dodges, retarget and author-chosen base, out-of-diff escalation, token in git's environment, input symlinks (`tests/claude_review_{verdict,ledger,policy,outcome,inputs,workflow,prompt}_test.sh`)
 - [x] 4.2 `scripts/claude-review-lib/{git.sh,diff-parse.jq}`, hunk-level coverage in `exec-log.jq` and `ledger.jq`, `POLICY_REV` and `EXPECTED_BASE_REF`, token handling in `claude-review-verdict.sh`, recreated input directory in `claude-review-inputs.sh`
-- [x] 4.3 Workflow: wipe step per job, token only on the verdict step, policy from the default branch, `edited` trigger in `review.yml` and the caller template, subprocess env scrub, `dontAsk`
+- [x] 4.3 Workflow: wipe step per job, token only on the verdict step, policy from the default branch, `edited` trigger in `review.yml` and the caller template, `dontAsk`, `Read` denied under `/proc`
 - [x] 4.4 Spec deltas, design and docs updated; `openspec validate --all --strict`

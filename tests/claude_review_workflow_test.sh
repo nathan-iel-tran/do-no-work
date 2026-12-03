@@ -72,6 +72,8 @@ ok "the token reaches only the apply step in review" test "$(grep -c 'GH_TOKEN' 
 ok "review reads the policy from the default branch" bash -c 'grep -q "DEFAULT_BRANCH: \${{ github.event.repository.default_branch }}" <<< "$1" && grep -q "export POLICY_REV=\"origin/\${DEFAULT_BRANCH}\"" <<< "$1"' _ "$(step review 'Apply review policy')"
 ok "review passes the base branch the job started on" bash -c 'grep -q "EXPECTED_BASE_REF: \${{ github.base_ref }}" <<< "$1"' _ "$(step review 'Apply review policy')"
 ok "the raw output directory is recreated, not reused" bash -c 'grep -q "rm -rf \"\$raw\"" <<< "$1" && grep -q "mkdir \"\$raw\"" <<< "$1"' _ "$(step analyze 'Collect raw review output')"
+ok "the model cannot Read /proc, where its own environment (and the OAuth token) lives" bash -c 'grep -q "disallowedTools .*Read(//proc/\*\*)" <<< "$1"' _ "$(step analyze 'Claude review')"
+ok "no temporary probe is left in the workflow" bash -c '! grep -qi "TEMPORARY" "$1" && ! grep -q "tools-ref: \${{ github.event.pull_request.head.sha }}" "$2"' _ "$WF" .github/workflows/review.yml
 ok "the model step makes allowedTools an allowlist" bash -c 'grep -q -- "--permission-mode dontAsk" <<< "$1"' _ "$(step analyze 'Claude review')"
 
 ok "only the model job is handed the Claude token value" test "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$GATE$REVIEW")" = 0 -a "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$ANALYZE")" = 1
