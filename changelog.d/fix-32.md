@@ -1,0 +1,1 @@
+claude-review's reviewer can run only a fixed wrapper (changed file paths, no options), so git log --output or git diff --no-index can no longer write or read files; dontAsk makes the allowlist real and Read is denied under /proc and .git

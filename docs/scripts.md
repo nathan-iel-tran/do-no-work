@@ -516,6 +516,25 @@ Runs `mcp-proxy` behind a Host and Origin allowlist.
 
 ## Repo scripts (scripts/)
 
+### `claude-review-show.sh`
+
+The reviewer's only Bash command: prints the pull request's diff, diffstat or log for changed file paths.
+
+| When it runs | Called by Claude in the [`claude-review` workflow](config.md#claude-review); loaded from `tools-ref` |
+|---|---|
+| **Disable** | Part of the workflow |
+| **Source** | [`scripts/claude-review-show.sh`](../scripts/claude-review-show.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `claude-review-show.sh diff|stat|log [path ...]`. Every path must be a file the PR changes; any option, revision or other path is refused with exit 2. The range is `REVIEW_BASE_REV...REVIEW_HEAD_SHA`, set by the workflow.
+- Why it exists: `Bash(git diff:*)` and `Bash(git log:*)` took any arguments, so `git log --output=<file>` wrote author-controlled text anywhere the runner user can write, and `git diff --no-index` read any path. The `--output` deny rule only matched right after `git diff`. The wrapper is the one Bash rule the model gets.
+- Runs git with a cleared environment (no token), no global config, no pager, literal pathspecs, and fsmonitor, hooks, attributes file and external diff off.
+- Test: `tests/claude_review_sandbox_test.sh`.
+
+</details>
+
 ### `claude-review-verdict.sh`
 
 Turns the review's verdict into a PR comment, and the `REVIEWED` label only on a PASS.

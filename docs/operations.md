@@ -119,7 +119,7 @@ It opens one `NO-TICKET-review-pin-<short>` PR per repo, refreshes an open one (
 `.github/workflows/claude-review.yml` is a reusable workflow. On each PR:
 
 1. It removes `REVIEWED`.
-2. Claude reviews the diff read-only (Read/Grep/Glob, `git diff`/`git log`).
+2. Claude reviews the diff read-only (Read, Grep, Glob and one fixed Bash wrapper, `scripts/claude-review-show.sh`, that takes only changed file paths; `--permission-mode dontAsk`).
 3. It posts the findings as a comment.
 4. It adds `REVIEWED` only on a PASS for the same head commit.
 
