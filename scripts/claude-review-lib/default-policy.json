@@ -12,7 +12,8 @@
     "**/terraform/**", "**/*.tf", "**/*.tfvars", "**/infra/**",
     "**/Dockerfile", "**/Dockerfile.*",
     "**/docker-compose*.yml", "**/docker-compose*.yaml", "**/compose.yml", "**/compose.yaml",
-    ".claude/**", "**/CLAUDE.md", "claude/hooks/**"
+    "**/.claude/**", "**/CLAUDE.md", "claude/hooks/**",
+    "**/.gitattributes", "**/.gitmodules"
   ],
   "t0": ["**/*.md", "docs/**", "LICENSE", "LICENSE.*"],
   "skip": {

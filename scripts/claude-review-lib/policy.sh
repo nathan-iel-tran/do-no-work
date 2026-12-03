@@ -1,6 +1,8 @@
 #!/bin/bash
 
 CR_LIB_DIR="${CR_LIB_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+# shellcheck source=/dev/null
+. "$CR_LIB_DIR/git.sh"
 
 policy_defaults() {
   jq -c '. + {policy_version: "builtin"}' "$CR_LIB_DIR/default-policy.json"
@@ -8,16 +10,16 @@ policy_defaults() {
 
 policy_load() {
   local rev="$1" path="$2" blob raw
-  if ! git rev-parse --verify --quiet "$rev^{commit}" > /dev/null; then
+  if ! cr_git rev-parse --verify --quiet "$rev^{commit}" > /dev/null; then
     echo "base revision $rev not found"
     return 1
   fi
-  blob=$(git ls-tree "$rev" -- "$path" | awk '{print $3}')
+  blob=$(cr_git ls-tree "$rev" -- "$path" | awk '{print $3}')
   if [ -z "$blob" ]; then
     policy_defaults
     return 0
   fi
-  raw=$(git cat-file blob "$blob") || { echo "cannot read $path at $rev"; return 1; }
+  raw=$(cr_git cat-file blob "$blob") || { echo "cannot read $path at $rev"; return 1; }
   jq -c --argjson user "$raw" --arg version "$blob" -f "$CR_LIB_DIR/policy-merge.jq" "$CR_LIB_DIR/default-policy.json" 2>&1 ||
     return 1
 }
@@ -35,7 +37,20 @@ glob_match() {
       case "$p" in $g2) return 0 ;; esac
       ;;
   esac
+  case "$g" in
+    */'**') glob_match "$p" "${g%/\*\*}" && return 0 ;;
+  esac
   return 1
+}
+
+glob_match_nocase() {
+  local restore rc
+  restore=$(shopt -p nocasematch)
+  shopt -s nocasematch
+  glob_match "$1" "$2"
+  rc=$?
+  eval "$restore"
+  return "$rc"
 }
 
 any_glob() {
@@ -43,6 +58,15 @@ any_glob() {
   shift
   for g in "$@"; do
     glob_match "$p" "$g" && return 0
+  done
+  return 1
+}
+
+any_glob_nocase() {
+  local p="$1" g
+  shift
+  for g in "$@"; do
+    glob_match_nocase "$p" "$g" && return 0
   done
   return 1
 }
@@ -64,14 +88,14 @@ policy_arrays() {
 }
 
 classify_path() {
-  local p="$1" bin="$2" i
+  local p="$1" bin="$2" special="$3" i
   CP_TIER=T1
   CP_SKIP="-"
   CP_CFG=false
-  if any_glob "$p" "${RC_G[@]}"; then
+  if any_glob_nocase "$p" "${RC_G[@]}"; then
     CP_CFG=true
     CP_TIER=T2
-  elif any_glob "$p" "${T2_G[@]}"; then
+  elif [ "$special" = true ] || [[ "$p" == \"* ]] || any_glob_nocase "$p" "${T2_G[@]}"; then
     CP_TIER=T2
   elif any_glob "$p" "${T0_G[@]}"; then
     CP_TIER=T0
@@ -90,15 +114,15 @@ classify_path() {
 }
 
 classify_files() {
-  local dir path bin
+  local dir path bin special
   dir=$(mktemp -d)
   printf '%s' "$1" > "$dir/changed.json"
   printf '%s' "$2" > "$dir/policy.json"
   policy_arrays "$dir/policy.json"
-  while IFS=$'\t' read -r path bin; do
-    classify_path "$path" "$bin"
+  while IFS=$'\t' read -r path bin special; do
+    classify_path "$path" "$bin" "$special"
     printf '%s\t%s\t%s\t%s\n' "$CP_TIER" "$CP_SKIP" "$CP_CFG" "$path"
-  done < <(jq -r '.[] | [.path, (.binary | tostring)] | @tsv' "$dir/changed.json") |
+  done < <(jq -r '.[] | [.path, (.binary | tostring), ([.mode_old, .mode_new] | any(. == "120000" or . == "160000") | tostring)] | @tsv' "$dir/changed.json") |
     jq -R -n --slurpfile changed "$dir/changed.json" '
       $changed[0] as $c
       | [inputs | split("\t")] as $rows

@@ -28,6 +28,32 @@ for p in src/auth/login.ts auth/login.ts src/auth.ts src/session.ts lib/token.go
   check "default T2: $p" "tier_is T2 '$p'"
 done
 
+for p in .claude .claude/ src/auth auth sub/.claude/x.md .Claude/settings.json .CLAUDE/x claude.md sub/claude.md SUB/Claude.MD \
+  SRC/AUTH/login.ts src/Auth/login.ts lib/Token.go dockerfile svc/DOCKERFILE .GitHub/Workflows/ci.yml CLAUDE/hooks/x.sh \
+  .gitattributes sub/.gitattributes .gitmodules; do
+  check "T2 dodge closed: $p" "tier_is T2 '$p'"
+done
+for p in src/author.ts docs/claude-notes.txt README.md; do
+  check "not a T2 dodge: $p stays below T2" "! tier_is T2 '$p'"
+done
+check "T0 matching stays case-sensitive: Docs/a.sh is not T0" "tier_is T1 Docs/a.sh"
+
+tier_mode() {
+  local changed
+  changed=$(jq -n --arg p "$1" --arg o "$2" --arg n "$3" '[{path: $p, added: 1, deleted: 0, binary: false, mode_old: $o, mode_new: $n}]')
+  classify_files "$changed" "$DEFAULTS" | jq -r '.[0].tier'
+}
+check "a new symlink is T2 whatever its name" "[ \"\$(tier_mode src/innocent.ts 000000 120000)\" = T2 ]"
+check "a deleted symlink is T2" "[ \"\$(tier_mode src/innocent.ts 120000 000000)\" = T2 ]"
+check "a file turned into a symlink is T2" "[ \"\$(tier_mode src/innocent.ts 100644 120000)\" = T2 ]"
+check "a submodule pointer is T2" "[ \"\$(tier_mode vendor-ish/mod 160000 160000)\" = T2 ]"
+check "an ordinary file mode is not special" "[ \"\$(tier_mode src/innocent.ts 100644 100755)\" = T1 ]"
+check "a symlink inside docs is not T0" "[ \"\$(tier_mode docs/link.md 000000 120000)\" = T2 ]"
+check "a symlink is never skipped as generated or vendored" "[ \"\$(tier_of node_modules/x/link false | cut -d' ' -f1)\" = T1 ] && [ \"\$(tier_mode node_modules/x/link 000000 120000)\" = T2 ]"
+check "a path git quotes is T2" "[ \"\$(tier_of '\"src/a\\tb.ts\"' | cut -d' ' -f1)\" = T2 ]"
+check "glob: a dir/** glob also matches the directory itself" "glob_match .claude '.claude/**' && glob_match src/auth '**/auth/**' && glob_match auth '**/auth/**'"
+check "glob: a dir/** glob does not match a longer name" "! glob_match .claudex '.claude/**' && ! glob_match src/authors '**/auth/**'"
+
 for p in README.md docs/guide.md docs/img/flow.svg LICENSE notes/todo.md; do
   check "default T0: $p" "tier_is T0 '$p'"
 done

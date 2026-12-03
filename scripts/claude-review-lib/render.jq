@@ -36,7 +36,7 @@ def findings_block:
 def dropped_block:
   [.findings[] | select(.in_diff | not)] as $out
   | if ($out | length) == 0 then []
-    else ["", "Dropped, outside the diff (\($out | length), not counted):"] + bullets($out; 10) end;
+    else ["", "Outside the diff (\($out | length); important and security findings here need a human):"] + bullets($out; 10) end;
 
 def neutralise_markers: gsub("<!--"; "<! --") | gsub("-->"; "-- >");
 

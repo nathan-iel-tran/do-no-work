@@ -72,7 +72,15 @@ FIND_PRE=$(jq -c '. + {id:"f1", in_diff:true, severity:"pre_existing"}' <<< "$F"
 check "outcome: a clean T1 review is REVIEWED" "[ \"\$(decision '$L0')\" = REVIEWED ] && [ \"\$(codes '$L0')\" = '' ]"
 ledger_with() { jq -c "$2" <<< "$1"; }
 check "outcome: an important in-diff finding needs a human" "[ \"\$(codes \"\$(ledger_with '$L0' '.findings=[$FIND_IMPORTANT]')\")\" = important ]"
-check "outcome: an important finding outside the diff does not block" "[ \"\$(decision \"\$(ledger_with '$L0' '.findings=[$FIND_OUTSIDE]')\")\" = REVIEWED ]"
+check "outcome: an important finding outside the diff needs a human" "[ \"\$(codes \"\$(ledger_with '$L0' '.findings=[$FIND_OUTSIDE]')\")\" = outside_diff ]"
+FIND_OUTSIDE_NIT=$(jq -c '. + {id:"f1", in_diff:false, severity:"nit"}' <<< "$F")
+FIND_OUTSIDE_SEC=$(jq -c '. + {id:"f1", in_diff:false, severity:"nit", category:"security"}' <<< "$F")
+FIND_OUTSIDE_SEC_OLD=$(jq -c '. + {id:"f1", in_diff:false, severity:"pre_existing", category:"security"}' <<< "$F")
+FIND_BODY=$(jq -c '. + {id:"f1", in_diff:false, severity:"important", category:"security", path:"", start_line:0, end_line:0}' <<< "$F")
+check "outcome: a nit outside the diff does not block" "[ \"\$(decision \"\$(ledger_with '$L0' '.findings=[$FIND_OUTSIDE_NIT]')\")\" = REVIEWED ]"
+check "outcome: a security nit outside the diff needs a human" "[ \"\$(decision \"\$(ledger_with '$L0' '.findings=[$FIND_OUTSIDE_SEC]')\")\" = needs-human ]"
+check "outcome: a pre_existing security finding outside the diff does not block" "[ \"\$(decision \"\$(ledger_with '$L0' '.findings=[$FIND_OUTSIDE_SEC_OLD]')\")\" = REVIEWED ]"
+check "outcome: an outside finding on the PR body is located there" "[[ \"\$(outcome \"\$(ledger_with '$L0' '.findings=[$FIND_BODY]')\" | jq -r '.reasons[0].text')\" == *'\`PR body\`'* ]]"
 check "outcome: nit and pre_existing findings do not block" "[ \"\$(decision \"\$(ledger_with '$L0' '.findings=[$FIND_NIT,$FIND_PRE]')\")\" = REVIEWED ]"
 check "outcome: T2 is never REVIEWED" "[ \"\$(codes \"\$(ledger_with '$L0' '.tier=\"T2\"|.files[0].tier=\"T2\"')\")\" = t2 ]"
 check "outcome: the T2 reason names the path" "[[ \"\$(outcome \"\$(ledger_with '$L0' '.tier=\"T2\"|.files[0].tier=\"T2\"')\" | jq -r '.reasons[0].text')\" == *'\`src/a.ts\`'* ]]"
@@ -101,7 +109,7 @@ check "render: a REVIEWED comment has no reasons block" "[[ \"\$body_ok\" != *'a
 body_nh=$(render "$(ledger_with "$L0" ".tier=\"T2\"|.files[0].tier=\"T2\"|.findings=[$FIND_IMPORTANT,$FIND_OUTSIDE]")")
 check "render: needs-human lists the reasons" "[[ \"\$body_nh\" == *'**Outcome: needs-human**'* && \"\$body_nh\" == *'a human decides'* && \"\$body_nh\" == *'- risk tier T2'* ]]"
 check "render: in-diff findings are listed with severity, location and trigger" "[[ \"\$body_nh\" == *'- important logic \`src/a.ts:3-4\` \`t\`'* ]]"
-check "render: out-of-diff findings are reported separately and counted" "[[ \"\$body_nh\" == *'Dropped, outside the diff (1, not counted)'* ]]"
+check "render: out-of-diff findings are reported separately and counted" "[[ \"\$body_nh\" == *'Outside the diff (1; important and security findings here need a human):'* ]]"
 
 BT=$'\x60'
 FENCE="${BT}${BT}${BT}"
