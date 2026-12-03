@@ -1,12 +1,13 @@
 #!/bin/bash
 
 cr_exec() {
-  jq -n --arg ws "$2" --argjson reads "$3" --arg diff "$4" --arg sub "${5:-success}" '
+  jq -n --arg ws "$2" --argjson reads "$3" --arg diff "$4" --arg sub "${5:-success}" --arg cmd "${6:-git diff origin/main...HEAD}" '
     def use($id; $name; $input): {type: "assistant", message: {content: [{type: "tool_use", id: $id, name: $name, input: $input}]}};
     def res($id; $text): {type: "user", message: {content: [{type: "tool_result", tool_use_id: $id, content: $text}]}};
+    def read_input: if type == "string" then {file_path: ($ws + "/" + .)} else {file_path: ($ws + "/" + .path)} + del(.path) end;
     [{type: "system", subtype: "init", cwd: $ws}]
-    + [$reads | to_entries[] | use("r\(.key)"; "Read"; {file_path: ($ws + "/" + .value)}), res("r\(.key)"; "file text")]
-    + (if $diff == "" then [] else [use("d1"; "Bash"; {command: "git diff origin/main...HEAD"}), res("d1"; $diff)] end)
+    + [$reads | to_entries[] | use("r\(.key)"; "Read"; (.value | read_input)), res("r\(.key)"; "file text")]
+    + (if $diff == "" then [] else [use("d1"; "Bash"; {command: $cmd}), res("d1"; $diff)] end)
     + [{type: "result", subtype: $sub, is_error: ($sub != "success")}]
   ' > "$1"
 }
@@ -26,6 +27,9 @@ cr_repo() {
     echo "guide" > docs/guide.md
     echo "{}" > package-lock.json
     echo "login" > src/auth/login.ts
+    mkdir -p legacy
+    seq 1 10 | sed 's/^/old /' > legacy/old.ts
+    echo 'legacy/** -diff' > .gitattributes
     printf '{"max_changed_lines": 20, "t2": ["secure/**"]}' > .github/review-policy.json
     git add .
     git commit -qm base
