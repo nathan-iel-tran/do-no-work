@@ -5,10 +5,12 @@ The reviewer may run `Bash(git diff:*)` and `Bash(git log:*)`: both take any arg
 - The model's only Bash rule is `scripts/claude-review-show.sh` (loaded from `tools-ref`): `diff`, `stat` or `log` plus the paths of files the PR changes, no options and no revisions, range from `REVIEW_BASE_REV` and `REVIEW_HEAD_SHA` set by the workflow, git run with a cleared environment and no config that can run code.
 - `--permission-mode dontAsk`, so the allowed tools are an allowlist (the action's default mode let `cat` and `grep` run beyond the list).
 - No allow rule for any file tool (a bare `Read`, `Grep` or `Glob` rule approves any absolute path), `blockReadsOutsideWorkingDirectories` so reads outside the workspace and through symlinks that resolve outside are refused, and `Read`, `Grep` and `Glob` each denied under `/proc` and `.git`.
+- Project settings from the PR checkout cannot load: `.claude` directories, `.mcp.json` and `CLAUDE.local.md` are removed after the checkouts and Claude runs with `--setting-sources user`.
+- The write-scoped token the action puts in `.git/config` (its origin URL) is removed for the model session by a trusted `SessionStart` hook; the action restores it afterwards.
 - The prompt points the reviewer at the wrapper.
 
 ## Non-goals
-- The write-scoped token still sits in the job environment and the action's checkout config; splitting the model into a read-only job is feat-29.
+- The write-scoped token still sits in the job environment (and returns to the checkout's config after the model ends); splitting the model into a read-only job is feat-29.
 - No change to the verdict script, callers or the schema.
 
 ## Impact
