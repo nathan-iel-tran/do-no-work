@@ -1,0 +1,1 @@
+New `scripts/claude-review-show.sh`, the fixed command the claude-review reviewer will run instead of `git diff` and `git log` with free arguments (changed file paths only, no options or revisions); not wired into the workflow yet
