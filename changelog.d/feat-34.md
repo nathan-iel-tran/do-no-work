@@ -1,0 +1,1 @@
+New claude-review helper scripts, `claude-review-inputs.sh` (fenced PR title, body and commit messages) and `claude-review-collect.sh` (redacted findings and execution facts, no raw log), plus the shared isolated-git helper the diff wrapper now uses; not wired into the workflow yet
