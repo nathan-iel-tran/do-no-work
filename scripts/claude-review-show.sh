@@ -17,11 +17,9 @@ die() {
   exit 2
 }
 
-isolated_git() {
-  env -i PATH="$PATH" HOME=/nonexistent LC_ALL=C GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
-    git --no-pager --literal-pathspecs -c core.fsmonitor= -c core.hooksPath=/dev/null -c core.attributesFile=/dev/null \
-    -c core.quotepath=false -c diff.external= "$@"
-}
+CR_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/claude-review-lib"
+# shellcheck source=/dev/null
+. "$CR_LIB_DIR/git.sh"
 
 case "${1:-}" in
   -h | --help)
@@ -42,14 +40,14 @@ head="${REVIEW_HEAD_SHA:-}"
 [[ "$base" =~ ^[A-Za-z0-9._/-]+$ ]] && [ "${base#-}" = "$base" ] || die "REVIEW_BASE_REV is not a plain ref name"
 [[ "$head" =~ ^[0-9a-f]{40}$ ]] || die "REVIEW_HEAD_SHA is not a full commit id"
 
-changed=$(isolated_git diff --name-only --no-renames "$base...$head") || die "cannot list the changed files"
+changed=$(cr_git_isolated diff --name-only --no-renames "$base...$head") || die "cannot list the changed files"
 for path in "$@"; do
   [ "${path#-}" = "$path" ] || die "options are not accepted: $path"
   printf '%s\n' "$changed" | grep -Fxq -- "$path" || die "not a file this pull request changes: $path"
 done
 
 case "$mode" in
-  diff) isolated_git diff --text --no-renames --no-textconv --no-ext-diff --no-color "$base...$head" -- "$@" ;;
-  stat) isolated_git diff --stat --no-renames --no-ext-diff --no-color "$base...$head" -- "$@" ;;
-  log) isolated_git log -p --text --no-renames --no-textconv --no-ext-diff --no-color "$base..$head" -- "$@" ;;
+  diff) cr_git_isolated diff --text --no-renames --no-textconv --no-ext-diff --no-color "$base...$head" -- "$@" ;;
+  stat) cr_git_isolated diff --stat --no-renames --no-ext-diff --no-color "$base...$head" -- "$@" ;;
+  log) cr_git_isolated log -p --text --no-renames --no-textconv --no-ext-diff --no-color "$base..$head" -- "$@" ;;
 esac

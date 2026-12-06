@@ -530,8 +530,48 @@ Prints the pull request's diff, diffstat or log for changed file paths: the one 
 
 - `claude-review-show.sh diff|stat|log [path ...]`. Every path must be a file the PR changes; any option, revision or other path is refused with exit 2. The range is `REVIEW_BASE_REV...REVIEW_HEAD_SHA`, set by the caller (`REVIEW_BASE_REV` a plain ref name, `REVIEW_HEAD_SHA` a full commit id).
 - Why it exists: `Bash(git diff:*)` and `Bash(git log:*)` take any arguments, so `git log --output=<file>` writes author-controlled text anywhere the runner user can write, and `git diff --no-index` reads any path. The `--output` deny rule only matches right after `git diff`.
-- Runs git with a cleared environment (no token, no `GIT_DIR`), no global config, no pager, literal pathspecs, and fsmonitor, hooks, attributes file and external diff off.
+- Runs git with a cleared environment (no token, no `GIT_DIR`), no global config, no pager, literal pathspecs, and fsmonitor, hooks, attributes file and external diff off, through `cr_git_isolated` in `scripts/claude-review-lib/git.sh`.
 - Test: `tests/claude_review_show_test.sh`.
+
+</details>
+
+### `claude-review-inputs.sh`
+
+Writes the PR title, body and commit messages to fenced files the reviewer reads as untrusted data.
+
+| When it runs | Loaded from `tools-ref` by the model job of the [`claude-review` workflow](config.md#claude-review), before Claude runs, once the policy workflow (feat-29) lands; nothing calls it yet |
+|---|---|
+| **Disable** | Part of the workflow |
+| **Source** | [`scripts/claude-review-inputs.sh`](../scripts/claude-review-inputs.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `claude-review-inputs.sh <out-dir>` writes `pr-title.txt`, `pr-body.md` and `commit-messages.txt`.
+- Each file is wrapped in `<<<UNTRUSTED-DATA <fence> BEGIN>>>` and `END` lines. The fence is a random per-run value, printed as `fence=` to `GITHUB_OUTPUT` and named in the prompt, so a body cannot forge the closing line.
+- Title and body arrive through env, never through the shell line or the prompt.
+- Recreates `<out-dir>` first, so a symlink the PR committed there is never written through.
+- Env: `PR_TITLE`, `PR_BODY`, `BASE_REV`, `HEAD_SHA`.
+- Test: `tests/claude_review_inputs_test.sh`.
+
+</details>
+
+### `claude-review-collect.sh`
+
+Turns the model job's output into the two small files the review job downloads.
+
+| When it runs | Loaded from `tools-ref` by the model job of the [`claude-review` workflow](config.md#claude-review), after Claude, whatever its result, once the policy workflow (feat-29) lands; nothing calls it yet |
+|---|---|
+| **Disable** | Part of the workflow |
+| **Source** | [`scripts/claude-review-collect.sh`](../scripts/claude-review-collect.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `claude-review-collect.sh <out-dir>` recreates `<out-dir>` and writes `structured-output.json` (the model's findings with token-shaped strings redacted: `sk-ant-*`, `gh*_` tokens, `github_pat_*`, `AKIA*` keys, whole private key blocks, long mixed-case strings; empty when it is not valid JSON) and `execution-facts.json` (the files the model read with their windows, and the changed lines the wrapper showed).
+- The action's raw execution log is analysed here and never kept, so the artifact holds no transcript. Public-repo artifacts are readable by any signed-in user.
+- Env: `STRUCTURED_OUTPUT`, `EXECUTION_FILE`, `WORKSPACE`.
+- Test: `tests/claude_review_collect_test.sh`.
 
 </details>
 
