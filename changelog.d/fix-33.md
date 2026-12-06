@@ -1,0 +1,1 @@
+claude-review's reviewer can run only the fixed claude-review-show.sh wrapper (changed file paths, no options), so git log --output or git diff --no-index can no longer write or read files; dontAsk makes the allowlist real, the file tools are workspace-only and denied /proc and .git, PR-committed .claude settings are removed, and the review tools always load from main
