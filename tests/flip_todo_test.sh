@@ -11,7 +11,9 @@ mkdir -p "$HOME" "$tmp/bin" "$tmp/repo"
 
 cat > "$tmp/bin/gh" <<'GH'
 #!/bin/bash
+echo "$*" >> "$FAKE_DIR/calls"
 case "$1 $2" in
+  "pr list") echo 7 ;;
   "pr view") cat "$FAKE_DIR/view.json" ;;
   "pr diff")
     [ -f "$FAKE_DIR/diff.fail" ] && { echo "HTTP 406: diff too large" >&2; exit 1; }
@@ -23,6 +25,7 @@ chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp/fake"
 mkdir -p "$FAKE_DIR"
 git -C "$tmp/repo" init -q
+git -C "$tmp/repo" remote add origin git@github.com:me/repo.git
 
 check() {
   if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (got '$2', want '$3')"; fail=1; fi
@@ -30,7 +33,7 @@ check() {
 
 setup() {
   printf '%s\n' '{"title":"[feat-169] add thing","headRefName":"feat-169-add-thing","number":7}' > "$FAKE_DIR/view.json"
-  rm -f "$FAKE_DIR/diff.fail"
+  rm -f "$FAKE_DIR/diff.fail" "$FAKE_DIR/calls"
   cat > "$FAKE_DIR/diff.txt" <<'DIFF'
 diff --git a/src/app.sh b/src/app.sh
 --- a/src/app.sh
@@ -96,5 +99,30 @@ rm "$tmp/repo/TODO.md"
 rc=0
 out="$(run 7)" || rc=$?
 check "missing TODO.md exits 0" "$rc" "0"
+
+hook() { printf '%s' "$1" | (cd "$tmp/repo" && bash "$SCRIPT" 2>&1); }
+calls() { cat "$FAKE_DIR/calls" 2>/dev/null || true; }
+
+setup
+before="$(cat "$tmp/repo/TODO.md")"
+rc=0
+run >/dev/null || rc=$?
+check "no PR number exits 0" "$rc" "0"
+check "no PR number flips nothing" "$(cat "$tmp/repo/TODO.md")" "$before"
+check "no PR number makes no gh call" "$(calls)" ""
+
+setup
+hook '{"tool":"Bash","tool_input":{"command":"git commit -m \"[NO-TICKET] chore: x\""}}' >/dev/null
+check "non-merge command flips nothing" "$(cat "$tmp/repo/TODO.md")" "$before"
+check "non-merge command makes no gh call" "$(calls)" ""
+
+setup
+hook '{"tool":"Bash","tool_input":{"command":"gh pr merge 7 -R someone/other --squash"}}' >/dev/null
+check "merge in another repo flips nothing" "$(cat "$tmp/repo/TODO.md")" "$before"
+
+setup
+hook '{"tool":"Bash","tool_input":{"command":"gh pr merge 7 --repo me/repo --squash"}}' >/dev/null
+check "merge naming the cwd repo flips" "$(line 2)" "- [x] feat-169 original task"
+case $(calls) in *"pr view 7 -R me/repo"*"pr diff 7 -R me/repo"*) echo "ok   gh calls carry the named repo" ;; *) echo "FAIL gh calls: $(calls)"; fail=1 ;; esac
 
 exit $fail

@@ -165,7 +165,7 @@
           },
           {
             "type": "command",
-            "command": "jq -r '.tool_input.command' | { cmd=$(cat); pr=$(printf '%s' \"$cmd\" | sed -nE 's/.*gh pr merge[[:space:]]+([0-9]+).*/\\1/p' | head -1); ~/.claude/skills/backlog/flip-todo-on-merge.sh $pr; true; }",
+            "command": "bash ~/.claude/skills/backlog/flip-todo-on-merge.sh",
             "if": "Bash(gh pr merge:*)",
             "statusMessage": "Flipping merged TODO..."
           }

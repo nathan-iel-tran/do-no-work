@@ -299,6 +299,7 @@ wired "gate-self-merge onFailure" '[.hooks.PreToolUse[].hooks[] | select(.comman
 wired "block-secrets matcher" '[.hooks.PreToolUse[] | select(.hooks[].command | test("block-secrets.sh")) | .matcher] | first' 'Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__.*'
 wired "block-secrets onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("block-secrets.sh")) | .onFailure] | first' 'block'
 wired "flip-todo if" '[.hooks.PostToolUse[].hooks[] | select(.command | test("flip-todo-on-merge")) | .if] | first' 'Bash(gh pr merge:*)'
+wired "flip-todo gets the hook JSON" '[.hooks.PostToolUse[].hooks[] | select(.command | test("flip-todo-on-merge")) | .command] | first' 'bash ~/.claude/skills/backlog/flip-todo-on-merge.sh'
 fakegh="$tmp/fakegh"; mkdir -p "$fakegh"
 cat > "$fakegh/gh" <<'GH'
 #!/bin/bash

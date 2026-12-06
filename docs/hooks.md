@@ -582,7 +582,8 @@ Ticks the matching `TODO.md` line after a PR merges.
 <details>
 <summary>Details and examples</summary>
 
-- The example extracts the PR number with portable `sed -nE`, no GNU `grep -P`.
+- The example pipes the hook JSON to the script, which reads `gh pr merge <N>` and any `-R`/`--repo` from the command.
+- With no PR number it flips nothing; it never guesses "the latest merged PR". A `-R` naming another repo than the cwd repo's `origin` also flips nothing.
 - After `gh pr merge <N>`, flips the matching open `- [ ]` line in the repo's `TODO.md` to `- [x]`.
 - Lines the merged PR added to `TODO.md` (read from `gh pr diff <N>`) are left open, so a PR's own follow-ups are not ticked. If the diff cannot be read, nothing is flipped and the reason is logged.
 - `gh pr merge 154` ticks the TODO line that mentions PR 154.
