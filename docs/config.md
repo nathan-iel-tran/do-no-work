@@ -46,8 +46,8 @@ Reusable workflow: Claude reviews the PR read-only, and `REVIEWED` is applied on
 
 1. Removes `REVIEWED` if present.
 2. Skips forks and drafts (no secrets on forks).
-3. Checks out the PR head, and a trusted copy of the verdict script from `tools-ref`.
-4. Claude reviews the diff read-only: Read, Grep, Glob, `git diff`, `git log`. Max 20 turns.
+3. Checks out the PR head, and the trusted review tools (the verdict script and the diff wrapper) from `tools-ref`, which is `main` unless a caller pins a SHA, never the PR. Then removes the PR's `.claude` directories, `.mcp.json` and `CLAUDE.local.md`.
+4. Claude reviews the diff read-only with one Bash rule, [`claude-review-show.sh`](scripts.md#claude-review-showsh), which takes only changed file paths (no `git` rule: `git log --output=<file>` would write files). `--permission-mode dontAsk` makes that list an allowlist and `--setting-sources user` ignores the PR's settings. There is no allow rule for a file tool, `blockReadsOutsideWorkingDirectories` keeps reads inside the workspace (symlinks included), and Read, Grep and Glob are denied `/proc` and `.git`. A trusted `SessionStart` hook takes the action's token out of the checkout's origin URL for the session. Max 20 turns.
 5. Verifies the PR body's `## Proof`: real output (not "tested locally") that covers the diff, with the named test file and test names cross-checked. A failed proof check is a `BLOCK`.
 6. Flags newly added comments that excuse questionable code.
 7. Posts the findings as a comment.
@@ -61,7 +61,7 @@ Reusable workflow: Claude reviews the PR read-only, and `REVIEWED` is applied on
 |---|---|
 | Secret `CLAUDE_CODE_OAUTH_TOKEN` | From `claude setup-token` |
 | Input `runs-on` | JSON, default `"ubuntu-latest"`; keep it for public repos |
-| Inputs `model`, `max-turns`, `tools-ref` | Model, turn cap, trusted ref for the verdict script |
+| Inputs `model`, `max-turns`, `tools-ref` | Model, turn cap, trusted ref for the verdict script and the diff wrapper (default `main`) |
 
 If the repo restricts allowed actions, allow `anthropics/claude-code-action@*`. Enabling it in a repo: [operations.md](operations.md#claude-review).
 

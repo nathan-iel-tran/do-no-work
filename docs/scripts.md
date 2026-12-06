@@ -518,11 +518,11 @@ Runs `mcp-proxy` behind a Host and Origin allowlist.
 
 ### `claude-review-show.sh`
 
-Prints the pull request's diff, diffstat or log for changed file paths: the one command the reviewer is meant to run instead of `git` with free arguments.
+Prints the pull request's diff, diffstat or log for changed file paths: the one command the reviewer may run instead of `git` with free arguments.
 
-| When it runs | By hand; the [`claude-review` workflow](config.md#claude-review) does not call it yet (the reviewer's Bash rule moves to it in the next change) |
+| When it runs | Called by Claude in the [`claude-review` workflow](config.md#claude-review); loaded from `tools-ref`, never from the PR |
 |---|---|
-| **Disable** | Nothing runs it |
+| **Disable** | Part of the workflow |
 | **Source** | [`scripts/claude-review-show.sh`](../scripts/claude-review-show.sh) |
 
 <details>
