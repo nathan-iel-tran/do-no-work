@@ -516,22 +516,26 @@ Runs `mcp-proxy` behind a Host and Origin allowlist.
 
 ## Repo scripts (scripts/)
 
-### `claude-review-show.sh`
+### `claude-review-verdict.sh`
 
-Prints the pull request's diff, diffstat or log for changed file paths: the one command the reviewer may run instead of `git` with free arguments.
+Computes the review outcome in code and applies `REVIEWED` or `needs-human`. The model's output never decides it.
 
-| When it runs | Called by Claude in the [`claude-review` workflow](config.md#claude-review); loaded from `tools-ref`, never from the PR |
+| When it runs | Last job of the [`claude-review` workflow](config.md#claude-review); loaded from `tools-ref`, never from the PR |
 |---|---|
-| **Disable** | Part of the workflow |
-| **Source** | [`scripts/claude-review-show.sh`](../scripts/claude-review-show.sh) |
+| **Disable** | Part of the workflow; disable the workflow |
+| **Source** | [`scripts/claude-review-verdict.sh`](../scripts/claude-review-verdict.sh), with its parts in [`scripts/claude-review-lib/`](../scripts/claude-review-lib) |
 
 <details>
 <summary>Details and examples</summary>
 
-- `claude-review-show.sh diff|stat|log [path ...]`. Every path must be a file the PR changes; any option, revision or other path is refused with exit 2. The range is `REVIEW_BASE_REV...REVIEW_HEAD_SHA`, set by the caller (`REVIEW_BASE_REV` a plain ref name, `REVIEW_HEAD_SHA` a full commit id).
-- Why it exists: `Bash(git diff:*)` and `Bash(git log:*)` take any arguments, so `git log --output=<file>` writes author-controlled text anywhere the runner user can write, and `git diff --no-index` reads any path. The `--output` deny rule only matches right after `git diff`.
-- Runs git with a cleared environment (no token, no `GIT_DIR`), no global config, no pager, literal pathspecs, and fsmonitor, hooks, attributes file and external diff off, through `cr_git_isolated` in `scripts/claude-review-lib/git.sh`.
-- Test: `tests/claude_review_show_test.sh`.
+- Reads the model's `{summary, findings[]}`, the execution facts (`EXECUTION_FACTS_FILE`) and the diff at the pinned SHAs (`BASE_REV...EXPECTED_SHA`), and reads the risk policy from `POLICY_REV` (the repository's default branch).
+- Builds `ledger.json` itself: per file tier, lines, status (`skipped`, `diff_seen`, `read`, `unseen`). A file is `diff_seen` when the reviewer's `claude-review-show.sh diff` or `log` output in the execution file shows every one of its changed lines, and `read` when Read windows cover the rest (a Read shows added lines only; deleted lines need the diff). Binary means a NUL byte in the blob, never a `.gitattributes` setting. Findings outside the diff are listed, and an `important` or `security` one needs a human.
+- `REVIEWED` only when the tier is not T2, no in-diff finding is `important`, the ledger is complete, the diff is under the cap and the PR leaves the review workflow, scripts and policy alone. Otherwise it removes `REVIEWED`, creates and applies `needs-human`, and lists every reason in the comment.
+- Reads `GH_TOKEN` once and hands it only to `gh`; every `git` call runs with fsmonitor, hooks, attributes file and external diff neutralised.
+- Fails closed with `needs-human` and exit 1 on a malformed or missing result, a failed model job, an unreadable policy, missing or malformed execution facts, or an unexpected error. A PR head that moved, a base branch that changed since the run started, or a PR that cannot be read, is a `needs-human` outcome in the comment and ledger, but the labels are left alone and it exits 1. Model text in the comment cannot forge the hidden marker.
+- Exit 0 only when `REVIEWED` was applied.
+- Env: `REPO`, `PR`, `EXPECTED_SHA`, `BASE_REV`, `POLICY_REV`, `EXPECTED_BASE_REF`, `STRUCTURED_OUTPUT_FILE`, `EXECUTION_FACTS_FILE`, `REVIEW_JOB_RESULT`, `POLICY_PATH`, `LEDGER_OUT`. `GH` overrides the gh binary for tests.
+- Tests: `tests/claude_review_verdict_test.sh` (end to end), `claude_review_policy_test.sh`, `claude_review_ledger_test.sh`, `claude_review_outcome_test.sh`, `claude_review_workflow_test.sh`, `claude_review_prompt_test.sh`.
 
 </details>
 
@@ -539,7 +543,7 @@ Prints the pull request's diff, diffstat or log for changed file paths: the one 
 
 Writes the PR title, body and commit messages to fenced files the reviewer reads as untrusted data.
 
-| When it runs | Loaded from `tools-ref` by the model job of the [`claude-review` workflow](config.md#claude-review), before Claude runs, once the policy workflow (feat-29) lands; nothing calls it yet |
+| When it runs | `analyze` job of the [`claude-review` workflow](config.md#claude-review), before Claude runs |
 |---|---|
 | **Disable** | Part of the workflow |
 | **Source** | [`scripts/claude-review-inputs.sh`](../scripts/claude-review-inputs.sh) |
@@ -560,7 +564,7 @@ Writes the PR title, body and commit messages to fenced files the reviewer reads
 
 Turns the model job's output into the two small files the review job downloads.
 
-| When it runs | Loaded from `tools-ref` by the model job of the [`claude-review` workflow](config.md#claude-review), after Claude, whatever its result, once the policy workflow (feat-29) lands; nothing calls it yet |
+| When it runs | `analyze` job of the [`claude-review` workflow](config.md#claude-review), after Claude, whatever its result; loaded from `tools-ref` |
 |---|---|
 | **Disable** | Part of the workflow |
 | **Source** | [`scripts/claude-review-collect.sh`](../scripts/claude-review-collect.sh) |
@@ -575,24 +579,22 @@ Turns the model job's output into the two small files the review job downloads.
 
 </details>
 
-### `claude-review-verdict.sh`
+### `claude-review-show.sh`
 
-Turns the review's verdict into a PR comment, and the `REVIEWED` label only on a PASS.
+The reviewer's only Bash command: prints the pull request's diff, diffstat or log for changed file paths.
 
-| When it runs | Last step of the [`claude-review` workflow](config.md#claude-review); loaded from `main`, never from the PR |
+| When it runs | Called by Claude in the `analyze` job of the [`claude-review` workflow](config.md#claude-review); loaded from `tools-ref` |
 |---|---|
-| **Disable** | Part of the workflow; disable the workflow |
-| **Source** | [`scripts/claude-review-verdict.sh`](../scripts/claude-review-verdict.sh) |
+| **Disable** | Part of the workflow |
+| **Source** | [`scripts/claude-review-show.sh`](../scripts/claude-review-show.sh) |
 
 <details>
 <summary>Details and examples</summary>
 
-- Reads the review action's structured output.
-- Labels only on `PASS` for the commit that was reviewed.
-- Fails closed on a missing or unparseable verdict, a `BLOCK`, or a head commit that moved.
-- `PASS` at the expected sha adds the label. `BLOCK` posts the comment and exits 1.
-- Env: `REPO`, `PR`, `EXPECTED_SHA`, `STRUCTURED_OUTPUT`. `GH` overrides the gh binary for tests.
-- Test: `tests/claude_review_verdict_test.sh`.
+- `claude-review-show.sh diff|stat|log [path ...]`. Every path must be a file the PR changes; any option, revision or other path is refused with exit 2. The range is `REVIEW_BASE_REV...REVIEW_HEAD_SHA`, set by the workflow.
+- Why it exists: `Bash(git diff:*)` and `Bash(git log:*)` take any arguments, so `git log --output=<file>` writes author-controlled text anywhere the runner user can write, and `git diff --no-index` reads any path; a deny rule on `--output` only matches right after `git diff`. The wrapper is the one Bash rule the model gets.
+- Runs git with a cleared environment (no token, no `GIT_DIR`), no global config, no pager, literal pathspecs, and fsmonitor, hooks, attributes file and external diff off. `diff` and `log` print text (no rename detection); only their output earns coverage in the ledger.
+- Test: `tests/claude_review_show_test.sh`.
 
 </details>
 

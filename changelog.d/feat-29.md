@@ -1,0 +1,1 @@
+Claude review no longer lets the model approve: findings only, a coded policy (risk tier from base-branch globs, diff-scoped findings, size cap, review-config guard) and a code-built coverage ledger decide REVIEWED or needs-human, and the model job has no write token.

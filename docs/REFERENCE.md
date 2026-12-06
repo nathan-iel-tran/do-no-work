@@ -87,10 +87,10 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 
 | Script | Purpose |
 |---|---|
-| [`claude-review-verdict.sh`](scripts.md#claude-review-verdictsh) | Review verdict to comment and label |
-| [`claude-review-show.sh`](scripts.md#claude-review-showsh) | The PR diff for changed file paths only, for the reviewer |
+| [`claude-review-verdict.sh`](scripts.md#claude-review-verdictsh) | Review outcome in code: tier, ledger, policy, then `REVIEWED` or `needs-human` |
 | [`claude-review-inputs.sh`](scripts.md#claude-review-inputssh) | Fenced PR title, body and commit messages for the reviewer |
 | [`claude-review-collect.sh`](scripts.md#claude-review-collectsh) | Redacted findings and execution facts from the model job, never the raw log |
+| [`claude-review-show.sh`](scripts.md#claude-review-showsh) | The reviewer's only command: the PR diff for changed file paths |
 | [`public-safety-check.sh`](scripts.md#public-safety-checksh) | Fail on personal data in tracked files |
 | [`changelog.sh`](scripts.md#changelogsh-and-changelogd) | Changelog fragments |
 | [`review-eval`](scripts.md#review-eval) | Replay and score `claude-review` on the fleet's reverted and fixed PRs, and attack its sandbox with synthetic fixtures |
@@ -103,7 +103,8 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | Workflow | Purpose |
 |---|---|
 | [`ci`](config.md#ci) | Tests, checks and installs on every PR |
-| [`claude-review`](config.md#claude-review) | Reusable Claude review that applies `REVIEWED` |
+| [`claude-review`](config.md#claude-review) | Reusable Claude review; a coded policy applies `REVIEWED` or `needs-human` |
+| [`review-policy.json`](config.md#review-policyjson) | Optional per-repo risk tiers and size cap, read from the base branch |
 | [`review`](config.md#review) | This repo's caller of `claude-review` |
 | [`dependabot`](config.md#dependabot) | Monthly grouped updates for the SHA-pinned actions |
 | [`claude-review-caller.yml`](config.md#claude-review-calleryml-example) | Caller template for other repos |

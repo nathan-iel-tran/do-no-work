@@ -1,0 +1,33 @@
+{
+  "max_changed_lines": 2000,
+  "t2": [
+    "**/auth/**", "**/auth.*", "**/auth-*", "**/auth_*",
+    "**/oauth/**", "**/oauth.*",
+    "**/session/**", "**/sessions/**", "**/session.*", "**/session-*", "**/session_*",
+    "**/token/**", "**/tokens/**", "**/token.*", "**/token-*", "**/token_*",
+    "**/crypto/**", "**/crypto.*", "**/jwt/**", "**/jwt.*",
+    "**/payment/**", "**/payments/**", "**/billing/**", "**/stripe/**",
+    "**/migrations/**", "**/*.sql",
+    ".github/workflows/**", ".github/actions/**",
+    "**/terraform/**", "**/*.tf", "**/*.tfvars", "**/infra/**",
+    "**/Dockerfile", "**/Dockerfile.*",
+    "**/docker-compose*.yml", "**/docker-compose*.yaml", "**/compose.yml", "**/compose.yaml",
+    "**/.claude/**", "**/CLAUDE.md", "claude/hooks/**",
+    "**/.gitattributes", "**/.gitmodules"
+  ],
+  "t0": ["**/*.md", "docs/**", "LICENSE", "LICENSE.*"],
+  "skip": {
+    "lockfile": ["**/package-lock.json", "**/npm-shrinkwrap.json", "**/yarn.lock", "**/pnpm-lock.yaml", "**/go.sum", "**/*.lock"],
+    "generated": ["**/*.min.js", "**/*.min.css", "**/*.pb.go", "**/__generated__/**", "**/dist/**"],
+    "vendored": ["**/vendor/**", "**/node_modules/**", "**/third_party/**"]
+  },
+  "review_config": [
+    ".github/review-policy.json",
+    ".github/workflows/review.yml",
+    ".github/workflows/claude-review.yml",
+    "scripts/claude-review-verdict.sh",
+    "scripts/claude-review-inputs.sh",
+    "scripts/claude-review-show.sh",
+    "scripts/claude-review-lib/**"
+  ]
+}

@@ -1,9 +1,9 @@
 # PLAN
 
 ## Current State
-- Phase: autobuild round 30 Nov 2026 (fleet review pin bump, guard-log test isolation)
-- Next: tune the noisiest ask rules from guard-log data that is real sessions only
-- Blocked: none
+- Phase: claude-review phase 1 (policy in code, ledger, no model approval) in review; merge, then `review-pin-bump` the fleet
+- Next: merge, `review-pin-bump` the fleet (expect T2 PRs to need a human merge), then tune ask rules from real guard-log data
+- Blocked: feat-29 needs feat-29a (#60) merged first, then a rebase onto main
 
 ## Outcome
 The owner runs a fleet of about 20 repos hands-off: agents ship reviewed, green PRs with no manual toil, and the guardrails stop only what they should.

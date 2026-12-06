@@ -139,8 +139,9 @@ For each PR, in merge order (smallest blast radius first):
 3. The `claude-review` CI check applies `REVIEWED` when it passes; never add the label yourself
    (a repo with a standing self-label grant in `~/CLAUDE.md` is the only exception). Once the
    label is on and every check is green, merge with one literal PR number:
-   `gh pr merge <N> -R <repo> --squash --delete-branch`. A `claude-review` BLOCK is a red check:
-   fix and push.
+   `gh pr merge <N> -R <repo> --squash --delete-branch`. A `claude-review` finding is a red check:
+   fix and push. A `needs-human` label (T2 paths, a diff over the cap, files the reviewer did not
+   open) means a human merges: report the PR and move on, never wait for `REVIEWED`.
 4. Rebase the next PR onto the new main:
    - Resolve CHANGELOG, README and TODO conflicts by keeping both sides.
    - Resolve code conflicts by combining both features, never by dropping one.

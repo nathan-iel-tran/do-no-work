@@ -20,7 +20,8 @@ ok() {
   fi
 }
 
-step() { awk -v head="      - name: $1" '$0 == head { on = 1; print; next } on && /^      - name:/ { exit } on' "$WF"; }
+job() { awk -v head="  $1:" '$0 == head { on = 1; next } on && /^  [a-z][a-z-]*:/ { exit } on' "$WF"; }
+step() { job analyze | awk -v head="      - name: $1" '$0 == head { on = 1; print; next } on && /^      - name:/ { exit } on'; }
 CLAUDE=$(step "Claude review")
 ARGS=$(printf '%s\n' "$CLAUDE" | sed -n '/claude_args: |/,$p')
 ok "the only Bash rule the model gets is the fixed wrapper" test "$(grep -E -- '--allowedTools' <<< "$ARGS" | grep -o 'Bash([^)]*)' | sort -u)" = 'Bash(.claude-review-tools/scripts/claude-review-show.sh:*)'
@@ -32,7 +33,7 @@ ok "no bare Read, Grep or Glob allow rule approves an absolute path" bash -c '! 
 ok "the file tools refuse reads outside the working directory in every mode" bash -c 'grep -qF "blockReadsOutsideWorkingDirectories\":true" <<< "$1"' _ "$CLAUDE"
 ok "the wrapper's range comes from the workflow, not the model" bash -c 'grep -q "REVIEW_BASE_REV: origin/\${{ github.base_ref }}" <<< "$1" && grep -q "REVIEW_HEAD_SHA: \${{ github.event.pull_request.head.sha }}" <<< "$1"' _ "$CLAUDE"
 ok "the model loads user settings only, never the PR's project, local or MCP config" grep -qE -- '--setting-sources user($| )' <<< "$ARGS"
-ok "the settings removal runs after both checkouts and before the model" bash -c 'names=$(grep -E "^      - name:" "$1" | sed "s/^      - name: //"); order=$(grep -nxE "Checkout PR head|Checkout trusted review tools|Remove project settings and memory files from the PR checkout|Claude review" <<< "$names" | sed "s/^[0-9]*://" | tr "\n" "|"); [ "$order" = "Checkout PR head|Checkout trusted review tools|Remove project settings and memory files from the PR checkout|Claude review|" ]' _ "$WF"
+ok "the settings removal runs after both checkouts and before the model" bash -c 'names=$(grep -E "^      - name:" <<< "$1" | sed "s/^      - name: //"); order=$(grep -nxE "Checkout PR head|Checkout trusted review tools|Remove project settings and memory files from the PR checkout|Claude review" <<< "$names" | sed "s/^[0-9]*://" | tr "\n" "|"); [ "$order" = "Checkout PR head|Checkout trusted review tools|Remove project settings and memory files from the PR checkout|Claude review|" ]' _ "$(job analyze)"
 ok "every checkout leaves no credential in the checkout" bash -c '[ "$(grep -c "uses: actions/checkout@" "$1")" = "$(grep -c "persist-credentials: false" "$1")" ]' _ "$WF"
 
 tools_step=$(step "Checkout trusted review tools")
@@ -45,7 +46,12 @@ ok "no workflow ties tools-ref to the pull request" bash -c '! grep -E "tools-re
 for wf in "$WF" "$CALLER"; do
   ok "$(basename "$wf") has no probe, debug or experiment step, no temp file and no config or environment dump" bash -c '! grep -qiE "probe|debug|temporary|experiment|set -x|/tmp/|printenv|git config|git remote -v" "$1"' _ "$wf"
 done
-ok "every step but the gate runs only when the gate allowed the review" bash -c 'steps=$(grep -c "^      - name:" "$1"); gated=$(grep -c "^        if: steps.gate.outputs.run == .true.\$" "$1"); [ "$gated" = $((steps - 1)) ]' _ "$WF"
+ungated=0
+for j in $(awk '/^jobs:/ { on = 1; next } on && /^  [a-z][a-z-]*:$/ { sub(/^  /, ""); sub(/:$/, ""); print }' "$WF"); do
+  [ "$j" = gate ] && continue
+  job "$j" | grep -qE "^    if: .*needs\.gate\.outputs\.run == 'true'" || ungated=$((ungated + 1))
+done
+ok "every job but the gate runs only when the gate allowed the review" test "$ungated" = 0
 
 settings_script=$(step "Remove project settings and memory files from the PR checkout" | awk '/run: /{sub(/^ *run: /, ""); print; exit}')
 tree="$TMP/tree"
