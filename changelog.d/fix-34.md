@@ -1,0 +1,1 @@
+flip-todo-on-merge never guesses a PR: with no `gh pr merge <N>` in the hook JSON it flips nothing (it used to fall back to the latest merged PR and tick unrelated TODO lines), and it honours `-R`/`--repo`, flipping nothing when the merge is in another repo; the settings example pipes the hook JSON straight to the script

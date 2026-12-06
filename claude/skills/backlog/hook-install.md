@@ -2,17 +2,17 @@
 
 ## How the hook works
 
-`flip-todo-on-merge.sh` reads stdin JSON when invoked as a Claude Code PostToolUse hook.
-The hook fires AFTER every Bash tool call. The script checks the JSON for `gh pr merge <N>`
-and exits cleanly (no-op) when the command is anything else. This means wiring it as a
-broad Bash PostToolUse hook is safe — it self-guards.
+`flip-todo-on-merge.sh` reads the PostToolUse JSON on stdin and takes the PR number from a
+`gh pr merge <N>` command, plus `-R`/`--repo` if given. With no PR number it exits 0 and flips
+nothing; there is no "latest merged PR" guess. A `-R` naming a repo other than the cwd repo's
+`origin` also flips nothing.
 
 ---
 
 ## settings.json snippet
 
-Add the following inside the `"hooks"` object. If `"hooks"` does not yet exist, create it.
-This must go in `~/.claude/settings.json` (global) or `.claude/settings.json` (per-project).
+Add inside `"hooks"` in `~/.claude/settings.json`. Pipe the hook JSON straight to the script;
+a wrapper that reads the JSON first (for example with `jq`) leaves the script nothing to read.
 
 ```json
 {
@@ -23,34 +23,13 @@ This must go in `~/.claude/settings.json` (global) or `.claude/settings.json` (p
         "hooks": [
           {
             "type": "command",
-            "command": "$HOME/.claude/skills/backlog/flip-todo-on-merge.sh"
+            "command": "bash ~/.claude/skills/backlog/flip-todo-on-merge.sh",
+            "if": "Bash(gh pr merge:*)"
           }
         ]
       }
     ]
   }
-}
-```
-
-The `matcher: "Bash"` fires this after every Bash tool call. The script reads the stdin
-JSON and extracts the PR number only when the command string matches `gh pr merge <N>`;
-all other Bash calls fall through silently (exit 0, no output).
-
-### Command-substring guard (built-in)
-
-The script's stdin reader does:
-```bash
-EXTRACTED=$(echo "$STDIN_JSON" | grep -oP '(?<=gh pr merge )\d+' || true)
-```
-If no `gh pr merge <N>` is found, `EXTRACTED` is empty → script logs "No PR number provided
-or detected" → queries `gh pr list --state merged --limit 1` as last resort. To avoid that
-fallback when the Bash call was unrelated, the script will still query the most recent merged
-PR — which is idempotent and safe (already-flipped lines are skipped). If you want it to
-be a strict no-op for non-merge calls, wrap it:
-
-```json
-{
-  "command": "bash -c 'echo \"$STDIN_JSON\" | grep -q \"gh pr merge\" && $HOME/.claude/skills/backlog/flip-todo-on-merge.sh || true'"
 }
 ```
 

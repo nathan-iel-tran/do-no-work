@@ -10,7 +10,8 @@ flip-todo-on-merge.sh - flip the matching open TODO.md checkbox to [x] when a PR
 Usage:
   ./flip-todo-on-merge.sh [PR_NUMBER] [--dry-run]
   echo '{"tool":"Bash","tool_input":{"command":"gh pr merge 154 --merge"}}' | ./flip-todo-on-merge.sh [--dry-run]
-PostToolUse hook: reads stdin JSON; falls back to the CLI arg, then to the most recent merged PR.
+PostToolUse hook: with no PR_NUMBER, reads the gh pr merge command (and its -R) from the hook JSON on stdin.
+With no PR number, or a -R naming another repo than origin, nothing is flipped.
 Lines the merged PR itself added to TODO.md are never flipped; if the PR diff cannot be read, nothing is flipped.
 USAGE
   exit 1
@@ -18,6 +19,7 @@ USAGE
 
 DRY_RUN=false
 PR_NUMBER=""
+PR_REPO=""
 ALL_IDS=""
 WORK_DIR=""
 
@@ -36,24 +38,48 @@ parse_args() {
   done
 }
 
-pr_from_stdin() {
+merge_command_from_stdin() {
   local json=""
   [[ -t 0 ]] && return 0
   IFS= read -r -t 2 json 2>/dev/null || true
   [[ -n "$json" ]] || return 0
-  printf '%s\n' "$json" | sed -nE 's/.*gh pr merge[[:space:]]+([0-9]+).*/\1/p' | head -1
+  printf '%s\n' "$json" | jq -r '.tool_input.command // empty' \
+    || log "Hook stdin is not JSON; nothing to flip."
+}
+
+parse_merge_command() {
+  local cmd="$1"
+  PR_NUMBER=$(printf '%s\n' "$cmd" | sed -nE 's/.*gh pr merge[[:space:]]+([0-9]+).*/\1/p' | head -1)
+  PR_REPO=$(printf '%s\n' "$cmd" | sed -nE 's/.*gh pr merge[[:space:]].*(-R|--repo)[[:space:]=]+([^[:space:];&|]+).*/\2/p' | head -1)
+}
+
+origin_repo() {
+  git remote get-url origin 2>/dev/null | sed -E 's#\.git$##; s#.*[:/]([^/:]+/[^/]+)$#\1#'
 }
 
 resolve_pr_number() {
+  [[ -n "$PR_NUMBER" ]] || parse_merge_command "$(merge_command_from_stdin)"
   if [[ -z "$PR_NUMBER" ]]; then
-    PR_NUMBER="$(pr_from_stdin)"
-    [[ -z "$PR_NUMBER" ]] || log "Detected PR #${PR_NUMBER} from hook stdin."
+    log "No PR number given or found in a gh pr merge command. Nothing to flip."
+    exit 0
   fi
-  [[ -z "$PR_NUMBER" ]] || return 0
-  log "No PR number provided or detected. Querying most recently merged PR..."
-  PR_NUMBER=$(gh pr list --state merged --limit 1 --json number --jq '.[0].number' 2>/dev/null || true)
-  [[ -n "$PR_NUMBER" ]] || die "Could not determine PR number. Pass it as an argument or run from a hook."
-  log "Using most recently merged PR: #${PR_NUMBER}"
+  [[ -n "$PR_REPO" ]] || return 0
+  local here
+  here="$(origin_repo)"
+  if [[ "$(printf '%s' "$PR_REPO" | tr 'A-Z' 'a-z')" != "$(printf '%s' "$here" | tr 'A-Z' 'a-z')" ]]; then
+    log "PR #${PR_NUMBER} is in ${PR_REPO}, not this repo (${here:-no origin}). Nothing to flip."
+    exit 0
+  fi
+}
+
+gh_pr() {
+  local sub="$1"
+  shift
+  if [[ -n "$PR_REPO" ]]; then
+    gh pr "$sub" "$PR_NUMBER" -R "$PR_REPO" "$@"
+  else
+    gh pr "$sub" "$PR_NUMBER" "$@"
+  fi
 }
 
 is_change_id() {
@@ -98,7 +124,7 @@ collect_ids() {
 }
 
 added_todo_lines() {
-  gh pr diff "$PR_NUMBER" | awk '
+  gh_pr diff | awk '
     /^diff --git / { intodo = ($NF == "b/TODO.md"); next }
     intodo && /^\+- \[ \]/ { sub(/^\+- \[ \] ?/, ""); print }
   '
@@ -172,7 +198,7 @@ main() {
   resolve_pr_number
   log "Fetching PR #${PR_NUMBER} metadata..."
   local pr_json title branch
-  pr_json=$(gh pr view "$PR_NUMBER" --json title,headRefName,number 2>/dev/null) \
+  pr_json=$(gh_pr view --json title,headRefName,number 2>/dev/null) \
     || die "Failed to fetch PR #${PR_NUMBER}. Check the number and gh auth."
   title=$(printf '%s' "$pr_json" | jq -r '.title')
   branch=$(printf '%s' "$pr_json" | jq -r '.headRefName')
