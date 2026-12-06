@@ -34,9 +34,9 @@ Runs the tests, checks and installs on every PR.
 
 ### `claude-review`
 
-Reusable workflow: Claude reviews the PR read-only, and `REVIEWED` is applied only on a PASS.
+Reusable workflow: Claude reviews the PR read-only and returns findings; code, not the model, decides whether `REVIEWED` is applied.
 
-| When it runs | Called on `pull_request` opened, synchronize, reopened, ready_for_review |
+| When it runs | Called on `pull_request` opened, synchronize, reopened, ready_for_review, edited |
 |---|---|
 | **Disable** | Delete the caller (`.github/workflows/review.yml`) in that repo |
 | **Source** | [`.github/workflows/claude-review.yml`](../.github/workflows/claude-review.yml) |
@@ -44,26 +44,74 @@ Reusable workflow: Claude reviews the PR read-only, and `REVIEWED` is applied on
 <details>
 <summary>Details and examples</summary>
 
-1. Removes `REVIEWED` if present.
-2. Skips forks and drafts (no secrets on forks).
-3. Checks out the PR head, and the trusted review tools (the verdict script and the diff wrapper) from `tools-ref`, which is `main` unless a caller pins a SHA, never the PR. Then removes the PR's `.claude` directories, `.mcp.json` and `CLAUDE.local.md`.
-4. Claude reviews the diff read-only with one Bash rule, [`claude-review-show.sh`](scripts.md#claude-review-showsh), which takes only changed file paths (no `git` rule: `git log --output=<file>` would write files). `--permission-mode dontAsk` makes that list an allowlist and `--setting-sources user` ignores the PR's settings. There is no allow rule for a file tool, `blockReadsOutsideWorkingDirectories` keeps reads inside the workspace (symlinks included), and Read, Grep and Glob are denied `/proc` and `.git`. A trusted `SessionStart` hook takes the action's token out of the checkout's origin URL for the session. Max 20 turns.
-5. Verifies the PR body's `## Proof`: real output (not "tested locally") that covers the diff, with the named test file and test names cross-checked. A failed proof check is a `BLOCK`.
-6. Flags newly added comments that excuse questionable code.
-7. Posts the findings as a comment.
-8. Applies `REVIEWED` only on a `PASS` for that commit.
+Three jobs:
 
-- The verdict is read from the action's `structured_output` by [`claude-review-verdict.sh`](scripts.md#claude-review-verdictsh), always loaded from `tools-ref` (a pinned SHA in callers), not the PR.
-- A push after review removes the label and re-reviews.
-- A `BLOCK`, a missing or unparseable verdict, or a head that moved mid-review fails the job with no label.
+1. `gate` (`pull-requests: write`): removes `REVIEWED` and `needs-human` if present on every run (a push, a retarget or an edit), then skips forks, drafts and PRs without the secret (Dependabot). A human labels those.
+2. `analyze` (`contents: read` only, no `GH_TOKEN`): wipes the workspace, checks out the PR head and a trusted copy of the review scripts from `tools-ref`, removes the PR's `.claude` directories, `.mcp.json` and `CLAUDE.local.md` (Claude also runs with `--setting-sources user`, so a PR cannot add hooks, allow rules, MCP servers or local memory), saves the PR title, body and commit messages to fenced files, and runs Claude read-only: the one allowed command is [`claude-review-show.sh`](scripts.md#claude-review-showsh), which takes only changed file paths (no `git` rule: `git log --output=<file>` would write files), plus `Read` inside the workspace (max 30 turns; `--permission-mode dontAsk` makes the allow list real, there is no allow rule for any file tool, and `blockReadsOutsideWorkingDirectories` makes `Read` refuse anything outside the workspace, symlinks that resolve outside included; Grep and Glob are not offered, and are denied `/proc`, where the process environment lives, and `.git`, where the action keeps its token, in case they return). Claude returns `{summary, findings[]}` and no verdict. [`claude-review-collect.sh`](scripts.md#claude-review-collectsh) then writes two small files, the redacted findings and the execution facts, and only those are uploaded (for one day); the raw execution log is never kept.
+3. `review` (`pull-requests: write`; runs even when `analyze` failed): wipes the workspace, then runs [`claude-review-verdict.sh`](scripts.md#claude-review-verdictsh) from `tools-ref`, which posts one comment and applies `REVIEWED` or `needs-human`, then uploads `ledger.json` as artifact `claude-review-ledger-<head sha>`.
+
+The model job has no write token (a trusted `SessionStart` hook also takes the action's token out of the checkout's origin URL for the session): the action stores its token in the checkout's git config, where the model's `Read` can see it, so that token is read-only. Only trusted code from `tools-ref` posts comments and labels.
+
+`REVIEWED` only when all hold, otherwise `needs-human` and the reasons in the comment:
+
+- the risk tier is not T2 ([policy file](#review-policyjson) below)
+- no finding in the diff has severity `important`
+- every changed line of every file, except lockfile, generated, vendored and binary ones, was shown by the reviewer's `claude-review-show.sh diff`/`log` output or, for added lines (not over 2000 characters), inside a Read window (the ledger is built from the execution file, not from the model's report; piped, chained or filtered commands and a preview of output saved to a file count only for the lines they actually show, so the reviewer runs `git diff --text --no-renames` per few paths)
+- the diff is at most `max_changed_lines` (default 2000) outside skipped files
+- the PR changes none of the review workflow, review scripts or policy file
+- the PR head still equals the commit that was reviewed and its base branch is the one the run started on
+
+Findings are `{path, start_line, end_line, category, severity, trigger, rule_quote, evidence}`. Categories: `logic`, `security`, `rule`, `crash`, `proof` (the PR body's `## Proof` must be real output, not "tested locally"; excusing comments are `rule` findings). Severities: `important` blocks, `nit` and `pre_existing` are listed. A finding outside the diff is listed in the comment and, when `important` or a `security` one that is not `pre_existing`, needs a human. A malformed result, a failed model job, a missing or unparseable execution file or an unreadable policy fails closed.
+
+| Label | Meaning |
+|---|---|
+| `REVIEWED` | Applied by the script only; removed on every push |
+| `needs-human` | Not auto-approved; created on first use, removed on every push |
+
+- Only an applied `REVIEWED` exits 0. A `needs-human` outcome exits 1, so `claude-review / review` is red for T2 PRs and large diffs; a human merges those.
+- The comment shows the outcome, tier, coverage (`41/43 files covered, 12 read; 2 skipped: lockfile, fixture`), reasons, findings and findings outside the diff, with model text in code spans.
+- `ledger.json` records per file `path`, `tier`, `lines_changed`, `status` (`skipped`, `diff_seen`, `read`, `unseen`), plus findings and a summary.
 
 | Setting | Meaning |
 |---|---|
 | Secret `CLAUDE_CODE_OAUTH_TOKEN` | From `claude setup-token` |
 | Input `runs-on` | JSON, default `"ubuntu-latest"`; keep it for public repos |
-| Inputs `model`, `max-turns`, `tools-ref` | Model, turn cap, trusted ref for the verdict script and the diff wrapper (default `main`) |
+| Inputs `model`, `max-turns`, `tools-ref` | Model, turn cap (default 30), trusted ref for the review scripts and the diff wrapper (default `main`) |
 
-If the repo restricts allowed actions, allow `anthropics/claude-code-action@*`. Enabling it in a repo: [operations.md](operations.md#claude-review).
+If the repo restricts allowed actions, allow `anthropics/claude-code-action@*`; `actions/upload-artifact` and `actions/download-artifact` are GitHub-owned. Enabling it in a repo: [operations.md](operations.md#claude-review).
+
+</details>
+
+### `review-policy.json`
+
+Optional per-repo risk policy for `claude-review`, read from the repository's default branch.
+
+| When it runs | Read by the `review` job at `origin/<default branch>`, never from the PR head or the base branch the author chose |
+|---|---|
+| **Disable** | Delete the file; the built-in defaults apply |
+| **Source** | Defaults: [`default-policy.json`](../scripts/claude-review-lib/default-policy.json); this repo's own: [`.github/review-policy.json`](../.github/review-policy.json) |
+
+<details>
+<summary>Details and examples</summary>
+
+Path in the caller repo: `.github/review-policy.json`. JSON, because the scripts have no YAML parser.
+
+```json
+{
+  "max_changed_lines": 2000,
+  "t2": ["services/ledger/**"],
+  "t0": ["handbook/**"],
+  "skip": {"fixture": ["**/fixtures/**"]}
+}
+```
+
+- `t2`, `t0` and `skip` add to the built-ins and never remove from them: the file can tighten the policy, not loosen it. `max_changed_lines` replaces the default. Unknown keys, wrong types or invalid JSON fail closed with `needs-human`.
+- Globs: `*` and `**` both cross `/`; a leading `**/` also matches the repo root; a trailing `/**` also matches the directory itself. T2 globs ignore case (`.Claude/`, `Claude.md`); T0 and `skip` do not. T2 wins over T0, everything else is T1. Any symlink or submodule in a PR, and any path git quotes (a control character in the name), is T2. A PR's tier is its highest file tier.
+- Built-in T2: `auth`, `oauth`, `session(s)`, `token(s)`, `crypto` and `jwt` paths or file names; `payment(s)`, `billing`, `stripe`; `migrations/**` and `*.sql`; `.github/workflows/**` and `.github/actions/**`; `terraform/**`, `*.tf`, `*.tfvars`, `infra/**`, `Dockerfile*`, `docker-compose*.yml`, `compose.y(a)ml`; `.claude/**` at any depth, `CLAUDE.md`, `claude/hooks/**`, `.gitattributes`, `.gitmodules`; the review policy, workflow and scripts.
+- Built-in T0: `**/*.md` (not `CLAUDE.md`), `docs/**`, `LICENSE*`.
+- Built-in skip reasons: `lockfile`, `generated`, `vendored` and `binary`. A T2 file is never skipped.
+- A PR that changes the review workflow, scripts or policy file always gets `needs-human`, even if every other rule passes.
+- This repo's own policy adds `claude/settings.example.json` (deny rules), `claude/rules.d/**`, `claude/skills/**`, `claude/commands/**`, `claude/agents/**`, `bin/**`, `home/**`, the installers (`install.sh`, `install.ps1`, `scripts/install-manifest.sh`, `scripts/overlay-lib.sh`) and `.github/dependabot.yml` to T2, since they steer or run with what an unattended agent may do on the owner's machine.
 
 </details>
 

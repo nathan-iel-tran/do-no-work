@@ -215,6 +215,7 @@ ctx_has "ci: names claude-review" "$out" 'claude-review'
 ctx_has "ci: watch command with PR number" "$out" 'gh pr checks 42 --watch --interval 20'
 ctx_has "ci: merge command" "$out" 'gh pr merge 42 --squash --delete-branch'
 ctx_has "ci: forbids adding REVIEWED" "$out" 'ever add REVIEWED'
+ctx_has "ci: needs-human means stop and leave the merge to the user" "$out" 'needs-human label, stop'
 ctx_lacks "ci: no gh pr edit instruction" "$out" 'gh pr edit'
 out="$(prc "$tmp/noci")"
 ctx_has "no ci: spawn reviewer" "$out" 'reviewer'

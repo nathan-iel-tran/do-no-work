@@ -1,0 +1,16 @@
+{
+  "t2": [
+    "claude/settings.example.json",
+    "claude/rules.d/**",
+    "claude/skills/**",
+    "claude/commands/**",
+    "claude/agents/**",
+    "bin/**",
+    "home/**",
+    "install.sh",
+    "install.ps1",
+    "scripts/install-manifest.sh",
+    "scripts/overlay-lib.sh",
+    ".github/dependabot.yml"
+  ]
+}
