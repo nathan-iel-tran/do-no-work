@@ -10,7 +10,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 |---|---|
 | [hooks.md](hooks.md) | 12 hook scripts, plus 1 in a skill |
 | [commands.md](commands.md) | 7 slash commands |
-| [skills.md](skills.md) | 5 skills and the `reviewer` agent |
+| [skills.md](skills.md) | 7 skills and the `reviewer` agent |
 | [scripts.md](scripts.md) | 15 `bin/` scripts, repo scripts, installers |
 | [config.md](config.md) | CI workflows, settings example, templates |
 | [install.md](install.md) | Install steps and the personal overlay |
@@ -59,6 +59,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`backlog`](skills.md#backlog) | Cross-repo TODO and issue rollup |
 | [`call`](skills.md#call) | Call recording to local transcript and notes |
 | [`hookify`](skills.md#hookify) | Turn a correction into a `rules.d` rule file plus a test case |
+| [`research`](skills.md#research) | Port, migration or feature research that ends in a validated OpenSpec change |
 | [`tighten`](skills.md#tighten) | Post-PR or single-file cleanup that fixes what it reviews |
 | [`wanderlog`](skills.md#wanderlog) | Wanderlog trip API CLI |
 | [`reviewer`](skills.md#reviewer) | Read-only review subagent, ends with a verdict |
