@@ -252,6 +252,7 @@ Third-party skills installed from their own repos, plus a list of plugins to ins
 
 - One `owner/repo` per line, installed with `npx skills add -g`.
 - A commented section lists plugins to install yourself, including diagram-design: `claude plugin marketplace add cathrynlavery/diagram-design`, then `claude plugin install diagram-design@diagram-design`.
+- i-have-adhd (ADHD-friendly output: action first, numbered steps, one next step): `claude plugin marketplace add ayghri/i-have-adhd`, then `claude plugin install i-have-adhd@i-have-adhd`. Installing it changes nothing by itself; `touch ~/.claude/.i-have-adhd-always` turns it on for every session, and saying "stop adhd mode" turns it off for the current one.
 
 </details>
 

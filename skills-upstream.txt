@@ -10,3 +10,7 @@ cloudflare/skills
 # diagram-design (MIT, Cathryn Lavery): editorial SVG diagrams. Used for docs/diagrams/.
 #   claude plugin marketplace add cathrynlavery/diagram-design
 #   claude plugin install diagram-design@diagram-design
+# i-have-adhd (MIT, Ayoub Ghriss): action-first, ADHD-friendly output shaping.
+#   claude plugin marketplace add ayghri/i-have-adhd
+#   claude plugin install i-have-adhd@i-have-adhd
+#   Optional always-on for every session: touch ~/.claude/.i-have-adhd-always
