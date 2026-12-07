@@ -107,7 +107,7 @@ Every guard deny or ask is logged to `~/.claude/guard-log.jsonl` (hashed command
 | [Catalogue](docs/REFERENCE.md) | Every hook, command, skill, script and config file, one line each |
 | [Hooks](docs/hooks.md) | Guard, gate and context hooks |
 | [Commands](docs/commands.md) | `/log`, `/prune`, `/test`, `/review-pr`, `/deploy`, `/hc`, `/rollback` |
-| [Skills and agents](docs/skills.md) | `autobuild`, `backlog`, `call`, `hookify`, `tighten`, `wanderlog`, `reviewer` |
+| [Skills and agents](docs/skills.md) | `autobuild`, `backlog`, `call`, `hookify`, `research`, `tighten`, `wanderlog`, `reviewer` |
 | [Scripts](docs/scripts.md) | `bin/` CLI scripts, repo scripts and installers |
 | [Config and CI](docs/config.md) | Settings example, templates, CI workflows |
 | [Install](docs/install.md) | Install steps, what lands where, personal overlay |

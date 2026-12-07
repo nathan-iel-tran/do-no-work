@@ -1,0 +1,1 @@
+New `research` skill for any project: mine existing behaviour (or take acceptance criteria) into WHEN/THEN scenarios, back them with real runs, research the stack with sources, and write a validated OpenSpec change.

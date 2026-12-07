@@ -98,6 +98,32 @@ Turns a correction into an enforced rule: one markdown file for [`rules-gate`](h
 
 </details>
 
+### `research`
+
+Researches a port, rewrite, migration or new feature in any project and ends in an OpenSpec change that is ready to build test-first.
+
+| When it runs | "convert X to Y", "migrate off Z", "research this properly", "spec this out before we build" |
+|---|---|
+| **Disable** | Delete the skill folder |
+| **Source** | [`SKILL.md`](../claude/skills/research/SKILL.md), [`miner.md`](../claude/skills/research/miner.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+1. Intake gate: source (or none for a new feature), target, what proves it works, out of scope. Asks if any is unclear.
+2. Inventory the source into capabilities; machine-readable sources are read with `jq`/`yq`.
+3. For a port, parallel read-only miners write `Requirement` (WHEN/THEN) and `Invariant` blocks with where each is enforced; unclear paths become uncertainties, never guesses.
+4. Real runs back each mined scenario; scenarios without one are marked `unverified`.
+5. Target conventions with `file:line` examples, then parallel web research with sources, dates and confidence, and an adopt/extend/build call per piece.
+6. Writes `proposal.md`, `research.md`, `design.md`, spec deltas and test-first `tasks.md`, and validates with `--strict`. Stops before code.
+
+- With no source, mining and real runs are skipped; scenarios come from your acceptance criteria and the research, each marked with where it came from.
+- For a port, `design.md` gets a source-to-target concept map with a cited source and a gotcha per row.
+- Adapted from ECC's `spec-miner`, `prp-plan`, `deep-research` and `search-first` (MIT).
+- Build the result with [`autobuild`](#autobuild) or a normal worktree session.
+
+</details>
+
 ### `tighten`
 
 Cleanup that fixes what it reviews, for a PR or a single file.
