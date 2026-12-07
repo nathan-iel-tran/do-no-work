@@ -105,7 +105,10 @@ self-contained and include:
   4. CHANGELOG line (or `changelog.d/<id>.md` fragment) with the assigned ID, TODO follow-ups, README for new commands or config.
   5. Commit `[NO-TICKET] feat: ...` with no co-author or footer. Push, and open the PR with the fleet template
      sections `## What` `## Why` `## Proof` (pasted output) `## Risk + rollback`
-     `## Checklist`.
+     `## Checklist`. Proof is raw, never paraphrased: for every tool the summary line names, paste
+     `$ <command>`, its full output and `(exit N)`; the summary claims only what that output shows,
+     and notes counts that differ under root (CI runs as root). Resolve tool paths first
+     (`~/go/bin` for golangci-lint). The CI reviewer blocks on any mismatch (the-factory #197, 7 Dec 2026).
   6. Never rm, push main, merge or label. Don't hit live or external services. A read-only run
      against a *copy* of real state is fine and makes the best Proof.
 - What to report: PR number, test count, example output, what's left open.
