@@ -53,8 +53,8 @@ Files: `bin/team-status`, `bin/team-schedule`, `tests/team_status_test.sh`, `tes
 
 ## WP7. Guard files in dnw-apply
 Files: `bin/dnw-apply`, `tests/apply_test.sh`. Depends on: nothing (paths fixed by the design).
-- [ ] 7.1 Test: a change to `bin/team-dispatch`, `bin/team-lib.sh` or `claude/agents/eng.md` after a recorded apply writes an audit line and sends the message; a change to `bin/team-status` does not
-- [ ] 7.2 Add the three paths to `GUARD_FILES`
+- [x] 7.1 Test: a change to `bin/team-dispatch`, `bin/team-lib.sh` or `claude/agents/eng.md` after a recorded apply writes an audit line and sends the message; a change to `bin/team-status` does not
+- [x] 7.2 Add the three paths to `GUARD_FILES`
 
 ## WP8. Integration, docs and release notes
 Files: `tests/help_flags_test.sh`, `docs/REFERENCE.md`, `docs/scripts.md`, `docs/hooks.md`, `docs/config.md`, `docs/operations.md`, `docs/install.md`, `README.md`, `changelog.d/feat-36.md`, `TODO.md`, `PLAN.md`, this `tasks.md`. Depends on: WP1-WP7 merged.
