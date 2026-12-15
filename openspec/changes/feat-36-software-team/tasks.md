@@ -7,12 +7,12 @@
 
 ## WP1. Shared lib and config template
 Files: `bin/team-lib.sh`, `examples/team/config.json`, `examples/team/chief.md`, `examples/team/lessons/README.md`, `tests/team_lib_test.sh`. Depends on: nothing.
-- [ ] 1.1 Test `team_config_load`: defaults applied, unknown key, wrong types, empty `owners`, missing `engine_repo`, bad JSON, missing file (exit 2 with `team: config:` and a pointer to `examples/team/`)
-- [ ] 1.2 Test `team_repo_allowed`: `owner/*` and exact matches, case-insensitive, `deny_repos`, `engine_repo` under an allowed glob, config repo origin (https and ssh URL forms) denied
-- [ ] 1.3 Test `team_lock_acquire`/`release`: second acquire fails, stale lock (old, dead pid) replaced, live lock kept
-- [ ] 1.4 Test `team_fence`/`team_fenced_file` (fence random per call, collision refused) and `team_record` (atomic update, creates file), `team_expand_path`, `team_today` with `TEAM_TODAY`
-- [ ] 1.5 Implement `bin/team-lib.sh` to the design's function table (not executable; sourced)
-- [ ] 1.6 `examples/team/` with placeholder values only (`example-owner`), `chief.md` showing the shape of personal instructions, `lessons/README.md` with the lesson frontmatter format; a test asserts `examples/team/config.json` passes `team_config_load`
+- [x] 1.1 Test `team_config_load`: defaults applied, unknown key, wrong types, empty `owners`, missing `engine_repo`, bad JSON, missing file (exit 2 with `team: config:` and a pointer to `examples/team/`)
+- [x] 1.2 Test `team_repo_allowed`: `owner/*` and exact matches, case-insensitive, `deny_repos`, `engine_repo` under an allowed glob, config repo origin (https and ssh URL forms) denied
+- [x] 1.3 Test `team_lock_acquire`/`release`: second acquire fails, stale lock (old, dead pid) replaced, live lock kept
+- [x] 1.4 Test `team_fence`/`team_fenced_file` (fence random per call, collision refused) and `team_record` (atomic update, creates file), `team_expand_path`, `team_today` with `TEAM_TODAY`
+- [x] 1.5 Implement `bin/team-lib.sh` to the design's function table (not executable; sourced)
+- [x] 1.6 `examples/team/` with placeholder values only (`example-owner`), `chief.md` showing the shape of personal instructions, `lessons/README.md` with the lesson frontmatter format; a test asserts `examples/team/config.json` passes `team_config_load`
 
 ## WP2. Dispatcher
 Files: `bin/team-dispatch`, `tests/team_dispatch_test.sh`. Depends on: WP1.
