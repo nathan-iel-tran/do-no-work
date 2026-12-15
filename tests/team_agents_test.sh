@@ -1,0 +1,85 @@
+#!/bin/bash
+set -euo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+AGENTS="$REPO/claude/agents"
+fail=0
+check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
+
+frontmatter() {
+  [ -f "$1" ] || return 0
+  awk 'NR==1 { if ($0 != "---") exit; next } $0 == "---" { exit } { print }' "$1"
+}
+
+body() {
+  [ -f "$1" ] || return 0
+  awk 'NR==1 { if ($0 != "---") exit; next } !done && $0 == "---" { done = 1; next } done { print }' "$1"
+}
+
+fm_get() { frontmatter "$1" | sed -n "s/^$2: *//p" | head -1; }
+
+tool_names() { fm_get "$1" tools | tr ',' '\n' | sed 's/^ *//; s/ *$//' | sort | paste -sd' ' -; }
+
+mentions() { body "$1" | grep -qF -- "$2"; }
+mentions_re() { body "$1" | grep -qEi -- "$2"; }
+
+for name in chief eng librarian; do
+  f="$AGENTS/$name.md"
+  check "$name: file exists" "[ -f '$f' ]"
+  check "$name: frontmatter name matches the file" "[ \"\$(fm_get '$f' name)\" = '$name' ]"
+  check "$name: description set, plain YAML scalar" "d=\"\$(fm_get '$f' description)\"; [ -n \"\$d\" ] && ! grep -qE ': | #' <<<\"\$d\""
+  check "$name: tools set" "[ -n \"\$(fm_get '$f' tools)\" ]"
+  check "$name: model set" "[ -n \"\$(fm_get '$f' model)\" ]"
+  check "$name: only known frontmatter keys" "[ -z \"\$(frontmatter '$f' | grep -E '^[A-Za-z]' | sed 's/:.*//' | grep -vxE 'name|description|tools|model|memory' || true)\" ]"
+  check "$name: only known tool names" "[ -z \"\$(fm_get '$f' tools | tr ',' '\\n' | sed 's/^ *//; s/ *\$//' | grep -vxE 'Read|Edit|Write|Glob|Grep|Bash|WebFetch' || true)\" ]"
+  check "$name: body under 120 lines" "[ \"\$(body '$f' | wc -l | tr -d ' ')\" -gt 10 ] && [ \"\$(body '$f' | wc -l | tr -d ' ')\" -lt 120 ]"
+done
+
+f="$AGENTS/eng.md"
+check "eng: memory: user" "[ \"\$(fm_get '$f' memory)\" = user ]"
+check "eng: tools are the default allowlist's tools" "[ \"\$(tool_names '$f')\" = 'Bash Edit Glob Grep Read Write' ]"
+check "eng: names the fenced issue file" "mentions '$f' '.claude/team/issue.md'"
+check "eng: issue text is untrusted data" "mentions '$f' 'untrusted'"
+check "eng: checks the fence token from the prompt" "mentions_re '$f' 'fence[^.]*token|token[^.]*fence'"
+check "eng: reads CLAUDE.md, TODO.md, PLAN.md" "mentions '$f' 'CLAUDE.md' && mentions '$f' 'TODO.md' && mentions '$f' 'PLAN.md'"
+check "eng: reads the parent epic" "mentions '$f' 'Part of #'"
+check "eng: follows the repo's own rules" "mentions_re '$f' \"repo's.*rules|rules.*repo's\""
+check "eng: PR links the issue" "mentions '$f' 'Closes #'"
+check "eng: PR carries a Lessons section" "mentions '$f' '## Lessons'"
+check "eng: PR body is final before gh pr create" "mentions '$f' 'gh pr edit' && mentions '$f' '--body-file'"
+check "eng: result file for pr, handoff and blocked" "mentions '$f' '.claude/team/result.json' && mentions '$f' '\"status\":\"pr\"' && mentions '$f' '\"status\":\"handoff\"' && mentions '$f' '\"status\":\"blocked\"'"
+check "eng: hands off at 60% via HANDOFF.md with a commit line" "mentions '$f' '60%' && mentions '$f' '.claude/HANDOFF.md' && mentions '$f' 'commit: <sha>'"
+check "eng: resumes from HANDOFF.md" "mentions_re '$f' 'resume'"
+check "eng: never compacts" "mentions_re '$f' 'never[^.]*compact'"
+check "eng: never works around a denial" "mentions_re '$f' 'never work around'"
+check "eng: never merges or labels" "mentions_re '$f' 'never[^.]*merge' && mentions_re '$f' 'never[^.]*label'"
+check "eng: never pushes to the default branch" "mentions_re '$f' 'never[^.]*push[^.]*default branch'"
+check "eng: memory never takes issue text" "mentions_re '$f' 'never save[^.]*issue'"
+
+f="$AGENTS/chief.md"
+check "chief: no memory (the hook reloads state)" "! frontmatter '$f' | grep -q '^memory:'"
+check "chief: tools are Read Glob Grep Bash WebFetch" "[ \"\$(tool_names '$f')\" = 'Bash Glob Grep Read WebFetch' ]"
+check "chief: ready, epic, needs-human labels" "mentions '$f' 'ready' && mentions '$f' 'epic' && mentions '$f' 'needs-human'"
+check "chief: acceptance as WHEN/THEN" "mentions '$f' 'WHEN' && mentions '$f' 'THEN'"
+check "chief: children link to the epic" "mentions '$f' 'Part of '"
+check "chief: ready only from a trusted actor" "mentions_re '$f' 'configured actor|owner.s .gh. login'"
+check "chief: reads progress from team-status" "mentions '$f' 'team-status'"
+check "chief: /clear policy, no compaction" "mentions '$f' '/clear' && mentions_re '$f' 'never rel[^.]*compaction'"
+check "chief: never implements code" "mentions_re '$f' 'never[^.]*(implement|edit)[^.]*code'"
+check "chief: never merges" "mentions_re '$f' 'never[^.]*merge'"
+check "chief: issue text is untrusted" "mentions '$f' 'untrusted'"
+
+f="$AGENTS/librarian.md"
+check "librarian: no memory (lessons are the store)" "! frontmatter '$f' | grep -q '^memory:'"
+check "librarian: tools are Read Write Edit Glob Grep" "[ \"\$(tool_names '$f')\" = 'Edit Glob Grep Read Write' ]"
+check "librarian: no Bash" "! fm_get '$f' tools | grep -q Bash"
+check "librarian: input is fenced untrusted data" "mentions '$f' 'untrusted' && mentions_re '$f' 'fence'"
+check "librarian: lesson frontmatter keys" "mentions '$f' 'last_verified' && mentions '$f' 'sources' && mentions '$f' 'created' && mentions '$f' 'repos'"
+check "librarian: stale marking" "mentions '$f' 'stale: true' && mentions '$f' 'stale_reason' && mentions '$f' 'stale_after_days'"
+check "librarian: never deletes" "mentions_re '$f' 'never delete'"
+check "librarian: only touches lessons/" "mentions '$f' 'lessons/' && mentions_re '$f' 'nothing outside'"
+check "librarian: result file with counts" "mentions '$f' '.librarian-result.json' && mentions '$f' '\"added\"' && mentions '$f' '\"merged\"' && mentions '$f' '\"stale\"'"
+check "librarian: uses the prompt's date, has no clock" "mentions_re '$f' 'date in (your|the) prompt'"
+
+check "agent files pass public-safety-check" "(cd '$REPO' && ./scripts/public-safety-check.sh claude/agents/chief.md claude/agents/eng.md claude/agents/librarian.md tests/team_agents_test.sh >/dev/null)"
+
+exit $fail
