@@ -660,6 +660,12 @@ echo "-- closed ledger issues"
 new_world
 touch "$FAKE_DIR/no-search-index"
 run_miner
+check "a done run keeps its date and rates as the last good run" jqt '.date == "2026-12-16" and .rates.window_days == 7 and (.rates.merged | type) == "number"' "$MINER/last-good.json"
+cp "$MINER/last-good.json" "$TMP/last-good.before"
+touch "$FAKE_DIR/claude-fail"
+run_miner
+check "a failed run leaves the last good file alone" bash -c '[ "$1" = 1 ] && cmp -s "$2" "$3" && jq -e ".status == \"failed\" and .rates != null" "$4" >/dev/null' _ "$RC" "$TMP/last-good.before" "$MINER/last-good.json" "$(record)"
+rm "$FAKE_DIR/claude-fail"
 touch "$FAKE_DIR/closed-101"
 run_miner
 check "a closed ledger issue with no new instances files and comments nothing" bash -c '[ "$1$2" = 10 ] && grep -q "dropped sed-in-place-macos" "$3"' _ "$(created)" "$(comments)" "$(log_file)"

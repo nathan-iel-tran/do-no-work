@@ -12,7 +12,8 @@
 #   a question run shows its question; questions=M appears once a run has asked
 #   order: running, question, handoff, blocked, failed, other, then the last 10 pr
 #   runs (all with --all), newest first within each group; then a questions line
-#   (open and asked) when any run asked, then the last librarian night
+#   (open and asked) when any run asked, then the last librarian night, the last miner run and
+#   its trust line (revert rate and fixed-within-14-days rate of the miner window)
 #   age: time since start for a running run, since the end for the rest
 #   --json  print the records as one array, each with an "alive" boolean
 #
@@ -34,7 +35,8 @@ RECORDS=""
 usage() {
   cat <<'USAGE'
 Usage: team-status [--json] [--all] [--coverage]
-Zero-token view of software team runs, read from the state directory only.
+Zero-token view of software team runs, read from the state directory only. After the runs: the
+open questions, the last librarian night, the last miner run and its revert and fixed-within-14-days rates.
   --json      print the run records as one JSON array, each with an "alive" boolean
   --all       list every pr run, not just the last 10
   --coverage  add a verify coverage section: each in-scope repo with, without or unknown
@@ -192,25 +194,64 @@ print_questions() {
   [ -z "$line" ] || printf '%s\n' "$line"
 }
 
-print_librarian() {
-  local file last="" line
-  for file in "$STATE"/librarian/*.json; do
+last_record_file() {
+  local file last=""
+  for file in "$1"/[0-9][0-9][0-9][0-9]-*.json; do
     [ -e "$file" ] || continue
     last="$file"
   done
+  printf '%s' "$last"
+}
+
+print_last_record() {
+  local label="$1" skip="$2" last line
+  last="$(last_record_file "$STATE/$label")"
   if [ -z "$last" ]; then
-    echo "librarian  none yet"
+    echo "$label  none yet"
     return
   fi
-  line="$(jq -r 'if type != "object" then error("not a JSON object") else
-      to_entries
+  line="$(jq -r --arg skip "$skip" 'if type != "object" then error("not a JSON object") else
+      del(.[$skip]) | to_entries
       | map(select(.value | type | IN("string", "number", "boolean")) | "\(.key)=\(.value)")
       | join(" ") | gsub("[[:cntrl:]]"; " ") | .[0:200] end' "$last")" || {
     echo "team-status: unreadable record $last" >&2
     BAD=1
     return
   }
-  printf 'librarian  %s  %s\n' "$(basename "$last" .json)" "$line"
+  printf '%s  %s  %s\n' "$label" "$(basename "$last" .json)" "$line"
+}
+
+# shellcheck disable=SC2016 # jq program: the dollar variables belong to jq
+TRUST_PROGRAM='
+def pct($n; $d): ($n * 1000 / $d | round) as $t | "\($t / 10 | floor).\($t % 10)%";
+def rate($n; $d): if $d == 0 then "n/a" else "\($n)/\($d) (\(pct($n; $d)))" end;
+def day: (. // "?") | tostring | gsub("[[:cntrl:]]"; " ") | .[0:10];
+. as $in | $in[0] as $n | ($in[1] // null) as $g
+| if ($n | type) != "object" or ($g != null and ($g | type) != "object") then error("not a JSON object")
+else
+  ($n.rates | type == "object") as $own
+  | (if $own then $n.rates elif ($g.rates | type) == "object" then $g.rates else null end) as $r
+  | if $r == null then empty
+    else ($r.merged // 0) as $m
+      | "trust  \($r.window_days // 0)d  revert rate \(rate($r.reverted // 0; $m))  fixed within 14d \(rate($r.fixed_14d // 0; $m))"
+        + (if $own then "" else "  as of \($g.date | day)" end)
+        + (if $n.status == "failed" then "  run \($n.date | day) failed" else "" end)
+    end
+end
+'
+
+print_trust() {
+  local last good line
+  last="$(last_record_file "$STATE/miner")"
+  [ -n "$last" ] || return 0
+  good="$STATE/miner/last-good.json"
+  [ -f "$good" ] || good=/dev/null
+  line="$(jq -rs "$TRUST_PROGRAM" "$last" "$good")" || {
+    echo "team-status: unreadable record $last or $good" >&2
+    BAD=1
+    return
+  }
+  [ -z "$line" ] || printf '%s\n' "$line"
 }
 
 print_scope() {
@@ -286,7 +327,7 @@ main() {
   collect_records
   selected="$(jq -sc --argjson showall "$([ "$ALL" -eq 1 ] && echo true || echo false)" "$SELECT_PROGRAM" <<<"$RECORDS")" || exit 1
   print_runs "$selected" || exit 1
-  [ "$JSON" -eq 1 ] || { print_questions; print_librarian; print_scope; }
+  [ "$JSON" -eq 1 ] || { print_questions; print_last_record librarian ""; print_last_record miner date; print_trust; print_scope; }
   [ "$COVERAGE" -eq 0 ] || print_coverage
   exit "$BAD"
 }

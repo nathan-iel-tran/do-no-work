@@ -119,6 +119,17 @@ mkdir -p "$TEAM_STATE_DIR/librarian"
 printf '%s\n' '{"added":1,"merged":0,"stale":0}' >"$TEAM_STATE_DIR/librarian/2026-12-14.json"
 printf '%s\n' '{"added":4,"merged":2,"stale":3,"note":"night ok"}' >"$TEAM_STATE_DIR/librarian/2026-12-15.json"
 
+MINER="$TEAM_STATE_DIR/miner"
+mkdir -p "$MINER"
+miner_rec() {
+  jq -nc --arg date "$1" --argjson merged "$2" --argjson reverted "$3" --argjson fixed "$4" \
+    '{date:$date,status:"done",window_days:7,candidates:13,classes:1,filed:1,commented:0,dropped:0,withheld:0,summary:"filed 1",finished:($date + "T01:02:03Z"),rates:{window_days:7,merged:$merged,reverted:$reverted,fixed_14d:$fixed,by_repo:[{repo:"o/r",merged:$merged,reverted:$reverted,fixed_14d:$fixed}]}}' >"$MINER/$1.json"
+}
+miner_rec 2026-12-09 10 9 8
+miner_rec 2026-12-16 40 2 3
+printf '%s\n' '{"abc123abc123":{"url":"u","repo":"o/r","instances":[]}}' >"$MINER/ledger.json"
+printf '%s\n' '{"id":"c001"}' >"$MINER/candidates.ndjson"
+
 snapshot() { (cd "$TEAM_STATE_DIR" && find . | sort && find . -type f | sort | xargs cat | cksum); }
 BEFORE="$(snapshot)"
 
@@ -149,6 +160,16 @@ echo "-- librarian night"
 check "last librarian night is listed with its fields" \
   matches "$OUT" '^librarian +2026-12-15 +added=4 merged=2 stale=3 note=night ok$'
 check "older librarian night is not listed" lacks "$OUT" "2026-12-14"
+
+echo "-- miner line and trust numbers"
+check "miner line shows the newest record's scalar fields" \
+  matches "$OUT" '^miner +2026-12-16 +status=done window_days=7 candidates=13 classes=1 filed=1 commented=0 dropped=0 withheld=0 summary=filed 1 finished=2026-12-16T01:02:03Z$'
+check "the rates object is not printed on the miner line" lacks "$(printf '%s\n' "$OUT" | grep '^miner ')" "rates"
+check "older miner records are not listed" lacks "$OUT" "2026-12-09"
+check "ledger.json and the candidate cache are not mistaken for a record" lacks "$OUT" "abc123abc123"
+check "trust line shows revert and fixed-within-14-days rates" \
+  matches "$OUT" '^trust  7d  revert rate 2/40 \(5\.0%\)  fixed within 14d 3/40 \(7\.5%\)$'
+check "trust line follows the miner line" eq "$(printf '%s\n' "$OUT" | grep -nE '^(librarian|miner|trust) ' | cut -d: -f2 | cut -d' ' -f1 | paste -sd' ' -)" "librarian miner trust"
 
 echo "-- --all"
 run "$STATUS" --all
@@ -251,6 +272,51 @@ run "$STATUS"
 check "questions: asked rounds on a closed-out run still count" matches "$OUT" '^questions +0 open, 2 asked$'
 export TEAM_STATE_DIR="$SAVED_STATE"
 RUNS="$TEAM_STATE_DIR/runs"
+
+echo "-- miner rates edge cases"
+SAVED_STATE="$TEAM_STATE_DIR"
+export TEAM_STATE_DIR="$TMP/mstate"
+MINER="$TEAM_STATE_DIR/miner"
+mkdir -p "$TEAM_STATE_DIR"
+run "$STATUS"
+check "no miner record: miner none yet" matches "$OUT" '^miner +none yet$'
+check "no miner record: no trust line" lacks "$OUT" "trust"
+mkdir -p "$MINER"
+miner_rec 2026-12-17 3 1 2
+run "$STATUS"
+check "rates round to one decimal" matches "$OUT" '^trust  7d  revert rate 1/3 \(33\.3%\)  fixed within 14d 2/3 \(66\.7%\)$'
+miner_rec 2026-12-18 0 0 0
+run "$STATUS"
+check "no merged PRs: both rates are n/a" matches "$OUT" '^trust  7d  revert rate n/a  fixed within 14d n/a$'
+check "no merged PRs: no division was attempted" eq "$RC" 0
+jq -c '. + {date:"2026-12-19", status:"failed", rates:null}' "$MINER/2026-12-18.json" >"$MINER/2026-12-19.json"
+run "$STATUS"
+check "a failed record shows on the miner line" matches "$OUT" '^miner +2026-12-19 +status=failed '
+check "a record without rates prints no trust line" lacks "$OUT" "trust"
+jq -nc '{date:"2026-12-18",rates:{window_days:7,merged:40,reverted:2,fixed_14d:3,by_repo:[]}}' >"$MINER/last-good.json"
+run "$STATUS"
+check "a failed run shows the last good rates, their date and the failure" \
+  matches "$OUT" '^trust  7d  revert rate 2/40 \(5\.0%\)  fixed within 14d 3/40 \(7\.5%\)  as of 2026-12-18  run 2026-12-19 failed$'
+jq -c '. + {date:"2026-12-19",status:"failed"}' "$MINER/2026-12-18.json" >"$MINER/2026-12-19.json"
+run "$STATUS"
+check "a failed run that still has rates shows them and the failure, without an as-of date" \
+  matches "$OUT" '^trust  7d  revert rate n/a  fixed within 14d n/a  run 2026-12-19 failed$'
+miner_rec 2026-12-19 5 1 1
+run "$STATUS"
+check "a good newest run ignores the last good file" \
+  matches "$OUT" '^trust  7d  revert rate 1/5 \(20\.0%\)  fixed within 14d 1/5 \(20\.0%\)$'
+jq -c '. + {status:"failed",rates:null}' "$MINER/2026-12-19.json" >"$MINER/2026-12-19.new"
+mv "$MINER/2026-12-19.new" "$MINER/2026-12-19.json"
+printf '{"date": ' >"$MINER/last-good.json"
+run "$STATUS"
+check "an unreadable last good file exits 1 and is named" bash -c '[ "$1" = 1 ] && [[ "$2" == *last-good.json* ]]' _ "$RC" "$ERR"
+mv "$MINER/last-good.json" "$TMP/last-good.bad"
+printf '{"date": ' >"$MINER/2026-12-20.json"
+run "$STATUS"
+check "an unreadable miner record exits 1" eq "$RC" 1
+check "an unreadable miner record is named" has "$ERR" "2026-12-20.json"
+export TEAM_STATE_DIR="$SAVED_STATE"
+MINER="$TEAM_STATE_DIR/miner"
 
 echo "-- arguments"
 run "$STATUS" --help
