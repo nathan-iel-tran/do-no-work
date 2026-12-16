@@ -7,6 +7,10 @@
 - **WHEN** `dnw-drive setup` runs with a fake `npm` and `node` on `PATH`
 - **THEN** `npm` receives `ci --ignore-scripts --no-audit --no-fund` in a directory holding copies of `package.json` and `package-lock.json`, the browser install runs with `PLAYWRIGHT_BROWSERS_PATH` set to `<runtime>/browsers` and `--only-shell`, and `deps/<key>/READY` exists afterwards
 
+#### Scenario: Setup on a ready runtime
+- **WHEN** `dnw-drive setup` runs and `deps/<key>/READY` already exists
+- **THEN** `npm` is not run, the browser step runs once (unless `--no-browser`), and the exit is 0
+
 #### Scenario: Failed setup is not ready
 - **WHEN** `npm ci` exits 1
 - **THEN** `setup` exits 1, no `deps/<key>/` directory holds a `READY` file and `dnw-drive list` still exits 2 naming `dnw-drive setup`

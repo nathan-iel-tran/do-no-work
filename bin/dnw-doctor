@@ -59,7 +59,7 @@ check_one_file() {
   elif [ -L "$dst" ]; then
     if [ "$(readlink "$dst")" = "$src" ]; then return 1; fi
     emit warn installed "$TILDE/$short links to $(readlink "$dst"), not the $origin" "$fix"
-  elif diff -rq "$src" "$dst" >/dev/null 2>&1; then
+  elif diff -rq -x node_modules "$src" "$dst" >/dev/null 2>&1; then
     return 1
   else
     emit warn installed "$TILDE/$short differs from the $origin (stale copy)" "$fix --copy"
@@ -193,6 +193,31 @@ check_tools() {
   return 0
 }
 
+check_drive() {
+  local engine key rt f
+  [ -f "$REPO/bin/dnw-drive" ] || return 0
+  # shellcheck source=bin/dnw-drive
+  . "$REPO/bin/dnw-drive"
+  engine="$(dd_engine_path)"
+  dd_engine_ok "$engine" || return 0
+  if ! key="$(dd_key "$engine")"; then
+    emit warn tools "drive runtime key cannot be computed (no shasum or sha256sum)" "install shasum (perl) or sha256sum (coreutils)"
+    return 0
+  fi
+  rt="$(dd_runtime_home)"
+  if [ -f "$rt/deps/$key/READY" ]; then
+    emit ok tools "drive runtime $key"
+    return 0
+  fi
+  for f in "$rt"/deps/*/READY; do
+    if [ -f "$f" ]; then
+      emit warn tools "drive runtime stale" "dnw-drive setup"
+      return 0
+    fi
+  done
+  emit warn tools "drive runtime missing" "dnw-drive setup"
+}
+
 render_text() {
   local i
   for i in "${!S[@]}"; do
@@ -217,6 +242,7 @@ main() {
   check_identity
   check_rc
   check_tools
+  check_drive
   if [ "$JSON" = 1 ]; then render_json; else render_text; fi
   local s
   for s in "${S[@]}"; do [ "$s" = fail ] && return 1; done

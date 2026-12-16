@@ -15,7 +15,7 @@ usage() {
 Install dotfiles + Claude Code setup on macOS, Linux or WSL.
 Usage: ./install.sh [--copy] [--no-deps] [--seed-overlay | --seed-overlay-from DIR]
   --copy                     copy files instead of symlinking (default: symlink)
-  --no-deps                  skip package installs
+  --no-deps                  skip package installs and dnw-drive setup
   --seed-overlay             copy installed files that differ from the repo into the overlay, then exit
   --seed-overlay-from DIR    same, reading from a backup dir such as ~/.dotfiles-backup/<timestamp>
   --record-overlay           write .provenance rows for existing overlay files against the repo HEAD, copy nothing, then exit
@@ -51,7 +51,7 @@ place() {
   case $dst in */*) dir=${dst%/*}; dir=${dir:-/} ;; *) dir=. ;; esac
   [ -d "$dir" ] || mkdir -p "$dir"
   if [ -L "$dst" ] && [ "$(readlink "$dst")" = "$src" ] && [ "$MODE" = link ]; then return; fi
-  if [ ! -L "$dst" ] && [ -e "$dst" ] && diff -rq "$src" "$dst" >/dev/null 2>&1 && [ "$MODE" = copy ]; then return; fi
+  if [ ! -L "$dst" ] && [ -e "$dst" ] && diff -rq -x node_modules "$src" "$dst" >/dev/null 2>&1 && [ "$MODE" = copy ]; then return; fi
   if [ -e "$dst" ] || [ -L "$dst" ]; then
     mkdir -p "$BACKUP$(dirname "${dst#"$HOME"}")"
     mv "$dst" "$BACKUP${dst#"$HOME"}"
@@ -59,9 +59,16 @@ place() {
   fi
   if [ "$MODE" = link ]; then
     ln -sfn "$src" "$dst"
+  elif [ -d "$src" ]; then
+    copy_tree "$src" "$dst"
   else
-    cp -R "$src" "$dst"
+    cp "$src" "$dst"
   fi
+}
+
+copy_tree() {
+  mkdir -p "$2"
+  (cd "$1" && tar -cf - --exclude node_modules .) | (cd "$2" && tar -xf -)
 }
 
 install_deps() {
@@ -187,6 +194,20 @@ install_rc() {
   done
 }
 
+install_drive() {
+  local rc=0
+  if [ "$DEPS" = 0 ]; then
+    log "drive: run dnw-drive setup to drive a browser"
+    return 0
+  fi
+  "$HOME/.local/bin/dnw-drive" setup </dev/null || rc=$?
+  case "$rc" in
+    0) ;;
+    2) log "drive: setup skipped (see the message above); it needs node 22.12 or later and npm" ;;
+    *) log "dnw-drive setup failed (continuing)" ;;
+  esac
+}
+
 install_upstream_skills() {
   [ "${DOTFILES_SKIP_UPSTREAM:-0}" = 1 ] && { log "skipping upstream skills"; return; }
   command -v npx >/dev/null || { log "npx missing; skipping upstream skills"; return; }
@@ -212,5 +233,6 @@ place_manifest
 install_identity
 install_rc
 install_claude
+install_drive
 install_upstream_skills
 log "done. Open a new shell."
