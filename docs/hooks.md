@@ -607,8 +607,8 @@ Loads the team's state into a `chief` session at start, `/clear` and compaction.
 <summary>Details and examples</summary>
 
 - Acts only when the input's `agent_type` is `chief` or `DNW_TEAM_ROLE=chief`; any other session gets no output.
-- One `additionalContext` with sections, each clipped (lines to 180 characters): team config summary, your `chief.md` (first 150 lines), the `memory_index` (80), today's `daily_log` section (60, or "no entry today"), `open questions` (open `question` issues in allowed repos), and the board: open `ready` and `claimed:eng` issues in allowed repos. One line each, 40 at most per section.
-- Each `gh` call is killed after 4 seconds; both the questions and the board then say `board unavailable`.
+- One `additionalContext` with sections, each clipped (lines to 180 characters): team config summary (with `allow_topic` set: the topic and the repos in scope now), your `chief.md` (first 150 lines), the `memory_index` (80), today's `daily_log` section (60, or "no entry today"), `open questions` (open `question` issues in allowed repos), and the board: open `ready` and `claimed:eng` issues in allowed repos. One line each, 40 at most per section.
+- Each `gh` call, the topic search included, is killed after 4 seconds; both the questions and the board then say `board unavailable`. A failed topic search names the owner and the reason, and no repo of that owner is listed.
 - Missing config: one line naming where to copy `examples/team/` from.
 - Always exits 0. Sources `~/.local/bin/team-lib.sh`. Test: `tests/team_hooks_test.sh`.
 

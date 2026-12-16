@@ -20,5 +20,5 @@ Copy this file to `$TEAM_CONFIG_DIR/chief.md` and edit it. The chief hook append
 - Never on issues that need a product decision from me first; leave those unlabelled and ask.
 
 ## Standing rules
-- Never file issues in repos that are not in `allow_repos`.
+- Never file issues in repos outside the "in scope now" list in your session context (`allow_repos`, plus the `allow_topic` topic when one is set).
 - Tell me when a thread is finished so I can `/clear`.

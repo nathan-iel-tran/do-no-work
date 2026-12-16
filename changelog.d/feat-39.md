@@ -1,0 +1,1 @@
+The software team can scope repos by a GitHub topic: set `allow_topic` (for example `claude-team`) and only repos that carry it, are not archived and pass `allow_repos` and `deny_repos` are dispatched, librarian-collected and shown to the chief; a failed topic search fails closed, and `team-status` lists the repos in scope.

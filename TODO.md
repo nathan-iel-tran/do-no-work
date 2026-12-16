@@ -16,7 +16,9 @@
 - [ ] `rules-gate`: support `prompt` (UserPromptSubmit) and `stop` events, then wire them in `claude/settings.example.json`.
 - [ ] `rules-gate`: support the hookify plugin's `conditions` list (field, operator, pattern) for multi-condition rules.
 - [ ] `rules-gate`: log each match through the shared guard-decision log helper once feat-24 lands.
+- [ ] Team: put a timeout on `gh` calls made while the dispatch/librarian lock is held (`team_scope_init`, `gh_run`); a hung `gh search repos` stalls the tick and blocks the next one (PR #72 review).
 - [ ] feat-36 follow-up: draw the software team flow (label, dispatch, run, PR, review, lessons) with the diagram-design plugin and index it in `docs/diagrams.md`.
 - [ ] feat-36 follow-up: multi-host claims. Two hosts on one GitHub account can both read a `ready` issue before either claims it; add a claim handshake (compare-and-set on the `claimed:eng` label or a claim comment) before running more than one dispatcher.
 - [ ] feat-36 follow-up: spec the `claude/agents/` and `bin/team-*` surfaces in `openspec/specs/` when the change is archived, and update the "not yet specified" list in `CLAUDE.md`.
 - [ ] feat-37 follow-up: archive `feat-36-software-team` before `feat-37-team-question`; the feat-37 delta modifies requirements feat-36 adds, so archiving feat-37 first fails.
+- [ ] feat-39 follow-up: archive `feat-37-team-question` before `feat-39-team-topic-scope`; the feat-39 Zero-token status text carries feat-37's question wording, so the other order drops it.

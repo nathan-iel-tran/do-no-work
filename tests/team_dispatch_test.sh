@@ -56,7 +56,7 @@ while [ $# -gt 0 ]; do
     --body) body="$2"; shift 2 ;;
     --body-file) body="$(cat "$2")"; shift 2 ;;
     -f | -F) kv+=("$2"); shift 2 ;;
-    --json | --limit | --state | --sort | --order | --color | --description | --jq | -q | -H | --label) shift 2 ;;
+    --json | --limit | --state | --sort | --order | --color | --description | --jq | -q | -H | --label | --topic) shift 2 ;;
     --paginate | --force) shift ;;
     *) pos+=("$1"); shift ;;
   esac
@@ -64,6 +64,11 @@ done
 pk() { printf '%s' "${1#https://github.com/}" | tr '[:upper:]' '[:lower:]' | sed -E 's#^([^/]+)/([^/]+)/pull/([0-9]+)$#\1__\2__\3#'; }
 case "${pos[0]:-}" in
   search)
+    if [ "${pos[1]:-}" = repos ]; then
+      [ ! -f "$G/topic_fail_$owner" ] || die "gh: HTTP 502"
+      if [ -f "$G/topic_$owner.json" ]; then cat "$G/topic_$owner.json"; else echo '[]'; fi
+      exit 0
+    fi
     [ ! -f "$G/search_fail" ] || die "gh: HTTP 500"
     find "$G/issues" -name '*.json' -exec cat {} + | jq -s --arg o "$owner" '[.[] | select(.state == "OPEN" and ((.repository.nameWithOwner | split("/")[0] | ascii_downcase) == ($o | ascii_downcase)) and any(.labels[]; .name == "ready")) | {repository, number, title, labels, url, createdAt}]'
     ;;
@@ -432,7 +437,7 @@ new_env
 add_issue o/app 1 ready
 add_events o/app 1 bob
 tick
-check "actor match is case-insensitive" eq "$(nclaude eng)" 1
+check "actor match is case-insensitive" wait_for nclaude_is eng 1
 
 new_env
 add_issue o/app 1 ready
@@ -451,7 +456,7 @@ new_env
 add_issue o/app 1 ready
 printf '%s\n' '[{"event":"labeled","label":{"name":"ready"},"actor":{"login":"alice"},"created_at":"2026-01-01T00:00:01Z"},{"event":"labeled","label":{"name":"bug"},"actor":{"login":"mallory"},"created_at":"2026-01-01T00:00:02Z"},{"event":"commented","actor":{"login":"mallory"},"created_at":"2026-01-01T00:00:03Z"}]' >"$FAKE/gh/events/o__app__1.json"
 tick
-check "other label events by an outsider do not count" eq "$(nclaude eng)" 1
+check "other label events by an outsider do not count" wait_for nclaude_is eng 1
 
 new_env
 add_issue o/app 1 ready
@@ -659,6 +664,112 @@ set_issue_state o/app 1 CLOSED
 tick
 check "closed issues are not on the board" eq "$(labels_of o/app 1)" ready
 
+echo "-- topic scope"
+topic_repos() { printf '%s\n' "$2" >"$FAKE/gh/topic_$1.json"; }
+TOPIC_CFG='. + {allow_topic: "claude-team"}'
+new_env
+cfg "$TOPIC_CFG"
+trusted_issue o/app 1 ready
+topic_repos o '[{"fullName":"o/app","isArchived":false}]'
+tick
+check "topic: a repo with the topic is dispatched" wait_for nclaude_is eng 1
+check "topic: the owner was searched once" eq "$(ncalls 'search repos')" 1
+check "topic: the search asked for the topic and the cap" has "$(calls)" 'search repos --owner o --topic claude-team --json fullName,isArchived --limit 1000'
+check "topic: a clean tick exits 0" eq "$RC" 0
+
+new_env
+cfg "$TOPIC_CFG"
+trusted_issue o/app 1 ready
+tick
+check "topic: a repo without the topic is not dispatched" eq "$(nclaude eng)" 0
+check "topic: the skipped repo costs no events call" eq "$(ncalls 'issues/')" 0
+check "topic: the skipped repo is not edited" eq "$(ncalls 'issue edit')" 0
+check "topic: the issue keeps ready" eq "$(labels_of o/app 1)" ready
+check "topic: the skip is logged" has "$ERR" 'o/app: repo is not allowed'
+check "topic: skipping is not an error" eq "$RC" 0
+
+new_env
+cfg "$TOPIC_CFG"
+trusted_issue o/app 1 ready
+topic_repos o '[{"fullName":"o/app","isArchived":true}]'
+tick
+check "topic: an archived repo is not dispatched" eq "$(nclaude eng)" 0
+
+new_env
+cfg '. + {allow_topic: "claude-team", deny_repos: ["o/secrets"]}'
+trusted_issue o/secrets 1 ready
+trusted_issue o/engine 2 ready
+topic_repos o '[{"fullName":"o/secrets","isArchived":false},{"fullName":"o/engine","isArchived":false}]'
+tick
+check "topic: deny_repos beats the topic" eq "$(nclaude eng)" 0
+check "topic: the engine repo beats the topic" eq "$(ncalls 'issue edit')" 0
+
+new_env
+cfg "$TOPIC_CFG"
+trusted_issue o/app 1 ready
+topic_repos o '[{"fullName":"o/app","isArchived":false}]'
+: >"$FAKE/gh/topic_fail_o"
+tick
+check "topic: a failed search exits 1" eq "$RC" 1
+check "topic: a failed search starts no engineer" eq "$(nclaude eng)" 0
+check "topic: a failed search edits no label" eq "$(ncalls 'issue edit')" 0
+check "topic: a failed search is logged with the owner" has "$ERR" 'team: scope: o: gh search repos failed'
+check "topic: a failed search is not retried in the tick" eq "$(ncalls 'search repos')" 1
+check "topic: a failed search takes no issue to the events call" eq "$(ncalls 'issues/')" 0
+
+new_env
+cfg "$TOPIC_CFG"
+topic_repos o '[{"fullName":"o/app","isArchived":false}]'
+: >"$FAKE/gh/topic_fail_o"
+tick
+check "topic: a failed search exits 1 with an empty board" eq "$RC" 1
+
+new_env
+cfg '. + {allow_topic: "claude-team", owners: ["o", "p"], allow_repos: ["o/*", "p/*"]}'
+trusted_issue o/app 1 ready
+trusted_issue p/api 2 ready
+topic_repos o '[{"fullName":"o/app","isArchived":false}]'
+topic_repos p '[{"fullName":"p/api","isArchived":false}]'
+: >"$FAKE/gh/topic_fail_p"
+tick
+check "topic: one failing owner exits 1" eq "$RC" 1
+check "topic: the healthy owner's repo is still dispatched" wait_for nclaude_is eng 1
+check "topic: the healthy owner's issue is claimed" eq "$(labels_of o/app 1)" claimed:eng
+check "topic: the failing owner's issue is untouched" eq "$(labels_of p/api 2)" ready
+
+new_env
+cfg "$TOPIC_CFG"
+trusted_issue o/app 1 ready
+trusted_issue o/other 2 ready
+topic_repos o '[{"fullName":"o/app","isArchived":false}]'
+tick --dry-run
+check "topic: dry run lists the topic repo" has "$OUT" 'would claim o/app#1'
+check "topic: dry run omits the repo without the topic" lacks "$OUT" 'o/other'
+check "topic: dry run exits 0" eq "$RC" 0
+
+new_env
+export FAKE_CLAUDE_MODE=handoff
+cfg "$TOPIC_CFG"
+trusted_issue o/app 1 ready
+topic_repos o '[{"fullName":"o/app","isArchived":false}]'
+tick
+wait_run o__app__1
+unset FAKE_CLAUDE_MODE
+topic_repos o '[]'
+tick
+check "topic: a handoff of a repo that lost the topic is not resumed" wait_for nclaude_is eng 1
+check "topic: that handoff stays a handoff record" eq "$(rec o__app__1 .status)" handoff
+check "topic: that skip is logged" has "$ERR" 'o/app: repo is not allowed'
+topic_repos o '[{"fullName":"o/app","isArchived":false}]'
+tick
+check "topic: the handoff resumes once the topic is back" wait_for nclaude_is eng 2
+
+new_env
+trusted_issue o/app 1 ready
+tick
+check "topic unset: the tick never searches repos" eq "$(ncalls 'search repos')" 0
+check "topic unset: the repo is dispatched as before" wait_for nclaude_is eng 1
+
 echo "-- claims, lock and concurrency"
 new_env
 trusted_issue o/app 1 ready
@@ -747,7 +858,7 @@ tick
 wait_run o__app__1
 set_issue_state o/app 1 CLOSED
 tick
-check "handoff for a closed issue is not resumed" eq "$(nclaude eng)" 1
+check "handoff for a closed issue is not resumed" wait_for nclaude_is eng 1
 check "handoff for a closed issue stays a handoff record" eq "$(rec o__app__1 .status)" handoff
 
 new_env
@@ -758,7 +869,7 @@ wait_run o__app__1
 f="$FAKE/gh/issues/o__app__1.json"
 jq -c '.labels = [{name: "needs-human"}]' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
 tick
-check "handoff whose claim was removed is not resumed" eq "$(nclaude eng)" 1
+check "handoff whose claim was removed is not resumed" wait_for nclaude_is eng 1
 
 echo "-- trust: a handoff resumes from the approved text"
 new_env
@@ -788,7 +899,7 @@ wait_run o__app__1
 unset FAKE_CLAUDE_MODE
 set_issue_text o/app 1 body "Original body, now with new instructions"
 tick
-check "body edited after the claim: not resumed" eq "$(nclaude eng)" 1
+check "body edited after the claim: not resumed" wait_for nclaude_is eng 1
 check "body edited after the claim: record is blocked" eq "$(rec o__app__1 .status)" blocked
 check "body edited after the claim: reason says it was edited" has "$(rec o__app__1 .reason)" 'edited'
 check "body edited after the claim: needs-human added" has "$(labels_of o/app 1)" needs-human
@@ -798,7 +909,7 @@ check "body edited after the claim: comment explains" has "$(comments)" 'edited'
 check "body edited after the claim: skip logged" has "$ERR" 'o/app#1'
 check "body edited after the claim: tick exits 0" eq "$RC" 0
 tick
-check "body edited after the claim: not retried next tick" eq "$(nclaude eng)" 1
+check "body edited after the claim: not retried next tick" wait_for nclaude_is eng 1
 check "body edited after the claim: one comment only" eq "$(comments | wc -l | tr -d ' ')" 1
 
 new_env
@@ -809,7 +920,7 @@ wait_run o__app__1
 unset FAKE_CLAUDE_MODE
 set_issue_text o/app 1 title "A different title"
 tick
-check "title edited after the claim: not resumed" eq "$(nclaude eng)" 1
+check "title edited after the claim: not resumed" wait_for nclaude_is eng 1
 check "title edited after the claim: needs-human added" has "$(labels_of o/app 1)" needs-human
 
 new_env
@@ -846,7 +957,7 @@ wait_run o__app__1
 unset FAKE_CLAUDE_MODE
 set_issue_text o/app 1 body "Edited"
 tick --once o/app#1
-check "--once: edited handoff is not resumed" eq "$(nclaude eng)" 1
+check "--once: edited handoff is not resumed" wait_for nclaude_is eng 1
 check "--once: edited handoff needs-human" has "$(labels_of o/app 1)" needs-human
 
 new_env
@@ -857,7 +968,7 @@ wait_run o__app__1
 unset FAKE_CLAUDE_MODE
 : >"$FAKE/gh/graphql_fail_o__app__1"
 tick
-check "text read fails at resume: not resumed" eq "$(nclaude eng)" 1
+check "text read fails at resume: not resumed" wait_for nclaude_is eng 1
 check "text read fails at resume: record stays handoff" eq "$(rec o__app__1 .status)" handoff
 check "text read fails at resume: no label change" eq "$(labels_of o/app 1)" claimed:eng
 check "text read fails at resume: tick exits 1" eq "$RC" 1
@@ -874,7 +985,7 @@ wait_run o__app__1
 unset FAKE_CLAUDE_MODE
 rm -f "$TEAM_STATE_DIR/runs/o__app__1.approved"
 tick
-check "approved text missing: not resumed" eq "$(nclaude eng)" 1
+check "approved text missing: not resumed" wait_for nclaude_is eng 1
 check "approved text missing: record is blocked" eq "$(rec o__app__1 .status)" blocked
 check "approved text missing: needs-human added" has "$(labels_of o/app 1)" needs-human
 check "approved text missing: comment says why" has "$(comments)" 'approved'
@@ -1330,7 +1441,7 @@ tick
 wait_run o__app__1
 tick
 check "no review.yml: record pr" eq "$(rec o__app__1 .status)" pr
-check "no review.yml: reviewer agent runs once" eq "$(nclaude reviewer)" 1
+check "no review.yml: reviewer agent runs once" wait_for nclaude_is reviewer 1
 check "no review.yml: one PR comment" eq "$(ncalls 'pr comment')" 1
 check "no review.yml: comment is headed team reviewer" has "$(comments | grep '^PR')" 'team reviewer'
 check "no review.yml: comment carries the review" has "$(comments | grep '^PR')" 'VERDICT: PASS'
@@ -1355,7 +1466,7 @@ printf 'jobs:\n  lint:\n    uses: o/ci/.github/workflows/lint.yml@v1\n' >"$FAKE/
 tick
 wait_run o__app__1
 tick
-check "review.yml without claude-review.yml: reviewer runs" eq "$(nclaude reviewer)" 1
+check "review.yml without claude-review.yml: reviewer runs" wait_for nclaude_is reviewer 1
 
 new_env
 trusted_issue o/app 1 ready
@@ -1500,7 +1611,7 @@ check "question: pid file removed" test ! -e "$TEAM_STATE_DIR/runs/o__app__1.pid
 check "question: ready never re-added" never_ready
 check "question: no reviewer run" eq "$(nclaude reviewer)" 0
 tick
-check "question: a parked issue is left alone by the next tick" eq "$(nclaude eng)" 1
+check "question: a parked issue is left alone by the next tick" wait_for nclaude_is eng 1
 check "question: still question after another tick" eq "$(rec o__app__1 .status)" question
 
 echo "-- question: unusable results"
@@ -1726,7 +1837,7 @@ for what in body title; do
   set_issue_text o/app 1 "$what" "REWRITTEN-AFTER-THE-QUESTION"
   answered
   tick
-  check "$what edited while parked: no second engineer" eq "$(nclaude eng)" 1
+  check "$what edited while parked: no second engineer" wait_for nclaude_is eng 1
   check "$what edited while parked: record is blocked" eq "$(rec o__app__1 .status)" blocked
   check "$what edited while parked: reason says it was edited" has "$(rec o__app__1 .reason)" 'edited'
   check "$what edited while parked: the reason says the run was not resumed" has "$(rec o__app__1 .reason)" 'run was not resumed'
@@ -1738,7 +1849,7 @@ for what in body title; do
   check "$what edited while parked: the edited text is in no claude call" in_no_claude_call 'REWRITTEN-AFTER-THE-QUESTION'
   check "$what edited while parked: exits 0" eq "$RC" 0
   tick
-  check "$what edited while parked: not retried next tick" eq "$(nclaude eng)" 1
+  check "$what edited while parked: not retried next tick" wait_for nclaude_is eng 1
 done
 
 new_env
@@ -1748,7 +1859,7 @@ asked
 rm -f "$TEAM_STATE_DIR/runs/o__app__1.approved"
 answered
 tick
-check "approved text missing: no second engineer" eq "$(nclaude eng)" 1
+check "approved text missing: no second engineer" wait_for nclaude_is eng 1
 check "approved text missing: record is blocked" eq "$(rec o__app__1 .status)" blocked
 check "approved text missing: needs-human added" has "$(labels_of o/app 1)" needs-human
 check "approved text missing: comment says why" has "$(last_comment o/app 1)" 'approved'
@@ -1761,7 +1872,7 @@ answered
 : >"$FAKE/gh/graphql_fail_o__app__1"
 edits="$(ncalls 'issue edit')"
 tick
-check "text read fails on an answer resume: not resumed" eq "$(nclaude eng)" 1
+check "text read fails on an answer resume: not resumed" wait_for nclaude_is eng 1
 check "text read fails on an answer resume: nothing claimed" eq "$(ncalls 'issue edit')" "$edits"
 check "text read fails on an answer resume: the issue stays ready" eq "$(labels_of o/app 1)" ready
 check "text read fails on an answer resume: record stays question" eq "$(rec o__app__1 .status)" question
@@ -1817,7 +1928,7 @@ set_labels o/app 1 ready
 add_events o/app 1 mallory
 edits="$(ncalls 'issue edit')"
 tick
-check "ready from an outsider: no new engineer" eq "$(nclaude eng)" 1
+check "ready from an outsider: no new engineer" wait_for nclaude_is eng 1
 check "ready from an outsider: no label change" eq "$(ncalls 'issue edit')" "$edits"
 check "ready from an outsider: issue stays ready" eq "$(labels_of o/app 1)" ready
 check "ready from an outsider: record still question" eq "$(rec o__app__1 .status)" question
@@ -1831,10 +1942,10 @@ set_labels o/app 1 ready,question
 add_events o/app 1 alice
 edits="$(ncalls 'issue edit')"
 tick
-check "ready and question together: not dispatched" eq "$(nclaude eng)" 1
+check "ready and question together: not dispatched" wait_for nclaude_is eng 1
 check "ready and question together: no label change" eq "$(ncalls 'issue edit')" "$edits"
 tick --once o/app#1
-check "ready and question together: --once skips it too" eq "$(nclaude eng)" 1
+check "ready and question together: --once skips it too" wait_for nclaude_is eng 1
 
 new_env
 export FAKE_CLAUDE_MODE=question
@@ -1855,7 +1966,7 @@ asked
 add_comment o/app 1 alice "pasted: $TEAM_FENCE"
 answered
 tick
-check "fence in an answer: no second engineer" eq "$(nclaude eng)" 1
+check "fence in an answer: no second engineer" wait_for nclaude_is eng 1
 check "fence in an answer: failed" eq "$(rec o__app__1 .status)" failed
 check "fence in an answer: reason" eq "$(rec o__app__1 .reason)" 'fence collision'
 check "fence in an answer: needs-human" has "$(labels_of o/app 1)" needs-human
@@ -1869,7 +1980,7 @@ answered
 edits="$(ncalls 'issue edit')"
 tick
 check "comments unreadable: tick exits 1" eq "$RC" 1
-check "comments unreadable: no new engineer" eq "$(nclaude eng)" 1
+check "comments unreadable: no new engineer" wait_for nclaude_is eng 1
 check "comments unreadable: nothing claimed" eq "$(ncalls 'issue edit')" "$edits"
 check "comments unreadable: the issue stays ready" eq "$(labels_of o/app 1)" ready
 check "comments unreadable: record still question" eq "$(rec o__app__1 .status)" question
@@ -1890,7 +2001,7 @@ edits="$(ncalls 'issue edit')"
 tick --dry-run
 check "dry-run: lists the resume" has "$OUT" 'would resume o/app#1'
 check "dry-run: no label change" eq "$(ncalls 'issue edit')" "$edits"
-check "dry-run: no engineer" eq "$(nclaude eng)" 1
+check "dry-run: no engineer" wait_for nclaude_is eng 1
 check "dry-run: record unchanged" eq "$(cat "$TEAM_STATE_DIR/runs/o__app__1.json")" "$before"
 check "dry-run: no answer file written" test ! -e "$(wt1)/.claude/team/answer.md"
 

@@ -67,8 +67,13 @@ check "context_window_tokens defaults to 200000" eq "$(team_cfg .context_window_
 check "deny_repos defaults to empty" eq "$(team_cfg '.deny_repos | length')" 0
 check "eng_allowed_tools defaults to empty" eq "$(team_cfg '.eng_allowed_tools | length')" 0
 check "memory_index defaults to empty" eq "$(team_cfg .memory_index)" ""
+check "allow_topic defaults to empty" eq "$(team_cfg .allow_topic)" ""
 check "reindex_command defaults to empty" eq "$(team_cfg .reindex_command)" ""
 check "given value kept" eq "$(team_cfg '.owners[0]')" o
+for topic in claude-team a a1-b2 "$(printf 'a%.0s' $(seq 1 50))"; do
+  load_ok "$(patch ".allow_topic = \"$topic\"")"
+  check "allow_topic $topic accepted" eq "$(team_cfg .allow_topic)" "$topic"
+done
 load_ok "$(patch '. + {concurrency: 3, handoff_ratio: 0.5}')"
 check "override concurrency" eq "$(team_cfg .concurrency)" 3
 check "override handoff_ratio" eq "$(team_cfg .handoff_ratio)" 0.5
@@ -120,6 +125,15 @@ reject "eng_allowed_tools string" "$(patch '.eng_allowed_tools = "Read"')" eng_a
 reject "memory_index number" "$(patch '.memory_index = 3')" memory_index
 reject "daily_log null" "$(patch '.daily_log = null')" daily_log
 reject "reindex_command array" "$(patch '.reindex_command = ["x"]')" reindex_command
+reject "allow_topic number" "$(patch '.allow_topic = 5')" allow_topic
+reject "allow_topic empty string" "$(patch '.allow_topic = ""')" allow_topic
+reject "allow_topic uppercase" "$(patch '.allow_topic = "Claude-Team"')" allow_topic
+reject "allow_topic with a space" "$(patch '.allow_topic = "claude team"')" allow_topic
+reject "allow_topic with a comma" "$(patch '.allow_topic = "a,b"')" allow_topic
+reject "allow_topic with a leading hyphen" "$(patch '.allow_topic = "-claude"')" allow_topic
+reject "allow_topic with a slash" "$(patch '.allow_topic = "o/claude"')" allow_topic
+reject "allow_topic of 51 characters" "$(patch ".allow_topic = \"$(printf 'a%.0s' $(seq 1 51))\"")" allow_topic
+reject "allow_topic null" "$(patch '.allow_topic = null')" allow_topic
 reject "invalid JSON" '{"owners": [' "invalid JSON"
 reject "top level array" '[]' "top level must be a JSON object"
 reject "empty file" '' "invalid JSON"
@@ -184,10 +198,21 @@ check "example config denies its deny_repos entry" bash -c "
   . '$LIB'
   TEAM_CONFIG_DIR='$TMP/ex' team_config_load
   ! team_repo_allowed example-owner/secrets"
-check "example config allows a plain repo" bash -c "
+check "example config scopes by the claude-team topic" eq "$(jq -r .allow_topic "$REPO/examples/team/config.json")" claude-team
+check "example config allows a repo that carries the topic" bash -c "
   . '$LIB'
+  gh() { echo '[{\"fullName\":\"example-owner/app\",\"isArchived\":false}]'; }
   TEAM_CONFIG_DIR='$TMP/ex' team_config_load
+  team_scope_init '$TMP/exscope'
   team_repo_allowed example-owner/app"
+check "example config refuses a repo without the topic" bash -c "
+  . '$LIB'
+  gh() { echo '[{\"fullName\":\"example-owner/app\",\"isArchived\":false}]'; }
+  TEAM_CONFIG_DIR='$TMP/ex' team_config_load
+  team_scope_init '$TMP/exscope2'
+  rc=0
+  team_repo_allowed example-owner/other || rc=\$?
+  [ \"\$rc\" -eq 1 ]"
 
 echo "-- team_repo_allowed"
 load_ok '{"owners":["o","p"],"allow_repos":["o/*","P/Exact"],"deny_repos":["o/secrets"],"label_actors":["o"],"engine_repo":"o/engine"}'
@@ -240,6 +265,189 @@ load_ok '{"owners":["o"],"allow_repos":["o/team-config"],"label_actors":["o"],"e
 cfg_origin https://github.com/o/team-config
 check "explicit allow cannot override the config repo" rc_is 1 team_repo_allowed o/team-config
 git -C "$TEAM_CONFIG_DIR" remote remove origin
+load_ok "$MIN"
+
+echo "-- team_gh_timed"
+FAKE_GH="$TMP/fakegh"
+export FAKE_GH
+mkdir -p "$TMP/bin" "$FAKE_GH"
+cat >"$TMP/bin/gh" <<'GH'
+#!/bin/bash
+printf '%s\n' "$*" >>"$FAKE_GH/calls.log"
+if [ "${1:-}" != search ] || [ "${2:-}" != repos ]; then
+  echo "fake gh: unexpected call: $*" >&2
+  exit 99
+fi
+owner="" prev=""
+for a in "$@"; do
+  if [ "$prev" = --owner ]; then owner="$a"; fi
+  prev="$a"
+done
+if [ -f "$FAKE_GH/sleep-$owner" ]; then sleep "$(cat "$FAKE_GH/sleep-$owner")"; fi
+if [ -f "$FAKE_GH/fail-$owner" ]; then
+  echo "gh: HTTP 502" >&2
+  exit 1
+fi
+if [ -f "$FAKE_GH/repos-$owner.json" ]; then cat "$FAKE_GH/repos-$owner.json"; else echo '[]'; fi
+GH
+chmod +x "$TMP/bin/gh"
+export PATH="$TMP/bin:$PATH"
+
+fake_reset() {
+  rm -rf "$FAKE_GH"
+  mkdir -p "$FAKE_GH"
+  : >"$FAKE_GH/calls.log"
+}
+fake_repos() { printf '%s\n' "$2" >"$FAKE_GH/repos-$1.json"; }
+fake_fail() { : >"$FAKE_GH/fail-$1"; }
+searches() { grep -c '^search repos' "$FAKE_GH/calls.log" || true; }
+
+fake_reset
+fake_repos o '[{"fullName":"o/app","isArchived":false}]'
+rc=0
+team_gh_timed 5 "$TMP/gt.out" search repos --owner o || rc=$?
+check "team_gh_timed returns gh's success" eq "$rc" 0
+check "team_gh_timed writes stdout to the out file" jqt '.[0].fullName == "o/app"' "$TMP/gt.out"
+fake_fail o
+rc=0
+team_gh_timed 5 "$TMP/gt.out" search repos --owner o || rc=$?
+check "team_gh_timed returns gh's failure code" eq "$rc" 1
+check "team_gh_timed writes stderr to out.err" grep -q "HTTP 502" "$TMP/gt.out.err"
+rm -f "$FAKE_GH/fail-o"
+printf '3\n' >"$FAKE_GH/sleep-o"
+start="$(date +%s)"
+rc=0
+team_gh_timed 1 "$TMP/gt.out" search repos --owner o || rc=$?
+check "team_gh_timed kills a slow gh with 143" eq "$rc" 143
+check "team_gh_timed returns at the limit, not when gh finishes" test "$(($(date +%s) - start))" -lt 3
+rc=0
+team_gh_timed 0 "$TMP/gt.out" search repos --owner o || rc=$?
+check "team_gh_timed with 0 seconds sets no limit" eq "$rc" 0
+
+echo "-- team_repo_allowed: topic scope"
+TOPIC='"allow_topic":"claude-team"'
+TCFG='{"owners":["o","p"],"allow_repos":["o/*","p/*"],"deny_repos":["o/secrets"],"label_actors":["o"],"engine_repo":"o/engine",'"$TOPIC"'}'
+SCOPE_N=0
+scope_world() {
+  SCOPE_N=$((SCOPE_N + 1))
+  fake_reset
+  fake_repos o '[{"fullName":"o/app","isArchived":false},{"fullName":"o/zed","isArchived":false},{"fullName":"o/old","isArchived":true},{"fullName":"o/secrets","isArchived":false},{"fullName":"o/engine","isArchived":false},{"fullName":"o/team-config","isArchived":false},{"fullName":"o/Mixed","isArchived":false}]'
+  fake_repos p '[{"fullName":"p/api","isArchived":false}]'
+  load_ok "${1:-$TCFG}"
+  team_scope_init "$TMP/scope$SCOPE_N" "${2:-0}"
+}
+scope_world
+check "a repo with the topic is allowed" team_repo_allowed o/app
+check "a repo of the second owner with the topic is allowed" team_repo_allowed p/api
+check "a repo without the topic is refused with 1" rc_is 1 team_repo_allowed o/other
+check "an archived repo with the topic is refused" rc_is 1 team_repo_allowed o/old
+check "deny_repos beats the topic" rc_is 1 team_repo_allowed o/secrets
+check "engine_repo beats the topic" rc_is 1 team_repo_allowed o/engine
+check "the topic match is case-insensitive" team_repo_allowed O/APP
+check "GitHub's spelling is matched case-insensitively" team_repo_allowed o/mixed
+check "an owner outside owners is refused" rc_is 1 team_repo_allowed z/app
+check "the search asked for the topic, the fields and the cap" grep -Fxq 'search repos --owner o --topic claude-team --json fullName,isArchived --limit 1000' "$FAKE_GH/calls.log"
+cfg_origin https://github.com/o/team-config
+check "the private config repo beats the topic" rc_is 1 team_repo_allowed o/team-config
+git -C "$TEAM_CONFIG_DIR" remote remove origin
+
+scope_world
+check "a denied repo needs no search" rc_is 1 team_repo_allowed o/secrets
+check "the engine repo needs no search" rc_is 1 team_repo_allowed o/engine
+check "an unlisted owner needs no search" rc_is 1 team_repo_allowed z/app
+check "refusals by the allow rules made no search" eq "$(searches)" 0
+
+scope_world '{"owners":["o"],"allow_repos":["o/*","z/*"],"label_actors":["o"],"engine_repo":"o/engine",'"$TOPIC"'}'
+check "an allowed owner missing from owners has no topic repos" rc_is 1 team_repo_allowed z/app
+check "only the listed owner was searched" eq "$(searches)" 1
+
+scope_world
+for r in app zed old other secrets engine a b c d; do team_repo_allowed "o/$r" >/dev/null 2>&1 || true; done
+for r in api x y z; do team_repo_allowed "p/$r" >/dev/null 2>&1 || true; done
+check "many calls make one search per owner" eq "$(searches)" 2
+check "a subshell call reads the cache" eq "$(team_repo_allowed o/app >/dev/null 2>&1 && echo yes)" yes
+check "the subshell call made no new search" eq "$(searches)" 2
+check "team_scope_resolve is idempotent" team_scope_resolve
+check "team_scope_resolve after the fact made no new search" eq "$(searches)" 2
+
+scope_world
+fake_repos o '[{"fullName":"o/app","isArchived":false}]'
+check "before init resets, o/app is in scope" team_repo_allowed o/app
+fake_repos o '[{"fullName":"o/zed","isArchived":false}]'
+check "the cache hides a later change within the process" team_repo_allowed o/app
+team_scope_init "$TMP/scope-reset"
+check "team_scope_init clears the cache" rc_is 1 team_repo_allowed o/app
+check "after init the new search is seen" team_repo_allowed o/zed
+
+load_ok "$MIN"
+fake_reset
+check "key unset: team_repo_allowed still works" team_repo_allowed o/app
+check "key unset: nothing is searched" eq "$(searches)" 0
+check "key unset: team_scope_resolve is a no-op" team_scope_resolve
+check "key unset: team_scope_repos is an error" rc_is 2 team_scope_repos
+load_ok "$TCFG"
+unset TEAM_SCOPE_DIR
+check "key set without team_scope_init exits 2" rc_is 2 team_repo_allowed o/app
+run team_repo_allowed o/app
+check "key set without team_scope_init says why" has "$ERR" "team_scope_init"
+check "key set without team_scope_init makes no search" eq "$(searches)" 0
+
+echo "-- team_scope_repos"
+scope_world
+check "team_scope_repos succeeds when every owner resolved" rc_is 0 team_scope_repos
+check "team_scope_repos lists in-scope repos sorted, allow rules applied, archived dropped" \
+  eq "$(team_scope_repos | paste -sd' ' -)" "o/app o/Mixed o/team-config o/zed p/api"
+cfg_origin https://github.com/o/team-config
+scope_world
+check "team_scope_repos drops the private config repo" eq "$(team_scope_repos | paste -sd' ' -)" "o/app o/Mixed o/zed p/api"
+git -C "$TEAM_CONFIG_DIR" remote remove origin
+
+echo "-- team_scope: fails closed"
+FAILED_LOG="$TMP/failed.err"
+closed() {
+  local name="$1" reason="$2"
+  : >"$FAILED_LOG"
+  team_repo_allowed p/api 2>>"$FAILED_LOG" || true
+  team_repo_allowed p/other 2>>"$FAILED_LOG" || true
+  check "$name: the owner's repo exits 2 even with the topic" rc_is 2 team_repo_allowed p/api
+  check "$name: the other owner still resolves" team_repo_allowed o/app
+  check "$name: team_scope_resolve returns 1" rc_is 1 team_scope_resolve
+  check "$name: the failed owner is named" eq "$(team_scope_failed)" p
+  check "$name: the reason is logged" has "$(cat "$FAILED_LOG")" "$reason"
+  check "$name: no repo of the failed owner is listed" eq "$(team_scope_repos 2>/dev/null | grep -c '^p/' || true)" 0
+  check "$name: team_scope_repos returns 1" rc_is 1 team_scope_repos
+  check "$name: the failed owner was searched once, never retried" eq "$(grep -c -- '--owner p ' "$FAKE_GH/calls.log" || true)" 1
+}
+scope_world
+fake_fail p
+closed "gh exits non-zero" "HTTP 502"
+check "gh failure is logged once per process" eq "$(grep -c 'team: scope: p: ' "$FAILED_LOG")" 1
+scope_world
+fake_repos p 'this is not json'
+closed "malformed JSON" "malformed"
+scope_world
+fake_repos p '{"fullName":"p/api","isArchived":false}'
+closed "an object instead of an array" "malformed"
+scope_world
+fake_repos p '[{"fullName":"p/api","isArchived":false},{"fullName":"p/b"}]'
+closed "a record without isArchived" "malformed"
+scope_world
+fake_repos p '[{"fullName":"p/api","isArchived":false},{"fullName":5,"isArchived":false}]'
+closed "a record with a non-string fullName" "malformed"
+scope_world
+jq -nc '[{fullName: "p/api", isArchived: false}] + [range(1; 1000) | {fullName: "p/r\(.)", isArchived: false}]' >"$FAKE_GH/repos-p.json"
+closed "1000 results (the cap)" "1000"
+scope_world "$TCFG" 1
+printf '3\n' >"$FAKE_GH/sleep-p"
+closed "a search that times out" "timed out"
+scope_world
+fake_fail o
+fake_fail p
+check "both owners failing: o exits 2" rc_is 2 team_repo_allowed o/app
+check "both owners failing: p exits 2" rc_is 2 team_repo_allowed p/api
+check "both owners failing: both are named" eq "$(team_scope_failed | paste -sd' ' -)" "o p"
+check "a repo refused by the allow rules is still 1, not 2" rc_is 1 team_repo_allowed o/secrets
+
 load_ok "$MIN"
 
 echo "-- team_state_dir and team_state_path"

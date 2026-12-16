@@ -38,7 +38,11 @@ load_team() {
   # shellcheck source=bin/team-lib.sh
   . "$LIB"
   team_config_load 2>"$SCRATCH/config.err" || rc=$?
-  [ "$rc" -ne 0 ] || return 0
+  if [ "$rc" -eq 0 ]; then
+    team_scope_init "$SCRATCH" "$GH_TIMEOUT" && return 0
+    TEAM_PROBLEM="cannot create the repo scope cache in $SCRATCH"
+    return 1
+  fi
   cat "$SCRATCH/config.err" >&2
   if [ -f "${TEAM_CONFIG_DIR:-}/config.json" ]; then
     TEAM_PROBLEM="team config is invalid: $(head -n 1 "$SCRATCH/config.err" | clip)"
@@ -53,7 +57,29 @@ section_config() {
   echo "owners: $(team_cfg '.owners | join(", ")')"
   echo "allowed repos: $(team_cfg '.allow_repos | join(", ")')"
   echo "never targeted: $(team_cfg '([.engine_repo] + .deny_repos) | join(", ")') and the private team config repo"
+  section_scope
   echo "concurrency: $(team_cfg .concurrency)"
+}
+
+section_scope() {
+  local topic repos rc=0 failed
+  topic="$(team_cfg .allow_topic)" || return 0
+  [ -n "$topic" ] || return 0
+  echo "scope topic: $topic (a repo must also be allowed above and carry this GitHub topic; archived repos are out)"
+  repos="$(team_scope_repos 2>"$SCRATCH/scope.err")" || rc=$?
+  if [ "$rc" -gt 1 ]; then
+    echo "in scope now: unavailable ($(head -n 1 "$SCRATCH/scope.err" | clip))"
+    return 0
+  fi
+  repos="$(printf '%s\n' "$repos" | awk 'NF { n++; if (n <= 40) printf "%s%s", (n > 1 ? ", " : ""), $0 } END { if (n == 0) printf "none"; else if (n > 40) printf ", ... %d more", n - 40 }')"
+  if [ "$rc" -eq 0 ]; then
+    echo "in scope now: $repos"
+    return 0
+  fi
+  failed="$(team_scope_failed | paste -sd, - | sed 's/,/, /g')"
+  cat "$SCRATCH/scope.err" >&2
+  echo "in scope now: $repos; search failed for: $failed (no repo of a failed owner is in scope)"
+  echo "scope error: $(head -n 1 "$SCRATCH/scope.err" | clip)"
 }
 
 section_file() {
@@ -103,25 +129,9 @@ section_daily() {
   if [ -n "$section" ]; then printf '%s\n' "$section"; else echo "no entry today"; fi
 }
 
-gh_timed() {
-  local out="$1" pid watcher rc=0
-  shift
-  gh "$@" >"$out" 2>"$out.err" &
-  pid=$!
-  (
-    sleep "$GH_TIMEOUT"
-    kill "$pid"
-  ) >/dev/null 2>&1 &
-  watcher=$!
-  wait "$pid" || rc=$?
-  kill "$watcher" >/dev/null 2>&1
-  wait "$watcher" >/dev/null 2>&1
-  return "$rc"
-}
-
 board_fetch() {
   local label="$1" owner="$2" out="$SCRATCH/gh.json" rc=0
-  gh_timed "$out" search issues --state open --label "$label" --owner "$owner" \
+  team_gh_timed "$GH_TIMEOUT" "$out" search issues --state open --label "$label" --owner "$owner" \
     --json repository,number,title --limit 100 || rc=$?
   if [ "$rc" -eq 143 ]; then
     BOARD_ERROR="gh took longer than ${GH_TIMEOUT}s"
@@ -156,12 +166,12 @@ board_allowed_repos() {
   : >"$SCRATCH/allowed.txt"
   while IFS= read -r repo; do
     rc=0
-    team_repo_allowed "$repo" || rc=$?
+    team_repo_allowed "$repo" 2>"$SCRATCH/allow.err" || rc=$?
     case "$rc" in
       0) printf '%s\n' "$repo" >>"$SCRATCH/allowed.txt" ;;
       1) ;;
       *)
-        BOARD_ERROR="repo allow check failed for $repo"
+        BOARD_ERROR="repo allow check failed for $repo: $(head -n 1 "$SCRATCH/allow.err" | clip)"
         return 1
         ;;
     esac
