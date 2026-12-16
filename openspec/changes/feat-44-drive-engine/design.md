@@ -52,13 +52,13 @@ In a target repo (all under its verify skill, so `dnw-verify` and pstack's conve
 .claude/skills/verify-<app>/scenarios/<id>.mjs    escape hatch, same id rule
 .claude/skills/verify-<app>/scenarios/_<name>.yaml fragment for `include`, never run alone
 .claude/skills/verify-<app>/drive.yaml            optional config
-.claude/skills/verify-<app>/baselines/<platform>/<id>/<viewport>-<shot>.png
-.claude/skills/verify-<app>/baselines/<platform>/BASELINES.json
+.claude/skills/verify-<app>/drive-baselines/<id>/<viewport>-<shot>.png
+.claude/skills/verify-<app>/drive-baselines/BASELINES.json
 .claude/skills/verify-<app>/scripts/drive.sh      exec dnw-drive run --base-url ... --out ...
 .verify-evidence/                                 gitignored evidence root (feat-41 convention)
 ```
 
-`<platform>` is Node's `process.platform` (`linux`, `darwin`, `win32`). Baselines are per platform because font rasterising differs between operating systems; Playwright's own snapshots carry the same suffix.
+Baselines are Linux-only (owner decision, 17 Dec 2026): the team host and CI run Linux, and WSL reports `linux`. Font rasterising differs between operating systems (Playwright's own snapshots carry a platform suffix for that reason), so a run on any other platform does not compare at all and says so (see "Screenshots and visual diff"). The directory name `drive-baselines` is fixed, with no option to move it, so that the glob `**/drive-baselines/**` finds every baseline in any repo: the review policy and the dispatcher key on it.
 
 ## Install and runtime
 - **Shim.** `bin/dnw-drive` is bash (3.2, BSD tools). It needs `node` 22.12 or later (`require` of ES modules unflagged) and, for `setup`, `npm`. The engine directory is `$DNW_DRIVE_ENGINE`, else `~/.local/share/do-no-work/drive`. On Git Bash it converts every path it hands to `node` or `npm` with `cygpath -w`. `--help`, `--version` and `setup` work without a runtime; every other command needs one.
@@ -81,6 +81,7 @@ dnw-drive run --base-url <url> [--skill <name>] [--dir <path>] [--only <id>]... 
               [--out <dir>] [--update-baselines] [--no-visual] [--trace retain-on-failure|on|off]
               [--jobs <n>] [--repeat <n>] [--timeout <seconds>] [--json]
 dnw-drive trace <trace.zip>
+dnw-drive baseline-diff [--base <ref>]
 dnw-drive open <path|url> [--base-url <url>] [--session <name>] [--viewport <name>|<w>x<h>]
 dnw-drive goto|snapshot|click|tap|fill|type|press|hover|select|check|uncheck|upload|scroll|wait|shot|a11y|viewport|problems
 dnw-drive save <file> [--name <text>] [--feature <id>] [--force]
@@ -99,7 +100,7 @@ dnw-drive sessions
 |---|---|
 | 0 | `run`: every selected scenario passed at every viewport and the summary was written. `list`: every scenario is valid. `doctor`, `setup`, session commands: done |
 | 1 | `run`: a scenario failed (step, expectation, page check, a11y, visual difference, missing baseline, unstable shot, timeout) or is invalid. `list`: a scenario is invalid. `doctor`: a check failed. A session action failed (target not found, stale reference, condition not met) |
-| 2 | Usage or environment: unknown flag, runtime missing or stale, node too old, non-local or unreachable base URL, browser launch failed, several skills and no `--skill`, `--update-baselines` refused, no session |
+| 2 | Usage or environment: unknown flag, runtime missing or stale, node too old, non-local or unreachable base URL, browser launch failed, several skills and no `--skill`, `--update-baselines` refused (CI, inside `dnw-verify`, not Linux, with `--repeat` or `--no-visual`), uncommitted baseline changes for `baseline-diff`, no session |
 | 3 | No scenarios: no verify skill, or a skill with no `scenarios/` files (and no `--dir`) |
 | 130, 143, 129 | Interrupted: the browser and contexts are closed, the partial summary is written with `result` `interrupted` |
 
@@ -225,19 +226,40 @@ At every `shot` and every `a11y` step the engine runs axe with the configured ta
 
 ## Screenshots and visual diff
 - **Capture.** Wait for `document.fonts.ready`, then capture with `animations: 'disabled'` (finite CSS animations and transitions jump to their end, infinite ones reset and resume after the capture), `caret: 'hide'`, `scale: 'css'` and `mask` (locators painted `#FF00FF`). Repeat the capture after 0, 100, 250, 500, then every 1000 ms until two consecutive captures are pixel-identical or `visual.stable_ms` (3000) has passed; the second case is `unstable` (both captures kept) and fails unless the shot has `visual: false`. Motion is untouched between captures: the site animates as it ships, and is frozen only for the instant of the picture. JavaScript-driven animation is frozen only by the scenario's fake clock, by masking, or by `visual: false`.
-- **Files.** Evidence: `<out>/<id>/<viewport>/<NN>-<shot>.png` (NN is the shot's order). Baseline: `baselines/<platform>/<id>/<viewport>-<shot>.png` (by name, so adding a shot does not shift the others). A shot name is `[a-z0-9][a-z0-9-]*`, unique within its scenario.
+- **Files.** Evidence: `<out>/<id>/<viewport>/<NN>-<shot>.png` (NN is the shot's order). Baseline: `<skill>/drive-baselines/<id>/<viewport>-<shot>.png` (by name, so adding a shot does not shift the others). A shot name is `[a-z0-9][a-z0-9-]*`, unique within its scenario.
 - **Compare.** Decode both with `pngjs`; different sizes are `size-mismatch`. Otherwise pixelmatch with `threshold` (0.1) and anti-aliased pixels excluded; the shot passes when the differing pixels are at most the limit: `max_diff_pixels` and `max_diff_pixel_ratio × pixels` when both are set (the smaller), whichever one is set, else 0. On a failure the engine writes `<NN>-<shot>.expected.png` and `<NN>-<shot>.diff.png` beside the capture.
-- **Statuses.** `match`, `diff`, `missing-baseline`, `size-mismatch`, `unstable`, `skipped` (`visual: false` or `--no-visual`), `created`, `updated`. A missing baseline fails, with the hint `no baseline for <platform>: review <capture> and run dnw-drive run --update-baselines --only <id>`.
-- **Version note.** `BASELINES.json` records the engine, Playwright and browser versions that wrote the platform's set. When a shot differs and the browser version differs from the running one, the report says so.
-- **`--no-visual`** compares nothing, marks every shot `skipped` and says `visual: skipped (--no-visual)` in the report and summary. It does not fail the run. It is for machines without a baseline set, never for a receipt (see open question 2).
+- **Statuses.** `match`, `diff`, `missing-baseline`, `size-mismatch`, `unstable`, `skipped` (`visual: false`, `--no-visual`, or not Linux), `created`, `updated`, `not-updated`. A missing baseline fails, with the hint `no baseline: review <capture> and run dnw-drive run --update-baselines --only <id>`.
+- **Version note.** `BASELINES.json` records the engine, Playwright and browser versions that wrote the set. When a shot differs and the browser version differs from the running one, the report says so.
+- **Not Linux.** On any platform other than `linux` the engine compares nothing, automatically: every shot is `skipped`, the summary's `visual` field is `skipped: <platform> (baselines are Linux-only)`, and the report prints `visual: skipped on <platform> (baselines are Linux-only)` right under its first line, on a pass as well as a failure. Captures, page checks and axe still run. A receipt carries the same field, so a macOS pass never reads as a visual pass.
+- **`--no-visual`** does the same on Linux, with `visual` `skipped: --no-visual` and the matching report line. It does not fail the run.
+- The summary's top-level `visual` field is always one of `compared`, `skipped: --no-visual` or `skipped: <platform> (baselines are Linux-only)`.
 
 ## Baseline updates
 `dnw-drive run --update-baselines` is the only writer of baselines.
-- It refuses with exit 2 when `CI` is non-empty, when `DNW_VERIFY_RUN` is set (inside a `dnw-verify` run), with `--repeat` above 1 and with `--no-visual`.
+- It refuses with exit 2 when `CI` is non-empty, when `DNW_VERIFY_RUN` is set (inside a `dnw-verify` run), on any platform other than `linux` (`baselines are Linux-only; update them on Linux`), with `--repeat` above 1 and with `--no-visual`.
 - It runs the scenarios normally and, for each scenario-viewport whose steps and page and a11y checks all passed, writes the capture of each shot whose baseline is missing (`created`) or differs (`updated`); a baseline within tolerance is not rewritten. Shots of a scenario-viewport that failed anything else are `not-updated`, because a baseline must never record a broken page.
+- For every `updated` shot it first keeps the old baseline as `<NN>-<shot>.before.png` and writes `<NN>-<shot>.diff.png` beside the capture (the after image); a `created` shot has only the after image. The summary's `baselines_written` entries are `{baseline, status, before, after, diff, diff_pixels}`.
 - It never deletes a baseline. After a full run (no `--only`, no `--viewport`) baselines that no shot produced are listed under `orphan_baselines` for a person to remove.
-- It rewrites `BASELINES.json` for the platform, lists every file written in the summary and the report, and exits 0 only when nothing else failed.
-- The new PNGs are ordinary changed files: they appear in `git status` and in the PR, where the owner reviews them next to the `.expected.png`/`.diff.png` evidence. Nothing accepts a diff on its own.
+- It rewrites `drive-baselines/BASELINES.json`, lists every file written in the summary and the report, and exits 0 only when nothing else failed.
+- The unattended engineer may run it (owner decision, 17 Dec 2026). What keeps that honest is not the engine: a PR that adds, changes, renames or deletes anything under `**/drive-baselines/**` must list each change with before, after and diff evidence (below), the dispatcher rejects an engineer PR that does not, and the review policy never lets an AI approve such a PR (see "Baseline changes need a human").
+
+## Baseline change report
+`dnw-drive baseline-diff [--base <ref>]` describes what a branch did to baselines, from git rather than from what anyone says they ran. `<ref>` defaults to `origin/HEAD`; the comparison is from the merge base of `<ref>` and `HEAD` to `HEAD`, committed changes only. It exits 2 when files under `drive-baselines/` have uncommitted changes (the report must match the PR) or git fails. For every path matching `**/drive-baselines/**` that changed, it writes the old file as `before`, the new one as `after` and, for a PNG present on both sides with the same size, a pixelmatch `diff` image with its pixel count, under `.verify-evidence/drive-baseline-diff-<UTC stamp>/`, and prints a Markdown block on stdout for the PR body:
+
+```
+## Baselines changed
+| Baseline | Change | Pixels | Before | After | Diff |
+|---|---|---|---|---|---|
+| `.claude/skills/verify-app/drive-baselines/home/mobile-open.png` | modified | 1904 | `.verify-evidence/drive-baseline-diff-20261217T020304Z/01-before.png` | `.../01-after.png` | `.../01-diff.png` |
+| `.claude/skills/verify-app/drive-baselines/home/desktop-new.png` | added | - | - | `.../02-after.png` | - |
+```
+
+Change is `added`, `modified`, `deleted` or `renamed from <path>`; a size change prints `size changed` instead of a pixel count. With no baseline change it prints `no baseline changes` and nothing else. Exit 0 whenever the report was produced. Anyone can rerun it on the PR branch to get the same table.
+
+## Baseline changes need a human
+A PR that touches `**/drive-baselines/**` is never approved by an AI. Two places enforce that, neither in the engine:
+- **Dispatcher.** When `team-dispatch` finalises an engineer run with a PR, it lists the PR's changed files (`gh pr diff <url> --name-only`). If any matches `*/drive-baselines/*`, the body must hold a `## Baselines changed` heading and name every such path; otherwise the run is `failed` with reason `missing baselines section` (or `cannot read PR files: <error>`), which adds `needs-human` to the issue, as a missing `## Lessons` section does today.
+- **Review policy (follow-up PR after feat-40).** feat-40 adds a built-in `human_floor` glob list to `scripts/claude-review-lib/default-policy.json`, with reason `human_floor` and no AI approval from either pass. `**/drive-baselines/**` joins that list (`glob_match_nocase`, where `*` crosses `/`), so such a PR always ends `needs-human` with the baseline paths named. feat-40 owns `scripts/claude-review-*`, so this is WP10: one small PR after feat-40's WP1 merges, itself a floor PR that a human merges.
 
 ## WebGL and canvas
 The browser launches with `--use-gl=angle --use-angle=swiftshader-webgl --enable-unsafe-swiftshader`. `canvas: not-blank` takes an element screenshot of the target and passes when it holds at least `canvas.min_colors` (8) distinct colours; reading pixels back from a WebGL canvas is unreliable without `preserveDrawingBuffer`, and the element screenshot is what the user sees. A page whose canvas animates is captured with the canvas masked and checked with `canvas: not-blank`, or the canvas shot sets `visual: false`. Headless timing says nothing about real GPU performance and the report never claims it does.
@@ -261,7 +283,8 @@ The browser launches with `--use-gl=angle --use-angle=swiftshader-webgl --enable
   "commit": "3f9c2e1a...", "dirty": false,
   "started": "2026-12-17T01:02:03Z", "ended": "2026-12-17T01:02:44Z",
   "seconds": 41.2, "budget_seconds": 60, "over_budget": false,
-  "options": {"update_baselines": false, "visual": true, "trace": "retain-on-failure", "jobs": 4, "repeat": 1},
+  "options": {"update_baselines": false, "no_visual": false, "trace": "retain-on-failure", "jobs": 4, "repeat": 1},
+  "visual": "compared",
   "csp": "injected (9 documents)",
   "counts": {"scenarios": 9, "passed": 8, "failed": 1, "invalid": 0, "shots": 34, "visual_failed": 1,
              "problems": 0, "a11y_violations": 0, "baselines_written": 0},
@@ -272,7 +295,7 @@ The browser launches with `--use-gl=angle --use-angle=swiftshader-webgl --enable
        {"name": "mobile", "width": 390, "height": 844, "result": "pass", "seconds": 3.9,
         "steps": [{"n": 1, "line": 4, "action": "goto", "status": "ok", "ms": 310}],
         "shots": [{"name": "overlay-open", "path": ".verify-evidence/drive-20261217T010203Z/home-detail/mobile/01-overlay-open.png",
-                   "visual": "match", "diff_pixels": 0, "limit": 0, "baseline": ".claude/skills/verify-app/baselines/linux/home-detail/mobile-overlay-open.png"}],
+                   "visual": "match", "diff_pixels": 0, "limit": 0, "baseline": ".claude/skills/verify-app/drive-baselines/home-detail/mobile-overlay-open.png"}],
         "problems": [], "a11y": {"violations": [], "path": ".verify-evidence/drive-20261217T010203Z/home-detail/mobile/a11y.json"},
         "network": ".verify-evidence/drive-20261217T010203Z/home-detail/mobile/network.json", "trace": null},
        {"name": "desktop", "result": "fail",
@@ -315,12 +338,13 @@ For exploring before a scenario exists. `dnw-drive open <path> --base-url <url>`
 ## dnw-verify integration
 - A verify skill's `scripts/drive.sh` is a few lines: source the skill's `env.sh` and `exec dnw-drive run --base-url "<base url>" --out "<run dir>/drive"`. Because the out directory is under `.verify-evidence/`, feat-41's runner copies the screenshots, diffs, traces and `summary.json` before cleanup.
 - `dnw-verify` exports `DNW_VERIFY_RUN=<stamp>` to every step script, which makes `dnw-drive` refuse `--update-baselines` inside a receipt run.
-- After evidence collection `dnw-verify` reads every `summary.json` under the kept evidence whose `schema` starts with `dnw-drive/`, in path order, and adds a `drive` list to the receipt: `{summary, result, scenarios, passed, failed, shots, visual_failed, problems, a11y_violations, seconds}` per summary. A summary with an unknown schema version or bad JSON is listed with `result` `unreadable`. Any entry whose `result` is not `pass` fails the receipt even when the drive script exited 0, so a skill cannot swallow the engine's exit code. The printed summary gains `drive: PASS  9 scenarios, 34 shots, 0 problems, 0 a11y  (<summary path>)` per entry. A `summary.json` with another schema is ignored.
+- After evidence collection `dnw-verify` reads every `summary.json` under the kept evidence whose `schema` starts with `dnw-drive/`, in path order, and adds a `drive` list to the receipt: `{summary, result, visual, scenarios, passed, failed, shots, visual_failed, problems, a11y_violations, seconds}` per summary. A summary with an unknown schema version or bad JSON is listed with `result` `unreadable`. Any entry whose `result` is not `pass` fails the receipt even when the drive script exited 0, so a skill cannot swallow the engine's exit code. The printed summary gains `drive: PASS  9 scenarios, 34 shots, 0 problems, 0 a11y  (<summary path>)` per entry, with `, visual <visual value>` (for example `, visual skipped: darwin (baselines are Linux-only)`) after the shot count whenever `visual` is not `compared`, so a receipt from a Mac says it compared nothing. A `summary.json` with another schema is ignored.
 - `dnw-verify --up [--skill <name>]` runs `launch` and `doctor` (each with the usual timeout, logs under `.claude/team/verify/up-<stamp>/`), reads the base URL from the last `READY url=<url>` token in launch's output (the convention both existing skills print), writes `.claude/team/verify/up.json` (skill, base URL, start time) and prints `up: <url>`. A failed launch or doctor, or no `READY url=`, runs cleanup and exits 1. `--up` while `up.json` exists exits 2. `dnw-verify --down` runs cleanup, removes `up.json` and exits with cleanup's status (1 when nothing is up). A `--feature` run while `up.json` exists exits 2 with `app is up from --up; run dnw-verify --down first`, so a receipt always launches from scratch.
 
 ## Engineer
 - `bin/team-dispatch`'s default allowlist gains `Bash(dnw-drive:*)`, making exactly two `dnw-` entries (`dnw-verify`, `dnw-drive`) and still none that names a skill path or script. As with `dnw-verify`, this is not containment: the engineer already has `npm` and `npx`.
-- `claude/agents/eng.md` gains a step before the receipt: when the repo has a verify skill, run `dnw-verify --up`, explore the changed feature with `dnw-drive` against the printed URL, add or extend a scenario under the skill's `scenarios/` that proves the change (starting from `dnw-drive save` if useful), make `dnw-drive list` pass and `dnw-drive run --only <id>` pass, `dnw-drive close`, `dnw-verify --down`, commit, then run the receipt. Never weaken a scenario, an `allow` list or a tolerance to get a pass. An intended visual change: `dnw-drive run --update-baselines --only <id>`, commit the PNGs alone with a message saying why, and list them under `## Proof` with the diff images (pending open question 1).
+- `claude/agents/eng.md` gains a step before the receipt: when the repo has a verify skill, run `dnw-verify --up`, explore the changed feature with `dnw-drive` against the printed URL, add or extend a scenario under the skill's `scenarios/` that proves the change (starting from `dnw-drive save` if useful), make `dnw-drive list` pass and `dnw-drive run --only <id>` pass, `dnw-drive close`, `dnw-verify --down`, commit, then run the receipt. Never weaken a scenario, an `allow` list or a tolerance to get a pass. An intended visual change: `dnw-drive run --update-baselines --only <id>` (Linux only), commit the PNGs alone with a message saying why; after the receipt, run `dnw-drive baseline-diff` and paste its `## Baselines changed` block into the PR body. The PR will end `needs-human`; that is expected, not a failure to fix.
+- `team-dispatch`'s finalisation adds the baselines check from "Baseline changes need a human" next to the `## Lessons` check.
 - The `eng.md` body stays under the 120-line limit the agents test enforces.
 
 ## Flake control
@@ -341,13 +365,14 @@ For exploring before a scenario exists. `dnw-drive open <path> --base-url <url>`
 - `tests/drive_install_test.sh` (bash, fake `node` and `npm` on `PATH`) covers the shim, key, `setup` arguments and atomic `READY`, staleness, `cygpath` on a faked `MINGW` `uname`, and the installers. `tests/drive_engine_test.sh` runs `node --test drive/test/` with `DNW_DRIVE_ENGINE` set to the checkout and `DNW_DRIVE_HOME` set to a built runtime; when no runtime exists it prints `SKIP drive engine: no runtime (run dnw-drive setup)` and exits 0, except under `CI`, where that is a `FAIL`.
 - CI: the Ubuntu and macOS test jobs set up Node (pinned action), restore `DNW_DRIVE_HOME` from a cache keyed by `drive/package-lock.json`, run `bin/dnw-drive setup` with `DNW_DRIVE_ENGINE=drive`, then the usual `./tests/run-all.sh`. The Windows job, after `install.ps1 -NoDeps`, runs `dnw-drive setup`, `dnw-drive doctor` and the fixture smoke scenario through Git Bash. A test asserts the fixture suite finishes under 60 s.
 - Each suite uses port 0 and its own temporary directories, so `run-all.sh`'s parallel suites never collide.
+- Visual comparison and baseline-update tests run on the Ubuntu job; the macOS job asserts the automatic skip (shots `skipped`, the report line, the `visual` field) and the `--update-baselines` refusal. The platform test is a pure function, so both branches are also unit-tested everywhere without an override variable.
 
 ## Rollout
-After WP5 (and WP7 for receipts) one work package per target repo, each a PR in that repo, under that repo's rules. The three are private, so this public plan names them by archetype; the owner has the mapping. In each: scenarios under the verify skill, `drive.sh` calling the engine, Linux baselines created with `--update-baselines` and reviewed by the owner in the PR, the existing per-repo CDP drive and screenshot scripts deleted once every check they made is covered by a scenario (one way to drive), the feature map's "Driving it" sections pointing at scenario ids, a `dnw-verify --feature` receipt in the PR's Proof, and the whole suite under 60 s. The concrete scenario lists are in `tasks.md`.
+After WP5, WP7 and WP8 one work package per target repo, each a PR in that repo, under that repo's rules. The three are private, so this public plan names them by archetype; the owner has the mapping. In each: scenarios under the verify skill, `drive.sh` calling the engine, Linux baselines under `drive-baselines/` created with `--update-baselines` and reviewed by the owner in the PR (which ends `needs-human` by design), the existing per-repo CDP drive and screenshot scripts deleted once every check they made is covered by a scenario (one way to drive), the feature map's "Driving it" sections pointing at scenario ids, a `dnw-verify --feature` receipt in the PR's Proof, and the whole suite under 60 s. The concrete scenario lists are in `tasks.md`.
 
-## Open questions for the owner
-1. May the unattended engineer run `--update-baselines` in its own branch (the PNG changes then sit in its PR for review, with diff images in its Proof), or should `team-dispatch` set a variable that makes `dnw-drive` refuse it so only the owner updates baselines? Recommended: allow it, and add "PR changes a baseline" to the receipt follow-up in `claude-review` so such a PR goes to a human. Forbidding it blocks every intended visual change on the owner.
-2. Baselines are per platform. Recommended: commit only `linux` sets (the team host and CI are Linux; WSL is Linux), and let a Mac run use `--no-visual`, which the report states. The alternative is a `darwin` set per repo, which doubles review on every visual change.
+## Owner decisions (17 Dec 2026)
+1. The unattended engineer may run `--update-baselines`. Any PR that adds or changes a baseline image ends `needs-human` and is never approved by an AI: baselines live only under the fixed glob `**/drive-baselines/**`, the engineer's PR body lists every changed baseline with before, after and diff evidence (`dnw-drive baseline-diff`), the dispatcher fails an engineer run whose PR does not, and the review policy puts the glob on feat-40's human floor (WP10, a separate PR after feat-40 merges).
+2. Baselines are Linux-only. On macOS (and any other non-Linux platform) visual comparison is skipped automatically and every output says so: the report line, the summary's `visual` field and the receipt's `drive` line. It never passes silently as compared.
 
 ## Assumptions to confirm on the first live runs
 - `dnw-drive setup` through Git Bash on Windows (not tested in research; the CI Windows job is the first proof).
@@ -356,7 +381,8 @@ After WP5 (and WP7 for receipts) one work package per target repo, each a PR in 
 - Each rollout repo's full suite under 60 s on the owner's machine.
 
 ## Threats
-- **An agent accepts its own regression** by updating baselines: the update is a visible file change in the PR, never automatic, refused in CI and inside `dnw-verify`; open question 1 decides whether it also needs a human.
+- **An agent accepts its own regression** by updating baselines: the update is never automatic, is refused in CI, inside `dnw-verify` and off Linux, must be listed in the PR body with before, after and diff evidence, and puts the PR on the review policy's human floor, so no AI pass can approve it.
+- **A baseline hidden outside the glob**: the engine reads and writes baselines only under `<skill>/drive-baselines/`, with no setting to move them, so every image it compares against is under the glob the dispatcher and the review policy check.
 - **A drive script hides a failure** (`dnw-drive run ... || true`): the receipt fails on any drive summary that is not `pass`.
 - **Allow lists grow to hide problems**: every entry needs a reason, hits are counted, unused entries are reported, and the list sits in a reviewed file.
 - **Secrets in evidence**: values from `${state:}` are redacted from the summary and report but can appear in traces; traces stay local and are never committed or uploaded.
@@ -368,7 +394,7 @@ After WP5 (and WP7 for receipts) one work package per target repo, each a PR in 
 - **Own visual diff over the runner**: about 200 lines to own, versus pulling in the runner's config, retries and reporters for one assertion.
 - **Own session over `@playwright/cli`**: more code here, but one set of checks and one save format; worth revisiting once that CLI reaches 1.0.
 - **Headless shell over full Chromium**: faster launch and a smaller download; it cannot show a window, and `dnw-drive trace` covers after-the-fact viewing.
-- **Per-platform baselines in git without LFS**: simple, reviewable in a PR, but every visual change adds PNG bytes to history; viewport-sized shots by default (`full_page` is opt-in) keep that bounded.
+- **Linux-only baselines in git without LFS**: one set to review per visual change, reviewable in a PR, but a Mac run proves no pixels and every visual change adds PNG bytes to history; viewport-sized shots by default (`full_page` is opt-in) keep that bounded.
 - **Node in a bash repo**: the owner chose Playwright; the cost is confined to `drive/` and a runtime outside the repo, and the installers keep working without it (`--no-deps`).
 
 ## Sources

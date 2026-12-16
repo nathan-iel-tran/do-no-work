@@ -174,35 +174,47 @@ A `shot` SHALL wait for `document.fonts.ready` and capture with `animations: 'di
 - **WHEN** a script changes a pixel on every animation frame and the shot has no mask
 - **THEN** the shot is `unstable` with both captures kept, and the scenario fails
 
-### Requirement: Visual comparison against baselines
-Each shot whose `visual` is not `false` SHALL be compared with `baselines/<platform>/<id>/<viewport>-<shot>.png` in the skill directory, `<platform>` being Node's `process.platform`, using pixelmatch with the configured `threshold` (default 0.1) and anti-aliased pixels excluded. It SHALL pass when the number of differing pixels is at most the limit: the smaller of `max_diff_pixels` and `max_diff_pixel_ratio` times the pixel count when both are set, the one that is set, otherwise 0. A different image size SHALL be `size-mismatch`. A missing baseline SHALL be `missing-baseline` and fail with a hint naming `--update-baselines`. On a failure the engine SHALL write `<NN>-<shot>.expected.png` and `<NN>-<shot>.diff.png` beside the capture. `--no-visual` SHALL mark every shot `skipped`, compare nothing, say so in the report and summary, and not fail the run.
+### Requirement: Visual comparison against Linux baselines
+Baselines SHALL live only at `<skill>/drive-baselines/<id>/<viewport>-<shot>.png`, with no setting to move them. On Linux (`process.platform` `linux`), each shot whose `visual` is not `false` SHALL be compared with its baseline using pixelmatch with the configured `threshold` (default 0.1) and anti-aliased pixels excluded, and SHALL pass when the number of differing pixels is at most the limit: the smaller of `max_diff_pixels` and `max_diff_pixel_ratio` times the pixel count when both are set, the one that is set, otherwise 0. A different image size SHALL be `size-mismatch`. A missing baseline SHALL be `missing-baseline` and fail with a hint naming `--update-baselines`. On a failure the engine SHALL write `<NN>-<shot>.expected.png` and `<NN>-<shot>.diff.png` beside the capture. On any other platform the engine SHALL compare nothing, mark every shot `skipped`, set the summary's `visual` field to `skipped: <platform> (baselines are Linux-only)` and print `visual: skipped on <platform> (baselines are Linux-only)` directly under the report's first line, whether the run passes or fails. `--no-visual` SHALL do the same on Linux with `skipped: --no-visual`. Neither skip SHALL fail the run. The summary's `visual` field SHALL be `compared` only when comparisons ran.
 
 #### Scenario: Matching baseline
-- **WHEN** the baseline equals the capture
-- **THEN** the shot is `match` with `diff_pixels` 0
+- **WHEN** on Linux the baseline equals the capture
+- **THEN** the shot is `match` with `diff_pixels` 0 and the summary's `visual` is `compared`
 
 #### Scenario: One changed pixel
-- **WHEN** the fixture page changes one pixel's colour and no limit is configured
+- **WHEN** on Linux the fixture page changes one pixel's colour and no limit is configured
 - **THEN** the shot is `diff`, `.expected.png` and `.diff.png` exist beside the capture, and the run exits 1
 
 #### Scenario: Stated tolerance
 - **WHEN** `drive.yaml` sets `visual.max_diff_pixels: 50` and 12 pixels differ
 - **THEN** the shot is `match`, and the summary records `diff_pixels` 12 and `limit` 50
 
-#### Scenario: New platform
-- **WHEN** the skill has `baselines/linux/` only and the run is on `darwin`
-- **THEN** every compared shot is `missing-baseline` and the run exits 1, and with `--no-visual` the run passes with every shot `skipped` and the report saying visual comparison was skipped
+#### Scenario: Run on macOS
+- **WHEN** the run is on `darwin` and a baseline differs from the capture
+- **THEN** every shot is `skipped`, the second report line is `visual: skipped on darwin (baselines are Linux-only)`, the summary's `visual` says the same, page and accessibility checks still ran, and the visual difference does not fail the run
+
+#### Scenario: Explicit skip on Linux
+- **WHEN** `--no-visual` is given on Linux
+- **THEN** the summary's `visual` is `skipped: --no-visual` and the report says so
 
 ### Requirement: Explicit baseline updates
-Only `dnw-drive run --update-baselines` SHALL write baselines. It SHALL exit 2 without running when `CI` is non-empty, when `DNW_VERIFY_RUN` is set, with `--repeat` above 1, or with `--no-visual`. It SHALL write a shot's capture as its baseline only when every step, page check and accessibility check of that scenario-viewport passed, and only when the baseline is missing (`created`) or differs beyond the limit (`updated`); shots of a failed scenario-viewport SHALL be `not-updated`. It SHALL never delete a baseline; after a run of every scenario and viewport it SHALL list baselines no shot produced under `orphan_baselines`. It SHALL rewrite `baselines/<platform>/BASELINES.json` with the engine, Playwright and browser versions, list every written file in the summary and report, and exit 0 only when nothing else failed. A run without the flag SHALL never write under `baselines/`.
+Only `dnw-drive run --update-baselines` SHALL write baselines. It SHALL exit 2 without running when `CI` is non-empty, when `DNW_VERIFY_RUN` is set, on any platform other than Linux (with `baselines are Linux-only; update them on Linux`), with `--repeat` above 1, or with `--no-visual`. It SHALL write a shot's capture as its baseline only when every step, page check and accessibility check of that scenario-viewport passed, and only when the baseline is missing (`created`) or differs beyond the limit (`updated`); shots of a failed scenario-viewport SHALL be `not-updated`. For each `updated` shot it SHALL keep the previous baseline as `<NN>-<shot>.before.png` and write `<NN>-<shot>.diff.png` beside the capture, and each `baselines_written` entry in the summary SHALL hold `baseline`, `status`, `before`, `after`, `diff` and `diff_pixels`. It SHALL never delete a baseline; after a run of every scenario and viewport it SHALL list baselines no shot produced under `orphan_baselines`. It SHALL rewrite `drive-baselines/BASELINES.json` with the engine, Playwright and browser versions, list every written file in the summary and report, and exit 0 only when nothing else failed. A run without the flag SHALL never write under `drive-baselines/`.
 
 #### Scenario: Refused in CI
 - **WHEN** `CI=true` and `--update-baselines` is given
-- **THEN** the command exits 2 and no file under `baselines/` changes
+- **THEN** the command exits 2 and no file under `drive-baselines/` changes
 
 #### Scenario: Refused inside a receipt run
 - **WHEN** `DNW_VERIFY_RUN` is set and `--update-baselines` is given
 - **THEN** the command exits 2
+
+#### Scenario: Refused off Linux
+- **WHEN** `--update-baselines` is given on `darwin`
+- **THEN** the command exits 2 with `baselines are Linux-only; update them on Linux` and launches no browser
+
+#### Scenario: Update keeps before, after and diff
+- **WHEN** a shot's baseline differs and the scenario otherwise passed
+- **THEN** the baseline now holds the capture, `.before.png` holds the old baseline's bytes, `.diff.png` exists, and the summary's entry has status `updated` with all three paths and the pixel count
 
 #### Scenario: Broken page not recorded
 - **WHEN** a scenario-viewport has a console error and a changed shot
@@ -214,7 +226,26 @@ Only `dnw-drive run --update-baselines` SHALL write baselines. It SHALL exit 2 w
 
 #### Scenario: Plain run writes nothing
 - **WHEN** a run without the flag has missing and differing baselines
-- **THEN** `git status` shows no change under `baselines/`
+- **THEN** `git status` shows no change under `drive-baselines/`
+
+### Requirement: Baseline change report
+`dnw-drive baseline-diff [--base <ref>]` SHALL report every committed change between the merge base of `<ref>` (default `origin/HEAD`) and `HEAD` to a path matching `**/drive-baselines/**`: for each it SHALL write the old file as `before`, the new file as `after` and, for a PNG present on both sides with the same size, a pixelmatch `diff` image, under `.verify-evidence/drive-baseline-diff-<UTC stamp>/`, and SHALL print a Markdown block headed `## Baselines changed` with one table row per path giving the path, the change (`added`, `modified`, `deleted`, `renamed from <path>`), the differing pixel count (or `size changed`, or `-`) and the before, after and diff paths (or `-`). With no change it SHALL print `no baseline changes`. It SHALL exit 2 when a file under `drive-baselines/` has uncommitted changes or a git command fails, and 0 whenever the report was produced. It SHALL need no browser.
+
+#### Scenario: One modified, one added
+- **WHEN** a branch modifies one baseline and adds another, both committed
+- **THEN** the output starts `## Baselines changed`, has a `modified` row with a pixel count and three existing evidence paths and an `added` row with only an `after` path, and the exit is 0
+
+#### Scenario: Deleted baseline
+- **WHEN** a branch deletes a baseline
+- **THEN** its row says `deleted` with a `before` path only
+
+#### Scenario: Uncommitted change
+- **WHEN** a baseline is modified but not committed
+- **THEN** the command exits 2 naming the file and prints no table
+
+#### Scenario: Nothing changed
+- **WHEN** the branch touches no baseline
+- **THEN** the output is `no baseline changes` and the exit is 0
 
 ### Requirement: Canvas and WebGL
 The browser SHALL launch with `--use-gl=angle`, `--use-angle=swiftshader-webgl` and `--enable-unsafe-swiftshader`. The condition `canvas: not-blank` SHALL take an element screenshot of its target and pass when it holds at least `canvas.min_colors` (default 8) distinct colours. `dnw-drive doctor` SHALL create a WebGL context, print the renderer string, and fail when no context can be created.
@@ -243,7 +274,7 @@ With `--trace retain-on-failure` (the default) every context SHALL record a Play
 - **THEN** `network.json` lists both with their statuses and marks the image `external`
 
 ### Requirement: Summary and exit codes
-`dnw-drive run` SHALL write `<out>/summary.json` with `schema` `dnw-drive/summary@1` and the fields in the design (result, exit, engine versions, skill, base URL, commit, dirty, times, budget, options, csp, counts, per-scenario and per-viewport steps, shots, problems, a11y, network, trace and failure, allowed, stale allows, baselines written, orphan baselines, notes), sorted deterministically, with every path relative to the repo root and `${state:}` and `${env:}` values replaced by their names. `--out` SHALL default to `.verify-evidence/drive-<UTC YYYYmmddTHHMMSSZ>/`. It SHALL print a failures-first text report of at most 20 failure blocks that ends with the summary path; `--json` SHALL print the summary on stdout and the report on stderr. It SHALL exit 0 when every selected scenario passed at every viewport, 1 when any failed or was invalid, 2 for usage and environment errors, 3 when there are no scenarios, and 130, 143 or 129 on `INT`, `TERM` or `HUP` after closing the browser and writing the summary with `result` `interrupted`. A run longer than `budget_seconds` (default 60) SHALL set `over_budget` and say so in the report without changing the exit code.
+`dnw-drive run` SHALL write `<out>/summary.json` with `schema` `dnw-drive/summary@1` and the fields in the design (result, exit, engine versions, skill, base URL, commit, dirty, times, budget, options, `visual`, csp, counts, per-scenario and per-viewport steps, shots, problems, a11y, network, trace and failure, allowed, stale allows, baselines written, orphan baselines, notes), sorted deterministically, with every path relative to the repo root and `${state:}` and `${env:}` values replaced by their names. `--out` SHALL default to `.verify-evidence/drive-<UTC YYYYmmddTHHMMSSZ>/`. It SHALL print a failures-first text report of at most 20 failure blocks that ends with the summary path; `--json` SHALL print the summary on stdout and the report on stderr. It SHALL exit 0 when every selected scenario passed at every viewport, 1 when any failed or was invalid, 2 for usage and environment errors, 3 when there are no scenarios, and 130, 143 or 129 on `INT`, `TERM` or `HUP` after closing the browser and writing the summary with `result` `interrupted`. A run longer than `budget_seconds` (default 60) SHALL set `over_budget` and say so in the report without changing the exit code.
 
 #### Scenario: Passing run
 - **WHEN** every scenario passes
