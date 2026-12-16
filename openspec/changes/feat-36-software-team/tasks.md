@@ -40,9 +40,11 @@ Files: `claude/hooks/team-chief-context.sh`, `claude/hooks/team-context-budget.s
 
 ## WP5. Librarian
 Files: `bin/team-librarian`, `tests/team_librarian_test.sh`. Depends on: WP1.
-- [ ] 5.1 Fake `gh search prs` with bodies (with and without `## Lessons`, PRs in denied repos); config dir is a git repo with a bare local remote; fake `claude` writes lesson files and `.librarian-result.json`
-- [ ] 5.2 Tests: night with lessons → one commit with the exact summary message, pushed to the bare remote, no `--force` in any git argv (wrap git to log argv); input file fenced, denied repos' lessons excluded; night without lessons → no commit, daily-log line; agent writes outside `lessons/` → exit 1, nothing committed; dirty config repo → exit 1 before the agent; rebase conflict (remote moved with a conflicting lesson) → rebase aborted, commit kept local, notify called, exit 1; `reindex_command` run only when set; daily-log section created when absent; `--dry-run` writes nothing
-- [ ] 5.3 Implement `bin/team-librarian` (`--help`)
+- [x] 5.1 Fake `gh search prs` with bodies (with and without `## Lessons`, PRs in denied repos); config dir is a git repo with a bare local remote; fake `claude` writes lesson files and `.librarian-result.json`
+- [x] 5.2 Tests: night with lessons → one commit with the exact summary message, pushed to the bare remote, no `--force` in any git argv (wrap git to log argv); input file fenced, denied repos' lessons excluded; night without lessons → no commit, daily-log line; agent writes outside `lessons/` → exit 1, nothing committed; dirty config repo → exit 1 before the agent; rebase conflict (remote moved with a conflicting lesson) → rebase aborted, commit kept local, notify called, exit 1; `reindex_command` run only when set; daily-log section created when absent; `--dry-run` writes nothing
+- [x] 5.3 Implement `bin/team-librarian` (`--help`)
+- [x] 5.4 Tests then code: `--date` defaults to yesterday in the local timezone (month, year and leap boundaries, `TZ`); explicit `--date` overrides and must be a real date
+- [x] 5.5 Tests then code: deterministic stale pass every night (with or without lessons) flags `last_verified` older than `stale_after_days`, never deletes, same commit and summary; unusable lesson files stop the night before any edit
 
 ## WP6. Status and scheduler
 Files: `bin/team-status`, `bin/team-schedule`, `tests/team_status_test.sh`, `tests/team_schedule_test.sh`. Depends on: WP1.
