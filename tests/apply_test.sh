@@ -7,6 +7,8 @@ base="" origin="" clone="" pusher="" home="" cap="" out="" rc=0
 TOKEN="tok_SECRET_do_not_leak_123"
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 has() { grep -Eq -- "$1" <<<"$out"; }
+TEMPLATE="$(mktemp -d)"
+trap 'rm -rf "$TEMPLATE"' EXIT
 gitq() { git -c user.name=T -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 
 make_fake_curl() {
@@ -26,12 +28,19 @@ EOF
 }
 
 copy_repo() {
-  local f
   mkdir -p "$1"
-  while IFS= read -r f; do
-    mkdir -p "$1/$(dirname "$f")"
-    cp -p "$REPO/$f" "$1/$f"
-  done < <(cd "$REPO" && git ls-files -co --exclude-standard)
+  (cd "$REPO" && git ls-files -co --exclude-standard | tar -cf - -T -) | tar -xf - -C "$1"
+}
+
+build_template() {
+  local seed="$TEMPLATE/seed"
+  git init -q --bare -b main "$TEMPLATE/origin.git"
+  copy_repo "$seed"
+  git -C "$seed" init -q -b main
+  git -C "$seed" add -A
+  gitq -C "$seed" commit -q -m base
+  git -C "$seed" remote add origin "$TEMPLATE/origin.git"
+  git -C "$seed" push -q origin main
 }
 
 setup() {
@@ -44,13 +53,8 @@ setup() {
   mkdir -p "$home/.config/claude-notify" "$cap"
   printf 'DISCORD_BOT_TOKEN=%s\nDISCORD_OWNER_ID=42\n' "$TOKEN" > "$home/.config/claude-notify/env"
   make_fake_curl
-  git init -q --bare -b main "$origin"
-  copy_repo "$pusher"
-  git -C "$pusher" init -q -b main
-  git -C "$pusher" add -A
-  gitq -C "$pusher" commit -q -m base
-  git -C "$pusher" remote add origin "$origin"
-  git -C "$pusher" push -q origin main
+  git clone -q --bare "$TEMPLATE/origin.git" "$origin"
+  git clone -q "$origin" "$pusher"
   git clone -q "$origin" "$clone"
   [ "$HOME" = "$REAL_HOME" ] && [ "$home" != "$REAL_HOME" ]
 }
@@ -234,6 +238,7 @@ case_agent_worktree_ignored() {
   check "apply proceeds with an agent worktree present" "[ $rc -ne 2 ] && [ -e '$(state applied)' ]"
 }
 
+build_template
 case_refusals
 case_notify_message
 case_first_run_and_ff

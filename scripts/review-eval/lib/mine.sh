@@ -67,11 +67,13 @@ mine_ensure_commit() {
 }
 
 mine_code_lines() {
-  local clone=$1 a=$2 b=$3 s d pth
-  git -C "$clone" diff --numstat -w --ignore-blank-lines --no-renames "$a" "$b" | while IFS=$'\t' read -r s d pth; do
-    [ "$s" = "-" ] && continue
-    is_noncode_path "$pth" || echo $((s + d))
-  done | awk '{ t += $1 } END { print t + 0 }'
+  local clone=$1 a=$2 b=$3 s d pth ns total=0
+  ns=$(git -C "$clone" diff --numstat -w --ignore-blank-lines --no-renames "$a" "$b")
+  while IFS=$'\t' read -r s d pth; do
+    [ -n "$pth" ] && [ "$s" != "-" ] || continue
+    is_noncode_path "$pth" || total=$((total + s + d))
+  done <<< "$ns"
+  echo "$total"
 }
 
 mine_gh_prs() {
@@ -238,9 +240,10 @@ mine_repo() {
 
 mine_change() {
   local slug=$1 clone=$2 w=$3 key=$4 prs_json=$5 num=$6 msha=$7 mep=$8 kind=$9 title=${10}
-  local words changed rows total target body msg top p cnt tm conf mep_p days desc stated reason excerpt
+  local parents words changed rows total target body msg top p cnt tm conf mep_p days desc stated reason excerpt
   words=$(git -C "$clone" rev-list --parents -n1 "$msha" 2> /dev/null) || { mine_note "$w" merge_commit_missing "$num"; return 0; }
-  [ "$(printf '%s\n' "$words" | wc -w | tr -d ' ')" -eq 2 ] || { mine_note "$w" non_squash "$num"; return 0; }
+  read -r -a parents <<< "$words"
+  [ "${#parents[@]}" -eq 2 ] || { mine_note "$w" non_squash "$num"; return 0; }
   total=$(mine_code_lines "$clone" "$msha^" "$msha")
   if [ "$total" -gt $((MAX_FIX_LINES * 5)) ]; then mine_note "$w" change_too_large_unblamed "$num"; return 0; fi
   rows="$RE_HOME/cache/blame/$key/$msha.v1.tsv"
@@ -377,7 +380,7 @@ mine_case() {
 }
 
 mine_pool() {
-  local slug=$1 clone=$2 w=$3 key=$4 cutoff num msha mep kind isbot bref head adds dels author title words changed code_lines code_files
+  local slug=$1 clone=$2 w=$3 key=$4 cutoff num msha mep kind isbot bref head adds dels author title words parents code_lines code_files adds_n dels_n pth numstat
   cutoff=$(($(now_epoch) - MIN_AGE_DAYS * 86400))
   : > "$w/pool.jsonl"
   while IFS=$'\t' read -r num msha mep kind isbot bref head adds dels author title; do
@@ -386,14 +389,16 @@ mine_pool() {
     [ "$mep" -le "$cutoff" ] || continue
     grep -qxF "$num" "$w/touched.tsv" && continue
     words=$(git -C "$clone" rev-list --parents -n1 "$msha" 2> /dev/null) || continue
-    [ "$(printf '%s\n' "$words" | wc -w | tr -d ' ')" -eq 2 ] || continue
-    changed=$(git -C "$clone" diff --numstat --no-renames "$msha^" "$msha" | awk -F'\t' '
-      $1 == "-" { next }
-      { s = $1 + $2 }
-      { print s "\t" $3 }' | while IFS=$'\t' read -r s pth; do
-        is_noncode_path "$pth" || echo "$s"
-      done | awk '{ t += $1; n++ } END { print t + 0, n + 0 }')
-    read -r code_lines code_files <<< "$changed"
+    read -r -a parents <<< "$words"
+    [ "${#parents[@]}" -eq 2 ] || continue
+    numstat=$(git -C "$clone" diff --numstat --no-renames "$msha^" "$msha")
+    code_lines=0 code_files=0
+    while IFS=$'\t' read -r adds_n dels_n pth; do
+      [ -n "$pth" ] && [ "$adds_n" != "-" ] || continue
+      is_noncode_path "$pth" && continue
+      code_lines=$((code_lines + adds_n + dels_n))
+      code_files=$((code_files + 1))
+    done <<< "$numstat"
     [ "$code_lines" -ge 10 ] && [ "$code_lines" -le 1500 ] && [ "$code_files" -ge 1 ] || continue
     jq -nc --arg slug "$slug" --arg clone "$clone" --arg prs "$RE_HOME/cache/gh/$key/prs-merged-${SINCE:-all}.json" --argjson pr "$num" --arg rank "$(stable_rank "$slug#$num")" --argjson changed "$code_lines" \
       '{repo: $slug, clone: $clone, prs: $prs, pr: $pr, rank: ($rank | tonumber), changed: $changed}' >> "$w/pool.jsonl"
