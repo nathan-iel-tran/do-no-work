@@ -20,12 +20,8 @@
 - [x] 4.2 Tests, dedupe: ledger first (a re-run with empty search adds nothing), same key with another target is distinct, two candidates of one session or comment are one instance, a new instance adds one comment, a closed ledger issue files a `Recurred after` draft only with 2 new sources, a failed state lookup fails the run, non-actor issues ignored
 - [x] 4.3 Tests, privacy: a class with any private instance never reaches a public repo; a home path, a deny pattern, unknown visibility or a missing checker routes to the config repo or withholds; private targets skip the check; an erroring visibility check withholds a public comment; checker output never logged
 - [x] 4.4 Tests: `@mention`, `#N`, closing keywords and links neutralised; labels matched case-insensitively and never overwritten; a failure after the first of two filings leaves it in the ledger; record, notify and dry run
-- [x] 4.5 Implement filing, the ledger, recurrence, the privacy route, the record, `last-good.json` and notifications
+- [x] 4.5 Implement filing, the ledger, recurrence, the privacy route, the record and notifications
 
-## 5. Status
-- [x] 5.1 Tests: `miner  none yet`, the miner line, the trust line, `n/a` with 0 merged, no trust line without rates, the last good rates with `as of` and `run <date> failed` after a failed run, `gh` and `claude` never called
-- [x] 5.2 Implement the miner and trust lines
-
-## 6. Docs, release notes and checks
-- [x] 6.1 `docs/team.md`, `docs/scripts.md`, `docs/skills.md`, `docs/config.md`, `docs/REFERENCE.md`, README, `changelog.d/feat-42.md`, `TODO.md`, `PLAN.md`
-- [ ] 6.2 `./tests/run-all.sh`, shellcheck, `./scripts/public-safety-check.sh`, `./scripts/changelog.sh check`, the fleet comment check, `openspec validate feat-42-correction-miner --strict`, `openspec validate --all --strict`
+## 5. Docs, release notes and checks
+- [x] 5.1 `docs/team.md`, `docs/scripts.md`, `docs/skills.md`, `docs/config.md`, `docs/REFERENCE.md`, README, `changelog.d/feat-42.md`, `TODO.md`, `PLAN.md`
+- [ ] 5.2 `./tests/run-all.sh`, shellcheck, `./scripts/public-safety-check.sh`, `./scripts/changelog.sh check`, the fleet comment check, `openspec validate feat-42-correction-miner --strict`, `openspec validate --all --strict`

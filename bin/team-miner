@@ -262,10 +262,7 @@ write_record() {
     --argjson commented "$COMMENTED" --argjson dropped "$DROPPED" --argjson withheld "$WITHHELD" --argjson rates "$RATES" \
     '{date: $date, status: $status, window_days: $days, candidates: $cands, classes: $classes, filed: $filed, commented: $commented, dropped: $dropped, withheld: $withheld, summary: $summary, finished: $finished, rates: $rates}' \
     >"$tmp" || return 1
-  mv "$tmp" "$MINER_DIR/$RUN_DAY.json" || return 1
-  [ "$status" = "done" ] || return 0
-  jq -n --arg date "$RUN_DAY" --argjson rates "$RATES" '{date: $date, rates: $rates}' >"$tmp" || return 1
-  mv "$tmp" "$MINER_DIR/last-good.json"
+  mv "$tmp" "$MINER_DIR/$RUN_DAY.json"
 }
 
 fail() {

@@ -3,7 +3,7 @@ Everything that decides what is collected, what qualifies and what is filed is b
 
 ## Window, state and config
 - Window `[today - window_days, today]` from `miner.json` (default 7) or `--days`; `today` is `team_today`, so tests pin it with `TEAM_TODAY`.
-- State under `$TEAM_STATE_DIR/miner/`: `<run day>.json` (record), `<run day>.log`, `candidates.ndjson` (last run, mode 600, holds the full transcript path), `ledger.json` (fingerprint to issue URL and cited instance ids, written right after each create), `last-good.json` (date and rates of the last run that finished), `withheld/<fingerprint>.md`, `review-eval/`.
+- State under `$TEAM_STATE_DIR/miner/`: `<run day>.json` (record), `<run day>.log`, `candidates.ndjson` (last run, mode 600, holds the full transcript path), `ledger.json` (fingerprint to issue URL and cited instance ids, written right after each create), `withheld/<fingerprint>.md`, `review-eval/`.
 - `$TEAM_CONFIG_DIR/miner.json` is optional: `window_days` (integer at least 1) and `projects_dir` (default `~/.claude/projects`). An unknown key or wrong type exits 2. A separate file keeps `bin/team-lib.sh` (a guard file) untouched; folding the keys into `config.json` is a follow-up.
 - `review-eval mine` and `public-safety-check.sh` live in the checkout: found as `dnw-doctor` does, or `TEAM_MINER_REPO`. A missing script fails the run before any model call.
 
@@ -35,7 +35,7 @@ For a class with at least 2 distinct source events (fewer: dropped and logged):
 - A body bound for a public repo also passes `scripts/public-safety-check.sh`; a failure or a checker that cannot run routes it to the config repo (only if listed private) or to `withheld/`. The checker's output is never logged.
 
 ## Trust numbers
-`rates` in the record: `window_days`, `merged`, `reverted`, `fixed_14d`, `by_repo`. `team-status` prints `trust  <n>d  revert rate <r>/<m> (<p>%)  fixed within 14d <f>/<m> (<p>%)` (`n/a` with no merged PRs). When the newest record has no rates it prints those of `last-good.json` with `as of <date>`, and a failed newest run adds `run <date> failed`. It reads files only. A 7-day window understates the fixed rate; use `--days 30` to track it.
+`rates` in the record: `window_days`, `merged`, `reverted`, `fixed_14d`, `by_repo`; `--dry-run` prints them. A 7-day window understates the fixed rate; use `--days 30` to track it.
 
 ## Security notes
 - Untrusted: transcripts, comments, `claude-review` text, run reasons, all inside the fence; a fence token in the data fails the run. The agent has no tools and no MCP servers.
