@@ -193,8 +193,6 @@ mkdir -p "$repo"
   git checkout -q -b pr
   git mv claude/hooks/gate-self-merge.sh claude/hooks/gate.sh
   echo '{"a":1}' > Claude-Settings.json
-  mkdir -p Claude
-  echo '{}' > Claude/Settings.Example.json
   ln -s src/app.ts scripts/claude-review-x.sh
   git rm -q scripts/claude-review-collect.sh
   mkdir -p scripts/claude-review-lib
@@ -202,8 +200,13 @@ mkdir -p "$repo"
   echo 'y' >> src/app.ts
   git add -A
   git commit -qm pr
+  git config core.ignorecase false
+  variant_blob=$(echo '{}' | git hash-object -w --stdin)
+  variant_tree=$(printf '100644 blob %s\tSettings.Example.json\n' "$variant_blob" | git mktree)
+  variant_root=$({ git ls-tree HEAD; printf '040000 tree %s\tClaude\n' "$variant_tree"; } | git mktree)
+  git update-ref refs/heads/prcase "$(git commit-tree "$variant_root" -p HEAD -m variant)"
 )
-PR_HEAD=$(cd "$repo" && git rev-parse pr)
+PR_HEAD=$(cd "$repo" && git rev-parse prcase)
 PR_FILES=$(cd "$repo" && changed_files_json main "$PR_HEAD")
 PR_CLASSIFIED=$(classify_files "$PR_FILES" "$DEFAULTS")
 flag_of() { jq -r --arg p "$1" '.[] | select(.path == $p) | .human_floor' <<< "$PR_CLASSIFIED"; }
