@@ -33,7 +33,12 @@ cat >"$TMP/fakebin/cp" <<'FAKE'
 [ ! -f "$CTL/fail-cp" ] || { echo "cp: injected failure" >&2; exit 1; }
 exec /bin/cp "$@"
 FAKE
-chmod +x "$TMP/fakebin/cp"
+cat >"$TMP/fakebin/mv" <<'FAKE'
+#!/bin/bash
+[ ! -f "$CTL/fail-mv" ] || { echo "mv: injected failure" >&2; exit 1; }
+exec /bin/mv "$@"
+FAKE
+chmod +x "$TMP/fakebin/cp" "$TMP/fakebin/mv"
 export PATH="$TMP/fakebin:$PATH"
 
 SKILL_REL=.claude/skills/verify-app
@@ -73,6 +78,24 @@ if [ -f "$CTL/sleep-drive" ]; then
   echo $! >"$CTL/child.pid"
   echo $$ >"$CTL/drive.pid"
   wait
+fi
+if [ -f "$CTL/no-evidence" ]; then
+  echo "PASS main (wrote nothing)"
+  exit 0
+fi
+if [ -f "$CTL/fixed-name" ]; then
+  echo new >"$ROOT/.verify-evidence/shot.png"
+  echo "PASS main (fixed name)"
+  exit 0
+fi
+if [ -f "$CTL/awkward-names" ]; then
+  mkdir -p "$ROOT/.verify-evidence/my run [2]"
+  echo a >"$ROOT/.verify-evidence/Screenshot 1.png"
+  echo b >"$ROOT/.verify-evidence/a*b?.png"
+  echo c >"$ROOT/.verify-evidence/-n.png"
+  echo d >"$ROOT/.verify-evidence/my run [2]/shot 2.png"
+  echo "PASS main (awkward names)"
+  exit 0
 fi
 mkdir -p "$ROOT/.verify-evidence/run1"
 echo png >"$ROOT/.verify-evidence/run1/shot.png"
@@ -210,6 +233,9 @@ check "step logs exist" bash -c 'jq -r ".steps[] | select(.log != null) | .log" 
 check "launch output kept in its log" has "$(cat "$RD/$(step_field launch .log)")" "READY url="
 check "overall_exit 0" rjt '.overall_exit == 0'
 check "result pass" eq "$(rj .result)" pass
+check "a run with nothing to move aside lists no leftover" rjt '.leftover == []'
+check "a run with nothing to move aside makes no leftover directory" test ! -e "$(ls -d "$RD"/.claude/team/verify/*/ | head -n 1)leftover"
+check "summary does not mention moved evidence" lacks "$OUT" "moved aside"
 check "evidence lists the screenshot" rjt '.evidence | any(endswith("run1/shot.png"))'
 check "every evidence path exists" bash -c 'jq -r ".evidence[]" "$1" | while read -r p; do [ -e "$2/$p" ] || exit 1; done' _ "$(receipt_file)" "$RD"
 check "no absolute path in the receipt" bash -c '! grep -q "$1" "$2"' _ "$TMP" "$(receipt_file)"
@@ -234,9 +260,75 @@ new_repo
 mkdir -p "$RD/.verify-evidence/old-run"
 echo old >"$RD/.verify-evidence/old-run/old.png"
 run --feature "earlier runs"
-check "an earlier run's evidence is not claimed" bash -c '! grep -q old-run "$1"' _ "$(receipt_file)"
-check "an earlier run's evidence is not copied" test ! -e "$(ls -d "$RD"/.claude/team/verify/*/ | head -n 1)evidence/old-run"
+KEPT="$(ls -d "$RD"/.claude/team/verify/*/ | head -n 1)"
+check "an earlier run's evidence is not claimed" rjt '.evidence | all(contains("old-run") | not)'
+check "an earlier run's evidence is not copied as this run's" test ! -e "${KEPT}evidence/old-run"
+check "an earlier run's evidence is moved aside, not deleted" test -f "${KEPT}leftover/old-run/old.png"
+check "the receipt names what was moved aside" eq "$(rj '.leftover | join(" ")')" "old-run"
+check "the old evidence no longer sits in the evidence root" test ! -e "$RD/.verify-evidence/old-run"
 check "this run's evidence is" rjt '.evidence | any(endswith("run1/shot.png"))'
+check "the summary says what was moved aside" has "$OUT" "earlier evidence moved aside: old-run"
+new_repo
+mkdir -p "$RD/.verify-evidence/old-run"
+touch "$CTL/fail-mv"
+run --feature "cannot move aside"
+check "a failed move aside exits 2" eq "$RC" 2
+check "a failed move aside says what failed" has "$ERR" "cannot move earlier evidence"
+check "nothing launched after a failed move aside" eq "$(trace)" ""
+check "no receipt after a failed move aside" no_receipt
+check "the earlier evidence is untouched" test -f "$RD/.verify-evidence/old-run" -o -d "$RD/.verify-evidence/old-run"
+
+echo "-- evidence is from this run only"
+new_repo
+mkdir -p "$RD/.verify-evidence"
+echo old >"$RD/.verify-evidence/shot.png"
+touch "$CTL/no-evidence"
+run --feature "stale file, nothing new"
+KEPT="$(ls -d "$RD"/.claude/team/verify/*/ | head -n 1)"
+check "a leftover fixed-name file does not make a run pass" eq "$RC" 1
+check "the evidence step is none" eq "$(step_field evidence .status)" none
+check "the evidence step says why" has "$(step_field evidence .reason)" "no evidence"
+check "the result is fail" eq "$(rj .result)" fail
+check "overall_exit is 1" rjt '.overall_exit == 1'
+check "the leftover file is not claimed as evidence" rjt '.evidence | all(endswith("shot.png") | not)'
+check "the leftover file is kept apart" eq "$(cat "${KEPT}leftover/shot.png")" old
+check "cleanup still ran" eq "$(count_trace cleanup)" 1
+check "summary says FAIL" has "$OUT" "FAIL"
+check "summary names the missing evidence" has "$OUT" "no evidence"
+new_repo
+mkdir -p "$RD/.verify-evidence"
+echo old >"$RD/.verify-evidence/shot.png"
+touch "$CTL/fixed-name"
+run --feature "same name overwritten"
+KEPT="$(ls -d "$RD"/.claude/team/verify/*/ | head -n 1)"
+check "an overwritten fixed-name file passes" eq "$RC" 0
+check "the new file is claimed" rjt '.evidence | any(endswith("evidence/shot.png"))'
+check "the kept copy holds this run's bytes" eq "$(cat "${KEPT}evidence/shot.png")" new
+check "the old bytes are kept apart" eq "$(cat "${KEPT}leftover/shot.png")" old
+check "the old file is not listed as evidence" rjt '.evidence | all(contains("leftover") | not)'
+new_repo
+touch "$CTL/no-evidence"
+run --feature "nothing written at all"
+check "a run that writes no evidence exits 1" eq "$RC" 1
+check "state files alone are not evidence" eq "$(step_field evidence .status)" none
+check "the none step has a null exit" eq "$(step_field evidence .exit)" null
+check "every other step is ok" rjt '[.steps[] | select(.name != "evidence") | .status] | all(. == "ok")'
+check "the summary line for the step shows none" has "$OUT" "evidence  none"
+
+echo "-- awkward evidence names"
+new_repo
+touch "$CTL/awkward-names"
+run --feature "names with spaces and glob characters"
+KEPT="$(ls -d "$RD"/.claude/team/verify/*/ | head -n 1)"
+check "spaces and glob characters in names still pass" eq "$RC" 0
+check "the evidence step is ok" eq "$(step_field evidence .status)" ok
+check "a name with a space is copied" eq "$(cat "${KEPT}evidence/Screenshot 1.png")" a
+check "a name with glob characters is copied" eq "$(cat "${KEPT}evidence/a*b?.png")" b
+check "a leading dash name is copied" eq "$(cat "${KEPT}evidence/-n.png")" c
+check "a directory with spaces and brackets is copied whole" eq "$(cat "${KEPT}evidence/my run [2]/shot 2.png")" d
+check "each awkward path is listed once, whole" rjt '[.evidence[] | select(contains("evidence/"))] | length == 4'
+check "every listed path exists" bash -c 'jq -r ".evidence[]" "$1" | while IFS= read -r p; do [ -e "$2/$p" ] || exit 1; done' _ "$(receipt_file)" "$RD"
+check "the glob did not expand into other names" bash -c '[ "$(find "$1/evidence" -type f | wc -l | tr -d " ")" = 4 ]' _ "$KEPT"
 
 echo "-- failing steps"
 new_repo
@@ -260,7 +352,7 @@ run --feature "drive fails"
 check "failing drive exits 1" eq "$RC" 1
 check "drive recorded failed with exit 7" eq "$(step_field drive-main '.status + " " + (.exit | tostring)')" "failed 7"
 check "cleanup ran after a failing drive" eq "$(count_trace cleanup)" 1
-check "evidence step still ran" eq "$(step_field evidence .status)" ok
+check "the evidence step records none when the drive wrote nothing" eq "$(step_field evidence .status)" none
 check "result fail after a failing drive" eq "$(rj .result)" fail
 new_repo
 touch "$CTL/fail-launch"
@@ -387,6 +479,13 @@ check "TERM exits 143" eq "$RC" 143
 check "cleanup ran once on interrupt" eq "$(count_trace cleanup)" 1
 check "no receipt for an interrupted run" no_receipt
 check "the drive's child is gone after an interrupt" bash -c '! kill -0 "$(cat "$1/child.pid")" 2>/dev/null' _ "$CTL"
+
+echo "-- documentation states the limit"
+TEAM_DOC="$(cat "$REPO/docs/team.md")"
+check "docs/team.md says dnw-verify is not a sandbox" has "$TEAM_DOC" "not a sandbox"
+check "docs/team.md says the engineer can author verify scripts" has "$TEAM_DOC" "author or edit verify scripts"
+check "docs/team.md names the trust it matches" has "$TEAM_DOC" "\`make\`, \`npm\` and \`./tests/*\`"
+check "docs/team.md no longer claims a direct call is the only exposure" lacks "$TEAM_DOC" "so a direct call is denied"
 
 echo
 echo "$pass passed, $fail failed"

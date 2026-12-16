@@ -388,9 +388,9 @@ Runs a repo's verify skill and writes a receipt: the engineer's definition of do
 
 - Finds `.claude/skills/verify-<app>/` with a `SKILL.md` (the pstack `create-verification-skill` layout under Claude Code). `--check` prints `verify skill: <path>` or `no verify skill` and runs nothing (exit 0 or 1). Several skills need `--skill <name>`.
 - Runs, from the repo root, `scripts/launch.sh`, `doctor.sh` (only after launch passed), `drive.sh` and every `drive-*.sh` (only after doctor passed), then copies the evidence and runs `cleanup.sh`, which always runs. Each script gets `--timeout` seconds (default 600, or `DNW_VERIFY_TIMEOUT`); a hung script and its children are killed and the step is `timeout`.
-- Evidence is every new entry under `.verify-evidence/` (never `.state/`), copied to `.claude/team/verify/<timestamp>/evidence/` before cleanup, so a cleanup that deletes it cannot take the proof. Step output is kept as `<step>.log` beside it.
-- A missing step, a failed step or a step that did not run (`not-run`, with the reason) fails the run. Nothing is skipped silently.
-- The receipt `.claude/team/verify/<timestamp>.json` holds `feature`, `commit`, `dirty`, `skill`, `steps` (name, script, status, exit, seconds, log), `evidence`, `overall_exit` and `result`. Paths are relative to the repo. The directory is added to the repo's `info/exclude` when git does not ignore it already.
+- Evidence is everything under `.verify-evidence/` after the drives. Before launch, whatever was already there (never `.state/`) is moved to `.claude/team/verify/<timestamp>/leftover/`, so an old file of the same name cannot pass for this run's. The rest is copied to `.claude/team/verify/<timestamp>/evidence/` before cleanup, so a cleanup that deletes it cannot take the proof. Step output is kept as `<step>.log` beside it.
+- A missing step, a failed step, a step that did not run (`not-run`, with the reason) or an `evidence` step with nothing to copy (`none`) fails the run. Nothing is skipped silently. It runs the repo's own scripts with the engineer's rights: it is a runner and a record, not a sandbox.
+- The receipt `.claude/team/verify/<timestamp>.json` holds `feature`, `commit`, `dirty`, `skill`, `steps` (name, script, status, exit, seconds, log), `evidence`, `leftover` (names moved aside), `overall_exit` and `result`. Paths are relative to the repo. The directory is added to the repo's `info/exclude` when git does not ignore it already.
 - `INT`, `TERM` or `HUP` runs the skill's cleanup once and exits 130, 143 or 129 with no receipt.
 
 ```
@@ -409,7 +409,7 @@ evidence: 6 files
   ...
 ```
 
-Exit: 0 every step passed, 1 a step failed, timed out or is missing (with `--check`: no skill), 2 usage or environment error, 3 no verify skill (stderr `no verify skill`, nothing ran, no receipt). Test: `tests/verify_test.sh`.
+Exit: 0 every step passed and evidence was kept, 1 a step failed, timed out or is missing or no evidence was produced (with `--check`: no skill), 2 usage or environment error, 3 no verify skill (stderr `no verify skill`, nothing ran, no receipt). Test: `tests/verify_test.sh`.
 
 </details>
 

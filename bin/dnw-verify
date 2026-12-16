@@ -28,6 +28,7 @@ STEP_STATUS=""
 RUNNING_PID=""
 WATCHER_PID=""
 CLEANUP_STARTED=0
+COPIED=0
 
 usage() {
   cat <<'USAGE'
@@ -38,8 +39,10 @@ Runs the repo's verify skill and writes a receipt.
   The skill is .claude/skills/verify-<app>/ with a SKILL.md. Its scripts/ run in this order,
   each from the repo root: launch.sh, doctor.sh, drive.sh and drive-*.sh, then cleanup.sh,
   which always runs. doctor runs only after launch passed, drives only after doctor passed.
-  Evidence new under .verify-evidence/ (never .state/) is copied to
-  .claude/team/verify/<timestamp>/evidence/ before cleanup runs.
+  Before launch, anything already under .verify-evidence/ (never .state/) is moved to
+  .claude/team/verify/<timestamp>/leftover/, so what is there after the drives is this run's
+  evidence. It is copied to .claude/team/verify/<timestamp>/evidence/ before cleanup runs.
+  A run that leaves no evidence fails: the receipt is proof the app ran.
   The receipt is .claude/team/verify/<timestamp>.json: feature, commit, skill, steps with
   exit codes, evidence paths, overall exit. Paths in it are relative to the repo.
 
@@ -48,7 +51,8 @@ Runs the repo's verify skill and writes a receipt.
   --timeout <secs>    per script limit, default 600 (or DNW_VERIFY_TIMEOUT)
   --check             print the verify skills found and run nothing
 
-Exit 0 every step passed, 1 a step failed, timed out or is missing (or --check found no skill),
+Exit 0 every step passed and evidence was kept, 1 a step failed, timed out or is missing, no evidence
+was produced (or --check found no skill),
 2 usage or environment error, 3 no verify skill. An interrupted run runs cleanup and exits
 130, 143 or 129 with no receipt.
 USAGE
@@ -283,40 +287,52 @@ run_drives() {
     record_step drive "$SKILL/scripts/drive-*.sh" missing "" 0 ""
     return
   fi
-  for name in $drives; do
+  while IFS= read -r name; do
     if [ -n "$GATE" ]; then skip_step "$name" "$GATE"; else step "$name" || true; fi
+  done <<<"$drives"
+}
+
+move_aside_earlier() {
+  local e
+  : >"$SCRATCH/leftover"
+  for e in "$ROOT/$EVIDENCE_ROOT"/*; do
+    [ -e "$e" ] || [ -L "$e" ] || continue
+    mkdir -p "$KEEP/leftover" || die 2 "cannot create $RELKEEP/leftover"
+    mv "$e" "$KEEP/leftover/" || die 2 "cannot move earlier evidence $e aside to $RELKEEP/leftover"
+    basename "$e" >>"$SCRATCH/leftover"
   done
 }
 
-evidence_names() {
-  local e
-  [ -d "$ROOT/$EVIDENCE_ROOT" ] || return 0
+copy_evidence() {
+  local e n=0 rc=0
   for e in "$ROOT/$EVIDENCE_ROOT"/*; do
-    [ -e "$e" ] || continue
-    basename "$e"
-  done | LC_ALL=C sort
+    [ -e "$e" ] || [ -L "$e" ] || continue
+    n=$((n + 1))
+    mkdir -p "$KEEP/evidence" 2>>"$SCRATCH/cp.err" || rc=1
+    cp -RP "$e" "$KEEP/evidence/" 2>>"$SCRATCH/cp.err" || rc=1
+  done
+  COPIED="$n"
+  return "$rc"
 }
 
 collect_evidence() {
-  local name rc=0 t0 new
+  local rc=0 t0 secs
   t0="$(date +%s)"
-  evidence_names >"$SCRATCH/after"
-  new="$(LC_ALL=C comm -13 "$SCRATCH/before" "$SCRATCH/after")"
   : >"$SCRATCH/cp.err"
-  for name in $new; do
-    mkdir -p "$KEEP/evidence" 2>>"$SCRATCH/cp.err" || rc=1
-    cp -RP "$ROOT/$EVIDENCE_ROOT/$name" "$KEEP/evidence/" 2>>"$SCRATCH/cp.err" || rc=1
-  done
-  if [ "$rc" -eq 0 ]; then
-    record_step evidence "" ok 0 "$(($(date +%s) - t0))" ""
-    return
+  copy_evidence || rc=$?
+  secs="$(($(date +%s) - t0))"
+  if [ "$rc" -ne 0 ]; then
+    cat "$SCRATCH/cp.err" >"$KEEP/evidence.log"
+    record_step evidence "" failed "$rc" "$secs" "$RELKEEP/evidence.log"
+  elif [ "$COPIED" -eq 0 ]; then
+    record_step evidence "" none "" "$secs" "" "no evidence from this run under $EVIDENCE_ROOT"
+  else
+    record_step evidence "" ok 0 "$secs" ""
   fi
-  cat "$SCRATCH/cp.err" >"$KEEP/evidence.log"
-  record_step evidence "" failed "$rc" "$(($(date +%s) - t0))" "$RELKEEP/evidence.log"
 }
 
 run_sequence() {
-  evidence_names >"$SCRATCH/before"
+  move_aside_earlier
   if step launch; then
     step doctor || GATE="doctor $STEP_STATUS"
   else
@@ -347,7 +363,7 @@ on_exit() {
 
 list_kept() {
   [ -d "$KEEP" ] || return 0
-  (cd "$ROOT" && find "$RELKEEP" -type f | LC_ALL=C sort)
+  (cd "$ROOT" && find "$RELKEEP" -path "$RELKEEP/leftover" -prune -o -type f -print | LC_ALL=C sort)
 }
 
 write_receipt() {
@@ -357,12 +373,14 @@ write_receipt() {
     code=1
   fi
   list_kept | jq -R . | jq -s . >"$SCRATCH/evidence.json" || die 2 "cannot list the kept evidence"
+  jq -R . "$SCRATCH/leftover" | jq -s . >"$SCRATCH/leftover.json" || die 2 "cannot list the earlier evidence moved aside"
   jq -n --arg feature "$FEATURE" --arg commit "$COMMIT" --argjson dirty "$DIRTY" \
     --arg skill "$SKILL" --arg started "$STARTED" --arg ended "$(now_iso)" \
     --slurpfile steps "$STEPS" --slurpfile evidence "$SCRATCH/evidence.json" \
+    --slurpfile leftover "$SCRATCH/leftover.json" \
     --argjson code "$code" --arg result "$result" \
     '{feature: $feature, commit: $commit, dirty: $dirty, skill: $skill, started: $started, ended: $ended,
-      steps: $steps, evidence: $evidence[0], overall_exit: $code, result: $result}' >"$tmp" ||
+      steps: $steps, evidence: $evidence[0], leftover: $leftover[0], overall_exit: $code, result: $result}' >"$tmp" ||
     die 2 "cannot write the receipt under $RECEIPT_DIR"
   mv "$tmp" "$ROOT/$RECEIPT_DIR/$STAMP.json" || die 2 "cannot write the receipt under $RECEIPT_DIR"
 }
@@ -377,7 +395,8 @@ SUMMARY_PROGRAM='
 "receipt: \($receipt)",
 "evidence: \(.evidence | length) files",
 (.evidence[0:$shown][] | "  \(.)"),
-(if (.evidence | length) > $shown then "  ... \((.evidence | length) - $shown) more in the receipt" else empty end)
+(if (.evidence | length) > $shown then "  ... \((.evidence | length) - $shown) more in the receipt" else empty end),
+(if (.leftover | length) > 0 then "earlier evidence moved aside: \(.leftover | join(", "))" else empty end)
 '
 
 print_summary() {

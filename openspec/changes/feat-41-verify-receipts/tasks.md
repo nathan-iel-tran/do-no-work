@@ -33,3 +33,9 @@ Files: `docs/REFERENCE.md`, `docs/scripts.md`, `docs/team.md`, `docs/hooks.md`, 
 - [x] 4.1 `docs/REFERENCE.md` row and `docs/scripts.md` card for `dnw-verify`; `docs/team.md` section on receipts and coverage; the `team-status`, `team-chief-context`, `eng` and `chief` cards
 - [x] 4.2 `changelog.d/feat-41.md` (one line), `TODO.md` follow-ups (review-policy receipt rule after feat-40), `PLAN.md` current
 - [x] 4.3 `./tests/run-all.sh`, shellcheck on the changed scripts, `./scripts/public-safety-check.sh`, fleet comment-check, `./scripts/changelog.sh check`, `openspec validate feat-41-verify-receipts --strict`, `openspec validate --all --strict`
+
+## 5. Review fixes
+Files: `bin/dnw-verify`, `tests/verify_test.sh`, `docs/team.md`, `docs/scripts.md`, the two spec deltas and `design.md`.
+- [x] 5.1 Tests first: evidence names with spaces, glob characters and a leading dash; a leftover file with nothing new; a same-name overwrite; a run with no evidence; a failed move aside; the docs say the grant is not a sandbox
+- [x] 5.2 Move earlier evidence aside before launch (into the run's `leftover/`), copy by iterating the glob with no word splitting, record `none` and fail when nothing is there, list `leftover` in the receipt, read drive names with `while read`
+- [x] 5.3 Correct the containment claim in `docs/team.md`, the design and the spec: the engineer can author verify scripts and run them through `dnw-verify`, the same trust as `make`, `npm` and `./tests/*`; the runner is not a sandbox

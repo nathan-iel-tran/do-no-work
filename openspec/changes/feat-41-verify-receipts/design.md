@@ -1,5 +1,5 @@
 ## Approach
-A receipt is a fact written by bash, not a claim written by a model. `bin/dnw-verify` is a small runner around a per-repo verify skill that already follows the pstack convention; it adds the three things the skills deliberately leave out: a fixed order, a timeout and a record that outlives cleanup. The engineer reaches the repo's scripts only through it. Nothing here asks a model to judge a result: exit codes decide.
+A receipt is a fact written by bash, not a claim written by a model. `bin/dnw-verify` is a small runner around a per-repo verify skill that already follows the pstack convention; it adds the three things the skills deliberately leave out: a fixed order, a timeout and a record that outlives cleanup. The engineer runs the repo's verify scripts through it, in a fixed order with a timeout. Nothing here asks a model to judge a result: exit codes decide.
 
 ## Discovery
 The convention is pstack's `create-verification-skill`, mapped to Claude Code by its adapter (`.cursor/skills/` becomes `.claude/skills/`): a skill is a directory `.claude/skills/verify-<app>/` holding `SKILL.md` (without it the skill never registers) and `scripts/`. The three fleet skills use the same entry point names, so those are the contract:
@@ -35,7 +35,9 @@ The convention is pstack's `create-verification-skill`, mapped to Claude Code by
 A `missing` or `not-run` step is a failed run. The runner never reports a step it did not run as passed, and never drops one from the receipt.
 
 ## Evidence
-The three skills write their proof to `.verify-evidence/<run>/` (gitignored), keep it through cleanup and keep their state under `.verify-evidence/.state/`. The runner treats `.verify-evidence/` as the evidence root: it lists the top-level entries before `launch`, and after the drive steps copies every entry that is new (never `.state/`, which holds pids and, for some skills, keys) into `.claude/team/verify/<timestamp>/evidence/`. Copying happens before `cleanup`, so a cleanup that deletes the skill's evidence cannot take the receipt's evidence with it. The captured output of every step goes to `.claude/team/verify/<timestamp>/<step>.log`. A skill that writes elsewhere gets its step logs kept and an empty skill-evidence set, which the summary states; the receipt does not pretend otherwise.
+The three skills write their proof to `.verify-evidence/<run>/` (gitignored), keep it through cleanup and keep their state under `.verify-evidence/.state/`. The runner treats `.verify-evidence/` as the evidence root. Telling this run's files from earlier ones by name is wrong: a fixed name such as `shot.png` that an earlier run left, or that this run overwrote, looks old. So before `launch` it moves every top-level, non-dot entry (never `.state/`, which holds pids and, for some skills, keys) into `.claude/team/verify/<timestamp>/leftover/` (a rename inside the repo, nothing deleted), and after the drive steps everything in the root is this run's. That is copied, name by name through a `for` over the glob (never a word-split list), into `.claude/team/verify/<timestamp>/evidence/` before `cleanup`, so a cleanup that deletes the skill's evidence cannot take the receipt's evidence with it. The captured output of every step goes to `.claude/team/verify/<timestamp>/<step>.log`. `leftover/` is not listed under `evidence` in the receipt; its top-level names are listed under `leftover`.
+
+No evidence is a failure, not a pass: a receipt is proof that the app ran, so an `evidence` step with nothing to copy is recorded `none` (null exit, reason `no evidence from this run`) and fails the run. The pstack convention has no flag for a skill that produces no evidence and says only that proof lives "in a location the skill names"; this runner reads `.verify-evidence/`, so a skill that writes elsewhere fails until it also writes under `.verify-evidence/`.
 
 ## Receipt
 `.claude/team/verify/<timestamp>.json` (UTC, `YYYYmmddTHHMMSSZ`, with `-2`, `-3` appended when a run in the same second already holds the name), one object. Paths are relative to the repo root, so a pasted receipt holds no home directory:
@@ -53,6 +55,7 @@ The three skills write their proof to `.verify-evidence/<run>/` (gitignored), ke
     {"name": "drive-main", "script": ".claude/skills/verify-app/scripts/drive-main.sh", "status": "failed", "exit": 1, "seconds": 20, "log": ".claude/team/verify/20261216T051000Z/drive-main.log"}
   ],
   "evidence": [".claude/team/verify/20261216T051000Z/evidence/20261216-051012/main-390.png"],
+  "leftover": [],
   "overall_exit": 1,
   "result": "fail"
 }
@@ -66,7 +69,7 @@ The runner appends `.claude/team/verify/` to the repo's `info/exclude` when `git
 On `INT`, `TERM` or `HUP` the runner runs the skill's `cleanup` once and exits 130, 143 or 129. No receipt is written for an interrupted run, because no overall result exists.
 
 ## Allowlist
-`DEFAULT_TOOLS` in `bin/team-dispatch` gains `Bash(dnw-verify:*)` and nothing else. In particular there is no rule for `.claude/skills/...` or any `launch.sh`: under `dontAsk` a direct call is denied and ends the run `blocked`, and the engineer's instructions say never to work around a denial. The test asserts the default list holds exactly one `dnw-` entry and none naming a skill path.
+`DEFAULT_TOOLS` in `bin/team-dispatch` gains `Bash(dnw-verify:*)` and nothing else. In particular there is no rule for `.claude/skills/...` or any `launch.sh`, so the engineer does not call a skill script by name, and its instructions say to use the runner. This is not containment. The engineer can write or edit verify scripts (it has `Write` and `Edit`) and run them through `dnw-verify`, as it can already run anything it writes through `make`, `npm` or `./tests/*`; the grant is the same trust and `dnw-verify` is not a sandbox. The runner adds a fixed order, a timeout and a record, nothing more. The test asserts the default list holds exactly one `dnw-` entry and none naming a skill path.
 
 ## Coverage
 Question: does repo R carry a verify skill on its default branch. One lookup path, used by `team-status` and the chief hook, in `bin/team-lib.sh` appended after the existing functions (`team_verify_probe` for one repo, `team_verify_report` for the whole scope):

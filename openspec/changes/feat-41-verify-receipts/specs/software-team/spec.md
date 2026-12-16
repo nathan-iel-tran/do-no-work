@@ -10,11 +10,15 @@
 ## ADDED Requirements
 
 ### Requirement: Engineer verify grant
-The default engineer allowlist in `bin/team-dispatch` SHALL contain `Bash(dnw-verify:*)` and SHALL contain no other `dnw-` entry and no entry that names a path under `.claude/skills` or a script of a verify skill. The generated settings file's deny list SHALL be unchanged. `eng_allowed_tools`, when set, SHALL still replace the default list whole.
+The default engineer allowlist in `bin/team-dispatch` SHALL contain `Bash(dnw-verify:*)` and SHALL contain no other `dnw-` entry and no entry that names a path under `.claude/skills` or a script of a verify skill. The generated settings file's deny list SHALL be unchanged. `eng_allowed_tools`, when set, SHALL still replace the default list whole. The grant is not containment and the docs SHALL say so: the engineer can author or edit verify scripts and run them through `dnw-verify`, the same trust the allowlist gives `make`, `npm` and `./tests/*`, and `dnw-verify` is not a sandbox.
 
 #### Scenario: Default list
 - **WHEN** `eng_allowed_tools` is empty and a run starts
 - **THEN** the `--allowedTools` argument holds `Bash(dnw-verify:*)`, exactly one `dnw-` entry, and no entry containing `.claude/skills`, `verify-`, `launch.sh` or `drive`
+
+#### Scenario: The limit is stated
+- **WHEN** `docs/team.md` describes the verify grant
+- **THEN** it says the engineer can author verify scripts and run them through `dnw-verify`, that this is the same trust as `make`, `npm` and `./tests`, and that `dnw-verify` is not a sandbox
 
 #### Scenario: Custom list wins
 - **WHEN** `eng_allowed_tools` is `["Read"]`
