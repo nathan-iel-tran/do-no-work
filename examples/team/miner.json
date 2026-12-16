@@ -1,5 +1,4 @@
 {
   "window_days": 7,
-  "projects_dir": "~/.claude/projects",
-  "miner_at": "03:30"
+  "projects_dir": "~/.claude/projects"
 }

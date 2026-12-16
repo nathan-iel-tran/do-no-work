@@ -31,11 +31,7 @@
 - [x] 5.1 Tests: `miner  none yet`, the newest miner record line, the trust line from fixtures, `n/a` with 0 merged, no trust line without rates, existing librarian and question lines unchanged, `gh` and `claude` never called
 - [x] 5.2 Implement the miner and trust lines
 
-## 6. Schedule
-- [x] 6.1 Tests: the units, plist and cron line for the miner at the default and at a configured `miner_at`, invalid `miner_at` exits 2, install and remove cover the third timer, a missing `team-miner` stops install
-- [x] 6.2 Implement `miner_at` loading and the three renderers
-
-## 7. Docs, release notes and checks
-- [x] 7.1 `docs/team.md` roles row, section "Correction miner" with the privacy notes; `docs/scripts.md` `team-miner` card; `docs/skills.md` `miner` card; `docs/config.md` `miner.json`; `docs/REFERENCE.md` rows; README lines
-- [x] 7.2 `changelog.d/feat-42.md` (one line), `TODO.md` follow-ups, `PLAN.md` current
-- [ ] 7.3 `./tests/run-all.sh`, shellcheck on the changed scripts, `./scripts/public-safety-check.sh`, `./scripts/changelog.sh check`, the fleet comment check, `openspec validate feat-42-correction-miner --strict`, `openspec validate --all --strict`
+## 6. Docs, release notes and checks
+- [x] 6.1 `docs/team.md` roles row, section "Correction miner" with the privacy notes; `docs/scripts.md` `team-miner` card; `docs/skills.md` `miner` card; `docs/config.md` `miner.json`; `docs/REFERENCE.md` rows; README lines
+- [x] 6.2 `changelog.d/feat-42.md` (one line), `TODO.md` follow-ups, `PLAN.md` current
+- [ ] 6.3 `./tests/run-all.sh`, shellcheck on the changed scripts, `./scripts/public-safety-check.sh`, `./scripts/changelog.sh check`, the fleet comment check, `openspec validate feat-42-correction-miner --strict`, `openspec validate --all --strict`

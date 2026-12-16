@@ -7,8 +7,7 @@ The rule "a correction that happens twice becomes a check that fails on the real
 - **Filing**: a class with at least 2 distinct instances becomes one draft GitHub issue (`correction` + `draft`, never `ready`) in the relevant allowed repo, or the engine repo when cross-cutting, with the correction, the real past instances, the proposed fix level (architecture, types, lint or CI, test, prose) and a concrete check. A class that matches an open `correction` issue by the fingerprint in its body gets a comment with the new instances instead. One-off classes are dropped and logged.
 - **Privacy**: issue bodies quote the minimum and cite transcripts by file name and line only. A body bound for a public repo (the engine repo is public) must pass `scripts/public-safety-check.sh`; if it fails, or the visibility is unknown, the draft goes to the private config repo's issues, or is kept in the state dir and logged when that is not possible.
 - **Status** (`bin/team-status`): a `miner` line for the last run and a `trust` line with the revert rate and the fixed-within-14-days rate over the window, read from the miner's cached collector data.
-- **Schedule** (`bin/team-schedule`): a weekly `dnw-team-miner` timer (systemd), LaunchAgent (launchd) and crontab line, Sundays at `miner_at` (default 03:30).
-- **Config**: optional `$TEAM_CONFIG_DIR/miner.json` with `window_days`, `projects_dir` and `miner_at`.
+- **Config**: optional `$TEAM_CONFIG_DIR/miner.json` with `window_days` and `projects_dir`.
 
 ## Non-goals
 - Not a replacement for pstack `/correct` or `/reflect`: the draft issues feed them, and nothing here edits a rule, hook, lint or skill.
@@ -18,9 +17,9 @@ The rule "a correction that happens twice becomes a check that fails on the real
 - No daily-log line and no `reindex_command`; the librarian owns those.
 
 ## Impact
-- Modified spec `software-team`: the scheduler requirement (three timers). Added: weekly correction miner, public-safe filing, trust numbers in status. Added rather than modified for status, because "Zero-token status" is already modified by `feat-39-team-topic-scope` and a second modification would conflict.
+- Added to spec `software-team`: weekly correction miner, public-safe filing, trust numbers in status. Added rather than modified for status, because "Zero-token status" is already modified by `feat-39-team-topic-scope` and a second modification would conflict.
 - Guard files: none. `bin/team-lib.sh`, `bin/team-dispatch` and `claude/agents/eng.md` are untouched, so `dnw-apply` does not alert. No guard hook or deny rule changes.
 - What changes for an unattended agent: nothing it runs. A new weekly job reads local transcripts and PR text, sends them fenced to one read-only model run, and may create draft issues and comments in allowed repos with fixed labels. The model cannot choose labels, repos outside the allowed set, or quotes.
-- Already-installed machines: `dnw-apply` installs the files; `team-schedule install` adds the weekly timer. Hosts need a checkout of this repo for `review-eval` and the safety check (symlink installs find it; copy installs set `TEAM_MINER_REPO`).
+- Already-installed machines: `dnw-apply` installs the files; the weekly timer is the stacked follow-up change. Hosts need a checkout of this repo for `review-eval` and the safety check (symlink installs find it; copy installs set `TEAM_MINER_REPO`).
 - Installers: only `bin/` and `claude/agents/` files are added, both in the managed set, so neither installer changes.
-- Files: `bin/team-miner`, `bin/team-status`, `bin/team-schedule`, `claude/agents/miner.md`, `tests/team_miner_test.sh`, `tests/team_status_test.sh`, `tests/team_schedule_test.sh`, `tests/team_agents_test.sh`, `tests/help_flags_test.sh`, `docs/{team,scripts,skills,config,REFERENCE}.md`, `examples/team/miner.json`, `changelog.d/feat-42.md`.
+- Files: `bin/team-miner`, `bin/team-status`, `claude/agents/miner.md`, `tests/team_miner_test.sh`, `tests/team_status_test.sh`, `tests/team_agents_test.sh`, `tests/help_flags_test.sh`, `docs/{team,scripts,skills,config,REFERENCE}.md`, `examples/team/miner.json`, `changelog.d/feat-42.md`.

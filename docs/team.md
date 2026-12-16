@@ -22,7 +22,7 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 | `eng` | [`team-dispatch`](scripts.md#team-dispatch) | One issue, one headless run in its own worktree, ends with a PR with a `## Proof` (a verify receipt when the repo has a verify skill) and a `## Lessons` section | none |
 | `reviewer` | `team-dispatch`, only in repos with no CI review | One review comment on the new PR | none |
 | `librarian` | Nightly timer ([`team-librarian`](scripts.md#team-librarian)) | Files the lessons from yesterday's merged PRs under `lessons/` in your private config repo | none |
-| `miner` | Weekly timer ([`team-miner`](scripts.md#team-miner)) | Groups the week's corrections into classes. No tools; the script files the draft issues | none |
+| `miner` | By hand or a weekly timer you add ([`team-miner`](scripts.md#team-miner)) | Groups the week's corrections into classes. No tools; the script files the draft issues | none |
 
 Agent cards: [`chief`, `eng`, `librarian`, `miner`](skills.md#agents).
 
@@ -106,7 +106,7 @@ A correction that happens twice should become a check that fails on the real pas
 
 Privacy: issues quote the minimal excerpt only and cite transcripts by file name and line, never by path. A class with any private instance (transcripts, private repos) never goes to a public repo, and a draft bound for one (the engine repo is public) runs through `scripts/public-safety-check.sh` first; on either it goes to the private config repo's issues, or, when that repo is not listed as private, is kept under `$TEAM_STATE_DIR/miner/withheld/` and logged. Nothing personal is filed publicly.
 
-Run `team-miner --dry-run` to see the candidate counts and trust numbers without a model call. Settings live in the optional [`miner.json`](config.md#minerjson). `team-schedule install` adds the Sunday timer.
+Run `team-miner --dry-run` to see the candidate counts and trust numbers without a model call. Settings live in the optional [`miner.json`](config.md#minerjson).
 
 ## Security model
 

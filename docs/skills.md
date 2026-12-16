@@ -268,7 +268,7 @@ Weekly clusterer of corrections. Run headless by [`team-miner`](scripts.md#team-
 
 | When it runs | `team-miner` runs `claude -p --agent miner` on weeks with candidates |
 |---|---|
-| **Disable** | Delete `~/.claude/agents/miner.md`, or `team-schedule remove` |
+| **Disable** | Delete `~/.claude/agents/miner.md` |
 | **Source** | [`claude/agents/miner.md`](../claude/agents/miner.md) |
 
 <details>

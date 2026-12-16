@@ -476,9 +476,9 @@ Exit: 0 done or nothing to do, 1 failure, 2 config or usage error. Test: `tests/
 
 Weekly miner of repeated corrections: mistakes become draft issues. See [Software team](team.md#correction-miner).
 
-| When it runs | A weekly timer on Sundays at `miner_at` (default 03:30), or by hand |
+| When it runs | By hand, or from a weekly timer you add yourself |
 |---|---|
-| **Disable** | `team-schedule remove`, or stop the timer |
+| **Disable** | Stop the timer you added |
 | **Source** | [`bin/team-miner`](../bin/team-miner) |
 
 <details>
@@ -525,7 +525,7 @@ Exit: 0 ok, 1 an unreadable record, an invalid config, a failed topic search or 
 
 ### `team-schedule`
 
-Renders, installs and removes the timers for the dispatcher, the librarian and the weekly miner from `config.json` (and `miner_at` from `miner.json`). See [Software team](team.md#set-it-up).
+Renders, installs and removes the timers for the dispatcher and the librarian from `config.json`. See [Software team](team.md#set-it-up).
 
 | When it runs | By hand, once per host |
 |---|---|
@@ -539,7 +539,7 @@ Renders, installs and removes the timers for the dispatcher, the librarian and t
 
 | `scheduler` | Writes |
 |---|---|
-| `systemd` | `~/.config/systemd/user/dnw-team-{dispatch,librarian,miner}.{service,timer}`, then `daemon-reload` and `enable --now`. The dispatch timer uses `OnActiveSec` and `OnUnitActiveSec`; the librarian and miner timers use `OnCalendar` (the miner on `Sun`) with `Persistent=true`. The dispatch service sets `KillMode=process` so detached engineer runs outlive the tick |
+| `systemd` | `~/.config/systemd/user/dnw-team-{dispatch,librarian}.{service,timer}`, then `daemon-reload` and `enable --now`. The dispatch timer uses `OnActiveSec` and `OnUnitActiveSec`; only the librarian timer uses `OnCalendar` with `Persistent=true`. The dispatch service sets `KillMode=process` so detached engineer runs outlive the tick |
 | `launchd` | Three plists under `~/Library/LaunchAgents` (`StartInterval` with `AbandonProcessGroup`, and `StartCalendarInterval`, with `Weekday` 0 for the miner), bootstrapped into `gui/<uid>` |
 | `cron` | Prints three crontab lines; never edits the crontab |
 | `auto` (default) | `launchd` on Darwin, else `systemd` when `systemctl --user` answers, else `cron` |

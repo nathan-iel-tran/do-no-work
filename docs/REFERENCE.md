@@ -94,7 +94,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`team-librarian`](scripts.md#team-librarian) | Nightly lessons from merged PRs into the private config repo |
 | [`team-miner`](scripts.md#team-miner) | Weekly repeated corrections into draft `correction` issues |
 | [`team-status`](scripts.md#team-status) | Zero-token view of team runs |
-| [`team-schedule`](scripts.md#team-schedule) | Print, install or remove the dispatcher, librarian and miner timers |
+| [`team-schedule`](scripts.md#team-schedule) | Print, install or remove the dispatcher and librarian timers |
 | [`team-lib.sh`](scripts.md#team-libsh) | Shared library the team scripts and hooks source |
 | [`engraph-*` helpers](scripts.md#engraph--helpers) | enqueue, reindex-drain, relink, refresh, nightly-index, mcp-watchdog, mcp-proxy |
 

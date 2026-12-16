@@ -7,7 +7,7 @@ Everything that decides what is collected, what qualifies and what is filed is b
 - Record fields in order: `date`, `status`, `window_days`, `candidates`, `classes`, `filed`, `commented`, `dropped`, `withheld`, `summary`, `finished`, then `rates` (an object, so `team-status` does not print it as a scalar).
 
 ## Config
-`$TEAM_CONFIG_DIR/miner.json` is optional. Keys `window_days` (integer at least 1, default 7), `projects_dir` (default `~/.claude/projects`, a leading `~/` expands) and `miner_at` (`HH:MM`, default `03:30`). An unknown key or a wrong type exits 2, as `config.json` does. A separate file keeps `bin/team-lib.sh` (a guard file) untouched; folding the keys into `config.json` is a follow-up.
+`$TEAM_CONFIG_DIR/miner.json` is optional. Keys `window_days` (integer at least 1, default 7), `projects_dir` (default `~/.claude/projects`, a leading `~/` expands). An unknown key or a wrong type exits 2, as `config.json` does. A separate file keeps `bin/team-lib.sh` (a guard file) untouched; folding the keys into `config.json` is a follow-up.
 
 ## Checkout dependencies
 `review-eval mine` and `public-safety-check.sh` live in the checkout, not in `~/.local/bin`. `team-miner` finds the checkout as `dnw-doctor` does (follow the symlink chain of the script, then `..`) unless `TEAM_MINER_REPO` names it. A missing script fails the run before any model call. `REVIEW_EVAL_CLONES` (default `~/Github`) says where `review-eval` finds clones; a repo with no clone is skipped by `mine` with a log line, and a run where `mine` can mine nothing fails.
@@ -54,9 +54,6 @@ For each valid class with at least 2 instances (fewer: `dropped`, logged with th
 
 ## Trust numbers
 `rates` in the record: `window_days`, `merged`, `reverted`, `fixed_14d` and a `by_repo` array of the same. `team-status` prints `trust  <n>d  revert rate <r>/<m> (<p>%)  fixed within 14d <f>/<m> (<p>%)` from the newest record, or `n/a` with no merged PRs, and prints no `trust` line when the record has no rates. It reads files only. A PR merged in the last 14 days can still be fixed, so a 7-day window understates the fixed rate; use `--days 30` for the number to track.
-
-## Schedule
-Weekly, Sundays at `miner_at`. systemd: `dnw-team-miner.service` and `.timer` with `OnCalendar=Sun *-*-* HH:MM:00` and `Persistent=true`. launchd: `dev.do-no-work.team-miner` with `StartCalendarInterval` `Weekday` 0, `Hour`, `Minute`. cron: one more line `M H * * 0`. `team-schedule` reads `miner_at` from `miner.json` with the same validation as the miner; a missing file means the default.
 
 ## Security notes
 - Untrusted: transcripts, PR and review comments, `claude-review` text, run reasons. All of it is inside the fence (a fence token found in the data fails the run); the prompt and the agent file say so, and the agent has no tool that writes or runs anything.

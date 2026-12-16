@@ -1,28 +1,3 @@
-## MODIFIED Requirements
-
-### Requirement: Config-driven scheduler
-`bin/team-schedule <print|install|remove|status>` SHALL target the scheduler named by `scheduler` in config: `systemd` (primary) writes user `dnw-team-dispatch`, `dnw-team-librarian` and `dnw-team-miner` service and timer units and enables the timers; `launchd` (secondary) writes and bootstraps three LaunchAgent plists; `cron` only prints three crontab lines and never edits the crontab; `auto` picks `launchd` on Darwin, else `systemd` when `systemctl --user` answers, else `cron`. Intervals SHALL come from `dispatch_every_minutes`, `librarian_at` and the `miner_at` key of the optional `miner.json` (default `03:30`, weekly on Sundays). `print` SHALL write the units to stdout and change nothing. The dispatch timer SHALL be monotonic (`OnActiveSec` then `OnUnitActiveSec`); only the librarian and miner timers SHALL use `OnCalendar` with `Persistent=true`. The dispatch unit SHALL let detached engineer runs outlive the tick (`KillMode=process` on systemd, `AbandonProcessGroup` on launchd). Units SHALL set `TEAM_CONFIG_DIR` explicitly. On systemd it SHALL print a hint to enable lingering when it is off, and SHALL NOT run privileged commands. Switching hosts SHALL need only a config change.
-
-#### Scenario: systemd print
-- **WHEN** `scheduler` is `systemd`, `dispatch_every_minutes` is 10 and `librarian_at` is `02:30`
-- **THEN** `print` shows a dispatch timer with `OnUnitActiveSec=10min` and no `OnCalendar`, a dispatch service with `KillMode=process`, a librarian timer with `OnCalendar=*-*-* 02:30:00` and `Persistent=true`, a miner timer with `OnCalendar=Sun *-*-* 03:30:00` and `Persistent=true`, and no file is written
-
-#### Scenario: Miner time configured
-- **WHEN** `miner.json` holds `{"miner_at":"05:15"}`
-- **THEN** the systemd miner timer reads `OnCalendar=Sun *-*-* 05:15:00`, the launchd plist has `Weekday` 0, `Hour` 5 and `Minute` 15, and the cron line starts `15 5 * * 0`
-
-#### Scenario: Invalid miner time
-- **WHEN** `miner.json` holds `{"miner_at":"25:00"}`
-- **THEN** `team-schedule` exits 2 naming `miner_at` and writes nothing
-
-#### Scenario: launchd install
-- **WHEN** `scheduler` is `launchd` and `install` runs
-- **THEN** three plists are written under `~/Library/LaunchAgents` and `launchctl bootstrap` is called for each
-
-#### Scenario: Same config, other host
-- **WHEN** the same config with `scheduler` `auto` is used on Linux with systemd and on macOS
-- **THEN** systemd units are produced on Linux and launchd plists on macOS, with the same intervals
-
 ## ADDED Requirements
 
 ### Requirement: Weekly correction miner
