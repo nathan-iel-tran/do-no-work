@@ -80,6 +80,7 @@ run_with_timeout() {
   wd=$!
   rc=0
   wait "$pid" || rc=$?
+  kill "$wd" 2>/dev/null || true
   wait "$wd" 2>/dev/null || true
   return "$rc"
 }
