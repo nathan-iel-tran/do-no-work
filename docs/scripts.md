@@ -388,11 +388,11 @@ One tick of the software team dispatcher: claims trusted `ready` issues and star
 
 1. Takes a lock, then reaps finished or timed-out runs and finalises their records.
 2. Searches open `ready` issues in the `owners`, drops disallowed repos and issues labelled `epic`, `claimed:eng`, `needs-human` or `question`.
-3. Requires the latest `ready` label event to come from a `label_actors` login.
+3. Requires the latest `ready` label event to come from a `label_actors` login, and the issue body and title to be unedited since that event (an edit needs a fresh `ready` from an allowed actor).
 4. Resumes handed-off runs first, then the oldest new issues, up to `concurrency`.
 5. Claims (`claimed:eng` replaces `ready`), makes a worktree, writes the issue as a fenced file and starts `claude -p --agent eng` detached.
 6. Finalises a finished run from its `result.json` (`pr`, `handoff`, `question`, `blocked`, or `failed`), checks the PR body has `## Lessons`, comments and adds `needs-human` on failure, and runs the reviewer once on repos with no CI review.
-7. A `question` result (needs `.claude/HANDOFF.md`) posts a `team question` comment from a file, swaps `claimed:eng` for `question` and keeps the worktree. A third question on one issue (`QUESTION_CAP` is 2) goes to `needs-human` instead. When the chief or you relabel the issue `ready`, the same actor check applies, then the run resumes in its worktree with the later comments of `label_actors` authors as a fenced `.claude/team/answer.md`. Other authors' comments are ignored and logged.
+7. A `question` result (needs `.claude/HANDOFF.md`) posts a `team question` comment from a file, swaps `claimed:eng` for `question` and keeps the worktree. A third question on one issue (`QUESTION_CAP` is 2) goes to `needs-human` instead. When the chief or you relabel the issue `ready`, the same actor check applies, then the run resumes in its worktree with the issue text stored at the first claim and the later comments of `label_actors` authors as a fenced `.claude/team/answer.md`. Other authors' comments are ignored and logged.
 
 | Flag | Meaning |
 |---|---|
