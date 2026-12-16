@@ -8,12 +8,13 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 
 | Page | Covers |
 |---|---|
-| [hooks.md](hooks.md) | 12 hook scripts, plus 1 in a skill |
+| [hooks.md](hooks.md) | 14 hook scripts, plus 1 in a skill |
 | [commands.md](commands.md) | 7 slash commands |
-| [skills.md](skills.md) | 7 skills and the `reviewer` agent |
-| [scripts.md](scripts.md) | 15 `bin/` scripts, repo scripts, installers |
+| [skills.md](skills.md) | 7 skills and 4 agents |
+| [scripts.md](scripts.md) | 19 `bin/` scripts, repo scripts, installers |
 | [config.md](config.md) | CI workflows, settings example, templates |
 | [install.md](install.md) | Install steps and the personal overlay |
+| [team.md](team.md) | The software team: roles, labels, setup, security model |
 | [operations.md](operations.md) | PR format, changelog, review rollout, secrets, tests |
 
 ## Hooks
@@ -38,6 +39,8 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`stop-gate`](hooks.md#stop-gate) | Refuse to stop while the fast check fails or edited files have new tsc or ruff errors |
 | [`post-pr-create`](hooks.md#post-pr-create) | Tell the session how the new PR gets reviewed |
 | [`flip-todo-on-merge`](hooks.md#flip-todo-on-merge) | Tick the matching TODO.md line after a merge |
+| [`team-chief-context`](hooks.md#team-chief-context) | Load the team config, chief notes and issue board into a `chief` session |
+| [`team-context-budget`](hooks.md#team-context-budget) | Tell an unattended engineer to hand off at the context budget |
 
 ## Slash commands
 
@@ -63,6 +66,9 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`tighten`](skills.md#tighten) | Post-PR or single-file cleanup that fixes what it reviews |
 | [`wanderlog`](skills.md#wanderlog) | Wanderlog trip API CLI |
 | [`reviewer`](skills.md#reviewer) | Read-only review subagent, ends with a verdict |
+| [`chief`](skills.md#chief) | Software team chief of staff: files issues, marks them `ready` |
+| [`eng`](skills.md#eng) | Headless engineer: one issue per run, ends with a PR |
+| [`librarian`](skills.md#librarian) | Nightly curator of lessons from merged PRs |
 
 ## CLI scripts (bin/)
 
@@ -82,6 +88,11 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`transcribe`](scripts.md#transcribe) | Local Parakeet transcription |
 | [`pasteimg`](scripts.md#pasteimg) | Windows clipboard image to a WSL path |
 | [`chrome-devtools-mcp-gated`](scripts.md#chrome-devtools-mcp-gated) | Chrome MCP only in UI repos |
+| [`team-dispatch`](scripts.md#team-dispatch) | Claim trusted `ready` issues and start headless engineers |
+| [`team-librarian`](scripts.md#team-librarian) | Nightly lessons from merged PRs into the private config repo |
+| [`team-status`](scripts.md#team-status) | Zero-token view of team runs |
+| [`team-schedule`](scripts.md#team-schedule) | Print, install or remove the dispatcher and librarian timers |
+| [`team-lib.sh`](scripts.md#team-libsh) | Shared library the team scripts and hooks source |
 | [`engraph-*` helpers](scripts.md#engraph--helpers) | enqueue, reindex-drain, relink, refresh, nightly-index, mcp-watchdog, mcp-proxy |
 
 ## Repo scripts (scripts/)
@@ -116,6 +127,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 |---|---|
 | [`settings.example.json`](config.md#settingsexamplejson) | Hook wiring, permissions, statusline, sandbox |
 | [`CLAUDE.md.example`](config.md#claudemdexample) | Global instructions template |
+| [`$TEAM_CONFIG_DIR/config.json`](config.md#team_config_dirconfigjson) | Software team settings; template in `examples/team/` |
 | [`.worktreeinclude.example`](config.md#worktreeincludeexample) | Copy gitignored files into new worktrees |
 | [`skills-upstream.txt`](config.md#skills-upstreamtxt) | Third-party skills and plugin list |
 | [Other files](config.md#other-files) | pre-commit, `home/`, diagrams, research notes |

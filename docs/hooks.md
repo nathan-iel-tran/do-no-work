@@ -28,6 +28,8 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 | [`stop-gate`](#stop-gate) | Stop; PreToolUse with `--baseline` | Refuse to stop while the repo's fast check fails, or edited files have new type or lint errors (block) |
 | [`post-pr-create`](#post-pr-create) | PostToolUse: `Bash`, `if: Bash(gh pr create:*)` | Tell the session how the new PR gets reviewed |
 | [`flip-todo-on-merge`](#flip-todo-on-merge) | PostToolUse: `Bash`, `if: Bash(gh pr merge:*)` | Tick the matching TODO.md line after a merge |
+| [`team-chief-context`](#team-chief-context) | SessionStart: `startup\|clear\|compact` | Load the team config, your chief notes and the issue board into a `chief` session |
+| [`team-context-budget`](#team-context-budget) | PostToolUse, wired per run by `team-dispatch` | Tell an unattended engineer to hand off at the context budget |
 
 ---
 
@@ -589,5 +591,44 @@ Ticks the matching `TODO.md` line after a PR merges.
 - `gh pr merge 154` ticks the TODO line that mentions PR 154.
 - Supports `--dry-run`.
 - Wiring notes: [`claude/skills/backlog/hook-install.md`](../claude/skills/backlog/hook-install.md).
+
+</details>
+
+### `team-chief-context`
+
+Loads the team's state into a `chief` session at start, `/clear` and compaction. See [Software team](team.md).
+
+| When it runs | SessionStart: `startup\|clear\|compact` |
+|---|---|
+| **Disable** | Remove the entry from `~/.claude/settings.json` |
+| **Source** | [`team-chief-context.sh`](../claude/hooks/team-chief-context.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Acts only when the input's `agent_type` is `chief` or `DNW_TEAM_ROLE=chief`; any other session gets no output.
+- One `additionalContext` with sections, each clipped (lines to 180 characters): team config summary, your `chief.md` (first 150 lines), the `memory_index` (80), today's `daily_log` section (60, or "no entry today"), and the board: open `ready` and `claimed:eng` issues in allowed repos, one line each, 40 at most.
+- Each `gh` call is killed after 4 seconds; the board then says `board unavailable`.
+- Missing config: one line naming where to copy `examples/team/` from.
+- Always exits 0. Sources `~/.local/bin/team-lib.sh`. Test: `tests/team_hooks_test.sh`.
+
+</details>
+
+### `team-context-budget`
+
+Warns an unattended engineer once, when its context reaches `handoff_ratio` of `context_window_tokens`, so it commits, writes a handoff and stops.
+
+| When it runs | PostToolUse, only in runs started by `team-dispatch` (the dispatcher adds it through the run's `--settings` file) |
+|---|---|
+| **Disable** | Not in your settings. Remove the hook from the settings file `write_settings` generates in [`bin/team-dispatch`](../bin/team-dispatch) |
+| **Source** | [`team-context-budget.sh`](../claude/hooks/team-context-budget.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Acts only when `DNW_TEAM_ROLE=eng`; otherwise prints nothing.
+- Reads the last assistant message's token usage from the transcript. At or over the ratio it prints a PostToolUse `additionalContext` telling the agent to hand off now, once per run (marker `.claude/team/budget-warned` in the worktree).
+- An unreadable transcript or config prints one stderr line and nothing else. Always exits 0. Sources `~/.local/bin/team-lib.sh`.
+- Test: `tests/team_hooks_test.sh`.
 
 </details>

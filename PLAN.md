@@ -1,8 +1,8 @@
 # PLAN
 
 ## Current State
-- Phase: claude-review phase 1 (policy in code, risk tiers, coverage ledger, no model approval) merged (#52, #58-#61)
-- Next: `review-pin-bump` the fleet (expect T2 PRs to need a human merge), then tune ask rules from real guard-log data
+- Phase: feat-36 software team (chief, engineers, librarian, scheduler) integrated and in review
+- Next: merge feat-36, then `team-schedule install` on the host and file the first `ready` issue
 - Blocked: nothing
 
 ## Outcome

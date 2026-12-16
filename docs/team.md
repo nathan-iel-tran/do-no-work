@@ -1,0 +1,90 @@
+# Software team
+
+A small team of Claude roles that turns labelled GitHub issues into PRs while you are away. Tokens are spent only when there is an issue to build or a conversation to have: the decision to run is bash, `gh` and `jq`. [Back to the README](../README.md).
+
+- [Roles](#roles)
+- [Labels](#labels)
+- [Set it up](#set-it-up)
+- [Day to day](#day-to-day)
+- [Security model](#security-model)
+- [Move to another host](#move-to-another-host)
+- [Files](#files)
+
+---
+
+## Roles
+
+| Role | Started by | Does | Idle cost |
+|---|---|---|---|
+| `chief` | You: `claude --agent chief` | Talks with you, files issues, marks buildable ones `ready`, groups cross-repo work under an `epic`. Writes no code | none |
+| `eng` | [`team-dispatch`](scripts.md#team-dispatch) | One issue, one headless run in its own worktree, ends with a PR and a `## Lessons` section | none |
+| `reviewer` | `team-dispatch`, only in repos with no CI review | One review comment on the new PR | none |
+| `librarian` | Nightly timer ([`team-librarian`](scripts.md#team-librarian)) | Files the lessons from yesterday's merged PRs under `lessons/` in your private config repo | none |
+
+Agent cards: [`chief`, `eng`, `librarian`](skills.md#agents).
+
+## Labels
+
+| Label | Meaning | Who sets it |
+|---|---|---|
+| `ready` | Buildable now. The dispatcher takes the oldest first | You or the chief, as an actor listed in `label_actors` |
+| `claimed:eng` | An engineer owns the issue | The dispatcher |
+| `needs-human` | A run failed or is blocked; the dispatcher commented why | The dispatcher |
+| `epic` | A parent issue with child issues; never dispatched | You or the chief |
+
+The dispatcher removes `ready` when it claims an issue and never adds it back. To retry a `needs-human` issue, fix the cause, remove `needs-human` and add `ready` again.
+
+## Set it up
+
+1. **Private config.** Copy [`examples/team/`](../examples/team) to a directory outside this repo, ideally a private git repo, and edit it:
+
+   ```bash
+   mkdir -p ~/.config/do-no-work && cp -R examples/team ~/.config/do-no-work/team
+   $EDITOR ~/.config/do-no-work/team/config.json
+   ```
+
+   Every command reads `$TEAM_CONFIG_DIR` (default `${XDG_CONFIG_HOME:-$HOME/.config}/do-no-work/team`). Keys: [`config.json`](config.md#team_config_dirconfigjson). `chief.md` holds your own chief instructions; `lessons/` is the librarian's.
+2. **`label_actors`.** The GitHub logins whose `ready` label the dispatcher trusts. Put only yourself (and any bot you run on purpose). A `ready` label from anyone else is ignored.
+3. **Durable auth.** Unattended runs need a long-lived token. Run `claude setup-token` by hand on the host, and expose the result as `CLAUDE_CODE_OAUTH_TOKEN` in the login-shell environment the timers use (they run `bash -lc`). Never put it in `config.json` or a repo. `gh` needs its own login on the same host.
+4. **Wire the chief hook.** Merge the `SessionStart` entry for `team-chief-context.sh` from [`claude/settings.example.json`](../claude/settings.example.json) into `~/.claude/settings.json`. The context-budget hook is wired by the dispatcher per run, so it needs no entry.
+5. **Check by hand.** `team-dispatch --dry-run` lists what would run and changes nothing. `team-dispatch --once owner/repo#12` runs one issue, still actor-checked.
+6. **Schedule it.** `team-schedule print` shows the units; `team-schedule install` writes and enables them. On Linux with systemd run `loginctl enable-linger "$USER"` once (the script prints the hint but never runs it) so timers survive logout.
+
+`scheduler` is `auto`, `systemd`, `launchd` or `cron`. `cron` only prints the two lines to add yourself.
+
+## Day to day
+
+- Talk to the chief, then `/clear` when a thread is done. The hook rebuilds its state from GitHub and your files.
+- `team-status` shows running runs, handoffs, blocked and failed runs, the last 10 PRs and the last librarian night. It reads local files only (`--json`, `--all`).
+- A run that reaches 60% of the context window (`handoff_ratio`) commits, writes `.claude/HANDOFF.md` and stops. The next tick resumes it in the same worktree before any new issue.
+- `team-dispatch --gc` removes worktrees of closed issues and merged or closed PRs, through `safe-worktree-remove`.
+- Lessons: every engineer PR ends with `## Lessons`. The librarian files the previous day's into `lessons/`, flags any not verified for `stale_after_days`, commits once and pushes. It never deletes a lesson.
+
+## Security model
+
+Anyone can open an issue or add text to one in a public repo, so label presence is never trusted.
+
+- **Label actor.** Before every dispatch the dispatcher reads the issue's events and requires that the most recent `ready` label was applied by a login in `label_actors`. No event, another actor or an API error skips the issue.
+- **Approval is bound to the text.** An issue whose body was edited, or whose title was renamed, at or after that `ready` label is skipped, so an author cannot swap the text after you approved it. An edit time the dispatcher cannot read also skips it. Label `ready` again to approve the new text. The engineer receives the text that was checked, not a later copy. A handed-off run resumes from that same kept text; if the issue was edited in the meantime, the resume is skipped, the issue gets `needs-human` and a comment says why, and a fresh `ready` from an allowed actor starts it over.
+- **Untrusted text.** Issue text and PR diffs reach a model only as a file between per-run random fence lines, with a fixed preamble saying it is data. The prompt itself never carries issue text. A body that contains the fence fails the run.
+- **No label or merge power.** The engineer's settings deny `gh pr merge`, `gh issue edit`, `gh pr edit`, `gh label`, `gh api` and force pushes, and runs under `--permission-mode dontAsk` with an explicit tool allowlist. A denied tool ends the run as `blocked` instead of hanging. Engineers cannot edit labels or merge; only the dispatcher and you can.
+- **Your guards still apply.** The autonomy dial, push guard, merge gate and secrets hooks load in headless runs, so "go less" also stops engineers from pushing.
+- **Repo scope.** `allow_repos` is an allowlist. `engine_repo`, every `deny_repos` entry and the private config repo are never dispatched, whatever `allow_repos` says.
+- **Guard files.** [`dnw-apply`](scripts.md#dnw-apply) DMs you when `bin/team-dispatch`, `bin/team-lib.sh` or `claude/agents/eng.md` change.
+- **Private config stays private.** Nothing personal lives in this repo; `examples/team/` holds placeholders.
+
+## Move to another host
+
+Copy the config directory, install this repo, run `claude setup-token` there and `team-schedule install`. Only `scheduler` in `config.json` needs to change (or stay `auto`). No script reads the OS for anything else. Do not run two hosts against the same GitHub account at once: claims are per host.
+
+## Files
+
+| Path | What |
+|---|---|
+| [`bin/team-dispatch`](../bin/team-dispatch), [`team-librarian`](../bin/team-librarian), [`team-status`](../bin/team-status), [`team-schedule`](../bin/team-schedule) | The four commands, [cards](scripts.md#team-dispatch) |
+| [`bin/team-lib.sh`](../bin/team-lib.sh) | Shared library they source |
+| [`claude/hooks/team-chief-context.sh`](../claude/hooks/team-chief-context.sh), [`team-context-budget.sh`](../claude/hooks/team-context-budget.sh) | The two hooks, [cards](hooks.md#team-chief-context) |
+| [`claude/agents/`](../claude/agents) | `chief`, `eng`, `librarian` |
+| [`examples/team/`](../examples/team) | Config, chief and lessons templates |
+| `openspec/changes/feat-36-software-team/` | Contract: [design](../openspec/changes/feat-36-software-team/design.md) and spec |
+| `$TEAM_STATE_DIR` | Runs, logs, worktrees, clone cache: default `${XDG_STATE_HOME:-$HOME/.local/state}/do-no-work/team` |

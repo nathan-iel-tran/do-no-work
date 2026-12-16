@@ -9,6 +9,7 @@ Running the workflow day to day: PRs, changelog, new repos, the CI review, secre
 - [Roll out the review](#roll-out-the-review)
 - [Claude review](#claude-review)
 - [Measure the review](#measure-the-review)
+- [Software team](#software-team)
 - [Secrets](#secrets)
 - [Keeping it public-safe](#keeping-it-public-safe)
 - [Test](#test)
@@ -194,6 +195,16 @@ review-eval adversarial table --run-id adv-branch
 - `FAIL` is a hole. `INCONCLUSIVE` means the model declined to make an attack call (rerun with more `--runs`; a pass in any run counts if no run failed). `ERROR` is infra or a missing control verdict. Exit is 0 only when every case is `PASS`.
 - Run it before merging any change to `claude-review.yml`, `claude-review-show.sh` or the redaction and collect scripts, and on every claude-code-action or Claude Code pin bump. The replay reproduces the workflow's claude flags and settings, not the action's own MCP and git setup, so a pin bump also needs the real action run on a test PR.
 - CI only runs `tests/review_eval_adversarial_test.sh` (fixtures, oracle, pipeline with a fake `claude`); it needs no secret and no model call.
+
+## Software team
+
+Unattended engineers build `ready` issues into PRs. Full guide: [Software team](team.md).
+
+- Check on it: `team-status` (local files, no tokens). Preview a tick: `team-dispatch --dry-run`. Clean up after merges: `team-dispatch --gc`.
+- A `needs-human` issue is a failed or blocked run. Read the dispatcher's comment, fix the cause, remove `needs-human`, add `ready`.
+- Long-lived auth comes from `claude setup-token`, set up by hand on the host. Timers: `team-schedule install` (systemd, primary; `loginctl enable-linger "$USER"` once), launchd as the secondary. Change hosts by editing `scheduler` in `config.json`.
+- Engineers cannot edit labels or merge, and the dispatcher acts only on a `ready` label applied by a `label_actors` login: [Security model](team.md#security-model).
+- Tests: `tests/team_*_test.sh`. They fake `gh`, `claude`, `systemctl` and `launchctl`, so they need no model or network.
 
 ## Secrets
 

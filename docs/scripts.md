@@ -226,7 +226,7 @@ Installs merged main onto this machine, and alerts you when a guard hook changed
 
 Output: `applied 1a2b3c4..5d6e7f8, 3 files changed, overlay seeded no, guard change no, doctor 0 fail / 1 warn`.
 
-**Guard alert.** If `autonomy-gate.sh`, `autonomy_gate.py`, `autonomy-toggle.sh`, `gate-self-merge.sh`, `openspec-autonomy.sh`, `push-guard.py` or `settings.example.json` changed since the last applied commit:
+**Guard alert.** If `autonomy-gate.sh`, `autonomy_gate.py`, `autonomy-toggle.sh`, `gate-self-merge.sh`, `openspec-autonomy.sh`, `push-guard.py`, `settings.example.json`, or a software-team file that decides what an unattended agent may do (`bin/team-dispatch`, `bin/team-lib.sh`, `claude/agents/eng.md`) changed since the last applied commit:
 
 - it appends `<ISO time> <old>..<new> <files>` to `audit.log` in the same state dir
 - it DMs you `do-no-work applied <old>..<new>: guard hooks changed: <files>. Audit: <path>` through `claude-notify.sh --message`
@@ -369,6 +369,136 @@ Starts the real Chrome DevTools MCP only in your UI repos, and a no-tool stub el
 - In `~/Github/site-ui` it starts Chrome. In any other repo it answers `initialize` and `tools/list` with nothing.
 - `CHROME_MCP_REPO_GLOB`: a `case` pattern, default `$HOME/Github/*-ui*`.
 - `CHROME_BIN`: Chrome binary.
+
+</details>
+
+### `team-dispatch`
+
+One tick of the software team dispatcher: claims trusted `ready` issues and starts a headless engineer on each. See [Software team](team.md).
+
+| When it runs | A timer every `dispatch_every_minutes` ([`team-schedule`](#team-schedule)), or by hand |
+|---|---|
+| **Disable** | `team-schedule remove`, or stop the timer |
+| **Source** | [`bin/team-dispatch`](../bin/team-dispatch) |
+
+<details>
+<summary>Details and examples</summary>
+
+`team-dispatch [--dry-run] [--once <owner/repo#n>] [--gc]`
+
+1. Takes a lock, then reaps finished or timed-out runs and finalises their records.
+2. Searches open `ready` issues in the `owners`, drops disallowed repos and issues labelled `epic`, `claimed:eng` or `needs-human`.
+3. Requires the latest `ready` label event to come from a `label_actors` login, and the issue body and title to be unedited since that event (an edit needs a fresh `ready` from an allowed actor).
+4. Resumes handed-off runs first (from the issue text kept at claim time; an issue edited since gets `needs-human` instead), then the oldest new issues, up to `concurrency`.
+5. Claims (`claimed:eng` replaces `ready`), makes a worktree, writes the issue as a fenced file and starts `claude -p --agent eng` detached.
+6. Finalises a finished run from its `result.json` (`pr`, `handoff`, `blocked`, or `failed`), checks the PR body has `## Lessons`, comments and adds `needs-human` on failure, and runs the reviewer once on repos with no CI review.
+
+| Flag | Meaning |
+|---|---|
+| `--dry-run` | Print what would be resumed or claimed; change nothing |
+| `--once owner/repo#n` | Only this issue; still actor-checked |
+| `--gc` | Remove worktrees of closed issues and merged or closed PRs |
+
+Exit: 0 done (including nothing to do), 1 the tick logged an error and finished the rest, 2 config or usage error, 3 another tick holds the lock.
+
+Needs `gh`, `jq`, `claude`, `$TEAM_CONFIG_DIR/config.json` and [`team-lib.sh`](#team-libsh). State is under `$TEAM_STATE_DIR`. Test: `tests/team_dispatch_test.sh`.
+
+</details>
+
+### `team-librarian`
+
+Nightly curator of lessons from merged PRs. See [Software team](team.md).
+
+| When it runs | A timer at `librarian_at` (default 02:30), or by hand |
+|---|---|
+| **Disable** | `team-schedule remove`, or stop the timer |
+| **Source** | [`bin/team-librarian`](../bin/team-librarian) |
+
+<details>
+<summary>Details and examples</summary>
+
+`team-librarian [--dry-run] [--date YYYY-MM-DD]`
+
+- `--date` is the merge day to collect and defaults to yesterday in the host's local timezone (`TZ` is honoured). The record and daily-log line use the day the run happens.
+- Needs `$TEAM_CONFIG_DIR` to be a clean git repo. Pulls with rebase, collects the `## Lessons` sections of PRs merged that day in allowed repos, and runs `claude -p --agent librarian` there with the lessons as fenced data.
+- Accepts changes under `lessons/` only; anything else exits 1 and leaves the tree for you.
+- Every night, with or without lessons, flags each lesson whose `last_verified` is older than `stale_after_days` with `stale: true`. Lessons are never deleted.
+- One commit `librarian: +N lessons, N merged, N flagged stale`, then `git pull --rebase` and a plain push. A rebase conflict aborts the rebase, keeps the commit local, DMs you and exits 1.
+- Runs `reindex_command` when set, appends a line to today's `daily_log` section when set, and writes `$TEAM_STATE_DIR/librarian/<run date>.json`.
+
+Exit: 0 done or nothing to do, 1 failure, 2 config or usage error. Test: `tests/team_librarian_test.sh`.
+
+</details>
+
+### `team-status`
+
+Zero-token view of software team runs. See [Software team](team.md).
+
+| When it runs | By hand |
+|---|---|
+| **Disable** | Don't call it |
+| **Source** | [`bin/team-status`](../bin/team-status) |
+
+<details>
+<summary>Details and examples</summary>
+
+`team-status [--json] [--all]`
+
+- Reads `$TEAM_STATE_DIR` only. It never calls `gh` or `claude`.
+- Order: running, handoff, blocked, failed, then the last 10 `pr` runs (`--all` for every one), then the last librarian night.
+- One line per run: `status  owner/repo#n  runs=N  age  pr-or-reason`. `--json` prints the records as one array, each with an `alive` boolean.
+
+Exit: 0 ok, 1 an unreadable record, 2 usage error or no state directory. Test: `tests/team_status_test.sh`.
+
+</details>
+
+### `team-schedule`
+
+Renders, installs and removes the timers for the dispatcher and the librarian from `config.json`. See [Software team](team.md#set-it-up).
+
+| When it runs | By hand, once per host |
+|---|---|
+| **Disable** | `team-schedule remove` |
+| **Source** | [`bin/team-schedule`](../bin/team-schedule) |
+
+<details>
+<summary>Details and examples</summary>
+
+`team-schedule <print|install|remove|status>`
+
+| `scheduler` | Writes |
+|---|---|
+| `systemd` | `~/.config/systemd/user/dnw-team-{dispatch,librarian}.{service,timer}`, then `daemon-reload` and `enable --now`. The dispatch timer uses `OnActiveSec` and `OnUnitActiveSec`; only the librarian timer uses `OnCalendar` with `Persistent=true`. The dispatch service sets `KillMode=process` so detached engineer runs outlive the tick |
+| `launchd` | Two plists under `~/Library/LaunchAgents` (`StartInterval` with `AbandonProcessGroup`, and `StartCalendarInterval`), bootstrapped into `gui/<uid>` |
+| `cron` | Prints two crontab lines; never edits the crontab |
+| `auto` (default) | `launchd` on Darwin, else `systemd` when `systemctl --user` answers, else `cron` |
+
+- `print` writes to stdout and changes nothing. `status` lists the timers.
+- Units run `bash -lc` with `TEAM_CONFIG_DIR` set, so `gh`, `claude` and `jq` resolve as in your shell.
+- On systemd it prints the `loginctl enable-linger` hint when linger is off. It never runs privileged commands.
+- Templates are heredocs in the script, so copy-mode installs need no checkout.
+
+Exit: 0 ok, 1 failure, 2 usage or config error. Test: `tests/team_schedule_test.sh`.
+
+</details>
+
+### `team-lib.sh`
+
+Shared library the four team commands and both team hooks source. Not a command.
+
+| When it runs | Sourced, never executed |
+|---|---|
+| **Disable** | Not applicable |
+| **Source** | [`bin/team-lib.sh`](../bin/team-lib.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Installs to `~/.local/bin/team-lib.sh` like every `bin/` file, and stays mode 644: `install.sh` does not mark `bin/*.sh` executable.
+- Config: `team_config_load` validates `$TEAM_CONFIG_DIR/config.json` and exits 2 with `team: config: <reason>` on any problem; `team_cfg` reads a value; `team_repo_allowed` applies `allow_repos` and the permanent denials.
+- State: `team_state_dir`, `team_key`, `team_record` (atomic run-record update), `team_lock_acquire` and `team_lock_release` (a `mkdir` lock, so it works on macOS).
+- Fences: `team_fence` makes a random token; `team_fenced_file` writes a file between fence lines and returns `TEAM_EXIT_FENCE_COLLISION` (4) when the text contains the token.
+- Test: `tests/team_lib_test.sh`.
 
 </details>
 

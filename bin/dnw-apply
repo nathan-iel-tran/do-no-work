@@ -9,9 +9,10 @@
 # origin/<default>. Fast-forwards, seeds the overlay once from the newest ~/.dotfiles-backup/*
 # if no overlay exists, runs install.sh (copy mode if the existing install is copy mode), runs
 # dnw-doctor, then records HEAD in ${XDG_STATE_HOME:-~/.local/state}/do-no-work/applied.
-# If guard hooks or deny rules changed since the recorded commit, appends to audit.log in that
-# directory and DMs the owner via claude-notify.sh --message. The first run (no recorded commit)
-# never alerts. Exit: doctor's code (0 ok, 1 fails), 2 on refusal.
+# If guard hooks, deny rules or the software-team files that bound an unattended agent
+# (bin/team-dispatch, bin/team-lib.sh, claude/agents/eng.md) changed since the recorded commit,
+# appends to audit.log in that directory and DMs the owner via claude-notify.sh --message.
+# The first run (no recorded commit) never alerts. Exit: doctor's code (0 ok, 1 fails), 2 on refusal.
 set -euo pipefail
 
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/do-no-work"
@@ -25,7 +26,10 @@ claude/hooks/guard_log.py
 claude/hooks/openspec-autonomy.sh
 claude/hooks/push-guard.py
 claude/hooks/worktree-guard.sh
-claude/settings.example.json"
+claude/settings.example.json
+bin/team-dispatch
+bin/team-lib.sh
+claude/agents/eng.md"
 DRY=0
 REPO=""
 DEFAULT=""

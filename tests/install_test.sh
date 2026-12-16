@@ -4,6 +4,8 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
+sourced_libs_executable() { (cd "$REPO" && for f in bin/*.sh; do [ ! -x "$f" ] || printf '%s\n' "$f"; done); }
+
 run_mode() {
   local mode="$1" home
   home="$(mktemp -d)"
@@ -17,6 +19,9 @@ run_mode() {
   check "command installed"     "[ -e '$home/.claude/commands/log.md' ]"
   check "skill installed"       "[ -e '$home/.claude/skills/tighten/SKILL.md' ]"
   check "bin script installed"  "[ -x '$home/.local/bin/safe-worktree-remove' ]"
+  check "sourced lib installed beside the scripts" "[ -f '$home/.local/bin/team-lib.sh' ]"
+  check "team hooks find the lib at the path they source" "HOME='$home' bash -c '. \"\$HOME/.local/bin/team-lib.sh\" && type team_config_load >/dev/null'"
+  check "install does not make sourced libs executable in the checkout" "[ -z \"\$(sourced_libs_executable)\" ]"
   check "CLAUDE.md from template" "grep -q '<NAME>' '$home/CLAUDE.md'"
   check "gitconfig.local written" "grep -q 'test@example.com' '$home/.gitconfig.local'"
   check "rc sources dotfiles"   "grep -qs 'dotfiles.sh' '$home/.bashrc' '$home/.bash_profile'"

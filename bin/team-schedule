@@ -1,0 +1,495 @@
+#!/bin/bash
+# Render, install, remove or show the timers that run the software team's
+# dispatcher (every dispatch_every_minutes) and nightly librarian (librarian_at).
+#
+# Usage: team-schedule <print|install|remove|status>
+#
+#   print    write the units to stdout; changes nothing
+#   install  write the units and enable the timers (cron: print the lines)
+#   remove   disable the timers and delete the units (cron: nothing to do)
+#   status   show the timers and, on systemd, whether lingering is on
+#
+# The `scheduler` key of $TEAM_CONFIG_DIR/config.json picks the host type:
+#   systemd  user units under ${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user (primary)
+#   launchd  LaunchAgents under ~/Library/LaunchAgents (secondary)
+#   cron     prints two crontab lines and never edits the crontab
+#   auto     launchd on Darwin, else systemd when `systemctl --user` answers, else cron
+# Units run `bash -lc '<bin dir>/team-dispatch'` with TEAM_CONFIG_DIR set explicitly.
+# Exit 0 ok, 1 failure, 2 usage or config error.
+set -uo pipefail
+
+# shellcheck source=bin/team-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/team-lib.sh"
+
+SYSTEMD_UNITS=(dnw-team-dispatch.service dnw-team-dispatch.timer dnw-team-librarian.service dnw-team-librarian.timer)
+SYSTEMD_TIMERS=(dnw-team-dispatch.timer dnw-team-librarian.timer)
+LAUNCHD_LABELS=(dev.do-no-work.team-dispatch dev.do-no-work.team-librarian)
+
+CMD=""
+SCHEDULER=""
+BIN_DIR=""
+CONFIG_DIR=""
+STATE_PATH=""
+EVERY=""
+AT=""
+
+usage() {
+  cat <<'USAGE'
+Usage: team-schedule <print|install|remove|status>
+Render, install, remove or show the timers for the team dispatcher and librarian.
+The scheduler (systemd, launchd, cron or auto) and the intervals come from config.json.
+  print    write the units to stdout; changes nothing
+  install  write the units and enable the timers (cron: print the lines)
+  remove   disable the timers and delete the units
+  status   show the timers
+Exit 0 ok, 1 failure, 2 usage or config error.
+USAGE
+}
+
+say() { echo "team-schedule: $*" >&2; }
+
+parse_args() {
+  case "${1:-}" in
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    print | install | remove | status) CMD="$1" ;;
+    "")
+      usage >&2
+      exit 2
+      ;;
+    *)
+      say "unknown subcommand: $1"
+      usage >&2
+      exit 2
+      ;;
+  esac
+  shift
+  if [ $# -gt 0 ]; then
+    say "unexpected argument: $1"
+    usage >&2
+    exit 2
+  fi
+}
+
+systemd_answers() {
+  command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1
+}
+
+resolve_scheduler() {
+  local configured os
+  configured="$(team_cfg .scheduler)" || return $?
+  if [ "$configured" != auto ]; then
+    printf '%s\n' "$configured"
+    return 0
+  fi
+  os="$(uname -s)" || {
+    say "uname -s failed; set scheduler in config.json instead of auto"
+    return 1
+  }
+  if [ "$os" = Darwin ]; then
+    configured=launchd
+  elif systemd_answers; then
+    configured=systemd
+  else
+    configured=cron
+  fi
+  say "scheduler $configured (auto)"
+  printf '%s\n' "$configured"
+}
+
+safe_path() {
+  case "$2" in
+    /*) ;;
+    *)
+      say "$1 must be an absolute path to go into a unit, got '$2'"
+      return 1
+      ;;
+  esac
+  case "$2" in
+    *[!A-Za-z0-9._/+@:=,-]*)
+      say "$1 '$2' has characters a unit or crontab line cannot carry safely (allowed: letters, digits and ._/+@:=,-)"
+      return 1
+      ;;
+  esac
+}
+
+load_settings() {
+  EVERY="$(team_cfg .dispatch_every_minutes)" || return $?
+  AT="$(team_cfg .librarian_at)" || return $?
+  BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || return 1
+  CONFIG_DIR="$TEAM_CONFIG_DIR"
+  safe_path TEAM_CONFIG_DIR "$CONFIG_DIR" || return 2
+  safe_path "bin directory" "$BIN_DIR" || return 2
+}
+
+need_cmd() {
+  command -v "$1" >/dev/null 2>&1 && return 0
+  say "$1 not found on PATH (scheduler is $SCHEDULER; change scheduler in config.json to target another host type)"
+  return 1
+}
+
+need_scripts() {
+  local name
+  for name in team-dispatch team-librarian; do
+    [ -x "$BIN_DIR/$name" ] && continue
+    say "$BIN_DIR/$name is missing or not executable; install the team scripts first"
+    return 1
+  done
+}
+
+run_checked() {
+  local what="$1" out
+  shift
+  out="$("$@" 2>&1)" || {
+    say "$what failed: $out"
+    return 1
+  }
+  [ -z "$out" ] || printf '%s\n' "$out"
+}
+
+write_file() {
+  local dst="$1" tmp
+  tmp="$dst.tmp.$$"
+  render "$2" "$3" >"$tmp" || {
+    rm -f "$tmp"
+    say "cannot write $dst"
+    return 1
+  }
+  if [ -f "$dst" ] && cmp -s "$tmp" "$dst"; then
+    rm -f "$tmp"
+    echo "unchanged $dst"
+    return 0
+  fi
+  mv "$tmp" "$dst" || return 1
+  echo "wrote $dst"
+}
+
+render() {
+  case "$1" in
+    systemd) render_systemd "$2" ;;
+    launchd) render_launchd "$2" ;;
+    *)
+      say "nothing to render for scheduler $1"
+      return 1
+      ;;
+  esac
+}
+
+print_block() {
+  printf '==> %s <==\n' "$1"
+  render "$2" "$3" || return 1
+  printf '\n'
+}
+
+hour_of() { printf '%s\n' "$((10#${AT%%:*}))"; }
+minute_of() { printf '%s\n' "$((10#${AT##*:}))"; }
+
+systemd_dir() { printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"; }
+
+unit_service() {
+  cat <<EOF
+[Unit]
+Description=do-no-work $1
+
+[Service]
+Type=oneshot
+Environment=TEAM_CONFIG_DIR=$CONFIG_DIR
+ExecStart=/usr/bin/env bash -lc '$BIN_DIR/$2'
+EOF
+  [ -z "${3:-}" ] || printf '%s\n' "$3"
+}
+
+unit_dispatch_timer() {
+  cat <<EOF
+[Unit]
+Description=do-no-work team dispatcher timer
+
+[Timer]
+OnActiveSec=1min
+OnUnitActiveSec=${EVERY}min
+
+[Install]
+WantedBy=timers.target
+EOF
+}
+
+unit_librarian_timer() {
+  cat <<EOF
+[Unit]
+Description=do-no-work team librarian timer
+
+[Timer]
+OnCalendar=*-*-* $AT:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+}
+
+render_systemd() {
+  case "$1" in
+    # KillMode=process lets the detached engineer runs outlive the tick: https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html
+    dnw-team-dispatch.service) unit_service "team dispatcher tick" team-dispatch KillMode=process ;;
+    dnw-team-librarian.service) unit_service "team librarian run" team-librarian ;;
+    dnw-team-dispatch.timer) unit_dispatch_timer ;;
+    dnw-team-librarian.timer) unit_librarian_timer ;;
+    *)
+      say "no template for unit $1"
+      return 1
+      ;;
+  esac
+}
+
+linger_hint() {
+  local user out
+  user="$(id -un)" || return 1
+  if ! command -v loginctl >/dev/null 2>&1; then
+    say "loginctl not found; cannot tell whether lingering is on, so timers may stop at logout"
+    return 0
+  fi
+  out="$(loginctl show-user "$user" -p Linger 2>&1)" || {
+    say "cannot read the linger state of $user: $out"
+    return 0
+  }
+  [ "$out" = "Linger=yes" ] && return 0
+  say "lingering is off for $user, so the timers stop when you log out. Run once: loginctl enable-linger $user"
+}
+
+print_systemd() {
+  local unit dir
+  dir="$(systemd_dir)"
+  for unit in "${SYSTEMD_UNITS[@]}"; do
+    print_block "$dir/$unit" systemd "$unit" || return 1
+  done
+}
+
+install_systemd() {
+  local unit dir
+  need_cmd systemctl && need_scripts || return 1
+  dir="$(systemd_dir)"
+  mkdir -p "$dir" || return 1
+  for unit in "${SYSTEMD_UNITS[@]}"; do
+    write_file "$dir/$unit" systemd "$unit" || return 1
+  done
+  run_checked "systemctl --user daemon-reload" systemctl --user daemon-reload || return 1
+  run_checked "systemctl --user enable --now ${SYSTEMD_TIMERS[*]}" systemctl --user enable --now "${SYSTEMD_TIMERS[@]}" || return 1
+  linger_hint
+}
+
+remove_systemd() {
+  local unit dir found=0
+  dir="$(systemd_dir)"
+  for unit in "${SYSTEMD_UNITS[@]}"; do
+    [ -e "$dir/$unit" ] && found=1
+  done
+  if [ "$found" -eq 0 ]; then
+    echo "nothing to remove: no dnw-team units in $dir"
+    return 0
+  fi
+  need_cmd systemctl || return 1
+  for unit in "${SYSTEMD_TIMERS[@]}"; do
+    [ -e "$dir/$unit" ] || continue
+    run_checked "systemctl --user disable --now $unit" systemctl --user disable --now "$unit" || return 1
+  done
+  for unit in "${SYSTEMD_UNITS[@]}"; do
+    rm -f "$dir/$unit" || return 1
+    echo "removed $dir/$unit"
+  done
+  run_checked "systemctl --user daemon-reload" systemctl --user daemon-reload
+}
+
+status_systemd() {
+  need_cmd systemctl || return 1
+  run_checked "systemctl --user list-timers" systemctl --user --no-pager list-timers 'dnw-team-*' || return 1
+  linger_hint
+}
+
+launchd_dir() { printf '%s\n' "$HOME/Library/LaunchAgents"; }
+
+launchd_prepare() {
+  STATE_PATH="$(team_state_path)" || return 1
+  safe_path "state directory" "$STATE_PATH" || return 2
+}
+
+plist_head() {
+  cat <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>dev.do-no-work.team-$1</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/env</string>
+    <string>bash</string>
+    <string>-lc</string>
+    <string>$BIN_DIR/team-$1</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>TEAM_CONFIG_DIR</key>
+    <string>$CONFIG_DIR</string>
+  </dict>
+EOF
+}
+
+plist_tail() {
+  cat <<EOF
+  <key>StandardOutPath</key>
+  <string>$STATE_PATH/launchd-$1.log</string>
+  <key>StandardErrorPath</key>
+  <string>$STATE_PATH/launchd-$1.log</string>
+</dict>
+</plist>
+EOF
+}
+
+render_launchd() {
+  case "$1" in
+    dev.do-no-work.team-dispatch)
+      plist_head dispatch
+      printf '  <key>StartInterval</key>\n  <integer>%s</integer>\n' "$((EVERY * 60))"
+      # AbandonProcessGroup lets the detached engineer runs outlive the tick: launchd.plist(5)
+      printf '  <key>AbandonProcessGroup</key>\n  <true/>\n'
+      plist_tail dispatch
+      ;;
+    dev.do-no-work.team-librarian)
+      plist_head librarian
+      printf '  <key>StartCalendarInterval</key>\n  <dict>\n    <key>Hour</key>\n    <integer>%s</integer>\n    <key>Minute</key>\n    <integer>%s</integer>\n  </dict>\n' \
+        "$(hour_of)" "$(minute_of)"
+      plist_tail librarian
+      ;;
+    *)
+      say "no template for agent $1"
+      return 1
+      ;;
+  esac
+}
+
+launchd_loaded() { launchctl print "gui/$(id -u)/$1" >/dev/null 2>&1; }
+
+print_launchd() {
+  local label dir
+  launchd_prepare || return $?
+  dir="$(launchd_dir)"
+  for label in "${LAUNCHD_LABELS[@]}"; do
+    print_block "$dir/$label.plist" launchd "$label" || return 1
+  done
+}
+
+install_launchd() {
+  local label dir uid
+  launchd_prepare || return $?
+  need_cmd launchctl && need_scripts || return 1
+  dir="$(launchd_dir)"
+  uid="$(id -u)" || return 1
+  mkdir -p "$dir" || return 1
+  team_state_dir >/dev/null || return 1
+  for label in "${LAUNCHD_LABELS[@]}"; do
+    write_file "$dir/$label.plist" launchd "$label" || return 1
+    if launchd_loaded "$label"; then
+      run_checked "launchctl bootout $label" launchctl bootout "gui/$uid/$label" || return 1
+    fi
+    run_checked "launchctl bootstrap $label" launchctl bootstrap "gui/$uid" "$dir/$label.plist" || return 1
+  done
+}
+
+remove_launchd() {
+  local label dir uid
+  need_cmd launchctl || return 1
+  dir="$(launchd_dir)"
+  uid="$(id -u)" || return 1
+  for label in "${LAUNCHD_LABELS[@]}"; do
+    if launchd_loaded "$label"; then
+      run_checked "launchctl bootout $label" launchctl bootout "gui/$uid/$label" || return 1
+    fi
+    if [ -e "$dir/$label.plist" ]; then
+      rm -f "$dir/$label.plist" || return 1
+      echo "removed $dir/$label.plist"
+    fi
+  done
+}
+
+status_launchd() {
+  local label
+  need_cmd launchctl || return 1
+  for label in "${LAUNCHD_LABELS[@]}"; do
+    if launchd_loaded "$label"; then
+      echo "$label: loaded"
+    else
+      echo "$label: not loaded"
+    fi
+  done
+}
+
+cron_dispatch_fields() {
+  local n="$EVERY"
+  if [ "$n" -le 60 ] && [ $((60 % n)) -eq 0 ]; then
+    if [ "$n" -eq 60 ]; then echo "0 * * * *"; else echo "*/$n * * * *"; fi
+  elif [ "$n" -le 1440 ] && [ $((n % 60)) -eq 0 ] && [ $((24 % (n / 60))) -eq 0 ]; then
+    echo "0 */$((n / 60)) * * *"
+  else
+    say "cron cannot express dispatch_every_minutes=$n (use a divisor of 60, or a multiple of 60 that divides 24 hours)"
+    return 2
+  fi
+}
+
+print_cron() {
+  local fields
+  fields="$(cron_dispatch_fields)" || return $?
+  cat <<EOF
+# do-no-work team dispatcher (every $EVERY minutes)
+$fields TEAM_CONFIG_DIR=$CONFIG_DIR /usr/bin/env bash -lc '$BIN_DIR/team-dispatch'
+# do-no-work team librarian (daily at $AT)
+$(minute_of) $(hour_of) * * * TEAM_CONFIG_DIR=$CONFIG_DIR /usr/bin/env bash -lc '$BIN_DIR/team-librarian'
+EOF
+}
+
+install_cron() {
+  print_cron || return $?
+  say "scheduler cron: team-schedule never edits the crontab; add these lines with 'crontab -e'"
+}
+
+remove_cron() {
+  echo "nothing to remove: team-schedule never edits the crontab; delete the do-no-work team lines with 'crontab -e'"
+}
+
+status_cron() {
+  echo "cron is not managed by team-schedule; see 'crontab -l' for the do-no-work team lines"
+}
+
+run_action() {
+  case "$CMD $SCHEDULER" in
+    "print systemd") print_systemd ;;
+    "install systemd") install_systemd ;;
+    "remove systemd") remove_systemd ;;
+    "status systemd") status_systemd ;;
+    "print launchd") print_launchd ;;
+    "install launchd") install_launchd ;;
+    "remove launchd") remove_launchd ;;
+    "status launchd") status_launchd ;;
+    "print cron") print_cron ;;
+    "install cron") install_cron ;;
+    "remove cron") remove_cron ;;
+    "status cron") status_cron ;;
+    *)
+      say "no action for '$CMD' on scheduler '$SCHEDULER'"
+      return 1
+      ;;
+  esac
+}
+
+main() {
+  parse_args "$@"
+  team_config_load || exit $?
+  SCHEDULER="$(resolve_scheduler)" || exit $?
+  load_settings || exit $?
+  run_action
+  exit $?
+}
+
+main "$@"

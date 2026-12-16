@@ -1,0 +1,192 @@
+#!/bin/bash
+# Zero-token view of the software team's runs. Reads local state files only:
+# never calls gh or claude, never writes.
+#
+# Usage: team-status [--json] [--all]
+#
+#   one line per run: status  owner/repo#n  runs=N  age  pr-or-reason
+#   order: running, handoff, blocked, failed, other, then the last 10 pr runs
+#   (all with --all), newest first within each group; then the last librarian night
+#   age: time since start for a running run, since the end for the rest
+#   --json  print the records as one array, each with an "alive" boolean
+#
+# State dir: $TEAM_STATE_DIR, else ${XDG_STATE_HOME:-$HOME/.local/state}/do-no-work/team
+# Exit 0 ok, 1 an unreadable record (the rest is still printed), 2 usage or no state dir.
+set -uo pipefail
+
+# shellcheck source=bin/team-lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/team-lib.sh"
+
+JSON=0
+ALL=0
+STATE=""
+BAD=0
+RECORDS=""
+
+usage() {
+  cat <<'USAGE'
+Usage: team-status [--json] [--all]
+Zero-token view of software team runs, read from the state directory only.
+  --json   print the run records as one JSON array, each with an "alive" boolean
+  --all    list every pr run, not just the last 10
+Exit 0 ok, 1 unreadable record, 2 usage error or no state directory.
+USAGE
+}
+
+die() {
+  echo "team-status: $*" >&2
+  exit 2
+}
+
+parse_args() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      --json) JSON=1 ;;
+      --all) ALL=1 ;;
+      -*) die "unknown flag: $1 (see --help)" ;;
+      *) die "unexpected argument: $1 (see --help)" ;;
+    esac
+    shift
+  done
+}
+
+pid_alive() {
+  local file="$1" pid
+  [ -f "$file" ] || return 1
+  pid="$(cat "$file")" || return 1
+  case "$pid" in '' | *[!0-9]*) return 1 ;; esac
+  kill -0 "$pid" 2>/dev/null
+}
+
+last_line() {
+  [ -f "$1" ] || return 0
+  tail -n 1 "$1"
+}
+
+emit_record() {
+  local file="$1" key alive=false tail_line line
+  key="$(basename "$file" .json)"
+  if pid_alive "$STATE/runs/$key.pid"; then
+    alive=true
+  fi
+  tail_line="$(last_line "$STATE/runs/$key.log")" || {
+    BAD=1
+    tail_line=""
+  }
+  line="$(jq -c --arg key "$key" --argjson alive "$alive" --arg tail "$tail_line" \
+    'if type != "object" then error("not a JSON object") else . + {alive: $alive, _key: $key, _tail: $tail} end' \
+    "$file")" || {
+    echo "team-status: unreadable record $file" >&2
+    BAD=1
+    return
+  }
+  RECORDS="$RECORDS$line"$'\n'
+}
+
+collect_records() {
+  local file
+  for file in "$STATE"/runs/*.json; do
+    [ -e "$file" ] || continue
+    emit_record "$file"
+  done
+}
+
+# shellcheck disable=SC2016 # jq program: the dollar variables belong to jq
+SELECT_PROGRAM='
+def rank: {"running":0,"handoff":1,"blocked":2,"failed":3,"pr":5}[(.status // "") | tostring] // 4;
+def stamp: ((.ended // .started // "") | try fromdateiso8601 catch 0);
+sort_by([rank, -stamp, ._key]) as $all
+| ($all | map(select(rank != 5))) + ($all | map(select(rank == 5)) | if $showall then . else .[0:10] end)
+'
+
+# shellcheck disable=SC2016 # jq program: the dollar variables belong to jq
+TEXT_PROGRAM='
+def clean: tostring | gsub("[[:cntrl:]]"; " ");
+def clip: .[0:120];
+def age:
+  (if .status == "running" then .started else (.ended // .started) end) as $t
+  | (try ($t | fromdateiso8601) catch null) as $s
+  | if $s == null then "?"
+    else ($now - $s | if . < 0 then 0 else . end) as $d
+      | if $d < 60 then "\($d | floor)s"
+        elif $d < 3600 then "\($d / 60 | floor)m"
+        elif $d < 86400 then "\($d / 3600 | floor)h"
+        else "\($d / 86400 | floor)d" end
+    end;
+def detail:
+  (if .status == "failed" or .status == "blocked" then [.reason, .pr] else [.pr, .reason] end
+    | map(select(. != null and . != "") | clean) | join(" ")) as $main
+  | if $main != "" then $main
+    elif .status == "running" and (.alive | not) then "(pid gone) " + (._tail // "" | clean)
+    else (._tail // "" | clean) end;
+.[]
+| [(.status // "unknown" | clean),
+   (if .repo != null and .issue != null then "\(.repo)#\(.issue)" else ._key end | clean),
+   "\(.runs // 0)", age, (detail | clip | sub("\\s+$"; ""))]
+| @tsv
+'
+
+print_text() {
+  local status ref runs age detail
+  while IFS=$'\t' read -r status ref runs age detail; do
+    if [ -n "$detail" ]; then
+      printf '%-7s  %s  runs=%s  %s  %s\n' "$status" "$ref" "$runs" "$age" "$detail"
+    else
+      printf '%-7s  %s  runs=%s  %s\n' "$status" "$ref" "$runs" "$age"
+    fi
+  done
+}
+
+print_runs() {
+  local selected="$1" now count
+  count="$(jq 'length' <<<"$selected")" || return 1
+  if [ "$JSON" -eq 1 ]; then
+    jq -c 'map(del(._key, ._tail))' <<<"$selected"
+    return
+  fi
+  if [ "$count" -eq 0 ]; then
+    echo "no runs"
+    return
+  fi
+  now="$(date +%s)"
+  jq -r --argjson now "$now" "$TEXT_PROGRAM" <<<"$selected" | print_text
+}
+
+print_librarian() {
+  local file last="" line
+  for file in "$STATE"/librarian/*.json; do
+    [ -e "$file" ] || continue
+    last="$file"
+  done
+  if [ -z "$last" ]; then
+    echo "librarian  none yet"
+    return
+  fi
+  line="$(jq -r 'if type != "object" then error("not a JSON object") else
+      to_entries
+      | map(select(.value | type | IN("string", "number", "boolean")) | "\(.key)=\(.value)")
+      | join(" ") | gsub("[[:cntrl:]]"; " ") | .[0:200] end' "$last")" || {
+    echo "team-status: unreadable record $last" >&2
+    BAD=1
+    return
+  }
+  printf 'librarian  %s  %s\n' "$(basename "$last" .json)" "$line"
+}
+
+main() {
+  local selected
+  parse_args "$@"
+  STATE="$(team_state_path)" || exit 1
+  [ -d "$STATE" ] || die "state dir $STATE does not exist"
+  collect_records
+  selected="$(jq -sc --argjson showall "$([ "$ALL" -eq 1 ] && echo true || echo false)" "$SELECT_PROGRAM" <<<"$RECORDS")" || exit 1
+  print_runs "$selected" || exit 1
+  [ "$JSON" -eq 1 ] || print_librarian
+  exit "$BAD"
+}
+
+main "$@"
