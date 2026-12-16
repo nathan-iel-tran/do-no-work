@@ -21,7 +21,7 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 | `eng` | [`team-dispatch`](scripts.md#team-dispatch) | One issue, one headless run in its own worktree, ends with a PR and a `## Lessons` section | none |
 | `reviewer` | `team-dispatch`, only in repos with no CI review | One review comment on the new PR | none |
 | `librarian` | Nightly timer ([`team-librarian`](scripts.md#team-librarian)) | Files the lessons from yesterday's merged PRs under `lessons/` in your private config repo | none |
-| `miner` | Weekly timer ([`team-miner`](scripts.md#team-miner)) | Groups the week's corrections into classes. Read-only; the script files the draft issues | none |
+| `miner` | Weekly timer ([`team-miner`](scripts.md#team-miner)) | Groups the week's corrections into classes. No tools; the script files the draft issues | none |
 
 Agent cards: [`chief`, `eng`, `librarian`, `miner`](skills.md#agents).
 
@@ -88,11 +88,11 @@ gh repo edit example-owner/app --remove-topic claude-team
 A correction that happens twice should become a check that fails on the real past instance. [`team-miner`](scripts.md#team-miner) finds the second occurrence for you, weekly, and files it as a draft for `/correct`.
 
 1. **Collect, no model.** Over the last 7 days: turns in your Claude Code transcripts where you corrected or redirected an agent, and rejected tool calls (each with transcript file and line); your PR review comments and `claude-review` blocking findings in allowed repos; reverted PRs and PRs fixed within 14 days (`review-eval mine`); repeated `blocked` and `failed` run reasons.
-2. **Cluster, one headless run.** `claude -p --agent miner` reads the collected text as fenced untrusted data with `Read` and `Grep` only, and replies with one JSON object of classes. The script validates the schema; an invalid reply fails the run and files nothing.
-3. **File drafts.** A class with at least 2 instances becomes one issue in the relevant repo (or `engine_repo` when it is cross-cutting) labelled `correction` and `draft`, never `ready`. The body is built by the script: the correction, the real instances, the proposed fix level (architecture, types, lint, test, prose) and a concrete check. A class that matches an open `correction` issue gets a comment with the new instances instead. One-offs are dropped and logged.
+2. **Cluster, one headless run.** `claude -p --agent miner` gets the collected text on stdin as fenced untrusted data, with no tools, and replies with one JSON object of classes. The script validates the schema; an invalid reply fails the run and files nothing.
+3. **File drafts.** A class with at least 2 distinct source events (not 2 lines of one session or comment) becomes one issue in the relevant repo (or `engine_repo` when it is cross-cutting) labelled `correction` and `draft`, never `ready`. The body is built by the script: the correction, the real instances, the proposed fix level (architecture, types, lint, test, prose) and a concrete check. A class that matches an open `correction` issue gets a comment with the new instances instead. One-offs are dropped and logged.
 4. **You decide.** Read the draft, run pstack `/correct` on it, and label it `ready` yourself. The miner feeds `/correct` and `/reflect`; it does not replace them.
 
-Privacy: issues quote the minimal excerpt only and cite transcripts by file name and line, never by path. A draft bound for a public repo (the engine repo is public) runs through `scripts/public-safety-check.sh` first; on a hit it goes to the private config repo's issues, or, when that repo is not listed as private, is kept under `$TEAM_STATE_DIR/miner/withheld/` and logged. Nothing personal is filed publicly.
+Privacy: issues quote the minimal excerpt only and cite transcripts by file name and line, never by path. A class with any private instance (transcripts, private repos) never goes to a public repo, and a draft bound for one (the engine repo is public) runs through `scripts/public-safety-check.sh` first; on either it goes to the private config repo's issues, or, when that repo is not listed as private, is kept under `$TEAM_STATE_DIR/miner/withheld/` and logged. Nothing personal is filed publicly.
 
 Run `team-miner --dry-run` to see the candidate counts and trust numbers without a model call. Settings live in the optional [`miner.json`](config.md#minerjson). `team-schedule install` adds the Sunday timer.
 

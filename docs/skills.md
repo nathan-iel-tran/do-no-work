@@ -262,7 +262,7 @@ Nightly curator of lessons. Run headless by [`team-librarian`](scripts.md#team-l
 
 ### `miner`
 
-Weekly clusterer of corrections. Run headless by [`team-miner`](scripts.md#team-miner); it only reads and replies with JSON.
+Weekly clusterer of corrections. Run headless by [`team-miner`](scripts.md#team-miner); it has no tools and replies with JSON.
 
 | When it runs | `team-miner` runs `claude -p --agent miner` on weeks with candidates |
 |---|---|

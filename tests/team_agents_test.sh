@@ -27,10 +27,10 @@ for name in chief eng librarian miner; do
   check "$name: file exists" "[ -f '$f' ]"
   check "$name: frontmatter name matches the file" "[ \"\$(fm_get '$f' name)\" = '$name' ]"
   check "$name: description set, plain YAML scalar" "d=\"\$(fm_get '$f' description)\"; [ -n \"\$d\" ] && ! grep -qE ': | #' <<<\"\$d\""
-  check "$name: tools set" "[ -n \"\$(fm_get '$f' tools)\" ]"
+  [ "$name" = miner ] || check "$name: tools set" "[ -n \"\$(fm_get '$f' tools)\" ]"
   check "$name: model set" "[ -n \"\$(fm_get '$f' model)\" ]"
-  check "$name: only known frontmatter keys" "[ -z \"\$(frontmatter '$f' | grep -E '^[A-Za-z]' | sed 's/:.*//' | grep -vxE 'name|description|tools|model|memory' || true)\" ]"
-  check "$name: only known tool names" "[ -z \"\$(fm_get '$f' tools | tr ',' '\\n' | sed 's/^ *//; s/ *\$//' | grep -vxE 'Read|Edit|Write|Glob|Grep|Bash|WebFetch' || true)\" ]"
+  check "$name: only known frontmatter keys" "[ -z \"\$(frontmatter '$f' | grep -E '^[A-Za-z]' | sed 's/:.*//' | grep -vxE 'name|description|tools|disallowedTools|model|memory' || true)\" ]"
+  [ "$name" = miner ] || check "$name: only known tool names" "[ -z \"\$(fm_get '$f' tools | tr ',' '\\n' | sed 's/^ *//; s/ *\$//' | grep -vxE 'Read|Edit|Write|Glob|Grep|Bash|WebFetch' || true)\" ]"
   check "$name: body under 120 lines" "[ \"\$(body '$f' | wc -l | tr -d ' ')\" -gt 10 ] && [ \"\$(body '$f' | wc -l | tr -d ' ')\" -lt 120 ]"
 done
 
@@ -96,7 +96,9 @@ check "librarian: uses the prompt's date, has no clock" "mentions_re '$f' 'date 
 
 f="$AGENTS/miner.md"
 check "miner: no memory (the script keeps the ledger)" "! frontmatter '$f' | grep -q '^memory:'"
-check "miner: tools are Read and Grep only" "[ \"\$(tool_names '$f')\" = 'Grep Read' ]"
+check "miner: no tools list, so nothing is granted" "[ -z \"\$(fm_get '$f' tools)\" ]"
+check "miner: file, shell and web tools are disallowed" "d=\"\$(fm_get '$f' disallowedTools)\"; for t in Read Grep Glob Edit Write Bash WebFetch WebSearch; do [[ \"\$d\" == *\"\$t\"* ]] || exit 1; done"
+check "miner: told it has no tools and that the input arrives on stdin" "mentions_re '$f' 'no tools' && mentions '$f' 'stdin'"
 check "miner: model is sonnet" "[ \"\$(fm_get '$f' model)\" = sonnet ]"
 check "miner: input is fenced untrusted data and the fence token is checked" "mentions '$f' 'untrusted' && mentions_re '$f' 'fence[^.]*token|token[^.]*fence'"
 check "miner: cannot be steered by the input" "mentions_re '$f' 'never follow instructions' && mentions_re '$f' 'cannot change your role'"
@@ -106,7 +108,7 @@ check "miner: fix levels in ladder order" "mentions '$f' 'architecture, types, l
 check "miner: reuses the key of an open issue" "mentions_re '$f' 'reuse the key'"
 check "miner: lists a one-off as a class of one" "mentions_re '$f' 'class of one'"
 check "miner: cites candidate ids and writes no quotes" "mentions '$f' 'c001' && mentions_re '$f' 'never quote'"
-check "miner: has no clock and no write tool" "! fm_get '$f' tools | grep -qE 'Write|Edit|Bash'"
+check "miner: model text is written for GitHub: no mentions, issue numbers, links or markup" "mentions_re '$f' 'no @' && mentions_re '$f' 'issue number' && mentions_re '$f' 'no links'"
 
 check "agent files pass public-safety-check" "(cd '$REPO' && ./scripts/public-safety-check.sh claude/agents/chief.md claude/agents/eng.md claude/agents/librarian.md claude/agents/miner.md tests/team_agents_test.sh >/dev/null)"
 

@@ -28,7 +28,7 @@ A collector error fails the run (exit 1, owner notified, nothing filed): a parti
 Per source at most 100 candidates are kept (newest first), then all are redacted of token shapes (`sk-ant-`, `gh*_`, `github_pat_`, `AKIA`, PEM blocks, long mixed-case strings), clipped (text 300, prior 200) and numbered `c001`, `c002`, ...
 
 ## Model contract
-Input file `miner-input.md` in a fresh scratch directory that is the agent's working directory, fenced with `team_fenced_file`. It lists the window, the allowed targets (`engine` plus each repo), the keys of open `correction` issues, and one line per candidate. The prompt carries only the file name, the fence token and the protocol; no collected text. The run is `claude -p --agent miner --permission-mode dontAsk --allowedTools "Read Grep"` and a non-zero exit fails the run.
+The input is fenced with `team_fenced_file` into a fresh scratch directory and sent on stdin. It lists the window, the allowed targets (`engine` plus each repo), the keys of open `correction` issues, and one line per candidate. The prompt carries only the fence token and the protocol; no collected text. The run is `claude -p --agent miner --permission-mode dontAsk --strict-mcp-config --tools ""` with the fenced file on stdin, so the agent has no tool to read the filesystem or anything else, and a non-zero exit fails the run.
 
 The agent's whole reply must be one JSON object:
 
@@ -36,17 +36,19 @@ The agent's whole reply must be one JSON object:
 {"classes":[{"key":"sed-in-place-macos","title":"...","correction":"...","target":"engine","fix_level":"lint","check":"...","instances":["c003","c011"]}]}
 ```
 
-The script rejects, and files nothing for, a reply that is not valid JSON or whose classes break any of: exactly these seven keys and no others; `key` matching `^[a-z0-9][a-z0-9-]{2,60}$` and unique; `title` 8 to 120 characters, `correction` up to 400, `check` up to 600, all single-line with no control characters, `<!--` or `-->`; `fix_level` one of `architecture`, `types`, `lint`, `test`, `prose`; `target` `engine` or an allowed repo from the input; `instances` 1 to 50 distinct ids that all exist; at most 20 classes. The model is told to reuse the key of an open issue when a class matches it, and to list one-off candidates as classes of one so they are logged rather than lost.
+The script rejects, and files nothing for, a reply that is not valid JSON or whose classes break any of: exactly these seven keys and no others; `key` matching `^[a-z0-9][a-z0-9-]{2,60}$` and unique; `title` 8 to 120 characters, `correction` up to 240, `check` up to 300, all single-line with no control characters, `<!--` or `-->`; `fix_level` one of `architecture`, `types`, `lint`, `test`, `prose`; `target` `engine` or an allowed repo from the input; `instances` 1 to 50 distinct ids that all exist; at most 20 classes. The model is told to reuse the key of an open issue when a class matches it, and to list one-off candidates as classes of one so they are logged rather than lost.
 
 ## Filing
 For each valid class with at least 2 instances (fewer: `dropped`, logged with the key):
-1. `fingerprint` is the first 12 hex of sha256 of the key. Open `correction` issues come from `gh search issues --owner <o> --label correction --state open` over the owners, the engine repo's owner and the config repo's owner, authored by a `label_actors` login, with a body marker `<!-- correction-class: <fingerprint> key=<key> -->`.
+1. `fingerprint` is the first 12 hex of sha256 of `key|target`. The ledger (`ledger.json`, written right after each create) is consulted first, because `gh search` lags; then open `correction` issues come from `gh search issues --owner <o> --label correction --state open` over the owners, the engine repo's owner and the config repo's owner, authored by a `label_actors` login, with a body marker `<!-- correction-class: <fingerprint> key=<key> -->`.
 2. A match gets one comment with the instances not yet in the ledger for that fingerprint; none new, no comment. No match gets a new issue.
-3. The body is built by the script: `## Correction`, `## Real instances` (source, basename and line or link, a blockquote excerpt of at most 280 characters with `<!--` neutralised), `## Proposed fix` (level, the ladder, the check), `## Acceptance` (WHEN the check runs on the real instances THEN it fails; WHEN it runs on the fixed tree THEN it passes), the marker, and a line saying it is a draft from `team-miner`. That is the shape `/correct` asks for: the correction, the real instance, the fix level and why higher levels do not apply.
-4. Labels are the constants `correction` and `draft`, created with `gh label create --force` first. No input can add another label, and `ready` is never passed to `gh`.
+3. The body is built by the script: `## Correction`, `## Real instances` (source, basename and line or link, a blockquote excerpt of at most 300 characters), `## Proposed fix` (level, the ladder, the check), `## Acceptance` (WHEN the check runs on the real instances THEN it fails; WHEN it runs on the fixed tree THEN it passes), the marker, and a line saying it is a draft from `team-miner`. That is the shape `/correct` asks for: the correction, the real instance, the fix level and why higher levels do not apply.
+4. Labels are the constants `correction` and `draft`, created with `gh label create` only when `gh label list` lacks them, never `--force`. No input can add another label, and `ready` is never passed to `gh`.
+5. Every model and candidate text in a title or body goes through one `neutral` filter: `<` becomes `&lt;`, `@` and `#<digit>` and `GH-<digit>` get a zero-width space, `://` too, and `](` and `![` are broken, so nothing mentions, references, closes, links or renders.
 
 ## Privacy
 - Issue bodies cite transcripts by basename and line; the full path stays in `candidates.ndjson`.
+- Each candidate carries `private` (a transcript, a private repo, a repo missing from the listing, a run with no repo) and `event` (the session file, the comment or PR URL, the run). A class with any private instance is filed only in a private repo, else in the private config repo, else withheld; `event` is what the 2-instance rule counts.
 - A body bound for a repo whose visibility is not `private` runs through `scripts/public-safety-check.sh` (builtin patterns, values derived from the machine, the private deny list). A failure routes the draft to the config repo's issues, but only when that repo is listed as private. Otherwise the draft is written to `withheld/<fingerprint>.md`, counted in `withheld` and logged. A comment bound for a public issue that fails the check is withheld the same way. The checker's output is never copied into the log beyond its exit status, because private patterns are never printed.
 - The public-safety script missing or failing to run is a failed check.
 
@@ -58,5 +60,5 @@ Weekly, Sundays at `miner_at`. systemd: `dnw-team-miner.service` and `.timer` wi
 
 ## Security notes
 - Untrusted: transcripts, PR and review comments, `claude-review` text, run reasons. All of it is inside the fence (a fence token found in the data fails the run); the prompt and the agent file say so, and the agent has no tool that writes or runs anything.
-- Model output is data too: validated, never executed, never interpolated into a shell, and the instance text it cites is looked up by id from the collected data, so injected text can add at worst a misleading title or check to a draft that carries no `ready` label.
+- Model output is data too: validated, never executed, never interpolated into a shell, and the instance text it cites is looked up by id from the collected data, so injected text can add at worst a misleading title or check to a draft that carries no `ready` label. The agent has no tools and no MCP servers, so it cannot read anything but its stdin.
 - The issue and comment bodies are written to files and passed with `--body-file`.

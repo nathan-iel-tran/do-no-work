@@ -16,15 +16,16 @@
 - [x] 2.7 Implement config, window, scope (including the `allow_topic` cases: only topic repos, a failed search fails the run), the four collectors, redaction and the merge
 
 ## 3. Clustering
-- [x] 3.1 Tests: input file fenced, prompt and argv free of collected text, agent and tool flags, injected text only inside the fence, fence collision fails before the model, invalid replies (not JSON, extra key, unknown id, unknown target, bad level, duplicate key, long title, `<!--` in a field) exit 1 and file nothing, a model failure exits 1
+- [x] 3.1 Tests: input fenced on stdin, prompt and argv free of collected text, agent run with no tools and no MCP servers, injected text only inside the fence, fence collision fails before the model, invalid replies (not JSON, extra key, unknown id, unknown target, bad level, duplicate key, long title, correction or check, `<!--` in a field) exit 1 and file nothing, a model failure exits 1
 - [x] 3.2 Implement the input file, the agent run and the validator
 
 ## 4. Filing and privacy
 - [x] 4.1 Tests, filing: a class of two becomes one issue with `correction` and `draft`, body shape (Correction, Real instances, Proposed fix, Acceptance, marker), both instances cited by base name and line; labels created first; `ready` in no `gh` call; one-off dropped and logged; engine target uses `engine_repo`
-- [x] 4.2 Tests, dedupe: re-run adds no issue; a new instance on re-run adds one comment with only the new instance; an issue by a non-actor or without the marker is ignored; the open key list reaches the model
-- [x] 4.3 Tests, privacy: engine issue with a home path, with a private deny pattern, with unknown visibility and with the checker missing goes to the config repo; no private config repo or a public one means withheld file, nothing posted; private target skips the check; clean engine issue posts; comment on a public issue withheld on failure; checker output never in the log
+- [x] 4.2 Tests, dedupe: re-run adds no issue even when search finds nothing (ledger first); same key with another target is distinct; two candidates of one session or comment are one instance; a new instance on re-run adds one comment with only the new instance; an issue by a non-actor or without the marker is ignored; the open key list reaches the model
+- [x] 4.3 Tests, privacy: a class with any private instance (transcript, private repo review) never reaches a public repo and goes to the config repo or is withheld; engine issue with a home path, with a private deny pattern, with unknown visibility and with the checker missing goes to the config repo; no private config repo or a public one means withheld file, nothing posted; private target skips the check; clean engine issue posts; comment on a public issue withheld on failure; checker output never in the log
 - [x] 4.4 Tests, record and notify: record fields, failure notifies and writes a failed record, filed drafts notify once, dry run writes nothing
 - [x] 4.5 Implement filing, dedupe, the ledger, the privacy route, the record and notifications
+- [x] 4.6 Tests and code, hardening: `@mention`, `#N`, closing keywords and link markup neutralised in title and body; labels created only when missing, never `--force`; a failure after the first of two filings leaves the first in the ledger and a re-run files only the second
 
 ## 5. Status
 - [x] 5.1 Tests: `miner  none yet`, the newest miner record line, the trust line from fixtures, `n/a` with 0 merged, no trust line without rates, existing librarian and question lines unchanged, `gh` and `claude` never called

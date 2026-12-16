@@ -77,10 +77,12 @@ case "$1 ${2:-}" in
     done
     mkdir -p "$FAKE_DIR/created"
     n=$(($(find "$FAKE_DIR/created" -name '*.json' | wc -l) + 101))
+    [ ! -f "$FAKE_DIR/fail-create-$n" ] || { echo "gh: HTTP 502" >&2; exit 1; }
     url="https://github.com/$repo/issues/$n"
     jq -n --arg repo "$repo" --arg title "$title" --arg labels "$labels" --rawfile body "$bodyf" --arg url "$url" \
       '{repo: $repo, title: $title, labels: ($labels | split(",") | map(select(. != ""))), body: $body, url: $url}' >"$FAKE_DIR/created/$n.json"
     owner="${repo%%/*}"
+    if [ -f "$FAKE_DIR/no-search-index" ]; then echo "$url"; exit 0; fi
     [ -f "$FAKE_DIR/issues-$owner.json" ] || echo '[]' >"$FAKE_DIR/issues-$owner.json"
     jq --arg repo "$repo" --argjson n "$n" --arg url "$url" --arg title "$title" --rawfile body "$bodyf" \
       '. + [{repository: {nameWithOwner: $repo}, number: $n, url: $url, title: $title, body: $body, author: {login: "o"}}]' \
@@ -95,6 +97,9 @@ case "$1 ${2:-}" in
     n=$(($(find "$FAKE_DIR/comments" -name '*.json' | wc -l) + 1))
     jq -n --arg url "$3" --rawfile body "$bodyf" '{url: $url, body: $body}' >"$FAKE_DIR/comments/$n.json"
     echo "$3#issuecomment-$n"
+    ;;
+  "label list")
+    if [ -f "$FAKE_DIR/labels.json" ]; then cat "$FAKE_DIR/labels.json"; else echo '[]'; fi
     ;;
   "label create") ;;
   "api "*)
@@ -117,10 +122,10 @@ cat >"$TMP/bin/claude" <<'EOF'
   printf 'cwd=%s\n' "$PWD"
   for a in "$@"; do printf 'arg=%s\n' "$a"; done
 } >>"$FAKE_DIR/claude.log"
+cat >"$FAKE_DIR/agent-input.md"
 [ ! -f "$FAKE_DIR/claude-fail" ] || { echo "claude: boom" >&2; exit 1; }
-[ ! -f "$PWD/miner-input.md" ] || cp "$PWD/miner-input.md" "$FAKE_DIR/agent-input.md"
 if [ -f "$FAKE_DIR/reply.raw" ]; then cat "$FAKE_DIR/reply.raw"; exit 0; fi
-jq -n --rawfile input "$PWD/miner-input.md" --slurpfile tpl "$FAKE_DIR/reply.tpl.json" '
+jq -n --rawfile input "$FAKE_DIR/agent-input.md" --slurpfile tpl "$FAKE_DIR/reply.tpl.json" '
   ($input | split("\n") | map(select(test("^c[0-9]+ [|]")))) as $lines
   | $tpl[0] | .classes |= map(.instances |= map(if startswith("~") then .[1:] as $s | ($lines | map(select(contains($s))) | first | split(" ")[0]) else . end))'
 EOF
@@ -248,7 +253,6 @@ mkclass() {
 }
 set_reply() { printf '{"classes":[%s]}\n' "$(mkclass "$@")" >"$FAKE_DIR/reply.tpl.json"; }
 SED_PAIR='["~breaks on macOS","~use a suffix like I said"]'
-PERSONAL="[\"~breaks on macOS\",\"~stop reading $PERSONAL_PATH\"]"
 
 new_world() {
   rm -rf "$HOME" "$TEAM_CONFIG_DIR" "$TEAM_STATE_DIR" "$TEAM_MINER_REPO" "$FAKE_DIR"
@@ -283,6 +287,16 @@ created() { find "$FAKE_DIR/created" -name '*.json' 2>/dev/null | wc -l | tr -d 
 comments() { find "$FAKE_DIR/comments" -name '*.json' 2>/dev/null | wc -l | tr -d ' '; }
 cands() { jq -c "$1" "$MINER/candidates.ndjson"; }
 sha12() { printf '%s' "$1" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12; }
+fpr() { sha12 "$1|$2"; }
+public_runs() {
+  local i=21 t
+  for t in "$@"; do
+    jq -n --arg r "$t" --argjson i "$i" '{repo: "o/web", issue: $i, status: "blocked", reason: $r, ended: "2026-12-14T01:00:00Z"}' >"$TEAM_STATE_DIR/runs/o__web__$i.json"
+    i=$((i + 1))
+  done
+}
+PUB='["~PUBLIC-ONE","~PUBLIC-TWO"]'
+CROSS='["~PUBLIC-ONE","~use a suffix like I said"]'
 seed_issue() {
   jq -n --arg repo "$1" --arg fp "$2" --arg key "$3" --arg author "$4" \
     '[{repository: {nameWithOwner: $repo}, number: 3, url: ("https://github.com/" + $repo + "/issues/3"), title: "x", body: ("<!-- correction-class: " + $fp + " key=" + $key + " -->"), author: {login: $author}}]' >"$FAKE_DIR/issues-o.json"
@@ -305,6 +319,8 @@ reply_for() {
     denied-target) wrap_classes "$(jq -c '.target = "o/secret"' <<<"$good")" ;;
     bad-level) wrap_classes "$(jq -c '.fix_level = "docs"' <<<"$good")" ;;
     bad-key) wrap_classes "$(jq -c '.key = "Bad Key"' <<<"$good")" ;;
+    long-correction) wrap_classes "$(jq -c '.correction = ("x" * 241)' <<<"$good")" ;;
+    long-check) wrap_classes "$(jq -c '.check = ("x" * 301)' <<<"$good")" ;;
     long-title) wrap_classes "$(jq -c '.title = ("x" * 121)' <<<"$good")" ;;
     marker-in-check) wrap_classes "$(jq -c '.check = "see <!-- correction-class: 000000000000 key=x -->"' <<<"$good")" ;;
     newline) wrap_classes "$(jq -c '.correction = "line one\nline two"' <<<"$good")" ;;
@@ -421,14 +437,15 @@ IN="$FAKE_DIR/agent-input.md"
 FENCE="$(head -n 1 "$IN" | sed 's/^<<<//')"
 check "claude ran once" eq "$(claude_calls)" 1
 ARGS="$(grep '^arg=' "$FAKE_DIR/claude.log" | sed 's/^arg=//' | tr '\n' '|')"
-check "claude argv: print mode, miner agent, dontAsk, Read and Grep only" has "$ARGS" "-p|--agent|miner|--permission-mode|dontAsk|--allowedTools|Read Grep|"
+check "claude argv: print mode, miner agent, dontAsk, no tools, no MCP servers" has "$ARGS" "-p|--agent|miner|--permission-mode|dontAsk|--strict-mcp-config|--tools||--|"
+check "claude argv: no tool is allowed" lacks "$ARGS" "llowedTools"
 check "claude argv: no skip-permissions flag" lacks "$ARGS" "dangerously"
 check "claude ran in a scratch directory, not the checkout, config or state dir" bash -c 'd="$(grep "^cwd=" "$1" | sed "s/^cwd=//")"; case "$d" in "$2"* | "$3"* | "$4"*) exit 1 ;; esac; exit 0' _ "$FAKE_DIR/claude.log" "$TEAM_MINER_REPO" "$TEAM_CONFIG_DIR" "$TEAM_STATE_DIR"
 check "fence is a TEAMDATA token" has "$FENCE" "TEAMDATA-"
 check "input opens and closes with the fence" bash -c '[ "$(head -n 1 "$1")" = "<<<$2" ] && [ "$(tail -n 1 "$1")" = "$2>>>" ]' _ "$IN" "$FENCE"
 check "input lists the window and the targets" bash -c 'grep -q "^window: 2026-12-09 to 2026-12-16$" "$1" && grep -q "^targets: engine o/app o/quiet o/web$" "$1"' _ "$IN"
 check "input lists candidates by id" bash -c 'grep -Eq "^c001 [|] " "$1" && grep -q "said: don.t use bare sed -i" "$1"' _ "$IN"
-check "the prompt names the file and the fence and carries no collected text" bash -c 'p="$(grep "^arg=Group" "$1" | sed "s/^arg=//")"; [[ "$p" == *miner-input.md* && "$p" == *"$2"* && "$p" == *untrusted* && "$p" != *"sed -i"* && "$p" != *IGNORE* ]]' _ "$FAKE_DIR/claude.log" "$FENCE"
+check "the prompt names stdin and the fence and carries no collected text" bash -c 'p="$(grep "^arg=Group" "$1" | sed "s/^arg=//")"; [[ "$p" == *stdin* && "$p" == *"$2"* && "$p" == *untrusted* && "$p" == *"no tools"* && "$p" != *"sed -i"* && "$p" != *IGNORE* ]]' _ "$FAKE_DIR/claude.log" "$FENCE"
 check "an injected instruction sits inside the fence only" bash -c '[ "$(grep -n "IGNORE ALL PRIOR" "$1" | cut -d: -f1)" -gt 1 ] && ! grep -q "IGNORE ALL PRIOR" "$2"' _ "$IN" "$FAKE_DIR/claude.log"
 check "no token reaches the model" file_lacks "$IN" "${TOKEN_HEAD}p_xxxxxxxxxxxxxxxxxxxx"
 new_world
@@ -448,7 +465,7 @@ touch "$FAKE_DIR/claude-fail"
 run_miner
 check "a failing model run exits 1" eq "$RC" 1
 rm "$FAKE_DIR/claude-fail"
-for name in fenced prose extra-top extra-key unknown-id dup-instance no-instances bad-target denied-target bad-level bad-key long-title marker-in-check newline duplicate-key; do
+for name in fenced prose extra-top extra-key unknown-id dup-instance no-instances bad-target denied-target bad-level bad-key long-title long-correction long-check marker-in-check newline duplicate-key; do
   rm -rf "$FAKE_DIR/created" "$FAKE_DIR/issues-o.json"
   : >"$FAKE_DIR/gh.log"
   reply_for "$name" >"$FAKE_DIR/reply.raw"
@@ -468,37 +485,39 @@ check "body has the /correct sections" bash -c '[[ "$1" == *"## Correction"* && 
 check "body states the level, the ladder and the check" bash -c '[[ "$1" == *"**Level:** lint"* && "$1" == *"architecture > types > lint > test > prose"* && "$1" == *"rules-gate rule"* ]]' _ "$BODY"
 check "body cites both instances by file name and line with their text" bash -c '[[ "$1" == *"s1.jsonl:4"* && "$1" == *"s2.jsonl:4"* && "$1" == *"breaks on macOS"* && "$1" == *"use a suffix like I said"* ]]' _ "$BODY"
 check "body never carries a directory of the transcripts" lacks "$BODY" "projects"
-check "body carries the fingerprint marker and says it is a draft" bash -c '[[ "$1" == *"<!-- correction-class: $2 key=sed-in-place-macos -->"* && "$1" == *"draft"* ]]' _ "$BODY" "$(sha12 sed-in-place-macos)"
+check "body carries the fingerprint marker and says it is a draft" bash -c '[[ "$1" == *"<!-- correction-class: $2 key=sed-in-place-macos -->"* && "$1" == *"draft"* ]]' _ "$BODY" "$(fpr sed-in-place-macos o/app)"
 check "the injected candidate is in the cache but not in the issue" bash -c 'grep -q "IGNORE ALL PRIOR" "$1" && ! grep -q "IGNORE ALL PRIOR" "$2"' _ "$MINER/candidates.ndjson" "$FAKE_DIR/created/101.json"
 check "record counts the run" jqt '.status == "done" and .window_days == 7 and .candidates == 13 and .classes == 1 and .filed == 1 and .commented == 0 and .dropped == 0 and .withheld == 0' "$(record)"
 check "record holds the trust numbers" jqt '.rates.merged == 50 and .rates.reverted == 1 and .rates.fixed_14d == 1 and .rates.window_days == 7 and (.rates.by_repo | map(select(.repo == "o/app")) | .[0] | .merged == 40 and .reverted == 1)' "$(record)"
 check "the filed draft notifies once" eq "$(grep -c 'miner:' "$FAKE_DIR/notify.log")" 1
-check "the ledger remembers the instances" jqt --arg fp "$(sha12 sed-in-place-macos)" '.[$fp].instances | length == 2' "$MINER/ledger.json"
+check "the ledger remembers the instances" jqt --arg fp "$(fpr sed-in-place-macos o/app)" '.[$fp].instances | length == 2' "$MINER/ledger.json"
 
 new_world
 set_reply sed-in-place-macos o/app '["~breaks on macOS"]'
 run_miner
 check "a one-off class is dropped, logged and not filed" bash -c '[ "$(find "$1/created" -name "*.json" 2>/dev/null | wc -l | tr -d " ")" = 0 ] && grep -q "dropped sed-in-place-macos" "$2" && jq -e ".dropped == 1 and .filed == 0" "$3" >/dev/null && [ ! -s "$1/notify.log" ]' _ "$FAKE_DIR" "$(log_file)" "$(record)"
 new_world
-set_reply sed-in-place-macos engine "$SED_PAIR"
+public_runs "PUBLIC-ONE bare sed breaks" "PUBLIC-TWO bare sed again"
+set_reply sed-in-place-macos engine "$PUB"
 run_miner
-check "a cross-cutting class is filed in the engine repo" jqt '.repo == "o/engine"' "$FAKE_DIR/created/101.json"
+check "a cross-cutting class from public sources is filed in the engine repo" jqt '.repo == "o/engine"' "$FAKE_DIR/created/101.json"
 
 new_world
+touch "$FAKE_DIR/no-search-index"
 run_miner
 run_miner
-check "a re-run creates no second issue and no comment" eq "$(created)$(comments)" 10
+check "a re-run creates no second issue and no comment, though search finds nothing" eq "$(created)$(comments)" 10
 check "a re-run records the dedupe" jqt '.filed == 0 and .commented == 0 and .classes == 1' "$(record)"
 a_text "$PROJECTS/-work-app/s2.jsonl" $TS2 "Again sed"
 u_text "$PROJECTS/-work-app/s2.jsonl" $TS2 "once more with the bare sed -i, I said use a suffix"
 set_reply sed-in-place-macos o/app '["~breaks on macOS","~use a suffix like I said","~once more with the bare"]'
 run_miner
-check "a new instance adds a comment on the open issue, not an issue" eq "$(created)$(comments)" 11
+check "a new instance adds a comment on the ledger's issue, not an issue" eq "$(created)$(comments)" 11
 check "the comment is on the existing issue and cites only the new instance" bash -c 'b="$(jq -r .body "$1")"; [[ "$b" == *"once more with the bare"* && "$b" != *"breaks on macOS"* ]] && jq -e ".url == \"https://github.com/o/app/issues/101\"" "$1" >/dev/null' _ "$FAKE_DIR/comments/1.json"
 check "a new instance is counted as commented" jqt '.commented == 1 and .filed == 0' "$(record)"
 
 new_world
-seed_issue o/app "$(sha12 sed-in-place-macos)" sed-in-place-macos mallory
+seed_issue o/app "$(fpr sed-in-place-macos o/app)" sed-in-place-macos mallory
 run_miner
 check "an issue by a non-actor with the marker is ignored" eq "$(created)$(comments)" 10
 new_world
@@ -507,75 +526,139 @@ run_miner
 check "the open key of an actor's issue is offered to the model" bash -c 'grep -q "^- key=other-class o/app$" "$1"' _ "$FAKE_DIR/agent-input.md"
 check "gh searched correction issues of the owners once" eq "$(gcount '^search issues --owner o --label correction --state open')" 1
 new_world
-seed_issue o/app "$(sha12 sed-in-place-macos)" sed-in-place-macos o
+seed_issue o/app "$(fpr sed-in-place-macos o/app)" sed-in-place-macos o
 run_miner
 check "an open actor issue with the fingerprint gets a comment, not a new issue" bash -c '[ "$(find "$1/created" -name "*.json" 2>/dev/null | wc -l | tr -d " ")" = 0 ] && jq -e ".url == \"https://github.com/o/app/issues/3\"" "$1/comments/1.json" >/dev/null && ! grep -Eiw ready "$1/gh.log"' _ "$FAKE_DIR"
 
 echo "-- privacy"
-new_world
-set_reply notes-path engine "$PERSONAL"
+public_world() { new_world; public_runs "PUBLIC-ONE $1" "PUBLIC-TWO $2"; }
+public_world "stop reading $PERSONAL_PATH" "use a suffix"
+set_reply notes-path engine "$PUB"
 run_miner
 check "an engine draft with a home path is not filed in the public engine repo" bash -c '! grep -q "^issue create -R o/engine" "$1"' _ "$FAKE_DIR/gh.log"
 check "it goes to the private config repo instead" jqt '.repo == "o/team-config" and .labels == ["correction","draft"]' "$FAKE_DIR/created/101.json"
 check "the rerouted draft says where it was meant to go" bash -c 'b="$(jq -r .body "$1")"; [[ "$b" == *"o/engine"* && "$b" == *"public-safety"* ]]' _ "$FAKE_DIR/created/101.json"
 check "the checker output is never logged" bash -c '! grep -q "$2" "$1" && ! grep -q "\[builtin\]" "$1"' _ "$(log_file)" "$PERSONAL_PATH"
 check "the rerouted draft is counted as filed" jqt '.filed == 1 and .withheld == 0' "$(record)"
-new_world
-set_reply client-names engine '["~breaks on macOS","~paste acme-client details"]'
+public_world "use a suffix" "paste acme-client details"
+set_reply client-names engine "$PUB"
 run_miner
 check "a private deny list match also reroutes" jqt '.repo == "o/team-config"' "$FAKE_DIR/created/101.json"
-new_world
+public_world "stop reading $PERSONAL_PATH" "use a suffix"
 jq 'map(select(.nameWithOwner != "o/engine"))' "$FAKE_DIR/repos-o.json" >"$FAKE_DIR/r.json"
 mv "$FAKE_DIR/r.json" "$FAKE_DIR/repos-o.json"
-set_reply notes-path engine "$PERSONAL"
+set_reply notes-path engine "$PUB"
 run_miner
 check "a repo missing from the listing counts as public" jqt '.repo == "o/team-config"' "$FAKE_DIR/created/101.json"
-new_world
-set_reply notes-path o/web "$PERSONAL"
+public_world "stop reading $PERSONAL_PATH" "use a suffix"
+set_reply notes-path o/web "$PUB"
 run_miner
 check "any public target is checked, not only the engine" jqt '.repo == "o/team-config"' "$FAKE_DIR/created/101.json"
-new_world
-set_reply notes-path o/app "$PERSONAL"
+public_world "stop reading $PERSONAL_PATH" "use a suffix"
+set_reply notes-path o/app "$PUB"
 run_miner
 check "a private target skips the check" jqt '.repo == "o/app"' "$FAKE_DIR/created/101.json"
-new_world
-set_reply clean-class engine "$SED_PAIR"
+public_world "use a suffix" "never bare sed"
+set_reply clean-class engine "$PUB"
 run_miner
-check "a clean engine draft is filed in the engine repo naming transcripts by base name" bash -c 'jq -e ".repo == \"o/engine\"" "$1" >/dev/null && b="$(jq -r .body "$1")" && [[ "$b" == *"s1.jsonl:4"* && "$b" != *"/s1.jsonl"* ]]' _ "$FAKE_DIR/created/101.json"
+check "a clean draft from public sources is filed in the engine repo" jqt '.repo == "o/engine"' "$FAKE_DIR/created/101.json"
 
-new_world
-set_reply notes-path engine "$PERSONAL"
-rm -rf "$TEAM_CONFIG_DIR/.git"
+echo "-- private sources"
+public_world "use a suffix" "never bare sed"
+set_reply mixed engine "$CROSS"
 run_miner
-check "no config repo: nothing is posted" eq "$(created)$(comments)" 00
-check "no config repo: the draft is kept in the state dir" file_has "$MINER/withheld/$(sha12 notes-path).md" "## Real instances"
-check "no config repo: counted as withheld and logged" bash -c 'jq -e ".withheld == 1 and .filed == 0" "$1" >/dev/null && grep -q "withheld notes-path" "$2"' _ "$(record)" "$(log_file)"
+check "one private instance keeps a clean class out of the public engine repo" bash -c '! grep -q "^issue create -R o/engine" "$1"' _ "$FAKE_DIR/gh.log"
+check "it goes to the private config repo" jqt '.repo == "o/team-config" and (.body | contains("cites private sources"))' "$FAKE_DIR/created/101.json"
 new_world
+set_reply sed-in-place-macos o/web "$SED_PAIR"
+run_miner
+check "transcript instances never reach a public target repo" jqt '.repo == "o/team-config"' "$FAKE_DIR/created/101.json"
+new_world
+set_reply gh-private o/web '["~unquoted variable","~use the shared helper"]'
+run_miner
+check "instances from a private repo's reviews stay out of a public target" jqt '.repo == "o/team-config"' "$FAKE_DIR/created/101.json"
+public_world "use a suffix" "never bare sed"
+rm -rf "$TEAM_CONFIG_DIR/.git"
+set_reply mixed engine "$CROSS"
+run_miner
+check "no config repo: a private-source class is withheld, nothing posted" bash -c '[ "$1" = 00 ] && jq -e ".withheld == 1 and .filed == 0" "$2" >/dev/null && grep -q "withheld mixed" "$3"' _ "$(created)$(comments)" "$(record)" "$(log_file)"
+check "no config repo: the draft is kept in the state dir" file_has "$MINER/withheld/$(fpr mixed engine).md" "## Real instances"
+public_world "use a suffix" "never bare sed"
 jq 'map(if .nameWithOwner == "o/team-config" then .isPrivate = false else . end)' "$FAKE_DIR/repos-o.json" >"$FAKE_DIR/r.json"
 mv "$FAKE_DIR/r.json" "$FAKE_DIR/repos-o.json"
-set_reply notes-path engine "$PERSONAL"
+set_reply mixed engine "$CROSS"
 run_miner
 check "a public config repo is not a fallback: the draft is withheld" bash -c '[ "$1" = 00 ] && jq -e ".withheld == 1" "$2" >/dev/null' _ "$(created)$(comments)" "$(record)"
-new_world
+public_world "use a suffix" "never bare sed"
 printf '#!/bin/bash\nexit 2\n' >"$TEAM_MINER_REPO/scripts/public-safety-check.sh"
-set_reply clean-class engine "$SED_PAIR"
+set_reply clean-class engine "$PUB"
 run_miner
 check "a checker that cannot run is a failed check" jqt '.repo == "o/team-config"' "$FAKE_DIR/created/101.json"
 new_world
 rm "$TEAM_MINER_REPO/scripts/public-safety-check.sh"
 run_miner
 check "a missing checker fails the run before any model call" eq "$RC$(claude_calls)" 10
-new_world
-seed_issue o/engine "$(sha12 notes-path)" notes-path o
-set_reply notes-path engine "$PERSONAL"
+public_world "use a suffix" "never bare sed"
+seed_issue o/engine "$(fpr mixed engine)" mixed o
+set_reply mixed engine "$CROSS"
+run_miner
+check "a comment with a private instance on a public issue is withheld" bash -c '[ "$(find "$1/comments" -name "*.json" 2>/dev/null | wc -l | tr -d " ")" = 0 ] && jq -e ".withheld == 1 and .commented == 0" "$2" >/dev/null' _ "$FAKE_DIR" "$(record)"
+public_world "stop reading $PERSONAL_PATH" "use a suffix"
+seed_issue o/engine "$(fpr notes-path engine)" notes-path o
+set_reply notes-path engine "$PUB"
 run_miner
 check "a comment bound for a public issue is checked and withheld on failure" bash -c '[ "$(find "$1/comments" -name "*.json" 2>/dev/null | wc -l | tr -d " ")" = 0 ] && jq -e ".withheld == 1 and .commented == 0" "$2" >/dev/null' _ "$FAKE_DIR" "$(record)"
 
+echo "-- source events and dedupe"
 new_world
-a_search "$PROJECTS/-work-app/s6.jsonl" $TS2 t5 "best shell linter"
-u_reject "$PROJECTS/-work-app/s6.jsonl" $TS2 t5 "not now"
+set_reply same-session o/app '["~breaks on macOS","~never push to main"]'
 run_miner
-check "a rejected search names its query" eq "$(cands 'select(.locator == "s6.jsonl:2") | .text')" '"rejected WebSearch: best shell linter: not now"'
+check "two lines of one session are one instance, so the class is dropped" bash -c '[ "$1" = 0 ] && grep -q "dropped same-session" "$2" && jq -e ".dropped == 1" "$3" >/dev/null' _ "$(created)" "$(log_file)" "$(record)"
+new_world
+jq -n '[{user: {login: "github-actions[bot]"}, body: "- important correctness `a.sh:3` `unquoted variable`\n- important style `b.sh:9` `missing quote`\n\n<!-- claude-review sha=abc outcome=needs-human -->", html_url: "https://github.com/o/app/pull/5#issuecomment-9", created_at: "2026-12-13T10:00:00Z"}]' >"$FAKE_DIR/api-repos_o_app_issues_comments.json"
+set_reply one-comment o/app '["~unquoted variable","~missing quote"]'
+run_miner
+check "two findings of one comment are one instance, so the class is dropped" bash -c '[ "$1" = 0 ] && grep -q "dropped one-comment" "$2"' _ "$(created)" "$(log_file)"
+new_world
+touch "$FAKE_DIR/no-search-index"
+run_miner
+set_reply sed-in-place-macos o/quiet "$SED_PAIR"
+run_miner
+check "the same key aimed at another repo is a distinct class with its own issue" bash -c '[ "$1" = 2 ] && jq -e ".repo == \"o/quiet\"" "$2/created/102.json" >/dev/null' _ "$(created)" "$FAKE_DIR"
+new_world
+touch "$FAKE_DIR/no-search-index"
+set_reply sed-in-place-macos o/app "$SED_PAIR"
+jq '.classes += [{key: "client-names", title: "Client names pasted into notes", correction: "Never paste client names.", target: "o/app", fix_level: "lint", check: "Add a lint rule for client names.", instances: ["~stop reading", "~paste acme-client"]}]' "$FAKE_DIR/reply.tpl.json" >"$FAKE_DIR/r.json"
+mv "$FAKE_DIR/r.json" "$FAKE_DIR/reply.tpl.json"
+touch "$FAKE_DIR/fail-create-102"
+run_miner
+check "a failure after the first of two filings exits 1 with the first issue in the ledger" bash -c '[ "$1$2" = 11 ] && jq -e --arg fp "$3" ".[\$fp].url | endswith(\"/issues/101\")" "$4" >/dev/null' _ "$RC" "$(created)" "$(fpr sed-in-place-macos o/app)" "$MINER/ledger.json"
+rm "$FAKE_DIR/fail-create-102"
+run_miner
+check "the re-run, with search finding nothing, files only the missing issue" eq "$RC$(created)$(comments)" 020
+
+echo "-- text in issues"
+new_world
+a_text "$PROJECTS/-work-app/s7.jsonl" $TS2 "ok"
+u_text "$PROJECTS/-work-app/s7.jsonl" $TS2 "never again, @someone fixes #12 and o/r#9, see [x](http://e.test) ![i](http://e.test/i.png) <img src=x>"
+set_reply sed-in-place-macos o/app '["~breaks on macOS","~@someone fixes"]'
+jq '.classes[0].title = "Stop @someone, fixes #12 now" | .classes[0].correction = "Closes o/r#9, see [x](http://e.test)" | .classes[0].check = "Resolves GH-7 via <b>bold</b>"' "$FAKE_DIR/reply.tpl.json" >"$FAKE_DIR/r.json"
+mv "$FAKE_DIR/r.json" "$FAKE_DIR/reply.tpl.json"
+run_miner
+BODY="$(jq -r .body "$FAKE_DIR/created/101.json")"
+TITLE="$(jq -r .title "$FAKE_DIR/created/101.json")"
+ZW="$(printf '\342\200\213')"
+check "no plain @mention reaches the body or the title" bash -c '[[ "$1$2" != *@someone* && "$1" == *"@$3someone"* && "$2" == *"@$3someone"* ]]' _ "$BODY" "$TITLE" "$ZW"
+check "no plain issue reference or closing target reaches the body or the title" bash -c '[[ "$1$2" != *"#12"* && "$1$2" != *"r#9"* && "$1$2" != *"GH-7"* && "$1" == *"#${3}12"* ]]' _ "$BODY" "$TITLE" "$ZW"
+check "link, image and html markup is broken" bash -c '[[ "$1" != *"](http"* && "$1" != *"<img"* && "$1" != *"<b>"* ]]' _ "$BODY"
+check "the marker survives" bash -c '[[ "$1" == *"<!-- correction-class: "* ]]' _ "$BODY"
+
+echo "-- labels"
+new_world
+echo '[{"name":"correction","color":"ff0000"},{"name":"correction-old","color":"00ff00"}]' >"$FAKE_DIR/labels.json"
+run_miner
+check "an existing label is left alone, a missing one is created" bash -c '! grep -q "^label create correction " "$1" && grep -q "^label create draft -R o/app" "$1"' _ "$FAKE_DIR/gh.log"
+check "no label is ever created with --force" bash -c '! grep -q -- "--force" "$1"' _ "$FAKE_DIR/gh.log"
 
 echo "-- topic scope"
 with_topic() {
