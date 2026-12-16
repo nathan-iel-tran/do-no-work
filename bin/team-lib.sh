@@ -489,3 +489,182 @@ team_today() {
       ;;
   esac
 }
+
+_team_verify_call() {
+  local out="$1"
+  shift
+  team_gh_timed "${TEAM_VERIFY_GH_TIMEOUT:-30}" "$out" "$@"
+}
+
+_team_verify_reason() {
+  local file="$1" rc="$2" line
+  if [ "$rc" -eq 143 ]; then
+    printf 'gh timed out'
+    return
+  fi
+  line="$(head -n 1 "$file.err" 2>/dev/null | tr '\n\r\t' '   ' | tr -d '\000-\037\177' | cut -c1-160 | sed 's/[[:space:]]*$//')"
+  if [ -n "$line" ]; then printf '%s' "$line"; else printf 'gh exited %s' "$rc"; fi
+}
+
+_team_verify_skills_dir() {
+  local out="$1" rc=0
+  _team_verify_call "$out" api "repos/$2/contents/.claude/skills" || rc=$?
+  return "$rc"
+}
+
+_team_verify_lookup() {
+  local repo="$1" tmp="$2" rc=0 names name
+  _team_verify_skills_dir "$tmp/dir" "$repo" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    if grep -q 'HTTP 404' "$tmp/dir.err" 2>/dev/null; then
+      printf 'without\t\n'
+    else
+      printf 'unknown\t%s\n' "$(_team_verify_reason "$tmp/dir" "$rc")"
+    fi
+    return 0
+  fi
+  names="$(jq -r 'if type == "array" then .[] | select(.type == "dir" and (.name | test("^verify-[A-Za-z0-9._-]+$"))) | .name elif type == "object" then empty else error("unexpected") end' "$tmp/dir" 2>/dev/null)" || {
+    printf 'unknown\tunreadable answer for .claude/skills\n'
+    return 0
+  }
+  for name in $names; do
+    rc=0
+    _team_verify_call "$tmp/skill" api "repos/$repo/contents/.claude/skills/$name/SKILL.md" || rc=$?
+    if [ "$rc" -eq 0 ]; then
+      printf 'with\t\n'
+      return 0
+    fi
+    grep -q 'HTTP 404' "$tmp/skill.err" 2>/dev/null && continue
+    printf 'unknown\t%s\n' "$(_team_verify_reason "$tmp/skill" "$rc")"
+    return 0
+  done
+  printf 'without\t\n'
+}
+
+team_verify_probe() {
+  local repo="${1:-}" tmp
+  if ! printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
+    echo "team: verify: repo must be owner/repo, got '$repo'" >&2
+    return 2
+  fi
+  tmp="$(mktemp -d)" || {
+    echo "team: verify: cannot create a scratch directory" >&2
+    return 2
+  }
+  _team_verify_lookup "$repo" "$tmp"
+  rm -rf "$tmp"
+}
+
+_team_verify_owner_repos() {
+  local owner="$1" dir="$2" rc=0 count
+  _team_verify_call "$dir/list" repo list "$owner" --no-archived --source --limit 1000 --json nameWithOwner || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    _team_verify_reason "$dir/list" "$rc" >"$dir/reason"
+    return 1
+  fi
+  count="$(jq -r 'if type == "array" and all(.[]; (.nameWithOwner | type) == "string") then length else error("unexpected") end' "$dir/list" 2>/dev/null)" || {
+    echo "unreadable repository list" >"$dir/reason"
+    return 1
+  }
+  if [ "$count" -ge 1000 ]; then
+    echo "the listing holds 1000 repos and may be cut off" >"$dir/reason"
+    return 1
+  fi
+  jq -r '.[].nameWithOwner' "$dir/list"
+}
+
+_team_verify_entry_repos() {
+  local dir="$1" entry owner
+  while IFS= read -r entry; do
+    case "$entry" in
+      */\*)
+        owner="${entry%/\*}"
+        _team_verify_owner_repos "$owner" "$dir" || printf '%s\tunknown\t%s\n' "$entry" "$(cat "$dir/reason")" >>"$dir/failed.tsv"
+        ;;
+      *) printf '%s\n' "$entry" ;;
+    esac
+  done < <(team_cfg '.allow_repos[]')
+}
+
+_team_verify_allowed_only() {
+  local dir="$1" repo rc err
+  while IFS= read -r repo; do
+    rc=0
+    err="$(team_repo_allowed "$repo" 2>&1)" || rc=$?
+    case "$rc" in
+      0) printf '%s\n' "$repo" ;;
+      1) ;;
+      *) printf '%s\tunknown\t%s\n' "$repo" "$(printf '%s' "$err" | head -n 1 | cut -c1-160)" >>"$dir/failed.tsv" ;;
+    esac
+  done
+}
+
+_team_verify_topic_repos() {
+  local dir="$1" rc=0 owner
+  if [ -z "${TEAM_SCOPE_DIR:-}" ] || [ ! -d "$TEAM_SCOPE_DIR" ]; then
+    team_scope_init "$dir" "${TEAM_VERIFY_GH_TIMEOUT:-30}" || return 2
+  fi
+  team_scope_repos || rc=$?
+  [ "$rc" -le 1 ] || return 2
+  for owner in $(team_scope_failed); do
+    printf '%s/*\tunknown\ttopic search failed for %s\n' "$owner" "$owner" >>"$dir/failed.tsv"
+  done
+}
+
+_team_verify_scope_repos() {
+  local dir="$1" topic
+  topic="$(team_cfg .allow_topic)" || return 2
+  if [ -n "$topic" ]; then
+    _team_verify_topic_repos "$dir"
+    return
+  fi
+  _team_verify_entry_repos "$dir" | LC_ALL=C sort -u | _team_verify_allowed_only "$dir"
+}
+
+_team_verify_wait() {
+  local pid
+  for pid in $1; do
+    wait "$pid" || :
+  done
+}
+
+_team_verify_probe_all() {
+  local dir="$1" repo i=0 pids=""
+  while IFS= read -r repo; do
+    [ -n "$repo" ] || continue
+    i=$((i + 1))
+    (
+      line="$(team_verify_probe "$repo")" || line="$(printf 'unknown\tcannot probe %s' "$repo")"
+      printf '%s\t%s\n' "$repo" "$line"
+    ) >"$dir/cov/$i" 2>"$dir/cov/$i.err" &
+    pids="$pids $!"
+    if [ $((i % 10)) -eq 0 ]; then
+      _team_verify_wait "$pids"
+      pids=""
+    fi
+  done
+  _team_verify_wait "$pids"
+}
+
+team_verify_report() {
+  local dir="${1:-}" repos f
+  _team_need_cfg || return 2
+  if [ -z "$dir" ]; then
+    echo "team: verify: usage: team_verify_report <scratch-dir>" >&2
+    return 2
+  fi
+  mkdir -p "$dir/cov" || return 2
+  : >"$dir/failed.tsv"
+  repos="$(_team_verify_scope_repos "$dir")" || return 2
+  printf '%s\n' "$repos" | _team_verify_probe_all "$dir"
+  {
+    cat "$dir/failed.tsv"
+    for f in "$dir"/cov/*; do
+      case "$f" in *.err | */\*) continue ;; esac
+      cat "$f"
+    done
+  } | awk -F'\t' 'NF >= 2 { r = ($2 == "without") ? 0 : ($2 == "unknown") ? 1 : 2; print r "\t" $0 }' |
+    LC_ALL=C sort -k1,1n -k2,2 | cut -f2- >"$dir/report.tsv" || return 2
+  cat "$dir/report.tsv"
+  ! awk -F'\t' '$2 == "unknown" { found = 1 } END { exit !found }' "$dir/report.tsv"
+}
