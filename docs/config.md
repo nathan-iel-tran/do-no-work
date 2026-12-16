@@ -238,6 +238,18 @@ Settings for the [software team](team.md). Lives in your private config director
 - A missing file exits 2 with a pointer to `examples/team/`.
 - `examples/team/` uses `example-owner` placeholders only.
 
+#### `miner.json`
+
+Optional, next to `config.json`: settings for [`team-miner`](scripts.md#team-miner). A missing file means the defaults. Unknown keys, wrong types and bad JSON exit 2.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `window_days` | `7` | Days the miner looks back; `--days` overrides it |
+| `projects_dir` | `~/.claude/projects` | Claude Code transcripts to mine; `~/` is expanded; `--projects-dir` overrides it |
+| `miner_at` | `03:30` | Local `HH:MM` of the weekly Sunday timer, read by `team-schedule` |
+
+Example: [`examples/team/miner.json`](../examples/team/miner.json).
+
 </details>
 
 ### `CLAUDE.md.example`

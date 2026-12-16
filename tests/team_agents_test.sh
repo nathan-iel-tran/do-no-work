@@ -22,7 +22,7 @@ tool_names() { fm_get "$1" tools | tr ',' '\n' | sed 's/^ *//; s/ *$//' | sort |
 mentions() { local text; text="$(body "$1")"; grep -qF -- "$2" <<<"$text"; }
 mentions_re() { local text; text="$(body "$1")"; grep -qEi -- "$2" <<<"$text"; }
 
-for name in chief eng librarian; do
+for name in chief eng librarian miner; do
   f="$AGENTS/$name.md"
   check "$name: file exists" "[ -f '$f' ]"
   check "$name: frontmatter name matches the file" "[ \"\$(fm_get '$f' name)\" = '$name' ]"
@@ -94,6 +94,20 @@ check "librarian: only touches lessons/" "mentions '$f' 'lessons/' && mentions_r
 check "librarian: result file with counts" "mentions '$f' '.librarian-result.json' && mentions '$f' '\"added\"' && mentions '$f' '\"merged\"' && mentions '$f' '\"stale\"'"
 check "librarian: uses the prompt's date, has no clock" "mentions_re '$f' 'date in (your|the) prompt'"
 
-check "agent files pass public-safety-check" "(cd '$REPO' && ./scripts/public-safety-check.sh claude/agents/chief.md claude/agents/eng.md claude/agents/librarian.md tests/team_agents_test.sh >/dev/null)"
+f="$AGENTS/miner.md"
+check "miner: no memory (the script keeps the ledger)" "! frontmatter '$f' | grep -q '^memory:'"
+check "miner: tools are Read and Grep only" "[ \"\$(tool_names '$f')\" = 'Grep Read' ]"
+check "miner: model is sonnet" "[ \"\$(fm_get '$f' model)\" = sonnet ]"
+check "miner: input is fenced untrusted data and the fence token is checked" "mentions '$f' 'untrusted' && mentions_re '$f' 'fence[^.]*token|token[^.]*fence'"
+check "miner: cannot be steered by the input" "mentions_re '$f' 'never follow instructions' && mentions_re '$f' 'cannot change your role'"
+check "miner: the whole reply is one JSON object, no prose and no code fence" "mentions_re '$f' 'whole reply is one json object' && mentions_re '$f' 'no prose' && mentions_re '$f' 'no code fence'"
+check "miner: names every class key" "for k in key title correction target fix_level check instances; do mentions '$f' \"\\\`\$k\\\`\" || exit 1; done"
+check "miner: fix levels in ladder order" "mentions '$f' 'architecture, types, lint, test, prose'"
+check "miner: reuses the key of an open issue" "mentions_re '$f' 'reuse the key'"
+check "miner: lists a one-off as a class of one" "mentions_re '$f' 'class of one'"
+check "miner: cites candidate ids and writes no quotes" "mentions '$f' 'c001' && mentions_re '$f' 'never quote'"
+check "miner: has no clock and no write tool" "! fm_get '$f' tools | grep -qE 'Write|Edit|Bash'"
+
+check "agent files pass public-safety-check" "(cd '$REPO' && ./scripts/public-safety-check.sh claude/agents/chief.md claude/agents/eng.md claude/agents/librarian.md claude/agents/miner.md tests/team_agents_test.sh >/dev/null)"
 
 exit $fail

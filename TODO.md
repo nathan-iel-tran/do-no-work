@@ -22,3 +22,6 @@
 - [ ] feat-36 follow-up: spec the `claude/agents/` and `bin/team-*` surfaces in `openspec/specs/` when the change is archived, and update the "not yet specified" list in `CLAUDE.md`.
 - [ ] feat-37 follow-up: archive `feat-36-software-team` before `feat-37-team-question`; the feat-37 delta modifies requirements feat-36 adds, so archiving feat-37 first fails.
 - [ ] feat-39 follow-up: archive `feat-37-team-question` before `feat-39-team-topic-scope`; the feat-39 Zero-token status text carries feat-37's question wording, so the other order drops it.
+- [ ] feat-42 follow-up: fold `window_days`, `projects_dir` and `miner_at` into `config.json` (the config tables in `bin/team-lib.sh` are free now that feat-39 has merged) and drop `miner.json`.
+- [ ] feat-42 follow-up: draft issues carry a `/correct` shape but no proposed test file; have the miner name the file path of the failing check once classes are stable.
+- [ ] feat-42 follow-up: trust numbers only cover the miner window; add a 30-day figure and chart the revert and fixed-within-14-days rates over time in `team-status --json`.

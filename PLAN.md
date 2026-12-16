@@ -1,8 +1,8 @@
 # PLAN
 
 ## Current State
-- Phase: software team (feat-36, feat-37) merged; feat-39 (GitHub-topic repo scope) in review
-- Next: merge feat-39, archive feat-37 then feat-39, then `team-schedule install` on the host, topic the first repo `claude-team` and file the first `ready` issue
+- Phase: software team (feat-36, feat-37, feat-39) merged; feat-42 correction miner (weekly, drafts for `/correct`) in review
+- Next: merge feat-42, archive feat-37 then feat-39, then `team-schedule install` on the host, run `team-miner --dry-run` once and file the first `ready` issue
 - Blocked: nothing
 
 ## Outcome

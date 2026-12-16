@@ -21,8 +21,9 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 | `eng` | [`team-dispatch`](scripts.md#team-dispatch) | One issue, one headless run in its own worktree, ends with a PR and a `## Lessons` section | none |
 | `reviewer` | `team-dispatch`, only in repos with no CI review | One review comment on the new PR | none |
 | `librarian` | Nightly timer ([`team-librarian`](scripts.md#team-librarian)) | Files the lessons from yesterday's merged PRs under `lessons/` in your private config repo | none |
+| `miner` | Weekly timer ([`team-miner`](scripts.md#team-miner)) | Groups the week's corrections into classes. Read-only; the script files the draft issues | none |
 
-Agent cards: [`chief`, `eng`, `librarian`](skills.md#agents).
+Agent cards: [`chief`, `eng`, `librarian`, `miner`](skills.md#agents).
 
 ## Labels
 
@@ -76,11 +77,24 @@ gh repo edit example-owner/app --remove-topic claude-team
 ## Day to day
 
 - Talk to the chief, then `/clear` when a thread is done. The hook rebuilds its state from GitHub and your files.
-- `team-status` shows running runs, handoffs, blocked and failed runs, the last 10 PRs, the last librarian night and, with `allow_topic` set, the repos in scope. It reads local files and makes one read-only `gh` search for the scope, never `claude` (`--json`, `--all`; `--json` skips the scope).
+- `team-status` shows running runs, handoffs, blocked and failed runs, the last 10 PRs, the last librarian night, the last miner run with its trust numbers (revert rate and fixed-within-14-days rate) and, with `allow_topic` set, the repos in scope. It reads local files and makes one read-only `gh` search for the scope, never `claude` (`--json`, `--all`; `--json` skips the scope).
 - **Questions.** An engineer that is genuinely blocked on a decision it cannot make from the repo, the issue or the epic ends its run with one question. The dispatcher posts it as a `team question` comment, swaps `claimed:eng` for `question`, and keeps the worktree. The chief lists open questions at session start, answers from your memory and notes with a `team answer` comment, and relabels the issue `ready` and drops `question` in one edit. If it cannot answer it adds `needs-human` and asks you; answer in the thread, then relabel `ready`. The next tick resumes the same worktree. The engineer gets the issue text approved at the first claim, which is kept per run and never read again as input; if the issue was edited since, nothing resumes, the issue gets `needs-human` and a comment says why. As new input it gets the comments written after the question by `label_actors` authors, as fenced untrusted data beside `.claude/HANDOFF.md`. An issue gets two question rounds; a third goes to `needs-human`. `team-status` shows open questions and counts. Questions are public comments: keep secrets out of them.
 - A run that reaches 60% of the context window (`handoff_ratio`) commits, writes `.claude/HANDOFF.md` and stops. The next tick resumes it in the same worktree before any new issue.
 - `team-dispatch --gc` removes worktrees of closed issues and merged or closed PRs, through `safe-worktree-remove`.
 - Lessons: every engineer PR ends with `## Lessons`. The librarian files the previous day's into `lessons/`, flags any not verified for `stale_after_days`, commits once and pushes. It never deletes a lesson.
+
+## Correction miner
+
+A correction that happens twice should become a check that fails on the real past instance. [`team-miner`](scripts.md#team-miner) finds the second occurrence for you, weekly, and files it as a draft for `/correct`.
+
+1. **Collect, no model.** Over the last 7 days: turns in your Claude Code transcripts where you corrected or redirected an agent, and rejected tool calls (each with transcript file and line); your PR review comments and `claude-review` blocking findings in allowed repos; reverted PRs and PRs fixed within 14 days (`review-eval mine`); repeated `blocked` and `failed` run reasons.
+2. **Cluster, one headless run.** `claude -p --agent miner` reads the collected text as fenced untrusted data with `Read` and `Grep` only, and replies with one JSON object of classes. The script validates the schema; an invalid reply fails the run and files nothing.
+3. **File drafts.** A class with at least 2 instances becomes one issue in the relevant repo (or `engine_repo` when it is cross-cutting) labelled `correction` and `draft`, never `ready`. The body is built by the script: the correction, the real instances, the proposed fix level (architecture, types, lint, test, prose) and a concrete check. A class that matches an open `correction` issue gets a comment with the new instances instead. One-offs are dropped and logged.
+4. **You decide.** Read the draft, run pstack `/correct` on it, and label it `ready` yourself. The miner feeds `/correct` and `/reflect`; it does not replace them.
+
+Privacy: issues quote the minimal excerpt only and cite transcripts by file name and line, never by path. A draft bound for a public repo (the engine repo is public) runs through `scripts/public-safety-check.sh` first; on a hit it goes to the private config repo's issues, or, when that repo is not listed as private, is kept under `$TEAM_STATE_DIR/miner/withheld/` and logged. Nothing personal is filed publicly.
+
+Run `team-miner --dry-run` to see the candidate counts and trust numbers without a model call. Settings live in the optional [`miner.json`](config.md#minerjson). `team-schedule install` adds the Sunday timer.
 
 ## Security model
 
@@ -104,10 +118,10 @@ Copy the config directory, install this repo, run `claude setup-token` there and
 
 | Path | What |
 |---|---|
-| [`bin/team-dispatch`](../bin/team-dispatch), [`team-librarian`](../bin/team-librarian), [`team-status`](../bin/team-status), [`team-schedule`](../bin/team-schedule) | The four commands, [cards](scripts.md#team-dispatch) |
+| [`bin/team-dispatch`](../bin/team-dispatch), [`team-librarian`](../bin/team-librarian), [`team-miner`](../bin/team-miner), [`team-status`](../bin/team-status), [`team-schedule`](../bin/team-schedule) | The five commands, [cards](scripts.md#team-dispatch) |
 | [`bin/team-lib.sh`](../bin/team-lib.sh) | Shared library they source |
 | [`claude/hooks/team-chief-context.sh`](../claude/hooks/team-chief-context.sh), [`team-context-budget.sh`](../claude/hooks/team-context-budget.sh) | The two hooks, [cards](hooks.md#team-chief-context) |
-| [`claude/agents/`](../claude/agents) | `chief`, `eng`, `librarian` |
+| [`claude/agents/`](../claude/agents) | `chief`, `eng`, `librarian`, `miner` |
 | [`examples/team/`](../examples/team) | Config, chief and lessons templates |
 | `openspec/specs/software-team/` | Contract: [spec](../openspec/specs/software-team/spec.md) and the archived [design](../openspec/changes/archive/2026-12-16-feat-36-software-team/design.md) |
 | `openspec/changes/archive/2026-12-16-feat-37-team-question/` | The question status: archived [design](../openspec/changes/archive/2026-12-16-feat-37-team-question/design.md) (requirements now in the live spec) |

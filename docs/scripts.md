@@ -431,6 +431,34 @@ Exit: 0 done or nothing to do, 1 failure, 2 config or usage error. Test: `tests/
 
 </details>
 
+### `team-miner`
+
+Weekly miner of repeated corrections: mistakes become draft issues. See [Software team](team.md#correction-miner).
+
+| When it runs | A weekly timer on Sundays at `miner_at` (default 03:30), or by hand |
+|---|---|
+| **Disable** | `team-schedule remove`, or stop the timer |
+| **Source** | [`bin/team-miner`](../bin/team-miner) |
+
+<details>
+<summary>Details and examples</summary>
+
+`team-miner [--dry-run] [--days N] [--projects-dir DIR]`
+
+- Scope: the repos `allow_repos`, `deny_repos` and `allow_topic` allow, like the other team scripts. A failed topic search fails the run with nothing read.
+- Window: `--days`, else `window_days` in [`miner.json`](config.md#minerjson), else 7, ending today. `--projects-dir` overrides `projects_dir` (default `~/.claude/projects`).
+- Collects with no model: transcript turns that correct or redirect the agent and rejected tool calls (excerpt, file name, line); review comments by a `label_actors` login and `claude-review` blocking findings in allowed repos; reverted PRs and PRs fixed within 14 days from `review-eval mine`; `blocked` and `failed` run reasons. All text is untrusted: it reaches the model only in a fenced file, never in the prompt, and the `miner` agent has `Read` and `Grep` only.
+- The reply must be one JSON object that passes the script's schema check (keys, fix level, known targets and instance ids, no extra keys). Anything else exits 1 and files nothing.
+- A class with at least 2 instances becomes a draft issue labelled `correction` and `draft`, never `ready`; a class matching an open `correction` issue (fingerprint in the body) gets a comment with the instances not yet cited; one-offs are dropped and logged.
+- A body bound for a public repo must pass `scripts/public-safety-check.sh`; otherwise it is filed in the private config repo, or withheld under `$TEAM_STATE_DIR/miner/withheld/` when that repo is not private.
+- `--dry-run` prints the window, the candidate counts and the trust numbers; no model call, no issue, nothing written.
+- Writes `$TEAM_STATE_DIR/miner/<run date>.json` (with the `rates` that `team-status` reads), `<run date>.log`, `candidates.ndjson` and `ledger.json`. A failure DMs you through `claude-notify.sh`.
+- Needs `gh`, `jq`, `claude` and a do-no-work checkout for `review-eval` and the safety check: found from a symlinked install, else set `TEAM_MINER_REPO`.
+
+Exit: 0 done or nothing to do, 1 failure, 2 config or usage error. Test: `tests/team_miner_test.sh`.
+
+</details>
+
 ### `team-status`
 
 Zero-token view of software team runs. See [Software team](team.md).
@@ -446,7 +474,7 @@ Zero-token view of software team runs. See [Software team](team.md).
 `team-status [--json] [--all]`
 
 - Reads `$TEAM_STATE_DIR` for the runs and never calls `claude`. The one `gh` call is the read-only topic search behind the `scope` section, made only when `config.json` exists, sets `allow_topic` and `--json` is not given.
-- Order: running, question, handoff, blocked, failed, then the last 10 `pr` runs (`--all` for every one), then a `questions  <open> open, <asked> asked` line when any run asked, then the last librarian night, then the `scope` section: `scope  topic <t>  <n> in scope` and one indented repo per line. An owner whose search failed is named on that line, the reason goes to stderr and the exit code is 1.
+- Order: running, question, handoff, blocked, failed, then the last 10 `pr` runs (`--all` for every one), then a `questions  <open> open, <asked> asked` line when any run asked, then the last librarian night, the last `miner` run (or `miner  none yet`) and a `trust  7d  revert rate 2/40 (5.0%)  fixed within 14d 3/40 (7.5%)` line from that record (`n/a` with no merged PRs), then the `scope` section: `scope  topic <t>  <n> in scope` and one indented repo per line. An owner whose search failed is named on that line, the reason goes to stderr and the exit code is 1. The `miner` and `trust` lines come from local files only.
 - One line per run: `status  owner/repo#n  runs=N [questions=M]  age  pr-or-reason`; a `question` run shows its question. `--json` prints the records as one array, each with an `alive` boolean.
 
 Exit: 0 ok, 1 an unreadable record, an invalid config or a failed topic search, 2 usage error or no state directory. Tests: `tests/team_status_test.sh`, `tests/team_scope_test.sh`.
@@ -455,7 +483,7 @@ Exit: 0 ok, 1 an unreadable record, an invalid config or a failed topic search, 
 
 ### `team-schedule`
 
-Renders, installs and removes the timers for the dispatcher and the librarian from `config.json`. See [Software team](team.md#set-it-up).
+Renders, installs and removes the timers for the dispatcher, the librarian and the weekly miner from `config.json` (and `miner_at` from `miner.json`). See [Software team](team.md#set-it-up).
 
 | When it runs | By hand, once per host |
 |---|---|
@@ -469,9 +497,9 @@ Renders, installs and removes the timers for the dispatcher and the librarian fr
 
 | `scheduler` | Writes |
 |---|---|
-| `systemd` | `~/.config/systemd/user/dnw-team-{dispatch,librarian}.{service,timer}`, then `daemon-reload` and `enable --now`. The dispatch timer uses `OnActiveSec` and `OnUnitActiveSec`; only the librarian timer uses `OnCalendar` with `Persistent=true`. The dispatch service sets `KillMode=process` so detached engineer runs outlive the tick |
-| `launchd` | Two plists under `~/Library/LaunchAgents` (`StartInterval` with `AbandonProcessGroup`, and `StartCalendarInterval`), bootstrapped into `gui/<uid>` |
-| `cron` | Prints two crontab lines; never edits the crontab |
+| `systemd` | `~/.config/systemd/user/dnw-team-{dispatch,librarian,miner}.{service,timer}`, then `daemon-reload` and `enable --now`. The dispatch timer uses `OnActiveSec` and `OnUnitActiveSec`; the librarian and miner timers use `OnCalendar` (the miner on `Sun`) with `Persistent=true`. The dispatch service sets `KillMode=process` so detached engineer runs outlive the tick |
+| `launchd` | Three plists under `~/Library/LaunchAgents` (`StartInterval` with `AbandonProcessGroup`, and `StartCalendarInterval`, with `Weekday` 0 for the miner), bootstrapped into `gui/<uid>` |
+| `cron` | Prints three crontab lines; never edits the crontab |
 | `auto` (default) | `launchd` on Darwin, else `systemd` when `systemctl --user` answers, else `cron` |
 
 - `print` writes to stdout and changes nothing. `status` lists the timers.
