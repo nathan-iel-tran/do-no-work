@@ -15,13 +15,13 @@ Files: `scripts/claude-review-lib/default-policy.json`, `scripts/claude-review-l
 
 ## WP2. Second-check planner and enforce gate
 Files: `scripts/claude-review-lib/second-plan.sh` (new), `scripts/claude-review-lib/second-plan.jq` (new), `scripts/claude-review-lib/second-check-eval.json` (new, `{}`), `tests/claude_review_second_plan_test.sh` (new). Depends on: WP1 (key names; tests pass policy JSON directly).
-- [ ] 2.1 Test eligibility: each skip reason in the design (`REVIEWED`, `off`, no `SECOND_CHECK_WORKFLOW`, each unresolvable code, floor, `same_model`, empty `FIRST_MODEL`, binary or submodule target, `unchunkable`, `too_large`) and which of them yield a comment line
-- [ ] 2.2 Test targets: `t2` alone, `unseen` alone (whole file, not only missing lines), `size` (all non-skipped, skipped excluded), unions with merged reasons; `first_pass.vouched` lists the covered non-targets
-- [ ] 2.3 Test chunks: packing by `chunk_lines` and `chunk_bytes`; a 700-line hunk split into slices whose `{old,new}` starts and counts reproduce every real entry; deletions-then-additions slices; header-only chunk for a no-line target; ids `c1..cN` in path then hunk order
-- [ ] 2.4 Test batches: `batch_chunks` packing, ids `b1..bM`, `max_turns` formula, limit at exactly `max_batches` and one over
-- [ ] 2.5 Test mode: `shadow`; `enforce` with a matching record; `enforce` with `{}`, a digest mismatch or `passed < total` gives shadow plus `enforce_unverified`
-- [ ] 2.6 Test `second_config_digest`: unchanged by edits to other jobs; changed by edits to the `second-analyze` job, `second_check.model` or `scripts/claude-review-show.sh`; `second_eval_ok` per the design
-- [ ] 2.7 Implement: pure functions, no `gh`, plan JSON exactly as in the design, model string checked against `^[A-Za-z0-9._-]+$`
+- [x] 2.1 Test eligibility: each skip reason in the design (`REVIEWED`, `off`, no `SECOND_CHECK_WORKFLOW`, each unresolvable code, floor, `same_model`, empty `FIRST_MODEL`, binary or submodule target, `unchunkable`, `too_large`) and which of them yield a comment line
+- [x] 2.2 Test targets: `t2` alone, `unseen` alone (whole file, not only missing lines), `size` (all non-skipped, skipped excluded), unions with merged reasons; `first_pass.vouched` lists the covered non-targets
+- [x] 2.3 Test chunks: packing by `chunk_lines` and `chunk_bytes`; a 700-line hunk split into slices whose `{old,new}` starts and counts reproduce every real entry; deletions-then-additions slices; header-only chunk for a no-line target; ids `c1..cN` in path then hunk order
+- [x] 2.4 Test batches: `batch_chunks` packing, ids `b1..bM`, `max_turns` formula, limit at exactly `max_batches` and one over
+- [x] 2.5 Test mode: `shadow`; `enforce` with a matching record; `enforce` with `{}`, a digest mismatch or `passed < total` gives shadow plus `enforce_unverified`
+- [x] 2.6 Test `second_config_digest`: unchanged by edits to other jobs; changed by edits to the `second-analyze` job, `second_check.model` or `scripts/claude-review-show.sh`; `second_eval_ok` per the design
+- [x] 2.7 Implement: pure functions, no `gh`, plan JSON exactly as in the design, model string checked against `^[A-Za-z0-9._-]+$`
 
 ## WP3. Wrapper `chunk` mode and its coverage credit
 Files: `scripts/claude-review-show.sh`, `scripts/claude-review-lib/exec-log.jq`, `tests/claude_review_show_test.sh`, `tests/claude_review_chunk_test.sh` (new), `tests/claude_review_fixture.sh`. Depends on: nothing (tests write `plan.json` by hand to the design's format).
