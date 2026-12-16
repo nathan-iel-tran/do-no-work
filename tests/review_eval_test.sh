@@ -49,6 +49,8 @@ export REVIEW_EVAL_HOME="$TMP/re"
 echo "# recall set"
 mine > "$TMP/mine.out" 2>&1 && rc=0 || rc=$?
 check "mine exits 0" "[ $rc -eq 0 ]"
+mkdir -p "$TMP/first"
+cp -R "$REVIEW_EVAL_HOME/dataset/recall" "$TMP/first/recall"
 check "recall cases are PRs 1, 2, 5, 7, 9 and 17" "[ \"\$(case_prs)\" = '1,2,5,7,9,17' ]"
 check "manifest counts 6 defects: 3 fix, 3 revert" "[ \"\$(manifest '.recall_defects')\" = 6 ] && [ \"\$(manifest '.by_kind.fix')\" = 3 ] && [ \"\$(manifest '.by_kind.revert')\" = 3 ]"
 check "stats prints the totals" "'$RE' stats | grep -q 'TOTAL: repos 1, merged 24, recall cases 6, recall defects 6'"
@@ -86,11 +88,8 @@ mine --share 20 > "$TMP/mine.out" 2>&1
 check "--share 20 also blames PR 18" "[ -f \"\$(recall 18)\" ]"
 mine --max-fix-lines 1 > "$TMP/mine.out" 2>&1
 check "--max-fix-lines 1 skips the larger fix PRs" "[ \"\$(manifest '.skips.fix_too_large')\" -ge 1 ]"
-mine > "$TMP/mine.out" 2>&1
 
 echo "# determinism and cache"
-mkdir -p "$TMP/first"
-cp -R "$REVIEW_EVAL_HOME/dataset/recall" "$TMP/first/recall"
 : > "$GH_LOG"
 mine > "$TMP/mine.out" 2>&1
 check "a rerun inside the TTL makes no pr list call" "! grep -q '^pr list' '$GH_LOG'"
