@@ -88,6 +88,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`transcribe`](scripts.md#transcribe) | Local Parakeet transcription |
 | [`pasteimg`](scripts.md#pasteimg) | Windows clipboard image to a WSL path |
 | [`chrome-devtools-mcp-gated`](scripts.md#chrome-devtools-mcp-gated) | Chrome MCP only in UI repos |
+| [`dnw-verify`](scripts.md#dnw-verify) | Run a repo's verify skill and write a receipt with kept evidence |
 | [`team-dispatch`](scripts.md#team-dispatch) | Claim trusted `ready` issues and start headless engineers |
 | [`team-librarian`](scripts.md#team-librarian) | Nightly lessons from merged PRs into the private config repo |
 | [`team-status`](scripts.md#team-status) | Zero-token view of team runs |

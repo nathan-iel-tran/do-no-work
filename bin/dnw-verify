@@ -1,0 +1,408 @@
+#!/bin/bash
+# shellcheck disable=SC2016,SC2329 # jq programs: the dollar variables belong to jq; the trap handlers are invoked through trap
+set -uo pipefail
+
+SKILLS_DIR=.claude/skills
+RECEIPT_DIR=.claude/team/verify
+EVIDENCE_ROOT=.verify-evidence
+DEFAULT_TIMEOUT=600
+SHOWN_EVIDENCE=20
+
+FEATURE=""
+SKILL_ARG=""
+CHECK=0
+TIMEOUT="${DNW_VERIFY_TIMEOUT:-$DEFAULT_TIMEOUT}"
+ROOT=""
+SKILL=""
+STAMP=""
+KEEP=""
+RELKEEP=""
+SCRATCH=""
+STEPS=""
+COMMIT=""
+DIRTY=false
+STARTED=""
+FAILED=0
+GATE=""
+STEP_STATUS=""
+RUNNING_PID=""
+WATCHER_PID=""
+CLEANUP_STARTED=0
+
+usage() {
+  cat <<'USAGE'
+Usage: dnw-verify --feature <text> [--skill <name>] [--timeout <seconds>]
+       dnw-verify --check
+
+Runs the repo's verify skill and writes a receipt.
+  The skill is .claude/skills/verify-<app>/ with a SKILL.md. Its scripts/ run in this order,
+  each from the repo root: launch.sh, doctor.sh, drive.sh and drive-*.sh, then cleanup.sh,
+  which always runs. doctor runs only after launch passed, drives only after doctor passed.
+  Evidence new under .verify-evidence/ (never .state/) is copied to
+  .claude/team/verify/<timestamp>/evidence/ before cleanup runs.
+  The receipt is .claude/team/verify/<timestamp>.json: feature, commit, skill, steps with
+  exit codes, evidence paths, overall exit. Paths in it are relative to the repo.
+
+  --feature <text>    what was verified (required unless --check)
+  --skill <name>      pick one when the repo has several (verify-<name> or <name>)
+  --timeout <secs>    per script limit, default 600 (or DNW_VERIFY_TIMEOUT)
+  --check             print the verify skills found and run nothing
+
+Exit 0 every step passed, 1 a step failed, timed out or is missing (or --check found no skill),
+2 usage or environment error, 3 no verify skill. An interrupted run runs cleanup and exits
+130, 143 or 129 with no receipt.
+USAGE
+}
+
+die() {
+  local code="$1"
+  shift
+  echo "dnw-verify: $*" >&2
+  exit "$code"
+}
+
+need_value() {
+  [ $# -ge 2 ] || die 2 "$1 needs a value (see --help)"
+}
+
+parse_args() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      --check) CHECK=1 ;;
+      --feature)
+        need_value "$@"
+        FEATURE="$2"
+        shift
+        ;;
+      --skill)
+        need_value "$@"
+        SKILL_ARG="$2"
+        shift
+        ;;
+      --timeout)
+        need_value "$@"
+        TIMEOUT="$2"
+        shift
+        ;;
+      *) die 2 "unknown argument: $1 (see --help)" ;;
+    esac
+    shift
+  done
+  case "$TIMEOUT" in '' | *[!0-9]* | 0) die 2 "timeout must be a whole number of seconds, got '$TIMEOUT'" ;; esac
+  [ "$CHECK" -eq 1 ] || clean_feature
+}
+
+clean_feature() {
+  FEATURE="$(printf '%s' "$FEATURE" | tr '\n\r' '  ' | LC_ALL=C sed 's/[[:cntrl:]]/ /g')"
+  [ -n "$(printf '%s' "$FEATURE" | tr -d ' ')" ] || die 2 "--feature <text> is required (what was verified)"
+}
+
+now_iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+repo_root() {
+  ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || die 2 "not a git repository"
+}
+
+list_skills() {
+  local f dir
+  for f in "$ROOT/$SKILLS_DIR"/verify-*/SKILL.md; do
+    [ -f "$f" ] || continue
+    dir="${f%/SKILL.md}"
+    printf '%s\n' "${dir#"$ROOT"/}"
+  done
+}
+
+cmd_check() {
+  local found
+  found="$(list_skills)"
+  if [ -z "$found" ]; then
+    echo "no verify skill"
+    exit 1
+  fi
+  printf '%s\n' "$found" | sed 's/^/verify skill: /'
+}
+
+pick_skill() {
+  local found count want
+  found="$(list_skills)"
+  if [ -z "$found" ]; then
+    echo "dnw-verify: no verify skill (looked for $SKILLS_DIR/verify-*/SKILL.md)" >&2
+    exit 3
+  fi
+  if [ -n "$SKILL_ARG" ]; then
+    want="$SKILLS_DIR/verify-${SKILL_ARG#verify-}"
+    SKILL="$(printf '%s\n' "$found" | grep -Fx -- "$want" || true)"
+    [ -n "$SKILL" ] || die 2 "no verify skill named $SKILL_ARG; found: $(printf '%s' "$found" | paste -sd' ' -)"
+    return 0
+  fi
+  count="$(printf '%s\n' "$found" | wc -l | tr -d ' ')"
+  [ "$count" -le 1 ] || die 2 "several verify skills, pass --skill <name>: $(printf '%s' "$found" | paste -sd' ' -)"
+  SKILL="$found"
+}
+
+capture_state() {
+  local status
+  COMMIT="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null)" || die 2 "cannot read git HEAD (no commits yet?)"
+  status="$(git -C "$ROOT" status --porcelain)" || die 2 "cannot read git status"
+  [ -z "$status" ] || DIRTY=true
+  STARTED="$(now_iso)"
+}
+
+ensure_ignored() {
+  local rc=0 exclude
+  git -C "$ROOT" check-ignore -q "$RECEIPT_DIR/x" || rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    1) ;;
+    *) die 2 "cannot ask git whether $RECEIPT_DIR is ignored" ;;
+  esac
+  exclude="$(git -C "$ROOT" rev-parse --git-path info/exclude)" || die 2 "cannot find info/exclude"
+  case "$exclude" in /*) ;; *) exclude="$ROOT/$exclude" ;; esac
+  mkdir -p "$(dirname "$exclude")" || die 2 "cannot create the directory of $exclude"
+  printf '%s/\n' "$RECEIPT_DIR" >>"$exclude" || die 2 "cannot write $exclude"
+}
+
+prepare_run() {
+  local base n=1
+  ensure_ignored
+  mkdir -p "$ROOT/$RECEIPT_DIR" || die 2 "cannot create $RECEIPT_DIR"
+  base="$(date -u +%Y%m%dT%H%M%SZ)"
+  STAMP="$base"
+  until mkdir "$ROOT/$RECEIPT_DIR/$STAMP" 2>/dev/null; do
+    n=$((n + 1))
+    STAMP="$base-$n"
+    [ "$n" -lt 100 ] || die 2 "cannot create a run directory under $RECEIPT_DIR"
+  done
+  RELKEEP="$RECEIPT_DIR/$STAMP"
+  KEEP="$ROOT/$RELKEEP"
+  SCRATCH="$(mktemp -d)" || die 2 "cannot create a scratch directory"
+  STEPS="$SCRATCH/steps.jsonl"
+  : >"$STEPS"
+}
+
+alive() {
+  kill -0 "$1" 2>/dev/null
+}
+
+tree_pids() {
+  local child
+  printf '%s\n' "$1"
+  for child in $(ps -A -o pid= -o ppid= | awk -v p="$1" '$2 == p { print $1 }'); do
+    tree_pids "$child"
+  done
+}
+
+kill_tree() {
+  local pids p n
+  pids="$(tree_pids "$1")"
+  for p in $pids; do
+    if alive "$p"; then kill -TERM "$p" 2>/dev/null || echo "dnw-verify: kill -TERM $p failed" >&2; fi
+  done
+  n=0
+  while [ "$n" -lt 20 ]; do
+    alive "$1" || break
+    sleep 0.1
+    n=$((n + 1))
+  done
+  for p in $pids; do
+    if alive "$p"; then kill -KILL "$p" 2>/dev/null || echo "dnw-verify: kill -KILL $p failed" >&2; fi
+  done
+}
+
+run_bounded() {
+  local log="$1" script="$2" rc=0 flag="$SCRATCH/timed-out"
+  rm -f "$flag"
+  (cd "$ROOT" && exec "$script") >"$log" 2>&1 </dev/null &
+  RUNNING_PID=$!
+  (
+    sleep "$TIMEOUT"
+    : >"$flag"
+    kill_tree "$RUNNING_PID"
+  ) >/dev/null 2>&1 &
+  WATCHER_PID=$!
+  { wait "$RUNNING_PID"; } 2>/dev/null || rc=$?
+  kill_tree "$WATCHER_PID"
+  { wait "$WATCHER_PID"; } 2>/dev/null || true
+  RUNNING_PID=""
+  WATCHER_PID=""
+  if [ -e "$flag" ]; then return 124; fi
+  return "$rc"
+}
+
+record_step() {
+  jq -nc --arg name "$1" --arg script "$2" --arg status "$3" --arg exit "$4" \
+    --argjson seconds "$5" --arg log "$6" --arg reason "${7:-}" '
+    {name: $name,
+     script: (if $script == "" then null else $script end),
+     status: $status,
+     exit: (if $exit == "" then null else ($exit | tonumber) end),
+     seconds: $seconds,
+     log: (if $log == "" then null else $log end)}
+    + (if $reason == "" then {} else {reason: $reason} end)' >>"$STEPS" || die 2 "cannot record the $1 step"
+  STEP_STATUS="$3"
+  [ "$3" = ok ] || FAILED=1
+}
+
+step() {
+  local name="$1" rel="$SKILL/scripts/$1.sh" t0 rc=0 status=ok
+  if [ ! -e "$ROOT/$rel" ]; then
+    record_step "$name" "$rel" missing "" 0 ""
+    return 1
+  fi
+  t0="$(date +%s)"
+  run_bounded "$KEEP/$name.log" "$ROOT/$rel" || rc=$?
+  case "$rc" in
+    0) ;;
+    124) status=timeout ;;
+    *) status=failed ;;
+  esac
+  record_step "$name" "$rel" "$status" "$rc" "$(($(date +%s) - t0))" "$RELKEEP/$name.log"
+  [ "$status" = ok ]
+}
+
+skip_step() {
+  record_step "$1" "$SKILL/scripts/$1.sh" not-run "" 0 "" "$2"
+}
+
+list_drives() {
+  local f
+  for f in "$ROOT/$SKILL/scripts/drive.sh" "$ROOT/$SKILL/scripts"/drive-*.sh; do
+    [ -e "$f" ] || continue
+    basename "$f" .sh
+  done
+}
+
+run_drives() {
+  local drives name
+  drives="$(list_drives)"
+  if [ -z "$drives" ]; then
+    record_step drive "$SKILL/scripts/drive-*.sh" missing "" 0 ""
+    return
+  fi
+  for name in $drives; do
+    if [ -n "$GATE" ]; then skip_step "$name" "$GATE"; else step "$name" || true; fi
+  done
+}
+
+evidence_names() {
+  local e
+  [ -d "$ROOT/$EVIDENCE_ROOT" ] || return 0
+  for e in "$ROOT/$EVIDENCE_ROOT"/*; do
+    [ -e "$e" ] || continue
+    basename "$e"
+  done | LC_ALL=C sort
+}
+
+collect_evidence() {
+  local name rc=0 t0 new
+  t0="$(date +%s)"
+  evidence_names >"$SCRATCH/after"
+  new="$(LC_ALL=C comm -13 "$SCRATCH/before" "$SCRATCH/after")"
+  : >"$SCRATCH/cp.err"
+  for name in $new; do
+    mkdir -p "$KEEP/evidence" 2>>"$SCRATCH/cp.err" || rc=1
+    cp -RP "$ROOT/$EVIDENCE_ROOT/$name" "$KEEP/evidence/" 2>>"$SCRATCH/cp.err" || rc=1
+  done
+  if [ "$rc" -eq 0 ]; then
+    record_step evidence "" ok 0 "$(($(date +%s) - t0))" ""
+    return
+  fi
+  cat "$SCRATCH/cp.err" >"$KEEP/evidence.log"
+  record_step evidence "" failed "$rc" "$(($(date +%s) - t0))" "$RELKEEP/evidence.log"
+}
+
+run_sequence() {
+  evidence_names >"$SCRATCH/before"
+  if step launch; then
+    step doctor || GATE="doctor $STEP_STATUS"
+  else
+    GATE="launch $STEP_STATUS"
+    skip_step doctor "$GATE"
+  fi
+  run_drives
+  collect_evidence
+  CLEANUP_STARTED=1
+  step cleanup || true
+}
+
+on_signal() {
+  local code="$1" f="$ROOT/$SKILL/scripts/cleanup.sh"
+  trap '' INT TERM HUP
+  [ -z "$WATCHER_PID" ] || kill_tree "$WATCHER_PID"
+  [ -z "$RUNNING_PID" ] || kill_tree "$RUNNING_PID"
+  if [ "$CLEANUP_STARTED" -eq 0 ] && [ -e "$f" ]; then
+    CLEANUP_STARTED=1
+    (cd "$ROOT" && exec "$f") >"$KEEP/cleanup.log" 2>&1 </dev/null || echo "dnw-verify: cleanup failed after the interrupt, see $RELKEEP/cleanup.log" >&2
+  fi
+  exit "$code"
+}
+
+on_exit() {
+  [ -z "$SCRATCH" ] || rm -rf "$SCRATCH"
+}
+
+list_kept() {
+  [ -d "$KEEP" ] || return 0
+  (cd "$ROOT" && find "$RELKEEP" -type f | LC_ALL=C sort)
+}
+
+write_receipt() {
+  local result=pass code=0 tmp="$ROOT/$RECEIPT_DIR/$STAMP.json.tmp"
+  if [ "$FAILED" -ne 0 ]; then
+    result=fail
+    code=1
+  fi
+  list_kept | jq -R . | jq -s . >"$SCRATCH/evidence.json" || die 2 "cannot list the kept evidence"
+  jq -n --arg feature "$FEATURE" --arg commit "$COMMIT" --argjson dirty "$DIRTY" \
+    --arg skill "$SKILL" --arg started "$STARTED" --arg ended "$(now_iso)" \
+    --slurpfile steps "$STEPS" --slurpfile evidence "$SCRATCH/evidence.json" \
+    --argjson code "$code" --arg result "$result" \
+    '{feature: $feature, commit: $commit, dirty: $dirty, skill: $skill, started: $started, ended: $ended,
+      steps: $steps, evidence: $evidence[0], overall_exit: $code, result: $result}' >"$tmp" ||
+    die 2 "cannot write the receipt under $RECEIPT_DIR"
+  mv "$tmp" "$ROOT/$RECEIPT_DIR/$STAMP.json" || die 2 "cannot write the receipt under $RECEIPT_DIR"
+}
+
+SUMMARY_PROGRAM='
+"verify: \(.result | ascii_upcase)  feature: \(.feature)",
+"commit: \(.commit[0:7])\(if .dirty then " (uncommitted changes)" else "" end)",
+"skill: \(.skill)",
+(.steps[] | "  \(.name)  \(.status)  exit \(.exit // "-")  \(.seconds)s"
+  + (if .reason then "  (\(.reason))" else "" end)
+  + (if .status == "failed" or .status == "timeout" then "  log: \(.log)" else "" end)),
+"receipt: \($receipt)",
+"evidence: \(.evidence | length) files",
+(.evidence[0:$shown][] | "  \(.)"),
+(if (.evidence | length) > $shown then "  ... \((.evidence | length) - $shown) more in the receipt" else empty end)
+'
+
+print_summary() {
+  jq -r --arg receipt "$RECEIPT_DIR/$STAMP.json" --argjson shown "$SHOWN_EVIDENCE" "$SUMMARY_PROGRAM" \
+    "$ROOT/$RECEIPT_DIR/$STAMP.json" || die 2 "cannot print the summary"
+}
+
+main() {
+  parse_args "$@"
+  repo_root
+  if [ "$CHECK" -eq 1 ]; then
+    cmd_check
+    exit 0
+  fi
+  pick_skill
+  capture_state
+  trap on_exit EXIT
+  prepare_run
+  trap 'on_signal 130' INT
+  trap 'on_signal 143' TERM
+  trap 'on_signal 129' HUP
+  run_sequence
+  write_receipt
+  print_summary
+  exit "$FAILED"
+}
+
+main "$@"

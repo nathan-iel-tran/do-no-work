@@ -1,11 +1,13 @@
 #!/bin/bash
 # Zero-token view of the software team's runs. Reads local state files only and never
-# calls claude or writes; the one gh call is the read-only repo search behind the scope section.
+# calls claude or writes; the gh calls are the read-only searches behind the scope and --coverage sections.
 #
-# Usage: team-status [--json] [--all]
+# Usage: team-status [--json] [--all] [--coverage]
 #
 #   with an allow_topic in config.json, a final scope section lists the in-scope repos;
 #   --json, no config.json and an unset allow_topic never call gh
+#   --coverage adds a verify coverage section: each in-scope repo with, without or unknown
+#   verify skill, from read-only gh lookups; not with --json
 #   one line per run: status  owner/repo#n  runs=N [questions=M]  age  pr-or-reason
 #   a question run shows its question; questions=M appears once a run has asked
 #   order: running, question, handoff, blocked, failed, other, then the last 10 pr
@@ -15,7 +17,8 @@
 #   --json  print the records as one array, each with an "alive" boolean
 #
 # State dir: $TEAM_STATE_DIR, else ${XDG_STATE_HOME:-$HOME/.local/state}/do-no-work/team
-# Exit 0 ok, 1 an unreadable record (the rest is still printed), 2 usage or no state dir.
+# Exit 0 ok, 1 an unreadable record or an unknown coverage answer (the rest is still printed),
+# 2 usage, no state dir or no team config.
 set -uo pipefail
 
 # shellcheck source=bin/team-lib.sh
@@ -23,17 +26,21 @@ set -uo pipefail
 
 JSON=0
 ALL=0
+COVERAGE=0
 STATE=""
 BAD=0
 RECORDS=""
 
 usage() {
   cat <<'USAGE'
-Usage: team-status [--json] [--all]
+Usage: team-status [--json] [--all] [--coverage]
 Zero-token view of software team runs, read from the state directory only.
-  --json   print the run records as one JSON array, each with an "alive" boolean
-  --all    list every pr run, not just the last 10
-Exit 0 ok, 1 unreadable record, 2 usage error or no state directory.
+  --json      print the run records as one JSON array, each with an "alive" boolean
+  --all       list every pr run, not just the last 10
+  --coverage  add a verify coverage section: each in-scope repo with, without or unknown
+              verify skill (read-only gh calls; needs the team config; not with --json)
+Exit 0 ok, 1 unreadable record or an unknown coverage answer, 2 usage error, no state
+directory or no team config.
 USAGE
 }
 
@@ -51,11 +58,13 @@ parse_args() {
         ;;
       --json) JSON=1 ;;
       --all) ALL=1 ;;
+      --coverage) COVERAGE=1 ;;
       -*) die "unknown flag: $1 (see --help)" ;;
       *) die "unexpected argument: $1 (see --help)" ;;
     esac
     shift
   done
+  if [ "$COVERAGE" -eq 1 ] && [ "$JSON" -eq 1 ]; then die "--coverage cannot be combined with --json"; fi
 }
 
 pid_alive() {
@@ -241,15 +250,44 @@ print_scope() {
   [ -z "$repos" ] || printf '%s\n' "$repos" | sed 's/^/  /'
 }
 
+# shellcheck disable=SC2016 # awk program: the dollar variables belong to awk
+COVERAGE_PROGRAM='
+{ n++; count[$2]++; row[n] = $0 }
+END {
+  printf "verify coverage  %d repos: %d with, %d without, %d unknown\n", n, count["with"], count["without"], count["unknown"]
+  for (i = 1; i <= n; i++) {
+    split(row[i], f, "\t")
+    if (f[3] != "") printf "  %-8s %s  %s\n", f[2], f[1], f[3]
+    else printf "  %-8s %s\n", f[2], f[1]
+  }
+}
+'
+
+print_coverage() {
+  local dir report rc=0
+  dir="$(mktemp -d)" || die "cannot create a scratch directory"
+  report="$(team_verify_report "$dir")" || rc=$?
+  rm -rf "$dir"
+  if [ "$rc" -gt 1 ]; then
+    echo "team-status: cannot work out the verify coverage" >&2
+    BAD=1
+    return
+  fi
+  [ "$rc" -eq 0 ] || BAD=1
+  printf '%s\n' "$report" | awk -F'\t' "$COVERAGE_PROGRAM"
+}
+
 main() {
   local selected
   parse_args "$@"
   STATE="$(team_state_path)" || exit 1
   [ -d "$STATE" ] || die "state dir $STATE does not exist"
+  if [ "$COVERAGE" -eq 1 ]; then team_config_load || exit 2; fi
   collect_records
   selected="$(jq -sc --argjson showall "$([ "$ALL" -eq 1 ] && echo true || echo false)" "$SELECT_PROGRAM" <<<"$RECORDS")" || exit 1
   print_runs "$selected" || exit 1
   [ "$JSON" -eq 1 ] || { print_questions; print_librarian; print_scope; }
+  [ "$COVERAGE" -eq 0 ] || print_coverage
   exit "$BAD"
 }
 

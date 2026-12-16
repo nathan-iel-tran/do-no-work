@@ -1,0 +1,393 @@
+#!/bin/bash
+set -euo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+VERIFY="$REPO/bin/dnw-verify"
+pass=0
+fail=0
+
+check() {
+  local name="$1"
+  shift
+  if "$@"; then
+    pass=$((pass + 1))
+    echo "ok   $name"
+  else
+    fail=$((fail + 1))
+    echo "FAIL $name"
+  fi
+}
+
+eq() { [ "$1" = "$2" ]; }
+has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
+lacks() { ! has "$1" "$2"; }
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+export HOME="$TMP/home"
+mkdir -p "$HOME" "$TMP/fakebin"
+export GIT_CONFIG_GLOBAL="$HOME/gitconfig" GIT_CONFIG_NOSYSTEM=1
+unset DNW_VERIFY_TIMEOUT
+
+cat >"$TMP/fakebin/cp" <<'FAKE'
+#!/bin/bash
+[ ! -f "$CTL/fail-cp" ] || { echo "cp: injected failure" >&2; exit 1; }
+exec /bin/cp "$@"
+FAKE
+chmod +x "$TMP/fakebin/cp"
+export PATH="$TMP/fakebin:$PATH"
+
+SKILL_REL=.claude/skills/verify-app
+N=0
+RD="" CTL=""
+
+write_script() {
+  local dir="$1" name="$2"
+  shift 2
+  mkdir -p "$dir/scripts"
+  {
+    printf '#!/bin/bash\nROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"\n'
+    printf 'echo "%s" >>"$CTL/trace"\n' "$name"
+    cat
+  } >"$dir/scripts/$name.sh"
+  chmod +x "$dir/scripts/$name.sh"
+}
+
+add_skill() {
+  local dir="$RD/.claude/skills/verify-$1"
+  mkdir -p "$dir"
+  printf -- '---\nname: verify-%s\ndescription: fake\n---\n' "$1" >"$dir/SKILL.md"
+  write_script "$dir" launch <<'S'
+[ ! -f "$CTL/fail-launch" ] || exit 1
+mkdir -p "$ROOT/.verify-evidence/.state"
+echo secret-key >"$ROOT/.verify-evidence/.state/admin.key"
+echo "READY url=http://127.0.0.1:1"
+S
+  write_script "$dir" doctor <<'S'
+[ ! -f "$CTL/fail-doctor" ] || { echo "doctor says no" >&2; exit 3; }
+echo "ok pid alive"
+S
+  write_script "$dir" drive-main <<'S'
+[ ! -f "$CTL/fail-drive" ] || { echo "drive broke" >&2; exit 7; }
+if [ -f "$CTL/sleep-drive" ]; then
+  sleep 30 &
+  echo $! >"$CTL/child.pid"
+  echo $$ >"$CTL/drive.pid"
+  wait
+fi
+mkdir -p "$ROOT/.verify-evidence/run1"
+echo png >"$ROOT/.verify-evidence/run1/shot.png"
+echo "PASS main"
+S
+  write_script "$dir" cleanup <<'S'
+[ ! -f "$CTL/eat-evidence" ] || rm -rf "$ROOT/.verify-evidence"
+echo "stopped"
+S
+}
+
+commit_all() {
+  git -C "$RD" add -A
+  git -C "$RD" commit -q -m fixture
+}
+
+new_repo() {
+  N=$((N + 1))
+  RD="$TMP/repo$N"
+  CTL="$TMP/ctl$N"
+  export CTL
+  mkdir -p "$RD" "$CTL"
+  git -C "$RD" init -q
+  git -C "$RD" config user.email t@example.com
+  git -C "$RD" config user.name t
+  printf '.verify-evidence/\n' >"$RD/.gitignore"
+  echo readme >"$RD/README"
+  [ "${1:-skill}" = noskill ] || add_skill app
+  commit_all
+}
+
+OUT="" ERR="" RC=0
+run() {
+  RC=0
+  OUT="$(cd "$RD" && "$VERIFY" "$@" 2>"$TMP/err")" || RC=$?
+  ERR="$(cat "$TMP/err")"
+}
+
+receipt_file() { ls "$RD"/.claude/team/verify/*.json 2>/dev/null | head -n 1; }
+rj() { jq -r "$1" "$(receipt_file)"; }
+rjt() { jq -e "$1" "$(receipt_file)" >/dev/null; }
+step() { jq -c --arg n "$1" '.steps[] | select(.name == $n)' "$(receipt_file)"; }
+step_field() { jq -r --arg n "$1" ".steps[] | select(.name == \$n) | $2" "$(receipt_file)"; }
+trace() { paste -sd' ' "$CTL/trace" 2>/dev/null || true; }
+count_trace() { grep -cx "$1" "$CTL/trace" 2>/dev/null || true; }
+no_receipt() { [ -z "$(receipt_file)" ]; }
+all_exist() { local p; while IFS= read -r p; do [ -e "$RD/$p" ] || return 1; done; }
+
+echo "-- usage"
+new_repo
+run --help
+check "--help exits 0" eq "$RC" 0
+check "--help prints usage" has "$OUT" "Usage: dnw-verify"
+check "--help names the exit codes" has "$OUT" "no verify skill"
+run --bogus
+check "unknown flag exits 2" eq "$RC" 2
+run
+check "no --feature exits 2" eq "$RC" 2
+check "no --feature names the flag" has "$ERR" "--feature"
+check "no --feature runs nothing" eq "$(trace)" ""
+run --feature
+check "--feature without a value exits 2" eq "$RC" 2
+run --feature x --timeout abc
+check "a bad --timeout exits 2" eq "$RC" 2
+check "a bad --timeout runs nothing" eq "$(trace)" ""
+mkdir -p "$TMP/plain"
+RC=0
+OUT="$(cd "$TMP/plain" && GIT_CEILING_DIRECTORIES="$TMP" "$VERIFY" --check 2>"$TMP/err")" || RC=$?
+check "outside a git repo exits 2" eq "$RC" 2
+check "outside a git repo says so" has "$(cat "$TMP/err")" "not a git repository"
+
+echo "-- discovery"
+new_repo
+run --check
+check "--check with a skill exits 0" eq "$RC" 0
+check "--check prints the skill path" has "$OUT" "verify skill: $SKILL_REL"
+check "--check runs no script" eq "$(trace)" ""
+check "--check writes no receipt" no_receipt
+new_repo noskill
+run --check
+check "--check without a skill exits 1" eq "$RC" 1
+check "--check without a skill says so" has "$OUT" "no verify skill"
+mkdir -p "$RD/.claude/skills/verify-half/scripts"
+write_script "$RD/.claude/skills/verify-half" launch <<<"exit 0"
+run --check
+check "a verify directory without SKILL.md is not a skill" eq "$RC" 1
+mkdir -p "$RD/.claude/skills/tighten"
+echo x >"$RD/.claude/skills/tighten/SKILL.md"
+run --check
+check "a skill not named verify-* is not a verify skill" eq "$RC" 1
+
+echo "-- no skill"
+new_repo noskill
+run --feature "anything"
+check "no skill exits 3" eq "$RC" 3
+check "no skill says no verify skill on stderr" has "$ERR" "no verify skill"
+check "no skill prints nothing on stdout" eq "$OUT" ""
+check "no skill writes no receipt" no_receipt
+check "no skill creates no receipt directory" test ! -e "$RD/.claude/team/verify"
+
+echo "-- several skills"
+new_repo
+add_skill web
+commit_all
+run --feature "x"
+check "two skills and no --skill exits 2" eq "$RC" 2
+check "two skills: both listed" has "$ERR" "verify-web"
+check "two skills: nothing ran" eq "$(trace)" ""
+run --feature "x" --skill web
+check "--skill web runs verify-web" eq "$RC" 0
+check "--skill web receipt names it" eq "$(rj .skill)" ".claude/skills/verify-web"
+run --feature "x" --skill nope
+check "--skill with an unknown name exits 2" eq "$RC" 2
+
+echo "-- passing run"
+new_repo
+HEAD_SHA="$(git -C "$RD" rev-parse HEAD)"
+run --feature "export keeps column order"
+check "passing run exits 0" eq "$RC" 0
+check "a passing run prints nothing on stderr" eq "$ERR" ""
+check "scripts ran in order, cleanup last" eq "$(trace)" "launch doctor drive-main cleanup"
+check "one receipt written" eq "$(ls "$RD"/.claude/team/verify/*.json | wc -l | tr -d ' ')" 1
+check "receipt name is a UTC timestamp" bash -c 'basename "$1" | grep -Eq "^[0-9]{8}T[0-9]{6}Z\.json$"' _ "$(receipt_file)"
+check "receipt holds the feature" eq "$(rj .feature)" "export keeps column order"
+check "receipt holds git HEAD" eq "$(rj .commit)" "$HEAD_SHA"
+check "clean tree: dirty is false" rjt '.dirty == false'
+check "receipt names the skill" eq "$(rj .skill)" "$SKILL_REL"
+check "receipt has started and ended" rjt '(.started | test("^[0-9]{4}-")) and (.ended | test("^[0-9]{4}-"))'
+check "steps in order" eq "$(rj '[.steps[].name] | join(" ")')" "launch doctor drive-main evidence cleanup"
+check "every step is ok" rjt 'all(.steps[]; .status == "ok")'
+check "every step records exit 0" rjt 'all(.steps[]; .exit == 0)'
+check "step records its script" eq "$(step_field launch .script)" "$SKILL_REL/scripts/launch.sh"
+check "step records seconds" rjt 'all(.steps[]; .seconds | type == "number")'
+check "step logs exist" bash -c 'jq -r ".steps[] | select(.log != null) | .log" "$1" | while read -r p; do [ -s "$2/$p" ] || exit 1; done' _ "$(receipt_file)" "$RD"
+check "launch output kept in its log" has "$(cat "$RD/$(step_field launch .log)")" "READY url="
+check "overall_exit 0" rjt '.overall_exit == 0'
+check "result pass" eq "$(rj .result)" pass
+check "evidence lists the screenshot" rjt '.evidence | any(endswith("run1/shot.png"))'
+check "every evidence path exists" bash -c 'jq -r ".evidence[]" "$1" | while read -r p; do [ -e "$2/$p" ] || exit 1; done' _ "$(receipt_file)" "$RD"
+check "no absolute path in the receipt" bash -c '! grep -q "$1" "$2"' _ "$TMP" "$(receipt_file)"
+check "summary says PASS" has "$OUT" "PASS"
+check "summary names the feature" has "$OUT" "export keeps column order"
+check "summary names the short commit" has "$OUT" "$(git -C "$RD" rev-parse --short HEAD)"
+check "summary lists each step" bash -c 'for s in launch doctor drive-main evidence cleanup; do grep -q "$s" <<<"$1" || exit 1; done' _ "$OUT"
+check "summary names the receipt" has "$OUT" ".claude/team/verify/"
+check "summary lists the evidence path" has "$OUT" "run1/shot.png"
+
+echo "-- evidence survives cleanup"
+new_repo
+touch "$CTL/eat-evidence"
+run --feature "eaten"
+check "the fake cleanup deleted the skill's own evidence" test ! -e "$RD/.verify-evidence"
+check "run still passes" eq "$RC" 0
+check "kept evidence exists after cleanup" test -f "$(ls -d "$RD"/.claude/team/verify/*/ | head -n 1)evidence/run1/shot.png"
+check "receipt lists it and it exists" bash -c 'jq -r ".evidence[]" "$1" | grep -q "run1/shot.png" && jq -r ".evidence[]" "$1" | while read -r p; do [ -e "$2/$p" ] || exit 1; done' _ "$(receipt_file)" "$RD"
+check "state files are never kept" bash -c '! find "$1/.claude/team/verify" -name admin.key | grep -q .' _ "$RD"
+check "state files are not listed" bash -c '! grep -q admin.key "$1"' _ "$(receipt_file)"
+new_repo
+mkdir -p "$RD/.verify-evidence/old-run"
+echo old >"$RD/.verify-evidence/old-run/old.png"
+run --feature "earlier runs"
+check "an earlier run's evidence is not claimed" bash -c '! grep -q old-run "$1"' _ "$(receipt_file)"
+check "an earlier run's evidence is not copied" test ! -e "$(ls -d "$RD"/.claude/team/verify/*/ | head -n 1)evidence/old-run"
+check "this run's evidence is" rjt '.evidence | any(endswith("run1/shot.png"))'
+
+echo "-- failing steps"
+new_repo
+touch "$CTL/fail-doctor"
+run --feature "doctor fails"
+check "failing doctor exits 1" eq "$RC" 1
+check "doctor recorded failed" eq "$(step_field doctor .status)" failed
+check "doctor exit code recorded" eq "$(step_field doctor .exit)" 3
+check "doctor output kept" has "$(cat "$RD/$(step_field doctor .log)")" "doctor says no"
+check "drive recorded not-run with a reason" eq "$(step_field drive-main '.status + " " + .reason')" "not-run doctor failed"
+check "not-run has a null exit" eq "$(step_field drive-main .exit)" null
+check "cleanup still ran" eq "$(count_trace cleanup)" 1
+check "the drive never ran" eq "$(count_trace drive-main)" 0
+check "cleanup recorded ok" eq "$(step_field cleanup .status)" ok
+check "overall_exit non-zero" rjt '.overall_exit != 0'
+check "result fail" eq "$(rj .result)" fail
+check "summary says FAIL" has "$OUT" "FAIL"
+new_repo
+touch "$CTL/fail-drive"
+run --feature "drive fails"
+check "failing drive exits 1" eq "$RC" 1
+check "drive recorded failed with exit 7" eq "$(step_field drive-main '.status + " " + (.exit | tostring)')" "failed 7"
+check "cleanup ran after a failing drive" eq "$(count_trace cleanup)" 1
+check "evidence step still ran" eq "$(step_field evidence .status)" ok
+check "result fail after a failing drive" eq "$(rj .result)" fail
+new_repo
+touch "$CTL/fail-launch"
+run --feature "launch fails"
+check "failing launch exits 1" eq "$RC" 1
+check "launch recorded failed" eq "$(step_field launch .status)" failed
+check "doctor not-run after a failed launch" eq "$(step_field doctor .status)" not-run
+check "drive not-run after a failed launch" eq "$(step_field drive-main .status)" not-run
+check "cleanup runs after a failed launch" eq "$(count_trace cleanup)" 1
+
+echo "-- missing steps"
+new_repo
+trash_file() { mv "$1" "$TMP/gone.$N.$(basename "$1")"; }
+trash_file "$RD/$SKILL_REL/scripts/cleanup.sh"
+run --feature "no cleanup"
+check "missing cleanup exits 1" eq "$RC" 1
+check "missing cleanup is named in the receipt" eq "$(step_field cleanup '.status + " " + (.exit | tostring)')" "missing null"
+check "the other steps still ran" eq "$(trace)" "launch doctor drive-main"
+check "missing cleanup fails the result" eq "$(rj .result)" fail
+new_repo
+trash_file "$RD/$SKILL_REL/scripts/drive-main.sh"
+run --feature "no drive"
+check "no drive script exits 1" eq "$RC" 1
+check "the missing drive is a step" eq "$(step_field drive .status)" missing
+check "cleanup still ran" eq "$(count_trace cleanup)" 1
+new_repo
+trash_file "$RD/$SKILL_REL/scripts/launch.sh"
+run --feature "no launch"
+check "missing launch exits 1" eq "$RC" 1
+check "missing launch is a step" eq "$(step_field launch .status)" missing
+check "nothing after a missing launch ran except cleanup" eq "$(trace)" "cleanup"
+new_repo
+chmod -x "$RD/$SKILL_REL/scripts/launch.sh"
+run --feature "not executable"
+check "a script without the execute bit exits 1" eq "$RC" 1
+check "it is failed with exit 126" eq "$(step_field launch '.status + " " + (.exit | tostring)')" "failed 126"
+check "the shell's error is in the log" has "$(cat "$RD/$(step_field launch .log)")" "ermission denied"
+new_repo
+write_script "$RD/$SKILL_REL" drive-second <<'S'
+echo "second drive"
+S
+commit_all
+run --feature "two drives"
+check "drive-* scripts all run in name order" eq "$(trace)" "launch doctor drive-main drive-second cleanup"
+check "both drives are steps" eq "$(rj '[.steps[].name] | join(" ")')" "launch doctor drive-main drive-second evidence cleanup"
+new_repo
+write_script "$RD/$SKILL_REL" drive <<'S'
+echo "plain drive"
+S
+commit_all
+run --feature "drive.sh"
+check "drive.sh runs before drive-*.sh" eq "$(trace)" "launch doctor drive drive-main cleanup"
+new_repo
+touch "$CTL/fail-cp" "$CTL/eat-evidence"
+run --feature "copy fails"
+check "an evidence copy failure exits 1" eq "$RC" 1
+check "the evidence step is failed" eq "$(step_field evidence .status)" failed
+check "cleanup still ran after an evidence failure" eq "$(count_trace cleanup)" 1
+
+echo "-- timeout"
+new_repo
+touch "$CTL/sleep-drive"
+start=$SECONDS
+run --feature "hangs" --timeout 1
+elapsed=$((SECONDS - start))
+check "a hanging drive is cut off quickly (took ${elapsed}s)" test "$elapsed" -le 10
+check "timeout exits 1" eq "$RC" 1
+check "a timeout leaves no shell job noise on stderr" eq "$ERR" ""
+check "drive recorded timeout with exit 124" eq "$(step_field drive-main '.status + " " + (.exit | tostring)')" "timeout 124"
+check "the drive's child process is gone" bash -c '! kill -0 "$(cat "$1/child.pid")" 2>/dev/null' _ "$CTL"
+check "cleanup ran after a timeout" eq "$(count_trace cleanup)" 1
+check "result fail after a timeout" eq "$(rj .result)" fail
+new_repo
+DNW_VERIFY_TIMEOUT=1 run --feature "x"
+check "default timeout is read from DNW_VERIFY_TIMEOUT" eq "$RC" 0
+
+echo "-- dirty tree and feature text"
+new_repo
+echo more >>"$RD/README"
+run --feature "dirty"
+check "an uncommitted change sets dirty" rjt '.dirty == true'
+new_repo
+FEATURE=$'say "hi" \\ back\nslash'
+run --feature "$FEATURE"
+check "awkward feature text exits 0" eq "$RC" 0
+check "receipt is still valid JSON" rjt '.feature | type == "string"'
+check "feature keeps quotes and backslash, newline becomes a space" eq "$(rj .feature)" 'say "hi" \ back slash'
+
+echo "-- git hygiene"
+new_repo
+run --feature "hygiene"
+check "git status is clean after a run" eq "$(git -C "$RD" status --porcelain)" ""
+check "info/exclude names the receipt path" eq "$(grep -cxF '.claude/team/verify/' "$RD/.git/info/exclude")" 1
+run --feature "second run"
+check "a second run adds no duplicate exclude" eq "$(grep -cxF '.claude/team/verify/' "$RD/.git/info/exclude")" 1
+check "two receipts after two runs" eq "$(ls "$RD"/.claude/team/verify/*.json | wc -l | tr -d ' ')" 2
+check "git status still clean" eq "$(git -C "$RD" status --porcelain)" ""
+new_repo
+printf '.claude/team/\n' >"$RD/.git/info/exclude"
+run --feature "already ignored"
+check "an already ignored path is left alone" eq "$(grep -c verify "$RD/.git/info/exclude" || true)" 0
+new_repo
+git -C "$RD" worktree add -q --detach "$TMP/wt$N" HEAD
+RC=0
+OUT="$(cd "$TMP/wt$N" && "$VERIFY" --feature "in a worktree" 2>"$TMP/err")" || RC=$?
+check "a linked worktree run exits 0" eq "$RC" 0
+check "a linked worktree stays clean" eq "$(git -C "$TMP/wt$N" status --porcelain)" ""
+check "the receipt lands in the worktree" test -n "$(ls "$TMP"/wt$N/.claude/team/verify/*.json 2>/dev/null)"
+
+echo "-- interrupt"
+new_repo
+touch "$CTL/sleep-drive"
+(cd "$RD" && exec "$VERIFY" --feature "interrupted") >"$TMP/int.out" 2>"$TMP/int.err" &
+vpid=$!
+n=0
+while [ ! -s "$CTL/drive.pid" ] && [ "$n" -lt 100 ]; do
+  sleep 0.1
+  n=$((n + 1))
+done
+kill -TERM "$vpid"
+RC=0
+wait "$vpid" || RC=$?
+check "TERM exits 143" eq "$RC" 143
+check "cleanup ran once on interrupt" eq "$(count_trace cleanup)" 1
+check "no receipt for an interrupted run" no_receipt
+check "the drive's child is gone after an interrupt" bash -c '! kill -0 "$(cat "$1/child.pid")" 2>/dev/null' _ "$CTL"
+
+echo
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]

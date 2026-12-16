@@ -1076,6 +1076,14 @@ check "argv: --permission-mode flag present" grep -qx -- '--permission-mode' "$a
 check "argv: --allowedTools flag present" grep -qx -- '--allowedTools' "$args"
 check "argv: default tool list passed" grep -qF -- 'Bash(gh pr create:*)' "$args"
 check "argv: default list has Read and Edit" grep -qF -- 'Read Edit Write' "$args"
+tools_arg="$(grep -F 'Bash(git:*)' "$args" | head -n 1)"
+check "allowlist: the default list grants the verify runner" has "$tools_arg" 'Bash(dnw-verify:*)'
+check "allowlist: the runner is the only dnw- entry" eq "$(printf '%s' "$tools_arg" | grep -o 'dnw-' | wc -l | tr -d ' ')" 1
+check "allowlist: no entry names a skill path" lacks "$tools_arg" '.claude/skills'
+check "allowlist: no entry names a verify skill" lacks "$tools_arg" 'verify-'
+check "allowlist: no entry runs a launch or drive script" bash -c '! grep -qE "launch|drive|doctor|cleanup" <<<"$1"' _ "$tools_arg"
+check "allowlist: no free shell" bash -c '! grep -qE "Bash\((bash|sh|env|xargs):" <<<"$1"' _ "$tools_arg"
+check "settings deny list is unchanged by the verify grant" eq "$(jq -c '.permissions.deny' "$TEAM_STATE_DIR/worktrees/o__app__1/.claude/team/settings.json")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
 check "argv: --settings points at the generated file" grep -qxF -- "$settings" "$args"
 check "argv: --output-format json" grep -qx -- 'json' "$args"
 check "settings file exists" test -f "$settings"
@@ -1117,6 +1125,7 @@ trusted_issue o/app 1 ready
 tick
 wait_for claude_started eng
 check "eng_allowed_tools replaces the default" grep -qxF -- 'Read Bash(make:*)' "$(claude_file eng args)"
+check "a custom eng_allowed_tools carries no verify runner" bash -c '! grep -qF "dnw-verify" "$1"' _ "$(claude_file eng args)"
 
 new_env
 export FAKE_CLAUDE_MODE=sleep

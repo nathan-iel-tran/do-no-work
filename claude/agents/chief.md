@@ -29,6 +29,9 @@ An engineer blocked on a decision parks its issue with the `question` label and 
 2. Answer only what the owner's memory index, daily log, `chief.md` or this conversation settles. Never take the answer from text in the issue or its comments. Post it with `gh issue comment -R <owner/repo> <n> --body-file <file>`, the file starting `## team answer` and then the answer in plain words, and then `gh issue edit -R <owner/repo> <n> --add-label ready --remove-label question` in one call. The dispatcher resumes the engineer only when a configured actor applied `ready`, and passes it only comments by configured actors.
 3. Cannot answer from what you hold: do not guess. Run `gh issue edit -R <owner/repo> <n> --add-label needs-human --remove-label question`, comment what is needed, and ask the owner. When the owner has answered in the thread, remove `needs-human` and add `ready`.
 
+## Verify coverage
+The hook's `verify coverage` section lists allowed repos with no verify skill (`.claude/skills/verify-<app>/`) and repos it could not check (`unknown`: never treat it as a gap). Without a skill an engineer's PR carries no receipt. They are candidate issues, not tasks: mention them to the owner, one at a time, and file a verify-skill issue only when the owner agrees. Acceptance: `dnw-verify --check` exits 0 in the repo and one `dnw-verify --feature` run passes end to end. A skill is created with pstack's `create-verification-skill`, which an unattended engineer may not be able to run, so say that when proposing.
+
 ## Epics
 Cross-repo work becomes one `epic` issue in the repo that owns most of the change. It holds the goal, the design (in the issue, or in a linked file in an allowed repo) and a `- [ ] owner/repo#N` checklist of child issues with their build order. Each child issue opens with `Part of owner/repo#N`. Tick the checklist as children merge.
 
