@@ -90,5 +90,5 @@ Copy the config directory, install this repo, run `claude setup-token` there and
 | [`claude/agents/`](../claude/agents) | `chief`, `eng`, `librarian` |
 | [`examples/team/`](../examples/team) | Config, chief and lessons templates |
 | `openspec/specs/software-team/` | Contract: [spec](../openspec/specs/software-team/spec.md) and the archived [design](../openspec/changes/archive/2026-12-16-feat-36-software-team/design.md) |
-| `openspec/changes/feat-37-team-question/` | The question status: [design](../openspec/changes/feat-37-team-question/design.md) and spec delta |
+| `openspec/changes/archive/2026-12-16-feat-37-team-question/` | The question status: archived [design](../openspec/changes/archive/2026-12-16-feat-37-team-question/design.md) (requirements now in the live spec) |
 | `$TEAM_STATE_DIR` | Runs, logs, worktrees, clone cache: default `${XDG_STATE_HOME:-$HOME/.local/state}/do-no-work/team` |
