@@ -568,33 +568,55 @@ route_draft() {
 }
 
 ensure_label() {
-  local repo="$1" name="$2" color="$3" has
-  case "$LABELS_DONE" in *"|$repo:$name|"*) return 0 ;; esac
+  local repo="$1" name="$2" color="$3" have rest
+  case "$LABELS_DONE" in
+    *"|$repo:$name="*)
+      rest="${LABELS_DONE#*"|$repo:$name="}"
+      LABEL_NAME="${rest%%|*}"
+      return 0
+      ;;
+  esac
   gh_do label list -R "$repo" --search "$name" --json name --limit 100 >"$SCRATCH/labels.json" || fail "cannot list labels in $repo: $(gh_err)"
-  has="$(jq --arg n "$name" 'any(.[]; .name == $n)' "$SCRATCH/labels.json")" || fail "gh label list returned unreadable JSON for $repo"
-  if [ "$has" != true ]; then
+  have="$(jq -r --arg n "$name" 'map(.name | select(ascii_downcase == ($n | ascii_downcase))) | first // empty' "$SCRATCH/labels.json")" || fail "gh label list returned unreadable JSON for $repo"
+  if [ -z "$have" ]; then
     gh_do label create "$name" -R "$repo" --color "$color" --description "Draft correction class mined by team-miner" >/dev/null ||
       fail "cannot create label $name in $repo: $(gh_err)"
+    have="$name"
   fi
-  LABELS_DONE="$LABELS_DONE$repo:$name|"
+  LABEL_NAME="$have"
+  LABELS_DONE="$LABELS_DONE$repo:$name=$have|"
+}
+
+add_recurrence() {
+  local prev="$1" prepo purl
+  prepo="${prev%% *}"
+  purl="${prev#* }"
+  if repo_private "$DEST" || ! repo_private "$prepo"; then
+    printf '\nRecurred after %s.\n' "$purl" >>"$SCRATCH/body.md"
+  else
+    printf '\nRecurred after a closed draft in a private repo.\n' >>"$SCRATCH/body.md"
+  fi
 }
 
 create_issue() {
-  local class="$1" fp="$2" key="$3" iids="$4" target repo title url ids
+  local class="$1" fp="$2" key="$3" iids="$4" prev="${5:-}" target repo title url ids seen='[]' lab_correction
   target="$(jq -r .target <<<"$class")"
   repo="$target"
   [ "$target" != engine ] || repo="$(team_cfg .engine_repo)" || fail "cannot read engine_repo from config"
   ids="$(jq -c .instances <<<"$class")"
-  instances_md "$ids" '[]'
+  [ -z "$prev" ] || seen="$(ledger_get "$fp")"
+  instances_md "$ids" "$seen"
   build_body "$class" "$fp"
-  route_draft "$repo" "$(has_private "$ids" '[]')" || {
+  route_draft "$repo" "$(has_private "$ids" "$seen")" || {
     withhold "$fp" "$key" "it cites private sources or failed the public-safety check, and no private config repo can take it"
     return 0
   }
+  [ -z "$prev" ] || add_recurrence "$prev"
   ensure_label "$DEST" correction 5319e7
+  lab_correction="$LABEL_NAME"
   ensure_label "$DEST" draft ededed
   title="$(jq -r "$NEUTRAL_DEF"'.title | neutral' <<<"$class")" || fail "cannot read the title"
-  url="$(gh_do issue create -R "$DEST" --title "$title" --body-file "$SCRATCH/body.md" --label correction --label draft)" ||
+  url="$(gh_do issue create -R "$DEST" --title "$title" --body-file "$SCRATCH/body.md" --label "$lab_correction" --label "$LABEL_NAME")" ||
     fail "gh issue create failed in $DEST: $(gh_err)"
   ledger_add "$fp" "$DEST" "$url" "$iids"
   FILED=$((FILED + 1))
@@ -611,7 +633,7 @@ comment_existing() {
   fi
   printf '## New instances (team-miner %s)\n\n%s\n<!-- correction-class: %s key=%s -->\n' "$RUN_DAY" "$(cat "$SCRATCH/inst.md")" "$fp" "$key" >"$SCRATCH/body.md" ||
     fail "cannot write the comment body"
-  if ! repo_private "$repo" && { [ "$(has_private "$(jq -c .instances <<<"$class")" "$seen")" = true ] || ! body_safe "$SCRATCH/body.md"; }; then
+  if ! repo_private "$repo" && { [ "$(has_private "$(jq -c .instances <<<"$class")" "$seen")" != false ] || ! body_safe "$SCRATCH/body.md"; }; then
     withhold "$fp" "$key" "the comment for public issue $url cites private sources or failed the public-safety check"
     return 0
   fi
@@ -619,6 +641,30 @@ comment_existing() {
   ledger_add "$fp" "$repo" "$url" "$iids"
   COMMENTED=$((COMMENTED + 1))
   note "miner: commented on $url for $key"
+}
+
+issue_open() {
+  local url="$1" state
+  jq -e --arg u "$url" 'select(.url == $u)' "$SCRATCH/open.ndjson" >/dev/null && return 0
+  gh_do issue view "$url" --json state >"$SCRATCH/state.json" || fail "cannot read the state of $url: $(gh_err)"
+  state="$(jq -r '.state // empty' "$SCRATCH/state.json")" || fail "gh issue view returned unreadable JSON for $url"
+  case "$state" in
+    OPEN) return 0 ;;
+    CLOSED) return 1 ;;
+  esac
+  fail "unexpected state \"$state\" for $url"
+}
+
+recur() {
+  local class="$1" fp="$2" key="$3" iids="$4" found="$5" n
+  n="$(jq -s --argjson ids "$(jq -c .instances <<<"$class")" --argjson skip "$(ledger_get "$fp")" '[.[] | select((.id as $i | $ids | index($i) != null) and (.iid as $x | $skip | index($x) == null)) | .event] | unique | length' "$SCRATCH/candidates.ndjson")" ||
+    fail "cannot count the new instances"
+  if [ "$n" -lt "$MIN_INSTANCES" ]; then
+    DROPPED=$((DROPPED + 1))
+    note "miner: dropped $key (closed ${found#* }, $n new distinct sources)"
+    return 0
+  fi
+  create_issue "$class" "$fp" "$key" "$iids" "$found"
 }
 
 file_class() {
@@ -636,6 +682,10 @@ file_class() {
   fp="$(sha12 "$key|$target")"
   iids="$(jq -s -c --argjson ids "$ids" 'map(select(.id as $i | $ids | index($i) != null) | .iid)' "$SCRATCH/candidates.ndjson")" || fail "cannot read the instance ids"
   found="$(ledger_entry "$fp")"
+  if [ -n "$found" ] && ! issue_open "${found#* }"; then
+    recur "$class" "$fp" "$key" "$iids" "$found"
+    return 0
+  fi
   [ -n "$found" ] || found="$(jq -r --arg fp "$fp" 'select(.fp == $fp) | "\(.repo) \(.url)"' "$SCRATCH/open.ndjson" | head -n 1)"
   if [ -n "$found" ]; then
     comment_existing "$class" "$fp" "$key" "$iids" "${found%% *}" "${found#* }"
