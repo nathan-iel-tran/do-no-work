@@ -646,10 +646,16 @@ comment_existing() {
   note "miner: commented on $url for $key"
 }
 
+issue_gone() { grep -qiE 'could not resolve to an issue|HTTP 404' "$SCRATCH/gh.err"; }
+
 issue_open() {
   local url="$1" state
   jq -e --arg u "$url" 'select(.url == $u)' "$SCRATCH/open.ndjson" >/dev/null && return 0
-  gh_do issue view "$url" --json state >"$SCRATCH/state.json" || fail "cannot read the state of $url: $(gh_err)"
+  if ! gh_do issue view "$url" --json state >"$SCRATCH/state.json"; then
+    issue_gone || fail "cannot read the state of $url: $(gh_err)"
+    note "miner: $url is gone; treating it as closed"
+    return 1
+  fi
   state="$(jq -r '.state // empty' "$SCRATCH/state.json")" || fail "gh issue view returned unreadable JSON for $url"
   case "$state" in
     OPEN) return 0 ;;
