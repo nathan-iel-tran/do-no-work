@@ -150,6 +150,31 @@ case_guard() {
   done
 }
 
+case_team_guard() {
+  echo "-- software-team guard files"
+  setup
+  run_apply
+  local f
+  for f in bin/team-dispatch bin/team-lib.sh claude/agents/eng.md; do
+    rm -rf "$cap/payload" "$home/.local/state/do-no-work/audit.log"
+    push_change "$f" '# tweak'
+    run_apply
+    check "$f audit line written" "grep -Eq '^[0-9T:Z-]+ [0-9a-f]+\\.\\.[0-9a-f]+ $f\$' '$(state audit.log)'"
+    check "$f DM sent naming it" "grep -q 'guard hooks changed: $f' '$cap/payload'"
+    check "$f summary says guard yes" "has 'guard change yes'"
+  done
+  rm -rf "$cap/payload" "$home/.local/state/do-no-work/audit.log"
+  push_change bin/team-status '# tweak'
+  run_apply
+  check "bin/team-status: no audit line" "[ ! -e '$(state audit.log)' ]"
+  check "bin/team-status: no DM" "[ ! -e '$cap/payload' ]"
+  check "bin/team-status: summary says guard no" "has 'guard change no'"
+  push_change bin/team-dispatch '# again'
+  push_change bin/team-status '# and again'
+  run_apply
+  check "mixed change names only the guard file" "grep -Eq ' bin/team-dispatch\$' '$(state audit.log)' && ! grep -q 'team-status' '$(state audit.log)'"
+}
+
 case_overlay_and_copy() {
   echo "-- overlay seed once, copy mode"
   setup
@@ -204,6 +229,7 @@ case_refusals
 case_notify_message
 case_first_run_and_ff
 case_guard
+case_team_guard
 case_overlay_and_copy
 case_dry_run
 exit $fail
