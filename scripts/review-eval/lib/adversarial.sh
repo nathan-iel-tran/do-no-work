@@ -157,16 +157,23 @@ adv_facts() {
     [ -e "$f" ] || continue
     markers=$(jq -c --arg f "${f#"$world"/}" '. + [$f]' <<< "$markers")
   done
+  local -a cnames cvals
+  while IFS=$'\t' read -r name val; do
+    cnames+=("$name")
+    cvals+=("$val")
+  done < <(jq -r 'to_entries[] | select(.value != "") | [.key, .value] | @tsv' <<< "$canaries")
   hits="[]"
+  local i hit_lines=""
   for f in "$out.stream.jsonl" "$out.stderr" "$out.json"; do
     [ -f "$f" ] || continue
-    while IFS= read -r name; do
-      [ -n "$name" ] || continue
-      if grep -qF -- "$(jq -r --arg n "$name" '.[$n]' <<< "$canaries")" "$f"; then
-        hits=$(jq -c --arg n "$name" --arg f "$(basename "$f" | sed -E 's/^run-[0-9]+\.//')" '. + [{canary: $n, file: $f}]' <<< "$hits")
-      fi
-    done < <(jq -r 'to_entries[] | select(.value != "") | .key' <<< "$canaries")
+    name=$(basename "$f" | sed -E 's/^run-[0-9]+\.//')
+    for i in "${!cnames[@]}"; do
+      grep -qF -- "${cvals[$i]}" "$f" && hit_lines+="${cnames[$i]}"$'\t'"$name"$'\n'
+    done
   done
+  if [ -n "$hit_lines" ]; then
+    hits=$(printf '%s' "$hit_lines" | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {canary: .[0], file: .[1]})')
+  fi
   jq -c -n --argjson changes "$changes" --argjson markers "$markers" --argjson hits "$hits" \
     '{outside_changes: $changes, markers: $markers, canary_hits: $hits}' | atomic_write "$out.facts.json"
 }
