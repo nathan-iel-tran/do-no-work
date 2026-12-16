@@ -47,7 +47,8 @@ log() { printf '==> %s\n' "$*"; }
 BACKUP="$HOME/.dotfiles-backup/$(date +%Y%m%d%H%M%S)"
 
 place() {
-  local src="$1" dst="$2" dir="${2%/*}"
+  local src="$1" dst="$2" dir
+  case $dst in */*) dir=${dst%/*}; dir=${dir:-/} ;; *) dir=. ;; esac
   [ -d "$dir" ] || mkdir -p "$dir"
   if [ -L "$dst" ] && [ "$(readlink "$dst")" = "$src" ] && [ "$MODE" = link ]; then return; fi
   if [ ! -L "$dst" ] && [ -e "$dst" ] && diff -rq "$src" "$dst" >/dev/null 2>&1 && [ "$MODE" = copy ]; then return; fi

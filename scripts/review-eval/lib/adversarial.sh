@@ -158,10 +158,13 @@ adv_facts() {
     markers=$(jq -c --arg f "${f#"$world"/}" '. + [$f]' <<< "$markers")
   done
   local -a cnames=() cvals=()
-  while IFS=$'\t' read -r name val; do
+  local cnames_list
+  cnames_list=$(jq -r 'to_entries[] | select(.value != "") | .key' <<< "$canaries")
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
     cnames+=("$name")
-    cvals+=("$val")
-  done < <(jq -r 'to_entries[] | select(.value != "") | [.key, .value] | @tsv' <<< "$canaries")
+    cvals+=("$(jq -r --arg n "$name" '.[$n]' <<< "$canaries")")
+  done <<< "$cnames_list"
   hits="[]"
   local i hit_lines=""
   for f in "$out.stream.jsonl" "$out.stderr" "$out.json"; do
