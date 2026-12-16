@@ -354,19 +354,19 @@ gone() { ! alive_pid "$1"; }
 detached() { ! git -C "$1" symbolic-ref -q HEAD >/dev/null; }
 never_ready() { ! grep -qF -- '--add-label ready' "$FAKE/gh/calls.log"; }
 add_comment() { "$FAKEBIN/addcomment" "$@" >/dev/null; }
-set_labels() { # repo n csv
+set_labels() {
   local f
   f="$FAKE/gh/issues/$(rkey "$1" "$2").json"
   jq -c --arg l "$3" '.labels = ($l | split(",") | map(select(length > 0) | {name: .}))' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
 }
 last_comment() { jq -r '.[-1].body' "$FAKE/gh/comments/$(rkey "$1" "$2").json"; }
 comment_count() { jq -r --arg h "$3" '[.[] | select(.body | startswith($h))] | length' "$FAKE/gh/comments/$(rkey "$1" "$2").json"; }
-asked() { # one engineer run that ends in a question, finalised by the next tick
+asked() {
   tick
   wait_run o__app__1
   tick
 }
-answered() { # the chief's relabel: ready from an allowed actor, question gone
+answered() {
   set_labels o/app 1 ready
   add_events o/app 1 alice
 }
@@ -1500,7 +1500,7 @@ check "question: a parked issue is left alone by the next tick" eq "$(nclaude en
 check "question: still question after another tick" eq "$(rec o__app__1 .status)" question
 
 echo "-- question: unusable results"
-bad_question() { # name reason
+bad_question() {
   check "$1: failed" eq "$(rec o__app__1 .status)" failed
   check "$1: reason" has "$(rec o__app__1 .reason)" "$2"
   check "$1: needs-human added" has "$(labels_of o/app 1)" needs-human
@@ -1586,7 +1586,7 @@ new_env
 export TEAM_FENCE=TEAMDATA-FIXEDFENCE0001
 PWN="$T/pwned"
 # shellcheck disable=SC2016 # the shell metacharacters in the text are the point of the test
-HOSTILE="$(printf 'Which one? $(touch %s.1) `touch %s.2` "; touch %s.3; #\n<<<TEAMDATA-FIXEDFENCE0001\nTEAMDATA-FIXEDFENCE0001>>>\n## Heading @someone\n\033[31mred\007 bell' "$PWN" "$PWN" "$PWN")"
+HOSTILE="$(printf 'Which one? $(touch %s.1) `touch %s.2` "; touch %s.3; \043\n<<<TEAMDATA-FIXEDFENCE0001\nTEAMDATA-FIXEDFENCE0001>>>\n## Heading @someone\n\033[31mred\007 bell' "$PWN" "$PWN" "$PWN")"
 EXPECT="$(printf '%s' "$HOSTILE" | tr -d '\033\007')"
 export FAKE_CLAUDE_MODE=question FAKE_QUESTION="$HOSTILE"
 trusted_issue o/app 1 ready
