@@ -289,10 +289,28 @@ miner_rec 2026-12-18 0 0 0
 run "$STATUS"
 check "no merged PRs: both rates are n/a" matches "$OUT" '^trust  7d  revert rate n/a  fixed within 14d n/a$'
 check "no merged PRs: no division was attempted" eq "$RC" 0
-jq -c '. + {status:"failed", rates:null}' "$MINER/2026-12-18.json" >"$MINER/2026-12-19.json"
+jq -c '. + {date:"2026-12-19", status:"failed", rates:null}' "$MINER/2026-12-18.json" >"$MINER/2026-12-19.json"
 run "$STATUS"
 check "a failed record shows on the miner line" matches "$OUT" '^miner +2026-12-19 +status=failed '
 check "a record without rates prints no trust line" lacks "$OUT" "trust"
+jq -nc '{date:"2026-12-18",rates:{window_days:7,merged:40,reverted:2,fixed_14d:3,by_repo:[]}}' >"$MINER/last-good.json"
+run "$STATUS"
+check "a failed run shows the last good rates, their date and the failure" \
+  matches "$OUT" '^trust  7d  revert rate 2/40 \(5\.0%\)  fixed within 14d 3/40 \(7\.5%\)  as of 2026-12-18  run 2026-12-19 failed$'
+jq -c '. + {date:"2026-12-19",status:"failed"}' "$MINER/2026-12-18.json" >"$MINER/2026-12-19.json"
+run "$STATUS"
+check "a failed run that still has rates shows them and the failure, without an as-of date" \
+  matches "$OUT" '^trust  7d  revert rate n/a  fixed within 14d n/a  run 2026-12-19 failed$'
+miner_rec 2026-12-19 5 1 1
+run "$STATUS"
+check "a good newest run ignores the last good file" \
+  matches "$OUT" '^trust  7d  revert rate 1/5 \(20\.0%\)  fixed within 14d 1/5 \(20\.0%\)$'
+jq -c '. + {status:"failed",rates:null}' "$MINER/2026-12-19.json" >"$MINER/2026-12-19.new"
+mv "$MINER/2026-12-19.new" "$MINER/2026-12-19.json"
+printf '{"date": ' >"$MINER/last-good.json"
+run "$STATUS"
+check "an unreadable last good file exits 1 and is named" bash -c '[ "$1" = 1 ] && [[ "$2" == *last-good.json* ]]' _ "$RC" "$ERR"
+mv "$MINER/last-good.json" "$TMP/last-good.bad"
 printf '{"date": ' >"$MINER/2026-12-20.json"
 run "$STATUS"
 check "an unreadable miner record exits 1" eq "$RC" 1

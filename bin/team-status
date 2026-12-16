@@ -225,19 +225,29 @@ print_last_record() {
 TRUST_PROGRAM='
 def pct($n; $d): ($n * 1000 / $d | round) as $t | "\($t / 10 | floor).\($t % 10)%";
 def rate($n; $d): if $d == 0 then "n/a" else "\($n)/\($d) (\(pct($n; $d)))" end;
-if type != "object" then error("not a JSON object")
-elif (.rates | type) != "object" then empty
-else .rates as $r | ($r.merged // 0) as $m
-  | "trust  \($r.window_days // 0)d  revert rate \(rate($r.reverted // 0; $m))  fixed within 14d \(rate($r.fixed_14d // 0; $m))"
+def day: (. // "?") | tostring | gsub("[[:cntrl:]]"; " ") | .[0:10];
+. as $in | $in[0] as $n | ($in[1] // null) as $g
+| if ($n | type) != "object" or ($g != null and ($g | type) != "object") then error("not a JSON object")
+else
+  ($n.rates | type == "object") as $own
+  | (if $own then $n.rates elif ($g.rates | type) == "object" then $g.rates else null end) as $r
+  | if $r == null then empty
+    else ($r.merged // 0) as $m
+      | "trust  \($r.window_days // 0)d  revert rate \(rate($r.reverted // 0; $m))  fixed within 14d \(rate($r.fixed_14d // 0; $m))"
+        + (if $own then "" else "  as of \($g.date | day)" end)
+        + (if $n.status == "failed" then "  run \($n.date | day) failed" else "" end)
+    end
 end
 '
 
 print_trust() {
-  local last line
+  local last good line
   last="$(last_record_file "$STATE/miner")"
   [ -n "$last" ] || return 0
-  line="$(jq -r "$TRUST_PROGRAM" "$last")" || {
-    echo "team-status: unreadable record $last" >&2
+  good="$STATE/miner/last-good.json"
+  [ -f "$good" ] || good=/dev/null
+  line="$(jq -rs "$TRUST_PROGRAM" "$last" "$good")" || {
+    echo "team-status: unreadable record $last or $good" >&2
     BAD=1
     return
   }

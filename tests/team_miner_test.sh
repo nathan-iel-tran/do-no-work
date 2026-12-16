@@ -47,7 +47,17 @@ MINER="$TEAM_STATE_DIR/miner"
 TOKEN_HEAD=gh
 TOKEN_BODY="$(printf "x%.0s" $(seq 1 36))"
 FAKE_TOKEN="${TOKEN_HEAD}p_$TOKEN_BODY"
-mkdir -p "$TMP/bin"
+mkdir -p "$TMP/bin" "$TMP/jqfail"
+REAL_JQ="$(command -v jq)"
+export REAL_JQ
+cat >"$TMP/jqfail/jq" <<'EOF'
+#!/bin/bash
+for a in "$@"; do
+  case "$a" in *"and .private)"*) exit 5 ;; esac
+done
+exec "$REAL_JQ" "$@"
+EOF
+chmod +x "$TMP/jqfail/jq"
 export PATH="$TMP/bin:$PATH"
 
 cat >"$TMP/bin/gh" <<'EOF'
@@ -101,7 +111,16 @@ case "$1 ${2:-}" in
   "label list")
     if [ -f "$FAKE_DIR/labels.json" ]; then cat "$FAKE_DIR/labels.json"; else echo '[]'; fi
     ;;
-  "label create") ;;
+  "issue view")
+    [ ! -f "$FAKE_DIR/view-fail" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    if [ -f "$FAKE_DIR/closed-${3##*/}" ]; then echo '{"state":"CLOSED"}'; else echo '{"state":"OPEN"}'; fi
+    ;;
+  "label create")
+    if [ -f "$FAKE_DIR/labels.json" ] && jq -e --arg n "$3" 'any(.[]; (.name | ascii_downcase) == ($n | ascii_downcase))' "$FAKE_DIR/labels.json" >/dev/null; then
+      echo "gh: label already exists" >&2
+      exit 1
+    fi
+    ;;
   "api "*)
     ep="${2%%\?*}"
     key="${ep//\//_}"
@@ -633,6 +652,90 @@ check "a failure after the first of two filings exits 1 with the first issue in 
 rm "$FAKE_DIR/fail-create-102"
 run_miner
 check "the re-run, with search finding nothing, files only the missing issue" eq "$RC$(created)$(comments)" 020
+
+echo "-- closed ledger issues"
+new_world
+touch "$FAKE_DIR/no-search-index"
+run_miner
+check "a done run keeps its date and rates as the last good run" jqt '.date == "2026-12-16" and .rates.window_days == 7 and (.rates.merged | type) == "number"' "$MINER/last-good.json"
+cp "$MINER/last-good.json" "$TMP/last-good.before"
+touch "$FAKE_DIR/claude-fail"
+run_miner
+check "a failed run leaves the last good file alone" bash -c '[ "$1" = 1 ] && cmp -s "$2" "$3" && jq -e ".status == \"failed\" and .rates != null" "$4" >/dev/null' _ "$RC" "$TMP/last-good.before" "$MINER/last-good.json" "$(record)"
+rm "$FAKE_DIR/claude-fail"
+touch "$FAKE_DIR/closed-101"
+run_miner
+check "a closed ledger issue with no new instances files and comments nothing" bash -c '[ "$1$2" = 10 ] && grep -q "dropped sed-in-place-macos" "$3"' _ "$(created)" "$(comments)" "$(log_file)"
+for n in 6 7; do
+  a_text "$PROJECTS/-work-app/s$n.jsonl" $TS2 "Editing again"
+  u_text "$PROJECTS/-work-app/s$n.jsonl" $TS2 "no, bare sed again in s$n, third strike"
+done
+set_reply sed-in-place-macos o/app '["~breaks on macOS","~bare sed again in s6"]'
+run_miner
+check "a closed ledger issue with one new source is not enough" bash -c '[ "$1$2" = 10 ] && jq -e ".dropped == 1" "$3" >/dev/null' _ "$(created)" "$(comments)" "$(record)"
+set_reply sed-in-place-macos o/app '["~breaks on macOS","~bare sed again in s6","~bare sed again in s7"]'
+run_miner
+check "two new sources after the issue was closed file a new draft, no comment" eq "$(created)$(comments)" 20
+check "the new draft says it recurred after the closed one" bash -c 'b="$(jq -r .body "$1")"; [[ "$b" == *"Recurred after https://github.com/o/app/issues/101"* ]]' _ "$FAKE_DIR/created/102.json"
+check "the new draft cites only the new instances" bash -c 'b="$(jq -r .body "$1")"; [[ "$b" == *"bare sed again in s6"* && "$b" == *"bare sed again in s7"* && "$b" != *"breaks on macOS"* ]]' _ "$FAKE_DIR/created/102.json"
+check "the ledger now points at the new issue and keeps the old instances" jqt --arg fp "$(fpr sed-in-place-macos o/app)" '.[$fp].url | endswith("/issues/102")' "$MINER/ledger.json"
+check "the new draft is counted as filed" jqt '.filed == 1 and .commented == 0' "$(record)"
+run_miner
+check "the next run comments on the new open issue, not on the closed one" eq "$(created)$(comments)" 20
+new_world
+touch "$FAKE_DIR/no-search-index"
+run_miner
+touch "$FAKE_DIR/view-fail"
+run_miner
+check "an issue lookup that fails fails the run naming the issue" bash -c '[ "$1" = 1 ] && grep -q "issues/101" "$2" && [ "$3" = 1 ]' _ "$RC" "$FAKE_DIR/notify.log" "$(created)"
+public_world "use a suffix" "never bare sed"
+touch "$FAKE_DIR/no-search-index"
+set_reply sed-in-place-macos engine "$PUB"
+run_miner
+touch "$FAKE_DIR/closed-101"
+jq -n '{repo: "o/web", issue: 23, status: "blocked", reason: "PUBLIC-THREE again", ended: "2026-12-14T01:00:00Z"}' >"$TEAM_STATE_DIR/runs/o__web__23.json"
+jq -n '{repo: "o/web", issue: 24, status: "blocked", reason: "PUBLIC-FOUR again", ended: "2026-12-14T01:00:00Z"}' >"$TEAM_STATE_DIR/runs/o__web__24.json"
+set_reply sed-in-place-macos engine '["~PUBLIC-THREE","~PUBLIC-FOUR"]'
+run_miner
+check "a recurrence after a public closed issue links it" bash -c '[[ "$(jq -r .body "$1")" == *"Recurred after https://github.com/o/engine/issues/101"* ]]' _ "$FAKE_DIR/created/102.json"
+public_world "use a suffix" "never bare sed"
+touch "$FAKE_DIR/no-search-index"
+set_reply mixed engine "$CROSS"
+run_miner
+touch "$FAKE_DIR/closed-101"
+jq -n '{repo: "o/web", issue: 23, status: "blocked", reason: "PUBLIC-THREE again", ended: "2026-12-14T01:00:00Z"}' >"$TEAM_STATE_DIR/runs/o__web__23.json"
+jq -n '{repo: "o/web", issue: 24, status: "blocked", reason: "PUBLIC-FOUR again", ended: "2026-12-14T01:00:00Z"}' >"$TEAM_STATE_DIR/runs/o__web__24.json"
+set_reply mixed engine '["~PUBLIC-THREE","~PUBLIC-FOUR"]'
+run_miner
+check "a public recurrence of a private closed draft links nothing private" bash -c 'b="$(jq -r .body "$1")"; [[ "$(jq -r .repo "$1")" == o/engine && "$b" == *"Recurred after a closed draft in a private repo"* && "$b" != *"issues/101"* ]]' _ "$FAKE_DIR/created/102.json"
+
+echo "-- fail closed"
+public_world "use a suffix" "never bare sed"
+seed_issue o/engine "$(fpr sed-in-place-macos engine)" sed-in-place-macos o
+set_reply sed-in-place-macos engine "$PUB"
+run_miner
+check "a comment with only public instances is posted on a public issue" eq "$(created)$(comments)" 01
+public_world "use a suffix" "never bare sed"
+seed_issue o/engine "$(fpr sed-in-place-macos engine)" sed-in-place-macos o
+set_reply sed-in-place-macos engine "$PUB"
+PATH="$TMP/jqfail:$PATH" run_miner
+check "a visibility check that errors withholds the comment on a public issue" bash -c '[ "$1$2" = 00 ] && jq -e ".withheld == 1 and .commented == 0" "$3" >/dev/null' _ "$(created)" "$(comments)" "$(record)"
+public_world "use a suffix" "never bare sed"
+set_reply sed-in-place-macos engine "$PUB"
+PATH="$TMP/jqfail:$PATH" run_miner
+check "a visibility check that errors sends a new draft to the private config repo" jqt '.repo == "o/team-config"' "$FAKE_DIR/created/101.json"
+
+echo "-- label names"
+new_world
+echo '[{"name":"Correction","color":"ff0000"},{"name":"Draft","color":"00ff00"}]' >"$FAKE_DIR/labels.json"
+run_miner
+check "existing labels differing in case are reused, not created" bash -c '[ "$1" = 0 ] && [ "$(grep -c "^label create" "$2")" = 0 ]' _ "$RC" "$FAKE_DIR/gh.log"
+check "the issue carries the existing label names" jqt '.labels == ["Correction","Draft"]' "$FAKE_DIR/created/101.json"
+new_world
+echo '[{"name":"DRAFT","color":"00ff00"}]' >"$FAKE_DIR/labels.json"
+run_miner
+check "only the missing label is created" bash -c '[ "$1" = 0 ] && grep -q "^label create correction -R o/app" "$2" && ! grep -q "^label create draft" "$2"' _ "$RC" "$FAKE_DIR/gh.log"
+check "the issue carries the created and the existing names" jqt '.labels == ["correction","DRAFT"]' "$FAKE_DIR/created/101.json"
 
 echo "-- text in issues"
 new_world
