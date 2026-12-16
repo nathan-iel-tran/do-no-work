@@ -16,14 +16,14 @@ Files: `bin/team-lib.sh`, `examples/team/config.json`, `examples/team/chief.md`,
 
 ## WP2. Dispatcher
 Files: `bin/team-dispatch`, `tests/team_dispatch_test.sh`. Depends on: WP1.
-- [ ] 2.1 Fake `gh` covering `search issues`, `api .../events`, `issue edit`, `issue view`, `issue comment`, `pr view`, `pr diff`, `pr comment`, `label create`, `repo clone`, `api .../contents` (records argv per call); fake `claude` that writes a chosen `result.json`, exits with a chosen code, or sleeps
-- [ ] 2.2 Tests, trust: outsider actor skipped; allowed actor claimed; re-labelled by outsider skipped; events API error skipped; `epic`, `claimed:eng`, `needs-human` skipped; denied and engine repos skipped
-- [ ] 2.3 Tests, claims and lock: overlapping tick exits 3; concurrency cap; failed claim edit skips; handoff resumed first in the same worktree; `--dry-run` writes nothing and edits no label; `--once` still actor-checks
-- [ ] 2.4 Tests, run: `claude` argv has `-p --agent eng --permission-mode dontAsk --allowedTools ... --settings <file>`; settings deny list and budget hook present; prompt argv never contains issue-body text; fence collision fails without a run; `DNW_TEAM_ROLE=eng` set; `.claude/team/` excluded from git
-- [ ] 2.5 Tests, finalise: pr with Lessons, pr without Lessons, handoff with and without `HANDOFF.md`, blocked, crash with no result, timeout kill; `needs-human` + comment on failed/blocked; `ready` never re-added
-- [ ] 2.6 Tests, review: repo with `review.yml` caller runs no reviewer; repo without runs `claude -p --agent reviewer` once and posts one comment; no label calls in either
-- [ ] 2.7 Tests, `--gc`: closed issue / merged PR worktree removed via a fake `safe-worktree-remove`, record dropped; open one kept
-- [ ] 2.8 Implement `bin/team-dispatch` (`--help` prints usage); functions under 50 lines
+- [x] 2.1 Fake `gh` covering `search issues`, `api .../events`, `issue edit`, `issue view`, `issue comment`, `pr view`, `pr diff`, `pr comment`, `label create`, `repo clone`, `api .../contents` (records argv per call); fake `claude` that writes a chosen `result.json`, exits with a chosen code, or sleeps
+- [x] 2.2 Tests, trust: outsider actor skipped; allowed actor claimed; re-labelled by outsider skipped; events API error skipped; `epic`, `claimed:eng`, `needs-human` skipped; denied and engine repos skipped
+- [x] 2.3 Tests, claims and lock: overlapping tick exits 3; concurrency cap; failed claim edit skips; handoff resumed first in the same worktree; `--dry-run` writes nothing and edits no label; `--once` still actor-checks
+- [x] 2.4 Tests, run: `claude` argv has `-p --agent eng --permission-mode dontAsk --allowedTools ... --settings <file>`; settings deny list and budget hook present; prompt argv never contains issue-body text; fence collision fails without a run; `DNW_TEAM_ROLE=eng` set; `.claude/team/` excluded from git
+- [x] 2.5 Tests, finalise: pr with Lessons, pr without Lessons, handoff with and without `HANDOFF.md`, blocked, crash with no result, timeout kill; `needs-human` + comment on failed/blocked; `ready` never re-added
+- [x] 2.6 Tests, review: repo with `review.yml` caller runs no reviewer; repo without runs `claude -p --agent reviewer` once and posts one comment; no label calls in either
+- [x] 2.7 Tests, `--gc`: closed issue / merged PR worktree removed via a fake `safe-worktree-remove`, record dropped; open one kept
+- [x] 2.8 Implement `bin/team-dispatch` (`--help` prints usage); functions under 50 lines
 
 ## WP3. Agent definitions
 Files: `claude/agents/chief.md`, `claude/agents/eng.md`, `claude/agents/librarian.md`, `tests/team_agents_test.sh`. Depends on: nothing (follows the design's protocol text).
