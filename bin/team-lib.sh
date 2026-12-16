@@ -1,6 +1,8 @@
 #!/bin/bash
 # shellcheck disable=SC2016 # jq programs: the dollar variables belong to jq
 
+TEAM_EXIT_FENCE_COLLISION=4
+
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
 _TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90}'
@@ -246,7 +248,7 @@ team_fenced_file() {
   case "$rc" in
     0)
       echo "team: fence collision: $src contains the fence token" >&2
-      return 1
+      return "$TEAM_EXIT_FENCE_COLLISION"
       ;;
     1) ;;
     *)

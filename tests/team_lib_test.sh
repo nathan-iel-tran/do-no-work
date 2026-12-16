@@ -341,13 +341,14 @@ check "empty source is fenced" team_fenced_file "$TMP/src3" "$TMP/dst3" "$fence"
 check "empty source yields two lines" eq "$(wc -l <"$TMP/dst3" | tr -d ' ')" 2
 printf 'before\n%s\nafter\n' "$fence" >"$TMP/src4"
 run team_fenced_file "$TMP/src4" "$TMP/dst4" "$fence"
-check "collision is refused with 1" eq "$RC" 1
+check "collision exits with the distinct fence code" eq "$RC" "$TEAM_EXIT_FENCE_COLLISION"
+check "the fence code is 4" eq "$TEAM_EXIT_FENCE_COLLISION" 4
 check "collision names the problem" has "$ERR" "fence collision"
 check "collision leaves no output file" test ! -e "$TMP/dst4"
 printf 'inline %s inline\n' "$fence" >"$TMP/src5"
-check "collision inside a line is refused" rc_is 1 team_fenced_file "$TMP/src5" "$TMP/dst5" "$fence"
+check "collision inside a line is refused with the fence code" rc_is 4 team_fenced_file "$TMP/src5" "$TMP/dst5" "$fence"
 run team_fenced_file "$TMP/missing" "$TMP/dst6" "$fence"
-check "missing source fails" eq "$RC" 1
+check "missing source fails with 1, not the fence code" eq "$RC" 1
 check "missing source reports it" has "$ERR" "team:"
 check "empty fence is refused" rc_is 1 team_fenced_file "$TMP/src1" "$TMP/dst7" ""
 check "missing fence argument is refused" rc_is 1 team_fenced_file "$TMP/src1" "$TMP/dst8"

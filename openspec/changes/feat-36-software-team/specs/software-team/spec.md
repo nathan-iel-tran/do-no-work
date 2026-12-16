@@ -200,11 +200,11 @@ For a run finalised as `pr`, `team-dispatch` SHALL do nothing more when the repo
 - **THEN** the live run is listed first, then the failed one with its reason, then the pr with its URL, and neither `gh` nor `claude` is invoked
 
 ### Requirement: Config-driven scheduler
-`bin/team-schedule <print|install|remove|status>` SHALL target the scheduler named by `scheduler` in config: `systemd` (primary) writes user `dnw-team-dispatch` and `dnw-team-librarian` service and timer units and enables the timers; `launchd` (secondary) writes and bootstraps two LaunchAgent plists; `cron` only prints two crontab lines and never edits the crontab; `auto` picks `launchd` on Darwin, else `systemd` when `systemctl --user` answers, else `cron`. Intervals SHALL come from `dispatch_every_minutes` and `librarian_at`. `print` SHALL write the units to stdout and change nothing. Units SHALL set `TEAM_CONFIG_DIR` explicitly. On systemd it SHALL print a hint to enable lingering when it is off, and SHALL NOT run privileged commands. Switching hosts SHALL need only a config change.
+`bin/team-schedule <print|install|remove|status>` SHALL target the scheduler named by `scheduler` in config: `systemd` (primary) writes user `dnw-team-dispatch` and `dnw-team-librarian` service and timer units and enables the timers; `launchd` (secondary) writes and bootstraps two LaunchAgent plists; `cron` only prints two crontab lines and never edits the crontab; `auto` picks `launchd` on Darwin, else `systemd` when `systemctl --user` answers, else `cron`. Intervals SHALL come from `dispatch_every_minutes` and `librarian_at`. `print` SHALL write the units to stdout and change nothing. The dispatch timer SHALL be monotonic (`OnActiveSec` then `OnUnitActiveSec`); only the librarian timer SHALL use `OnCalendar` with `Persistent=true`. The dispatch unit SHALL let detached engineer runs outlive the tick (`KillMode=process` on systemd, `AbandonProcessGroup` on launchd). Units SHALL set `TEAM_CONFIG_DIR` explicitly. On systemd it SHALL print a hint to enable lingering when it is off, and SHALL NOT run privileged commands. Switching hosts SHALL need only a config change.
 
 #### Scenario: systemd print
 - **WHEN** `scheduler` is `systemd`, `dispatch_every_minutes` is 10 and `librarian_at` is `02:30`
-- **THEN** `print` shows a dispatch timer firing every 10 minutes and a librarian timer with `OnCalendar=*-*-* 02:30:00`, and no file is written
+- **THEN** `print` shows a dispatch timer with `OnUnitActiveSec=10min` and no `OnCalendar`, a dispatch service with `KillMode=process`, and a librarian timer with `OnCalendar=*-*-* 02:30:00` and `Persistent=true`, and no file is written
 
 #### Scenario: launchd install
 - **WHEN** `scheduler` is `launchd` and `install` runs
@@ -213,3 +213,10 @@ For a run finalised as `pr`, `team-dispatch` SHALL do nothing more when the repo
 #### Scenario: Same config, other host
 - **WHEN** the same config with `scheduler` `auto` is used on Linux with systemd and on macOS
 - **THEN** systemd units are produced on Linux and launchd plists on macOS, with the same intervals
+
+### Requirement: Shared library installed with the scripts
+`install.sh` SHALL place `bin/team-lib.sh` at `~/.local/bin/team-lib.sh` beside the team scripts in both link and copy mode, so the hooks that source that path and the scripts that source their own directory both find it. It is a sourced library: `install.sh` SHALL NOT mark `bin/*.sh` executable in the checkout.
+
+#### Scenario: Hook finds the library
+- **WHEN** `install.sh` has run in a fresh home
+- **THEN** `. ~/.local/bin/team-lib.sh` defines `team_config_load`, and `bin/team-lib.sh` in the checkout is still not executable

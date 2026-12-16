@@ -190,7 +190,7 @@ The wiring for every hook, plus permissions, statusline, sandbox and auto mode e
 |---|---|
 | `permissions.deny` | rm, sudo, push to main or master, force push, `--admin` merge, edits to settings and the dial |
 | `permissions.ask` | Edits to hooks |
-| `hooks` | All [hooks](hooks.md). `autonomy-gate`, `gate-self-merge` and `block-secrets` carry `onFailure: block`, so a crashed guard blocks the call. `go-check` is `async` + `asyncRewake`. `worktree-guard` and `rules-gate` have no `onFailure` |
+| `hooks` | All [hooks](hooks.md), including the SessionStart entry for [`team-chief-context`](hooks.md#team-chief-context).  `autonomy-gate`, `gate-self-merge` and `block-secrets` carry `onFailure: block`, so a crashed guard blocks the call. `go-check` is `async` + `asyncRewake`. `worktree-guard` and `rules-gate` have no `onFailure` |
 | `statusLine` | [`pstack-budget-statusline`](scripts.md#pstack-budget-statusline) |
 | `sandbox` | OS sandbox with `denyRead` for `~/.password-store`, `~/.gnupg`, `~/.ssh`, and a strict network allowlist |
 | `autoMode.environment` | Starts with `$defaults` plus your own lines (user settings only) |
@@ -198,6 +198,44 @@ The wiring for every hook, plus permissions, statusline, sandbox and auto mode e
 - Replace the placeholder registry domain and `homeserver.local`.
 - Keep the deny block if you wire `openspec-autonomy`.
 - For large directories such as `node_modules`, set `worktree.symlinkDirectories` here rather than copying them with `.worktreeinclude`.
+
+</details>
+
+### `$TEAM_CONFIG_DIR/config.json`
+
+Settings for the [software team](team.md). Lives in your private config directory, never in this repo; [`examples/team/`](../examples/team) is the template.
+
+| When it runs | Read by every `team-*` command and both team hooks |
+|---|---|
+| **Disable** | Not applicable; remove the timers with `team-schedule remove` |
+| **Source** | [`examples/team/config.json`](../examples/team/config.json), validated by [`team-lib.sh`](scripts.md#team-libsh) |
+
+<details>
+<summary>Details and examples</summary>
+
+`$TEAM_CONFIG_DIR` defaults to `${XDG_CONFIG_HOME:-$HOME/.config}/do-no-work/team`. It also holds `chief.md` (your chief instructions) and `lessons/` (the librarian's files); see [`examples/team/`](../examples/team).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `owners` | required | GitHub owners searched for `ready` issues and merged PRs |
+| `allow_repos` | required | `owner/repo` or `owner/*` entries, case-insensitive |
+| `deny_repos` | `[]` | Never dispatched, even when allowed |
+| `engine_repo` | required | This repo's fork or clone; never dispatched. The private config repo is also never dispatched |
+| `label_actors` | required | Logins whose `ready` label is trusted |
+| `concurrency` | `1` | Engineer runs at once |
+| `scheduler` | `auto` | `auto`, `systemd`, `launchd` or `cron` |
+| `dispatch_every_minutes` | `10` | Dispatch timer interval |
+| `librarian_at` | `02:30` | Librarian time, local `HH:MM` |
+| `context_window_tokens`, `handoff_ratio` | `200000`, `0.6` | An engineer hands off at ratio times window |
+| `max_run_minutes` | `90` | A run past this is killed and recorded `failed` |
+| `eng_allowed_tools` | `[]` | Replaces the default `--allowedTools` list when non-empty |
+| `memory_index`, `daily_log` | empty | Files the chief hook reads and the librarian appends to; `~/` is expanded |
+| `reindex_command` | empty | Run by the librarian after a push, with `bash -c` |
+| `stale_after_days` | `90` | Lessons older than this since `last_verified` are flagged `stale: true` |
+
+- Unknown keys, wrong types and bad JSON exit 2 with `team: config: <reason>`.
+- A missing file exits 2 with a pointer to `examples/team/`.
+- `examples/team/` uses `example-owner` placeholders only.
 
 </details>
 
@@ -266,3 +304,4 @@ Third-party skills installed from their own repos, plus a list of plugins to ins
 | [`home/`](../home) | `gitconfig` (identity in `~/.gitconfig.local`), `gitignore_global`, oh-my-posh theme, `bashrc.d/dotfiles.sh` (brew, PATH, prompt, `pass`-backed secrets) |
 | [`docs/diagrams/`](diagrams) | HTML sources and SVGs for the diagrams, indexed in [diagrams.md](diagrams.md); `.diagram-design` selects the style profile |
 | [`docs/workflow-research.md`](workflow-research.md) | What was adopted and what to try next |
+| [`examples/team/`](../examples/team) | Software team config, chief instructions and lessons templates, copied to your private `$TEAM_CONFIG_DIR` |

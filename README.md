@@ -9,6 +9,7 @@ Hooks, slash commands, skills, a `CLAUDE.md` template, daily CLI scripts and she
 - [The workflow](#the-workflow)
 - [Guardrails at a glance](#guardrails-at-a-glance)
 - [autobuild: hands-off feature loop](#autobuild-hands-off-feature-loop)
+- [Software team](#software-team)
 - [Install](#install)
 - [Docs](#docs)
 
@@ -79,6 +80,10 @@ The CI `claude-review` job runs a model on untrusted PR text with a few tools. [
   <img src="docs/diagrams/autobuild.svg" alt="autobuild: preconditions, scout, pick up to three features, set up worktrees, build in parallel, outside reviewer, wait for CI review label, merge, verify live, log">
 </picture>
 
+## Software team
+
+Label an issue `ready` and an unattended engineer builds it into a PR; a chief of staff files the issues and a nightly librarian keeps the lessons. It runs only when there is work, from a timer, and it trusts the `ready` label only when one of your own logins applied it. Engineers cannot edit labels or merge. Setup, roles and the security model: [docs/team.md](docs/team.md).
+
 ## Install
 
 1. Clone and run the installer:
@@ -107,10 +112,11 @@ Every guard deny or ask is logged to `~/.claude/guard-log.jsonl` (hashed command
 | [Catalogue](docs/REFERENCE.md) | Every hook, command, skill, script and config file, one line each |
 | [Hooks](docs/hooks.md) | Guard, gate and context hooks |
 | [Commands](docs/commands.md) | `/log`, `/prune`, `/test`, `/review-pr`, `/deploy`, `/hc`, `/rollback` |
-| [Skills and agents](docs/skills.md) | `autobuild`, `backlog`, `call`, `hookify`, `research`, `tighten`, `wanderlog`, `reviewer` |
+| [Skills and agents](docs/skills.md) | `autobuild`, `backlog`, `call`, `hookify`, `research`, `tighten`, `wanderlog`, `reviewer`, `chief`, `eng`, `librarian` |
 | [Scripts](docs/scripts.md) | `bin/` CLI scripts, repo scripts and installers |
 | [Config and CI](docs/config.md) | Settings example, templates, CI workflows |
 | [Install](docs/install.md) | Install steps, what lands where, personal overlay |
+| [Software team](docs/team.md) | Chief, engineers and librarian: setup, labels, scheduler, security model |
 | [Operations](docs/operations.md) | PR format, changelog, new repos, CI review, secrets, tests |
 | [Diagrams](docs/diagrams.md) | Every diagram in one place: workflow, guardrails, session start, autobuild, install |
 | [Workflow research](docs/workflow-research.md) | What was adopted and what to try next |

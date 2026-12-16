@@ -1,0 +1,1 @@
+New software team: a chief of staff files issues, `team-dispatch` runs unattended engineers on `ready` issues a trusted login labelled, a nightly `team-librarian` files PR lessons, and `team-status` and `team-schedule` show and time it all, from a private config directory.

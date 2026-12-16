@@ -44,11 +44,11 @@ Flags and env for each installer: [`install.sh`](scripts.md#installsh), [`instal
 |---|---|---|---|
 | `claude/hooks/` | `~/.claude/hooks/` | Guard, gate and context hooks | [hooks.md](hooks.md) |
 | `claude/rules.d/` | `~/.claude/rules.d/` | One-file rules read by `rules-gate` | [hooks.md](hooks.md#rules-gate) |
-| `claude/agents/` | `~/.claude/agents/` | `reviewer` read-only review subagent | [skills.md](skills.md#agents) |
+| `claude/agents/` | `~/.claude/agents/` | `reviewer` read-only review subagent; `chief`, `eng`, `librarian` for the [software team](team.md) | [skills.md](skills.md#agents) |
 | `claude/commands/` | `~/.claude/commands/` | `/log`, `/prune`, `/test`, `/review-pr`, `/deploy`, `/hc`, `/rollback` | [commands.md](commands.md) |
 | `claude/skills/` | `~/.claude/skills/` | `autobuild`, `tighten`, `backlog`, `call`, `hookify`, `wanderlog` | [skills.md](skills.md) |
 | `claude/CLAUDE.md.example` | `~/CLAUDE.md` if you have none | Global instructions template | [config.md](config.md#claudemdexample) |
-| `bin/` | `~/.local/bin/` | CLI scripts | [scripts.md](scripts.md) |
+| `bin/` | `~/.local/bin/` | CLI scripts, plus the sourced library `team-lib.sh` (mode 644, never executed) | [scripts.md](scripts.md) |
 | `home/` | home config | `gitconfig` (identity in `~/.gitconfig.local`), `gitignore_global`, oh-my-posh theme, `bashrc.d/dotfiles.sh` (brew, PATH, prompt, `pass`-backed secrets) | [config.md](config.md#other-files) |
 | `skills-upstream.txt` | `npx skills add -g` | Third-party skills from their own repos, plus a commented list of recommended plugins | [config.md](config.md#skills-upstreamtxt) |
 
@@ -73,6 +73,18 @@ Flags and env for each installer: [`install.sh`](scripts.md#installsh), [`instal
 claude plugin marketplace add cathrynlavery/diagram-design
 claude plugin install diagram-design@diagram-design
 ```
+
+---
+
+## Software team config
+
+Optional. The [software team](team.md) reads a private config directory that this installer does not create, so it never lands in the repo:
+
+```bash
+mkdir -p ~/.config/do-no-work && cp -R examples/team ~/.config/do-no-work/team
+```
+
+Edit `config.json` (owners, allowed repos, `label_actors`), then follow [Set it up](team.md#set-it-up) for `claude setup-token`, the chief hook and `team-schedule install`. The hooks and scripts find `team-lib.sh` in `~/.local/bin/`, which `install.sh` and `dnw-apply` fill with the rest of `bin/`.
 
 ---
 

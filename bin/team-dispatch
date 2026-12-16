@@ -538,7 +538,7 @@ prepare_worktree() {
 }
 
 write_issue_file() {
-  local dir="$1/.claude/team" src="$SCRATCH/issue.txt" ferr
+  local dir="$1/.claude/team" src="$SCRATCH/issue.txt" ferr frc=0
   mkdir -p "$dir" || { FAIL_REASON="cannot create $dir"; return 1; }
   {
     printf 'Title: '
@@ -548,13 +548,12 @@ write_issue_file() {
     printf '\n'
   } >"$src" || { FAIL_REASON="cannot read the issue text"; return 1; }
   FENCE="$(team_fence)" || { FAIL_REASON="cannot generate a fence"; return 1; }
-  if ! ferr="$(team_fenced_file "$src" "$dir/issue.md" "$FENCE" 2>&1)"; then
-    case "$ferr" in
-      *"fence collision"*) FAIL_REASON="fence collision" ;;
-      *) FAIL_REASON="cannot write the issue file: $(clean "$ferr" 200)" ;;
-    esac
-    return 1
-  fi
+  ferr="$(team_fenced_file "$src" "$dir/issue.md" "$FENCE" 2>&1)" || frc=$?
+  case "$frc" in
+    0) ;;
+    "$TEAM_EXIT_FENCE_COLLISION") FAIL_REASON="fence collision"; return 1 ;;
+    *) FAIL_REASON="cannot write the issue file: $(clean "$ferr" 200)"; return 1 ;;
+  esac
 }
 
 write_settings() {

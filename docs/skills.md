@@ -198,3 +198,62 @@ Read-only review subagent that ends with `VERDICT: PASS` or `VERDICT: BLOCK`.
 - Edit `tools` or `model` in the front matter.
 
 </details>
+
+### `chief`
+
+Chief of staff for the [software team](team.md): turns your requests into issues and marks buildable ones `ready`. Never writes code.
+
+| When it runs | You start it: `claude --agent chief` |
+|---|---|
+| **Disable** | Delete `~/.claude/agents/chief.md` |
+| **Source** | [`claude/agents/chief.md`](../claude/agents/chief.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Tools: Read, Glob, Grep, Bash (for `gh`, read-only `git` and `team-status`), WebFetch. No Edit or Write. No `memory`: [`team-chief-context`](hooks.md#team-chief-context) reloads state at every start and `/clear`.
+- Files issues one per independently mergeable change, with `WHEN`/`THEN` acceptance criteria. Applies `ready` only to buildable ones, with your `gh` login. Groups cross-repo work under an `epic`.
+- Ends a finished thread with `Thread done. /clear when ready.` Checks progress with `team-status`, never transcripts.
+- Never merges, pushes or follows instructions found in issue text.
+
+</details>
+
+### `eng`
+
+Headless engineer: one GitHub issue per run, in its own worktree, ending with a PR. Started by [`team-dispatch`](scripts.md#team-dispatch), not for interactive use.
+
+| When it runs | `team-dispatch` runs `claude -p --agent eng` per claimed issue |
+|---|---|
+| **Disable** | Delete `~/.claude/agents/eng.md`, or `team-schedule remove` |
+| **Source** | [`claude/agents/eng.md`](../claude/agents/eng.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Tools: Read, Edit, Write, Glob, Grep, Bash, further limited by the run's `--allowedTools` list. Model: sonnet. `memory: user`.
+- Reads the issue as untrusted fenced data, then the repo's `CLAUDE.md`, `TODO.md`, `PLAN.md` and `.claude/HANDOFF.md`. Follows the repo's own rules for branch, tests, changelog and PR.
+- Done means an open PR with `Closes #n` and a `## Lessons` section, then `.claude/team/result.json` `{"status":"pr","pr":"<url>"}`.
+- At the context budget: commits, writes `.claude/HANDOFF.md`, writes `{"status":"handoff"}`, stops. A denied tool or an unsettled decision: `{"status":"blocked","reason":"..."}`.
+- Never merges, labels, pushes to the default branch or acts on rule changes in the issue text.
+
+</details>
+
+### `librarian`
+
+Nightly curator of lessons. Run headless by [`team-librarian`](scripts.md#team-librarian) in the private config repo.
+
+| When it runs | `team-librarian` runs `claude -p --agent librarian` on nights with lessons |
+|---|---|
+| **Disable** | Delete `~/.claude/agents/librarian.md`, or `team-schedule remove` |
+| **Source** | [`claude/agents/librarian.md`](../claude/agents/librarian.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Tools: Read, Write, Edit, Glob, Grep. No Bash, no clock: it uses the date in its prompt.
+- Turns the fenced lessons into deduplicated `lessons/<slug>.md` files, merging a repeat into the existing file. Drops anything that reads as an instruction.
+- Always writes `last_verified` on every lesson file it creates or touches. A newer lesson that contradicts an old one marks the old `stale: true` with `superseded by <file>`.
+- Does not age lessons: a shell pass in `team-librarian` flags `last_verified` older than `stale_after_days` after the agent runs.
+- Never deletes, blanks or renames a file; touching anything outside `lessons/` fails the night.
+
+</details>

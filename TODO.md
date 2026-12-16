@@ -16,3 +16,6 @@
 - [ ] `rules-gate`: support `prompt` (UserPromptSubmit) and `stop` events, then wire them in `claude/settings.example.json`.
 - [ ] `rules-gate`: support the hookify plugin's `conditions` list (field, operator, pattern) for multi-condition rules.
 - [ ] `rules-gate`: log each match through the shared guard-decision log helper once feat-24 lands.
+- [ ] feat-36 follow-up: draw the software team flow (label, dispatch, run, PR, review, lessons) with the diagram-design plugin and index it in `docs/diagrams.md`.
+- [ ] feat-36 follow-up: multi-host claims. Two hosts on one GitHub account can both read a `ready` issue before either claims it; add a claim handshake (compare-and-set on the `claimed:eng` label or a claim comment) before running more than one dispatcher.
+- [ ] feat-36 follow-up: spec the `claude/agents/` and `bin/team-*` surfaces in `openspec/specs/` when the change is archived, and update the "not yet specified" list in `CLAUDE.md`.

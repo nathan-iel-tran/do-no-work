@@ -59,10 +59,13 @@ Files: `bin/dnw-apply`, `tests/apply_test.sh`. Depends on: nothing (paths fixed 
 - [x] 7.2 Add the three paths to `GUARD_FILES`
 
 ## WP8. Integration, docs and release notes
-Files: `tests/help_flags_test.sh`, `docs/REFERENCE.md`, `docs/scripts.md`, `docs/hooks.md`, `docs/config.md`, `docs/operations.md`, `docs/install.md`, `README.md`, `changelog.d/feat-36.md`, `TODO.md`, `PLAN.md`, this `tasks.md`. Depends on: WP1-WP7 merged.
-- [ ] 8.1 `tests/help_flags_test.sh`: `--help` exits 0 with usage for `team-dispatch`, `team-librarian`, `team-status`, `team-schedule`
-- [ ] 8.2 `docs/scripts.md` cards for the four scripts and `team-lib.sh`; `docs/hooks.md` cards for both hooks; `docs/config.md` for `$TEAM_CONFIG_DIR/config.json` keys and `examples/team/`; `docs/REFERENCE.md` rows; agents listed where agents are catalogued
-- [ ] 8.3 `docs/operations.md` "Software team" section: roles, issue labels (`ready`, `claimed:eng`, `needs-human`, `epic`), the trust model, `team-status`, `--gc`, handoffs, lessons; durable auth with `claude setup-token` set up by hand; systemd primary (`team-schedule install`, `loginctl enable-linger`), launchd secondary, moving hosts by editing `scheduler`
-- [ ] 8.4 `docs/install.md`: setting up the private config dir from `examples/team/`; `README.md` one short section linking to operations
-- [ ] 8.5 `changelog.d/feat-36.md` (one line), `TODO.md` follow-ups (team-flow diagram, multi-host claims), `PLAN.md` Current State
-- [ ] 8.6 `tests/docs_links_test.sh`, `./tests/run-all.sh`, `./scripts/changelog.sh check`, `./scripts/public-safety-check.sh`, `openspec validate feat-36-software-team --strict`, `openspec validate --all --strict`
+Files: `tests/help_flags_test.sh`, `docs/team.md`, `docs/REFERENCE.md`, `docs/scripts.md`, `docs/hooks.md`, `docs/config.md`, `docs/operations.md`, `docs/install.md`, `README.md`, `changelog.d/feat-36.md`, `TODO.md`, `PLAN.md`, this `tasks.md`. Depends on: WP1-WP7 merged.
+- [x] 8.1 `tests/help_flags_test.sh`: `--help` exits 0 with usage for `team-dispatch`, `team-librarian`, `team-status`, `team-schedule`
+- [x] 8.2 `docs/scripts.md` cards for the four scripts and `team-lib.sh`; `docs/hooks.md` cards for both hooks; `docs/config.md` for `$TEAM_CONFIG_DIR/config.json` keys and `examples/team/`; `docs/REFERENCE.md` rows; agents listed where agents are catalogued
+- [x] 8.3 `docs/team.md` (the full guide) and a short `docs/operations.md` "Software team" section pointing to it: roles, issue labels (`ready`, `claimed:eng`, `needs-human`, `epic`), the trust model, `team-status`, `--gc`, handoffs, lessons; durable auth with `claude setup-token` set up by hand; systemd primary (`team-schedule install`, `loginctl enable-linger`), launchd secondary, moving hosts by editing `scheduler`
+- [x] 8.4 `docs/install.md`: setting up the private config dir from `examples/team/`; `README.md` one short section linking to operations
+- [x] 8.5 `changelog.d/feat-36.md` (one line), `TODO.md` follow-ups (team-flow diagram, multi-host claims), `PLAN.md` Current State
+- [x] 8.6 `team_fenced_file` returns `TEAM_EXIT_FENCE_COLLISION` (4) and `team-dispatch` branches on that code, not on stderr text; `tests/team_lib_test.sh` updated
+- [x] 8.7 `librarian.md` drops the age-based staleness step and always writes `last_verified` on files it writes or touches; the librarian prompt no longer carries `stale_after_days`; `tests/team_agents_test.sh` and `tests/team_librarian_test.sh` updated
+- [x] 8.8 `install.sh` no longer marks the sourced `bin/*.sh` libraries executable in the checkout (it flipped tracked `bin/team-lib.sh` from 644 to 755); `tests/install_test.sh` asserts that and that `~/.local/bin/team-lib.sh` is installed and sourceable in both modes
+- [ ] 8.9 `tests/docs_links_test.sh`, `./tests/run-all.sh`, `./scripts/changelog.sh check`, `./scripts/public-safety-check.sh`, `openspec validate feat-36-software-team --strict`, `openspec validate --all --strict`

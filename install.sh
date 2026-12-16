@@ -198,7 +198,15 @@ install_upstream_skills() {
 if [ "$RECORD" = 1 ]; then record_overlay; exit 0; fi
 if [ -n "$SEED" ]; then seed_overlay "$SEED"; seed_report; exit 0; fi
 if [ "$DEPS" = 1 ]; then install_deps; install_cli_tools; fi
-chmod +x "$REPO"/bin/* "$REPO"/claude/hooks/*.sh "$REPO"/claude/hooks/*.py
+make_executable() {
+  local f
+  for f in "$REPO"/bin/* "$REPO"/claude/hooks/*.sh "$REPO"/claude/hooks/*.py; do
+    case "$f" in "$REPO"/bin/*.sh) continue ;; esac
+    chmod +x "$f"
+  done
+}
+
+make_executable
 place_manifest
 install_identity
 install_rc
