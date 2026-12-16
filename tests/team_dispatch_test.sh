@@ -330,6 +330,7 @@ calls() { cat "$FAKE/gh/calls.log"; }
 ncalls() { grep -cF -- "$1" "$FAKE/gh/calls.log" || true; }
 comments() { cat "$FAKE/gh/comments.log"; }
 nclaude() { find "$FAKE/claude/calls" -name "$1.*.args" | wc -l | tr -d ' '; }
+nclaude_is() { [ "$(nclaude "$1")" = "$2" ]; }
 claude_file() { find "$FAKE/claude/calls" -name "$1.*.$2" | sort | head -1; }
 labels_of() { jq -r '[.labels[].name] | sort | join(",")' "$FAKE/gh/issues/$(rkey "$1" "$2").json"; }
 rec() { jq -r "$2" "$TEAM_STATE_DIR/runs/$1.json"; }
@@ -730,7 +731,7 @@ trusted_issue o/app 2 ready
 tick
 check "handoff: first run recorded as handoff then resumed (runs=2)" eq "$(rec o__app__1 .runs)" 2
 check "handoff: resumed run is running" eq "$(rec o__app__1 .status)" running
-check "handoff: two engineer runs in total" eq "$(nclaude eng)" 2
+check "handoff: two engineer runs in total" wait_for nclaude_is eng 2
 check "handoff: resumed in the same worktree" eq "$(sort -u "$FAKE"/claude/calls/eng.*.cwd | wc -l | tr -d ' ')" 1
 check "handoff: resume prompt points at HANDOFF.md" has "$(cat "$FAKE"/claude/calls/eng.*.prompt)" 'read .claude/HANDOFF.md first'
 check "handoff: new issue waits (concurrency 1)" eq "$(labels_of o/app 2)" ready
@@ -771,7 +772,7 @@ unset FAKE_CLAUDE_MODE
 : >"$FAKE/gh/view_body_o__app__1"
 printf '%s' 'BODY FROM A LATER READ' >"$FAKE/gh/view_body_o__app__1"
 tick
-check "resume: engineer started again" eq "$(nclaude eng)" 2
+check "resume: engineer started again" wait_for nclaude_is eng 2
 resumed_md="$TEAM_STATE_DIR/worktrees/o__app__1/.claude/team/issue.md"
 check "resume: issue file holds the approved body" grep -qF -- 'Original body' "$resumed_md"
 check "resume: issue file holds the approved title" grep -qF -- 'Original title' "$resumed_md"
@@ -862,7 +863,7 @@ check "text read fails at resume: tick exits 1" eq "$RC" 1
 check "text read fails at resume: logged" has "$ERR" 'o/app#1'
 rm -f "$FAKE/gh/graphql_fail_o__app__1"
 tick
-check "text read recovers: resumed on the next tick" eq "$(nclaude eng)" 2
+check "text read recovers: resumed on the next tick" wait_for nclaude_is eng 2
 
 new_env
 export FAKE_CLAUDE_MODE=handoff
@@ -1607,7 +1608,7 @@ answered
 export FAKE_CLAUDE_MODE=sleep
 tick
 wait_for test -s "$FAKE/claude/sleep.pid"
-check "hostile: resumed" eq "$(nclaude eng)" 2
+check "hostile: resumed" wait_for nclaude_is eng 2
 check "hostile: the question text is in no later claude argument or prompt" in_no_claude_call 'Which one?'
 check "hostile: the question text is not in answer.md" lacks "$(cat "$(wt1)/.claude/team/answer.md")" 'Which one?'
 check "hostile: answer.md uses the run's fence" eq "$(head -1 "$(wt1)/.claude/team/answer.md")" "<<<TEAMDATA-FIXEDFENCE0001"
@@ -1636,7 +1637,7 @@ check "round 3: one comment says why" has "$(last_comment o/app 1)" 'question ca
 check "round 3: the comment names the status" has "$(last_comment o/app 1)" 'blocked'
 check "round 3: worktree kept" test -d "$(wt1)"
 check "round 3: ready never re-added" never_ready
-check "round 3: three engineer runs in total" eq "$(nclaude eng)" 3
+check "round 3: three engineer runs in total" wait_for nclaude_is eng 3
 set_labels o/app 1 ready
 add_events o/app 1 alice
 tick
@@ -1662,7 +1663,7 @@ wait_for test -s "$FAKE/claude/sleep.pid"
 ANS="$(wt1)/.claude/team/answer.md"
 afence="$(sed -n 's/.*<<<\(TEAMDATA-[0-9a-f]*\).*/\1/p' <<<"$(answer_prompt)" | head -1)"
 check "resume: tick exits 0" eq "$RC" 0
-check "resume: a second engineer started" eq "$(nclaude eng)" 2
+check "resume: a second engineer started" wait_for nclaude_is eng 2
 check "resume: in the same worktree" eq "$(sort -u "$FAKE"/claude/calls/eng.*.cwd | wc -l | tr -d ' ')" 1
 check "resume: the worktree was not recreated" test ! -e "$FAKE/swr.calls"
 check "resume: claimed again" eq "$(labels_of o/app 1)" claimed:eng
@@ -1704,7 +1705,7 @@ export FAKE_CLAUDE_MODE=sleep
 tick
 wait_for test -s "$FAKE/claude/sleep.pid"
 md="$(wt1)/.claude/team/issue.md"
-check "approved text: the answer resume started" eq "$(nclaude eng)" 2
+check "approved text: the answer resume started" wait_for nclaude_is eng 2
 check "approved text: issue file holds the approved body" grep -qF 'ORIGINAL-BODY' "$md"
 check "approved text: issue file holds the approved title" grep -qF 'Title: Export' "$md"
 check "approved text: the stored text is kept for later resumes" eq "$(jq -r '.body' "$TEAM_STATE_DIR/runs/o__app__1.approved")" "ORIGINAL-BODY"
@@ -1765,7 +1766,7 @@ check "text read fails on an answer resume: tick exits 1" eq "$RC" 1
 rm -f "$FAKE/gh/graphql_fail_o__app__1"
 export FAKE_CLAUDE_MODE=sleep
 tick
-check "text read recovers: resumed on the next tick" eq "$(nclaude eng)" 2
+check "text read recovers: resumed on the next tick" wait_for nclaude_is eng 2
 
 new_env
 export FAKE_CLAUDE_MODE=question
@@ -1840,7 +1841,7 @@ answered
 export FAKE_CLAUDE_MODE=sleep
 tick
 wait_for test -s "$FAKE/claude/sleep.pid"
-check "no answer found: the engineer still starts" eq "$(nclaude eng)" 2
+check "no answer found: the engineer still starts" wait_for nclaude_is eng 2
 check "no answer found: answer.md says so" grep -qi 'no answer' "$(wt1)/.claude/team/answer.md"
 check "no answer found: answer.md is fenced" eq "$(head -1 "$(wt1)/.claude/team/answer.md" | cut -c1-12)" "<<<TEAMDATA-"
 
@@ -1873,7 +1874,7 @@ check "comments unreadable: logged" has "$ERR" 'comments'
 rm -f "$FAKE/gh/comments_fail_o__app__1"
 export FAKE_CLAUDE_MODE=sleep
 tick
-check "comments unreadable: the next tick resumes it" eq "$(nclaude eng)" 2
+check "comments unreadable: the next tick resumes it" wait_for nclaude_is eng 2
 
 new_env
 export FAKE_CLAUDE_MODE=question
@@ -1911,7 +1912,7 @@ tick
 wait_run o__app__1
 check "stale answer: the answer resume wrote answer.md" test -f "$(wt1)/.claude/team/answer.md"
 tick
-check "stale answer: a handoff resume followed" eq "$(nclaude eng)" 3
+check "stale answer: a handoff resume followed" wait_for nclaude_is eng 3
 check "stale answer: answer.md is gone before the handoff resume" test ! -e "$(wt1)/.claude/team/answer.md"
 
 echo "-- helpers"

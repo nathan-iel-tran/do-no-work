@@ -62,12 +62,16 @@ if [ "$RUN_RC" -eq 0 ] && ! grep -q bad_test.sh <<<"$RUN_OUT"; then ok "--only f
 list="$(SUITE_DIR="$FAILING" "$RUNNER" --list)"
 if [ "$list" = "$(printf 'bad_test.sh\ngood_test.sh')" ]; then ok "--list uses SUITE_DIR"; else bad "--list: $list"; fi
 
-SLOW="$T/slow"
-mkdir "$SLOW"
-mk_suite "$SLOW" 'sleep 5' slow
-RUN_RC=0
-RUN_OUT="$(SUITE_DIR="$SLOW" JOBS=2 TEST_TIMEOUT=1 "$RUNNER" 2>&1)" || RUN_RC=$?
-if [ "$RUN_RC" -ne 0 ] && grep -q 'timeout after 1s' <<<"$RUN_OUT"; then ok "timeout is reported"; else bad "timeout rc=$RUN_RC"; fi
+if command -v timeout >/dev/null 2>&1 || command -v gtimeout >/dev/null 2>&1; then
+  SLOW="$T/slow"
+  mkdir "$SLOW"
+  mk_suite "$SLOW" 'sleep 5' slow
+  RUN_RC=0
+  RUN_OUT="$(SUITE_DIR="$SLOW" JOBS=2 TEST_TIMEOUT=1 "$RUNNER" 2>&1)" || RUN_RC=$?
+  if [ "$RUN_RC" -ne 0 ] && grep -q 'timeout after 1s' <<<"$RUN_OUT"; then ok "timeout is reported"; else bad "timeout rc=$RUN_RC"; fi
+else
+  echo "skip timeout is reported (no timeout or gtimeout on PATH)"
+fi
 
 RUN_RC=0
 RUN_OUT="$(SUITE_DIR="$FAILING" JOBS=0 "$RUNNER" 2>&1)" || RUN_RC=$?
