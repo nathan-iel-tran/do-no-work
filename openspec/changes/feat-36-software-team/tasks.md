@@ -27,9 +27,9 @@ Files: `bin/team-dispatch`, `tests/team_dispatch_test.sh`. Depends on: WP1.
 
 ## WP3. Agent definitions
 Files: `claude/agents/chief.md`, `claude/agents/eng.md`, `claude/agents/librarian.md`, `tests/team_agents_test.sh`. Depends on: nothing (follows the design's protocol text).
-- [ ] 3.1 Test: each file has frontmatter `name`, `description`, `tools`; `eng.md` has `memory: user`, `model:`, and mentions `## Lessons`, `.claude/team/result.json`, `HANDOFF.md`, `untrusted`, and forbids merge and labels; `chief.md` mentions `ready`, `epic`, `/clear`, `team-status` and has no `memory:`; `librarian.md` tools exclude `Bash` and mention `last_verified`, `stale: true`, never delete, `.librarian-result.json`
-- [ ] 3.2 Test: no file names a personal path, host or repo (run `public-safety-check.sh` over them)
-- [ ] 3.3 Write the three agent files to the design's sections "Engineer protocol", "Chief", "Librarian"
+- [x] 3.1 Test: each file has frontmatter `name`, `description`, `tools`; `eng.md` has `memory: user`, `model:`, and mentions `## Lessons`, `.claude/team/result.json`, `HANDOFF.md`, `untrusted`, and forbids merge and labels; `chief.md` mentions `ready`, `epic`, `/clear`, `team-status` and has no `memory:`; `librarian.md` tools exclude `Bash` and mention `last_verified`, `stale: true`, never delete, `.librarian-result.json`
+- [x] 3.2 Test: no file names a personal path, host or repo (run `public-safety-check.sh` over them)
+- [x] 3.3 Write the three agent files to the design's sections "Engineer protocol", "Chief", "Librarian"
 
 ## WP4. Hooks and settings wiring
 Files: `claude/hooks/team-chief-context.sh`, `claude/hooks/team-context-budget.sh`, `claude/settings.example.json`, `tests/team_hooks_test.sh`. Depends on: WP1.
