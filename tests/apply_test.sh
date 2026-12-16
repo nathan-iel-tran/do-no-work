@@ -225,6 +225,15 @@ case_notify_message() {
   check "no env file exits 1" "[ $r -eq 1 ]"
 }
 
+case_agent_worktree_ignored() {
+  echo "-- agent worktrees"
+  setup
+  mkdir -p "$clone/.claude/worktrees/agent-x" && echo x > "$clone/.claude/worktrees/agent-x/file"
+  run_apply
+  check "agent worktree under .claude/worktrees does not dirty the tree" "! has 'not clean'"
+  check "apply proceeds with an agent worktree present" "[ $rc -ne 2 ] && [ -e '$(state applied)' ]"
+}
+
 case_refusals
 case_notify_message
 case_first_run_and_ff
@@ -232,4 +241,5 @@ case_guard
 case_team_guard
 case_overlay_and_copy
 case_dry_run
+case_agent_worktree_ignored
 exit $fail

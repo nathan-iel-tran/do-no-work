@@ -19,8 +19,8 @@ fm_get() { frontmatter "$1" | sed -n "s/^$2: *//p" | head -1; }
 
 tool_names() { fm_get "$1" tools | tr ',' '\n' | sed 's/^ *//; s/ *$//' | sort | paste -sd' ' -; }
 
-mentions() { body "$1" | grep -qF -- "$2"; }
-mentions_re() { body "$1" | grep -qEi -- "$2"; }
+mentions() { local text; text="$(body "$1")"; grep -qF -- "$2" <<<"$text"; }
+mentions_re() { local text; text="$(body "$1")"; grep -qEi -- "$2" <<<"$text"; }
 
 for name in chief eng librarian; do
   f="$AGENTS/$name.md"

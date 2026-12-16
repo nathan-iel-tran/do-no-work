@@ -49,7 +49,8 @@ done
 ungated=0
 for j in $(awk '/^jobs:/ { on = 1; next } on && /^  [a-z][a-z-]*:$/ { sub(/^  /, ""); sub(/:$/, ""); print }' "$WF"); do
   [ "$j" = gate ] && continue
-  job "$j" | grep -qE "^    if: .*needs\.gate\.outputs\.run == 'true'" || ungated=$((ungated + 1))
+  body=$(job "$j")
+  grep -qE "^    if: .*needs\.gate\.outputs\.run == 'true'" <<< "$body" || ungated=$((ungated + 1))
 done
 ok "every job but the gate runs only when the gate allowed the review" test "$ungated" = 0
 
