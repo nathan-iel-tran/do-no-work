@@ -23,7 +23,7 @@ Runs the tests, checks and installs on every PR.
 <summary>Details and examples</summary>
 
 - Shell syntax check.
-- `tests/run-all.sh` on Ubuntu and macOS: every `tests/*_test.sh`, plus the wanderlog, backlog and tighten suites.
+- `tests/run-all.sh` (parallel, `JOBS` suites at a time) on Ubuntu for pull requests and on Ubuntu and macOS for pushes to `main`: every `tests/*_test.sh`, plus the wanderlog, backlog and tighten suites.
 - Changelog fragment check and the public-safety check.
 - A Windows install into a throwaway home, and gitleaks.
 - Pinned action SHAs, read-only token.
