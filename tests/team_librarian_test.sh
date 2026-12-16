@@ -1,0 +1,737 @@
+#!/bin/bash
+# shellcheck disable=SC2016 # single-quoted bash -c bodies and jq programs: the dollar variables belong to the inner program
+set -euo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BIN="$REPO/bin/team-librarian"
+REAL_GIT="$(command -v git)"
+pass=0
+fail=0
+
+check() {
+  local name="$1"
+  shift
+  if "$@"; then
+    pass=$((pass + 1))
+    echo "ok   $name"
+  else
+    fail=$((fail + 1))
+    echo "FAIL $name"
+  fi
+}
+
+eq() { [ "$1" = "$2" ]; }
+jqt() { jq -e "$@" >/dev/null; }
+has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
+lacks() { ! has "$1" "$2"; }
+file_has() { grep -Fq -- "$2" "$1"; }
+file_lacks() { ! grep -Fq -- "$2" "$1"; }
+file_line() { grep -Fxq -- "$2" "$1"; }
+count_in() { grep -c -- "$2" "$1" || true; }
+missing() { [ ! -e "$1" ]; }
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+export HOME="$TMP/home"
+export TEAM_CONFIG_DIR="$TMP/cfg"
+export TEAM_STATE_DIR="$TMP/state"
+export TEAM_TODAY=2026-12-16
+export FAKE_DIR="$TMP/fake"
+export SEED_DIR="$TMP/seed"
+export REAL_GIT
+export GIT_AUTHOR_NAME=Tester GIT_AUTHOR_EMAIL=tester@example.com
+export GIT_COMMITTER_NAME=Tester GIT_COMMITTER_EMAIL=tester@example.com
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_FENCE TEAM_CFG GIT_DIR GIT_WORK_TREE CLAUDE_NOTIFY_ENV
+
+mkdir -p "$TMP/bin"
+export PATH="$TMP/bin:$PATH"
+
+cat >"$TMP/bin/gh" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >>"$FAKE_DIR/gh.log"
+if [ "${1:-}" != search ] || [ "${2:-}" != prs ]; then
+  echo "fake gh: unexpected call: $*" >&2
+  exit 99
+fi
+owner=""
+prev=""
+for a in "$@"; do
+  if [ "$prev" = --owner ]; then owner="$a"; fi
+  prev="$a"
+done
+if [ -f "$FAKE_DIR/gh/fail-$owner" ]; then
+  echo "gh: HTTP 502" >&2
+  exit 1
+fi
+if [ -f "$FAKE_DIR/gh/prs-$owner.json" ]; then cat "$FAKE_DIR/gh/prs-$owner.json"; else echo '[]'; fi
+EOF
+
+cat >"$TMP/bin/claude" <<'EOF'
+#!/bin/bash
+{
+  printf -- '--call--\n'
+  printf 'cwd=%s\n' "$PWD"
+  for a in "$@"; do printf 'arg=%s\n' "$a"; done
+} >>"$FAKE_DIR/claude.log"
+if [ -f "$PWD/.librarian-input.md" ]; then cp "$PWD/.librarian-input.md" "$FAKE_DIR/agent-input.md"; fi
+printf '{"type":"result","is_error":false}\n'
+if [ -f "$FAKE_DIR/claude.script" ]; then . "$FAKE_DIR/claude.script"; fi
+exit 0
+EOF
+
+cat >"$TMP/bin/git" <<'EOF'
+#!/bin/bash
+if [ -z "${GIT_LOG_OFF:-}" ]; then printf '%s\n' "$*" >>"$FAKE_DIR/git.log"; fi
+exec "$REAL_GIT" "$@"
+EOF
+
+cat >"$TMP/reindex.sh" <<'EOF'
+#!/bin/bash
+if [ "$("$REAL_GIT" --git-dir="$TMP_REMOTE" rev-parse main)" = "$("$REAL_GIT" -C "$TEAM_CONFIG_DIR" rev-parse HEAD)" ]; then
+  touch "$FAKE_DIR/reindexed-after-push"
+fi
+touch "$FAKE_DIR/reindexed"
+exit "${REINDEX_EXIT:-0}"
+EOF
+export TMP_REMOTE="$TMP/remote.git"
+chmod +x "$TMP/bin/gh" "$TMP/bin/claude" "$TMP/bin/git"
+
+BASE_CFG='{"owners":["o","p"],"allow_repos":["o/*","p/*"],"deny_repos":["o/secret"],"engine_repo":"o/engine","label_actors":["o"],"stale_after_days":45,"daily_log":""}'
+
+cfg_git() { "$REAL_GIT" -C "$TEAM_CONFIG_DIR" "$@"; }
+seed_git() { GIT_LOG_OFF=1 "$REAL_GIT" -C "$SEED_DIR" "$@"; }
+remote_head() { "$REAL_GIT" --git-dir="$TMP/remote.git" rev-parse main; }
+cfg_head() { cfg_git rev-parse HEAD; }
+cfg_clean() { [ -z "$(cfg_git status --porcelain --untracked-files=all)" ]; }
+no_rebase() { [ ! -d "$TEAM_CONFIG_DIR/.git/rebase-merge" ] && [ ! -d "$TEAM_CONFIG_DIR/.git/rebase-apply" ]; }
+forced_push() { grep -Eq '(^| )(--force|--force-with-lease|--force-if-includes|-f|--delete|--mirror|-d)( |$)|\+refs' "$FAKE_DIR/git.log"; }
+claude_calls() { count_in "$FAKE_DIR/claude.log" '^--call--$'; }
+claude_args() { grep '^arg=' "$FAKE_DIR/claude.log" | sed 's/^arg=//' | tr '\n' '|'; }
+
+new_world() {
+  local patch="${1:-.}"
+  rm -rf "$TMP/remote.git" "$SEED_DIR" "$TEAM_CONFIG_DIR" "$TEAM_STATE_DIR" "$FAKE_DIR" "$HOME" "$TMP/daily.md"
+  mkdir -p "$FAKE_DIR/gh" "$HOME/.claude/hooks"
+  export GIT_LOG_OFF=1
+  "$REAL_GIT" init -q --bare -b main "$TMP/remote.git"
+  "$REAL_GIT" init -q -b main "$SEED_DIR"
+  jq --arg tmp "$TMP" --arg daily "$TMP/daily.md" "($patch)" <<<"$BASE_CFG" >"$SEED_DIR/config.json"
+  mkdir -p "$SEED_DIR/lessons"
+  printf '# Lessons\n\nReadme text.\n' >"$SEED_DIR/lessons/README.md"
+  printf -- '---\ntitle: Existing\nrepos: [o/app]\nsources: [https://github.com/o/app/pull/0]\ncreated: 2026-01-01\nlast_verified: 2026-01-01\n---\nExisting body.\n' >"$SEED_DIR/lessons/existing.md"
+  seed_git add -A
+  seed_git commit -q -m "seed"
+  seed_git remote add origin "$TMP/remote.git"
+  seed_git push -q origin main
+  "$REAL_GIT" clone -q "$TMP/remote.git" "$TEAM_CONFIG_DIR"
+  printf '#!/bin/bash\nprintf "%%s\\n" "$*" >>"$FAKE_DIR/notify.log"\n' >"$HOME/.claude/hooks/claude-notify.sh"
+  unset GIT_LOG_OFF
+  : >"$FAKE_DIR/git.log"
+  : >"$FAKE_DIR/claude.log"
+  : >"$FAKE_DIR/gh.log"
+  : >"$FAKE_DIR/notify.log"
+  agent_adds_alpha
+}
+
+write_daily() {
+  cat >"$TMP/daily.md" <<'EOF'
+# Daily log
+
+## 2026-12-17
+
+- 09:00 newer day
+
+## 2026-12-16
+
+- 08:00 earlier entry
+
+## 2026-12-14
+
+- old entry
+EOF
+}
+
+add_pr() {
+  local f="$FAKE_DIR/gh/prs-${1%%/*}.json"
+  [ -f "$f" ] || echo '[]' >"$f"
+  jq --arg nwo "$1" --argjson n "$2" --arg t "$3" --arg b "$4" \
+    '. + [{repository: {name: ($nwo | split("/")[1]), nameWithOwner: $nwo}, number: $n, title: $t, url: ("https://github.com/" + $nwo + "/pull/" + ($n | tostring)), body: $b}]' \
+    "$f" >"$f.new"
+  mv "$f.new" "$f"
+}
+
+agent_adds_alpha() {
+  cat >"$FAKE_DIR/claude.script" <<'EOF'
+mkdir -p lessons
+printf -- '---\ntitle: Alpha\nrepos: [o/app]\nsources: [https://github.com/o/app/pull/1]\ncreated: 2026-12-16\nlast_verified: 2026-12-16\n---\nAlpha body.\n' >lessons/alpha.md
+printf '{"added":1,"merged":1,"stale":0}\n' >.librarian-result.json
+EOF
+}
+
+agent_script() { cat >"$FAKE_DIR/claude.script"; }
+
+add_standard_prs() {
+  add_pr o/app 1 "Fix cache key" $'## Summary\nx\n\n## Lessons\n- SECRET-LESSON-ONE use jq -e\n- second lesson\n\n## Risk\nFOOTER-TEXT is not a lesson\n'
+  add_pr o/app 2 "Crlf body" $'## Lessons\r\n- CRLF-LESSON works\r\n'
+  add_pr o/secret 3 "Denied repo" $'## Lessons\n- DENIED-LESSON\n'
+  add_pr o/engine 4 "Engine repo" $'## Lessons\n- ENGINE-LESSON\n'
+  add_pr o/app 5 "No lessons section" $'## Summary\nNOLESSON-BODY\n'
+  add_pr o/app 6 "None only" $'## Lessons\n- none\n'
+  add_pr o/app 7 "Sub heading" $'## Lessons\n### Sub\n- SUBHEAD-LESSON\n## Next\nAFTER-LESSON\n'
+  add_pr p/lib 8 "Second owner" $'## Lessons\n- SECOND-OWNER-LESSON\n'
+}
+
+RC=0 OUT="" ERR=""
+run_lib() {
+  RC=0
+  OUT="$("$BIN" "$@" 2>"$TMP/err")" || RC=$?
+  ERR="$(cat "$TMP/err")"
+}
+
+echo "-- usage and arguments"
+new_world
+run_lib --help
+check "--help exits 0" eq "$RC" 0
+check "--help prints usage" has "$OUT" "Usage: team-librarian"
+check "--help documents --dry-run" has "$OUT" "--dry-run"
+check "--help documents --date" has "$OUT" "--date"
+run_lib -h
+check "-h exits 0" eq "$RC" 0
+run_lib --bogus
+check "unknown flag exits 2" eq "$RC" 2
+check "unknown flag is named" has "$ERR" "--bogus"
+run_lib --date
+check "--date without a value exits 2" eq "$RC" 2
+run_lib --date 16/12/2026
+check "malformed --date exits 2" eq "$RC" 2
+check "malformed --date explains" has "$ERR" "YYYY-MM-DD"
+run_lib extra
+check "positional argument exits 2" eq "$RC" 2
+check "argument errors never call gh" eq "$(wc -c <"$FAKE_DIR/gh.log" | tr -d ' ')" 0
+
+echo "-- config errors"
+new_world
+TEAM_CONFIG_DIR="$TMP/nowhere" run_lib
+check "missing config exits 2" eq "$RC" 2
+check "missing config message prefix" has "$ERR" "team: config:"
+check "missing config points at examples/team/" has "$ERR" "examples/team/"
+new_world '. + {bogus: 1}'
+run_lib
+check "unknown config key exits 2" eq "$RC" 2
+check "unknown config key is named" has "$ERR" 'unknown key "bogus"'
+check "config errors never call claude" eq "$(claude_calls)" 0
+
+echo "-- night with lessons"
+new_world
+write_daily
+cp "$TMP/daily.md" "$TMP/daily.orig"
+jq --arg d "$TMP/daily.md" '.daily_log = $d' "$SEED_DIR/config.json" >"$TMP/c.json"
+cp "$TMP/c.json" "$SEED_DIR/config.json"
+seed_git add -A && seed_git commit -q -m "daily log" && seed_git push -q origin main
+cfg_git pull -q --rebase
+: >"$FAKE_DIR/git.log"
+add_standard_prs
+BEFORE="$(cfg_head)"
+BEFORE_COUNT="$(cfg_git rev-list --count HEAD)"
+run_lib
+check "exit 0" eq "$RC" 0
+check "one commit added" eq "$(cfg_git rev-list --count HEAD)" "$((BEFORE_COUNT + 1))"
+check "commit subject is the summary" eq "$(cfg_git log -1 --format=%s)" "librarian: +1 lessons, 1 merged, 0 flagged stale"
+check "commit parent is the previous head" eq "$(cfg_git rev-parse HEAD~1)" "$BEFORE"
+check "commit has one subject line only" eq "$(cfg_git log -1 --format=%B | sed '/^$/d' | wc -l | tr -d ' ')" 1
+check "pushed to the bare remote" eq "$(remote_head)" "$(cfg_head)"
+check "commit touches only lessons/" eq "$(cfg_git diff-tree --no-commit-id --name-only -r HEAD)" "lessons/alpha.md"
+check "commit deletes nothing" eq "$(cfg_git diff-tree --no-commit-id --name-status -r HEAD | cut -c1)" "A"
+check "existing lesson still present" test -f "$TEAM_CONFIG_DIR/lessons/existing.md"
+check "tree clean afterwards" cfg_clean
+check "input file removed" missing "$TEAM_CONFIG_DIR/.librarian-input.md"
+check "result file removed" missing "$TEAM_CONFIG_DIR/.librarian-result.json"
+check "no force flag in any git argv" bash -c '! grep -Eq "(^| )(--force|--force-with-lease|--force-if-includes|-f|--delete|--mirror|-d)( |$)|\+refs" "$1"' _ "$FAKE_DIR/git.log"
+check "push is plain" file_line "$FAKE_DIR/git.log" "-C $TEAM_CONFIG_DIR push"
+check "pull --rebase ran" file_line "$FAKE_DIR/git.log" "-C $TEAM_CONFIG_DIR pull --rebase"
+check "pull happens before the agent run and again before the push" eq "$(count_in "$FAKE_DIR/git.log" ' pull --rebase$')" 2
+check "gh searched owner o for the day" file_has "$FAKE_DIR/gh.log" "search prs --merged-at 2026-12-16 --owner o "
+check "gh searched owner p for the day" file_has "$FAKE_DIR/gh.log" "search prs --merged-at 2026-12-16 --owner p "
+check "gh asked for the body" file_has "$FAKE_DIR/gh.log" "body"
+check "gh made only the two searches" eq "$(count_in "$FAKE_DIR/gh.log" '^search prs ')" 2
+
+check "claude called once" eq "$(claude_calls)" 1
+check "claude ran in the config dir" file_line "$FAKE_DIR/claude.log" "cwd=$TEAM_CONFIG_DIR"
+ARGS="$(claude_args)"
+check "claude argv: print mode and librarian agent" has "$ARGS" "-p|--agent|librarian|"
+check "claude argv: dontAsk" has "$ARGS" "--permission-mode|dontAsk|"
+check "claude argv: explicit allowlist" file_line "$FAKE_DIR/claude.log" "arg=Read Write Edit Glob Grep"
+check "claude argv: allowlist flag" has "$ARGS" "--allowedTools|Read Write Edit Glob Grep|"
+check "claude argv: json output" has "$ARGS" "--output-format|json|"
+check "claude argv: no skip-permissions flag" lacks "$ARGS" "dangerously"
+PROMPT="$(grep '^arg=Curate' "$FAKE_DIR/claude.log" | sed 's/^arg=//')"
+FENCE="$(head -n 1 "$FAKE_DIR/agent-input.md" | sed 's/^<<<//')"
+check "prompt is one argument naming the input file" has "$PROMPT" ".librarian-input.md"
+check "prompt names the result file" has "$PROMPT" ".librarian-result.json"
+check "prompt names the date" has "$PROMPT" "2026-12-16"
+check "prompt names stale_after_days" has "$PROMPT" "stale_after_days: 45"
+check "prompt names the fence" has "$PROMPT" "$FENCE"
+check "prompt says the input is untrusted" has "$PROMPT" "untrusted"
+check "prompt carries no lesson text" lacks "$PROMPT" "SECRET-LESSON-ONE"
+check "prompt carries no PR title" lacks "$PROMPT" "Fix cache key"
+
+IN="$FAKE_DIR/agent-input.md"
+check "fence is a TEAMDATA token" has "$FENCE" "TEAMDATA-"
+check "input opens with the fence line" eq "$(head -n 1 "$IN")" "<<<$FENCE"
+check "input closes with the fence line" eq "$(tail -n 1 "$IN")" "$FENCE>>>"
+check "input holds the lesson text" file_has "$IN" "SECRET-LESSON-ONE use jq -e"
+check "input holds every bullet of a section" file_has "$IN" "- second lesson"
+check "input holds CRLF lessons" file_has "$IN" "CRLF-LESSON works"
+check "input holds heading-nested lessons" file_has "$IN" "SUBHEAD-LESSON"
+check "input holds the second owner's lesson" file_has "$IN" "SECOND-OWNER-LESSON"
+check "input carries the repo" file_has "$IN" "o/app"
+check "input carries the PR URL" file_has "$IN" "https://github.com/o/app/pull/1"
+check "input carries the PR title" file_has "$IN" "Fix cache key"
+check "input stops at the next ## heading" file_lacks "$IN" "AFTER-LESSON"
+check "input stops at the next ## heading (risk)" file_lacks "$IN" "FOOTER-TEXT"
+check "input excludes deny_repos lessons" file_lacks "$IN" "DENIED-LESSON"
+check "input excludes the engine repo" file_lacks "$IN" "ENGINE-LESSON"
+check "input excludes PRs without a Lessons section" file_lacks "$IN" "NOLESSON-BODY"
+check "input excludes none-only PRs" file_lacks "$IN" "pull/6"
+check "input has no carriage returns" bash -c '! grep -q "$(printf "\r")" "$1"' _ "$IN"
+
+check "daily log gained one librarian line" eq "$(count_in "$TMP/daily.md" 'librarian:')" 1
+check "daily log line format" grep -Eq '^- [0-9][0-9]:[0-9][0-9] librarian: \+1 lessons, 1 merged, 0 flagged stale$' "$TMP/daily.md"
+check "daily log line lands in today's section" eq "$(grep -n 'librarian:' "$TMP/daily.md" | cut -d: -f1)" "$(($(grep -n 'earlier entry' "$TMP/daily.md" | cut -d: -f1) + 1))"
+check "daily log otherwise unchanged" bash -c 'grep -v "librarian:" "$1" | diff -q - "$2" >/dev/null' _ "$TMP/daily.md" "$TMP/daily.orig"
+REC="$TEAM_STATE_DIR/librarian/2026-12-16.json"
+check "night record written" test -f "$REC"
+check "night record fields" jqt --arg c "$(cfg_head)" '.date == "2026-12-16" and .status == "done" and .added == 1 and .merged == 1 and .stale == 0 and .commit == $c and .prs == 4' "$REC"
+check "night log written with the agent output" file_has "$TEAM_STATE_DIR/librarian/2026-12-16.log" '"type":"result"'
+check "reindex not run when unset" missing "$FAKE_DIR/reindexed"
+check "no notify on success" eq "$(wc -c <"$FAKE_DIR/notify.log" | tr -d ' ')" 0
+
+echo "-- --date"
+new_world
+write_daily
+cp "$TMP/daily.md" "$TMP/daily.orig"
+jq --arg d "$TMP/daily.md" '.daily_log = $d' "$SEED_DIR/config.json" >"$TMP/c.json"
+cp "$TMP/c.json" "$SEED_DIR/config.json"
+seed_git add -A && seed_git commit -q -m "daily log" && seed_git push -q origin main
+cfg_git pull -q --rebase
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- DATE-LESSON\n'
+run_lib --date 2026-12-10
+check "--date exits 0" eq "$RC" 0
+check "--date is passed to gh" file_has "$FAKE_DIR/gh.log" "--merged-at 2026-12-10 "
+check "--date is in the prompt" has "$(grep '^arg=Curate' "$FAKE_DIR/claude.log")" "2026-12-10"
+check "--date record named for the date" test -f "$TEAM_STATE_DIR/librarian/2026-12-10.json"
+check "--date section created when absent" file_line "$TMP/daily.md" "## 2026-12-10"
+check "--date line under the new section" bash -c 'tail -n 1 "$1" | grep -Eq "^- [0-9][0-9]:[0-9][0-9] librarian: "' _ "$TMP/daily.md"
+
+echo "-- night without lessons"
+new_world
+write_daily
+cp "$TMP/daily.md" "$TMP/daily.orig"
+jq --arg d "$TMP/daily.md" --arg r "bash $TMP/reindex.sh" '.daily_log = $d | .reindex_command = $r' "$SEED_DIR/config.json" >"$TMP/c.json"
+cp "$TMP/c.json" "$SEED_DIR/config.json"
+seed_git add -A && seed_git commit -q -m "daily log" && seed_git push -q origin main
+cfg_git pull -q --rebase
+add_pr o/app 5 "No lessons section" $'## Summary\nnothing here\n'
+add_pr o/app 6 "None only" $'## Lessons\n- none\n'
+add_pr o/app 9 "Empty lessons" $'## Lessons\n\n## Risk\nx\n'
+add_pr o/secret 3 "Denied repo" $'## Lessons\n- DENIED-LESSON\n'
+add_pr o/app 10 "Null body" ""
+jq '.[-1].body = null' "$FAKE_DIR/gh/prs-o.json" >"$FAKE_DIR/gh/x.json" && mv "$FAKE_DIR/gh/x.json" "$FAKE_DIR/gh/prs-o.json"
+BEFORE="$(cfg_head)"
+run_lib
+check "exit 0" eq "$RC" 0
+check "no commit" eq "$(cfg_head)" "$BEFORE"
+check "agent not run" eq "$(claude_calls)" 0
+check "daily log says no lessons" grep -Eq '^- [0-9][0-9]:[0-9][0-9] librarian: no lessons$' "$TMP/daily.md"
+check "daily log line in today's section" eq "$(grep -n 'librarian:' "$TMP/daily.md" | cut -d: -f1)" "$(($(grep -n 'earlier entry' "$TMP/daily.md" | cut -d: -f1) + 1))"
+check "no push" bash -c '! grep -q " push" "$1"' _ "$FAKE_DIR/git.log"
+check "reindex not run" missing "$FAKE_DIR/reindexed"
+check "record says no-lessons" jqt '.status == "no-lessons"' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+check "tree clean" cfg_clean
+
+echo "-- agent made no changes"
+new_world
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- NOCHANGE-LESSON\n'
+agent_script <<'EOF'
+printf '{"added":0,"merged":0,"stale":0}\n' >.librarian-result.json
+EOF
+BEFORE="$(cfg_head)"
+run_lib
+check "exit 0" eq "$RC" 0
+check "no commit" eq "$(cfg_head)" "$BEFORE"
+check "remote unchanged" eq "$(remote_head)" "$BEFORE"
+check "record says no-changes" jqt '.status == "no-changes"' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+check "tree clean" cfg_clean
+
+echo "-- stale flag only"
+new_world
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- STALE-LESSON\n'
+agent_script <<'EOF'
+printf 'stale: true\nstale_reason: not verified for 349 days\n' >>lessons/existing.md
+printf '{"added":0,"merged":0,"stale":1}\n' >.librarian-result.json
+EOF
+run_lib
+check "exit 0" eq "$RC" 0
+check "subject counts the stale file" eq "$(cfg_git log -1 --format=%s)" "librarian: +0 lessons, 0 merged, 1 flagged stale"
+check "modification committed, nothing deleted" eq "$(cfg_git diff-tree --no-commit-id --name-status -r HEAD)" "M	lessons/existing.md"
+check "pushed" eq "$(remote_head)" "$(cfg_head)"
+
+
+echo "-- agent output is checked"
+refuse() {
+  local name="$1" want="$2" script="$3" before
+  new_world '. + {reindex_command: ("bash " + $tmp + "/reindex.sh")}'
+  add_pr o/app 1 "Fix cache key" $'## Lessons\n- CHECK-LESSON\n'
+  printf '%s\n' "$script" >"$FAKE_DIR/claude.script"
+  before="$(cfg_head)"
+  run_lib
+  check "$name: exit 1" eq "$RC" 1
+  check "$name: reported" has "$ERR" "$want"
+  check "$name: nothing committed" eq "$(cfg_head)" "$before"
+  check "$name: remote untouched" eq "$(remote_head)" "$before"
+  check "$name: no add, commit or push" bash -c '! grep -Eq " (add|commit|push)( |$)" "$1"' _ "$FAKE_DIR/git.log"
+  check "$name: no force flag" bash -c '! grep -Eq "(^| )(--force|--force-with-lease|-f|--delete)( |$)" "$1"' _ "$FAKE_DIR/git.log"
+  check "$name: notify called" file_has "$FAKE_DIR/notify.log" "$want"
+  check "$name: reindex not run" missing "$FAKE_DIR/reindexed"
+  check "$name: input file removed" missing "$TEAM_CONFIG_DIR/.librarian-input.md"
+  check "$name: result file removed" missing "$TEAM_CONFIG_DIR/.librarian-result.json"
+  check "$name: failed record" jqt '.status == "failed"' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+}
+
+RESULT_ONE='printf "{\"added\":1,\"merged\":0,\"stale\":0}\n" >.librarian-result.json'
+refuse "file outside lessons/" "librarian touched notes.txt" "mkdir -p lessons
+printf 'x\n' >lessons/alpha.md
+printf 'stray\n' >notes.txt
+$RESULT_ONE"
+check "file outside lessons/: tree left as the agent made it" test -f "$TEAM_CONFIG_DIR/notes.txt"
+check "file outside lessons/: lesson left uncommitted" test -f "$TEAM_CONFIG_DIR/lessons/alpha.md"
+refuse "tracked file outside lessons/" "librarian touched config.json" "printf '\n' >>config.json
+$RESULT_ONE"
+refuse "lessons README" "librarian touched lessons/README.md" "printf 'x\n' >>lessons/README.md
+$RESULT_ONE"
+refuse "deleted lesson" "librarian deleted lessons/existing.md" "rm lessons/existing.md
+$RESULT_ONE"
+check "deleted lesson: tree left as the agent made it" missing "$TEAM_CONFIG_DIR/lessons/existing.md"
+refuse "renamed lesson" "librarian deleted lessons/existing.md" "mv lessons/existing.md lessons/renamed.md
+$RESULT_ONE"
+refuse "blanked lesson" "librarian blanked lessons/existing.md" ": >lessons/existing.md
+$RESULT_ONE"
+refuse "agent crash" "agent run failed (exit 7)" "exit 7"
+refuse "no result file" "wrote no .librarian-result.json" "mkdir -p lessons
+printf 'x\n' >lessons/alpha.md"
+refuse "invalid result" "result invalid" "mkdir -p lessons
+printf 'x\n' >lessons/alpha.md
+printf '{\"added\":\"x\",\"merged\":0,\"stale\":0}\n' >.librarian-result.json"
+refuse "negative count" "result invalid" "mkdir -p lessons
+printf 'x\n' >lessons/alpha.md
+printf '{\"added\":-1,\"merged\":0,\"stale\":0}\n' >.librarian-result.json"
+
+echo "-- dirty config repo"
+new_world
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- DIRTY-LESSON\n'
+printf 'stray\n' >"$TEAM_CONFIG_DIR/stray.txt"
+BEFORE="$(cfg_head)"
+run_lib
+check "untracked file: exit 1" eq "$RC" 1
+check "untracked file: says config repo dirty" has "$ERR" "config repo dirty"
+check "untracked file: agent not run" eq "$(claude_calls)" 0
+check "untracked file: gh not called" eq "$(wc -c <"$FAKE_DIR/gh.log" | tr -d ' ')" 0
+check "untracked file: no pull" bash -c '! grep -q " pull" "$1"' _ "$FAKE_DIR/git.log"
+check "untracked file: notify called" file_has "$FAKE_DIR/notify.log" "config repo dirty"
+check "untracked file: left alone" test -f "$TEAM_CONFIG_DIR/stray.txt"
+check "untracked file: head unchanged" eq "$(cfg_head)" "$BEFORE"
+new_world
+printf '\n' >>"$TEAM_CONFIG_DIR/lessons/README.md"
+run_lib
+check "modified tracked file: exit 1" eq "$RC" 1
+check "modified tracked file: says config repo dirty" has "$ERR" "config repo dirty"
+new_world
+run_lib --dry-run
+check "dry run on a clean repo exits 0" eq "$RC" 0
+printf 'stray\n' >"$TEAM_CONFIG_DIR/stray.txt"
+run_lib --dry-run
+check "dry run on a dirty repo exits 1" eq "$RC" 1
+check "dry run on a dirty repo does not notify" eq "$(wc -c <"$FAKE_DIR/notify.log" | tr -d ' ')" 0
+new_world
+mkdir -p "$TMP/plain"
+cp "$TEAM_CONFIG_DIR/config.json" "$TMP/plain/config.json"
+TEAM_CONFIG_DIR="$TMP/plain" run_lib
+check "config dir that is not a repo: exit 1" eq "$RC" 1
+check "config dir that is not a repo: explains" has "$ERR" "not a git repo"
+mkdir -p "$TEAM_CONFIG_DIR/nested"
+cp "$TEAM_CONFIG_DIR/config.json" "$TEAM_CONFIG_DIR/nested/config.json"
+TEAM_CONFIG_DIR="$TEAM_CONFIG_DIR/nested" run_lib
+check "config dir below the repo root exits 1" eq "$RC" 1
+check "config dir below the repo root explains" has "$ERR" "not the root"
+
+echo "-- pull failures before the agent"
+new_world
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- PULL-LESSON\n'
+mv "$TMP/remote.git" "$TMP/remote.gone"
+run_lib
+check "unreachable remote: exit 1" eq "$RC" 1
+check "unreachable remote: reported" has "$ERR" "pull --rebase failed"
+check "unreachable remote: agent not run" eq "$(claude_calls)" 0
+check "unreachable remote: notify called" file_has "$FAKE_DIR/notify.log" "pull --rebase failed"
+mv "$TMP/remote.gone" "$TMP/remote.git"
+
+new_world
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- PULL-LESSON\n'
+jq '.stale_after_days = 46' "$TEAM_CONFIG_DIR/config.json" >"$TMP/c.json" && cp "$TMP/c.json" "$TEAM_CONFIG_DIR/config.json"
+cfg_git commit -q -am "local change"
+jq '.stale_after_days = 47' "$SEED_DIR/config.json" >"$TMP/c.json" && cp "$TMP/c.json" "$SEED_DIR/config.json"
+seed_git commit -q -am "remote change"
+seed_git push -q origin main
+BEFORE="$(cfg_head)"
+run_lib
+check "conflicting local commit: exit 1" eq "$RC" 1
+check "conflicting local commit: reported" has "$ERR" "pull --rebase failed"
+check "conflicting local commit: rebase aborted" no_rebase
+check "conflicting local commit: tree clean" cfg_clean
+check "conflicting local commit: head is still the local commit" eq "$(cfg_head)" "$BEFORE"
+check "conflicting local commit: abort ran" file_line "$FAKE_DIR/git.log" "-C $TEAM_CONFIG_DIR rebase --abort"
+check "conflicting local commit: agent not run" eq "$(claude_calls)" 0
+check "conflicting local commit: no push" bash -c '! grep -q " push" "$1"' _ "$FAKE_DIR/git.log"
+
+echo "-- rebase conflict on the final pull"
+new_world '. + {reindex_command: ("bash " + $tmp + "/reindex.sh")}'
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- CONFLICT-LESSON\n'
+agent_script <<'EOF'
+mkdir -p lessons
+printf -- '---\ntitle: Alpha\n---\nlocal body\n' >lessons/alpha.md
+printf '{"added":1,"merged":0,"stale":0}\n' >.librarian-result.json
+sg() { GIT_LOG_OFF=1 "$REAL_GIT" -C "$SEED_DIR" "$@"; }
+mkdir -p "$SEED_DIR/lessons"
+printf -- '---\ntitle: Alpha\n---\nremote body\n' >"$SEED_DIR/lessons/alpha.md"
+sg add -A
+sg commit -q -m "remote alpha"
+sg push -q origin main
+EOF
+REMOTE_BEFORE="$("$REAL_GIT" --git-dir="$TMP/remote.git" rev-parse main)"
+run_lib
+SHA7="$(cfg_head | cut -c1-7)"
+check "exit 1" eq "$RC" 1
+check "reported with the short sha" has "$ERR" "librarian: rebase conflict, commit $SHA7 kept local"
+check "owner notified with the short sha" file_has "$FAKE_DIR/notify.log" "librarian: rebase conflict, commit $SHA7 kept local"
+check "rebase aborted" no_rebase
+check "abort ran" file_line "$FAKE_DIR/git.log" "-C $TEAM_CONFIG_DIR rebase --abort"
+check "tree clean" cfg_clean
+check "commit kept local" eq "$(cfg_git log -1 --format=%s)" "librarian: +1 lessons, 0 merged, 0 flagged stale"
+check "remote keeps the other side" file_has <("$REAL_GIT" --git-dir="$TMP/remote.git" show main:lessons/alpha.md) "remote body"
+check "remote is not ahead of the conflicting push" bash -c '[ "$("$REAL_GIT" --git-dir="$1" log -1 --format=%s main)" = "remote alpha" ]' _ "$TMP/remote.git"
+check "local differs from the remote" bash -c '[ "$1" != "$2" ]' _ "$(remote_head)" "$(cfg_head)"
+check "local lesson text kept" file_has "$TEAM_CONFIG_DIR/lessons/alpha.md" "local body"
+check "no push attempted" bash -c '! grep -q " push" "$1"' _ "$FAKE_DIR/git.log"
+check "no force flag" bash -c '! grep -Eq "(^| )(--force|--force-with-lease|-f|--delete)( |$)" "$1"' _ "$FAKE_DIR/git.log"
+check "reindex not run" missing "$FAKE_DIR/reindexed"
+check "failed record keeps the commit" jqt --arg c "$(cfg_head)" '.status == "failed" and .commit == $c' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+: "$REMOTE_BEFORE"
+
+echo "-- remote moved without a conflict"
+new_world
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- MOVE-LESSON\n'
+agent_script <<'EOF'
+mkdir -p lessons
+printf -- '---\ntitle: Alpha\n---\nlocal body\n' >lessons/alpha.md
+printf '{"added":1,"merged":0,"stale":0}\n' >.librarian-result.json
+sg() { GIT_LOG_OFF=1 "$REAL_GIT" -C "$SEED_DIR" "$@"; }
+printf 'zzz\n' >"$SEED_DIR/lessons/zzz.md"
+sg add -A
+sg commit -q -m "remote zzz"
+sg push -q origin main
+EOF
+run_lib
+check "exit 0" eq "$RC" 0
+check "librarian commit sits on top of the remote commit" eq "$(cfg_git log -2 --format=%s | paste -sd'|' -)" "librarian: +1 lessons, 0 merged, 0 flagged stale|remote zzz"
+check "pushed" eq "$(remote_head)" "$(cfg_head)"
+check "record holds the rebased commit" jqt --arg c "$(cfg_head)" '.status == "done" and .commit == $c' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+check "no force flag" bash -c '! grep -Eq "(^| )(--force|--force-with-lease|-f|--delete)( |$)" "$1"' _ "$FAKE_DIR/git.log"
+
+echo "-- push rejected"
+new_world
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- PUSH-LESSON\n'
+mkdir -p "$TMP/remote.git/hooks"
+printf '#!/bin/bash\necho "rejected by test" >&2\nexit 1\n' >"$TMP/remote.git/hooks/pre-receive"
+chmod +x "$TMP/remote.git/hooks/pre-receive"
+run_lib
+SHA7="$(cfg_head | cut -c1-7)"
+check "exit 1" eq "$RC" 1
+check "reports the push failure and the local commit" has "$ERR" "push failed, commit $SHA7 kept local"
+check "owner notified" file_has "$FAKE_DIR/notify.log" "push failed"
+check "commit kept local" eq "$(cfg_git log -1 --format=%s)" "librarian: +1 lessons, 1 merged, 0 flagged stale"
+check "no retry with force" bash -c '! grep -Eq "(^| )(--force|--force-with-lease|-f)( |$)" "$1"' _ "$FAKE_DIR/git.log"
+check "push tried once" eq "$(count_in "$FAKE_DIR/git.log" ' push$')" 1
+
+echo "-- reindex"
+new_world '. + {reindex_command: ("bash " + $tmp + "/reindex.sh"), daily_log: $daily}'
+write_daily
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- REINDEX-LESSON\n'
+run_lib
+check "reindex set: exit 0" eq "$RC" 0
+check "reindex set: ran" test -f "$FAKE_DIR/reindexed"
+check "reindex set: ran after the push" test -f "$FAKE_DIR/reindexed-after-push"
+new_world '. + {reindex_command: ("bash " + $tmp + "/reindex.sh"), daily_log: $daily}'
+write_daily
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- REINDEX-LESSON\n'
+REINDEX_EXIT=3 run_lib
+check "reindex failure: exit 1" eq "$RC" 1
+check "reindex failure: reported" has "$ERR" "reindex_command failed (exit 3)"
+check "reindex failure: owner notified" file_has "$FAKE_DIR/notify.log" "reindex_command failed (exit 3)"
+check "reindex failure: the push still happened" eq "$(remote_head)" "$(cfg_head)"
+check "reindex failure: daily log still written" grep -Eq '^- [0-9][0-9]:[0-9][0-9] librarian: \+1 lessons, 1 merged, 0 flagged stale' "$TMP/daily.md"
+check "reindex failure: daily log notes it" file_has "$TMP/daily.md" "reindex failed (exit 3)"
+check "reindex failure: record" jqt --arg c "$(cfg_head)" '.status == "failed" and .commit == $c' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+new_world '. + {reindex_command: ("bash " + $tmp + "/reindex.sh")}'
+run_lib
+check "reindex set but no lessons tonight: exit 0" eq "$RC" 0
+check "reindex set but no lessons tonight: not run" missing "$FAKE_DIR/reindexed"
+
+echo "-- daily log"
+new_world '. + {daily_log: $daily}'
+cat >"$TMP/daily.md" <<'EOF'
+# Daily log
+
+## 2026-12-14
+
+- old entry
+EOF
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- LOG-LESSON\n'
+run_lib
+check "section absent: exit 0" eq "$RC" 0
+check "section absent: section created at the end" file_line "$TMP/daily.md" "## 2026-12-16"
+check "section absent: entry follows the heading" eq "$(tail -n 3 "$TMP/daily.md" | head -n 2 | paste -sd'|' -)" "## 2026-12-16|"
+check "section absent: older section untouched" file_line "$TMP/daily.md" "- old entry"
+check "section absent: one entry" eq "$(count_in "$TMP/daily.md" 'librarian:')" 1
+
+new_world '. + {daily_log: $daily}'
+printf '# Daily log\n\n## 2026-12-16\n\n## 2026-12-14\n\n- old entry\n' >"$TMP/daily.md"
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- LOG-LESSON\n'
+run_lib
+check "empty section: heading kept" eq "$(sed -n 3p "$TMP/daily.md")" "## 2026-12-16"
+check "empty section: blank line then the entry" bash -c '[ -z "$(sed -n 4p "$1")" ] && sed -n 5p "$1" | grep -Eq "^- [0-9][0-9]:[0-9][0-9] librarian: "' _ "$TMP/daily.md"
+check "empty section: next section kept after a blank line" bash -c '[ -z "$(sed -n 6p "$1")" ] && [ "$(sed -n 7p "$1")" = "## 2026-12-14" ]' _ "$TMP/daily.md"
+
+new_world '. + {daily_log: $daily}'
+: >"$TMP/daily.md"
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- LOG-LESSON\n'
+run_lib
+check "empty file: exit 0" eq "$RC" 0
+check "empty file: section and entry written" eq "$(head -n 2 "$TMP/daily.md" | paste -sd'|' -)" "## 2026-12-16|"
+
+new_world '. + {daily_log: $daily}'
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- LOG-LESSON\n'
+run_lib
+check "missing daily log: exit 1" eq "$RC" 1
+check "missing daily log: reported" has "$ERR" "daily log $TMP/daily.md not found"
+check "missing daily log: not created" missing "$TMP/daily.md"
+check "missing daily log: the push already happened" eq "$(remote_head)" "$(cfg_head)"
+check "missing daily log: owner notified" file_has "$FAKE_DIR/notify.log" "daily log"
+
+new_world '. + {daily_log: "~/notes/daily.md"}'
+mkdir -p "$HOME/notes"
+printf '## 2026-12-16\n\n- 01:00 first\n' >"$HOME/notes/daily.md"
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- LOG-LESSON\n'
+run_lib
+check "tilde path: exit 0" eq "$RC" 0
+check "tilde path: expanded against HOME" eq "$(count_in "$HOME/notes/daily.md" 'librarian:')" 1
+check "tilde path: appended after the existing entry" eq "$(sed -n '3p' "$HOME/notes/daily.md")" "- 01:00 first"
+
+new_world '. + {daily_log: ("~/link.md")}'
+mkdir -p "$HOME/real"
+printf '## 2026-12-16\n\n- 01:00 first\n' >"$HOME/real/daily.md"
+ln -s "$HOME/real/daily.md" "$HOME/link.md"
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- LOG-LESSON\n'
+run_lib
+check "symlinked log: exit 0" eq "$RC" 0
+check "symlinked log: link kept" test -L "$HOME/link.md"
+check "symlinked log: target updated" eq "$(count_in "$HOME/real/daily.md" 'librarian:')" 1
+
+echo "-- dry run"
+new_world '. + {daily_log: $daily, reindex_command: ("bash " + $tmp + "/reindex.sh")}'
+write_daily
+cp "$TMP/daily.md" "$TMP/daily.orig"
+add_standard_prs
+BEFORE="$(cfg_head)"
+run_lib --dry-run
+check "exit 0" eq "$RC" 0
+check "lists the PRs with lessons" has "$OUT" "https://github.com/o/app/pull/1"
+check "lists the second owner's PR" has "$OUT" "https://github.com/p/lib/pull/8"
+check "omits denied repos" lacks "$OUT" "pull/3"
+check "omits the engine repo" lacks "$OUT" "pull/4"
+check "omits PRs without lessons" lacks "$OUT" "pull/5"
+check "says nothing was done" has "$OUT" "dry run"
+check "agent not run" eq "$(claude_calls)" 0
+check "head unchanged" eq "$(cfg_head)" "$BEFORE"
+check "remote unchanged" eq "$(remote_head)" "$BEFORE"
+check "tree clean" cfg_clean
+check "no state written" missing "$TEAM_STATE_DIR"
+check "daily log unchanged" cmp -s "$TMP/daily.md" "$TMP/daily.orig"
+check "no pull, add, commit, push or rebase" bash -c '! grep -Eq " (pull|add|commit|push|rebase)( |$)" "$1"' _ "$FAKE_DIR/git.log"
+check "reindex not run" missing "$FAKE_DIR/reindexed"
+check "no notify" eq "$(wc -c <"$FAKE_DIR/notify.log" | tr -d ' ')" 0
+new_world
+add_pr o/app 5 "No lessons section" $'## Summary\nnothing\n'
+run_lib --dry-run
+check "dry run, no lessons: exit 0" eq "$RC" 0
+check "dry run, no lessons: says so" has "$OUT" "no lessons"
+check "dry run, no lessons: no state written" missing "$TEAM_STATE_DIR"
+
+echo "-- gh failure"
+new_world
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- GH-LESSON\n'
+: >"$FAKE_DIR/gh/fail-p"
+run_lib
+check "exit 1" eq "$RC" 1
+check "names the failing search and the owner" has "$ERR" "gh search prs failed for p"
+check "includes gh's own message" has "$ERR" "HTTP 502"
+check "agent not run" eq "$(claude_calls)" 0
+check "owner notified" file_has "$FAKE_DIR/notify.log" "gh search prs failed for p"
+check "no commit" bash -c '! grep -Eq " (add|commit|push)( |$)" "$1"' _ "$FAKE_DIR/git.log"
+new_world
+printf 'not json\n' >"$FAKE_DIR/gh/prs-o.json"
+run_lib
+check "invalid gh output: exit 1" eq "$RC" 1
+check "invalid gh output: reported" has "$ERR" "invalid JSON"
+
+echo "-- PR limit"
+new_world
+jq -n '[range(100) as $i | {repository: {name: "app", nameWithOwner: "o/app"}, number: $i, title: "t", url: ("https://github.com/o/app/pull/" + ($i | tostring)), body: "no lessons"}]' >"$FAKE_DIR/gh/prs-o.json"
+run_lib
+check "a full page still exits 0" eq "$RC" 0
+check "a full page warns that older lessons may be missed" has "$ERR" "o has 100 or more PRs merged on 2026-12-16"
+check "gh was asked for a bounded page" file_has "$FAKE_DIR/gh.log" "--limit 100"
+
+echo "-- fence collision"
+new_world
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- COLLIDE-ME is in the text\n'
+TEAM_FENCE=COLLIDE-ME run_lib
+check "exit 1" eq "$RC" 1
+check "says fence collision" has "$ERR" "fence collision"
+check "agent not run" eq "$(claude_calls)" 0
+check "input file not left behind" missing "$TEAM_CONFIG_DIR/.librarian-input.md"
+check "tree clean" cfg_clean
+
+echo "-- notify hook missing"
+new_world
+printf 'stray\n' >"$TEAM_CONFIG_DIR/stray.txt"
+rm -f "$HOME/.claude/hooks/claude-notify.sh"
+run_lib
+check "exit 1" eq "$RC" 1
+check "warns that the hook is missing" has "$ERR" "claude-notify.sh"
+check "the failure itself is still reported" has "$ERR" "config repo dirty"
+new_world
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- OK-LESSON\n'
+rm -f "$HOME/.claude/hooks/claude-notify.sh"
+run_lib
+check "success without the hook: exit 0" eq "$RC" 0
+check "success without the hook: no warning" lacks "$ERR" "claude-notify.sh"
+
+echo "-- bin hygiene"
+check "script is executable" test -x "$BIN"
+check "script uses the bash shebang" eq "$(head -n 1 "$BIN")" "#!/bin/bash"
+check "script has no force push" bash -c '! grep -Eq -- "--force|push -f|--delete" "$1"' _ "$BIN"
+check "script never deletes lesson files" bash -c '! grep -Eq "git (-C [^ ]+ )?(rm|clean|reset|checkout|restore)" "$1"' _ "$BIN"
+
+echo
+echo "$pass ok, $fail FAIL"
+[ "$fail" -eq 0 ]
