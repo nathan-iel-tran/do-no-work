@@ -1,0 +1,459 @@
+#!/bin/bash
+set -euo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CHIEF="$REPO/claude/hooks/team-chief-context.sh"
+BUDGET="$REPO/claude/hooks/team-context-budget.sh"
+EXAMPLE="$REPO/claude/settings.example.json"
+pass=0
+fail=0
+
+check() {
+  local name="$1"
+  shift
+  if "$@"; then
+    pass=$((pass + 1))
+    echo "ok   $name"
+  else
+    fail=$((fail + 1))
+    echo "FAIL $name"
+  fi
+}
+
+eq() { [ "$1" = "$2" ]; }
+has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
+lacks() { ! has "$1" "$2"; }
+jqt() { jq -e "$@" >/dev/null; }
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+export HOME="$TMP/home"
+export TEAM_CONFIG_DIR="$TMP/cfg"
+export TEAM_STATE_DIR="$TMP/state"
+export TEAM_TODAY="2026-12-16"
+export GH_LOG="$TMP/gh.log"
+export GH_DIR="$TMP/gh"
+FAKEBIN="$TMP/fakebin"
+unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_FENCE TEAM_CFG DNW_TEAM_ROLE GH_SLEEP GH_FAIL
+mkdir -p "$HOME/.local/bin" "$HOME/mem" "$HOME/kb" "$TEAM_CONFIG_DIR" "$GH_DIR" "$FAKEBIN"
+ln -s "$REPO/bin/team-lib.sh" "$HOME/.local/bin/team-lib.sh"
+export PATH="$FAKEBIN:$PATH"
+
+cat >"$FAKEBIN/gh" <<'GH'
+#!/bin/bash
+printf '%s\n' "$*" >>"$GH_LOG"
+[ -z "${GH_SLEEP:-}" ] || sleep "$GH_SLEEP"
+if [ "${GH_FAIL:-0}" != 0 ]; then
+  echo "gh: HTTP 502" >&2
+  exit 1
+fi
+owner="" label=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --owner) owner="$2"; shift ;;
+    --label) label="$2"; shift ;;
+  esac
+  shift
+done
+f="$GH_DIR/$owner.${label//:/-}.json"
+[ -f "$f" ] || { echo "fake gh: no fixture $f" >&2; exit 1; }
+cat "$f"
+GH
+chmod +x "$FAKEBIN/gh"
+
+CFG='{"owners":["o"],"allow_repos":["o/*"],"deny_repos":["o/secrets"],"label_actors":["o"],"engine_repo":"o/engine","concurrency":2,"memory_index":"~/mem/MEMORY.md","daily_log":"~/kb/daily-log.md"}'
+write_cfg() { printf '%s\n' "$1" >"$TEAM_CONFIG_DIR/config.json"; }
+
+LONGLINE="$(printf 'x%.0s' $(seq 1 300))"
+{
+  echo "CHIEF-MARKER first line"
+  echo "$LONGLINE"
+  for i in $(seq 3 160); do echo "chief line $i"; done
+} >"$TEAM_CONFIG_DIR/chief.md"
+for i in $(seq 1 100); do echo "mem line $i"; done >"$HOME/mem/MEMORY.md"
+cat >"$HOME/kb/daily-log.md" <<'LOG'
+# daily log
+
+## 2026-12-15
+- yesterday-marker
+
+## 2026-12-16
+- today-marker meeting
+### goals
+- ship wp4 goal
+## 2026-12-14
+- older-marker
+LOG
+
+printf '%s' '[
+ {"repository":{"name":"app","nameWithOwner":"o/app"},"number":12,"title":"Add dark mode"},
+ {"repository":{"name":"engine","nameWithOwner":"o/engine"},"number":3,"title":"engine-issue"},
+ {"repository":{"name":"secrets","nameWithOwner":"o/secrets"},"number":4,"title":"secret-issue"},
+ {"repository":{"name":"elsewhere","nameWithOwner":"other/elsewhere"},"number":5,"title":"foreign-issue"},
+ {"repository":{"name":"api","nameWithOwner":"o/api"},"number":7,"title":"line\nbreak\u001b[31m injected"}
+]' >"$GH_DIR/o.ready.json"
+printf '%s' '[{"repository":{"name":"api","nameWithOwner":"o/api"},"number":9,"title":"Fix auth"}]' >"$GH_DIR/o.claimed-eng.json"
+
+OUT="" ERR="" RC=0
+run_hook() {
+  local hook="$1" input="$2"
+  shift 2
+  RC=0
+  OUT="$(printf '%s' "$input" | env "$@" bash "$hook" 2>"$TMP/err")" || RC=$?
+  ERR="$(cat "$TMP/err")"
+}
+
+start_input() {
+  jq -nc --arg s "$1" --arg a "${2:-}" \
+    '{hook_event_name:"SessionStart",session_id:"s1",cwd:"/tmp",source:$s} + (if $a == "" then {} else {agent_type:$a} end)'
+}
+ctx() { jq -r '.hookSpecificOutput.additionalContext' <<<"$OUT"; }
+valid_session_start() { jq -e '.hookSpecificOutput.hookEventName == "SessionStart" and (.hookSpecificOutput.additionalContext | type == "string")' <<<"$OUT" >/dev/null; }
+no_long_lines() { [ "$(ctx | awk 'length > 180 { n++ } END { print n + 0 }')" -eq 0 ]; }
+
+echo "-- chief hook: activation"
+write_cfg "$CFG"
+: >"$GH_LOG"
+run_hook "$CHIEF" "$(start_input startup)"
+check "ordinary session prints nothing" eq "$OUT" ""
+check "ordinary session exits 0" eq "$RC" 0
+check "ordinary session never calls gh" eq "$(wc -l <"$GH_LOG" | tr -d ' ')" 0
+run_hook "$CHIEF" "$(start_input startup general-purpose)"
+check "other agent_type prints nothing" eq "$OUT" ""
+run_hook "$CHIEF" "$(start_input startup)" DNW_TEAM_ROLE=eng
+check "DNW_TEAM_ROLE=eng prints nothing" eq "$OUT" ""
+run_hook "$CHIEF" "not json at all"
+check "garbage input without role prints nothing" eq "$OUT" ""
+check "garbage input without role exits 0" eq "$RC" 0
+check "garbage input is reported on stderr" has "$ERR" "not JSON"
+run_hook "$CHIEF" "not json at all" DNW_TEAM_ROLE=chief
+check "garbage input with role still emits context" valid_session_start
+check "garbage input with role exits 0" eq "$RC" 0
+run_hook "$CHIEF" "" DNW_TEAM_ROLE=chief
+check "empty input with role emits context" valid_session_start
+
+echo "-- chief hook: context"
+for src in startup clear compact; do
+  run_hook "$CHIEF" "$(start_input "$src" chief)"
+  check "agent_type chief on $src emits SessionStart JSON" valid_session_start
+  check "agent_type chief on $src exits 0" eq "$RC" 0
+done
+run_hook "$CHIEF" "$(start_input clear)" DNW_TEAM_ROLE=chief
+check "DNW_TEAM_ROLE=chief without agent_type emits context" valid_session_start
+run_hook "$CHIEF" "$(start_input clear chief)"
+C="$(ctx)"
+check "config section lists owners" has "$C" "owners: o"
+check "config section lists allowed repos" has "$C" "allowed repos: o/*"
+check "config section lists denied repos" has "$C" "o/engine, o/secrets"
+check "config section lists concurrency" has "$C" "concurrency: 2"
+check "chief.md text present" has "$C" "CHIEF-MARKER first line"
+check "chief.md clipped to 150 lines" has "$C" "chief line 150"
+check "chief.md lines past 150 dropped" lacks "$C" "chief line 151"
+check "memory index present" has "$C" "mem line 80"
+check "memory index clipped to 80 lines" lacks "$C" "mem line 81"
+check "daily log has today's section" has "$C" "today-marker meeting"
+check "daily log keeps sub-headings of today" has "$C" "ship wp4 goal"
+check "daily log drops yesterday" lacks "$C" "yesterday-marker"
+check "daily log drops the next section" lacks "$C" "older-marker"
+check "board lists a ready issue" has "$C" "o/app#12 [ready] Add dark mode"
+check "board lists a claimed issue" has "$C" "o/api#9 [claimed:eng] Fix auth"
+check "board drops the engine repo" lacks "$C" "engine-issue"
+check "board drops deny_repos" lacks "$C" "secret-issue"
+check "board drops repos outside allow_repos" lacks "$C" "foreign-issue"
+check "board title is one clean line" has "$C" "o/api#7 [ready] line break [31m injected"
+check "no line is longer than 180 chars" no_long_lines
+check "board marks titles as untrusted" has "$C" "untrusted"
+check "gh searched ready" grep -q -- "--label ready" "$GH_LOG"
+check "gh searched claimed:eng" grep -q -- "--label claimed:eng" "$GH_LOG"
+check "gh searched the owner" grep -q -- "--owner o" "$GH_LOG"
+check "gh searched open issues" grep -q -- "--state open" "$GH_LOG"
+
+echo "-- chief hook: optional sections"
+write_cfg "$(jq -c '.memory_index = "" | .daily_log = ""' <<<"$CFG")"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "memory index skipped when unset" lacks "$C" "=== memory index ==="
+check "daily log skipped when unset" lacks "$C" "=== daily log"
+check "board still present" has "$C" "o/app#12"
+write_cfg "$(jq -c '.memory_index = "~/mem/gone.md" | .daily_log = "~/kb/gone.md"' <<<"$CFG")"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "unreadable memory index is reported" has "$C" "not readable: $HOME/mem/gone.md"
+check "unreadable daily log is reported" has "$C" "not readable: $HOME/kb/gone.md"
+check "unreadable files do not drop the board" has "$C" "o/app#12"
+write_cfg "$CFG"
+TEAM_TODAY=2027-01-01 run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "no daily-log section today says so" has "$C" "no entry today"
+check "other days stay out" lacks "$C" "today-marker"
+mv "$TEAM_CONFIG_DIR/chief.md" "$TEAM_CONFIG_DIR/chief.md.off"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "missing chief.md is reported" has "$C" "chief.md"
+check "missing chief.md keeps the board" has "$C" "o/app#12"
+mv "$TEAM_CONFIG_DIR/chief.md.off" "$TEAM_CONFIG_DIR/chief.md"
+
+echo "-- chief hook: board failures"
+GH_FAIL=1 run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "failing gh gives board unavailable" has "$C" "board unavailable"
+check "failing gh keeps chief.md" has "$C" "CHIEF-MARKER first line"
+check "failing gh keeps the daily log" has "$C" "today-marker meeting"
+check "failing gh exits 0" eq "$RC" 0
+check "failing gh output is valid JSON" valid_session_start
+start=$SECONDS
+GH_SLEEP=10 run_hook "$CHIEF" "$(start_input startup chief)"
+elapsed=$((SECONDS - start))
+C="$(ctx)"
+check "slow gh gives board unavailable" has "$C" "board unavailable"
+check "slow gh returns within 6s (took ${elapsed}s)" test "$elapsed" -le 6
+check "slow gh keeps the memory index" has "$C" "mem line 80"
+check "slow gh exits 0" eq "$RC" 0
+mv "$GH_DIR/o.claimed-eng.json" "$GH_DIR/o.claimed-eng.json.off"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "one failing query makes the whole board unavailable" has "$C" "board unavailable"
+check "no partial board lines" lacks "$C" "o/app#12"
+mv "$GH_DIR/o.claimed-eng.json.off" "$GH_DIR/o.claimed-eng.json"
+printf '[]' >"$GH_DIR/o.ready.json.empty"
+cp "$GH_DIR/o.ready.json" "$GH_DIR/o.ready.json.keep"
+cp "$GH_DIR/o.ready.json.empty" "$GH_DIR/o.ready.json"
+printf '[]' >"$GH_DIR/o.claimed-eng.json"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "empty board is stated" has "$C" "no open ready or claimed:eng issues"
+mv "$GH_DIR/o.ready.json.keep" "$GH_DIR/o.ready.json"
+printf '%s' '[{"repository":{"name":"api","nameWithOwner":"o/api"},"number":9,"title":"Fix auth"}]' >"$GH_DIR/o.claimed-eng.json"
+
+echo "-- chief hook: board cap"
+jq -nc '[range(1; 61) | {repository:{name:"app",nameWithOwner:"o/app"},number:.,title:"cap-\(.)"}]' >"$GH_DIR/o.ready.json"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+board_lines="$(printf '%s\n' "$C" | awk '/^=== board ===/ { on = 1; next } on' | grep -c '^o/' || true)"
+check "board is capped at 40 lines (got $board_lines)" test "$board_lines" -le 40
+check "board says how many are hidden" has "$C" "more"
+git -C "$REPO" show HEAD:examples/team/config.json >/dev/null 2>&1 || true
+
+echo "-- chief hook: team config problems"
+mv "$TEAM_CONFIG_DIR/config.json" "$TEAM_CONFIG_DIR/config.json.off"
+: >"$GH_LOG"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "missing config says so" has "$C" "team config is missing"
+check "missing config names examples/team/" has "$C" "examples/team/"
+check "missing config exits 0" eq "$RC" 0
+check "missing config output is valid JSON" valid_session_start
+check "missing config makes no gh call" eq "$(wc -l <"$GH_LOG" | tr -d ' ')" 0
+mv "$TEAM_CONFIG_DIR/config.json.off" "$TEAM_CONFIG_DIR/config.json"
+write_cfg '{"owners":["o"],"allow_repos":["o/*"],"label_actors":["o"],"engine_repo":"o/engine","surprise":1}'
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "invalid config says so" has "$C" "team config is invalid"
+check "invalid config names the key" has "$C" "surprise"
+check "invalid config exits 0" eq "$RC" 0
+write_cfg "$CFG"
+mv "$HOME/.local/bin/team-lib.sh" "$HOME/.local/bin/team-lib.sh.off"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "missing lib is reported" has "$C" "team-lib.sh"
+check "missing lib exits 0" eq "$RC" 0
+check "missing lib output is valid JSON" valid_session_start
+mv "$HOME/.local/bin/team-lib.sh.off" "$HOME/.local/bin/team-lib.sh"
+
+echo "-- budget hook"
+WT="$TMP/wt"
+git init -q "$WT"
+mkdir -p "$WT/.claude/team" "$WT/sub/dir"
+TR="$TMP/transcript.jsonl"
+write_cfg "$CFG"
+
+transcript() {
+  local file="$1" input="$2" read="$3" create="$4"
+  {
+    printf '%s\n' '{"type":"user","message":{"role":"user","content":"start"}}'
+    jq -nc --argjson i "$input" --argjson r "$read" --argjson c "$create" \
+      '{type:"assistant",message:{role:"assistant",usage:{input_tokens:$i,cache_read_input_tokens:$r,cache_creation_input_tokens:$c,output_tokens:9}}}'
+    printf '%s\n' '{"type":"user","message":{"role":"user","content":[{"type":"tool_result"}]}}'
+  } >"$file"
+}
+budget_input() {
+  jq -nc --arg t "$1" --arg d "${2:-$WT}" \
+    '{hook_event_name:"PostToolUse",session_id:"s1",transcript_path:$t,cwd:$d,tool_name:"Bash",tool_input:{command:"ls"}}'
+}
+warned() { jq -e '.hookSpecificOutput.hookEventName == "PostToolUse" and (.hookSpecificOutput.additionalContext | type == "string")' <<<"$OUT" >/dev/null; }
+reset_marker() { rm -f "$WT/.claude/team/budget-warned"; }
+
+transcript "$TR" 1000 100000 19000
+reset_marker
+run_hook "$BUDGET" "$(budget_input "$TR")"
+check "silent without DNW_TEAM_ROLE" eq "$OUT" ""
+check "silent without role exits 0" eq "$RC" 0
+check "silent without role writes no stderr" eq "$ERR" ""
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=chief
+check "silent for another role" eq "$OUT" ""
+
+transcript "$TR" 1000 90000 9000
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "silent at 50% of the window" eq "$OUT" ""
+check "under-budget run exits 0" eq "$RC" 0
+check "under-budget run leaves no marker" test ! -e "$WT/.claude/team/budget-warned"
+
+transcript "$TR" 1000 100000 19000
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "warns at exactly 60% (input + cache read + cache creation)" warned
+check "warning exits 0" eq "$RC" 0
+W="$(jq -r '.hookSpecificOutput.additionalContext' <<<"$OUT")"
+check "warning says to write HANDOFF.md" has "$W" ".claude/HANDOFF.md"
+check "warning says to write the handoff result" has "$W" ".claude/team/result.json"
+check "warning names the handoff status" has "$W" '"status":"handoff"'
+check "warning says to commit" has "$W" "commit"
+check "warning says to stop" has "$W" "stop"
+check "warning forbids compacting" has "$W" "compact"
+check "warning states the usage" has "$W" "120000"
+check "marker written at the worktree root" test -f "$WT/.claude/team/budget-warned"
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "second call in the same run is silent" eq "$OUT" ""
+check "second call exits 0" eq "$RC" 0
+transcript "$TR" 1000 150000 19000
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "still silent when usage keeps growing" eq "$OUT" ""
+
+TR2="$TMP/transcript-resume.jsonl"
+transcript "$TR2" 1000 100000 19000
+run_hook "$BUDGET" "$(budget_input "$TR2")" DNW_TEAM_ROLE=eng
+check "a resumed run in the same worktree warns again" warned
+
+reset_marker
+transcript "$TR" 1000 100000 18999
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "silent one token under the threshold" eq "$OUT" ""
+transcript "$TR" 1000 100000 19001
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "warns over the threshold" warned
+
+reset_marker
+run_hook "$BUDGET" "$(budget_input "$TR" "$WT/sub/dir")" DNW_TEAM_ROLE=eng
+check "warns from a subdirectory of the worktree" warned
+check "marker lands at the worktree root, not the subdirectory" test -f "$WT/.claude/team/budget-warned"
+check "no marker in the subdirectory" test ! -e "$WT/sub/dir/.claude/team/budget-warned"
+
+reset_marker
+{
+  jq -nc '{type:"assistant",message:{usage:{input_tokens:150000,cache_read_input_tokens:0,cache_creation_input_tokens:0}}}'
+  jq -nc '{type:"assistant",message:{usage:{input_tokens:1000,cache_read_input_tokens:2000,cache_creation_input_tokens:0}}}'
+  printf '%s\n' '{"type":"user","message":{"role":"user","content":"tool result"}}'
+} >"$TR"
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "only the last assistant message counts" eq "$OUT" ""
+{
+  printf '%s\n' '{"partial":'
+  jq -nc '{type:"assistant",message:{usage:{input_tokens:1,cache_read_input_tokens:130000,cache_creation_input_tokens:0}}}'
+  printf '%s' '{"type":"assistant","message":{"usa'
+} >"$TR"
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "a half-written trailing line is skipped" warned
+reset_marker
+{
+  jq -nc '{type:"assistant",isSidechain:true,message:{usage:{input_tokens:1,cache_read_input_tokens:190000,cache_creation_input_tokens:0}}}'
+  jq -nc '{type:"assistant",message:{usage:{input_tokens:1,cache_read_input_tokens:2000,cache_creation_input_tokens:0}}}'
+} >"$TR"
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "sidechain usage is ignored" eq "$OUT" ""
+jq -nc '{type:"assistant",message:{usage:{input_tokens:1,cache_read_input_tokens:130000}}}' >"$TR"
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "missing usage fields count as zero" warned
+
+echo "-- budget hook: config drives the threshold"
+reset_marker
+write_cfg "$(jq -c '.handoff_ratio = 0.5 | .context_window_tokens = 100000' <<<"$CFG")"
+transcript "$TR" 1000 40000 9000
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "custom ratio and window warn at 50000/100000" warned
+reset_marker
+transcript "$TR" 1000 40000 8999
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "custom ratio and window stay silent just under" eq "$OUT" ""
+reset_marker
+write_cfg "$CFG"
+transcript "$TR" 1000 40000 9000
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "default ratio and window ignore 25%" eq "$OUT" ""
+
+echo "-- budget hook: failures stay silent and exit 0"
+reset_marker
+transcript "$TR" 1000 100000 19000
+run_hook "$BUDGET" "$(budget_input "$TMP/no-such-transcript.jsonl")" DNW_TEAM_ROLE=eng
+check "unreadable transcript prints nothing" eq "$OUT" ""
+check "unreadable transcript exits 0" eq "$RC" 0
+check "unreadable transcript is one stderr line" eq "$(printf '%s\n' "$ERR" | grep -c .)" 1
+run_hook "$BUDGET" "$(jq -nc --arg d "$WT" '{cwd:$d}')" DNW_TEAM_ROLE=eng
+check "no transcript_path prints nothing" eq "$OUT" ""
+check "no transcript_path exits 0" eq "$RC" 0
+check "no transcript_path is reported" has "$ERR" "transcript_path"
+: >"$TR"
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "transcript with no usage prints nothing" eq "$OUT" ""
+check "transcript with no usage exits 0" eq "$RC" 0
+check "transcript with no usage is reported" has "$ERR" "usage"
+transcript "$TR" 1000 100000 19000
+run_hook "$BUDGET" "garbage" DNW_TEAM_ROLE=eng
+check "garbage input prints nothing" eq "$OUT" ""
+check "garbage input exits 0" eq "$RC" 0
+check "garbage input is reported" has "$ERR" "not JSON"
+mv "$TEAM_CONFIG_DIR/config.json" "$TEAM_CONFIG_DIR/config.json.off"
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "missing config prints nothing" eq "$OUT" ""
+check "missing config exits 0" eq "$RC" 0
+check "missing config is one stderr line" eq "$(printf '%s\n' "$ERR" | grep -c .)" 1
+check "missing config names the config" has "$ERR" "config"
+mv "$TEAM_CONFIG_DIR/config.json.off" "$TEAM_CONFIG_DIR/config.json"
+write_cfg '{"owners":[],"surprise":1}'
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "invalid config prints nothing" eq "$OUT" ""
+check "invalid config exits 0" eq "$RC" 0
+check "invalid config is one stderr line" eq "$(printf '%s\n' "$ERR" | grep -c .)" 1
+write_cfg "$CFG"
+NOGIT="$TMP/nogit"
+mkdir -p "$NOGIT"
+run_hook "$BUDGET" "$(budget_input "$TR" "$NOGIT")" DNW_TEAM_ROLE=eng
+check "cwd outside a git worktree prints nothing" eq "$OUT" ""
+check "cwd outside a git worktree exits 0" eq "$RC" 0
+check "cwd outside a git worktree is reported" has "$ERR" "worktree"
+mv "$HOME/.local/bin/team-lib.sh" "$HOME/.local/bin/team-lib.sh.off"
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "missing lib prints nothing" eq "$OUT" ""
+check "missing lib exits 0" eq "$RC" 0
+check "missing lib is reported" has "$ERR" "team-lib.sh"
+mv "$HOME/.local/bin/team-lib.sh.off" "$HOME/.local/bin/team-lib.sh"
+if [ "$(id -u)" -ne 0 ]; then
+  chmod 0 "$WT/.claude/team"
+  run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+  chmod 755 "$WT/.claude/team"
+  check "unwritable marker dir still warns" warned
+  check "unwritable marker dir exits 0" eq "$RC" 0
+  check "unwritable marker dir is reported" has "$ERR" "marker"
+fi
+
+echo "-- settings example wiring"
+check "settings example still parses" jqt . "$EXAMPLE"
+check "SessionStart runs team-chief-context.sh with matcher startup|clear|compact" jqt \
+  '[.hooks.SessionStart[] | select(.matcher == "startup|clear|compact") | .hooks[] | select(.type == "command" and (.command | test("team-chief-context\\.sh")))] | length == 1' "$EXAMPLE"
+check "chief hook command is bash ~/.claude/hooks/team-chief-context.sh" jqt \
+  '[.hooks.SessionStart[].hooks[] | select(.command | test("team-chief-context\\.sh")) | .command] == ["bash ~/.claude/hooks/team-chief-context.sh"]' "$EXAMPLE"
+check "chief hook has a timeout covering the 4s board query" jqt \
+  '[.hooks.SessionStart[].hooks[] | select(.command | test("team-chief-context\\.sh")) | .timeout] | .[0] >= 10' "$EXAMPLE"
+check "chief hook is wired exactly once" jqt \
+  '[.hooks[][].hooks[] | select(.command | test("team-chief-context\\.sh"))] | length == 1' "$EXAMPLE"
+check "no entry runs team-context-budget.sh" jqt \
+  '[.hooks[][].hooks[] | select(.command | test("team-context-budget"))] | length == 0' "$EXAMPLE"
+check "existing SessionStart hooks stay wired" jqt \
+  '[.hooks.SessionStart[].hooks[].command | select(test("session-context\\.sh|compact-reinject\\.sh|auto-ff-pull\\.sh|precommit-install\\.sh"))] | length == 4' "$EXAMPLE"
+
+echo "-- hook files"
+check "chief hook uses #!/bin/bash" eq "$(head -n 1 "$CHIEF")" "#!/bin/bash"
+check "budget hook uses #!/bin/bash" eq "$(head -n 1 "$BUDGET")" "#!/bin/bash"
+check "chief hook is executable" test -x "$CHIEF"
+check "budget hook is executable" test -x "$BUDGET"
+
+echo
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]

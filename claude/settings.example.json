@@ -151,6 +151,16 @@
             "timeout": 90
           }
         ]
+      },
+      {
+        "matcher": "startup|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.claude/hooks/team-chief-context.sh",
+            "timeout": 15
+          }
+        ]
       }
     ],
     "PostToolUse": [
