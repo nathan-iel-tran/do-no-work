@@ -76,15 +76,27 @@ policy_arrays() {
   T2_G=()
   T0_G=()
   RC_G=()
+  HF_G=()
   SK_R=()
   SK_G=()
   while IFS= read -r g; do T2_G+=("$g"); done < <(jq -r '.t2[]' "$1")
   while IFS= read -r g; do T0_G+=("$g"); done < <(jq -r '.t0[]' "$1")
   while IFS= read -r g; do RC_G+=("$g"); done < <(jq -r '.review_config[]' "$1")
+  while IFS= read -r g; do HF_G+=("$g"); done < <(jq -r '(.human_floor // []) | if type == "array" then .[] else empty end' "$1")
   while IFS=' ' read -r r g; do
     SK_R+=("$r")
     SK_G+=("$g")
   done < <(jq -r '.skip | to_entries[] | .key as $k | .value[] | $k + " " + .' "$1")
+  [ "${#HF_G[@]}" -gt 0 ]
+}
+
+floor_path() {
+  local p="$1"
+  if [[ "$p" == \"* ]]; then
+    p="${p#\"}"
+    p="${p%\"}"
+  fi
+  any_glob_nocase "$p" "${HF_G[@]}"
 }
 
 classify_path() {
@@ -92,6 +104,8 @@ classify_path() {
   CP_TIER=T1
   CP_SKIP="-"
   CP_CFG=false
+  CP_FLOOR=false
+  floor_path "$p" && CP_FLOOR=true
   if any_glob_nocase "$p" "${RC_G[@]}"; then
     CP_CFG=true
     CP_TIER=T2
@@ -118,10 +132,14 @@ classify_files() {
   dir=$(mktemp -d)
   printf '%s' "$1" > "$dir/changed.json"
   printf '%s' "$2" > "$dir/policy.json"
-  policy_arrays "$dir/policy.json"
+  if ! policy_arrays "$dir/policy.json"; then
+    echo "policy has no human_floor globs" >&2
+    rm -rf "$dir"
+    return 1
+  fi
   while IFS=$'\t' read -r path bin special; do
     classify_path "$path" "$bin" "$special"
-    printf '%s\t%s\t%s\t%s\n' "$CP_TIER" "$CP_SKIP" "$CP_CFG" "$path"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$CP_TIER" "$CP_SKIP" "$CP_CFG" "$CP_FLOOR" "$path"
   done < <(jq -r '.[] | [.path, (.binary | tostring), ([.mode_old, .mode_new] | any(. == "120000" or . == "160000") | tostring)] | @tsv' "$dir/changed.json") |
     jq -R -n --slurpfile changed "$dir/changed.json" '
       $changed[0] as $c
@@ -131,6 +149,7 @@ classify_files() {
              tier: $rows[$i][0],
              skip_reason: (if $rows[$i][1] == "-" then null else $rows[$i][1] end),
              review_config: ($rows[$i][2] == "true"),
+             human_floor: ($rows[$i][3] == "true"),
              lines_changed: ($c[$i].added + $c[$i].deleted)
            }]'
   rm -rf "$dir"

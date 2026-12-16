@@ -19,6 +19,10 @@ The built-in review policy SHALL hold a `human_floor` list of path globs that no
 - **WHEN** a PR renames `claude/hooks/gate-self-merge.sh` to `claude/hooks/gate.sh`, or adds `Claude/Settings.Example.json`, or commits a symlink at `scripts/claude-review-x.sh`
 - **THEN** each PR gets the reason `human_floor`
 
+#### Scenario: Quoted path under a floor directory
+- **WHEN** a PR adds `scripts/claude-review-lib/a<TAB>b.sh`, a name git prints quoted
+- **THEN** the PR gets the reason `human_floor`
+
 #### Scenario: Repo policy adds a floor path
 - **WHEN** the default branch's `.github/review-policy.json` lists `deploy/**` under `human_floor` and a PR changes `deploy/run.sh`
 - **THEN** the outcome is `needs-human` with the reason `human_floor`

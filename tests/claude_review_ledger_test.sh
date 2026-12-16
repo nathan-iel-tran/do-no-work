@@ -20,6 +20,8 @@ trap 'rm -rf "$TMP"' EXIT
 # shellcheck source=/dev/null
 . "$LIB/ledger.sh"
 # shellcheck source=/dev/null
+. "$LIB/outcome.sh"
+# shellcheck source=/dev/null
 . "$REPO/tests/claude_review_fixture.sh"
 
 WS=/runner/work/r/r
@@ -303,7 +305,7 @@ eq "ledger: the grepped tool is recorded" 'true' "$(field "$L" '.files[] | selec
 eq "ledger: summary counts the skipped and the unseen" '[1,1]' "$(field "$L" '.summary | [.skipped, .unseen]')"
 
 BIG='{"src/a.ts":[["+",2500,"x"]],"src/b.ts":[]}'
-BIGFILES=$(jq -c -n '[{path:"src/a.ts",tier:"T1",skip_reason:null,review_config:false,lines_changed:1},{path:"src/b.ts",tier:"T1",skip_reason:null,review_config:false,lines_changed:0}]')
+BIGFILES=$(jq -c -n '[{path:"src/a.ts",tier:"T1",skip_reason:null,review_config:false,human_floor:false,lines_changed:1},{path:"src/b.ts",tier:"T1",skip_reason:null,review_config:false,human_floor:false,lines_changed:0}]')
 LONG_OK=$(printf 'x%.0s' $(seq 1 2000))
 LONG_BAD="${LONG_OK}y"
 long_build() {
@@ -336,5 +338,18 @@ FIND='[{"id":"f1","path":"src/app.ts","start_line":2,"end_line":2,"category":"lo
 L=$(build "$(full_exec)" '[]' "$FIND")
 eq "ledger: findings are carried with null verifier fields" '[2,[null,null,null,null]]' "$(field "$L" '[(.findings | length), (.findings[0] | [.found_by, .verifier_model, .verification, .outcome])]')"
 eq "ledger: findings outside the diff are counted" '1' "$(field "$L" .summary.dropped_findings)"
+
+HF_CHG='{"claude/settings.example.json":[["+",1,"x"]],"scripts/claude-review-lib/ledger.jq":[["+",2,"y"]],"src/a.ts":[["+",3,"z"]]}'
+HF_FILES=$(classify_files '[{"path":"claude/settings.example.json","added":1,"deleted":0,"binary":false,"mode_old":"100644","mode_new":"100644"},{"path":"scripts/claude-review-lib/ledger.jq","added":1,"deleted":0,"binary":false,"mode_old":"100644","mode_new":"100644"},{"path":"src/a.ts","added":1,"deleted":0,"binary":false,"mode_old":"100644","mode_new":"100644"}]' "$DEF")
+HF_EXEC=$(jq -c -n --argjson ch "$HF_CHG" '{state: "ok", reads: [], greps: [], shown: $ch, headers: ($ch | keys)}')
+HF_L=$(ledger_build "$HF_FILES" "$HF_EXEC" '[]' '[]' "$DEF" s o/r 7 abc main "$HF_CHG")
+eq "ledger: every file entry carries human_floor" '[true,true,true]' "$(field "$HF_L" '[.files[] | has("human_floor")]')"
+eq "ledger: a floor file is flagged" 'true' "$(field "$HF_L" '.files[] | select(.path == "claude/settings.example.json") | .human_floor')"
+eq "ledger: an ordinary file is not flagged" 'false' "$(field "$HF_L" '.files[] | select(.path == "src/a.ts") | .human_floor')"
+eq "ledger: a review config file is flagged as both" '[true,true]' "$(field "$HF_L" '.files[] | select(.path == "scripts/claude-review-lib/ledger.jq") | [.review_config, .human_floor]')"
+eq "ledger: the floor flag does not change coverage" '[3,0,true]' "$(field "$HF_L" '[.summary.diff_seen, .summary.unseen, .summary.complete]')"
+eq "ledger: the floor flag survives into the outcome reasons" 't2,review_config,human_floor' "$(printf '%s' "$HF_L" | outcome_compute | jq -r '[.reasons[].code] | join(",")')"
+HF_ONLY=$(ledger_build "$(jq -c '[.[] | select(.path == "claude/settings.example.json")]' <<< "$HF_FILES")" "$HF_EXEC" '[]' '[]' "$DEF" s o/r 7 abc main "$HF_CHG")
+eq "ledger: a floor file alone under the built-in policy is needs-human for human_floor only" '"needs-human" human_floor' "$(printf '%s' "$HF_ONLY" | outcome_compute | jq -r '[(.decision | tojson), ([.reasons[].code] | join(","))] | join(" ")')"
 
 exit "$fail"
