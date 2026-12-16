@@ -30,11 +30,11 @@ New fields, written by the dispatcher only, read by `team-status`:
 ## Dispatcher: asking
 On a `question` result, in `finalize_result`:
 1. Validate as above.
-2. `questions >= QUESTION_CAP`: `conclude blocked "question cap reached ..."`. That is the existing path: record `blocked`, `needs-human` added, `claimed:eng` removed, one comment naming the reason and a clipped copy of the question. No `question` label, no `team question` comment, worktree kept.
+2. `questions >= QUESTION_CAP`: `conclude blocked "question cap reached ..."`. That is the existing path: record `blocked`, `needs-human` added, `claimed:eng` removed, one comment naming the reason and a one-line copy of the question clipped to 200 characters, passed as one argument and never evaluated. No `question` label, no `team question` comment, worktree kept.
 3. Otherwise: create the `question` label if absent; post the comment from a file (`## team question`, a blank line, the text) with `gh issue comment --body-file`; parse the comment id; in one `gh issue edit` add `question` and remove `claimed:eng`; then write the record (`status` `question`, `questions + 1`, `question`, `question_comment`, `ended`).
 4. A failure in step 3 concludes the run `failed` (`cannot post the question`, `cannot mark the issue question`), which hands the issue to a person like every other failure. The order means a crash between steps leaves a `running` record with no pid, which the next tick already turns into `failed` / `run lost`.
 
-The question text only ever reaches `gh` as the content of the `--body-file`. It is never part of an argument list, a command string, an environment value or a fenced file.
+On the asking path the question text reaches `gh` only as the content of the `--body-file`. It is never part of a `gh` or `claude` argument, never evaluated by a shell and never placed in a fenced file; the answer prompt is fixed text. The cap comment is the one place a clipped copy is passed as an argument, as the existing `blocked` reasons are.
 
 ## Dispatcher: resuming with the answer
 An answered issue comes back as an ordinary `ready` issue, so the board, the epic / `claimed:eng` / `needs-human` filters and the actor check apply unchanged. One more filter: an issue also labelled `question` is skipped, because the chief removes `question` and adds `ready` in one edit and anything else means the question is still open.

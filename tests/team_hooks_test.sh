@@ -92,6 +92,13 @@ printf '%s' '[
  {"repository":{"name":"api","nameWithOwner":"o/api"},"number":7,"title":"line\nbreak\u001b[31m injected"}
 ]' >"$GH_DIR/o.ready.json"
 printf '%s' '[{"repository":{"name":"api","nameWithOwner":"o/api"},"number":9,"title":"Fix auth"}]' >"$GH_DIR/o.claimed-eng.json"
+printf '%s' '[
+ {"repository":{"name":"app","nameWithOwner":"o/app"},"number":21,"title":"Which column order?"},
+ {"repository":{"name":"engine","nameWithOwner":"o/engine"},"number":22,"title":"engine-question"},
+ {"repository":{"name":"secrets","nameWithOwner":"o/secrets"},"number":23,"title":"secret-question"},
+ {"repository":{"name":"elsewhere","nameWithOwner":"other/elsewhere"},"number":24,"title":"foreign-question"},
+ {"repository":{"name":"api","nameWithOwner":"o/api"},"number":25,"title":"line\nbreak\u001b[31m question"}
+]' >"$GH_DIR/o.question.json"
 
 OUT="" ERR="" RC=0
 run_hook() {
@@ -165,6 +172,38 @@ check "board marks titles as untrusted" has "$C" "untrusted"
 check "gh searched ready" grep -q -- "--label ready" "$GH_LOG"
 check "gh searched claimed:eng" grep -q -- "--label claimed:eng" "$GH_LOG"
 check "gh searched the owner" grep -q -- "--owner o" "$GH_LOG"
+
+echo "-- chief hook: open questions"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+board_part="$(printf '%s\n' "$C" | awk '/^=== board ===/ { on = 1; next } on')"
+question_part="$(printf '%s\n' "$C" | awk '/^=== open questions ===/ { on = 1; next } /^=== board ===/ { on = 0 } on')"
+check "open questions section is present" has "$C" "=== open questions ==="
+check "open questions come before the board" test "$(printf '%s\n' "$C" | grep -n '^=== open questions ===' | cut -d: -f1)" -lt "$(printf '%s\n' "$C" | grep -n '^=== board ===' | cut -d: -f1)"
+check "a question issue is listed" has "$question_part" "o/app#21 [question] Which column order?"
+check "a question in another allowed repo is listed with a clean title" has "$question_part" "o/api#25 [question] line break [31m question"
+check "questions drop the engine repo" lacks "$C" "engine-question"
+check "questions drop deny_repos" lacks "$C" "secret-question"
+check "questions drop repos outside allow_repos" lacks "$C" "foreign-question"
+check "question lines are not repeated in the board section" lacks "$board_part" "[question]"
+check "ready lines are not in the questions section" lacks "$question_part" "[ready]"
+check "the questions section says who answers" has "$question_part" "untrusted"
+check "gh searched the question label" grep -q -- "--label question" "$GH_LOG"
+check "questions keep no line over 180 chars" no_long_lines
+cp "$GH_DIR/o.question.json" "$GH_DIR/o.question.json.keep"
+printf '[]' >"$GH_DIR/o.question.json"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "no open questions is stated" has "$C" "no open question issues in allowed repos"
+check "no open questions keeps the board" has "$C" "o/app#12 [ready] Add dark mode"
+mv "$GH_DIR/o.question.json.keep" "$GH_DIR/o.question.json"
+mv "$GH_DIR/o.question.json" "$GH_DIR/o.question.json.off"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "a failing question query makes the board unavailable" has "$C" "board unavailable"
+check "a failing question query leaves no partial lines" lacks "$C" "o/app#12"
+check "a failing question query still exits 0" eq "$RC" 0
+mv "$GH_DIR/o.question.json.off" "$GH_DIR/o.question.json"
 check "gh searched open issues" grep -q -- "--state open" "$GH_LOG"
 
 echo "-- chief hook: optional sections"
@@ -196,6 +235,7 @@ echo "-- chief hook: board failures"
 GH_FAIL=1 run_hook "$CHIEF" "$(start_input startup chief)"
 C="$(ctx)"
 check "failing gh gives board unavailable" has "$C" "board unavailable"
+check "failing gh marks the questions section unavailable too" eq "$(printf '%s\n' "$C" | grep -c 'board unavailable')" 2
 check "failing gh keeps chief.md" has "$C" "CHIEF-MARKER first line"
 check "failing gh keeps the daily log" has "$C" "today-marker meeting"
 check "failing gh exits 0" eq "$RC" 0

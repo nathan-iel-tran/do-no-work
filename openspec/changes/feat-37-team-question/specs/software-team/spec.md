@@ -102,7 +102,7 @@ When an engineer process has exited, the next tick SHALL finalise its record fro
 ## ADDED Requirements
 
 ### Requirement: Engineer questions
-When a finished run's result is `{"status":"question","question":"<text>"}` with `.claude/HANDOFF.md` present and a valid question, `team-dispatch` SHALL, for an issue that has had fewer than 2 question rounds: create the `question` label if absent, post one issue comment whose first line is `## team question` followed by the question text, add `question` and remove `claimed:eng` in one `gh issue edit`, keep the worktree, and record `status` `question` with `questions` incremented, the question text and the id of the posted comment. The comment SHALL be posted from a file passed with `--body-file`, with control characters other than tab and newline removed, and the question text SHALL appear in no command line, command string or environment value. A failure to post the comment, read its id or swap the labels SHALL conclude the run as `failed` and hand the issue to a person.
+When a finished run's result is `{"status":"question","question":"<text>"}` with `.claude/HANDOFF.md` present and a valid question, `team-dispatch` SHALL, for an issue that has had fewer than 2 question rounds: create the `question` label if absent, post one issue comment whose first line is `## team question` followed by the question text, add `question` and remove `claimed:eng` in one `gh issue edit`, keep the worktree, and record `status` `question` with `questions` incremented, the question text and the id of the posted comment. The comment SHALL be posted from a file passed with `--body-file`, with control characters other than tab and newline removed. The question text SHALL reach `gh` only as the content of that file, SHALL never be evaluated by a shell, and SHALL never appear in a `claude` argument or prompt. A failure to post the comment, read its id or swap the labels SHALL conclude the run as `failed` and hand the issue to a person.
 
 #### Scenario: Question asked
 - **WHEN** the result is `{"status":"question","question":"Keep the old column order?"}`, `.claude/HANDOFF.md` exists and the record has no earlier question
@@ -114,7 +114,7 @@ When a finished run's result is `{"status":"question","question":"<text>"}` with
 
 #### Scenario: Hostile question text
 - **WHEN** the question holds shell metacharacters, a `$(command)` substitution, backticks, quotes, a line equal to the run's fence, a markdown heading and control characters
-- **THEN** the comment holds the text verbatim apart from the control characters, no command in it runs, it appears in no argument of any `gh` or `claude` call, and the record keeps `questions` and the status as for any question
+- **THEN** the comment holds the text verbatim apart from the control characters, no command in it runs, it appears in no argument of any `gh` or `claude` call, and the record is `question` as for any other question
 
 #### Scenario: Comment cannot be posted
 - **WHEN** posting the `team question` comment fails
@@ -125,7 +125,7 @@ When a finished run's result is `{"status":"question","question":"<text>"}` with
 - **THEN** the record is `failed`, `needs-human` is added and the failure is logged
 
 ### Requirement: Question cap
-`team-dispatch` SHALL allow at most 2 question rounds per issue. When a question arrives and the record already has `questions` of 2 or more, the dispatcher SHALL NOT post a `team question` comment or add `question`; it SHALL record `blocked` with a reason that states the cap, add `needs-human`, remove `claimed:eng` and comment why, keeping the worktree. A run started fresh in a new worktree SHALL reset `questions` to 0; a handoff or answer resume SHALL keep it.
+`team-dispatch` SHALL allow at most 2 question rounds per issue. When a question arrives and the record already has `questions` of 2 or more, the dispatcher SHALL NOT post a `team question` comment or add `question`; it SHALL record `blocked` with a reason that states the cap and carries a one-line clipped copy of the question, add `needs-human`, remove `claimed:eng` and comment why, keeping the worktree. A run started fresh in a new worktree SHALL reset `questions` to 0; a handoff or answer resume SHALL keep it.
 
 #### Scenario: Third question
 - **WHEN** the record has `questions` 2 and the next run ends with a valid `question` result

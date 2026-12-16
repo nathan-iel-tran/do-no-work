@@ -69,7 +69,7 @@ rec() {
   printf '%s\n' "$2" >"$RUNS/$1.json"
 }
 line_of() { printf '%s\n' "$OUT" | grep -F -- "$1" | head -n 1; }
-order_of() { printf '%s\n' "$OUT" | grep -E '^(running|handoff|blocked|failed|pr) ' | awk '{print $1}' | paste -sd' ' -; }
+order_of() { printf '%s\n' "$OUT" | grep -E '^(running|question|handoff|blocked|failed|pr) ' | awk '{print $1}' | paste -sd' ' -; }
 
 echo "-- missing state dir"
 run "$STATUS"
@@ -131,6 +131,8 @@ check "newest running run first" matches "$(printf '%s\n' "$OUT" | grep -E '^run
 check "pr list is newest first" matches "$(printf '%s\n' "$OUT" | grep -E '^pr ' | head -n 1)" 'o/p#1 '
 check "only the last 10 pr runs are listed" eq "$(printf '%s\n' "$OUT" | grep -c '^pr ')" 10
 check "the oldest two pr runs are left out" lacks "$OUT" "o/p#12"
+check "no questions summary when no run asked" lacks "$OUT" "open,"
+check "no questions= marker when no run asked" lacks "$OUT" "questions="
 
 echo "-- line format"
 check "running line: status, ref, runs, age, last log line" \
@@ -214,6 +216,41 @@ check "XDG_STATE_HOME wins over the HOME default" lacks "$OUT" "o/h#1"
 rec o__n__1 '{"repo":"o/n","issue":1,"status":"handoff","runs":1}'
 run "$STATUS"
 check "records without timestamps show an unknown age" matches "$(line_of 'o/n#1')" '^handoff +o/n#1 +runs=1 +\?$'
+
+echo "-- questions"
+SAVED_STATE="$TEAM_STATE_DIR"
+export TEAM_STATE_DIR="$TMP/qstate"
+RUNS="$TEAM_STATE_DIR/runs"
+mkdir -p "$RUNS"
+rec o__q__1 "$(jq -nc --arg s "$(ago 600)" --arg e "$(ago 300)" '{repo:"o/q",issue:1,status:"question",runs:2,questions:2,question:"Keep the old column order?",started:$s,ended:$e,pr:"",reason:"",worktree:"/w/q1"}')"
+rec o__q__2 "$(jq -nc --arg s "$(ago 900)" --arg e "$(ago 800)" '{repo:"o/q",issue:2,status:"handoff",runs:1,started:$s,ended:$e,pr:"",reason:"",worktree:"/w/q2"}')"
+rec o__q__3 "$(jq -nc --arg s "$(ago 60)" '{repo:"o/q",issue:3,status:"running",runs:2,questions:1,started:$s,ended:null,pr:"",reason:"",worktree:"/w/q3"}')"
+rec o__q__4 "$(jq -nc --arg s "$(ago 5000)" --arg e "$(ago 4000)" '{repo:"o/q",issue:4,status:"pr",runs:3,questions:1,started:$s,ended:$e,pr:"https://github.com/o/q/pull/4",reason:"",worktree:"/w/q4"}')"
+rec o__q__5 "$(jq -nc --arg s "$(ago 7000)" --arg e "$(ago 6000)" '{repo:"o/q",issue:5,status:"failed",runs:1,started:$s,ended:$e,pr:"",reason:"timeout",worktree:"/w/q5"}')"
+rec o__q__6 "$(jq -nc --arg s "$(ago 200)" --arg e "$(ago 100)" '{repo:"o/q",issue:6,status:"question",runs:1,questions:1,question:"bad \u001b[2Jclear",started:$s,ended:$e,pr:"",reason:"",worktree:"/w/q6"}')"
+run "$STATUS"
+check "questions: exits 0" eq "$RC" 0
+check "questions: running, then question, handoff, failed, pr" eq "$(order_of)" "running question question handoff failed pr"
+check "questions: the newest question first" matches "$(printf '%s\n' "$OUT" | grep -E '^question ' | head -n 1)" 'o/q#6 '
+check "questions: a question line shows the count and the question" \
+  matches "$(line_of 'o/q#1')" '^question +o/q#1 +runs=2 questions=2 +5m +Keep the old column order\?$'
+check "questions: a running run that asked before shows the count" matches "$(line_of 'o/q#3')" '^running +o/q#3 +runs=2 questions=1 +'
+check "questions: a pr run keeps the count and its PR" matches "$(line_of 'o/q#4')" '^pr +o/q#4 +runs=3 questions=1 +[0-9]+h +https://github.com/o/q/pull/4$'
+check "questions: a run that never asked has no marker" matches "$(line_of 'o/q#2')" '^handoff +o/q#2 +runs=1 +[0-9]+m$'
+check "questions: escape bytes in a question are flattened" eq "$(printf '%s' "$OUT" | tr -cd '\033' | wc -c | tr -d ' ')" 0
+check "questions: summary counts open and asked" matches "$OUT" '^questions +2 open, 5 asked$'
+check "questions: summary sits before the librarian line" eq "$(printf '%s\n' "$OUT" | grep -nE '^(questions|librarian) ' | cut -d: -f2 | cut -d' ' -f1 | paste -sd' ' -)" "questions librarian"
+run "$STATUS" --json
+check "questions: --json carries the fields" jqt '.[] | select(.issue == 1) | .questions == 2 and .question == "Keep the old column order?" and .status == "question"' <<<"$OUT"
+check "questions: --json stays one array" jqt 'type == "array" and length == 6' <<<"$OUT"
+check "questions: --json has no summary line" eq "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" 1
+check "questions: gh and claude were never invoked" test ! -e "$FAKE_INVOKED"
+rm -f "$RUNS"/*.json
+rec o__q__7 "$(jq -nc --arg s "$(ago 100)" --arg e "$(ago 50)" '{repo:"o/q",issue:7,status:"failed",runs:1,questions:2,started:$s,ended:$e,pr:"",reason:"question cap reached",worktree:"/w/q7"}')"
+run "$STATUS"
+check "questions: asked rounds on a closed-out run still count" matches "$OUT" '^questions +0 open, 2 asked$'
+export TEAM_STATE_DIR="$SAVED_STATE"
+RUNS="$TEAM_STATE_DIR/runs"
 
 echo "-- arguments"
 run "$STATUS" --help

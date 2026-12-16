@@ -29,10 +29,11 @@ Agent cards: [`chief`, `eng`, `librarian`](skills.md#agents).
 |---|---|---|
 | `ready` | Buildable now. The dispatcher takes the oldest first | You or the chief, as an actor listed in `label_actors` |
 | `claimed:eng` | An engineer owns the issue | The dispatcher |
-| `needs-human` | A run failed or is blocked; the dispatcher commented why | The dispatcher |
+| `needs-human` | A run failed or is blocked; the dispatcher commented why | The dispatcher (or the chief, when it cannot answer a question) |
+| `question` | An engineer asked a question and is parked; the `team question` comment holds it | The dispatcher; the chief removes it when it answers |
 | `epic` | A parent issue with child issues; never dispatched | You or the chief |
 
-The dispatcher removes `ready` when it claims an issue and never adds it back. To retry a `needs-human` issue, fix the cause, remove `needs-human` and add `ready` again.
+The dispatcher removes `ready` when it claims an issue and never adds it back. To retry a `needs-human` issue, fix the cause, remove `needs-human` and add `ready` again. An issue labelled both `ready` and `question` is not dispatched until `question` is gone.
 
 ## Set it up
 
@@ -56,6 +57,7 @@ The dispatcher removes `ready` when it claims an issue and never adds it back. T
 
 - Talk to the chief, then `/clear` when a thread is done. The hook rebuilds its state from GitHub and your files.
 - `team-status` shows running runs, handoffs, blocked and failed runs, the last 10 PRs and the last librarian night. It reads local files only (`--json`, `--all`).
+- **Questions.** An engineer that is genuinely blocked on a decision it cannot make from the repo, the issue or the epic ends its run with one question. The dispatcher posts it as a `team question` comment, swaps `claimed:eng` for `question`, and keeps the worktree. The chief lists open questions at session start, answers from your memory and notes with a `team answer` comment, and relabels the issue `ready` and drops `question` in one edit. If it cannot answer it adds `needs-human` and asks you; answer in the thread, then relabel `ready`. The next tick resumes the same worktree and hands the engineer the comments written after the question by `label_actors` authors, as fenced untrusted data beside `.claude/HANDOFF.md`. An issue gets two question rounds; a third goes to `needs-human`. `team-status` shows open questions and counts. Questions are public comments: keep secrets out of them.
 - A run that reaches 60% of the context window (`handoff_ratio`) commits, writes `.claude/HANDOFF.md` and stops. The next tick resumes it in the same worktree before any new issue.
 - `team-dispatch --gc` removes worktrees of closed issues and merged or closed PRs, through `safe-worktree-remove`.
 - Lessons: every engineer PR ends with `## Lessons`. The librarian files the previous day's into `lessons/`, flags any not verified for `stale_after_days`, commits once and pushes. It never deletes a lesson.
@@ -66,6 +68,7 @@ Anyone can open an issue or add text to one in a public repo, so label presence 
 
 - **Label actor.** Before every dispatch the dispatcher reads the issue's events and requires that the most recent `ready` label was applied by a login in `label_actors`. No event, another actor or an API error skips the issue.
 - **Untrusted text.** Issue text and PR diffs reach a model only as a file between per-run random fence lines, with a fixed preamble saying it is data. The prompt itself never carries issue text. A body that contains the fence fails the run.
+- **Answers.** Only a comment by a `label_actors` author after the question reaches the engineer, only after a `label_actors` author applied `ready`, and only inside fence lines as data. The question comment is found by its recorded id, so a lookalike `team question` comment from anyone else moves nothing. The question text is posted from a file as plain text and never reaches a shell.
 - **No label or merge power.** The engineer's settings deny `gh pr merge`, `gh issue edit`, `gh pr edit`, `gh label`, `gh api` and force pushes, and runs under `--permission-mode dontAsk` with an explicit tool allowlist. A denied tool ends the run as `blocked` instead of hanging. Engineers cannot edit labels or merge; only the dispatcher and you can.
 - **Your guards still apply.** The autonomy dial, push guard, merge gate and secrets hooks load in headless runs, so "go less" also stops engineers from pushing.
 - **Repo scope.** `allow_repos` is an allowlist. `engine_repo`, every `deny_repos` entry and the private config repo are never dispatched, whatever `allow_repos` says.
@@ -86,4 +89,5 @@ Copy the config directory, install this repo, run `claude setup-token` there and
 | [`claude/agents/`](../claude/agents) | `chief`, `eng`, `librarian` |
 | [`examples/team/`](../examples/team) | Config, chief and lessons templates |
 | `openspec/changes/feat-36-software-team/` | Contract: [design](../openspec/changes/feat-36-software-team/design.md) and spec |
+| `openspec/changes/feat-37-team-question/` | The question status: [design](../openspec/changes/feat-37-team-question/design.md) and spec delta |
 | `$TEAM_STATE_DIR` | Runs, logs, worktrees, clone cache: default `${XDG_STATE_HOME:-$HOME/.local/state}/do-no-work/team` |
