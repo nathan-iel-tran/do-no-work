@@ -1,7 +1,7 @@
 # software-team Specification
 
 ## Purpose
-TBD - created by archiving change feat-36-software-team. Update Purpose after archive.
+A fleet-wide software team for Claude Code: a long-lived `chief` agent turns the owner's requests into GitHub issues across the allowed repos, `bin/team-dispatch` runs one stateless headless `eng` per issue that a trusted actor labelled `ready` (issue text bound to that approval and passed only as fenced untrusted data), and `bin/team-librarian` curates lessons from merged PRs into the private config repo each night. Private config lives outside this repo; `bin/team-status` and `bin/team-schedule` monitor and schedule it without spending tokens.
 ## Requirements
 ### Requirement: Private team config
 The team scripts and hooks SHALL read their settings only from `config.json` in `$TEAM_CONFIG_DIR` (default `${XDG_CONFIG_HOME:-$HOME/.config}/do-no-work/team`), validated by `team_config_load` in `bin/team-lib.sh`. `owners`, `allow_repos` and `label_actors` SHALL be non-empty string arrays and `engine_repo` SHALL be an `owner/repo`; unknown keys, wrong types and unparseable JSON SHALL exit 2 with `team: config: <reason>`. Missing optional keys SHALL take the defaults in the design. The repo SHALL ship `examples/team/` (`config.json`, `chief.md`, `lessons/`) holding placeholder values only.
