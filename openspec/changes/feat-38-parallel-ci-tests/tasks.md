@@ -13,4 +13,4 @@
 
 - [x] 3.1 `docs/operations.md`, `docs/config.md`, `CLAUDE.md`: document `JOBS` and the CI matrix
 - [x] 3.2 Changelog fragment, TODO item removed
-- [x] 3.3 `openspec validate feat-37-parallel-ci-tests --strict` and `openspec validate --all --strict`
+- [x] 3.3 `openspec validate feat-38-parallel-ci-tests --strict` and `openspec validate --all --strict`
