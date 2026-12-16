@@ -352,6 +352,9 @@ check "unknown miner.json key is named" has "$ERR" 'unknown key "bogus"'
 echo '{"window_days":"7"}' >"$TEAM_CONFIG_DIR/miner.json"
 run_miner
 check "bad miner.json type exits 2 naming the key" bash -c '[ "$1" = 2 ] && [[ "$2" == *window_days* ]]' _ "$RC" "$ERR"
+echo '{"miner_at":"25:00"}' >"$TEAM_CONFIG_DIR/miner.json"
+run_miner
+check "bad miner_at exits 2" eq "$RC" 2
 check "config errors call neither gh nor claude" eq "$(wc -c <"$FAKE_DIR/gh.log" | tr -d ' ')$(claude_calls)" "00"
 rm "$TEAM_CONFIG_DIR/miner.json" "$TEAM_MINER_REPO/scripts/review-eval/review-eval"
 run_miner

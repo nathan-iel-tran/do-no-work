@@ -38,7 +38,7 @@ export FAKE_INVOKED="$TMP/invoked"
 mkdir -p "$BIN" "$FAKES" "$FAKE_STATE"
 
 cp "$REPO/bin/team-schedule" "$REPO/bin/team-lib.sh" "$BIN/"
-for tool in team-dispatch team-librarian; do
+for tool in team-dispatch team-librarian team-miner; do
   printf '#!/bin/bash\nexit 0\n' >"$BIN/$tool"
   chmod +x "$BIN/$tool"
 done
@@ -174,6 +174,26 @@ Persistent=true
 
 [Install]
 WantedBy=timers.target
+
+==> $UNIT_DIR/dnw-team-miner.service <==
+[Unit]
+Description=do-no-work team miner run
+
+[Service]
+Type=oneshot
+Environment=TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR
+ExecStart=/usr/bin/env bash -lc '$BIN/team-miner'
+
+==> $UNIT_DIR/dnw-team-miner.timer <==
+[Unit]
+Description=do-no-work team miner timer
+
+[Timer]
+OnCalendar=Sun *-*-* ${3:-03:30}:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
 EOF
 }
 
@@ -227,11 +247,19 @@ librarian_plist() {
   plist_tail librarian
 }
 
+miner_plist() {
+  plist_head miner
+  printf '  <key>StartCalendarInterval</key>\n  <dict>\n    <key>Weekday</key>\n    <integer>0</integer>\n    <key>Hour</key>\n    <integer>%s</integer>\n    <key>Minute</key>\n    <integer>%s</integer>\n  </dict>\n' "$1" "$2"
+  plist_tail miner
+}
+
 expected_launchd() {
   printf '==> %s <==\n' "$AGENT_DIR/dev.do-no-work.team-dispatch.plist"
   dispatch_plist "$1"
   printf '\n==> %s <==\n' "$AGENT_DIR/dev.do-no-work.team-librarian.plist"
   librarian_plist "$2" "$3"
+  printf '\n==> %s <==\n' "$AGENT_DIR/dev.do-no-work.team-miner.plist"
+  miner_plist "${4:-3}" "${5:-30}"
 }
 
 expected_cron() {
@@ -240,6 +268,8 @@ expected_cron() {
 ${1} TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR /usr/bin/env bash -lc '$BIN/team-dispatch'
 # do-no-work team librarian (daily at ${4})
 ${2} TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR /usr/bin/env bash -lc '$BIN/team-librarian'
+# do-no-work team miner (weekly on Sunday at ${6:-03:30})
+${5:-30 3 * * 0} TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR /usr/bin/env bash -lc '$BIN/team-miner'
 EOF
 }
 
@@ -297,7 +327,11 @@ check "only the dispatch service keeps detached runs alive after the tick" eq "$
 check "KillMode=process sits in the dispatch service" \
   has "$(out_block dnw-team-dispatch.service)" "KillMode=process"
 check "the librarian service keeps the default kill mode" lacks "$(out_block dnw-team-librarian.service)" "KillMode"
-check "units pin TEAM_CONFIG_DIR" eq "$(printf '%s\n' "$OUT" | grep -c "^Environment=TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR$")" 2
+check "miner timer fires weekly on Sunday at 03:30" has "$(out_block dnw-team-miner.timer)" "OnCalendar=Sun *-*-* 03:30:00"
+check "miner timer is persistent" has "$(out_block dnw-team-miner.timer)" "Persistent=true"
+check "the miner service keeps the default kill mode" lacks "$(out_block dnw-team-miner.service)" "KillMode"
+check "the miner service runs team-miner" has "$(out_block dnw-team-miner.service)" "$BIN/team-miner"
+check "units pin TEAM_CONFIG_DIR" eq "$(printf '%s\n' "$OUT" | grep -c "^Environment=TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR$")" 3
 cfg '. + {scheduler: "systemd", dispatch_every_minutes: 7, librarian_at: "04:05"}'
 run "$SCHEDULE" print
 check "intervals come from config" eq "$OUT" "$(expected_systemd 7 04:05)"
@@ -312,6 +346,8 @@ cfg '. + {scheduler: "launchd"}'
 run "$SCHEDULE" print
 check "print launchd exits 0" eq "$RC" 0
 check "print launchd matches the expected plists" eq "$OUT" "$(expected_launchd 10 2 30)"
+check "the miner plist runs weekly on Sunday" has "$(out_block team-miner.plist)" "<key>Weekday</key>
+    <integer>0</integer>"
 check "print launchd writes no files" eq "$(files_under "$HOME")" ""
 check "print launchd creates no state dir" test ! -e "$TEAM_STATE_DIR"
 check "only the dispatch plist abandons its process group" eq "$(printf '%s\n' "$OUT" | grep -c '<key>AbandonProcessGroup</key>')" 1
@@ -329,6 +365,7 @@ cfg '. + {scheduler: "cron"}'
 run "$SCHEDULE" print
 check "print cron exits 0" eq "$RC" 0
 check "print cron matches the expected lines" eq "$OUT" "$(expected_cron '*/10 * * * *' '30 2 * * *' '10 minutes' '02:30')"
+check "the miner cron line runs on Sunday" has "$OUT" "30 3 * * 0 TEAM_CONFIG_DIR="
 check "print cron never touches the crontab" test ! -e "$FAKE_INVOKED"
 cfg '. + {scheduler: "cron", dispatch_every_minutes: 15, librarian_at: "04:05"}'
 run "$SCHEDULE" print
@@ -388,14 +425,16 @@ fresh
 cfg '. + {scheduler: "systemd"}'
 FAKE_LINGER=no run "$SCHEDULE" install
 check "install systemd exits 0" eq "$RC" 0
-check "install writes exactly four units" eq "$(files_under "$UNIT_DIR" | wc -l | tr -d ' ')" 4
+check "install writes exactly six units" eq "$(files_under "$UNIT_DIR" | wc -l | tr -d ' ')" 6
 check "dispatch timer file has the expected text" \
   eq "$(cat "$UNIT_DIR/dnw-team-dispatch.timer")" "$(unit_block dnw-team-dispatch.timer)"
 check "librarian service file has the expected text" \
   eq "$(cat "$UNIT_DIR/dnw-team-librarian.service")" "$(unit_block dnw-team-librarian.service)"
+check "miner timer file has the expected text" \
+  eq "$(cat "$UNIT_DIR/dnw-team-miner.timer")" "$(unit_block dnw-team-miner.timer)"
 check "systemctl is called with daemon-reload then enable --now" \
   eq "$(calls systemctl)" "systemctl --user daemon-reload
-systemctl --user enable --now dnw-team-dispatch.timer dnw-team-librarian.timer"
+systemctl --user enable --now dnw-team-dispatch.timer dnw-team-librarian.timer dnw-team-miner.timer"
 check "every systemctl call is per user" eq "$(calls systemctl | grep -vc '^systemctl --user ')" 0
 check "missing linger prints the hint" has "$ERR" 'loginctl enable-linger'
 check "the linger command is never run" lacks "$(calls loginctl)" "enable-linger"
@@ -403,7 +442,7 @@ before="$(cat "$UNIT_DIR"/* | cksum)"
 FAKE_LINGER=yes run "$SCHEDULE" install
 check "enabled linger prints no hint" lacks "$ERR" "enable-linger"
 check "install is idempotent: units unchanged" eq "$(cat "$UNIT_DIR"/* | cksum)" "$before"
-check "install is idempotent: still four files" eq "$(files_under "$UNIT_DIR" | wc -l | tr -d ' ')" 4
+check "install is idempotent: still six files" eq "$(files_under "$UNIT_DIR" | wc -l | tr -d ' ')" 6
 check "install reports unchanged units on rerun" has "$OUT" "unchanged"
 check "install rerun repeats the same systemctl calls" \
   eq "$(calls systemctl | wc -l | tr -d ' ')" 4
@@ -418,6 +457,12 @@ check "the missing script is named" has "$ERR" "$BIN/team-librarian"
 check "nothing is written when a script is missing" eq "$(files_under "$HOME")" ""
 check "nothing is enabled when a script is missing" eq "$(calls systemctl)" ""
 mv "$BIN/team-librarian.off" "$BIN/team-librarian"
+mv "$BIN/team-miner" "$BIN/team-miner.off"
+run "$SCHEDULE" install
+check "install refuses when team-miner is missing" eq "$RC" 1
+check "the missing miner script is named" has "$ERR" "$BIN/team-miner"
+check "nothing is written when team-miner is missing" eq "$(files_under "$HOME")" ""
+mv "$BIN/team-miner.off" "$BIN/team-miner"
 FAKE_SYSTEMCTL_RC=1 run "$SCHEDULE" install
 check "a failing systemctl fails the install" eq "$RC" 1
 check "the failing call is named" has "$ERR" "daemon-reload"
@@ -438,6 +483,7 @@ check "remove exits 0" eq "$RC" 0
 check "remove disables each timer, then reloads" \
   eq "$(calls systemctl)" "systemctl --user disable --now dnw-team-dispatch.timer
 systemctl --user disable --now dnw-team-librarian.timer
+systemctl --user disable --now dnw-team-miner.timer
 systemctl --user daemon-reload"
 check "remove deletes the unit files" eq "$(files_under "$UNIT_DIR")" ""
 : >"$FAKE_LOG"
@@ -451,17 +497,21 @@ fresh
 cfg '. + {scheduler: "launchd"}'
 run "$SCHEDULE" install
 check "install launchd exits 0" eq "$RC" 0
-check "install writes two plists" \
+check "install writes three plists" \
   eq "$(files_under "$AGENT_DIR")" "$AGENT_DIR/dev.do-no-work.team-dispatch.plist
-$AGENT_DIR/dev.do-no-work.team-librarian.plist"
+$AGENT_DIR/dev.do-no-work.team-librarian.plist
+$AGENT_DIR/dev.do-no-work.team-miner.plist"
 check "dispatch plist has the expected text" eq "$(cat "$AGENT_DIR/dev.do-no-work.team-dispatch.plist")" "$(dispatch_plist 10)"
 check "librarian plist has the expected text" eq "$(cat "$AGENT_DIR/dev.do-no-work.team-librarian.plist")" "$(librarian_plist 2 30)"
+check "miner plist has the expected text" eq "$(cat "$AGENT_DIR/dev.do-no-work.team-miner.plist")" "$(miner_plist 3 30)"
+check "miner plist is valid" lint_plist "$AGENT_DIR/dev.do-no-work.team-miner.plist"
 check "dispatch plist is valid" lint_plist "$AGENT_DIR/dev.do-no-work.team-dispatch.plist"
 check "librarian plist is valid" lint_plist "$AGENT_DIR/dev.do-no-work.team-librarian.plist"
 check "the log directory exists for launchd" test -d "$TEAM_STATE_DIR"
 check "bootstrap is called for each plist in the user domain" \
   eq "$(calls launchctl | grep '^launchctl bootstrap')" "launchctl bootstrap gui/$UIDN $AGENT_DIR/dev.do-no-work.team-dispatch.plist
-launchctl bootstrap gui/$UIDN $AGENT_DIR/dev.do-no-work.team-librarian.plist"
+launchctl bootstrap gui/$UIDN $AGENT_DIR/dev.do-no-work.team-librarian.plist
+launchctl bootstrap gui/$UIDN $AGENT_DIR/dev.do-no-work.team-miner.plist"
 check "a first install boots nothing out" eq "$(calls launchctl | grep -c '^launchctl bootout')" 0
 check "install launchd runs no systemctl" eq "$(calls systemctl)" ""
 before="$(cat "$AGENT_DIR"/* | cksum)"
@@ -473,23 +523,26 @@ check "launchd rerun boots out the loaded agents before bootstrapping" \
   eq "$(calls launchctl | grep -E '^launchctl (bootout|bootstrap)')" "launchctl bootout gui/$UIDN/dev.do-no-work.team-dispatch
 launchctl bootstrap gui/$UIDN $AGENT_DIR/dev.do-no-work.team-dispatch.plist
 launchctl bootout gui/$UIDN/dev.do-no-work.team-librarian
-launchctl bootstrap gui/$UIDN $AGENT_DIR/dev.do-no-work.team-librarian.plist"
+launchctl bootstrap gui/$UIDN $AGENT_DIR/dev.do-no-work.team-librarian.plist
+launchctl bootout gui/$UIDN/dev.do-no-work.team-miner
+launchctl bootstrap gui/$UIDN $AGENT_DIR/dev.do-no-work.team-miner.plist"
 : >"$FAKE_LOG"
 run "$SCHEDULE" status
-check "status reports both agents loaded" eq "$(printf '%s\n' "$OUT" | grep -c ': loaded')" 2
+check "status reports all three agents loaded" eq "$(printf '%s\n' "$OUT" | grep -c ': loaded')" 3
 : >"$FAKE_LOG"
 run "$SCHEDULE" remove
 check "remove launchd exits 0" eq "$RC" 0
-check "remove boots out both agents" \
+check "remove boots out all three agents" \
   eq "$(calls launchctl | grep '^launchctl bootout')" "launchctl bootout gui/$UIDN/dev.do-no-work.team-dispatch
-launchctl bootout gui/$UIDN/dev.do-no-work.team-librarian"
+launchctl bootout gui/$UIDN/dev.do-no-work.team-librarian
+launchctl bootout gui/$UIDN/dev.do-no-work.team-miner"
 check "remove deletes the plists" eq "$(files_under "$AGENT_DIR")" ""
 : >"$FAKE_LOG"
 run "$SCHEDULE" remove
 check "second remove exits 0" eq "$RC" 0
 check "second remove boots nothing out" eq "$(calls launchctl | grep -c '^launchctl bootout')" 0
 run "$SCHEDULE" status
-check "status reports both agents not loaded" eq "$(printf '%s\n' "$OUT" | grep -c 'not loaded')" 2
+check "status reports all three agents not loaded" eq "$(printf '%s\n' "$OUT" | grep -c 'not loaded')" 3
 
 echo "-- install launchd: failures"
 fresh
@@ -505,6 +558,7 @@ cfg '. + {scheduler: "cron"}'
 run "$SCHEDULE" install
 check "install cron exits 0" eq "$RC" 0
 check "install cron prints the crontab lines" has "$OUT" "30 2 * * * TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR"
+check "install cron prints the weekly miner line" has "$OUT" "30 3 * * 0 TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR"
 check "install cron says it does not edit the crontab" has "$ERR" "never edits the crontab"
 check "install cron writes no files" eq "$(files_under "$HOME")" ""
 check "install cron leaves the crontab alone" test ! -e "$FAKE_INVOKED"
@@ -516,6 +570,41 @@ check "status cron exits 0" eq "$RC" 0
 check "status cron says cron is not managed" has "$OUT" "not managed"
 check "cron subcommands never touch the crontab" test ! -e "$FAKE_INVOKED"
 check "cron subcommands call no service manager" eq "$(cat "$FAKE_LOG")" ""
+
+echo "-- miner time"
+fresh
+cfg '. + {scheduler: "systemd"}'
+printf '%s\n' '{"miner_at":"05:15"}' >"$TEAM_CONFIG_DIR/miner.json"
+run "$SCHEDULE" print
+check "miner_at sets the systemd miner timer" eq "$OUT" "$(expected_systemd 10 02:30 05:15)"
+check "miner_at leaves the librarian time alone" has "$OUT" "OnCalendar=*-*-* 02:30:00"
+printf '%s\n' '{"window_days":14,"projects_dir":"~/x"}' >"$TEAM_CONFIG_DIR/miner.json"
+run "$SCHEDULE" print
+check "a miner.json without miner_at keeps the default time" eq "$OUT" "$(expected_systemd 10 02:30 03:30)"
+printf '%s\n' '{"miner_at":"05:15"}' >"$TEAM_CONFIG_DIR/miner.json"
+cfg '. + {scheduler: "launchd"}'
+run "$SCHEDULE" print
+check "miner_at sets the launchd plist" eq "$OUT" "$(expected_launchd 10 2 30 5 15)"
+cfg '. + {scheduler: "cron"}'
+run "$SCHEDULE" print
+check "miner_at sets the cron line" eq "$OUT" "$(expected_cron '*/10 * * * *' '30 2 * * *' '10 minutes' '02:30' '15 5 * * 0' '05:15')"
+cfg '. + {scheduler: "systemd"}'
+for bad in '"25:00"' '"5:15"' '"05:60"' '515' '"05:15 "' '{}'; do
+  printf '{"miner_at":%s}\n' "$bad" >"$TEAM_CONFIG_DIR/miner.json"
+  fresh
+  run "$SCHEDULE" install
+  check "invalid miner_at $bad exits 2" eq "$RC" 2
+  check "invalid miner_at $bad names the key" has "$ERR" "miner_at"
+  check "invalid miner_at $bad writes and enables nothing" eq "$(files_under "$HOME")$(calls systemctl)" ""
+done
+printf '%s\n' '{"miner_at":' >"$TEAM_CONFIG_DIR/miner.json"
+run "$SCHEDULE" print
+check "a miner.json that is not JSON exits 2" eq "$RC" 2
+check "a miner.json that is not JSON is named" has "$ERR" "miner.json"
+printf '%s\n' '[1]' >"$TEAM_CONFIG_DIR/miner.json"
+run "$SCHEDULE" print
+check "a miner.json that is not an object exits 2" eq "$RC" 2
+mv "$TEAM_CONFIG_DIR/miner.json" "$TMP/miner.json.off"
 
 echo "-- one config, three hosts"
 fresh
