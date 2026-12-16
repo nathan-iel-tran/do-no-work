@@ -46,7 +46,7 @@ G="$FAKE/gh"
 fk() { printf '%s__%s' "${1%%/*}" "${1#*/}"; }
 jarr() { printf '%s\n' "$@" | jq -R . | jq -sc 'map(select(length > 0))'; }
 die() { echo "$1" >&2; exit "${2:-1}"; }
-repo="" owner="" body="" pos=() add=() del=()
+repo="" owner="" body="" pos=() add=() del=() kv=()
 while [ $# -gt 0 ]; do
   case "$1" in
     -R) repo="$2"; shift 2 ;;
@@ -55,6 +55,7 @@ while [ $# -gt 0 ]; do
     --remove-label) del+=("$2"); shift 2 ;;
     --body) body="$2"; shift 2 ;;
     --body-file) body="$(cat "$2")"; shift 2 ;;
+    -f | -F) kv+=("$2"); shift 2 ;;
     --json | --limit | --state | --sort | --order | --color | --description | --jq | -q | -H | --label) shift 2 ;;
     --paginate | --force) shift ;;
     *) pos+=("$1"); shift ;;
@@ -77,6 +78,9 @@ case "${pos[0]:-}" in
       edit)
         [ ! -f "$G/edit_fail_$(fk "$repo")__$n" ] || die "gh: HTTP 500"
         [ ! -f "$G/edit_noop_$(fk "$repo")__$n" ] || exit 0
+        if [ -f "$G/edit_race_$(fk "$repo")__$n" ]; then
+          jq -c '.body = "EDITED DURING THE CLAIM" | .lastEditedAt = "2999-01-01T00:00:00Z"' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+        fi
         jq -c --argjson add "$(jarr "${add[@]:-}")" --argjson del "$(jarr "${del[@]:-}")" \
           '.labels = (((.labels | map(select(.name as $x | $del | index($x) | not))) + ($add | map({name: .}))) | unique_by(.name))' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
         ;;
@@ -111,6 +115,13 @@ case "${pos[0]:-}" in
   api)
     path="${pos[1]:-}"
     case "$path" in
+      graphql)
+        gq() { local e; for e in "${kv[@]}"; do case "$e" in "$1="*) printf '%s' "${e#*=}"; return ;; esac; done; }
+        k="$(gq owner)__$(gq name)__$(gq number)"
+        [ ! -f "$G/graphql_fail_$k" ] || die "gh: HTTP 502"
+        [ ! -f "$G/graphql_garbage_$k" ] || { echo '{"data":{"repository":{"issue":{"title":"t"}}}}'; exit 0; }
+        jq -c '{data: {repository: {issue: {title, body, lastEditedAt: (.lastEditedAt // null)}}}}' "$G/issues/$k.json" || die "gh: Could not resolve to an issue"
+        ;;
       repos/*/issues/*/events)
         k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/issues/([0-9]+)/events$#\1__\2__\3#')"
         [ ! -f "$G/events_fail_$k" ] || die "gh: HTTP 502"
@@ -232,27 +243,38 @@ add_events() {
     >"$FAKE/gh/events/$(rkey "$repo" "$n").json"
 }
 
-trusted_issue() { # repo n [labels] [title] [body]
+trusted_issue() {
   add_issue "$1" "$2" "${3:-ready}" "${4:-Issue $2}" "${5:-Do the thing}"
   add_events "$1" "$2" alice
 }
 
-add_pr() { # repo n body
+add_pr() {
   jq -nc --arg b "$3" '{body: $b, state: "OPEN"}' >"$FAKE/gh/prs/$(rkey "$1" "$2").json"
   printf 'diff --git a/x b/x\n+reviewme\n' >"$FAKE/gh/prs/$(rkey "$1" "$2").diff"
 }
 
-set_pr_state() { # repo n state
+set_pr_state() {
   local f
   f="$FAKE/gh/prs/$(rkey "$1" "$2").json"
   jq -c --arg s "$3" '.state = $s' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
 }
 
-set_issue_state() { # repo n state
+set_issue_state() {
   local f
   f="$FAKE/gh/issues/$(rkey "$1" "$2").json"
   jq -c --arg s "$3" '.state = $s' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
 }
+
+set_edited() {
+  local f
+  f="$FAKE/gh/issues/$(rkey "$1" "$2").json"
+  jq -c --arg t "$3" '.lastEditedAt = $t' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+}
+
+write_events() { printf '%s\n' "$3" >"$FAKE/gh/events/$(rkey "$1" "$2").json"; }
+
+label_event() { printf '{"event":"labeled","label":{"name":"ready"},"actor":{"login":"%s"},"created_at":"%s"}' "$1" "$2"; }
+rename_event() { printf '{"event":"renamed","actor":{"login":"mallory"},"rename":{"from":"a","to":"b"},"created_at":"%s"}' "$1"; }
 
 GOOD_BODY=$'## Summary\nDid it\n\n## Lessons\n- one fact'
 
@@ -290,7 +312,7 @@ gone() { ! alive_pid "$1"; }
 detached() { ! git -C "$1" symbolic-ref -q HEAD >/dev/null; }
 never_ready() { ! grep -qF -- '--add-label ready' "$FAKE/gh/calls.log"; }
 
-live_run() { # repo n : a record with a live pid, as an earlier tick would leave
+live_run() {
   local k
   k="$(rkey "$1" "$2")"
   mkdir -p "$TEAM_STATE_DIR/runs"
@@ -402,6 +424,125 @@ tick
 check "no events at all: skipped" eq "$(nclaude eng)" 0
 check "no events at all: no edit" eq "$(ncalls 'issue edit')" 0
 check "no events at all: tick exits 0" eq "$RC" 0
+
+echo "-- trust: approval is bound to the issue text"
+new_env
+trusted_issue o/app 1 ready
+set_edited o/app 1 2026-01-01T00:20:00Z
+write_events o/app 1 "[$(label_event alice 2026-01-01T00:10:00Z)]"
+tick
+check "edited after the label: tick exits 0" eq "$RC" 0
+check "edited after the label: no engineer started" eq "$(nclaude eng)" 0
+check "edited after the label: no label edit" eq "$(ncalls 'issue edit')" 0
+check "edited after the label: issue keeps ready" eq "$(labels_of o/app 1)" ready
+check "edited after the label: no record written" test ! -e "$TEAM_STATE_DIR/runs/o__app__1.json"
+check "edited after the label: no worktree" test ! -e "$TEAM_STATE_DIR/worktrees/o__app__1"
+check "edited after the label: skip logged with the issue" has "$ERR" 'o/app#1'
+check "edited after the label: skip says it was edited" has "$ERR" 'edited after'
+
+new_env
+trusted_issue o/app 1 ready
+set_edited o/app 1 2026-01-01T00:05:00Z
+write_events o/app 1 "[$(label_event alice 2026-01-01T00:10:00Z)]"
+tick
+check "edited before the label: dispatched" eq "$(nclaude eng)" 1
+check "edited before the label: claimed" has "$(labels_of o/app 1)" claimed:eng
+
+new_env
+trusted_issue o/app 1 ready
+tick
+check "never edited: dispatched" eq "$(nclaude eng)" 1
+check "never edited: edit time asked once" eq "$(ncalls 'api graphql')" 1
+
+new_env
+trusted_issue o/app 1 ready
+set_edited o/app 1 2026-01-01T00:10:00Z
+write_events o/app 1 "[$(label_event alice 2026-01-01T00:10:00Z)]"
+tick
+check "edited in the same second as the label: skipped" eq "$(nclaude eng)" 0
+
+new_env
+trusted_issue o/app 1 ready
+set_edited o/app 1 2026-01-01T00:20:00Z
+write_events o/app 1 "[$(label_event alice 2026-01-01T00:10:00Z),$(label_event alice 2026-01-01T00:30:00Z)]"
+tick
+check "re-labelled by an allowed actor after the edit: dispatched" eq "$(nclaude eng)" 1
+
+new_env
+trusted_issue o/app 1 ready
+set_edited o/app 1 2026-01-01T00:20:00Z
+write_events o/app 1 "[$(label_event alice 2026-01-01T00:10:00Z),$(label_event mallory 2026-01-01T00:30:00Z)]"
+tick
+check "re-labelled by an outsider after the edit: skipped" eq "$(nclaude eng)" 0
+
+new_env
+trusted_issue o/app 1 ready
+write_events o/app 1 "[$(label_event alice 2026-01-01T00:10:00Z),$(rename_event 2026-01-01T00:20:00Z)]"
+tick
+check "renamed after the label: skipped" eq "$(nclaude eng)" 0
+check "renamed after the label: no label edit" eq "$(ncalls 'issue edit')" 0
+check "renamed after the label: skip says it was edited" has "$ERR" 'edited after'
+
+new_env
+trusted_issue o/app 1 ready
+write_events o/app 1 "[$(rename_event 2026-01-01T00:05:00Z),$(label_event alice 2026-01-01T00:10:00Z)]"
+tick
+check "renamed before the label: dispatched" eq "$(nclaude eng)" 1
+
+new_env
+trusted_issue o/app 1 ready
+write_events o/app 1 "[$(label_event alice 2026-01-01T00:10:00Z),$(rename_event 2026-01-01T00:20:00Z),$(label_event alice 2026-01-01T00:30:00Z)]"
+tick
+check "renamed, then re-labelled by an allowed actor: dispatched" eq "$(nclaude eng)" 1
+
+new_env
+trusted_issue o/app 1 ready
+: >"$FAKE/gh/graphql_fail_o__app__1"
+tick
+check "edit time API error: skipped" eq "$(nclaude eng)" 0
+check "edit time API error: no label edit" eq "$(ncalls 'issue edit')" 0
+check "edit time API error: issue keeps ready" eq "$(labels_of o/app 1)" ready
+check "edit time API error: tick exits 1" eq "$RC" 1
+check "edit time API error: logged" has "$ERR" 'o/app#1'
+
+new_env
+trusted_issue o/app 1 ready
+: >"$FAKE/gh/graphql_garbage_o__app__1"
+tick
+check "edit time missing from the answer: skipped" eq "$(nclaude eng)" 0
+check "edit time missing from the answer: no label edit" eq "$(ncalls 'issue edit')" 0
+check "edit time missing from the answer: tick exits 1" eq "$RC" 1
+
+new_env
+trusted_issue o/app 1 ready
+set_edited o/app 1 not-a-date
+tick
+check "unparseable edit time: skipped" eq "$(nclaude eng)" 0
+check "unparseable edit time: tick exits 1" eq "$RC" 1
+
+new_env
+add_issue o/app 1 ready
+add_events o/app 1 mallory
+tick
+check "outsider: edit time is not fetched" eq "$(ncalls 'api graphql')" 0
+
+new_env
+trusted_issue o/app 1 ready
+set_edited o/app 1 2026-01-01T00:20:00Z
+write_events o/app 1 "[$(label_event alice 2026-01-01T00:10:00Z)]"
+tick --dry-run
+check "dry run: edited after the label is not listed" lacks "$OUT" 'would claim'
+tick --once o/app#1
+check "--once: edited after the label is skipped" eq "$(nclaude eng)" 0
+
+new_env
+trusted_issue o/app 1 ready "Fix the bug" "Original body"
+: >"$FAKE/gh/edit_race_o__app__1"
+tick
+check "edit during the claim: engineer started" eq "$(nclaude eng)" 1
+race_md="$TEAM_STATE_DIR/worktrees/o__app__1/.claude/team/issue.md"
+check "edit during the claim: issue file holds the approved body" grep -qF -- 'Original body' "$race_md"
+check "edit during the claim: issue file lacks the edited body" test -z "$(grep -F -- 'EDITED DURING THE CLAIM' "$race_md" || true)"
 
 echo "-- trust: issue and repo filters"
 new_env

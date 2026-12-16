@@ -27,7 +27,7 @@ The team scripts and hooks SHALL read their settings only from `config.json` in 
 - **THEN** `team_repo_allowed o/team-config` fails even though `o/*` is allowed
 
 ### Requirement: Dispatch only on a trusted ready label
-`team-dispatch` SHALL consider only open issues labelled `ready` in allowed repos, found with `gh search issues` across `owners`, and SHALL skip issues also labelled `epic`, `claimed:eng` or `needs-human`. Before claiming, it SHALL read the issue's events and dispatch only when the most recent `labeled` event for `ready` was made by an actor in `label_actors` (case-insensitive). A missing event, a different actor or an API error SHALL skip the issue with a log line.
+`team-dispatch` SHALL consider only open issues labelled `ready` in allowed repos, found with `gh search issues` across `owners`, and SHALL skip issues also labelled `epic`, `claimed:eng` or `needs-human`. Before claiming, it SHALL read the issue's events and dispatch only when the most recent `labeled` event for `ready` was made by an actor in `label_actors` (case-insensitive). A missing event, a different actor or an API error SHALL skip the issue with a log line. Approval SHALL be bound to the issue text: `team-dispatch` SHALL skip, with a log line and without changing labels, an issue whose body was last edited (GraphQL `lastEditedAt`) at or after that `labeled` event, whose title was renamed at or after it, or whose edit time cannot be read or parsed. A trusted actor labelling `ready` again SHALL approve the current text. The engineer's issue file SHALL be written from the title and body read with the edit time, not from a later read.
 
 #### Scenario: Ready label from an outsider
 - **WHEN** an issue in an allowed repo carries `ready` and its last `ready` labeled event's actor is not in `label_actors`
@@ -40,6 +40,30 @@ The team scripts and hooks SHALL read their settings only from `config.json` in 
 #### Scenario: Re-labelled by an outsider
 - **WHEN** an allowed actor applied `ready`, it was removed, and an outsider applied it again
 - **THEN** the issue is skipped
+
+#### Scenario: Body edited after the ready label
+- **WHEN** an allowed actor applied `ready` and the issue body was edited after that event
+- **THEN** no engineer runs, no label changes and the tick logs that the issue was edited after `ready`
+
+#### Scenario: Body edited before the ready label
+- **WHEN** the issue body was last edited before the allowed actor's `ready` event
+- **THEN** the issue is claimed and one engineer run starts
+
+#### Scenario: Title renamed after the ready label
+- **WHEN** the issue was renamed after the allowed actor's `ready` event
+- **THEN** the issue is skipped
+
+#### Scenario: Re-approved after an edit
+- **WHEN** the issue was edited after an allowed actor's `ready` event and an allowed actor labelled `ready` again
+- **THEN** the issue is claimed
+
+#### Scenario: Edit time unreadable
+- **WHEN** the edit time request fails or its answer lacks the edit time
+- **THEN** the issue is skipped, the tick logs an error and exits 1, and no label changes
+
+#### Scenario: Edited while being claimed
+- **WHEN** the body is edited after the edit time was read and before the claim finishes
+- **THEN** the engineer's issue file holds the body that was approved
 
 #### Scenario: Epic issue
 - **WHEN** an issue carries both `ready` and `epic`

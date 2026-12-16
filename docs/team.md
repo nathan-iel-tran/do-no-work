@@ -65,6 +65,7 @@ The dispatcher removes `ready` when it claims an issue and never adds it back. T
 Anyone can open an issue or add text to one in a public repo, so label presence is never trusted.
 
 - **Label actor.** Before every dispatch the dispatcher reads the issue's events and requires that the most recent `ready` label was applied by a login in `label_actors`. No event, another actor or an API error skips the issue.
+- **Approval is bound to the text.** An issue whose body was edited, or whose title was renamed, at or after that `ready` label is skipped, so an author cannot swap the text after you approved it. An edit time the dispatcher cannot read also skips it. Label `ready` again to approve the new text. The engineer receives the text that was checked, not a later copy.
 - **Untrusted text.** Issue text and PR diffs reach a model only as a file between per-run random fence lines, with a fixed preamble saying it is data. The prompt itself never carries issue text. A body that contains the fence fails the run.
 - **No label or merge power.** The engineer's settings deny `gh pr merge`, `gh issue edit`, `gh pr edit`, `gh label`, `gh api` and force pushes, and runs under `--permission-mode dontAsk` with an explicit tool allowlist. A denied tool ends the run as `blocked` instead of hanging. Engineers cannot edit labels or merge; only the dispatcher and you can.
 - **Your guards still apply.** The autonomy dial, push guard, merge gate and secrets hooks load in headless runs, so "go less" also stops engineers from pushing.
