@@ -20,7 +20,7 @@ Files: `scripts/claude-review-lib/second-plan.sh` (new), `scripts/claude-review-
 - [x] 2.3 Test chunks: packing by `chunk_lines` and `chunk_bytes`; a 700-line hunk split into slices whose `{old,new}` starts and counts reproduce every real entry; deletions-then-additions slices; header-only chunk for a no-line target; ids `c1..cN` in path then hunk order
 - [x] 2.4 Test batches: `batch_chunks` packing, ids `b1..bM`, `max_turns` formula, limit at exactly `max_batches` and one over
 - [x] 2.5 Test mode: `shadow`; `enforce` with a matching record; `enforce` with `{}`, a digest mismatch or `passed < total` gives shadow plus `enforce_unverified`
-- [x] 2.6 Test `second_config_digest`: unchanged by edits to other jobs; changed by edits to the `second-analyze` job, `second_check.model` or `scripts/claude-review-show.sh`; `second_eval_ok` per the design
+- [x] 2.6 Test `second_config_digest`: unchanged by edits to other jobs; changed by edits to the `second-analyze` job, any `second_check` key but `mode` (model, `resolvable`, limits), `scripts/claude-review-show.sh`, `second-plan.sh` or `second-plan.jq`; `second_eval_ok` per the design
 - [x] 2.7 Implement: pure functions, no `gh`, plan JSON exactly as in the design, model string checked against `^[A-Za-z0-9._-]+$`
 
 ## WP3. Wrapper `chunk` mode and its coverage credit

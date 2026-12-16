@@ -49,7 +49,7 @@ jobs:
     steps:
       - run: echo check
 YAML
-  cp "$LIB/default-policy.json" "$1/scripts/claude-review-lib/default-policy.json"
+  cp "$LIB/default-policy.json" "$LIB/second-plan.sh" "$LIB/second-plan.jq" "$1/scripts/claude-review-lib/"
   printf '#!/bin/bash\necho show\n' > "$1/scripts/claude-review-show.sh"
   echo '{}' > "$1/scripts/claude-review-lib/second-check-eval.json"
 }
@@ -222,6 +222,19 @@ eq "eligibility: more lines than every chunk can hold is too_large" too_large "$
 
 fix "$T2_ONE" t2
 eq "eligibility: unchunkable and too_large are not blamed together on a fitting PR" shadow "$(jr "$(plan)" .mode)"
+
+leftovers() { find "$TMP/scratch" -mindepth 1 | wc -l | tr -d ' '; }
+mkdir -p "$TMP/scratch"
+TMPDIR="$TMP/scratch" plan > /dev/null
+eq "cleanup: a plan leaves no temporary directory" 0 "$(leftovers)"
+TMPDIR="$TMP/scratch" SECOND_CHECK_WORKFLOW=0 plan > /dev/null
+eq "cleanup: a silent skip leaves no temporary directory" 0 "$(leftovers)"
+TMPDIR="$TMP/scratch" FIRST_MODEL=claude-opus-5-5 plan > /dev/null
+eq "cleanup: a skip leaves no temporary directory" 0 "$(leftovers)"
+TMPDIR="$TMP/scratch" FIRST_MODEL=x SECOND_CHECK_WORKFLOW=1 second_plan 'not json' '[]' "$P0" '{}' > /dev/null
+eq "cleanup: an error leaves no temporary directory" 0 "$(leftovers)"
+eq "cleanup: no temporary directory is an error result, not silence" 'skip,error,1' "$(R=$(TMPDIR="$TMP/none" plan 2> /dev/null); rc=$?; echo "$(jr "$R" '[.mode, .reasons[0].code] | join(",")'),$rc")"
+eq "cleanup: the scratch directory was in use (mktemp honours TMPDIR)" 0 "$(TMPDIR="$TMP/scratch" bash -c 'd=$(mktemp -d); case "$d" in "'"$TMP"'/scratch/"*) echo 0;; *) echo 1;; esac')"
 
 expect_error() {
   local r rc
@@ -514,9 +527,27 @@ sed 's/runs-on: ubuntu-latest/runs-on: ubuntu-latest/' "$ROOT/.github/workflows/
 cp "$LIB/default-policy.json" "$TMP/copy/scripts/claude-review-lib/default-policy.json"
 jq '.second_check.model = "claude-opus-5-6"' "$LIB/default-policy.json" > "$TMP/copy/scripts/claude-review-lib/default-policy.json"
 check "digest: changing second_check.model changes it" "[ '$D0' != \"\$(second_config_digest '$TMP/copy')\" ]"
-jq '.second_check.chunk_lines = 200' "$LIB/default-policy.json" > "$TMP/copy/scripts/claude-review-lib/default-policy.json"
-eq "digest: changing another policy key does not change it" "$D0" "$(second_config_digest "$TMP/copy")"
+for edit in '.second_check.chunk_lines = 200' '.second_check.chunk_bytes = 10000' '.second_check.batch_chunks = 4' '.second_check.max_batches = 17' \
+  '.second_check.turns_per_chunk = 4' '.second_check.base_turns = 11' '.second_check.resolvable += ["important"]' \
+  '.second_check.resolvable = ["t2", "unseen"]' '.second_check.resolvable = ["size", "unseen", "t2"]' '.second_check.extra = 1'; do
+  jq "$edit" "$LIB/default-policy.json" > "$TMP/copy/scripts/claude-review-lib/default-policy.json"
+  check "digest: the policy edit '$edit' changes it" "[ '$D0' != \"\$(second_config_digest '$TMP/copy')\" ]"
+done
+jq '.second_check.mode = "enforce"' "$LIB/default-policy.json" > "$TMP/copy/scripts/claude-review-lib/default-policy.json"
+eq "digest: the mode, which a repo sets, does not change it" "$D0" "$(second_config_digest "$TMP/copy")"
+jq '.max_changed_lines = 5 | .t2 += ["x/**"]' "$LIB/default-policy.json" > "$TMP/copy/scripts/claude-review-lib/default-policy.json"
+eq "digest: keys outside second_check do not change it" "$D0" "$(second_config_digest "$TMP/copy")"
+jq '.second_check |= (to_entries | reverse | from_entries)' "$LIB/default-policy.json" > "$TMP/copy/scripts/claude-review-lib/default-policy.json"
+eq "digest: the reordered policy really lists second_check keys backwards" '"base_turns"' "$(jq -c '.second_check | keys_unsorted | .[0]' "$TMP/copy/scripts/claude-review-lib/default-policy.json")"
+eq "digest: the order of second_check keys does not change it" "$D0" "$(second_config_digest "$TMP/copy")"
 cp "$LIB/default-policy.json" "$TMP/copy/scripts/claude-review-lib/default-policy.json"
+for f in second-plan.sh second-plan.jq; do
+  { cat "$ROOT/scripts/claude-review-lib/$f"; echo; } > "$TMP/copy/scripts/claude-review-lib/$f"
+  check "digest: editing the planner file $f changes it" "[ '$D0' != \"\$(second_config_digest '$TMP/copy')\" ]"
+  check "digest: with $f missing there is no digest" "mv '$TMP/copy/scripts/claude-review-lib/$f' '$TMP/$f.gone' && ! second_config_digest '$TMP/copy' > /dev/null"
+  cp "$ROOT/scripts/claude-review-lib/$f" "$TMP/copy/scripts/claude-review-lib/$f"
+done
+eq "digest: restoring the planner files restores it" "$D0" "$(second_config_digest "$TMP/copy")"
 printf '#!/bin/bash\necho show changed\n' > "$TMP/copy/scripts/claude-review-show.sh"
 check "digest: changing the show script changes it" "[ '$D0' != \"\$(second_config_digest '$TMP/copy')\" ]"
 check "digest: no second-analyze job means no digest" "! second_config_digest '$NOJOB' > /dev/null"
@@ -534,6 +565,16 @@ check "digest: a trailing comment on the job key still finds the job" "second_co
 write_record "$D0" 21 21
 check "eval_ok: a matching record with passed == total > 0 holds" "second_eval_ok '$ROOT'"
 check "eval_ok: the root defaults to CR_TOOLS_ROOT" "second_eval_ok"
+STALE_N=0
+for edit in '.second_check.resolvable += ["important"]' '.second_check.chunk_lines = 301' '.second_check.max_batches = 17'; do
+  STALE_N=$((STALE_N + 1))
+  STALE="$TMP/stale$STALE_N"
+  cp -R "$ROOT" "$STALE"
+  jq "$edit" "$LIB/default-policy.json" > "$STALE/scripts/claude-review-lib/default-policy.json"
+  check "eval_ok: a record made before the policy edit '$edit' no longer holds" "! second_eval_ok '$STALE'"
+  eq "mode: enforce with a record made before '$edit' runs as shadow" 'shadow,enforce_unverified' \
+    "$(jr "$(CR_TOOLS_ROOT=$STALE POLICY=$ENF plan)" '[.mode, .reasons[0].code] | join(",")')"
+done
 write_record "$D0" 20 21
 check "eval_ok: passed below total does not hold" "! second_eval_ok '$ROOT'"
 write_record "$D0" 0 0

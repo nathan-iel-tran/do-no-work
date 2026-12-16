@@ -28,18 +28,23 @@ second_analyze_block() {
 }
 
 second_config_digest() {
-  local root="${1:-$(second_tools_root)}" workflow show policy block model
+  local root="${1:-$(second_tools_root)}" lib workflow show block model limits
+  lib="$root/scripts/claude-review-lib"
   workflow="$root/.github/workflows/claude-review.yml"
   show="$root/scripts/claude-review-show.sh"
-  policy="$root/scripts/claude-review-lib/default-policy.json"
-  [ -f "$workflow" ] && [ -f "$show" ] && [ -f "$policy" ] || return 1
+  [ -f "$workflow" ] && [ -f "$show" ] && [ -f "$lib/default-policy.json" ] || return 1
+  [ -f "$lib/second-plan.sh" ] && [ -f "$lib/second-plan.jq" ] || return 1
   block=$(second_analyze_block "$workflow") || return 1
-  model=$(jq -r '.second_check.model | if type == "string" and length > 0 then . else empty end' "$policy") || return 1
+  model=$(jq -r '.second_check.model | if type == "string" and length > 0 then . else empty end' "$lib/default-policy.json") || return 1
   [ -n "$model" ] || return 1
-  printf 'job %s\nmodel %s\nshow %s\n' \
+  limits=$(jq -S -c '.second_check | if type == "object" then del(.mode) else error("second_check is not an object") end' "$lib/default-policy.json") || return 1
+  printf 'job %s\nmodel %s\nlimits %s\nshow %s\nplan_sh %s\nplan_jq %s\n' \
     "$(printf '%s\n' "$block" | second_sha256)" \
     "$(printf '%s' "$model" | second_sha256)" \
-    "$(second_sha256 < "$show")" | second_sha256
+    "$(printf '%s' "$limits" | second_sha256)" \
+    "$(second_sha256 < "$show")" \
+    "$(second_sha256 < "$lib/second-plan.sh")" \
+    "$(second_sha256 < "$lib/second-plan.jq")" | second_sha256
 }
 
 second_eval_ok() {
@@ -60,13 +65,12 @@ second_plan_error() {
      plan: null}'
 }
 
-second_plan() {
-  local dir root digest="" eval_ok=false mode out msg rc=0
-  dir=$(mktemp -d) || return 1
-  printf '%s' "$1" > "$dir/ledger.json"
-  printf '%s' "$2" > "$dir/files.json"
-  printf '%s' "$3" > "$dir/policy.json"
-  printf '%s' "$4" > "$dir/changes.json"
+second_plan_in() {
+  local dir="$1" root digest="" eval_ok=false mode out msg
+  printf '%s' "$2" > "$dir/ledger.json"
+  printf '%s' "$3" > "$dir/files.json"
+  printf '%s' "$4" > "$dir/policy.json"
+  printf '%s' "$5" > "$dir/changes.json"
   root=$(second_tools_root)
   digest=$(second_config_digest "$root" 2> /dev/null) || digest=""
   mode=$(jq -r '.second_check.mode // empty' "$dir/policy.json" 2> /dev/null) || mode=""
@@ -79,11 +83,20 @@ second_plan() {
     --arg first_model "${FIRST_MODEL:-}" --arg workflow "${SECOND_CHECK_WORKFLOW:-}" \
     --arg eval_ok "$eval_ok" --arg digest "$digest" 2> "$dir/err"); then
     printf '%s\n' "$out"
-  else
-    msg=$(head -n 1 "$dir/err" | cut -c1-200)
-    second_plan_error "$msg"
-    rc=1
+    return 0
   fi
+  msg=$(head -n 1 "$dir/err" | cut -c1-200)
+  second_plan_error "$msg"
+  return 1
+}
+
+second_plan() {
+  local dir rc=0
+  dir=$(mktemp -d) || {
+    second_plan_error "no temporary directory"
+    return 1
+  }
+  second_plan_in "$dir" "$@" || rc=$?
   rm -rf "$dir"
   return "$rc"
 }
