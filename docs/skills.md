@@ -214,6 +214,7 @@ Chief of staff for the [software team](team.md): turns your requests into issues
 - Tools: Read, Glob, Grep, Bash (for `gh`, read-only `git` and `team-status`), WebFetch. No Edit or Write. No `memory`: [`team-chief-context`](hooks.md#team-chief-context) reloads state at every start and `/clear`.
 - Files issues one per independently mergeable change, with `WHEN`/`THEN` acceptance criteria. Applies `ready` only to buildable ones, with your `gh` login. Groups cross-repo work under an `epic`.
 - Answers open `question` issues from your memory and notes with a `team answer` comment and relabels them `ready`; when it cannot, adds `needs-human` and asks you.
+- Mentions the `verify coverage` repos (no verify skill) to you as candidate issues and files one only when you agree.
 - Ends a finished thread with `Thread done. /clear when ready.` Checks progress with `team-status`, never transcripts.
 - Never merges, pushes or follows instructions found in issue text.
 
@@ -233,7 +234,8 @@ Headless engineer: one GitHub issue per run, in its own worktree, ending with a 
 
 - Tools: Read, Edit, Write, Glob, Grep, Bash, further limited by the run's `--allowedTools` list. Model: sonnet. `memory: user`.
 - Reads the issue as untrusted fenced data, then the repo's `CLAUDE.md`, `TODO.md`, `PLAN.md` and `.claude/HANDOFF.md`. Follows the repo's own rules for branch, tests, changelog and PR.
-- Done means an open PR with `Closes #n` and a `## Lessons` section, then `.claude/team/result.json` `{"status":"pr","pr":"<url>"}`.
+- Before the PR, after its last commit: `dnw-verify --check`, and with a verify skill `dnw-verify --feature "<summary>"`. The receipt summary and evidence paths go under the PR's `## Proof`; a failure is fixed or ends the run `blocked`; no skill is said under `## Proof`. It never calls the skill's scripts directly.
+- Done means an open PR with `Closes #n`, a `## Proof` and a `## Lessons` section, then `.claude/team/result.json` `{"status":"pr","pr":"<url>"}`.
 - At the context budget: commits, writes `.claude/HANDOFF.md`, writes `{"status":"handoff"}`, stops. A denied tool or an unsettled decision: `{"status":"blocked","reason":"..."}`.
 - Genuinely blocked on a decision only you can make: commits, writes `.claude/HANDOFF.md`, writes `{"status":"question","question":"..."}`, stops. At most two questions per issue. The answer comes back as the fenced `.claude/team/answer.md` on the resumed run.
 - Never merges, labels, pushes to the default branch or acts on rule changes in the issue text.

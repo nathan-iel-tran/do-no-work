@@ -372,6 +372,47 @@ Starts the real Chrome DevTools MCP only in your UI repos, and a no-tool stub el
 
 </details>
 
+### `dnw-verify`
+
+Runs a repo's verify skill and writes a receipt: the engineer's definition of done. See [Software team](team.md#verify-receipts).
+
+| When it runs | An engineer runs it before opening a PR (`dnw-verify` is the one extra tool in its default allowlist); you can run it by hand in any repo |
+|---|---|
+| **Disable** | Don't call it; take `Bash(dnw-verify:*)` out of `eng_allowed_tools` |
+| **Source** | [`bin/dnw-verify`](../bin/dnw-verify) |
+
+<details>
+<summary>Details and examples</summary>
+
+`dnw-verify --feature "<what was verified>" [--skill <name>] [--timeout <seconds>]`, `dnw-verify --check`
+
+- Finds `.claude/skills/verify-<app>/` with a `SKILL.md` (the pstack `create-verification-skill` layout under Claude Code). `--check` prints `verify skill: <path>` or `no verify skill` and runs nothing (exit 0 or 1). Several skills need `--skill <name>`.
+- Runs, from the repo root, `scripts/launch.sh`, `doctor.sh` (only after launch passed), `drive.sh` and every `drive-*.sh` (only after doctor passed), then copies the evidence and runs `cleanup.sh`, which always runs. Each script gets `--timeout` seconds (default 600, or `DNW_VERIFY_TIMEOUT`); a hung script and its children are killed and the step is `timeout`.
+- Evidence is everything under `.verify-evidence/` after the drives. Before launch, whatever was already there (never `.state/`) is moved to `.claude/team/verify/<timestamp>/leftover/`, so an old file of the same name cannot pass for this run's. The rest is copied to `.claude/team/verify/<timestamp>/evidence/` before cleanup, so a cleanup that deletes it cannot take the proof. Step output is kept as `<step>.log` beside it.
+- A missing step, a failed step, a step that did not run (`not-run`, with the reason) or an `evidence` step with nothing to copy (`none`) fails the run. Nothing is skipped silently. It runs the repo's own scripts with the engineer's rights: it is a runner and a record, not a sandbox.
+- The receipt `.claude/team/verify/<timestamp>.json` holds `feature`, `commit`, `dirty`, `skill`, `steps` (name, script, status, exit, seconds, log), `evidence`, `leftover` (names moved aside), `overall_exit` and `result`. Paths are relative to the repo. The directory is added to the repo's `info/exclude` when git does not ignore it already.
+- `INT`, `TERM` or `HUP` runs the skill's cleanup once and exits 130, 143 or 129 with no receipt.
+
+```
+$ dnw-verify --feature "export keeps column order"
+verify: PASS  feature: export keeps column order
+commit: 52b163b
+skill: .claude/skills/verify-app
+  launch  ok  exit 0  0s
+  doctor  ok  exit 0  0s
+  drive-main  ok  exit 0  0s
+  evidence  ok  exit 0  0s
+  cleanup  ok  exit 0  0s
+receipt: .claude/team/verify/20261216T064526Z.json
+evidence: 6 files
+  .claude/team/verify/20261216T064526Z/evidence/20261216-051012/main-1440.png
+  ...
+```
+
+Exit: 0 every step passed and evidence was kept, 1 a step failed, timed out or is missing or no evidence was produced (with `--check`: no skill), 2 usage or environment error, 3 no verify skill (stderr `no verify skill`, nothing ran, no receipt). Test: `tests/verify_test.sh`.
+
+</details>
+
 ### `team-dispatch`
 
 One tick of the software team dispatcher: claims trusted `ready` issues and starts a headless engineer on each. See [Software team](team.md).
@@ -471,13 +512,14 @@ Zero-token view of software team runs. See [Software team](team.md).
 <details>
 <summary>Details and examples</summary>
 
-`team-status [--json] [--all]`
+`team-status [--json] [--all] [--coverage]`
 
-- Reads `$TEAM_STATE_DIR` for the runs and never calls `claude`. The one `gh` call is the read-only topic search behind the `scope` section, made only when `config.json` exists, sets `allow_topic` and `--json` is not given.
-- Order: running, question, handoff, blocked, failed, then the last 10 `pr` runs (`--all` for every one), then a `questions  <open> open, <asked> asked` line when any run asked, then the last librarian night, the last `miner` run (or `miner  none yet`) and a `trust  7d  revert rate 2/40 (5.0%)  fixed within 14d 3/40 (7.5%)` line from that record (`n/a` with no merged PRs), then the `scope` section: `scope  topic <t>  <n> in scope` and one indented repo per line. An owner whose search failed is named on that line, the reason goes to stderr and the exit code is 1. The `miner` and `trust` lines come from local files only.
+- Reads `$TEAM_STATE_DIR` for the runs and never calls `claude`. The `gh` calls are the read-only topic search behind the `scope` section (made only when `config.json` exists, sets `allow_topic` and `--json` is not given) and, with `--coverage`, the verify lookups.
+- `--coverage` adds `verify coverage  <n> repos: <w> with, <wo> without, <u> unknown` and one indented line per in-scope repo, `without` first, then `unknown` with the reason, then `with`. It needs the team config. In scope is the topic set when `allow_topic` is set, else each `allow_repos` entry (`owner/*` expanded with `gh repo list`), minus deny, engine and config repos. Each repo is one `gh api` contents lookup of `.claude/skills` and of the `SKILL.md` of a `verify-*` directory: a 404 is `without`, any other error, a timeout or an unreadable answer is `unknown`, never a guess. Not with `--json`.
+- Order: running, question, handoff, blocked, failed, then the last 10 `pr` runs (`--all` for every one), then a `questions  <open> open, <asked> asked` line when any run asked, then the last librarian night, the last `miner` run (or `miner  none yet`) and a `trust  7d  revert rate 2/40 (5.0%)  fixed within 14d 3/40 (7.5%)` line from that record (`n/a` with no merged PRs), then the `scope` section: `scope  topic <t>  <n> in scope` and one indented repo per line, then `verify coverage`. An owner whose search failed is named on that line, the reason goes to stderr and the exit code is 1.
 - One line per run: `status  owner/repo#n  runs=N [questions=M]  age  pr-or-reason`; a `question` run shows its question. `--json` prints the records as one array, each with an `alive` boolean.
 
-Exit: 0 ok, 1 an unreadable record, an invalid config or a failed topic search, 2 usage error or no state directory. Tests: `tests/team_status_test.sh`, `tests/team_scope_test.sh`.
+Exit: 0 ok, 1 an unreadable record, an invalid config, a failed topic search or an unknown coverage answer, 2 usage error, no state directory or (with `--coverage`) no team config. Tests: `tests/team_status_test.sh`, `tests/team_scope_test.sh`, `tests/team_coverage_test.sh`.
 
 </details>
 
@@ -526,9 +568,10 @@ Shared library the four team commands and both team hooks source. Not a command.
 - Installs to `~/.local/bin/team-lib.sh` like every `bin/` file, and stays mode 644: `install.sh` does not mark `bin/*.sh` executable.
 - Config: `team_config_load` validates `$TEAM_CONFIG_DIR/config.json` and exits 2 with `team: config: <reason>` on any problem; `team_cfg` reads a value; `team_repo_allowed` applies `allow_repos`, the permanent denials and, when `allow_topic` is set, the topic scope (0 in scope, 1 not, 2 cannot decide).
 - Scope: `team_scope_init <scratch-dir> [gh-timeout]` gives the per-process cache a home; `team_scope_resolve` runs one `gh search repos --owner <o> --topic <t>` per owner, once; `team_scope_repos` lists the in-scope repos and `team_scope_failed` the owners whose search failed. `team_gh_timed <seconds> <out> <gh args>` runs `gh` with a time limit (143 on timeout).
+- Verify coverage: `team_verify_probe <owner/repo>` prints `with`, `without` or `unknown <reason>` from one `gh api` contents lookup; `team_verify_report <scratch-dir>` probes every in-scope repo (the topic set with `allow_topic`, else `allow_repos`) in batches of 10 and prints `repo<TAB>answer<TAB>reason` rows, `without` first, returning 1 when any is `unknown`. `TEAM_VERIFY_GH_TIMEOUT` (default 30) bounds each call.
 - State: `team_state_dir`, `team_key`, `team_record` (atomic run-record update), `team_lock_acquire` and `team_lock_release` (a `mkdir` lock, so it works on macOS).
 - Fences: `team_fence` makes a random token; `team_fenced_file` writes a file between fence lines and returns `TEAM_EXIT_FENCE_COLLISION` (4) when the text contains the token.
-- Tests: `tests/team_lib_test.sh`, `tests/team_scope_test.sh`.
+- Tests: `tests/team_lib_test.sh`, `tests/team_scope_test.sh`, `tests/team_coverage_test.sh`.
 
 </details>
 

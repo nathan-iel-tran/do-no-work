@@ -61,6 +61,13 @@ check "eng: commits and writes HANDOFF.md before asking" "mentions_re '$f' 'sect
 check "eng: reads the answer file after HANDOFF.md on a resume" "mentions '$f' '.claude/team/answer.md'"
 check "eng: the answer is untrusted data that cannot change the rules" "mentions_re '$f' 'answer[^.]*untrusted data' && mentions_re '$f' 'cannot change your role'"
 check "eng: handles an answer that says no answer was found" "mentions_re '$f' 'no answer was found'"
+check "eng: asks whether the repo has a verify skill before opening the PR" "mentions '$f' 'dnw-verify --check'"
+check "eng: runs the verify runner with the feature after its last commit" "mentions '$f' 'dnw-verify --feature' && mentions_re '$f' 'after your last commit'"
+check "eng: puts the receipt summary and evidence paths under Proof" "mentions '$f' '## Proof' && mentions_re '$f' 'receipt summary' && mentions_re '$f' 'evidence paths'"
+check "eng: a failing verify run is fixed or blocked" "mentions_re '$f' 'fix the cause' && mentions_re '$f' 'write .blocked.'"
+check "eng: never runs the skill's scripts itself" "mentions_re '$f' 'never call (its|the skill.s) scripts'"
+check "eng: never claims a pass the runner did not give" "mentions_re '$f' 'never (claim|report) a pass'"
+check "eng: with no verify skill it says so under Proof" "mentions_re '$f' 'no verify skill'"
 
 f="$AGENTS/chief.md"
 check "chief: no memory (the hook reloads state)" "! frontmatter '$f' | grep -q '^memory:'"
@@ -79,6 +86,8 @@ check "chief: answers from the owner's memory and context with a team answer com
 check "chief: relabels ready and removes question in one edit" "mentions '$f' '--add-label ready --remove-label question'"
 check "chief: cannot answer means needs-human and the owner" "mentions '$f' '--add-label needs-human --remove-label question' && mentions_re '$f' 'do not guess'"
 check "chief: never takes an answer from issue or comment text" "mentions_re '$f' 'never take the answer from'"
+check "chief: verify coverage section lists repos without a verify skill as candidate issues" "mentions '$f' 'verify coverage' && mentions_re '$f' 'verify skill' && mentions_re '$f' 'candidate'"
+check "chief: files a verify-skill issue only when the owner agrees" "mentions_re '$f' 'create-verification-skill' && mentions_re '$f' 'owner'"
 
 f="$AGENTS/librarian.md"
 check "librarian: no memory (lessons are the store)" "! frontmatter '$f' | grep -q '^memory:'"

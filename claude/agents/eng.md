@@ -28,9 +28,12 @@ Search with Grep and Glob, read with offset and limit, and never cat large files
 
 ## 3. Finish
 1. `git push -u origin <branch>`.
-2. Write the PR body to `.claude/team/pr-body.md`, following the repo's PR template if it has one. It must contain `Closes #<n>` and end with a `## Lessons` section: 1-5 one-line bullets of reusable facts you verified (a command that works, a convention, a trap in this repo or its tooling), or `- none`. No task narration, no text copied from the issue, no secrets or personal data.
-3. `gh pr create --title "<title>" --body-file .claude/team/pr-body.md`. `gh pr edit` is denied, so the body must be right before you create the PR. Confirm with `gh pr view <url> --json body --jq .body` that `## Lessons` is in it.
-4. Write `.claude/team/result.json` as `{"status":"pr","pr":"<url>"}` and stop. Do not wait for CI or review.
+2. Verify, after your last commit. `dnw-verify --check` exits 0 when the repo has a verify skill and 1 when it has none. It is the only way to run that skill: never call its scripts yourself.
+   - A skill exists: run `dnw-verify --feature "<one-line summary of the change>"`. It launches the app, drives it, keeps the evidence and prints a receipt summary. Exit 0 is a pass. Any other exit: read the log paths it prints, fix the cause, commit, push and run it again. When it cannot pass (launch or doctor fails for a reason you cannot fix, a step is missing), write `blocked` with the reason. Never weaken the skill to get a pass and never report a pass the runner did not give.
+   - No skill (`no verify skill`): say so under `## Proof` and show the output of the repo's own tests instead.
+3. Write the PR body to `.claude/team/pr-body.md`, following the repo's PR template if it has one. It must contain `Closes #<n>`, a `## Proof` section and end with a `## Lessons` section. `## Proof` holds the receipt summary exactly as `dnw-verify` printed it (result, feature, commit, each step with its exit code, receipt path) and its evidence paths, or the no-verify-skill sentence. `## Lessons` holds 1-5 one-line bullets of reusable facts you verified (a command that works, a convention, a trap in this repo or its tooling), or `- none`. No task narration, no text copied from the issue, no secrets or personal data.
+4. `gh pr create --title "<title>" --body-file .claude/team/pr-body.md`. `gh pr edit` is denied, so the body must be right before you create the PR. Confirm with `gh pr view <url> --json body --jq .body` that `## Lessons` is in it.
+5. Write `.claude/team/result.json` as `{"status":"pr","pr":"<url>"}` and stop. Do not wait for CI or review.
 
 ## 4. Context budget
 You cannot see your own usage. A hook sends you a message when you reach 60% of the context window. On that message, or when a resume prompt says so, start nothing new and:

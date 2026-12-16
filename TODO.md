@@ -25,3 +25,5 @@
 - [ ] feat-42 follow-up: fold `window_days`, `projects_dir` and `miner_at` into `config.json` (the config tables in `bin/team-lib.sh` are free now that feat-39 has merged) and drop `miner.json`.
 - [ ] feat-42 follow-up: draft issues carry a `/correct` shape but no proposed test file; have the miner name the file path of the failing check once classes are stable.
 - [ ] feat-42 follow-up: trust numbers only cover the miner window; add a 30-day figure and chart the revert and fixed-within-14-days rates over time in `team-status --json`.
+- [ ] feat-41 follow-up: after feat-40 lands, add the `claude-review` policy rule that blocks a behaviour-changing engineer PR with no verify receipt in its `## Proof` (and looks twice at a PR that edits a verify skill and carries its receipt). Not in feat-41: it touches `scripts/claude-review-*` and the workflows.
+- [ ] feat-41 follow-up: a verify skill in every deployable repo; the `verify coverage` section of `team-status --coverage` and the chief hook lists the gaps.

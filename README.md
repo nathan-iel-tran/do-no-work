@@ -82,7 +82,7 @@ The CI `claude-review` job runs a model on untrusted PR text with a few tools. [
 
 ## Software team
 
-Label an issue `ready` and an unattended engineer builds it into a PR; a chief of staff files the issues, a nightly librarian keeps the lessons and a weekly miner turns repeated corrections into draft issues. It runs only when there is work, from a timer, and it trusts the `ready` label only when one of your own logins applied it. Engineers cannot edit labels or merge; one blocked on a decision can ask a question, which the chief answers from your notes. Setup, roles and the security model: [docs/team.md](docs/team.md).
+Label an issue `ready` and an unattended engineer builds it into a PR; a chief of staff files the issues, a nightly librarian keeps the lessons and a weekly miner turns repeated corrections into draft issues. It runs only when there is work, from a timer, and it trusts the `ready` label only when one of your own logins applied it. Engineers cannot edit labels or merge; one blocked on a decision can ask a question, which the chief answers from your notes. In a repo with a verify skill an engineer proves its PR with a `dnw-verify` receipt. Setup, roles and the security model: [docs/team.md](docs/team.md).
 
 ## Install
 

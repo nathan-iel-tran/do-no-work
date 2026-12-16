@@ -46,6 +46,26 @@ if [ "${GH_FAIL:-0}" != 0 ]; then
   echo "gh: HTTP 502" >&2
   exit 1
 fi
+if [ "$1 $2" = "repo list" ]; then
+  f="$GH_DIR/list.$3.json"
+  [ -f "$f" ] || { echo "fake gh: no fixture $f" >&2; exit 1; }
+  cat "$f"
+  exit 0
+fi
+if [ "$1" = api ]; then
+  rest="${2#repos/}"
+  repo="${rest%%/contents/*}"
+  sub="${rest#*/contents/}"
+  case "$sub" in
+    .claude/skills) key="${repo/\//__}.dir" ;;
+    .claude/skills/*/SKILL.md) n="${sub#.claude/skills/}"; key="${repo/\//__}.${n%/SKILL.md}" ;;
+    *) echo "fake gh: unexpected path $sub" >&2; exit 1 ;;
+  esac
+  if [ -f "$GH_DIR/$key.404" ]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
+  if [ -f "$GH_DIR/$key.json" ]; then cat "$GH_DIR/$key.json"; exit 0; fi
+  echo "gh: Bad Gateway (HTTP 502)" >&2
+  exit 1
+fi
 owner="" label=""
 sub="$1 $2"
 while [ $# -gt 0 ]; do
@@ -105,6 +125,12 @@ printf '%s' '[
  {"repository":{"name":"elsewhere","nameWithOwner":"other/elsewhere"},"number":24,"title":"foreign-question"},
  {"repository":{"name":"api","nameWithOwner":"o/api"},"number":25,"title":"line\nbreak\u001b[31m question"}
 ]' >"$GH_DIR/o.question.json"
+
+printf '%s' '[{"nameWithOwner":"o/app"},{"nameWithOwner":"o/api"},{"nameWithOwner":"o/engine"},{"nameWithOwner":"o/secrets"},{"nameWithOwner":"o/web"},{"nameWithOwner":"o/db"}]' >"$GH_DIR/list.o.json"
+printf '%s' '[{"name":"tighten","type":"dir"},{"name":"verify-app","type":"dir"}]' >"$GH_DIR/o__app.dir.json"
+printf '%s' '{"name":"SKILL.md","type":"file"}' >"$GH_DIR/o__app.verify-app.json"
+: >"$GH_DIR/o__api.dir.404"
+: >"$GH_DIR/o__web.dir.404"
 
 OUT="" ERR="" RC=0
 run_hook() {
@@ -211,6 +237,58 @@ check "a failing question query leaves no partial lines" lacks "$C" "o/app#12"
 check "a failing question query still exits 0" eq "$RC" 0
 mv "$GH_DIR/o.question.json.off" "$GH_DIR/o.question.json"
 check "gh searched open issues" grep -q -- "--state open" "$GH_LOG"
+
+echo "-- chief hook: verify coverage"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+verify_part="$(printf '%s\n' "$C" | awk '/^=== verify coverage ===/ { on = 1; next } /^=== / { on = 0 } on')"
+check "verify coverage section is present" has "$C" "=== verify coverage ==="
+check "verify coverage comes after the board" test "$(printf '%s\n' "$C" | grep -n '^=== board ===' | cut -d: -f1)" -lt "$(printf '%s\n' "$C" | grep -n '^=== verify coverage ===' | cut -d: -f1)"
+check "repos without a verify skill are listed" has "$verify_part" "without a verify skill (2):"
+check "o/api is listed as a candidate" has "$verify_part" "  o/api"
+check "o/web is listed as a candidate" has "$verify_part" "  o/web"
+check "a repo with a verify skill is not listed as a candidate" lacks "$verify_part" "  o/app"
+check "the with count is stated" has "$verify_part" "with a verify skill: 1"
+check "a repo that could not be checked is listed apart" has "$verify_part" "could not check (1):"
+check "the unknown repo is named with its reason" has "$verify_part" "  o/db  gh: Bad Gateway (HTTP 502)"
+check "the unknown repo is not listed as without" bash -c '! grep -B1 -A3 "without a verify skill" <<<"$1" | grep -q "o/db"' _ "$verify_part"
+check "the section says the chief decides and files nothing itself" has "$verify_part" "the chief decides"
+check "the engine repo is not probed" bash -c '! grep -q "o/engine/contents" "$1"' _ "$GH_LOG"
+check "a denied repo is not probed" bash -c '! grep -q "o/secrets/contents" "$1"' _ "$GH_LOG"
+check "the hook files no issue and edits no label" bash -c '! grep -qE "^issue |^label |^pr " "$1"' _ "$GH_LOG"
+check "candidate lines keep under 180 chars" no_long_lines
+check "verify coverage leaves the hook exit at 0" eq "$RC" 0
+check "verify coverage output is valid JSON" valid_session_start
+: >"$GH_DIR/o__db.dir.404"
+rm -f "$GH_DIR/o__api.dir.404" "$GH_DIR/o__web.dir.404"
+printf '%s' '[{"name":"verify-x","type":"dir"}]' >"$GH_DIR/o__api.dir.json"
+printf '%s' '[{"name":"verify-x","type":"dir"}]' >"$GH_DIR/o__web.dir.json"
+printf '%s' '{"type":"file"}' >"$GH_DIR/o__api.verify-x.json"
+printf '%s' '{"type":"file"}' >"$GH_DIR/o__web.verify-x.json"
+rm -f "$GH_DIR/o__db.dir.404"
+printf '%s' '[{"name":"verify-x","type":"dir"}]' >"$GH_DIR/o__db.dir.json"
+printf '%s' '{"type":"file"}' >"$GH_DIR/o__db.verify-x.json"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "every repo covered says so" has "$C" "with a verify skill: 4"
+check "no candidates when every repo is covered" lacks "$C" "without a verify skill ("
+rm -f "$GH_DIR"/o__api.* "$GH_DIR"/o__web.* "$GH_DIR"/o__db.*
+: >"$GH_DIR/o__api.dir.404"
+: >"$GH_DIR/o__web.dir.404"
+mv "$GH_DIR/list.o.json" "$GH_DIR/list.o.json.off"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "a failed repo listing is reported as could not check" has "$C" "o/*"
+check "a failed repo listing leaves the board" has "$C" "o/app#12 [ready] Add dark mode"
+check "a failed repo listing exits 0" eq "$RC" 0
+mv "$GH_DIR/list.o.json.off" "$GH_DIR/list.o.json"
+: >"$GH_LOG"
+GH_FAIL=1 run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "a failed board skips the coverage section with a note" has "$C" "not checked"
+check "a failed board makes no coverage call" eq "$(grep -c '^api \|^repo list' "$GH_LOG" || true)" 0
+check "a failed board does not add a board unavailable line" eq "$(printf '%s\n' "$C" | grep -c 'board unavailable')" 2
+check "a failed board still exits 0" eq "$RC" 0
 
 echo "-- chief hook: optional sections"
 write_cfg "$(jq -c '.memory_index = "" | .daily_log = ""' <<<"$CFG")"
