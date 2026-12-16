@@ -1,9 +1,11 @@
 #!/bin/bash
-# Zero-token view of the software team's runs. Reads local state files only:
-# never calls gh or claude, never writes.
+# Zero-token view of the software team's runs. Reads local state files only and never
+# calls claude or writes; the one gh call is the read-only repo search behind the scope section.
 #
 # Usage: team-status [--json] [--all]
 #
+#   with an allow_topic in config.json, a final scope section lists the in-scope repos;
+#   --json, no config.json and an unset allow_topic never call gh
 #   one line per run: status  owner/repo#n  runs=N [questions=M]  age  pr-or-reason
 #   a question run shows its question; questions=M appears once a run has asked
 #   order: running, question, handoff, blocked, failed, other, then the last 10 pr
@@ -202,6 +204,43 @@ print_librarian() {
   printf 'librarian  %s  %s\n' "$(basename "$last" .json)" "$line"
 }
 
+print_scope() {
+  local topic tmp repos rc=0 failed count
+  [ "$JSON" -eq 0 ] || return 0
+  [ -f "$(_team_config_dir)/config.json" ] || return 0
+  team_config_load || {
+    BAD=1
+    return
+  }
+  topic="$(team_cfg .allow_topic)" || {
+    BAD=1
+    return
+  }
+  [ -n "$topic" ] || return 0
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/team-status.XXXXXX")" || {
+    echo "team-status: cannot create a scratch directory" >&2
+    BAD=1
+    return
+  }
+  team_scope_init "$tmp" || BAD=1
+  repos="$(team_scope_repos)" || rc=$?
+  failed="$(team_scope_failed | paste -sd' ' -)"
+  rm -rf "$tmp"
+  if [ "$rc" -gt 1 ]; then
+    echo "team-status: cannot resolve the scope" >&2
+    BAD=1
+    return
+  fi
+  count="$(printf '%s\n' "$repos" | awk 'NF { n++ } END { print n + 0 }')"
+  if [ "$rc" -eq 0 ]; then
+    printf 'scope  topic %s  %s in scope\n' "$topic" "$count"
+  else
+    BAD=1
+    printf 'scope  topic %s  %s in scope, search failed for: %s\n' "$topic" "$count" "$failed"
+  fi
+  [ -z "$repos" ] || printf '%s\n' "$repos" | sed 's/^/  /'
+}
+
 main() {
   local selected
   parse_args "$@"
@@ -210,7 +249,7 @@ main() {
   collect_records
   selected="$(jq -sc --argjson showall "$([ "$ALL" -eq 1 ] && echo true || echo false)" "$SELECT_PROGRAM" <<<"$RECORDS")" || exit 1
   print_runs "$selected" || exit 1
-  [ "$JSON" -eq 1 ] || { print_questions; print_librarian; }
+  [ "$JSON" -eq 1 ] || { print_questions; print_librarian; print_scope; }
   exit "$BAD"
 }
 

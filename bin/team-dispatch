@@ -944,6 +944,7 @@ new_pass() {
 
 schedule() {
   local max running
+  team_scope_resolve || err "the allow_topic scope could not be resolved; repos of the failed owners are out of scope this tick"
   max="$(team_cfg .concurrency)"
   running="$(count_live)"
   SLOTS=$((max - running))
@@ -1030,6 +1031,7 @@ main() {
   REPOS="$STATE/repos"
   SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/team-dispatch.XXXXXX")"
   trap cleanup EXIT
+  team_scope_init "$SCRATCH" || exit 1
   trap 'exit 130' INT
   trap 'exit 143' TERM
   export GH_PROMPT_DISABLED=1

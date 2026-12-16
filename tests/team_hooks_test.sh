@@ -47,6 +47,7 @@ if [ "${GH_FAIL:-0}" != 0 ]; then
   exit 1
 fi
 owner="" label=""
+sub="$1 $2"
 while [ $# -gt 0 ]; do
   case "$1" in
     --owner) owner="$2"; shift ;;
@@ -54,6 +55,11 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+if [ "$sub" = "search repos" ]; then
+  [ ! -f "$GH_DIR/$owner.repos.fail" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+  cat "$GH_DIR/$owner.repos.json" 2>/dev/null || echo '[]'
+  exit 0
+fi
 f="$GH_DIR/$owner.${label//:/-}.json"
 [ -f "$f" ] || { echo "fake gh: no fixture $f" >&2; exit 1; }
 cat "$f"
@@ -272,6 +278,55 @@ board_lines="$(printf '%s\n' "$C" | awk '/^=== board ===/ { on = 1; next } on' |
 check "board is capped at 40 lines (got $board_lines)" test "$board_lines" -le 40
 check "board says how many are hidden" has "$C" "more"
 git -C "$REPO" show HEAD:examples/team/config.json >/dev/null 2>&1 || true
+
+echo "-- chief hook: topic scope"
+TOPIC_CFG="$(jq -c '. + {allow_topic: "claude-team"}' <<<"$CFG")"
+printf '%s' '[{"fullName":"o/app","isArchived":false},{"fullName":"o/old","isArchived":true},{"fullName":"o/secrets","isArchived":false},{"fullName":"o/engine","isArchived":false}]' >"$GH_DIR/o.repos.json"
+write_cfg "$TOPIC_CFG"
+: >"$GH_LOG"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "topic: exits 0" eq "$RC" 0
+check "topic: config names the topic" has "$C" "scope topic: claude-team"
+check "topic: config lists only the in-scope repos" has "$C" "in scope now: o/app"$'\n'
+check "topic: archived, denied and engine repos are not in scope" lacks "$(printf '%s\n' "$C" | grep '^in scope now')" "o/old"
+check "topic: board keeps the topic repo" has "$C" "o/app#1 [ready] cap-1"
+check "topic: board drops an allowed repo without the topic" lacks "$C" "o/api#"
+check "topic: question list drops it too" lacks "$C" "line break"
+check "topic: board still drops the engine and denied repos" lacks "$C" "engine-issue"
+check "topic: one repo search for the owner" eq "$(grep -c '^search repos' "$GH_LOG")" 1
+check "topic: the search asks for the topic" grep -q -- "--topic claude-team" "$GH_LOG"
+check "topic: no line is longer than 180 chars" no_long_lines
+jq -nc '[range(1; 46) | {fullName: "o/r\(.)", isArchived: false}]' >"$GH_DIR/o.repos.json"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "topic: the scope list is capped at 40 repos" has "$C" "... 5 more"
+check "topic: exactly 40 repos are listed" eq "$(printf '%s\n' "$C" | grep '^in scope now' | awk -F', ' '{ print NF }')" 41
+: >"$GH_DIR/o.repos.fail"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "topic failure: exits 0" eq "$RC" 0
+check "topic failure: output is valid JSON" valid_session_start
+check "topic failure: names the owner that failed" has "$C" "search failed for: o"
+check "topic failure: says the reason" has "$C" "scope error: team: scope: o: gh search repos failed"
+check "topic failure: the board is unavailable" has "$C" "board unavailable"
+check "topic failure: no board line leaks" lacks "$C" "o/app#12"
+check "topic failure: chief.md is still there" has "$C" "CHIEF-MARKER first line"
+check "topic failure: the reason reaches stderr" has "$ERR" "gh search repos failed"
+rm -f "$GH_DIR/o.repos.fail"
+printf '%s' '[{"fullName":"o/app","isArchived":false}]' >"$GH_DIR/o.repos.json"
+start="$(date +%s)"
+GH_SLEEP=10 run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "topic timeout: returns within the 4 second bound" test "$(($(date +%s) - start))" -lt 10
+check "topic timeout: says the search timed out" has "$C" "timed out after 4s"
+check "topic timeout: exits 0" eq "$RC" 0
+write_cfg "$CFG"
+: >"$GH_LOG"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "topic unset: no scope lines" lacks "$C" "scope topic"
+check "topic unset: no repo search" eq "$(grep -c '^search repos' "$GH_LOG" || true)" 0
 
 echo "-- chief hook: team config problems"
 mv "$TEAM_CONFIG_DIR/config.json" "$TEAM_CONFIG_DIR/config.json.off"

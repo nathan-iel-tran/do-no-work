@@ -304,6 +304,7 @@ add_pr_lessons() {
 
 collect_lessons() {
   local owners owner pr
+  team_scope_resolve || fail "the allow_topic scope could not be resolved, so no PR is collected"
   : >"$SCRATCH/prs.ndjson"
   : >"$SCRATCH/input.txt"
   : >"$SCRATCH/prs.txt"
@@ -541,6 +542,7 @@ main() {
   resolve_days
   SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/team-librarian.XXXXXX")" || exit 1
   trap cleanup EXIT
+  team_scope_init "$SCRATCH" || exit 1
   setup_logging
   check_config_repo
   [ "$DRY_RUN" -eq 1 ] || pull_rebase || fail "git pull --rebase failed: $(last_lines "$PULL_OUT")"

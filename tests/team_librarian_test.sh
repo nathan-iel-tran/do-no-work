@@ -49,7 +49,7 @@ export PATH="$TMP/bin:$PATH"
 cat >"$TMP/bin/gh" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >>"$FAKE_DIR/gh.log"
-if [ "${1:-}" != search ] || [ "${2:-}" != prs ]; then
+if [ "${1:-}" != search ] || { [ "${2:-}" != prs ] && [ "${2:-}" != repos ]; }; then
   echo "fake gh: unexpected call: $*" >&2
   exit 99
 fi
@@ -59,6 +59,14 @@ for a in "$@"; do
   if [ "$prev" = --owner ]; then owner="$a"; fi
   prev="$a"
 done
+if [ "$2" = repos ]; then
+  if [ -f "$FAKE_DIR/gh/topic-fail-$owner" ]; then
+    echo "gh: HTTP 502" >&2
+    exit 1
+  fi
+  if [ -f "$FAKE_DIR/gh/topic-$owner.json" ]; then cat "$FAKE_DIR/gh/topic-$owner.json"; else echo '[]'; fi
+  exit 0
+fi
 if [ -f "$FAKE_DIR/gh/fail-$owner" ]; then
   echo "gh: HTTP 502" >&2
   exit 1
@@ -905,6 +913,55 @@ printf 'not json\n' >"$FAKE_DIR/gh/prs-o.json"
 run_lib
 check "invalid gh output: exit 1" eq "$RC" 1
 check "invalid gh output: reported" has "$ERR" "invalid JSON"
+
+echo "-- topic scope"
+topic_repos() { printf '%s\n' "$2" >"$FAKE_DIR/gh/topic-$1.json"; }
+repo_searches() { count_in "$FAKE_DIR/gh.log" '^search repos'; }
+new_world '. + {allow_topic: "claude-team"}'
+add_standard_prs
+topic_repos o '[{"fullName":"o/app","isArchived":false},{"fullName":"o/secret","isArchived":false},{"fullName":"o/engine","isArchived":false}]'
+run_lib
+check "topic: exit 0" eq "$RC" 0
+check "topic: a topic repo's lessons reach the agent" file_has "$FAKE_DIR/agent-input.md" "SECRET-LESSON-ONE"
+check "topic: a second owner's repo without the topic is dropped" file_lacks "$FAKE_DIR/agent-input.md" "SECOND-OWNER-LESSON"
+check "topic: deny_repos beats the topic" file_lacks "$FAKE_DIR/agent-input.md" "DENIED-LESSON"
+check "topic: the engine repo beats the topic" file_lacks "$FAKE_DIR/agent-input.md" "ENGINE-LESSON"
+check "topic: one repo search per owner" eq "$(repo_searches)" 2
+check "topic: the search asks for the topic" file_has "$FAKE_DIR/gh.log" "search repos --owner o --topic claude-team --json fullName,isArchived --limit 1000"
+check "topic: the commit is pushed" eq "$(remote_head)" "$(cfg_head)"
+
+new_world '. + {allow_topic: "claude-team"}'
+add_standard_prs
+topic_repos o '[{"fullName":"o/app","isArchived":true}]'
+topic_repos p '[{"fullName":"p/lib","isArchived":false}]'
+run_lib
+check "topic: an archived repo's lessons are dropped, the other owner's kept" file_has "$FAKE_DIR/agent-input.md" "SECOND-OWNER-LESSON"
+check "topic: archived: no lesson of the archived repo reaches the agent" file_lacks "$FAKE_DIR/agent-input.md" "SECRET-LESSON-ONE"
+
+new_world '. + {allow_topic: "claude-team"}'
+add_standard_prs
+run_lib
+check "topic: no repo carries it, so no lessons" has "$ERR" "no lessons"
+check "topic: no repo carries it, so the agent is not run" eq "$(claude_calls)" 0
+check "topic: no repo carries it, so exit 0" eq "$RC" 0
+
+new_world '. + {allow_topic: "claude-team"}'
+add_standard_prs
+topic_repos o '[{"fullName":"o/app","isArchived":false}]'
+: >"$FAKE_DIR/gh/topic-fail-p"
+run_lib
+check "topic failure: exit 1" eq "$RC" 1
+check "topic failure: names the owner and the reason" has "$ERR" "team: scope: p: gh search repos failed"
+check "topic failure: says what it means" has "$ERR" "allow_topic scope could not be resolved"
+check "topic failure: the agent is not run" eq "$(claude_calls)" 0
+check "topic failure: no PR search was made" eq "$(count_in "$FAKE_DIR/gh.log" '^search prs')" 0
+check "topic failure: the owner is notified" file_has "$FAKE_DIR/notify.log" "allow_topic scope"
+check "topic failure: nothing is committed or pushed" bash -c '! grep -Eq " (add|commit|push)( |$)" "$1"' _ "$FAKE_DIR/git.log"
+
+new_world
+add_standard_prs
+run_lib
+check "topic unset: no repo search" eq "$(repo_searches)" 0
 
 echo "-- PR limit"
 new_world

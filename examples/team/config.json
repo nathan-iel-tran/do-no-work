@@ -1,6 +1,7 @@
 {
   "owners": ["example-owner"],
   "allow_repos": ["example-owner/*"],
+  "allow_topic": "claude-team",
   "deny_repos": ["example-owner/secrets"],
   "engine_repo": "example-owner/do-no-work",
   "label_actors": ["example-owner"],
