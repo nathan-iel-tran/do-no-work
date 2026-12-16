@@ -162,15 +162,23 @@ For a run finalised as `pr`, `team-dispatch` SHALL do nothing more when the repo
 - **THEN** the context says the team config is missing and names `examples/team/`
 
 ### Requirement: Nightly librarian
-`bin/team-librarian` SHALL, for the given date (default today), collect the `## Lessons` sections of PRs merged that day in allowed repos, pass them as fenced data to `claude -p --agent librarian` running in `$TEAM_CONFIG_DIR`, and accept only changes under `lessons/`. Lesson files SHALL carry `last_verified`; stale ones SHALL be marked `stale: true` and never deleted. It SHALL make at most one commit per night, with the message `librarian: +<added> lessons, <merged> merged, <stale> flagged stale`, then `git pull --rebase` and a plain `git push` with no force flag. On a rebase conflict it SHALL abort the rebase, keep the commit local, notify the owner and exit 1. It SHALL run `reindex_command` only when set and SHALL append one line to today's `daily_log` section when set. No other team command SHALL run `reindex_command`.
+`bin/team-librarian` SHALL, for the given date (default yesterday in the host's local timezone), collect the `## Lessons` sections of PRs merged that day in allowed repos, pass them as fenced data to `claude -p --agent librarian` running in `$TEAM_CONFIG_DIR`, and accept only changes under `lessons/`. Lesson files SHALL carry `last_verified`. Every night, with or without lessons, the script SHALL flag each lesson whose `last_verified` is more than `stale_after_days` before today with `stale: true` and a `stale_reason`, in the same commit and counted in the summary; lessons are never deleted. It SHALL make at most one commit per night, with the message `librarian: +<added> lessons, <merged> merged, <stale> flagged stale`, then `git pull --rebase` and a plain `git push` with no force flag. On a rebase conflict it SHALL abort the rebase, keep the commit local, notify the owner and exit 1. It SHALL run `reindex_command` only when set and SHALL append one line to today's `daily_log` section when set. No other team command SHALL run `reindex_command`.
 
 #### Scenario: Night with lessons
 - **WHEN** two merged PRs in allowed repos carry `## Lessons` and the agent reports 1 added, 1 merged, 0 stale
 - **THEN** one commit `librarian: +1 lessons, 1 merged, 0 flagged stale` is pushed without `--force` and the daily log gains one librarian line
 
 #### Scenario: Night without lessons
-- **WHEN** no PR merged that day has a `## Lessons` section
+- **WHEN** no PR merged that day has a `## Lessons` section and no lesson is stale
 - **THEN** no commit is made and the daily log says so
+
+#### Scenario: Default day is yesterday
+- **WHEN** the librarian runs without `--date` on 2026-12-16
+- **THEN** it searches PRs merged on 2026-12-15, and an explicit `--date` overrides that
+
+#### Scenario: Stale lesson on a night without lessons
+- **WHEN** no PR has lessons and a lesson's `last_verified` is 46 days old with `stale_after_days` 45
+- **THEN** the agent is not run, the lesson gains `stale: true`, one commit `librarian: +0 lessons, 0 merged, 1 flagged stale` is pushed, and nothing is deleted
 
 #### Scenario: Agent writes outside lessons
 - **WHEN** the agent run changes a file outside `lessons/`

@@ -1,11 +1,13 @@
 #!/bin/bash
-# Nightly librarian: collect the `## Lessons` sections of PRs merged on a day in allowed repos and have
-# the librarian agent file them under lessons/ in the private team config repo, then commit and push.
+# Nightly librarian: collect the `## Lessons` sections of PRs merged on a day (default yesterday) in
+# allowed repos and have the librarian agent file them under lessons/ in the private team config repo.
+# Every night, with or without lessons, a shell pass flags lessons whose last_verified is older than
+# stale_after_days with `stale: true`. One commit, then pull --rebase and a plain push.
 #
 # Usage: team-librarian [--dry-run] [--date YYYY-MM-DD]
 #
 # Exit 0 done or nothing to do, 1 failure (reported and notified), 2 config or usage error.
-# --dry-run lists the PRs it would use and writes, pulls, commits and notifies nothing.
+# --dry-run lists the PRs and the lessons it would flag and writes, pulls, commits and notifies nothing.
 # Design: openspec/changes/feat-36-software-team/design.md, "Librarian".
 set -uo pipefail
 
@@ -16,8 +18,80 @@ INPUT_NAME=".librarian-input.md"
 RESULT_NAME=".librarian-result.json"
 PR_LIMIT=100
 
+DATE_AWK='
+function leap(y) { return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 }
+function mdays(y, m) {
+  if (m == 2) return leap(y) ? 29 : 28
+  if (m == 4 || m == 6 || m == 9 || m == 11) return 30
+  return 31
+}
+function valid(s,   y, m, d) {
+  if (s !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) return 0
+  y = substr(s, 1, 4) + 0
+  m = substr(s, 6, 2) + 0
+  d = substr(s, 9, 2) + 0
+  return y >= 1 && m >= 1 && m <= 12 && d >= 1 && d <= mdays(y, m)
+}
+function days(s,   y, m, d, era, yoe, doy, doe) {
+  y = substr(s, 1, 4) + 0
+  m = substr(s, 6, 2) + 0
+  d = substr(s, 9, 2) + 0
+  if (m <= 2) y--
+  era = int(y / 400)
+  yoe = y - era * 400
+  doy = int((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
+  doe = yoe * 365 + int(yoe / 4) - int(yoe / 100) + doy
+  return era * 146097 + doe - 719468
+}
+function civil(z,   era, doe, yoe, y, doy, mp, d, m) {
+  z += 719468
+  era = int(z / 146097)
+  doe = z - era * 146097
+  yoe = int((doe - int(doe / 1460) + int(doe / 36524) - int(doe / 146096)) / 365)
+  y = yoe + era * 400
+  doy = doe - (365 * yoe + int(yoe / 4) - int(yoe / 100))
+  mp = int((5 * doy + 2) / 153)
+  d = doy - int((153 * mp + 2) / 5) + 1
+  m = mp + (mp < 10 ? 3 : -9)
+  return sprintf("%04d-%02d-%02d", y + (m <= 2), m, d)
+}
+'
+
+# shellcheck disable=SC2016 # awk program text: the dollar fields belong to awk
+STALE_AWK='
+{ line[NR] = $0 }
+END {
+  if (NR == 0 || line[1] != "---") { print "no frontmatter" > "/dev/stderr"; exit 3 }
+  stop = 0
+  for (i = 2; i <= NR; i++) if (line[i] == "---") { stop = i; break }
+  if (stop == 0) { print "unterminated frontmatter" > "/dev/stderr"; exit 3 }
+  haslv = 0
+  isstale = 0
+  for (i = 2; i < stop; i++) {
+    if (line[i] ~ /^last_verified:/) {
+      haslv = 1
+      lv = line[i]
+      sub(/^last_verified:[[:space:]]*/, "", lv)
+      gsub(/["\047[:space:]]/, "", lv)
+    } else if (line[i] ~ /^stale:[[:space:]]*true[[:space:]]*$/) isstale = 1
+  }
+  if (!haslv) { print "no last_verified in the frontmatter" > "/dev/stderr"; exit 3 }
+  if (!valid(lv)) { print "last_verified is not a YYYY-MM-DD date: " lv > "/dev/stderr"; exit 3 }
+  if (isstale) exit 0
+  age = days(today) - days(lv)
+  if (age <= limit) exit 0
+  for (i = 1; i < stop; i++) if (line[i] !~ /^stale:/ && line[i] !~ /^stale_reason:/) print line[i]
+  print "stale: true"
+  print "stale_reason: not verified for " age " days"
+  for (i = stop; i <= NR; i++) print line[i]
+  exit 10
+}
+'
+
 DRY_RUN=0
 DAY=""
+RUN_DAY=""
+FLAGGED=0
 SCRATCH=""
 LOGFILE=""
 AGENT_FILES=0
@@ -27,7 +101,6 @@ MERGED=0
 STALE=0
 COMMIT=""
 MESSAGE=""
-CHANGED=0
 PULL_OUT=""
 PULL_CONFLICT=0
 REINDEX_RC=0
@@ -36,13 +109,14 @@ usage() {
   cat <<'EOF'
 Usage: team-librarian [--dry-run] [--date YYYY-MM-DD]
 
-Collects the "## Lessons" sections of PRs merged on the date (default today) in allowed repos,
-runs the librarian agent in $TEAM_CONFIG_DIR to file them under lessons/, commits once, pulls with
-rebase and pushes. Appends one line to the configured daily log and runs the configured reindex
-command. Config: $TEAM_CONFIG_DIR/config.json (see examples/team/).
+Collects the "## Lessons" sections of PRs merged on the date (default yesterday) in allowed repos,
+runs the librarian agent in $TEAM_CONFIG_DIR to file them under lessons/, flags lessons not verified
+for stale_after_days with "stale: true" (every night, lessons or not), commits once, pulls with
+rebase and pushes. Appends one line to today's section of the configured daily log and runs the
+configured reindex command. Config: $TEAM_CONFIG_DIR/config.json (see examples/team/).
 
-  --dry-run         list the PRs that would be used; change nothing
-  --date <date>     merge day to collect, YYYY-MM-DD (default: today)
+  --dry-run         list the PRs and the lessons that would be flagged; change nothing
+  --date <date>     merge day to collect, YYYY-MM-DD (default: yesterday, in the local timezone; set TZ to change it)
   -h, --help        show this help
 
 Exit: 0 done or nothing to do, 1 failure, 2 config or usage error.
@@ -75,11 +149,23 @@ parse_args() {
       *) die_usage "unexpected argument: $1" ;;
     esac
   done
-  [ -z "$DAY" ] && return 0
-  case "$DAY" in
-    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;;
-    *) die_usage "--date must be YYYY-MM-DD, got '$DAY'" ;;
-  esac
+  [ -z "$DAY" ] || valid_day "$DAY" || die_usage "--date must be a real YYYY-MM-DD date, got '$DAY'"
+  return 0
+}
+
+valid_day() { awk "$DATE_AWK"'BEGIN { exit !valid(ARGV[1]) }' "$1"; }
+
+day_before() {
+  awk "$DATE_AWK"'BEGIN { if (!valid(ARGV[1])) exit 2; print civil(days(ARGV[1]) - 1) }' "$1"
+}
+
+resolve_days() {
+  RUN_DAY="$(team_today)" || exit 2
+  valid_day "$RUN_DAY" || {
+    echo "team-librarian: today is not a real date: '$RUN_DAY'" >&2
+    exit 2
+  }
+  [ -n "$DAY" ] || DAY="$(day_before "$RUN_DAY")" || exit 2
 }
 
 note() {
@@ -103,20 +189,20 @@ write_record() {
   [ "$DRY_RUN" -eq 0 ] || return 0
   dir="$(team_state_dir)/librarian" || return 1
   mkdir -p "$dir" || return 1
-  tmp="$dir/$DAY.json.tmp.$$"
-  jq -n --arg date "$DAY" --arg status "$status" --arg summary "$summary" --arg commit "$COMMIT" \
+  tmp="$dir/$RUN_DAY.json.tmp.$$"
+  jq -n --arg date "$DAY" --arg ran "$RUN_DAY" --arg status "$status" --arg summary "$summary" --arg commit "$COMMIT" \
     --arg finished "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --argjson prs "$N_PRS" \
     --argjson added "$ADDED" --argjson merged "$MERGED" --argjson stale "$STALE" \
-    '{date: $date, status: $status, summary: $summary, commit: $commit, prs: $prs, added: $added, merged: $merged, stale: $stale, finished: $finished}' \
+    '{date: $date, ran: $ran, status: $status, summary: $summary, commit: $commit, prs: $prs, added: $added, merged: $merged, stale: $stale, finished: $finished}' \
     >"$tmp" || return 1
-  mv "$tmp" "$dir/$DAY.json"
+  mv "$tmp" "$dir/$RUN_DAY.json"
 }
 
 fail() {
   note "librarian: $*"
   if [ "$DRY_RUN" -eq 0 ]; then
     notify "librarian: $*"
-    write_record failed "$*" || team_log "warning: could not write the night record for $DAY"
+    write_record failed "$*" || team_log "warning: could not write the night record for $RUN_DAY"
   fi
   exit 1
 }
@@ -135,7 +221,7 @@ setup_logging() {
   [ "$DRY_RUN" -eq 0 ] || return 0
   dir="$(team_state_dir)/librarian" || exit 1
   mkdir -p "$dir" || exit 1
-  LOGFILE="$dir/$DAY.log"
+  LOGFILE="$dir/$RUN_DAY.log"
 }
 
 check_config_repo() {
@@ -238,7 +324,7 @@ daily_log_append() {
   [ -f "$path" ] || fail "daily log $path not found"
   entry="- $(date +%H:%M) $1"
   tmp="$path.tmp.$$"
-  LOG_DAY="$DAY" LOG_ENTRY="$entry" awk '
+  LOG_DAY="$RUN_DAY" LOG_ENTRY="$entry" awk '
     { line[NR] = $0 }
     END {
       day = ENVIRON["LOG_DAY"]
@@ -284,11 +370,59 @@ finish_without_commit() {
   exit 0
 }
 
+dry_run_stale() {
+  local file out
+  echo "dry run: $FLAGGED lessons would be flagged stale"
+  while IFS=$'\t' read -r file out; do
+    printf '  %s: %s\n' "${file#"$TEAM_CONFIG_DIR"/}" "$(grep '^stale_reason:' "$out")"
+  done <"$SCRATCH/stale.list"
+}
+
 dry_run_report() {
   echo "dry run: $N_PRS PRs with lessons for $DAY"
   sed 's/^/  /' "$SCRATCH/prs.txt"
+  stale_scan
+  dry_run_stale
   echo "dry run: would run the librarian agent in $TEAM_CONFIG_DIR, commit under lessons/ and push; nothing was changed"
   exit 0
+}
+
+stale_scan() {
+  local limit file name out rc n=0
+  limit="$(team_cfg .stale_after_days)" || fail "cannot read stale_after_days from config"
+  rm -rf "$SCRATCH/stale"
+  mkdir -p "$SCRATCH/stale" || fail "cannot create $SCRATCH/stale"
+  : >"$SCRATCH/stale.list"
+  for file in "$TEAM_CONFIG_DIR"/lessons/*.md; do
+    [ -e "$file" ] || continue
+    name="${file##*/}"
+    [ "$name" != README.md ] || continue
+    out="$SCRATCH/stale/$n.md"
+    rc=0
+    awk -v today="$RUN_DAY" -v limit="$limit" "$DATE_AWK$STALE_AWK" "$file" >"$out" 2>"$SCRATCH/awk.err" || rc=$?
+    case "$rc" in
+      0) ;;
+      10)
+        printf '%s\t%s\n' "$file" "$out" >>"$SCRATCH/stale.list"
+        n=$((n + 1))
+        ;;
+      *) fail "lessons/$name: $(last_lines "$(cat "$SCRATCH/awk.err")")" ;;
+    esac
+  done
+  FLAGGED="$n"
+}
+
+stale_apply() {
+  local file out
+  while IFS=$'\t' read -r file out; do
+    cp "$out" "$file" || fail "cannot write ${file#"$TEAM_CONFIG_DIR"/}"
+  done <"$SCRATCH/stale.list"
+}
+
+lessons_changed() {
+  local dirty
+  dirty="$(cgit status --porcelain --untracked-files=all -- lessons 2>&1)" || fail "git status failed: $dirty"
+  [ -n "$dirty" ]
 }
 
 run_agent() {
@@ -305,13 +439,12 @@ run_agent() {
 }
 
 verify_changes() {
-  local entry code path touched="" deleted="" blanked="" changed=0
+  local entry code path touched="" deleted="" blanked=""
   cgit status --porcelain -z --untracked-files=all --no-renames >"$SCRATCH/status.z" || fail "git status failed in $TEAM_CONFIG_DIR"
   while IFS= read -r -d '' entry; do
     code="${entry:0:2}"
     path="${entry:3}"
     case "$path" in "$INPUT_NAME" | "$RESULT_NAME") continue ;; esac
-    changed=$((changed + 1))
     case "$path" in
       lessons/README.md) touched="$touched${touched:+, }$path" ;;
       lessons/*)
@@ -323,7 +456,6 @@ verify_changes() {
   [ -z "$touched" ] || fail "librarian touched $touched"
   [ -z "$deleted" ] || fail "librarian deleted $deleted"
   [ -z "$blanked" ] || fail "librarian blanked $blanked"
-  CHANGED="$changed"
 }
 
 read_result() {
@@ -364,29 +496,31 @@ run_reindex() {
   [ "$REINDEX_RC" -eq 0 ] || note "librarian: reindex_command failed (exit $REINDEX_RC)"
 }
 
-main() {
-  local summary
-  parse_args "$@"
-  team_config_load || exit $?
-  [ -n "$DAY" ] || DAY="$(team_today)" || exit 2
-  SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/team-librarian.XXXXXX")" || exit 1
-  trap cleanup EXIT
-  setup_logging
-  check_config_repo
-  [ "$DRY_RUN" -eq 1 ] || pull_rebase || fail "git pull --rebase failed: $(last_lines "$PULL_OUT")"
-  collect_lessons
-  if [ "$N_PRS" -eq 0 ]; then
-    [ "$DRY_RUN" -eq 0 ] || {
-      echo "dry run: no lessons for $DAY"
-      exit 0
-    }
-    finish_without_commit no-lessons "no lessons"
+night_without_lessons() {
+  stale_scan
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "dry run: no lessons for $DAY"
+    dry_run_stale
+    exit 0
   fi
+  [ "$FLAGGED" -gt 0 ] || finish_without_commit no-lessons "no lessons"
+  stale_apply
+  STALE="$FLAGGED"
+}
+
+night_with_lessons() {
   [ "$DRY_RUN" -eq 0 ] || dry_run_report
   run_agent
   verify_changes
   read_result
-  [ "$CHANGED" -gt 0 ] || finish_without_commit no-changes "no changes ($N_PRS PRs reviewed)"
+  stale_scan
+  stale_apply
+  STALE=$((STALE + FLAGGED))
+  lessons_changed || finish_without_commit no-changes "no changes ($N_PRS PRs reviewed)"
+}
+
+finish_night() {
+  local summary
   commit_lessons
   publish
   run_reindex
@@ -394,12 +528,26 @@ main() {
   [ "$REINDEX_RC" -eq 0 ] || summary="$summary; reindex failed (exit $REINDEX_RC)"
   daily_log_append "librarian: $summary"
   if [ "$REINDEX_RC" -ne 0 ]; then
-    write_record failed "$summary" || team_log "warning: could not write the night record for $DAY"
+    write_record failed "$summary" || team_log "warning: could not write the night record for $RUN_DAY"
     notify "librarian: reindex_command failed (exit $REINDEX_RC)"
     exit 1
   fi
   write_record "done" "$summary" || fail "cannot write the night record"
   note "librarian: $summary"
+}
+
+main() {
+  parse_args "$@"
+  team_config_load || exit $?
+  resolve_days
+  SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/team-librarian.XXXXXX")" || exit 1
+  trap cleanup EXIT
+  setup_logging
+  check_config_repo
+  [ "$DRY_RUN" -eq 1 ] || pull_rebase || fail "git pull --rebase failed: $(last_lines "$PULL_OUT")"
+  collect_lessons
+  if [ "$N_PRS" -eq 0 ]; then night_without_lessons; else night_with_lessons; fi
+  finish_night
 }
 
 main "$@"

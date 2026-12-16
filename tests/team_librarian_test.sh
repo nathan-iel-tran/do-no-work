@@ -118,7 +118,7 @@ new_world() {
   jq --arg tmp "$TMP" --arg daily "$TMP/daily.md" "($patch)" <<<"$BASE_CFG" >"$SEED_DIR/config.json"
   mkdir -p "$SEED_DIR/lessons"
   printf '# Lessons\n\nReadme text.\n' >"$SEED_DIR/lessons/README.md"
-  printf -- '---\ntitle: Existing\nrepos: [o/app]\nsources: [https://github.com/o/app/pull/0]\ncreated: 2026-01-01\nlast_verified: 2026-01-01\n---\nExisting body.\n' >"$SEED_DIR/lessons/existing.md"
+  printf -- '---\ntitle: Existing\nrepos: [o/app]\nsources: [https://github.com/o/app/pull/0]\ncreated: 2026-01-01\nlast_verified: 2026-12-01\n---\nExisting body.\n' >"$SEED_DIR/lessons/existing.md"
   seed_git add -A
   seed_git commit -q -m "seed"
   seed_git remote add origin "$TMP/remote.git"
@@ -169,6 +169,23 @@ EOF
 }
 
 agent_script() { cat >"$FAKE_DIR/claude.script"; }
+
+seed_lesson() {
+  local extra=""
+  [ -z "${3:-}" ] || extra="$3"$'\n'
+  printf -- '---\ntitle: %s\nrepos: [o/app]\nsources: [https://github.com/o/app/pull/0]\ncreated: 2025-01-01\nlast_verified: %s\n%s---\nBody of %s.\n' "$1" "$2" "$extra" "$1" >"$SEED_DIR/lessons/$1.md"
+}
+sync_seed() {
+  seed_git add -A
+  seed_git commit -q -m "seed lessons"
+  seed_git push -q origin main
+  cfg_git pull -q --rebase
+  : >"$FAKE_DIR/git.log"
+}
+changed_names() { cfg_git diff-tree --no-commit-id --name-status -r HEAD | paste -sd' ' -; }
+zone_yesterday() {
+  TZ="$1" date -d yesterday +%Y-%m-%d 2>/dev/null || TZ="$1" date -v-1d +%Y-%m-%d
+}
 
 add_standard_prs() {
   add_pr o/app 1 "Fix cache key" $'## Summary\nx\n\n## Lessons\n- SECRET-LESSON-ONE use jq -e\n- second lesson\n\n## Risk\nFOOTER-TEXT is not a lesson\n'
@@ -250,8 +267,8 @@ check "no force flag in any git argv" bash -c '! grep -Eq "(^| )(--force|--force
 check "push is plain" file_line "$FAKE_DIR/git.log" "-C $TEAM_CONFIG_DIR push"
 check "pull --rebase ran" file_line "$FAKE_DIR/git.log" "-C $TEAM_CONFIG_DIR pull --rebase"
 check "pull happens before the agent run and again before the push" eq "$(count_in "$FAKE_DIR/git.log" ' pull --rebase$')" 2
-check "gh searched owner o for the day" file_has "$FAKE_DIR/gh.log" "search prs --merged-at 2026-12-16 --owner o "
-check "gh searched owner p for the day" file_has "$FAKE_DIR/gh.log" "search prs --merged-at 2026-12-16 --owner p "
+check "gh searched owner o for the day" file_has "$FAKE_DIR/gh.log" "search prs --merged-at 2026-12-15 --owner o "
+check "gh searched owner p for the day" file_has "$FAKE_DIR/gh.log" "search prs --merged-at 2026-12-15 --owner p "
 check "gh asked for the body" file_has "$FAKE_DIR/gh.log" "body"
 check "gh made only the two searches" eq "$(count_in "$FAKE_DIR/gh.log" '^search prs ')" 2
 
@@ -268,7 +285,7 @@ PROMPT="$(grep '^arg=Curate' "$FAKE_DIR/claude.log" | sed 's/^arg=//')"
 FENCE="$(head -n 1 "$FAKE_DIR/agent-input.md" | sed 's/^<<<//')"
 check "prompt is one argument naming the input file" has "$PROMPT" ".librarian-input.md"
 check "prompt names the result file" has "$PROMPT" ".librarian-result.json"
-check "prompt names the date" has "$PROMPT" "2026-12-16"
+check "prompt names the merge day" has "$PROMPT" "Date: 2026-12-15."
 check "prompt names stale_after_days" has "$PROMPT" "stale_after_days: 45"
 check "prompt names the fence" has "$PROMPT" "$FENCE"
 check "prompt says the input is untrusted" has "$PROMPT" "untrusted"
@@ -301,7 +318,7 @@ check "daily log line lands in today's section" eq "$(grep -n 'librarian:' "$TMP
 check "daily log otherwise unchanged" bash -c 'grep -v "librarian:" "$1" | diff -q - "$2" >/dev/null' _ "$TMP/daily.md" "$TMP/daily.orig"
 REC="$TEAM_STATE_DIR/librarian/2026-12-16.json"
 check "night record written" test -f "$REC"
-check "night record fields" jqt --arg c "$(cfg_head)" '.date == "2026-12-16" and .status == "done" and .added == 1 and .merged == 1 and .stale == 0 and .commit == $c and .prs == 4' "$REC"
+check "night record fields" jqt --arg c "$(cfg_head)" '.date == "2026-12-15" and .ran == "2026-12-16" and .status == "done" and .added == 1 and .merged == 1 and .stale == 0 and .commit == $c and .prs == 4' "$REC"
 check "night log written with the agent output" file_has "$TEAM_STATE_DIR/librarian/2026-12-16.log" '"type":"result"'
 check "reindex not run when unset" missing "$FAKE_DIR/reindexed"
 check "no notify on success" eq "$(wc -c <"$FAKE_DIR/notify.log" | tr -d ' ')" 0
@@ -319,9 +336,14 @@ run_lib --date 2026-12-10
 check "--date exits 0" eq "$RC" 0
 check "--date is passed to gh" file_has "$FAKE_DIR/gh.log" "--merged-at 2026-12-10 "
 check "--date is in the prompt" has "$(grep '^arg=Curate' "$FAKE_DIR/claude.log")" "2026-12-10"
-check "--date record named for the date" test -f "$TEAM_STATE_DIR/librarian/2026-12-10.json"
-check "--date section created when absent" file_line "$TMP/daily.md" "## 2026-12-10"
-check "--date line under the new section" bash -c 'tail -n 1 "$1" | grep -Eq "^- [0-9][0-9]:[0-9][0-9] librarian: "' _ "$TMP/daily.md"
+check "--date record is named for the run day and holds the merge day" jqt '.date == "2026-12-10" and .ran == "2026-12-16"' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+check "--date does not create a section for the merge day" file_lacks "$TMP/daily.md" "## 2026-12-10"
+check "--date line goes in today's section" eq "$(grep -n 'librarian:' "$TMP/daily.md" | cut -d: -f1)" "$(($(grep -n 'earlier entry' "$TMP/daily.md" | cut -d: -f1) + 1))"
+run_lib --date 2026-13-45
+check "an impossible --date exits 2" eq "$RC" 2
+check "an impossible --date explains" has "$ERR" "YYYY-MM-DD"
+run_lib --date 2026-02-29
+check "Feb 29 of a non-leap year exits 2" eq "$RC" 2
 
 echo "-- night without lessons"
 new_world
@@ -498,11 +520,11 @@ new_world '. + {reindex_command: ("bash " + $tmp + "/reindex.sh")}'
 add_pr o/app 1 "Fix cache key" $'## Lessons\n- CONFLICT-LESSON\n'
 agent_script <<'EOF'
 mkdir -p lessons
-printf -- '---\ntitle: Alpha\n---\nlocal body\n' >lessons/alpha.md
+printf -- '---\ntitle: Alpha\nlast_verified: 2026-12-15\n---\nlocal body\n' >lessons/alpha.md
 printf '{"added":1,"merged":0,"stale":0}\n' >.librarian-result.json
 sg() { GIT_LOG_OFF=1 "$REAL_GIT" -C "$SEED_DIR" "$@"; }
 mkdir -p "$SEED_DIR/lessons"
-printf -- '---\ntitle: Alpha\n---\nremote body\n' >"$SEED_DIR/lessons/alpha.md"
+printf -- '---\ntitle: Alpha\nlast_verified: 2026-12-15\n---\nremote body\n' >"$SEED_DIR/lessons/alpha.md"
 sg add -A
 sg commit -q -m "remote alpha"
 sg push -q origin main
@@ -532,10 +554,10 @@ new_world
 add_pr o/app 1 "Fix cache key" $'## Lessons\n- MOVE-LESSON\n'
 agent_script <<'EOF'
 mkdir -p lessons
-printf -- '---\ntitle: Alpha\n---\nlocal body\n' >lessons/alpha.md
+printf -- '---\ntitle: Alpha\nlast_verified: 2026-12-15\n---\nlocal body\n' >lessons/alpha.md
 printf '{"added":1,"merged":0,"stale":0}\n' >.librarian-result.json
 sg() { GIT_LOG_OFF=1 "$REAL_GIT" -C "$SEED_DIR" "$@"; }
-printf 'zzz\n' >"$SEED_DIR/lessons/zzz.md"
+printf -- '---\ntitle: zzz\nlast_verified: 2026-12-15\n---\nzzz\n' >"$SEED_DIR/lessons/zzz.md"
 sg add -A
 sg commit -q -m "remote zzz"
 sg push -q origin main
@@ -646,6 +668,181 @@ check "symlinked log: exit 0" eq "$RC" 0
 check "symlinked log: link kept" test -L "$HOME/link.md"
 check "symlinked log: target updated" eq "$(count_in "$HOME/real/daily.md" 'librarian:')" 1
 
+echo "-- default date is yesterday"
+for pair in "2026-12-16 2026-12-15" "2027-01-01 2026-12-31" "2024-03-01 2024-02-29" "2026-03-01 2026-02-28" "2026-01-01 2025-12-31" "2026-05-01 2026-04-30"; do
+  read -r today want <<<"$pair"
+  new_world
+  TEAM_TODAY="$today" run_lib
+  check "today $today searches $want" file_has "$FAKE_DIR/gh.log" "--merged-at $want --owner o "
+done
+new_world
+run_lib --date 2026-12-10
+check "explicit --date overrides the default" file_has "$FAKE_DIR/gh.log" "--merged-at 2026-12-10 "
+for zone in UTC-14 UTC+11; do
+  new_world
+  before="$(zone_yesterday "$zone")"
+  TEAM_TODAY="" TZ="$zone" run_lib
+  after="$(zone_yesterday "$zone")"
+  got="$(sed -n 's/^search prs --merged-at \([0-9-]*\) --owner o .*/\1/p' "$FAKE_DIR/gh.log" | head -n 1)"
+  check "TZ=$zone: yesterday is taken in that timezone" bash -c '[ "$1" = "$2" ] || [ "$1" = "$3" ]' _ "$got" "$before" "$after"
+done
+
+echo "-- stale pass: nights without lessons"
+new_world
+seed_lesson edge-ok 2026-11-01
+seed_lesson edge-old 2026-10-31
+seed_lesson quoted-old '"2026-10-01"'
+seed_lesson single-old "'2026-10-01'"
+seed_lesson already 2025-01-01 $'stale: true\nstale_reason: superseded by x'
+seed_lesson falsey 2025-01-01 'stale: false'
+sync_seed
+BEFORE="$(cfg_head)"
+run_lib
+check "exit 0" eq "$RC" 0
+check "the agent is not run" eq "$(claude_calls)" 0
+check "one commit" eq "$(cfg_git rev-parse HEAD~1)" "$BEFORE"
+check "subject counts the flagged lessons" eq "$(cfg_git log -1 --format=%s)" "librarian: +0 lessons, 0 merged, 4 flagged stale"
+check "only the old lessons changed, nothing deleted" eq "$(changed_names)" "M	lessons/edge-old.md M	lessons/falsey.md M	lessons/quoted-old.md M	lessons/single-old.md"
+check "frontmatter gains stale and stale_reason before the closing fence" eq "$(cat "$TEAM_CONFIG_DIR/lessons/edge-old.md")" "$(printf -- '---\ntitle: edge-old\nrepos: [o/app]\nsources: [https://github.com/o/app/pull/0]\ncreated: 2025-01-01\nlast_verified: 2026-10-31\nstale: true\nstale_reason: not verified for 46 days\n---\nBody of edge-old.')"
+check "exactly the limit is not stale" file_lacks "$TEAM_CONFIG_DIR/lessons/edge-ok.md" "stale"
+check "an already stale lesson keeps its reason" file_has "$TEAM_CONFIG_DIR/lessons/already.md" "stale_reason: superseded by x"
+check "an already stale lesson is not rewritten" eq "$(count_in "$TEAM_CONFIG_DIR/lessons/already.md" '^stale')" 2
+check "stale: false is replaced, not duplicated" eq "$(count_in "$TEAM_CONFIG_DIR/lessons/falsey.md" '^stale:')" 1
+check "stale: false became true" file_line "$TEAM_CONFIG_DIR/lessons/falsey.md" "stale: true"
+check "a double-quoted date is read" file_has "$TEAM_CONFIG_DIR/lessons/quoted-old.md" "stale_reason: not verified for 76 days"
+check "a single-quoted date is read" file_has "$TEAM_CONFIG_DIR/lessons/single-old.md" "stale_reason: not verified for 76 days"
+check "README is left alone" file_lacks "$TEAM_CONFIG_DIR/lessons/README.md" "stale"
+check "pushed" eq "$(remote_head)" "$(cfg_head)"
+check "tree clean" cfg_clean
+check "record counts the flagged lessons" jqt '.status == "done" and .prs == 0 and .added == 0 and .merged == 0 and .stale == 4' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+HEAD_AFTER="$(cfg_head)"
+run_lib
+check "a second run flags nothing more" eq "$RC" 0
+check "a second run makes no commit" eq "$(cfg_head)" "$HEAD_AFTER"
+check "a second run is a plain no-lessons night" jqt '.status == "no-lessons"' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+
+new_world '. + {daily_log: $daily}'
+write_daily
+seed_lesson old-one 2026-01-01
+sync_seed
+run_lib
+check "daily log carries the stale summary" grep -Eq '^- [0-9][0-9]:[0-9][0-9] librarian: \+0 lessons, 0 merged, 1 flagged stale$' "$TMP/daily.md"
+
+echo "-- stale pass: date arithmetic"
+new_world
+seed_lesson b-ok 2026-11-26
+seed_lesson b-old 2026-11-25
+sync_seed
+TEAM_TODAY=2027-01-10 run_lib
+check "across a year boundary: 45 days is kept" file_lacks "$TEAM_CONFIG_DIR/lessons/b-ok.md" "stale"
+check "across a year boundary: 46 days is flagged" file_has "$TEAM_CONFIG_DIR/lessons/b-old.md" "stale_reason: not verified for 46 days"
+check "across a year boundary: one flagged" eq "$(cfg_git log -1 --format=%s)" "librarian: +0 lessons, 0 merged, 1 flagged stale"
+new_world
+seed_lesson l-ok 2024-01-25
+seed_lesson l-old 2024-01-24
+sync_seed
+TEAM_TODAY=2024-03-10 run_lib
+check "across a leap day: 45 days is kept" file_lacks "$TEAM_CONFIG_DIR/lessons/l-ok.md" "stale"
+check "across a leap day: 46 days is flagged" file_has "$TEAM_CONFIG_DIR/lessons/l-old.md" "stale_reason: not verified for 46 days"
+check "a last_verified in the future is not stale" file_lacks "$TEAM_CONFIG_DIR/lessons/existing.md" "stale"
+new_world 'del(.stale_after_days)'
+seed_lesson d-ok 2026-09-17
+seed_lesson d-old 2026-09-16
+sync_seed
+run_lib
+check "default stale_after_days is 90: day 90 is kept" file_lacks "$TEAM_CONFIG_DIR/lessons/d-ok.md" "stale"
+check "default stale_after_days is 90: day 91 is flagged" file_has "$TEAM_CONFIG_DIR/lessons/d-old.md" "stale_reason: not verified for 91 days"
+new_world '. + {stale_after_days: 10}'
+seed_lesson t-old 2026-12-05
+sync_seed
+run_lib
+check "stale_after_days comes from config" file_has "$TEAM_CONFIG_DIR/lessons/t-old.md" "stale_reason: not verified for 11 days"
+
+echo "-- stale pass: nights with lessons"
+new_world
+seed_lesson old-one 2026-01-01
+sync_seed
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- STALE-MIX-LESSON\n'
+BEFORE_COUNT="$(cfg_git rev-list --count HEAD)"
+run_lib
+check "exit 0" eq "$RC" 0
+check "agent ran once" eq "$(claude_calls)" 1
+check "one commit holds the agent's work and the stale flags" eq "$(cfg_git rev-list --count HEAD)" "$((BEFORE_COUNT + 1))"
+check "subject adds the flagged lessons" eq "$(cfg_git log -1 --format=%s)" "librarian: +1 lessons, 1 merged, 1 flagged stale"
+check "commit holds both files" eq "$(changed_names)" "A	lessons/alpha.md M	lessons/old-one.md"
+check "pushed" eq "$(remote_head)" "$(cfg_head)"
+check "record sums the agent's and the script's stale counts" jqt '.stale == 1 and .added == 1' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+
+new_world
+seed_lesson old-one 2026-01-01
+seed_lesson agent-old 2025-01-01
+sync_seed
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- STALE-MIX-LESSON\n'
+agent_script <<'EOF'
+mkdir -p lessons
+printf -- '---\ntitle: agent-old\nrepos: [o/app]\nsources: [https://github.com/o/app/pull/0]\ncreated: 2025-01-01\nlast_verified: 2025-01-01\nstale: true\nstale_reason: superseded by alpha\n---\nBody.\n' >lessons/agent-old.md
+printf -- '---\ntitle: Alpha\nlast_verified: 2026-12-15\n---\nAlpha.\n' >lessons/alpha.md
+printf '{"added":1,"merged":0,"stale":1}\n' >.librarian-result.json
+EOF
+run_lib
+check "agent-flagged and script-flagged lessons add up" eq "$(cfg_git log -1 --format=%s)" "librarian: +1 lessons, 0 merged, 2 flagged stale"
+check "a lesson the agent flagged is not flagged again" eq "$(count_in "$TEAM_CONFIG_DIR/lessons/agent-old.md" '^stale:')" 1
+check "the script still flagged its own" file_has "$TEAM_CONFIG_DIR/lessons/old-one.md" "stale: true"
+
+new_world
+seed_lesson reconfirm 2026-01-01
+sync_seed
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- RECONFIRM-LESSON\n'
+agent_script <<'EOF'
+printf -- '---\ntitle: reconfirm\nrepos: [o/app]\nsources: [https://github.com/o/app/pull/0]\ncreated: 2025-01-01\nlast_verified: 2026-12-15\n---\nBody of reconfirm.\n' >lessons/reconfirm.md
+printf '{"added":0,"merged":1,"stale":0}\n' >.librarian-result.json
+EOF
+run_lib
+check "a lesson the agent re-confirmed is not flagged" eq "$RC$(grep -c stale "$TEAM_CONFIG_DIR/lessons/reconfirm.md" || true)" "00"
+check "the re-confirmation is committed" eq "$(cfg_git log -1 --format=%s)" "librarian: +0 lessons, 1 merged, 0 flagged stale"
+
+new_world
+seed_lesson old-one 2026-01-01
+sync_seed
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- NOCHANGE-LESSON\n'
+agent_script <<'EOF'
+printf '{"added":0,"merged":0,"stale":0}\n' >.librarian-result.json
+EOF
+run_lib
+check "no agent changes but a stale flag: committed" eq "$(cfg_git log -1 --format=%s)" "librarian: +0 lessons, 0 merged, 1 flagged stale"
+
+echo "-- stale pass: unusable lesson files"
+bad_lesson() {
+  local name="$1" content="$2" want="$3" before
+  new_world
+  seed_lesson old-ok 2026-01-01
+  printf '%s' "$content" >"$SEED_DIR/lessons/bad.md"
+  sync_seed
+  cp "$TEAM_CONFIG_DIR/lessons/old-ok.md" "$TMP/old-ok.orig"
+  before="$(cfg_head)"
+  run_lib
+  check "$name: exit 1" eq "$RC" 1
+  check "$name: names the file" has "$ERR" "lessons/bad.md"
+  check "$name: says why" has "$ERR" "$want"
+  check "$name: notify called" file_has "$FAKE_DIR/notify.log" "lessons/bad.md"
+  check "$name: nothing committed" eq "$(cfg_head)" "$before"
+  check "$name: no lesson modified" cmp -s "$TEAM_CONFIG_DIR/lessons/old-ok.md" "$TMP/old-ok.orig"
+  check "$name: tree clean" cfg_clean
+  check "$name: failed record" jqt '.status == "failed"' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+}
+bad_lesson "no last_verified" $'---\ntitle: bad\n---\nBody.\n' "last_verified"
+bad_lesson "impossible last_verified" $'---\ntitle: bad\nlast_verified: 2026-13-45\n---\nBody.\n' "last_verified"
+bad_lesson "text last_verified" $'---\ntitle: bad\nlast_verified: yesterday\n---\nBody.\n' "last_verified"
+bad_lesson "no frontmatter" $'Just text.\n' "frontmatter"
+bad_lesson "unterminated frontmatter" $'---\ntitle: bad\nlast_verified: 2026-12-01\n' "frontmatter"
+
+new_world
+printf '# notes\n' >"$SEED_DIR/lessons/notes.txt"
+seed_lesson old-one 2026-01-01
+sync_seed
+run_lib
+check "only .md files are lessons" eq "$(changed_names)" "M	lessons/old-one.md"
+
 echo "-- dry run"
 new_world '. + {daily_log: $daily, reindex_command: ("bash " + $tmp + "/reindex.sh")}'
 write_daily
@@ -660,6 +857,7 @@ check "omits denied repos" lacks "$OUT" "pull/3"
 check "omits the engine repo" lacks "$OUT" "pull/4"
 check "omits PRs without lessons" lacks "$OUT" "pull/5"
 check "says nothing was done" has "$OUT" "dry run"
+check "reports the stale count" has "$OUT" "dry run: 0 lessons would be flagged stale"
 check "agent not run" eq "$(claude_calls)" 0
 check "head unchanged" eq "$(cfg_head)" "$BEFORE"
 check "remote unchanged" eq "$(remote_head)" "$BEFORE"
@@ -675,6 +873,21 @@ run_lib --dry-run
 check "dry run, no lessons: exit 0" eq "$RC" 0
 check "dry run, no lessons: says so" has "$OUT" "no lessons"
 check "dry run, no lessons: no state written" missing "$TEAM_STATE_DIR"
+
+new_world
+seed_lesson old-one 2026-01-01
+sync_seed
+cp "$TEAM_CONFIG_DIR/lessons/old-one.md" "$TMP/old-one.orig"
+BEFORE="$(cfg_head)"
+run_lib --dry-run
+check "dry run, stale only: exit 0" eq "$RC" 0
+check "dry run, stale only: lists the lesson" has "$OUT" "lessons/old-one.md"
+check "dry run, stale only: counts it" has "$OUT" "dry run: 1 lessons would be flagged stale"
+check "dry run, stale only: says why" has "$OUT" "not verified for"
+check "dry run, stale only: lesson untouched" cmp -s "$TEAM_CONFIG_DIR/lessons/old-one.md" "$TMP/old-one.orig"
+check "dry run, stale only: no commit" eq "$(cfg_head)" "$BEFORE"
+check "dry run, stale only: no state written" missing "$TEAM_STATE_DIR"
+check "dry run, stale only: tree clean" cfg_clean
 
 echo "-- gh failure"
 new_world
@@ -698,7 +911,7 @@ new_world
 jq -n '[range(100) as $i | {repository: {name: "app", nameWithOwner: "o/app"}, number: $i, title: "t", url: ("https://github.com/o/app/pull/" + ($i | tostring)), body: "no lessons"}]' >"$FAKE_DIR/gh/prs-o.json"
 run_lib
 check "a full page still exits 0" eq "$RC" 0
-check "a full page warns that older lessons may be missed" has "$ERR" "o has 100 or more PRs merged on 2026-12-16"
+check "a full page warns that older lessons may be missed" has "$ERR" "o has 100 or more PRs merged on 2026-12-15"
 check "gh was asked for a bounded page" file_has "$FAKE_DIR/gh.log" "--limit 100"
 
 echo "-- fence collision"
