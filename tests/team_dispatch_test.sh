@@ -73,7 +73,11 @@ case "${pos[0]:-}" in
     case "${pos[1]:-}" in
       view)
         [ ! -f "$G/view_fail_$(fk "$repo")__$n" ] || die "gh: HTTP 502"
-        cat "$f" || die "gh: Could not resolve to an issue"
+        if [ -f "$G/view_body_$(fk "$repo")__$n" ]; then
+          jq -c --rawfile b "$G/view_body_$(fk "$repo")__$n" '.body = $b' "$f" || die "gh: Could not resolve to an issue"
+        else
+          cat "$f" || die "gh: Could not resolve to an issue"
+        fi
         ;;
       edit)
         [ ! -f "$G/edit_fail_$(fk "$repo")__$n" ] || die "gh: HTTP 500"
@@ -269,6 +273,12 @@ set_edited() {
   local f
   f="$FAKE/gh/issues/$(rkey "$1" "$2").json"
   jq -c --arg t "$3" '.lastEditedAt = $t' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+}
+
+set_issue_text() {
+  local f
+  f="$FAKE/gh/issues/$(rkey "$1" "$2").json"
+  jq -c --arg k "$3" --arg v "$4" '.[$k] = $v' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
 }
 
 write_events() { printf '%s\n' "$3" >"$FAKE/gh/events/$(rkey "$1" "$2").json"; }
@@ -543,6 +553,7 @@ check "edit during the claim: engineer started" eq "$(nclaude eng)" 1
 race_md="$TEAM_STATE_DIR/worktrees/o__app__1/.claude/team/issue.md"
 check "edit during the claim: issue file holds the approved body" grep -qF -- 'Original body' "$race_md"
 check "edit during the claim: issue file lacks the edited body" test -z "$(grep -F -- 'EDITED DURING THE CLAIM' "$race_md" || true)"
+check "edit during the claim: kept text is the approved body" eq "$(jq -r '.body' "$TEAM_STATE_DIR/runs/o__app__1.approved")" "Original body"
 
 echo "-- trust: issue and repo filters"
 new_env
@@ -696,6 +707,125 @@ f="$FAKE/gh/issues/o__app__1.json"
 jq -c '.labels = [{name: "needs-human"}]' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
 tick
 check "handoff whose claim was removed is not resumed" eq "$(nclaude eng)" 1
+
+echo "-- trust: a handoff resumes from the approved text"
+new_env
+export FAKE_CLAUDE_MODE=handoff
+trusted_issue o/app 1 ready "Original title" "Original body"
+tick
+wait_run o__app__1
+check "approved text is kept for the resume" eq "$(jq -r '.body' "$TEAM_STATE_DIR/runs/o__app__1.approved")" "Original body"
+check "approved text keeps the title" eq "$(jq -r '.title' "$TEAM_STATE_DIR/runs/o__app__1.approved")" "Original title"
+check "approved text is not a run record" eq "$(find "$TEAM_STATE_DIR/runs" -name '*.json' | wc -l | tr -d ' ')" 1
+unset FAKE_CLAUDE_MODE
+: >"$FAKE/gh/view_body_o__app__1"
+printf '%s' 'BODY FROM A LATER READ' >"$FAKE/gh/view_body_o__app__1"
+tick
+check "resume: engineer started again" eq "$(nclaude eng)" 2
+resumed_md="$TEAM_STATE_DIR/worktrees/o__app__1/.claude/team/issue.md"
+check "resume: issue file holds the approved body" grep -qF -- 'Original body' "$resumed_md"
+check "resume: issue file holds the approved title" grep -qF -- 'Original title' "$resumed_md"
+check "resume: issue file lacks a later read of the body" test -z "$(grep -F -- 'BODY FROM A LATER READ' "$resumed_md" || true)"
+check "resume: unchanged text is not handed to a human" lacks "$(labels_of o/app 1)" needs-human
+
+new_env
+export FAKE_CLAUDE_MODE=handoff
+trusted_issue o/app 1 ready "Original title" "Original body"
+tick
+wait_run o__app__1
+unset FAKE_CLAUDE_MODE
+set_issue_text o/app 1 body "Original body, now with new instructions"
+tick
+check "body edited after the claim: not resumed" eq "$(nclaude eng)" 1
+check "body edited after the claim: record is blocked" eq "$(rec o__app__1 .status)" blocked
+check "body edited after the claim: reason says it was edited" has "$(rec o__app__1 .reason)" 'edited'
+check "body edited after the claim: needs-human added" has "$(labels_of o/app 1)" needs-human
+check "body edited after the claim: claimed:eng removed" lacks "$(labels_of o/app 1)" claimed:eng
+check "body edited after the claim: ready not re-added" lacks "$(labels_of o/app 1)" ready
+check "body edited after the claim: comment explains" has "$(comments)" 'edited'
+check "body edited after the claim: skip logged" has "$ERR" 'o/app#1'
+check "body edited after the claim: tick exits 0" eq "$RC" 0
+tick
+check "body edited after the claim: not retried next tick" eq "$(nclaude eng)" 1
+check "body edited after the claim: one comment only" eq "$(comments | wc -l | tr -d ' ')" 1
+
+new_env
+export FAKE_CLAUDE_MODE=handoff
+trusted_issue o/app 1 ready "Original title" "Original body"
+tick
+wait_run o__app__1
+unset FAKE_CLAUDE_MODE
+set_issue_text o/app 1 title "A different title"
+tick
+check "title edited after the claim: not resumed" eq "$(nclaude eng)" 1
+check "title edited after the claim: needs-human added" has "$(labels_of o/app 1)" needs-human
+
+new_env
+export FAKE_CLAUDE_MODE=handoff
+trusted_issue o/app 1 ready "Original title" "Original body"
+tick
+wait_run o__app__1
+unset FAKE_CLAUDE_MODE
+live_run o/app 9
+tick
+set_issue_text o/app 1 body "Edited"
+tick --dry-run
+check "dry run: edited handoff is not listed" lacks "$OUT" 'would resume'
+check "dry run: edited handoff keeps its record" eq "$(rec o__app__1 .status)" handoff
+check "dry run: edited handoff keeps claimed:eng" eq "$(labels_of o/app 1)" claimed:eng
+check "dry run: edited handoff gets no comment" eq "$(comments | wc -l | tr -d ' ')" 0
+
+new_env
+export FAKE_CLAUDE_MODE=handoff
+trusted_issue o/app 1 ready "Original title" "Original body"
+tick
+wait_run o__app__1
+unset FAKE_CLAUDE_MODE
+live_run o/app 9
+tick
+tick --dry-run
+check "dry run: unchanged handoff is listed" has "$OUT" 'would resume o/app#1'
+
+new_env
+export FAKE_CLAUDE_MODE=handoff
+trusted_issue o/app 1 ready "Original title" "Original body"
+tick
+wait_run o__app__1
+unset FAKE_CLAUDE_MODE
+set_issue_text o/app 1 body "Edited"
+tick --once o/app#1
+check "--once: edited handoff is not resumed" eq "$(nclaude eng)" 1
+check "--once: edited handoff needs-human" has "$(labels_of o/app 1)" needs-human
+
+new_env
+export FAKE_CLAUDE_MODE=handoff
+trusted_issue o/app 1 ready "Original title" "Original body"
+tick
+wait_run o__app__1
+unset FAKE_CLAUDE_MODE
+: >"$FAKE/gh/graphql_fail_o__app__1"
+tick
+check "text read fails at resume: not resumed" eq "$(nclaude eng)" 1
+check "text read fails at resume: record stays handoff" eq "$(rec o__app__1 .status)" handoff
+check "text read fails at resume: no label change" eq "$(labels_of o/app 1)" claimed:eng
+check "text read fails at resume: tick exits 1" eq "$RC" 1
+check "text read fails at resume: logged" has "$ERR" 'o/app#1'
+rm -f "$FAKE/gh/graphql_fail_o__app__1"
+tick
+check "text read recovers: resumed on the next tick" eq "$(nclaude eng)" 2
+
+new_env
+export FAKE_CLAUDE_MODE=handoff
+trusted_issue o/app 1 ready "Original title" "Original body"
+tick
+wait_run o__app__1
+unset FAKE_CLAUDE_MODE
+rm -f "$TEAM_STATE_DIR/runs/o__app__1.approved"
+tick
+check "approved text missing: not resumed" eq "$(nclaude eng)" 1
+check "approved text missing: record is blocked" eq "$(rec o__app__1 .status)" blocked
+check "approved text missing: needs-human added" has "$(labels_of o/app 1)" needs-human
+check "approved text missing: comment says why" has "$(comments)" 'approved'
 
 new_env
 trusted_issue o/app 1 ready
@@ -1229,6 +1359,7 @@ set_issue_state o/app 1 CLOSED
 tick --gc
 check "gc removes the worktree of a closed issue" has "$(cat "$FAKE/swr.calls")" "$wt"
 check "gc drops the record" test ! -e "$TEAM_STATE_DIR/runs/o__app__1.json"
+check "gc drops the approved text" test ! -e "$TEAM_STATE_DIR/runs/o__app__1.approved"
 check "gc exits 0" eq "$RC" 0
 
 new_env

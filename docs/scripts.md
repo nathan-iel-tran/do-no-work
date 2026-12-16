@@ -389,7 +389,7 @@ One tick of the software team dispatcher: claims trusted `ready` issues and star
 1. Takes a lock, then reaps finished or timed-out runs and finalises their records.
 2. Searches open `ready` issues in the `owners`, drops disallowed repos and issues labelled `epic`, `claimed:eng` or `needs-human`.
 3. Requires the latest `ready` label event to come from a `label_actors` login, and the issue body and title to be unedited since that event (an edit needs a fresh `ready` from an allowed actor).
-4. Resumes handed-off runs first, then the oldest new issues, up to `concurrency`.
+4. Resumes handed-off runs first (from the issue text kept at claim time; an issue edited since gets `needs-human` instead), then the oldest new issues, up to `concurrency`.
 5. Claims (`claimed:eng` replaces `ready`), makes a worktree, writes the issue as a fenced file and starts `claude -p --agent eng` detached.
 6. Finalises a finished run from its `result.json` (`pr`, `handoff`, `blocked`, or `failed`), checks the PR body has `## Lessons`, comments and adds `needs-human` on failure, and runs the reviewer once on repos with no CI review.
 
