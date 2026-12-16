@@ -1,0 +1,1 @@
+Software team engineers can now ask one question when blocked on a decision: `team-dispatch` posts it on the issue, parks the run under a `question` label, and resumes the same worktree with the answer from a configured actor; the chief answers from your notes, and `team-status` counts open questions.

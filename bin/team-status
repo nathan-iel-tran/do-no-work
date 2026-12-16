@@ -4,9 +4,11 @@
 #
 # Usage: team-status [--json] [--all]
 #
-#   one line per run: status  owner/repo#n  runs=N  age  pr-or-reason
-#   order: running, handoff, blocked, failed, other, then the last 10 pr runs
-#   (all with --all), newest first within each group; then the last librarian night
+#   one line per run: status  owner/repo#n  runs=N [questions=M]  age  pr-or-reason
+#   a question run shows its question; questions=M appears once a run has asked
+#   order: running, question, handoff, blocked, failed, other, then the last 10 pr
+#   runs (all with --all), newest first within each group; then a questions line
+#   (open and asked) when any run asked, then the last librarian night
 #   age: time since start for a running run, since the end for the rest
 #   --json  print the records as one array, each with an "alive" boolean
 #
@@ -97,10 +99,10 @@ collect_records() {
 
 # shellcheck disable=SC2016 # jq program: the dollar variables belong to jq
 SELECT_PROGRAM='
-def rank: {"running":0,"handoff":1,"blocked":2,"failed":3,"pr":5}[(.status // "") | tostring] // 4;
+def rank: {"running":0,"question":1,"handoff":2,"blocked":3,"failed":4,"pr":6}[(.status // "") | tostring] // 5;
 def stamp: ((.ended // .started // "") | try fromdateiso8601 catch 0);
 sort_by([rank, -stamp, ._key]) as $all
-| ($all | map(select(rank != 5))) + ($all | map(select(rank == 5)) | if $showall then . else .[0:10] end)
+| ($all | map(select(rank != 6))) + ($all | map(select(rank == 6)) | if $showall then . else .[0:10] end)
 '
 
 # shellcheck disable=SC2016 # jq program: the dollar variables belong to jq
@@ -117,8 +119,12 @@ def age:
         elif $d < 86400 then "\($d / 3600 | floor)h"
         else "\($d / 86400 | floor)d" end
     end;
+def asked: (.questions // 0) | if type == "number" then floor else 0 end;
+def counts: "runs=\(.runs // 0)" + (if asked > 0 then " questions=\(asked)" else "" end);
 def detail:
-  (if .status == "failed" or .status == "blocked" then [.reason, .pr] else [.pr, .reason] end
+  (if .status == "failed" or .status == "blocked" then [.reason, .pr]
+    elif .status == "question" then [.question, .reason]
+    else [.pr, .reason] end
     | map(select(. != null and . != "") | clean) | join(" ")) as $main
   | if $main != "" then $main
     elif .status == "running" and (.alive | not) then "(pid gone) " + (._tail // "" | clean)
@@ -126,17 +132,17 @@ def detail:
 .[]
 | [(.status // "unknown" | clean),
    (if .repo != null and .issue != null then "\(.repo)#\(.issue)" else ._key end | clean),
-   "\(.runs // 0)", age, (detail | clip | sub("\\s+$"; ""))]
+   counts, age, (detail | clip | sub("\\s+$"; ""))]
 | @tsv
 '
 
 print_text() {
-  local status ref runs age detail
-  while IFS=$'\t' read -r status ref runs age detail; do
+  local status ref counts age detail
+  while IFS=$'\t' read -r status ref counts age detail; do
     if [ -n "$detail" ]; then
-      printf '%-7s  %s  runs=%s  %s  %s\n' "$status" "$ref" "$runs" "$age" "$detail"
+      printf '%-7s  %s  %s  %s  %s\n' "$status" "$ref" "$counts" "$age" "$detail"
     else
-      printf '%-7s  %s  runs=%s  %s\n' "$status" "$ref" "$runs" "$age"
+      printf '%-7s  %s  %s  %s\n' "$status" "$ref" "$counts" "$age"
     fi
   done
 }
@@ -154,6 +160,25 @@ print_runs() {
   fi
   now="$(date +%s)"
   jq -r --argjson now "$now" "$TEXT_PROGRAM" <<<"$selected" | print_text
+}
+
+# shellcheck disable=SC2016 # jq program: the dollar variables belong to jq
+QUESTIONS_PROGRAM='
+def asked: (.questions // 0) | if type == "number" then floor else 0 end;
+map(select(type == "object")) as $r
+| ([$r[] | select(.status == "question")] | length) as $open
+| ([$r[] | asked] | add // 0) as $total
+| if $open > 0 or $total > 0 then "questions  \($open) open, \($total) asked" else empty end
+'
+
+print_questions() {
+  local line
+  line="$(jq -rs "$QUESTIONS_PROGRAM" <<<"$RECORDS")" || {
+    echo "team-status: cannot summarise the questions" >&2
+    BAD=1
+    return
+  }
+  [ -z "$line" ] || printf '%s\n' "$line"
 }
 
 print_librarian() {
@@ -185,7 +210,7 @@ main() {
   collect_records
   selected="$(jq -sc --argjson showall "$([ "$ALL" -eq 1 ] && echo true || echo false)" "$SELECT_PROGRAM" <<<"$RECORDS")" || exit 1
   print_runs "$selected" || exit 1
-  [ "$JSON" -eq 1 ] || print_librarian
+  [ "$JSON" -eq 1 ] || { print_questions; print_librarian; }
   exit "$BAD"
 }
 

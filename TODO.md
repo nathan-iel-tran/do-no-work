@@ -20,3 +20,4 @@
 - [ ] feat-36 follow-up: draw the software team flow (label, dispatch, run, PR, review, lessons) with the diagram-design plugin and index it in `docs/diagrams.md`.
 - [ ] feat-36 follow-up: multi-host claims. Two hosts on one GitHub account can both read a `ready` issue before either claims it; add a claim handshake (compare-and-set on the `claimed:eng` label or a claim comment) before running more than one dispatcher.
 - [ ] feat-36 follow-up: spec the `claude/agents/` and `bin/team-*` surfaces in `openspec/specs/` when the change is archived, and update the "not yet specified" list in `CLAUDE.md`.
+- [ ] feat-37 follow-up: archive `feat-36-software-team` before `feat-37-team-question`; the feat-37 delta modifies requirements feat-36 adds, so archiving feat-37 first fails.
