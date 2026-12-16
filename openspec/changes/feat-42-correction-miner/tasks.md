@@ -26,6 +26,10 @@
 - [x] 5.1 Tests: `miner  none yet`, the miner line, the trust line, `n/a` with 0 merged, no trust line without rates, the last good rates with `as of` and `run <date> failed` after a failed run, `gh` and `claude` never called
 - [x] 5.2 Implement the miner and trust lines
 
-## 6. Docs, release notes and checks
-- [x] 6.1 `docs/team.md`, `docs/scripts.md`, `docs/skills.md`, `docs/config.md`, `docs/REFERENCE.md`, README, `changelog.d/feat-42.md`, `TODO.md`, `PLAN.md`
-- [ ] 6.2 `./tests/run-all.sh`, shellcheck, `./scripts/public-safety-check.sh`, `./scripts/changelog.sh check`, the fleet comment check, `openspec validate feat-42-correction-miner --strict`, `openspec validate --all --strict`
+## 6. Schedule
+- [x] 6.1 Tests: the units, plist and cron line for the miner at the default and at a configured `miner_at`, invalid `miner_at` exits 2, install and remove cover the third timer, a missing `team-miner` stops install
+- [x] 6.2 Implement `miner_at` loading and the three renderers
+
+## 7. Docs, release notes and checks
+- [x] 7.1 `docs/team.md`, `docs/scripts.md`, `docs/skills.md`, `docs/config.md`, `docs/REFERENCE.md`, README, `changelog.d/feat-42.md`, `TODO.md`, `PLAN.md`
+- [ ] 7.2 `./tests/run-all.sh`, shellcheck, `./scripts/public-safety-check.sh`, `./scripts/changelog.sh check`, the fleet comment check, `openspec validate feat-42-correction-miner --strict`, `openspec validate --all --strict`

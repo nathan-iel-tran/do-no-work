@@ -4,7 +4,7 @@ Everything that decides what is collected, what qualifies and what is filed is b
 ## Window, state and config
 - Window `[today - window_days, today]` from `miner.json` (default 7) or `--days`; `today` is `team_today`, so tests pin it with `TEAM_TODAY`.
 - State under `$TEAM_STATE_DIR/miner/`: `<run day>.json` (record), `<run day>.log`, `candidates.ndjson` (last run, mode 600, holds the full transcript path), `ledger.json` (fingerprint to issue URL and cited instance ids, written right after each create), `last-good.json` (date and rates of the last run that finished), `withheld/<fingerprint>.md`, `review-eval/`.
-- `$TEAM_CONFIG_DIR/miner.json` is optional: `window_days` (integer at least 1) and `projects_dir` (default `~/.claude/projects`). An unknown key or wrong type exits 2. A separate file keeps `bin/team-lib.sh` (a guard file) untouched; folding the keys into `config.json` is a follow-up.
+- `$TEAM_CONFIG_DIR/miner.json` is optional: `window_days` (integer at least 1), `projects_dir` (default `~/.claude/projects`) and `miner_at` (`HH:MM`, default `03:30`). An unknown key or wrong type exits 2. A separate file keeps `bin/team-lib.sh` (a guard file) untouched; folding the keys into `config.json` is a follow-up.
 - `review-eval mine` and `public-safety-check.sh` live in the checkout: found as `dnw-doctor` does, or `TEAM_MINER_REPO`. A missing script fails the run before any model call.
 
 ## Scope
@@ -36,6 +36,9 @@ For a class with at least 2 distinct source events (fewer: dropped and logged):
 
 ## Trust numbers
 `rates` in the record: `window_days`, `merged`, `reverted`, `fixed_14d`, `by_repo`. `team-status` prints `trust  <n>d  revert rate <r>/<m> (<p>%)  fixed within 14d <f>/<m> (<p>%)` (`n/a` with no merged PRs). When the newest record has no rates it prints those of `last-good.json` with `as of <date>`, and a failed newest run adds `run <date> failed`. It reads files only. A 7-day window understates the fixed rate; use `--days 30` to track it.
+
+## Schedule
+Weekly, Sundays at `miner_at`. systemd: `dnw-team-miner.service` and `.timer` with `OnCalendar=Sun *-*-* HH:MM:00` and `Persistent=true`. launchd: `dev.do-no-work.team-miner` with `StartCalendarInterval` `Weekday` 0, `Hour`, `Minute`. cron: one more line `M H * * 0`. `team-schedule` reads `miner_at` from `miner.json` with the same validation as the miner; a missing file means the default.
 
 ## Security notes
 - Untrusted: transcripts, comments, `claude-review` text, run reasons, all inside the fence; a fence token in the data fails the run. The agent has no tools and no MCP servers.
