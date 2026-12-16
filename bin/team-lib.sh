@@ -2,10 +2,11 @@
 # shellcheck disable=SC2016 # jq programs: the dollar variables belong to jq
 
 TEAM_EXIT_FENCE_COLLISION=4
+_TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":""}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -35,7 +36,8 @@ def bad($k; ok; $why): select(has($k) and (.[$k] | ok | not)) | "\($k) \($why)";
     bad("eng_allowed_tools"; strs and all(.[]; length > 0); "must be an array of non-empty strings"),
     bad("memory_index"; type == "string"; "must be a string"),
     bad("daily_log"; type == "string"; "must be a string"),
-    bad("reindex_command"; type == "string"; "must be a string")
+    bad("reindex_command"; type == "string"; "must be a string"),
+    bad("allow_topic"; type == "string" and test("^[a-z0-9][a-z0-9-]{0,49}$"); "must be a GitHub topic: lowercase letters, digits and hyphens, starting with a letter or digit, at most 50 characters")
   ) end
 '
 
@@ -116,6 +118,160 @@ _team_config_repo() {
   printf '%s\n' "$slug" | tr '[:upper:]' '[:lower:]'
 }
 
+team_gh_timed() {
+  local limit="${1:-}" out="${2:-}" pid watcher="" rc=0
+  case "$limit" in '' | *[!0-9]*)
+    echo "team: gh_timed: usage: team_gh_timed <seconds> <out-file> <gh args>" >&2
+    return 2
+    ;;
+  esac
+  [ -n "$out" ] || {
+    echo "team: gh_timed: usage: team_gh_timed <seconds> <out-file> <gh args>" >&2
+    return 2
+  }
+  shift 2
+  gh "$@" >"$out" 2>"$out.err" &
+  pid=$!
+  if [ "$limit" -gt 0 ]; then
+    (
+      sleep "$limit"
+      kill "$pid"
+    ) >/dev/null 2>&1 &
+    watcher=$!
+  fi
+  wait "$pid" 2>/dev/null || rc=$?
+  if [ -n "$watcher" ]; then
+    kill "$watcher" >/dev/null 2>&1 || :
+    wait "$watcher" >/dev/null 2>&1 || :
+  fi
+  return "$rc"
+}
+
+team_scope_init() {
+  local dir="${1:-}" limit="${2:-0}"
+  case "$limit" in '' | *[!0-9]*) dir="" ;; esac
+  if [ -z "$dir" ]; then
+    echo "team: scope: usage: team_scope_init <scratch-dir> [gh-timeout-seconds]" >&2
+    return 2
+  fi
+  TEAM_SCOPE_DIR="$dir/scope"
+  TEAM_SCOPE_TIMEOUT="$limit"
+  rm -rf "$TEAM_SCOPE_DIR" || return 1
+  mkdir -p "$TEAM_SCOPE_DIR" || {
+    echo "team: scope: cannot create $TEAM_SCOPE_DIR" >&2
+    return 1
+  }
+}
+
+_team_scope_fail() {
+  echo "team: scope: $1: $2" >&2
+  return 1
+}
+
+_team_scope_search() {
+  local owner="$1" topic="$2" out="$TEAM_SCOPE_DIR/search.json" rc=0 detail count
+  team_gh_timed "${TEAM_SCOPE_TIMEOUT:-0}" "$out" search repos --owner "$owner" --topic "$topic" \
+    --json fullName,isArchived --limit "$_TEAM_SCOPE_LIMIT" || rc=$?
+  if [ "$rc" -eq 143 ] && [ "${TEAM_SCOPE_TIMEOUT:-0}" -gt 0 ]; then
+    _team_scope_fail "$owner" "gh search repos timed out after ${TEAM_SCOPE_TIMEOUT}s"
+    return
+  fi
+  if [ "$rc" -ne 0 ]; then
+    detail="$(head -n 1 "$out.err" 2>/dev/null | cut -c1-200)"
+    _team_scope_fail "$owner" "gh search repos failed (exit $rc): $detail"
+    return
+  fi
+  if ! jq -e 'type == "array" and all(.[]; type == "object" and (.isArchived | type == "boolean")
+      and (.fullName | type == "string" and test("\\A[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\\z")))' "$out" >/dev/null 2>&1; then
+    _team_scope_fail "$owner" "gh search repos returned malformed JSON"
+    return
+  fi
+  count="$(jq 'length' "$out")" || {
+    _team_scope_fail "$owner" "gh search repos returned unreadable JSON"
+    return
+  }
+  if [ "$count" -ge "$_TEAM_SCOPE_LIMIT" ]; then
+    _team_scope_fail "$owner" "gh search repos returned $count results, the search limit; the list may be cut off"
+    return
+  fi
+  jq -r '.[] | select(.isArchived | not) | .fullName' "$out" >>"$TEAM_SCOPE_DIR/repos.raw"
+}
+
+team_scope_resolve() {
+  local topic owners owner failed=0 done_rc
+  _team_need_cfg || return 2
+  topic="$(team_cfg .allow_topic)" || return 2
+  [ -n "$topic" ] || return 0
+  if [ -z "${TEAM_SCOPE_DIR:-}" ] || [ ! -d "$TEAM_SCOPE_DIR" ]; then
+    echo "team: scope: cache not initialised (call team_scope_init <scratch-dir> after team_config_load)" >&2
+    return 2
+  fi
+  if [ -f "$TEAM_SCOPE_DIR/done" ]; then
+    done_rc="$(cat "$TEAM_SCOPE_DIR/done")" || return 2
+    return "$done_rc"
+  fi
+  : >"$TEAM_SCOPE_DIR/repos.raw"
+  : >"$TEAM_SCOPE_DIR/failed.txt"
+  owners="$(team_cfg '.owners[]')" || return 2
+  while IFS= read -r owner; do
+    _team_scope_search "$owner" "$topic" && continue
+    failed=1
+    printf '%s\n' "$owner" | tr '[:upper:]' '[:lower:]' >>"$TEAM_SCOPE_DIR/failed.txt"
+  done <<<"$owners"
+  LC_ALL=C sort -f -u "$TEAM_SCOPE_DIR/repos.raw" >"$TEAM_SCOPE_DIR/repos.txt" || return 2
+  printf '%s\n' "$failed" >"$TEAM_SCOPE_DIR/done.tmp" && mv "$TEAM_SCOPE_DIR/done.tmp" "$TEAM_SCOPE_DIR/done" || return 2
+  return "$failed"
+}
+
+team_scope_failed() {
+  local rc=0
+  team_scope_resolve || rc=$?
+  [ "$rc" -le 1 ] || return "$rc"
+  [ ! -f "$TEAM_SCOPE_DIR/failed.txt" ] || cat "$TEAM_SCOPE_DIR/failed.txt"
+}
+
+_team_in_topic_scope() {
+  local repo="$1" topic owner rc=0 grc=0
+  topic="$(team_cfg .allow_topic)" || return 2
+  [ -n "$topic" ] || return 0
+  team_scope_resolve || rc=$?
+  [ "$rc" -le 1 ] || return 2
+  owner="$(printf '%s' "${repo%%/*}" | tr '[:upper:]' '[:lower:]')"
+  grep -Fxq -- "$owner" "$TEAM_SCOPE_DIR/failed.txt" || grc=$?
+  case "$grc" in
+    0)
+      echo "team: scope: $repo: topic scope unavailable for $owner" >&2
+      return 2
+      ;;
+    1) ;;
+    *) return 2 ;;
+  esac
+  REPO="$repo" awk 'BEGIN { want = tolower(ENVIRON["REPO"]) } tolower($0) == want { found = 1 } END { exit !found }' "$TEAM_SCOPE_DIR/repos.txt"
+}
+
+team_scope_repos() {
+  local topic rc=0 repo arc
+  _team_need_cfg || return 2
+  topic="$(team_cfg .allow_topic)" || return 2
+  if [ -z "$topic" ]; then
+    echo "team: scope: allow_topic is not set, so the scope is every repo allow_repos allows" >&2
+    return 2
+  fi
+  team_scope_resolve || rc=$?
+  [ "$rc" -le 1 ] || return "$rc"
+  while IFS= read -r repo; do
+    [ -n "$repo" ] || continue
+    arc=0
+    team_repo_allowed "$repo" || arc=$?
+    case "$arc" in
+      0) printf '%s\n' "$repo" ;;
+      1) ;;
+      *) return 2 ;;
+    esac
+  done <"$TEAM_SCOPE_DIR/repos.txt"
+  return "$rc"
+}
+
 team_repo_allowed() {
   local repo="${1:-}" cfgrepo rc=0
   _team_need_cfg || return 2
@@ -131,7 +287,10 @@ team_repo_allowed() {
   cfgrepo="$(_team_config_repo)" || return 2
   jq -e --arg repo "$repo" --arg cfgrepo "$cfgrepo" "$_TEAM_ALLOWED_CHECK" <<<"$TEAM_CFG" >/dev/null || rc=$?
   case "$rc" in
-    0) return 0 ;;
+    0)
+      _team_in_topic_scope "$repo"
+      return
+      ;;
     1) return 1 ;;
   esac
   echo "team: repo allow check failed for $repo (jq exit $rc)" >&2
