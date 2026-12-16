@@ -419,7 +419,7 @@ check "outsider: no worktree" test ! -e "$TEAM_STATE_DIR/worktrees/o__app__1"
 new_env
 trusted_issue o/app 1 ready
 tick
-check "allowed actor: engineer started" eq "$(nclaude eng)" 1
+check "allowed actor: engineer started" wait_for nclaude_is eng 1
 check "allowed actor: claimed, ready removed" eq "$(labels_of o/app 1)" claimed:eng
 check "allowed actor: one issue edit" eq "$(ncalls 'issue edit')" 1
 check "allowed actor: claim edit is add claimed:eng and remove ready in one call" has "$(calls | grep 'issue edit')" '--add-label claimed:eng --remove-label ready'
@@ -445,7 +445,7 @@ new_env
 add_issue o/app 1 ready
 add_events o/app 1 mallory alice
 tick
-check "outsider first, allowed actor last: dispatched" eq "$(nclaude eng)" 1
+check "outsider first, allowed actor last: dispatched" wait_for nclaude_is eng 1
 
 new_env
 add_issue o/app 1 ready
@@ -463,7 +463,7 @@ new_env
 add_issue o/app 1 ready
 printf '%s\n' '[{"event":"labeled","label":{"name":"ready"},"actor":{"login":"mallory"},"created_at":"2026-01-01T00:00:01Z"}][{"event":"labeled","label":{"name":"ready"},"actor":{"login":"alice"},"created_at":"2026-01-01T00:00:09Z"}]' >"$FAKE/gh/events/o__app__1.json"
 tick
-check "paginated events: last page allowed is dispatched" eq "$(nclaude eng)" 1
+check "paginated events: last page allowed is dispatched" wait_for nclaude_is eng 1
 
 new_env
 add_issue o/app 1 ready
@@ -507,13 +507,13 @@ trusted_issue o/app 1 ready
 set_edited o/app 1 2026-01-01T00:05:00Z
 write_events o/app 1 "[$(label_event alice 2026-01-01T00:10:00Z)]"
 tick
-check "edited before the label: dispatched" eq "$(nclaude eng)" 1
+check "edited before the label: dispatched" wait_for nclaude_is eng 1
 check "edited before the label: claimed" has "$(labels_of o/app 1)" claimed:eng
 
 new_env
 trusted_issue o/app 1 ready
 tick
-check "never edited: dispatched" eq "$(nclaude eng)" 1
+check "never edited: dispatched" wait_for nclaude_is eng 1
 check "never edited: edit time asked once" eq "$(ncalls 'api graphql')" 1
 
 new_env
@@ -528,7 +528,7 @@ trusted_issue o/app 1 ready
 set_edited o/app 1 2026-01-01T00:20:00Z
 write_events o/app 1 "[$(label_event alice 2026-01-01T00:10:00Z),$(label_event alice 2026-01-01T00:30:00Z)]"
 tick
-check "re-labelled by an allowed actor after the edit: dispatched" eq "$(nclaude eng)" 1
+check "re-labelled by an allowed actor after the edit: dispatched" wait_for nclaude_is eng 1
 
 new_env
 trusted_issue o/app 1 ready
@@ -549,13 +549,13 @@ new_env
 trusted_issue o/app 1 ready
 write_events o/app 1 "[$(rename_event 2026-01-01T00:05:00Z),$(label_event alice 2026-01-01T00:10:00Z)]"
 tick
-check "renamed before the label: dispatched" eq "$(nclaude eng)" 1
+check "renamed before the label: dispatched" wait_for nclaude_is eng 1
 
 new_env
 trusted_issue o/app 1 ready
 write_events o/app 1 "[$(label_event alice 2026-01-01T00:10:00Z),$(rename_event 2026-01-01T00:20:00Z),$(label_event alice 2026-01-01T00:30:00Z)]"
 tick
-check "renamed, then re-labelled by an allowed actor: dispatched" eq "$(nclaude eng)" 1
+check "renamed, then re-labelled by an allowed actor: dispatched" wait_for nclaude_is eng 1
 
 new_env
 trusted_issue o/app 1 ready
@@ -601,7 +601,7 @@ new_env
 trusted_issue o/app 1 ready "Fix the bug" "Original body"
 : >"$FAKE/gh/edit_race_o__app__1"
 tick
-check "edit during the claim: engineer started" eq "$(nclaude eng)" 1
+check "edit during the claim: engineer started" wait_for nclaude_is eng 1
 race_md="$TEAM_STATE_DIR/worktrees/o__app__1/.claude/team/issue.md"
 check "edit during the claim: issue file holds the approved body" grep -qF -- 'Original body' "$race_md"
 check "edit during the claim: issue file lacks the edited body" test -z "$(grep -F -- 'EDITED DURING THE CLAIM' "$race_md" || true)"
@@ -682,7 +682,7 @@ trusted_issue o/app 1 ready
 trusted_issue o/app 2 ready
 trusted_issue o/app 3 ready
 tick
-check "concurrency cap: exactly one new engineer" eq "$(nclaude eng)" 1
+check "concurrency cap: exactly one new engineer" wait_for nclaude_is eng 1
 check "concurrency cap: oldest issue claimed" eq "$(labels_of o/app 1)" claimed:eng
 check "concurrency cap: second issue untouched" eq "$(labels_of o/app 2)" ready
 check "concurrency cap: third issue untouched" eq "$(labels_of o/app 3)" ready
@@ -702,7 +702,7 @@ trusted_issue o/app 2 ready
 tick
 check "failed claim edit: issue 1 not run" eq "$(labels_of o/app 1)" ready
 check "failed claim edit: no worktree for it" test ! -e "$TEAM_STATE_DIR/worktrees/o__app__1"
-check "failed claim edit: next issue still launched" eq "$(nclaude eng)" 1
+check "failed claim edit: next issue still launched" wait_for nclaude_is eng 1
 check "failed claim edit: next issue claimed" eq "$(labels_of o/app 2)" claimed:eng
 check "failed claim edit: tick reports an error" eq "$RC" 1
 
@@ -927,7 +927,7 @@ check "--once leaves other ready issues alone" eq "$(labels_of o/app 2)" ready
 new_env
 trusted_issue o/app 5 ready
 tick --once o/app#5
-check "--once: dispatched" eq "$(nclaude eng)" 1
+check "--once: dispatched" wait_for nclaude_is eng 1
 check "--once: board not searched" eq "$(ncalls 'search issues')" 0
 check "--once: claimed" eq "$(labels_of o/app 5)" claimed:eng
 
@@ -1064,7 +1064,7 @@ mkdir -p "$TEAM_STATE_DIR/worktrees/o__app__1"
 echo stale >"$TEAM_STATE_DIR/worktrees/o__app__1/stale.txt"
 tick
 check "stale worktree of a re-labelled issue goes through safe-worktree-remove" has "$(cat "$FAKE/swr.calls")" 'o__app__1'
-check "stale worktree: fresh one is used" eq "$(nclaude eng)" 1
+check "stale worktree: fresh one is used" wait_for nclaude_is eng 1
 
 new_env
 trusted_issue o/app 1 ready
