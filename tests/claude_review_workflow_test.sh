@@ -15,8 +15,8 @@ ok() {
 }
 
 job() { awk -v head="  $1:" '$0 == head { on = 1; next } on && /^  [a-z][a-z-]*:/ { exit } on' "$WF"; }
-in_job() { job "$1" | grep -qE -- "$2"; }
-not_in_job() { ! job "$1" | grep -qE -- "$2"; }
+in_job() { local body; body=$(job "$1"); grep -qE -- "$2" <<< "$body"; }
+not_in_job() { ! in_job "$1" "$2"; }
 step() { job "$1" | awk -v head="      - name: $2" '$0 == head { on = 1; print; next } on && /^      - name:/ { exit } on'; }
 first_step_name() { job "$1" | grep -m1 -E '^      - name:' | sed 's/^      - name: //'; }
 

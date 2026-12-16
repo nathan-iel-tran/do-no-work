@@ -3,9 +3,10 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 TEST_TIMEOUT="${TEST_TIMEOUT:-300}"
-GUARD_LOG_DIR="$(mktemp -d)"
-trap 'rm -rf "$GUARD_LOG_DIR"' EXIT
-export CLAUDE_GUARD_LOG="$GUARD_LOG_DIR/guard-log.jsonl"
+SUITE_DIR="${SUITE_DIR:-tests}"
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
+export CLAUDE_GUARD_LOG="$WORK_DIR/guard-log.jsonl"
 
 EXTRA=(
   "wanderlog|python3|0|claude/skills/wanderlog|python3 -m unittest -q test_wl"
@@ -17,8 +18,15 @@ EXTRA=(
 ONLY="*"
 LIST=0
 NAMES=()
-RESULTS=()
 FAILED=0
+
+default_jobs() {
+  local n
+  n="$(getconf _NPROCESSORS_ONLN 2>/dev/null || true)"
+  case "$n" in ''|*[!0-9]*) n="$(sysctl -n hw.ncpu 2>/dev/null || true)" ;; esac
+  case "$n" in ''|*[!0-9]*|0) n=4 ;; esac
+  echo "$n"
+}
 
 timeout_cmd() {
   if command -v gtimeout >/dev/null 2>&1; then echo gtimeout
@@ -30,6 +38,8 @@ usage() {
   cat <<'USAGE'
 Usage: tests/run-all.sh [--list] [--only <glob>]
 Runs every tests/*_test.sh plus the skill suites listed in EXTRA. TEST_TIMEOUT seconds each (default 300).
+JOBS=<n> runs up to n suites at once (default: core count); JOBS=1 runs them serially with live output.
+SUITE_DIR=<dir> runs the *_test.sh files in another directory and skips the skill suites.
 USAGE
 }
 
@@ -51,25 +61,19 @@ parse_args() {
 
 list_names() {
   local f e
-  for f in tests/*_test.sh; do
+  for f in "$SUITE_DIR"/*_test.sh; do
     basename "$f"
   done | LC_ALL=C sort
+  if [ "$SUITE_DIR" != tests ]; then return 0; fi
   for e in "${EXTRA[@]}"; do
     echo "${e%%|*}"
   done
 }
 
-record() {
-  NAMES+=("$1")
-  RESULTS+=("$2|$3")
-  if [ "$2" = FAIL ]; then FAILED=1; fi
-  return 0
-}
-
-run_one() {
-  local name="$1" dir="$2"
-  shift 2
-  local tmo start secs rc=0
+run_suite() {
+  local idx="$1" name="$2" dir="$3"
+  shift 3
+  local tmo start secs rc=0 result=pass
   tmo="$(timeout_cmd)"
   echo "== $name"
   start=$(date +%s)
@@ -80,33 +84,52 @@ run_one() {
   fi
   secs=$(($(date +%s) - start))
   if [ "$secs" -lt 0 ]; then secs=0; fi
-  if [ "$rc" -eq 0 ]; then
-    record "$name" pass "$secs"
-    return 0
-  fi
   if [ "$rc" -eq 124 ]; then echo "timeout after ${TEST_TIMEOUT}s"; fi
-  record "$name" FAIL "$secs"
+  if [ "$rc" -ne 0 ]; then result=FAIL; fi
+  echo "$result|$secs" >"$WORK_DIR/$idx.res"
 }
 
-run_extra() {
-  local name tool linux dir cmd words
-  IFS='|' read -r name tool linux dir cmd <<<"$1"
+skip_suite() {
+  echo "== $1"
+  echo "$3"
+  echo "skip|0" >"$WORK_DIR/$2.res"
+}
+
+launch() {
+  local idx="$1"
+  shift
+  if [ "$JOBS" -le 1 ]; then
+    "$@"
+    return 0
+  fi
+  while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do
+    sleep 0.2
+  done
+  "$@" >"$WORK_DIR/$idx.log" 2>&1 &
+}
+
+launch_extra() {
+  local idx="$1" name tool linux dir cmd words
+  IFS='|' read -r name tool linux dir cmd <<<"$2"
   # shellcheck disable=SC2254 # $ONLY is an intended glob
   case "$name" in $ONLY) ;; *) return 0 ;; esac
+  NAMES+=("$name")
   if [ "$linux" = 1 ] && [ "$(uname -s)" != Linux ]; then
-    echo "== $name"
-    echo "skip (non-Linux)"
-    record "$name" skip 0
+    launch "$idx" skip_suite "$name" "$idx" "skip (non-Linux)"
     return 0
   fi
   if ! command -v "$tool" >/dev/null 2>&1; then
-    echo "== $name"
-    echo "skip (tool missing: $tool)"
-    record "$name" skip 0
+    launch "$idx" skip_suite "$name" "$idx" "skip (tool missing: $tool)"
     return 0
   fi
   read -r -a words <<<"$cmd"
-  run_one "$name" "$REPO/$dir" "${words[@]}"
+  launch "$idx" run_suite "$idx" "$name" "$REPO/$dir" "${words[@]}"
+}
+
+result_of() {
+  local r
+  r="$(cat "$WORK_DIR/$1.res")"
+  echo "${r%%|*}"
 }
 
 summary() {
@@ -114,8 +137,20 @@ summary() {
   echo
   printf '%-34s %-6s %s\n' name result seconds
   for i in "${!NAMES[@]}"; do
-    r="${RESULTS[$i]}"
+    r="$(cat "$WORK_DIR/$i.res")"
     printf '%-34s %-6s %s\n' "${NAMES[$i]}" "${r%%|*}" "${r##*|}"
+    if [ "${r%%|*}" = FAIL ]; then FAILED=1; fi
+  done
+}
+
+print_failed_logs() {
+  local i
+  for i in "${!NAMES[@]}"; do
+    if [ "$(result_of "$i")" = FAIL ]; then
+      echo
+      echo "---- log: ${NAMES[$i]}"
+      cat "$WORK_DIR/$i.log"
+    fi
   done
 }
 
@@ -125,17 +160,26 @@ main() {
     list_names
     return 0
   fi
-  local f name e
-  for f in tests/*_test.sh; do
+  JOBS="${JOBS:-$(default_jobs)}"
+  case "$JOBS" in ''|*[!0-9]*|0) echo "JOBS must be a positive integer" >&2; exit 2 ;; esac
+  local f name e idx=0
+  for f in "$SUITE_DIR"/*_test.sh; do
     name="$(basename "$f")"
     # shellcheck disable=SC2254 # $ONLY is an intended glob
     case "$name" in $ONLY) ;; *) continue ;; esac
-    run_one "$name" "$REPO" bash "$f"
+    NAMES+=("$name")
+    launch "$idx" run_suite "$idx" "$name" "$REPO" bash "$f"
+    idx=$((idx + 1))
   done
-  for e in "${EXTRA[@]}"; do
-    run_extra "$e"
-  done
+  if [ "$SUITE_DIR" = tests ]; then
+    for e in "${EXTRA[@]}"; do
+      launch_extra "$idx" "$e"
+      if [ "${#NAMES[@]}" -gt "$idx" ]; then idx=$((idx + 1)); fi
+    done
+  fi
+  wait
   summary
+  if [ "$FAILED" = 1 ] && [ "$JOBS" -gt 1 ]; then print_failed_logs; fi
   return "$FAILED"
 }
 
