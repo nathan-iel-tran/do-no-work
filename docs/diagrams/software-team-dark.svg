@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 960 436" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="software-team-dark-title software-team-dark-desc" id="software-team-dark-root">
+<title id="software-team-dark-title">software team: the issue-to-PR loop</title>
+<desc id="software-team-dark-desc">Issues filed by you and the chief become pull requests built by headless engineers under a ten-minute dispatcher, with question, handoff and blocked branches, review and merge, and a nightly librarian that files lessons for the chief&#x27;s next session.</desc>
+<defs>
+      <style>#software-team-dark-root { --color-paper: #1C1B19; --color-ink: #E8E5E1; --color-muted: #C4BFB8; }
+      #software-team-dark-root { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; color: var(--color-ink); }
+      #software-team-dark-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#software-team-dark-root .diagram-container { overflow-x: visible; }
+}</style><marker id="software-team-dark-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#C4BFB8"/></marker><marker id="software-team-dark-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#D06A4C"/></marker><marker id="software-team-dark-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#6B8B9E"/></marker></defs>
+<rect width="100%" height="100%" fill="#1C1B19"/>
+<line x1="168" y1="104" x2="212" y2="104" stroke="#C4BFB8" stroke-width="1.2" marker-end="url(#software-team-dark-arrow)"/>
+<line x1="360" y1="104" x2="404" y2="104" stroke="#C4BFB8" stroke-width="1.2" marker-end="url(#software-team-dark-arrow)"/>
+<line x1="552" y1="104" x2="596" y2="104" stroke="#C4BFB8" stroke-width="1.2" marker-end="url(#software-team-dark-arrow)"/>
+<line x1="744" y1="104" x2="788" y2="104" stroke="#C4BFB8" stroke-width="1.2" marker-end="url(#software-team-dark-arrow)"/>
+<rect x="172" y="84" width="36" height="12" rx="2" fill="#1C1B19"/><text x="190" y="93" fill="#9A9590" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle" letter-spacing="0.06em">READY</text>
+<line x1="862" y1="148" x2="862" y2="196" stroke="#C4BFB8" stroke-width="1.2" marker-end="url(#software-team-dark-arrow)"/>
+<path d="M441,60 V48 Q441,40 433,40 H331 Q323,40 323,48 V60" fill="none" stroke="#C4BFB8" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#software-team-dark-arrow)"/>
+<rect x="352" y="22" width="60" height="12" rx="2" fill="#1C1B19"/><text x="382" y="31" fill="#9A9590" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle" letter-spacing="0.06em">NEXT TICK</text>
+<path d="M441,148 V164 Q441,172 433,172 H319 Q311,172 311,180 V196" fill="none" stroke="#C4BFB8" stroke-width="1.2" marker-end="url(#software-team-dark-arrow)"/>
+<line x1="261" y1="196" x2="261" y2="148" stroke="#C4BFB8" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#software-team-dark-arrow)"/>
+<rect x="191" y="160" width="64" height="12" rx="2" fill="#1C1B19"/><text x="223" y="169" fill="#9A9590" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle" letter-spacing="0.06em">READY AGAIN</text>
+<line x1="515" y1="148" x2="515" y2="196" stroke="#C4BFB8" stroke-width="1.2" marker-end="url(#software-team-dark-arrow)"/>
+<line x1="788" y1="240" x2="744" y2="240" stroke="#C4BFB8" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#software-team-dark-arrow)"/>
+<rect x="748" y="220" width="36" height="12" rx="2" fill="#1C1B19"/><text x="766" y="229" fill="#9A9590" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle" letter-spacing="0.06em">MERGED</text>
+<path d="M670,284 V304 Q670,312 662,312 H102 Q94,312 94,304 V284" fill="none" stroke="#C4BFB8" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#software-team-dark-arrow)"/>
+<rect x="344" y="292" width="76" height="12" rx="2" fill="#1C1B19"/><text x="382" y="301" fill="#9A9590" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle" letter-spacing="0.06em">COMMIT + PUSH</text>
+<line x1="94" y1="196" x2="94" y2="148" stroke="#C4BFB8" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#software-team-dark-arrow)"/>
+<rect x="104" y="160" width="76" height="12" rx="2" fill="#1C1B19"/><text x="142" y="169" fill="#9A9590" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SESSION START</text>
+<rect x="20" y="60" width="148" height="88" rx="6" fill="#1C1B19"/>
+<rect x="20" y="60" width="148" height="88" rx="6" fill="#242320" stroke="#E8E5E1" stroke-width="1"/>
+<text x="30" y="76" fill="#9A9590" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" letter-spacing="0.1em">01</text>
+<text x="94" y="96" fill="#E8E5E1" font-size="12" font-weight="600" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif" text-anchor="middle">You + chief</text>
+<text x="94" y="112" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">claude --agent chief</text>
+<text x="94" y="124" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">files in-scope issues</text>
+<text x="94" y="136" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">/clear per thread</text>
+<rect x="212" y="60" width="148" height="88" rx="6" fill="#1C1B19"/>
+<rect x="212" y="60" width="148" height="88" rx="6" fill="#242320" stroke="#E8E5E1" stroke-width="1"/>
+<text x="222" y="76" fill="#9A9590" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" letter-spacing="0.1em">02</text>
+<text x="286" y="96" fill="#E8E5E1" font-size="12" font-weight="600" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif" text-anchor="middle">Dispatcher</text>
+<text x="286" y="112" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">every 10 min, 0 tokens</text>
+<text x="286" y="124" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">scope, actor, text check</text>
+<text x="286" y="136" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">lock, fresh worktree</text>
+<rect x="404" y="60" width="148" height="88" rx="6" fill="#1C1B19"/>
+<rect x="404" y="60" width="148" height="88" rx="6" fill="#242320" stroke="#E8E5E1" stroke-width="1"/>
+<text x="414" y="76" fill="#9A9590" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" letter-spacing="0.1em">03</text>
+<text x="478" y="96" fill="#E8E5E1" font-size="12" font-weight="600" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif" text-anchor="middle">eng</text>
+<text x="478" y="112" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">headless, 1 issue/run</text>
+<text x="478" y="124" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">issue fenced, untrusted</text>
+<text x="478" y="136" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">handoff at ~60% context</text>
+<rect x="596" y="60" width="148" height="88" rx="6" fill="#1C1B19"/>
+<rect x="596" y="60" width="148" height="88" rx="6" fill="#242320" stroke="#E8E5E1" stroke-width="1"/>
+<text x="606" y="76" fill="#9A9590" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" letter-spacing="0.1em">04</text>
+<text x="670" y="96" fill="#E8E5E1" font-size="12" font-weight="600" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif" text-anchor="middle">dnw-verify</text>
+<text x="670" y="112" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">repo&#x27;s verify skill</text>
+<text x="670" y="124" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">receipt + evidence</text>
+<text x="670" y="136" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">no skill: test output</text>
+<rect x="788" y="60" width="148" height="88" rx="6" fill="#1C1B19"/>
+<rect x="788" y="60" width="148" height="88" rx="6" fill="#242320" stroke="#E8E5E1" stroke-width="1"/>
+<text x="798" y="76" fill="#9A9590" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" letter-spacing="0.1em">05</text>
+<text x="862" y="96" fill="#E8E5E1" font-size="12" font-weight="600" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif" text-anchor="middle">Pull request</text>
+<text x="862" y="112" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">Proof from the receipt</text>
+<text x="862" y="124" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">## Lessons section</text>
+<text x="862" y="136" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">no Lessons = failed</text>
+<rect x="20" y="196" width="148" height="88" rx="6" fill="#1C1B19"/>
+<rect x="20" y="196" width="148" height="88" rx="6" fill="#e8e5e1" stroke="#C4BFB8" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.02"/>
+<text x="30" y="212" fill="#9A9590" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" letter-spacing="0.1em">08</text>
+<text x="94" y="232" fill="#E8E5E1" font-size="12" font-weight="600" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif" text-anchor="middle">lessons/</text>
+<text x="94" y="248" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">private config repo</text>
+<text x="94" y="260" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">stale flag after N days</text>
+<text x="94" y="272" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">log line, reindex</text>
+<rect x="212" y="196" width="148" height="88" rx="6" fill="#1C1B19"/>
+<rect x="212" y="196" width="148" height="88" rx="6" fill="#e8e5e1" stroke="#C4BFB8" stroke-width="1" fill-opacity="0.09"/>
+<text x="222" y="212" fill="#9A9590" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" letter-spacing="0.1em">03a</text>
+<text x="286" y="232" fill="#E8E5E1" font-size="12" font-weight="600" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif" text-anchor="middle">Question</text>
+<text x="286" y="248" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">team question comment</text>
+<text x="286" y="260" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">you or chief answer it</text>
+<text x="286" y="272" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">max 2, then needs-human</text>
+<rect x="404" y="196" width="148" height="88" rx="6" fill="#1C1B19"/>
+<rect x="404" y="196" width="148" height="88" rx="6" fill="#e8e5e1" stroke="#C4BFB8" stroke-width="1" fill-opacity="0.09"/>
+<text x="414" y="212" fill="#9A9590" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" letter-spacing="0.1em">03b</text>
+<text x="478" y="232" fill="#E8E5E1" font-size="12" font-weight="600" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif" text-anchor="middle">Blocked or failed</text>
+<text x="478" y="248" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">logged on the issue</text>
+<text x="478" y="260" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">needs-human label</text>
+<text x="478" y="272" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">you fix, then ready</text>
+<rect x="596" y="196" width="148" height="88" rx="6" fill="#1C1B19"/>
+<rect x="596" y="196" width="148" height="88" rx="6" fill="#e8e5e1" stroke="#C4BFB8" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.02"/>
+<text x="606" y="212" fill="#9A9590" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" letter-spacing="0.1em">07 · 02:30</text>
+<text x="670" y="232" fill="#E8E5E1" font-size="12" font-weight="600" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif" text-anchor="middle">Librarian</text>
+<text x="670" y="248" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">yesterday&#x27;s merged PRs</text>
+<text x="670" y="260" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">dedupes ## Lessons</text>
+<text x="670" y="272" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">never deletes</text>
+<rect x="788" y="196" width="148" height="88" rx="6" fill="#1C1B19"/>
+<rect x="788" y="196" width="148" height="88" rx="6" fill="#d06a4c" stroke="#D06A4C" stroke-width="1" fill-opacity="0.14"/>
+<text x="798" y="212" fill="#9A9590" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" letter-spacing="0.1em">06</text>
+<text x="862" y="232" fill="#E8E5E1" font-size="12" font-weight="600" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif" text-anchor="middle">CI review, merge</text>
+<text x="862" y="248" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">claude-review check</text>
+<text x="862" y="260" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">REVIEWED + green: merge</text>
+<text x="862" y="272" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">needs-human: you merge</text>
+<text x="20" y="350" fill="#C4BFB8" font-size="14" font-style="italic" font-family="ui-serif, Georgia, 'Times New Roman', serif" text-anchor="start">In scope: allow_repos plus the claude-team topic.</text>
+<text x="20" y="368" fill="#C4BFB8" font-size="14" font-style="italic" font-family="ui-serif, Georgia, 'Times New Roman', serif" text-anchor="start">Never the engine repo or the private config repo.</text>
+<text x="596" y="350" fill="#C4BFB8" font-size="14" font-style="italic" font-family="ui-serif, Georgia, 'Times New Roman', serif" text-anchor="start">team-status and team-schedule cost no tokens.</text>
+<text x="596" y="368" fill="#C4BFB8" font-size="14" font-style="italic" font-family="ui-serif, Georgia, 'Times New Roman', serif" text-anchor="start">Neither does an idle dispatcher tick.</text>
+<line x1="20" y1="392" x2="940" y2="392" stroke="#e8e5e1" stroke-width="0.8" stroke-opacity="0.16"/>
+<text x="20" y="412" fill="#9A9590" font-size="8" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+<rect x="92" y="402" width="24" height="12" rx="3" fill="#242320" stroke="#E8E5E1" stroke-width="1"/>
+<text x="124" y="412" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">step</text>
+<rect x="162" y="402" width="24" height="12" rx="3" fill="#d06a4c" stroke="#D06A4C" stroke-width="1" fill-opacity="0.14"/>
+<text x="194" y="412" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">merge</text>
+<rect x="240" y="402" width="24" height="12" rx="3" fill="#e8e5e1" stroke="#C4BFB8" stroke-width="1" fill-opacity="0.09"/>
+<text x="272" y="412" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">needs a person</text>
+<rect x="390" y="402" width="24" height="12" rx="3" fill="#e8e5e1" stroke="#C4BFB8" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.02"/>
+<text x="422" y="412" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">nightly</text>
+<line x1="496" y1="408" x2="520" y2="408" stroke="#C4BFB8" stroke-width="1.2" stroke-dasharray="5,4"/>
+<text x="528" y="412" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace">loop back or async</text>
+</svg>
