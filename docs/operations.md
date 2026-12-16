@@ -242,7 +242,6 @@ JOBS=1 ./tests/run-all.sh           # serial, live output (default: one suite pe
 ```
 
 - Suites run in parallel, `JOBS` at a time; each writes to its own log, and the log of every failed suite is printed after the table. `JOBS=1` streams output as it runs. Suites must not share state: use `mktemp`, never a fixed `/tmp` path or port.
-- CI runs the tests on `ubuntu-latest` for pull requests and on `ubuntu-latest` plus `macos-latest` for pushes to `main`.
 
 - `run-all.sh` exports a temp `CLAUDE_GUARD_LOG`, so tests never write `~/.claude/guard-log.jsonl`; `tests/test_isolation_test.sh` fails if a hook suite does.
 - Name new tests `tests/<x>_test.sh`. CI picks them up; don't edit `ci.yml`.
