@@ -165,7 +165,7 @@ tag="$agent.$$"
 mkdir -p "$C/calls"
 printf '%s\n' "${@:1:$#-1}" >"$C/calls/$tag.args"
 printf '%s' "${!#}" >"$C/calls/$tag.prompt"
-pwd >"$C/calls/$tag.cwd"
+pwd -P >"$C/calls/$tag.cwd"
 echo $$ >"$C/calls/$tag.pid"
 env | grep -E '^(DNW_TEAM_ROLE|TEAM_KEY)=' >"$C/calls/$tag.env" || true
 if [ "$agent" = reviewer ]; then
