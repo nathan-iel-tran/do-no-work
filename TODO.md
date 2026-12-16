@@ -22,3 +22,5 @@
 - [ ] feat-36 follow-up: spec the `claude/agents/` and `bin/team-*` surfaces in `openspec/specs/` when the change is archived, and update the "not yet specified" list in `CLAUDE.md`.
 - [ ] feat-37 follow-up: archive `feat-36-software-team` before `feat-37-team-question`; the feat-37 delta modifies requirements feat-36 adds, so archiving feat-37 first fails.
 - [ ] feat-39 follow-up: archive `feat-37-team-question` before `feat-39-team-topic-scope`; the feat-39 Zero-token status text carries feat-37's question wording, so the other order drops it.
+- [ ] feat-41 follow-up: after feat-40 lands, add the `claude-review` policy rule that blocks a behaviour-changing engineer PR with no verify receipt in its `## Proof` (and looks twice at a PR that edits a verify skill and carries its receipt). Not in feat-41: it touches `scripts/claude-review-*` and the workflows.
+- [ ] feat-41 follow-up: a verify skill in every deployable repo; the `verify coverage` section of `team-status --coverage` and the chief hook lists the gaps.

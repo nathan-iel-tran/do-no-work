@@ -1,0 +1,1 @@
+Add `dnw-verify`, a verify-skill runner that writes a receipt (feature, commit, step exit codes, evidence kept past cleanup), give the engineer `Bash(dnw-verify:*)` and a receipt step before every PR, and show verify coverage in `team-status --coverage` and the chief hook.

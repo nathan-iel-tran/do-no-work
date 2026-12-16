@@ -1,8 +1,8 @@
 # PLAN
 
 ## Current State
-- Phase: software team (feat-36, feat-37) merged; feat-39 (GitHub-topic repo scope) in review
-- Next: merge feat-39, archive feat-37 then feat-39, then `team-schedule install` on the host, topic the first repo `claude-team` and file the first `ready` issue
+- Phase: software team (feat-36, feat-37, feat-39) merged; feat-41 (engineer verify receipts, `dnw-verify`) in review
+- Next: merge feat-41, archive feat-37, then feat-39, then feat-41, then the review-policy receipt rule after feat-40; `team-schedule install` on the host, topic the first repo `claude-team` and file the first `ready` issue
 - Blocked: nothing
 
 ## Outcome

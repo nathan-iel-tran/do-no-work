@@ -7,6 +7,7 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 - [Set it up](#set-it-up)
 - [Choose the repos](#choose-the-repos)
 - [Day to day](#day-to-day)
+- [Verify receipts](#verify-receipts)
 - [Security model](#security-model)
 - [Move to another host](#move-to-another-host)
 - [Files](#files)
@@ -18,7 +19,7 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 | Role | Started by | Does | Idle cost |
 |---|---|---|---|
 | `chief` | You: `claude --agent chief` | Talks with you, files issues, marks buildable ones `ready`, groups cross-repo work under an `epic`. Writes no code | none |
-| `eng` | [`team-dispatch`](scripts.md#team-dispatch) | One issue, one headless run in its own worktree, ends with a PR and a `## Lessons` section | none |
+| `eng` | [`team-dispatch`](scripts.md#team-dispatch) | One issue, one headless run in its own worktree, ends with a PR with a `## Proof` (a verify receipt when the repo has a verify skill) and a `## Lessons` section | none |
 | `reviewer` | `team-dispatch`, only in repos with no CI review | One review comment on the new PR | none |
 | `librarian` | Nightly timer ([`team-librarian`](scripts.md#team-librarian)) | Files the lessons from yesterday's merged PRs under `lessons/` in your private config repo | none |
 
@@ -76,11 +77,22 @@ gh repo edit example-owner/app --remove-topic claude-team
 ## Day to day
 
 - Talk to the chief, then `/clear` when a thread is done. The hook rebuilds its state from GitHub and your files.
-- `team-status` shows running runs, handoffs, blocked and failed runs, the last 10 PRs, the last librarian night and, with `allow_topic` set, the repos in scope. It reads local files and makes one read-only `gh` search for the scope, never `claude` (`--json`, `--all`; `--json` skips the scope).
+- `team-status` shows running runs, handoffs, blocked and failed runs, the last 10 PRs, the last librarian night and, with `allow_topic` set, the repos in scope. It reads local files and makes one read-only `gh` search for the scope, never `claude` (`--json`, `--all`; `--json` skips the scope). `--coverage` adds [verify coverage](#verify-receipts) with more read-only `gh` lookups.
 - **Questions.** An engineer that is genuinely blocked on a decision it cannot make from the repo, the issue or the epic ends its run with one question. The dispatcher posts it as a `team question` comment, swaps `claimed:eng` for `question`, and keeps the worktree. The chief lists open questions at session start, answers from your memory and notes with a `team answer` comment, and relabels the issue `ready` and drops `question` in one edit. If it cannot answer it adds `needs-human` and asks you; answer in the thread, then relabel `ready`. The next tick resumes the same worktree. The engineer gets the issue text approved at the first claim, which is kept per run and never read again as input; if the issue was edited since, nothing resumes, the issue gets `needs-human` and a comment says why. As new input it gets the comments written after the question by `label_actors` authors, as fenced untrusted data beside `.claude/HANDOFF.md`. An issue gets two question rounds; a third goes to `needs-human`. `team-status` shows open questions and counts. Questions are public comments: keep secrets out of them.
 - A run that reaches 60% of the context window (`handoff_ratio`) commits, writes `.claude/HANDOFF.md` and stops. The next tick resumes it in the same worktree before any new issue.
 - `team-dispatch --gc` removes worktrees of closed issues and merged or closed PRs, through `safe-worktree-remove`.
 - Lessons: every engineer PR ends with `## Lessons`. The librarian files the previous day's into `lessons/`, flags any not verified for `stale_after_days`, commits once and pushes. It never deletes a lesson.
+
+## Verify receipts
+
+Verification is the loop: an engineer that cannot run the app can only claim its PR works. [`dnw-verify`](scripts.md#dnw-verify) is how an engineer proves it.
+
+- **Skill.** A repo opts in by carrying a verify skill: `.claude/skills/verify-<app>/` with a `SKILL.md` and `scripts/launch.sh`, `doctor.sh`, one or more `drive*.sh` and `cleanup.sh`, as pstack's `create-verification-skill` generates them. The skill writes its proof under `.verify-evidence/`; a run that leaves nothing there fails. This repo does not generate or maintain skills.
+- **Receipt.** Before it writes the result `pr`, and after its last commit, the engineer runs `dnw-verify --check`. With a skill it runs `dnw-verify --feature "<summary>"`: the runner moves earlier evidence aside, launches the app, runs the doctor and the drives, copies what is in `.verify-evidence/` out before cleanup runs, cleans up, and writes `.claude/team/verify/<timestamp>.json` with the feature, the commit, each step's exit code, the evidence paths and the overall exit. The engineer pastes the printed summary and the evidence paths under the PR's `## Proof`. A failure is fixed or ends the run `blocked`; a repo with no skill gets a `## Proof` that says so.
+- **Failures are loud.** A step that is missing, fails, times out or did not run fails the run, and so does a run with no evidence; nothing is skipped silently.
+- **Not a sandbox.** The default `--allowedTools` list holds `Bash(dnw-verify:*)` and no rule that names a skill script, but the engineer can still author or edit verify scripts and run them through `dnw-verify`. That is the same trust the allowlist already gives `make`, `npm` and `./tests/*`: code in the repo it is building. `dnw-verify` is not a sandbox: it is a runner and a record.
+- **Coverage.** `team-status --coverage` lists each in-scope repo as `with`, `without` or `unknown` verify skill (one `gh api` contents lookup per repo; an API error is `unknown`, never a guess). The chief hook shows the repos without one under `verify coverage` as candidate issues; the chief mentions them to you and files one only when you agree.
+- **Limits.** A receipt proves what the repo's own verify scripts prove, and the engineer's PR can edit them. A review rule that requires a receipt on behaviour changes is a separate follow-up.
 
 ## Security model
 
@@ -105,6 +117,7 @@ Copy the config directory, install this repo, run `claude setup-token` there and
 | Path | What |
 |---|---|
 | [`bin/team-dispatch`](../bin/team-dispatch), [`team-librarian`](../bin/team-librarian), [`team-status`](../bin/team-status), [`team-schedule`](../bin/team-schedule) | The four commands, [cards](scripts.md#team-dispatch) |
+| [`bin/dnw-verify`](../bin/dnw-verify) | The verify runner an engineer calls, [card](scripts.md#dnw-verify) |
 | [`bin/team-lib.sh`](../bin/team-lib.sh) | Shared library they source |
 | [`claude/hooks/team-chief-context.sh`](../claude/hooks/team-chief-context.sh), [`team-context-budget.sh`](../claude/hooks/team-context-budget.sh) | The two hooks, [cards](hooks.md#team-chief-context) |
 | [`claude/agents/`](../claude/agents) | `chief`, `eng`, `librarian` |
