@@ -1,0 +1,232 @@
+#!/bin/bash
+set -euo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+STATUS="$REPO/bin/team-status"
+pass=0
+fail=0
+
+check() {
+  local name="$1"
+  shift
+  if "$@"; then
+    pass=$((pass + 1))
+    echo "ok   $name"
+  else
+    fail=$((fail + 1))
+    echo "FAIL $name"
+  fi
+}
+
+eq() { [ "$1" = "$2" ]; }
+has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
+lacks() { ! has "$1" "$2"; }
+jqt() { jq -e "$@" >/dev/null; }
+matches() { printf '%s\n' "$1" | grep -Eq -- "$2"; }
+
+TMP="$(mktemp -d)"
+BG=""
+cleanup() {
+  local p
+  for p in $BG; do
+    kill "$p" 2>/dev/null || true
+    wait "$p" 2>/dev/null || true
+  done
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+export HOME="$TMP/home"
+export TEAM_CONFIG_DIR="$TMP/cfg"
+export TEAM_STATE_DIR="$TMP/state"
+unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_CFG
+mkdir -p "$HOME"
+
+FAKES="$TMP/fakes"
+export FAKE_INVOKED="$TMP/invoked"
+mkdir -p "$FAKES"
+for tool in gh claude; do
+  cat >"$FAKES/$tool" <<'FAKE'
+#!/bin/bash
+echo "${0##*/} $*" >>"$FAKE_INVOKED"
+exit 99
+FAKE
+  chmod +x "$FAKES/$tool"
+done
+export PATH="$FAKES:$PATH"
+
+OUT="" ERR="" RC=0
+run() {
+  RC=0
+  OUT="$("$@" 2>"$TMP/err")" || RC=$?
+  ERR="$(cat "$TMP/err")"
+}
+
+ago() { jq -rn --argjson t "$(($(date +%s) - $1))" '$t | todate'; }
+
+RUNS="$TEAM_STATE_DIR/runs"
+rec() {
+  mkdir -p "$RUNS"
+  printf '%s\n' "$2" >"$RUNS/$1.json"
+}
+line_of() { printf '%s\n' "$OUT" | grep -F -- "$1" | head -n 1; }
+order_of() { printf '%s\n' "$OUT" | grep -E '^(running|handoff|blocked|failed|pr) ' | awk '{print $1}' | paste -sd' ' -; }
+
+echo "-- missing state dir"
+run "$STATUS"
+check "missing state dir exits 2" eq "$RC" 2
+check "missing state dir names the path" has "$ERR" "$TEAM_STATE_DIR"
+check "missing state dir creates nothing" test ! -e "$TEAM_STATE_DIR"
+run "$STATUS" --json
+check "missing state dir exits 2 with --json" eq "$RC" 2
+
+echo "-- state dir with no runs"
+mkdir -p "$TEAM_STATE_DIR"
+run "$STATUS"
+check "empty state exits 0" eq "$RC" 0
+check "empty state says no runs" has "$OUT" "no runs"
+run "$STATUS" --json
+check "empty state --json is an empty array" eq "$OUT" "[]"
+
+echo "-- fixtures"
+sleep 120 &
+LIVE_PID=$!
+BG="$LIVE_PID"
+true &
+DEAD_PID=$!
+wait "$DEAD_PID"
+
+rec o__r__12 "$(jq -nc --arg s "$(ago 7200)" '{repo:"o/r",issue:12,status:"running",runs:2,started:$s,ended:null,pr:"",reason:"",worktree:"/w/12"}')"
+printf '%s\n' "$LIVE_PID" >"$RUNS/o__r__12.pid"
+printf 'first line\nworking on the tests\n' >"$RUNS/o__r__12.log"
+
+rec o__r__13 "$(jq -nc --arg s "$(ago 600)" '{repo:"o/r",issue:13,status:"running",runs:1,started:$s,ended:null,pr:"",reason:"",worktree:"/w/13"}')"
+printf '%s\n' "$DEAD_PID" >"$RUNS/o__r__13.pid"
+printf 'last words\n' >"$RUNS/o__r__13.log"
+
+rec o__r__14 "$(jq -nc --arg s "$(ago 5400)" --arg e "$(ago 3600)" '{repo:"o/r",issue:14,status:"handoff",runs:3,started:$s,ended:$e,pr:"",reason:"",worktree:"/w/14"}')"
+rec o__r__15 "$(jq -nc --arg s "$(ago 9000)" --arg e "$(ago 8000)" '{repo:"o/r",issue:15,status:"blocked",runs:1,started:$s,ended:$e,pr:"",reason:"denied: Bash(docker:*)",worktree:"/w/15"}')"
+rec o__r__16 "$(jq -nc --arg s "$(ago 90000)" --arg e "$(ago 86400)" '{repo:"o/r",issue:16,status:"failed",runs:1,started:$s,ended:$e,pr:"https://github.com/o/r/pull/9",reason:"missing lessons",worktree:"/w/16"}')"
+
+n=1
+while [ "$n" -le 12 ]; do
+  secs=$((n * 1000))
+  rec "o__p__$n" "$(jq -nc --argjson n "$n" --arg s "$(ago $((secs + 60)))" --arg e "$(ago "$secs")" \
+    '{repo:"o/p",issue:$n,status:"pr",runs:1,started:$s,ended:$e,pr:"https://github.com/o/p/pull/\($n)",reason:"",worktree:"/w/p\($n)"}')"
+  n=$((n + 1))
+done
+
+mkdir -p "$TEAM_STATE_DIR/librarian"
+printf '%s\n' '{"added":1,"merged":0,"stale":0}' >"$TEAM_STATE_DIR/librarian/2026-12-14.json"
+printf '%s\n' '{"added":4,"merged":2,"stale":3,"note":"night ok"}' >"$TEAM_STATE_DIR/librarian/2026-12-15.json"
+
+snapshot() { (cd "$TEAM_STATE_DIR" && find . | sort && find . -type f | sort | xargs cat | cksum); }
+BEFORE="$(snapshot)"
+
+echo "-- ordering and defaults"
+run "$STATUS"
+check "mixed state exits 0" eq "$RC" 0
+check "groups in order: running, handoff, blocked, failed, then pr" \
+  eq "$(order_of)" "running running handoff blocked failed pr pr pr pr pr pr pr pr pr pr"
+check "newest running run first" matches "$(printf '%s\n' "$OUT" | grep -E '^running ' | head -n 1)" 'o/r#13 '
+check "pr list is newest first" matches "$(printf '%s\n' "$OUT" | grep -E '^pr ' | head -n 1)" 'o/p#1 '
+check "only the last 10 pr runs are listed" eq "$(printf '%s\n' "$OUT" | grep -c '^pr ')" 10
+check "the oldest two pr runs are left out" lacks "$OUT" "o/p#12"
+
+echo "-- line format"
+check "running line: status, ref, runs, age, last log line" \
+  matches "$(line_of 'o/r#12')" '^running +o/r#12 +runs=2 +2h +working on the tests$'
+check "live running line has no pid warning" lacks "$(line_of 'o/r#12')" "pid gone"
+check "running line with a dead pid says so" matches "$(line_of 'o/r#13')" '^running +o/r#13 +runs=1 +10m +\(pid gone\) last words$'
+check "handoff line" matches "$(line_of 'o/r#14')" '^handoff +o/r#14 +runs=3 +1h$'
+check "blocked line carries the reason" matches "$(line_of 'o/r#15')" '^blocked +o/r#15 +runs=1 +2h +denied: Bash\(docker:\*\)$'
+check "failed line carries reason then PR" \
+  matches "$(line_of 'o/r#16')" '^failed +o/r#16 +runs=1 +1d +missing lessons https://github.com/o/r/pull/9$'
+check "pr line carries the PR url" matches "$(line_of 'o/p#1 ')" '^pr +o/p#1 +runs=1 +16m +https://github.com/o/p/pull/1$'
+
+echo "-- librarian night"
+check "last librarian night is listed with its fields" \
+  matches "$OUT" '^librarian +2026-12-15 +added=4 merged=2 stale=3 note=night ok$'
+check "older librarian night is not listed" lacks "$OUT" "2026-12-14"
+
+echo "-- --all"
+run "$STATUS" --all
+check "--all lists every pr run" eq "$(printf '%s\n' "$OUT" | grep -c '^pr ')" 12
+check "--all keeps the order" eq "$(order_of)" "running running handoff blocked failed pr pr pr pr pr pr pr pr pr pr pr pr"
+
+echo "-- --json"
+run "$STATUS" --json
+check "--json exits 0" eq "$RC" 0
+check "--json is an array of 15 records" jqt 'type == "array" and length == 15' <<<"$OUT"
+check "--json records have a boolean alive" jqt 'all(.[]; .alive | type == "boolean")' <<<"$OUT"
+check "--json alive is true only for the live pid" \
+  jqt '[.[] | select(.alive) | .issue] == [12]' <<<"$OUT"
+check "--json keeps record fields" jqt '.[] | select(.issue == 16) | .reason == "missing lessons" and .pr == "https://github.com/o/r/pull/9"' <<<"$OUT"
+check "--json uses the same order" \
+  eq "$(jq -r '[.[].status] | join(" ")' <<<"$OUT")" "running running handoff blocked failed pr pr pr pr pr pr pr pr pr pr"
+check "--json leaks no internal fields" jqt 'all(.[]; keys | all(.[]; startswith("_") | not))' <<<"$OUT"
+run "$STATUS" --json --all
+check "--json --all lists every record" jqt 'length == 17' <<<"$OUT"
+
+echo "-- read only and zero tokens"
+check "state dir is unchanged by every invocation" eq "$(snapshot)" "$BEFORE"
+check "gh and claude were never invoked" test ! -e "$FAKE_INVOKED"
+check "works without any team config" test ! -e "$TEAM_CONFIG_DIR"
+
+echo "-- terminal escapes in records and logs"
+rec o__e__1 "$(jq -nc --arg s "$(ago 100)" --arg e "$(ago 50)" '{repo:"o/e",issue:1,status:"failed",runs:1,started:$s,ended:$e,pr:"",reason:"bad \u001b[31mred\u001b[0m\ttab",worktree:"/w/e"}')"
+run "$STATUS"
+check "control characters in a reason are flattened" matches "$(line_of 'o/e#1')" '^failed +o/e#1 +runs=1 +[0-9]+s +bad .\[31mred.\[0m tab$'
+check "no escape byte reaches the terminal" eq "$(printf '%s' "$OUT" | tr -cd '\033' | wc -c | tr -d ' ')" 0
+printf 'x\033[2Jy\n' >"$RUNS/o__r__13.log"
+run "$STATUS"
+check "control characters in a log line are flattened" eq "$(printf '%s' "$OUT" | tr -cd '\033' | wc -c | tr -d ' ')" 0
+{
+  printf 'z%.0s' $(seq 1 400)
+  printf '\n'
+} >"$RUNS/o__r__13.log"
+run "$STATUS"
+check "a long log line is clipped" matches "$(line_of 'o/r#13')" '^running +o/r#13 +runs=1 +[0-9]+m +\(pid gone\) z{1,150}$'
+
+echo "-- unreadable record"
+printf '{"repo": ' >"$RUNS/o__bad__1.json"
+run "$STATUS"
+check "corrupt record exits 1" eq "$RC" 1
+check "corrupt record is named" has "$ERR" "o__bad__1.json"
+check "other records are still listed" has "$OUT" "o/r#12"
+run "$STATUS" --json
+check "corrupt record exits 1 with --json" eq "$RC" 1
+check "--json still prints the good records" jqt 'type == "array" and length > 10' <<<"$OUT"
+printf '%s\n' '[1]' >"$RUNS/o__bad__1.json"
+run "$STATUS"
+check "a non-object record exits 1" eq "$RC" 1
+rm -f "$RUNS/o__bad__1.json"
+
+echo "-- state directory resolution"
+mkdir -p "$HOME/.local/state/do-no-work/team/runs"
+printf '%s\n' '{"repo":"o/h","issue":1,"status":"handoff","runs":1}' >"$HOME/.local/state/do-no-work/team/runs/o__h__1.json"
+OUT="$(env -u TEAM_STATE_DIR "$STATUS")"
+check "falls back to the default state path under HOME" has "$OUT" "o/h#1"
+mkdir -p "$TMP/xdg-state/do-no-work/team/runs"
+printf '%s\n' '{"repo":"o/x","issue":2,"status":"blocked","runs":1,"reason":"r"}' >"$TMP/xdg-state/do-no-work/team/runs/o__x__2.json"
+OUT="$(env -u TEAM_STATE_DIR XDG_STATE_HOME="$TMP/xdg-state" "$STATUS")"
+check "honours XDG_STATE_HOME" has "$OUT" "o/x#2"
+check "XDG_STATE_HOME wins over the HOME default" lacks "$OUT" "o/h#1"
+rec o__n__1 '{"repo":"o/n","issue":1,"status":"handoff","runs":1}'
+run "$STATUS"
+check "records without timestamps show an unknown age" matches "$(line_of 'o/n#1')" '^handoff +o/n#1 +runs=1 +\?$'
+
+echo "-- arguments"
+run "$STATUS" --help
+check "--help exits 0" eq "$RC" 0
+check "--help prints usage" has "$OUT" "Usage: team-status"
+run "$STATUS" -h
+check "-h exits 0" eq "$RC" 0
+run "$STATUS" --bogus
+check "unknown flag exits 2" eq "$RC" 2
+check "unknown flag is named" has "$ERR" "--bogus"
+run "$STATUS" extra
+check "positional argument exits 2" eq "$RC" 2
+
+echo
+echo "$pass ok, $fail FAIL"
+[ "$fail" -eq 0 ]
