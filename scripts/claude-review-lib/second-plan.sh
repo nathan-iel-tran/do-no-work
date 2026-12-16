@@ -92,7 +92,7 @@ second_plan_in() {
 
 second_plan() {
   local dir rc=0
-  dir=$(mktemp -d) || {
+  dir=$(mktemp -d "${TMPDIR:-/tmp}/second-plan.XXXXXX") || {
     second_plan_error "no temporary directory"
     return 1
   }

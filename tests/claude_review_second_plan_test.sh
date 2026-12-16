@@ -234,7 +234,15 @@ eq "cleanup: a skip leaves no temporary directory" 0 "$(leftovers)"
 TMPDIR="$TMP/scratch" FIRST_MODEL=x SECOND_CHECK_WORKFLOW=1 second_plan 'not json' '[]' "$P0" '{}' > /dev/null
 eq "cleanup: an error leaves no temporary directory" 0 "$(leftovers)"
 eq "cleanup: no temporary directory is an error result, not silence" 'skip,error,1' "$(R=$(TMPDIR="$TMP/none" plan 2> /dev/null); rc=$?; echo "$(jr "$R" '[.mode, .reasons[0].code] | join(",")'),$rc")"
-eq "cleanup: the scratch directory was in use (mktemp honours TMPDIR)" 0 "$(TMPDIR="$TMP/scratch" bash -c 'd=$(mktemp -d); case "$d" in "'"$TMP"'/scratch/"*) echo 0;; *) echo 1;; esac')"
+MKTEMP_LOG="$TMP/mktemp.log"
+mktemp() {
+  printf '%s\n' "$*" >> "$MKTEMP_LOG"
+  command mktemp "$@"
+}
+TMPDIR="$TMP/scratch" plan > /dev/null
+eq "cleanup: the temporary directory is made under TMPDIR from an explicit template" "-d $TMP/scratch/second-plan.XXXXXX" "$(tail -n 1 "$MKTEMP_LOG")"
+eq "cleanup: that directory is gone afterwards" 0 "$(leftovers)"
+unset -f mktemp
 
 expect_error() {
   local r rc
