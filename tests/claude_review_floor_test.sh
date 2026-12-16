@@ -266,6 +266,10 @@ cr_branch "$e2e" plainpr src/app.ts
 )
 WS=/runner/work/r/r
 export LOG="$TMP/log" COMMENT="$TMP/comment.md"
+FAKEBIN="$TMP/failing-ls-tree"
+mkdir -p "$FAKEBIN"
+printf '#!/bin/bash\nfor a in "$@"; do\n  [ "$a" = ls-tree ] && { echo "fatal: simulated ls-tree failure" >&2; exit 128; }\ndone\nexec "%s" "$@"\n' "$(command -v git)" > "$FAKEBIN/git"
+chmod +x "$FAKEBIN/git"
 verdict() {
   local branch="$1" policy_rev="${2:-main}" sha
   : > "$LOG"
@@ -276,7 +280,7 @@ verdict() {
   sha=$(cd "$e2e" && git rev-parse "$branch")
   (
     cd "$e2e" || exit 1
-    env GH="$TMP/gh" REPO=o/r PR=7 EXPECTED_SHA="$sha" BASE_REV=main POLICY_REV="$policy_rev" EXPECTED_BASE_REF=main \
+    env PATH="${VERDICT_PATH:-$PATH}" GH="$TMP/gh" REPO=o/r PR=7 EXPECTED_SHA="$sha" BASE_REV=main POLICY_REV="$policy_rev" EXPECTED_BASE_REF=main \
       STRUCTURED_OUTPUT_FILE="$TMP/review.json" EXECUTION_FACTS_FILE="$TMP/facts.json" \
       LEDGER_OUT="$TMP/ledger.json" STUB_HEAD="$sha" \
       bash "$REPO/scripts/claude-review-verdict.sh"
@@ -295,5 +299,7 @@ verdict collectpr
 check "verdict: a clean first pass over claude-review-collect.sh is needs-human with human_floor" "[ \$RC = 1 ] && labelled needs-human && ! labelled REVIEWED && jq -e '[.outcome.reasons[].code] | index(\"human_floor\")' '$TMP/ledger.json' >/dev/null"
 verdict badpr badpolicy
 check "verdict: a repo policy with a bad second_check mode fails closed to needs-human" "[ \$RC = 1 ] && labelled needs-human && ! labelled REVIEWED && jq -e '[.outcome.reasons[] | select(.code == \"error\" and (.text | startswith(\"policy unreadable\")))] | length == 1' '$TMP/ledger.json' >/dev/null"
+VERDICT_PATH="$FAKEBIN:$PATH" verdict plainpr
+check "verdict: a failing git ls-tree reading the policy ends needs-human, never REVIEWED" "[ \$RC = 1 ] && labelled needs-human && ! labelled REVIEWED && jq -e '[.outcome.reasons[] | select(.code == \"error\" and (.text | startswith(\"policy unreadable\")))] | length == 1' '$TMP/ledger.json' >/dev/null"
 
 exit "$fail"

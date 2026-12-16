@@ -9,12 +9,16 @@ policy_defaults() {
 }
 
 policy_load() {
-  local rev="$1" path="$2" blob raw
+  local rev="$1" path="$2" entry blob raw
   if ! cr_git rev-parse --verify --quiet "$rev^{commit}" > /dev/null; then
     echo "base revision $rev not found"
     return 1
   fi
-  blob=$(cr_git ls-tree "$rev" -- "$path" | awk '{print $3}')
+  if ! entry=$(cr_git ls-tree "$rev" -- "$path"); then
+    echo "cannot list $path at $rev"
+    return 1
+  fi
+  blob=$(printf '%s\n' "$entry" | awk '{print $3}')
   if [ -z "$blob" ]; then
     policy_defaults
     return 0

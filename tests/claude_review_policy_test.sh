@@ -156,6 +156,15 @@ for b in notjson unknownkey badmax zeromax badt2 badskip array; do
   check "invalid policy fails closed: $b" "! load $b >/dev/null 2>&1"
 done
 check "unresolvable base revision fails closed" "! load nosuchbranch >/dev/null 2>&1"
+FAKEBIN="$TMP/failing-ls-tree"
+mkdir -p "$FAKEBIN"
+printf '#!/bin/bash\nfor a in "$@"; do\n  [ "$a" = ls-tree ] && { echo "fatal: simulated ls-tree failure" >&2; exit 128; }\ndone\nexec "%s" "$@"\n' "$(command -v git)" > "$FAKEBIN/git"
+chmod +x "$FAKEBIN/git"
+load_failing_ls_tree() { (cd "$repo" && PATH="$FAKEBIN:$PATH" policy_load main .github/review-policy.json); }
+check "a failing git ls-tree on a good revision is an error, not the built-in defaults" "! load_failing_ls_tree >/dev/null 2>&1"
+check "a failing git ls-tree prints a reason naming the policy path" "[[ \"\$(load_failing_ls_tree 2>&1)\" == *'cannot list .github/review-policy.json at main'* ]]"
+check "a failing git ls-tree prints no policy JSON" "[[ \"\$(load_failing_ls_tree 2>&1)\" != *max_changed_lines* ]]"
+check "a revision with no policy file still loads the built-in defaults" "[ \"\$(load main | jq -r .policy_version)\" = builtin ]"
 check "invalid policy prints a reason" "[[ \"\$(load unknownkey 2>&1)\" == *'unknown policy key: max_lines'* ]]"
 
 floor_flag() {
