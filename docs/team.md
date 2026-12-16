@@ -5,6 +5,7 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 - [Roles](#roles)
 - [Labels](#labels)
 - [Set it up](#set-it-up)
+- [Choose the repos](#choose-the-repos)
 - [Day to day](#day-to-day)
 - [Security model](#security-model)
 - [Move to another host](#move-to-another-host)
@@ -45,18 +46,37 @@ The dispatcher removes `ready` when it claims an issue and never adds it back. T
    ```
 
    Every command reads `$TEAM_CONFIG_DIR` (default `${XDG_CONFIG_HOME:-$HOME/.config}/do-no-work/team`). Keys: [`config.json`](config.md#team_config_dirconfigjson). `chief.md` holds your own chief instructions; `lessons/` is the librarian's.
-2. **`label_actors`.** The GitHub logins whose `ready` label the dispatcher trusts. Put only yourself (and any bot you run on purpose). A `ready` label from anyone else is ignored.
-3. **Durable auth.** Unattended runs need a long-lived token. Run `claude setup-token` by hand on the host, and expose the result as `CLAUDE_CODE_OAUTH_TOKEN` in the login-shell environment the timers use (they run `bash -lc`). Never put it in `config.json` or a repo. `gh` needs its own login on the same host.
-4. **Wire the chief hook.** Merge the `SessionStart` entry for `team-chief-context.sh` from [`claude/settings.example.json`](../claude/settings.example.json) into `~/.claude/settings.json`. The context-budget hook is wired by the dispatcher per run, so it needs no entry.
-5. **Check by hand.** `team-dispatch --dry-run` lists what would run and changes nothing. `team-dispatch --once owner/repo#12` runs one issue, still actor-checked.
-6. **Schedule it.** `team-schedule print` shows the units; `team-schedule install` writes and enables them. On Linux with systemd run `loginctl enable-linger "$USER"` once (the script prints the hint but never runs it) so timers survive logout.
+2. **Repo scope.** Set `allow_repos` to `owner/*` for each owner and `allow_topic` to `claude-team`, then opt repos in from GitHub: [Choose the repos](#choose-the-repos). Leave `allow_topic` out to scope by `allow_repos` alone.
+3. **`label_actors`.** The GitHub logins whose `ready` label the dispatcher trusts. Put only yourself (and any bot you run on purpose). A `ready` label from anyone else is ignored.
+4. **Durable auth.** Unattended runs need a long-lived token. Run `claude setup-token` by hand on the host, and expose the result as `CLAUDE_CODE_OAUTH_TOKEN` in the login-shell environment the timers use (they run `bash -lc`). Never put it in `config.json` or a repo. `gh` needs its own login on the same host.
+5. **Wire the chief hook.** Merge the `SessionStart` entry for `team-chief-context.sh` from [`claude/settings.example.json`](../claude/settings.example.json) into `~/.claude/settings.json`. The context-budget hook is wired by the dispatcher per run, so it needs no entry.
+6. **Check by hand.** `team-dispatch --dry-run` lists what would run and changes nothing. `team-dispatch --once owner/repo#12` runs one issue, still actor-checked.
+7. **Schedule it.** `team-schedule print` shows the units; `team-schedule install` writes and enables them. On Linux with systemd run `loginctl enable-linger "$USER"` once (the script prints the hint but never runs it) so timers survive logout.
 
 `scheduler` is `auto`, `systemd`, `launchd` or `cron`. `cron` only prints the two lines to add yourself.
+
+## Choose the repos
+
+A repo is in scope when `allow_repos` allows it, no `deny_repos` entry matches, and, with `allow_topic` set, it carries that GitHub topic and is not archived. `engine_repo` and the private config repo are never in scope.
+
+Opt a repo in or out from GitHub (you need admin on it):
+
+```bash
+gh repo edit example-owner/app --add-topic claude-team
+gh repo edit example-owner/app --remove-topic claude-team
+```
+
+- `team-status` ends with the repos in scope right now. The chief hook shows the same list at session start.
+- **Why a topic.** Only a repo admin can set topics, so the topic says the repo's owner agreed. It can only narrow `allow_repos`, never widen it, and an issue still needs a `ready` label from a `label_actors` login before anything runs.
+- **Opting out takes a few minutes.** The topic is read from GitHub search, which lags a changed topic. To stop a repo at once, add it to `deny_repos` or take `ready` off its issues.
+- **Fails closed.** Each tick makes one search per owner in `owners`. If it fails (API error, timeout, malformed answer, or 1000 or more topic repos for one owner), no repo of that owner is in scope for that run, the reason is logged and the dispatcher tick exits 1. It never falls back to every repo.
+- The search runs as the host's `gh` login, so a repo that login cannot see is out of scope. Forks are not searched.
+- A handed-off run in a repo that lost the topic is not resumed until the topic is back, like a repo added to `deny_repos`.
 
 ## Day to day
 
 - Talk to the chief, then `/clear` when a thread is done. The hook rebuilds its state from GitHub and your files.
-- `team-status` shows running runs, handoffs, blocked and failed runs, the last 10 PRs and the last librarian night. It reads local files only (`--json`, `--all`).
+- `team-status` shows running runs, handoffs, blocked and failed runs, the last 10 PRs, the last librarian night and, with `allow_topic` set, the repos in scope. It reads local files and makes one read-only `gh` search for the scope, never `claude` (`--json`, `--all`; `--json` skips the scope).
 - **Questions.** An engineer that is genuinely blocked on a decision it cannot make from the repo, the issue or the epic ends its run with one question. The dispatcher posts it as a `team question` comment, swaps `claimed:eng` for `question`, and keeps the worktree. The chief lists open questions at session start, answers from your memory and notes with a `team answer` comment, and relabels the issue `ready` and drops `question` in one edit. If it cannot answer it adds `needs-human` and asks you; answer in the thread, then relabel `ready`. The next tick resumes the same worktree. The engineer gets the issue text approved at the first claim, which is kept per run and never read again as input; if the issue was edited since, nothing resumes, the issue gets `needs-human` and a comment says why. As new input it gets the comments written after the question by `label_actors` authors, as fenced untrusted data beside `.claude/HANDOFF.md`. An issue gets two question rounds; a third goes to `needs-human`. `team-status` shows open questions and counts. Questions are public comments: keep secrets out of them.
 - A run that reaches 60% of the context window (`handoff_ratio`) commits, writes `.claude/HANDOFF.md` and stops. The next tick resumes it in the same worktree before any new issue.
 - `team-dispatch --gc` removes worktrees of closed issues and merged or closed PRs, through `safe-worktree-remove`.
@@ -72,7 +92,7 @@ Anyone can open an issue or add text to one in a public repo, so label presence 
 - **Answers.** Only a comment by a `label_actors` author after the question reaches the engineer, only after a `label_actors` author applied `ready`, and only inside fence lines as data. The question comment is found by its recorded id, so a lookalike `team question` comment from anyone else moves nothing. The question text is posted from a file as plain text and never reaches a shell. A resume after a question reuses the issue text approved at the first claim, so an edit made while the issue waited never reaches the engineer; the answer comment is the only way to add to it.
 - **No label or merge power.** The engineer's settings deny `gh pr merge`, `gh issue edit`, `gh pr edit`, `gh label`, `gh api` and force pushes, and runs under `--permission-mode dontAsk` with an explicit tool allowlist. A denied tool ends the run as `blocked` instead of hanging. Engineers cannot edit labels or merge; only the dispatcher and you can.
 - **Your guards still apply.** The autonomy dial, push guard, merge gate and secrets hooks load in headless runs, so "go less" also stops engineers from pushing.
-- **Repo scope.** `allow_repos` is an allowlist. `engine_repo`, every `deny_repos` entry and the private config repo are never dispatched, whatever `allow_repos` says.
+- **Repo scope.** `allow_repos` is an allowlist. `engine_repo`, every `deny_repos` entry and the private config repo are never dispatched, whatever `allow_repos` says. With `allow_topic` the topic only narrows that list, and only repo admins can set topics, which is why a topic is a safe way to opt in. One shared function decides scope for the dispatcher, the librarian, the chief hook and `team-status`, and a failed topic search leaves the owner's repos out rather than in.
 - **Guard files.** [`dnw-apply`](scripts.md#dnw-apply) DMs you when `bin/team-dispatch`, `bin/team-lib.sh` or `claude/agents/eng.md` change.
 - **Private config stays private.** Nothing personal lives in this repo; `examples/team/` holds placeholders.
 
@@ -91,4 +111,5 @@ Copy the config directory, install this repo, run `claude setup-token` there and
 | [`examples/team/`](../examples/team) | Config, chief and lessons templates |
 | `openspec/specs/software-team/` | Contract: [spec](../openspec/specs/software-team/spec.md) and the archived [design](../openspec/changes/archive/2026-12-16-feat-36-software-team/design.md) |
 | `openspec/changes/feat-37-team-question/` | The question status: [design](../openspec/changes/feat-37-team-question/design.md) and spec delta |
+| `openspec/changes/feat-39-team-topic-scope/` | The topic scope: [design](../openspec/changes/feat-39-team-topic-scope/design.md) and spec delta |
 | `$TEAM_STATE_DIR` | Runs, logs, worktrees, clone cache: default `${XDG_STATE_HOME:-$HOME/.local/state}/do-no-work/team` |

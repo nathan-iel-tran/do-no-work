@@ -387,7 +387,7 @@ One tick of the software team dispatcher: claims trusted `ready` issues and star
 `team-dispatch [--dry-run] [--once <owner/repo#n>] [--gc]`
 
 1. Takes a lock, then reaps finished or timed-out runs and finalises their records.
-2. Searches open `ready` issues in the `owners`, drops disallowed repos and issues labelled `epic`, `claimed:eng`, `needs-human` or `question`.
+2. Resolves the `allow_topic` scope when one is set (one `gh search repos` per owner; a failed search puts that owner's repos out of scope and the tick exits 1), then searches open `ready` issues in the `owners`, drops disallowed repos and issues labelled `epic`, `claimed:eng`, `needs-human` or `question`.
 3. Requires the latest `ready` label event to come from a `label_actors` login, and the issue body and title to be unedited since that event (an edit needs a fresh `ready` from an allowed actor).
 4. Resumes handed-off runs first (from the issue text kept at claim time; an issue edited since gets `needs-human` instead), then the oldest new issues, up to `concurrency`.
 5. Claims (`claimed:eng` replaces `ready`), makes a worktree, writes the issue as a fenced file and starts `claude -p --agent eng` detached.
@@ -421,7 +421,7 @@ Nightly curator of lessons from merged PRs. See [Software team](team.md).
 `team-librarian [--dry-run] [--date YYYY-MM-DD]`
 
 - `--date` is the merge day to collect and defaults to yesterday in the host's local timezone (`TZ` is honoured). The record and daily-log line use the day the run happens.
-- Needs `$TEAM_CONFIG_DIR` to be a clean git repo. Pulls with rebase, collects the `## Lessons` sections of PRs merged that day in allowed repos, and runs `claude -p --agent librarian` there with the lessons as fenced data.
+- Needs `$TEAM_CONFIG_DIR` to be a clean git repo. Pulls with rebase, collects the `## Lessons` sections of PRs merged that day in allowed repos (with `allow_topic` set, only repos that carry the topic; a failed topic search fails the night), and runs `claude -p --agent librarian` there with the lessons as fenced data.
 - Accepts changes under `lessons/` only; anything else exits 1 and leaves the tree for you.
 - Every night, with or without lessons, flags each lesson whose `last_verified` is older than `stale_after_days` with `stale: true`. Lessons are never deleted.
 - One commit `librarian: +N lessons, N merged, N flagged stale`, then `git pull --rebase` and a plain push. A rebase conflict aborts the rebase, keeps the commit local, DMs you and exits 1.
@@ -445,11 +445,11 @@ Zero-token view of software team runs. See [Software team](team.md).
 
 `team-status [--json] [--all]`
 
-- Reads `$TEAM_STATE_DIR` only. It never calls `gh` or `claude`.
-- Order: running, question, handoff, blocked, failed, then the last 10 `pr` runs (`--all` for every one), then a `questions  <open> open, <asked> asked` line when any run asked, then the last librarian night.
+- Reads `$TEAM_STATE_DIR` for the runs and never calls `claude`. The one `gh` call is the read-only topic search behind the `scope` section, made only when `config.json` exists, sets `allow_topic` and `--json` is not given.
+- Order: running, question, handoff, blocked, failed, then the last 10 `pr` runs (`--all` for every one), then a `questions  <open> open, <asked> asked` line when any run asked, then the last librarian night, then the `scope` section: `scope  topic <t>  <n> in scope` and one indented repo per line. An owner whose search failed is named on that line, the reason goes to stderr and the exit code is 1.
 - One line per run: `status  owner/repo#n  runs=N [questions=M]  age  pr-or-reason`; a `question` run shows its question. `--json` prints the records as one array, each with an `alive` boolean.
 
-Exit: 0 ok, 1 an unreadable record, 2 usage error or no state directory. Test: `tests/team_status_test.sh`.
+Exit: 0 ok, 1 an unreadable record, an invalid config or a failed topic search, 2 usage error or no state directory. Tests: `tests/team_status_test.sh`, `tests/team_scope_test.sh`.
 
 </details>
 
@@ -496,10 +496,11 @@ Shared library the four team commands and both team hooks source. Not a command.
 <summary>Details and examples</summary>
 
 - Installs to `~/.local/bin/team-lib.sh` like every `bin/` file, and stays mode 644: `install.sh` does not mark `bin/*.sh` executable.
-- Config: `team_config_load` validates `$TEAM_CONFIG_DIR/config.json` and exits 2 with `team: config: <reason>` on any problem; `team_cfg` reads a value; `team_repo_allowed` applies `allow_repos` and the permanent denials.
+- Config: `team_config_load` validates `$TEAM_CONFIG_DIR/config.json` and exits 2 with `team: config: <reason>` on any problem; `team_cfg` reads a value; `team_repo_allowed` applies `allow_repos`, the permanent denials and, when `allow_topic` is set, the topic scope (0 in scope, 1 not, 2 cannot decide).
+- Scope: `team_scope_init <scratch-dir> [gh-timeout]` gives the per-process cache a home; `team_scope_resolve` runs one `gh search repos --owner <o> --topic <t>` per owner, once; `team_scope_repos` lists the in-scope repos and `team_scope_failed` the owners whose search failed. `team_gh_timed <seconds> <out> <gh args>` runs `gh` with a time limit (143 on timeout).
 - State: `team_state_dir`, `team_key`, `team_record` (atomic run-record update), `team_lock_acquire` and `team_lock_release` (a `mkdir` lock, so it works on macOS).
 - Fences: `team_fence` makes a random token; `team_fenced_file` writes a file between fence lines and returns `TEAM_EXIT_FENCE_COLLISION` (4) when the text contains the token.
-- Test: `tests/team_lib_test.sh`.
+- Tests: `tests/team_lib_test.sh`, `tests/team_scope_test.sh`.
 
 </details>
 

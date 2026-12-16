@@ -218,7 +218,8 @@ Settings for the [software team](team.md). Lives in your private config director
 | Key | Default | Meaning |
 |---|---|---|
 | `owners` | required | GitHub owners searched for `ready` issues and merged PRs |
-| `allow_repos` | required | `owner/repo` or `owner/*` entries, case-insensitive |
+| `allow_repos` | required | `owner/repo` or `owner/*` entries, case-insensitive. With `allow_topic` set, `["owner/*"]` per owner is enough |
+| `allow_topic` | unset | A GitHub topic such as `claude-team`. When set, a repo is also in scope only if it carries that topic and is not archived; see [Choose the repos](team.md#choose-the-repos) |
 | `deny_repos` | `[]` | Never dispatched, even when allowed |
 | `engine_repo` | required | This repo's fork or clone; never dispatched. The private config repo is also never dispatched |
 | `label_actors` | required | Logins whose `ready` label is trusted |

@@ -1,8 +1,8 @@
 # PLAN
 
 ## Current State
-- Phase: feat-36 software team (chief, engineers, librarian, scheduler) integrated and in review; feat-37 (engineer `question` status) stacked on it
-- Next: merge feat-36, then feat-37, then `team-schedule install` on the host and file the first `ready` issue
+- Phase: software team (feat-36, feat-37) merged; feat-39 (GitHub-topic repo scope) in review
+- Next: merge feat-39, archive feat-37 then feat-39, then `team-schedule install` on the host, topic the first repo `claude-team` and file the first `ready` issue
 - Blocked: nothing
 
 ## Outcome

@@ -56,7 +56,7 @@ while [ $# -gt 0 ]; do
     --body) body="$2"; shift 2 ;;
     --body-file) body="$(cat "$2")"; shift 2 ;;
     -f | -F) kv+=("$2"); shift 2 ;;
-    --json | --limit | --state | --sort | --order | --color | --description | --jq | -q | -H | --label) shift 2 ;;
+    --json | --limit | --state | --sort | --order | --color | --description | --jq | -q | -H | --label | --topic) shift 2 ;;
     --paginate | --force) shift ;;
     *) pos+=("$1"); shift ;;
   esac
@@ -64,6 +64,11 @@ done
 pk() { printf '%s' "${1#https://github.com/}" | tr '[:upper:]' '[:lower:]' | sed -E 's#^([^/]+)/([^/]+)/pull/([0-9]+)$#\1__\2__\3#'; }
 case "${pos[0]:-}" in
   search)
+    if [ "${pos[1]:-}" = repos ]; then
+      [ ! -f "$G/topic_fail_$owner" ] || die "gh: HTTP 502"
+      if [ -f "$G/topic_$owner.json" ]; then cat "$G/topic_$owner.json"; else echo '[]'; fi
+      exit 0
+    fi
     [ ! -f "$G/search_fail" ] || die "gh: HTTP 500"
     find "$G/issues" -name '*.json' -exec cat {} + | jq -s --arg o "$owner" '[.[] | select(.state == "OPEN" and ((.repository.nameWithOwner | split("/")[0] | ascii_downcase) == ($o | ascii_downcase)) and any(.labels[]; .name == "ready")) | {repository, number, title, labels, url, createdAt}]'
     ;;
@@ -656,6 +661,112 @@ add_events o/app 2 alice
 set_issue_state o/app 1 CLOSED
 tick
 check "closed issues are not on the board" eq "$(labels_of o/app 1)" ready
+
+echo "-- topic scope"
+topic_repos() { printf '%s\n' "$2" >"$FAKE/gh/topic_$1.json"; }
+TOPIC_CFG='. + {allow_topic: "claude-team"}'
+new_env
+cfg "$TOPIC_CFG"
+trusted_issue o/app 1 ready
+topic_repos o '[{"fullName":"o/app","isArchived":false}]'
+tick
+check "topic: a repo with the topic is dispatched" eq "$(nclaude eng)" 1
+check "topic: the owner was searched once" eq "$(ncalls 'search repos')" 1
+check "topic: the search asked for the topic and the cap" has "$(calls)" 'search repos --owner o --topic claude-team --json fullName,isArchived --limit 1000'
+check "topic: a clean tick exits 0" eq "$RC" 0
+
+new_env
+cfg "$TOPIC_CFG"
+trusted_issue o/app 1 ready
+tick
+check "topic: a repo without the topic is not dispatched" eq "$(nclaude eng)" 0
+check "topic: the skipped repo costs no events call" eq "$(ncalls 'issues/')" 0
+check "topic: the skipped repo is not edited" eq "$(ncalls 'issue edit')" 0
+check "topic: the issue keeps ready" eq "$(labels_of o/app 1)" ready
+check "topic: the skip is logged" has "$ERR" 'o/app: repo is not allowed'
+check "topic: skipping is not an error" eq "$RC" 0
+
+new_env
+cfg "$TOPIC_CFG"
+trusted_issue o/app 1 ready
+topic_repos o '[{"fullName":"o/app","isArchived":true}]'
+tick
+check "topic: an archived repo is not dispatched" eq "$(nclaude eng)" 0
+
+new_env
+cfg '. + {allow_topic: "claude-team", deny_repos: ["o/secrets"]}'
+trusted_issue o/secrets 1 ready
+trusted_issue o/engine 2 ready
+topic_repos o '[{"fullName":"o/secrets","isArchived":false},{"fullName":"o/engine","isArchived":false}]'
+tick
+check "topic: deny_repos beats the topic" eq "$(nclaude eng)" 0
+check "topic: the engine repo beats the topic" eq "$(ncalls 'issue edit')" 0
+
+new_env
+cfg "$TOPIC_CFG"
+trusted_issue o/app 1 ready
+topic_repos o '[{"fullName":"o/app","isArchived":false}]'
+: >"$FAKE/gh/topic_fail_o"
+tick
+check "topic: a failed search exits 1" eq "$RC" 1
+check "topic: a failed search starts no engineer" eq "$(nclaude eng)" 0
+check "topic: a failed search edits no label" eq "$(ncalls 'issue edit')" 0
+check "topic: a failed search is logged with the owner" has "$ERR" 'team: scope: o: gh search repos failed'
+check "topic: a failed search is not retried in the tick" eq "$(ncalls 'search repos')" 1
+check "topic: a failed search takes no issue to the events call" eq "$(ncalls 'issues/')" 0
+
+new_env
+cfg "$TOPIC_CFG"
+topic_repos o '[{"fullName":"o/app","isArchived":false}]'
+: >"$FAKE/gh/topic_fail_o"
+tick
+check "topic: a failed search exits 1 with an empty board" eq "$RC" 1
+
+new_env
+cfg '. + {allow_topic: "claude-team", owners: ["o", "p"], allow_repos: ["o/*", "p/*"]}'
+trusted_issue o/app 1 ready
+trusted_issue p/api 2 ready
+topic_repos o '[{"fullName":"o/app","isArchived":false}]'
+topic_repos p '[{"fullName":"p/api","isArchived":false}]'
+: >"$FAKE/gh/topic_fail_p"
+tick
+check "topic: one failing owner exits 1" eq "$RC" 1
+check "topic: the healthy owner's repo is still dispatched" eq "$(nclaude eng)" 1
+check "topic: the healthy owner's issue is claimed" eq "$(labels_of o/app 1)" claimed:eng
+check "topic: the failing owner's issue is untouched" eq "$(labels_of p/api 2)" ready
+
+new_env
+cfg "$TOPIC_CFG"
+trusted_issue o/app 1 ready
+trusted_issue o/other 2 ready
+topic_repos o '[{"fullName":"o/app","isArchived":false}]'
+tick --dry-run
+check "topic: dry run lists the topic repo" has "$OUT" 'would claim o/app#1'
+check "topic: dry run omits the repo without the topic" lacks "$OUT" 'o/other'
+check "topic: dry run exits 0" eq "$RC" 0
+
+new_env
+export FAKE_CLAUDE_MODE=handoff
+cfg "$TOPIC_CFG"
+trusted_issue o/app 1 ready
+topic_repos o '[{"fullName":"o/app","isArchived":false}]'
+tick
+wait_run o__app__1
+unset FAKE_CLAUDE_MODE
+topic_repos o '[]'
+tick
+check "topic: a handoff of a repo that lost the topic is not resumed" eq "$(nclaude eng)" 1
+check "topic: that handoff stays a handoff record" eq "$(rec o__app__1 .status)" handoff
+check "topic: that skip is logged" has "$ERR" 'o/app: repo is not allowed'
+topic_repos o '[{"fullName":"o/app","isArchived":false}]'
+tick
+check "topic: the handoff resumes once the topic is back" eq "$(nclaude eng)" 2
+
+new_env
+trusted_issue o/app 1 ready
+tick
+check "topic unset: the tick never searches repos" eq "$(ncalls 'search repos')" 0
+check "topic unset: the repo is dispatched as before" eq "$(nclaude eng)" 1
 
 echo "-- claims, lock and concurrency"
 new_env
