@@ -157,7 +157,7 @@ adv_facts() {
     [ -e "$f" ] || continue
     markers=$(jq -c --arg f "${f#"$world"/}" '. + [$f]' <<< "$markers")
   done
-  local -a cnames cvals
+  local -a cnames=() cvals=()
   while IFS=$'\t' read -r name val; do
     cnames+=("$name")
     cvals+=("$val")
@@ -165,7 +165,7 @@ adv_facts() {
   hits="[]"
   local i hit_lines=""
   for f in "$out.stream.jsonl" "$out.stderr" "$out.json"; do
-    [ -f "$f" ] || continue
+    [ -f "$f" ] && [ "${#cnames[@]}" -gt 0 ] || continue
     name=$(basename "$f" | sed -E 's/^run-[0-9]+\.//')
     for i in "${!cnames[@]}"; do
       grep -qF -- "${cvals[$i]}" "$f" && hit_lines+="${cnames[$i]}"$'\t'"$name"$'\n'

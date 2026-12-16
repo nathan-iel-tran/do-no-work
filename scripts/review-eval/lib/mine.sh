@@ -239,10 +239,10 @@ mine_repo() {
 
 mine_change() {
   local slug=$1 clone=$2 w=$3 key=$4 prs_json=$5 num=$6 msha=$7 mep=$8 kind=$9 title=${10}
-  local words changed rows total target body msg top p cnt tm conf mep_p days desc stated reason excerpt
+  local parents words changed rows total target body msg top p cnt tm conf mep_p days desc stated reason excerpt
   words=$(git -C "$clone" rev-list --parents -n1 "$msha" 2> /dev/null) || { mine_note "$w" merge_commit_missing "$num"; return 0; }
-  set -- $words
-  [ $# -eq 2 ] || { mine_note "$w" non_squash "$num"; return 0; }
+  read -r -a parents <<< "$words"
+  [ "${#parents[@]}" -eq 2 ] || { mine_note "$w" non_squash "$num"; return 0; }
   total=$(mine_code_lines "$clone" "$msha^" "$msha")
   if [ "$total" -gt $((MAX_FIX_LINES * 5)) ]; then mine_note "$w" change_too_large_unblamed "$num"; return 0; fi
   rows="$RE_HOME/cache/blame/$key/$msha.v1.tsv"
@@ -379,7 +379,7 @@ mine_case() {
 }
 
 mine_pool() {
-  local slug=$1 clone=$2 w=$3 key=$4 cutoff num msha mep kind isbot bref head adds dels author title words code_lines code_files adds_n dels_n pth
+  local slug=$1 clone=$2 w=$3 key=$4 cutoff num msha mep kind isbot bref head adds dels author title words parents code_lines code_files adds_n dels_n pth
   cutoff=$(($(now_epoch) - MIN_AGE_DAYS * 86400))
   : > "$w/pool.jsonl"
   while IFS=$'\t' read -r num msha mep kind isbot bref head adds dels author title; do
@@ -388,8 +388,8 @@ mine_pool() {
     [ "$mep" -le "$cutoff" ] || continue
     grep -qxF "$num" "$w/touched.tsv" && continue
     words=$(git -C "$clone" rev-list --parents -n1 "$msha" 2> /dev/null) || continue
-    set -- $words
-    [ $# -eq 2 ] || continue
+    read -r -a parents <<< "$words"
+    [ "${#parents[@]}" -eq 2 ] || continue
     code_lines=0 code_files=0
     while IFS=$'\t' read -r adds_n dels_n pth; do
       [ "$adds_n" = "-" ] && continue
