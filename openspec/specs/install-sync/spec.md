@@ -2,9 +2,7 @@
 
 ## Purpose
 After install, `bin/dnw-doctor` reports drift between the checkout and the live install without changing anything, and `bin/dnw-apply` brings a machine up to merged `main` safely enough to run unattended, alerting the owner when guard hooks or deny rules changed.
-
 ## Requirements
-
 ### Requirement: Doctor report
 `dnw-doctor` SHALL print one finding per line as a status (`ok`, `warn` or `fail`), an area, and a detail, with an indented `fix:` line under any finding that has a remedy. The areas SHALL be `installed`, `overlay`, `settings`, `identity`, `shell` and `tools`. It SHALL be read-only and SHALL exit 1 when any finding is `fail`, otherwise 0 (warnings do not fail). `--json` SHALL emit one array of objects with `status`, `area`, `detail` and `fix` instead of text, with the same exit code.
 
@@ -92,14 +90,18 @@ When the preconditions hold, `dnw-apply` SHALL fast-forward to `origin/<default>
 - **AND** a later run, with the overlay present, says `overlay seeded no` and leaves an edited overlay file alone
 
 ### Requirement: Guard change alert
-`dnw-apply` SHALL treat `claude/hooks/autonomy-gate.sh`, `autonomy-toggle.sh`, `gate-self-merge.sh`, `openspec-autonomy.sh` and `claude/settings.example.json` as guard files. When any of them differs between the previously applied commit and the new one, it SHALL append `<UTC timestamp> <old7>..<new7> <files>` to `<state>/audit.log` and send the owner a message through `~/.claude/hooks/claude-notify.sh --message` that names the commits, the changed guard files and the audit path. It SHALL NOT alert on the first run, when no applied commit is recorded or the recorded one is unknown to the checkout. A missing notifier or a failed send SHALL print a warning, not stop the apply.
+`dnw-apply` SHALL treat `claude/hooks/autonomy-gate.sh`, `autonomy-toggle.sh`, `gate-self-merge.sh`, `openspec-autonomy.sh`, `claude/settings.example.json`, and the software-team files that decide what an unattended agent may do (`bin/team-dispatch`, `bin/team-lib.sh` and `claude/agents/eng.md`) as guard files. When any of them differs between the previously applied commit and the new one, it SHALL append `<UTC timestamp> <old7>..<new7> <files>` to `<state>/audit.log` and send the owner a message through `~/.claude/hooks/claude-notify.sh --message` that names the commits, the changed guard files and the audit path. It SHALL NOT alert on the first run, when no applied commit is recorded or the recorded one is unknown to the checkout. A missing notifier or a failed send SHALL print a warning, not stop the apply.
 
 #### Scenario: Guard hook changed
 - **WHEN** a merged change touches `claude/hooks/autonomy-gate.sh` after a recorded apply
 - **THEN** `audit.log` gains one line naming that file, the owner message is sent, and the summary says `guard change yes`
 
+#### Scenario: Dispatcher changed
+- **WHEN** a merged change touches `bin/team-dispatch` or `claude/agents/eng.md` after a recorded apply
+- **THEN** `audit.log` gains one line naming the file and the owner message is sent
+
 #### Scenario: Non-guard change
-- **WHEN** a merged change touches only `bin/`
+- **WHEN** a merged change touches only `bin/` files other than `team-dispatch` and `team-lib.sh`
 - **THEN** no audit line is written and no message is sent
 
 #### Scenario: Notification fails
@@ -129,3 +131,4 @@ When the preconditions hold, `dnw-apply` SHALL fast-forward to `origin/<default>
 #### Scenario: No env file
 - **WHEN** the env file does not exist
 - **THEN** it exits 1 without sending
+

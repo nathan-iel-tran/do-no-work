@@ -86,5 +86,5 @@ Copy the config directory, install this repo, run `claude setup-token` there and
 | [`claude/hooks/team-chief-context.sh`](../claude/hooks/team-chief-context.sh), [`team-context-budget.sh`](../claude/hooks/team-context-budget.sh) | The two hooks, [cards](hooks.md#team-chief-context) |
 | [`claude/agents/`](../claude/agents) | `chief`, `eng`, `librarian` |
 | [`examples/team/`](../examples/team) | Config, chief and lessons templates |
-| `openspec/changes/feat-36-software-team/` | Contract: [design](../openspec/changes/feat-36-software-team/design.md) and spec |
+| `openspec/specs/software-team/` | Contract: [spec](../openspec/specs/software-team/spec.md) and the archived [design](../openspec/changes/archive/2026-12-16-feat-36-software-team/design.md) |
 | `$TEAM_STATE_DIR` | Runs, logs, worktrees, clone cache: default `${XDG_STATE_HOME:-$HOME/.local/state}/do-no-work/team` |
