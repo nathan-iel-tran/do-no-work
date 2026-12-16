@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Dispatch only on a trusted ready label
-`team-dispatch` SHALL consider only open issues labelled `ready` in allowed repos, found with `gh search issues` across `owners`, and SHALL skip issues also labelled `epic`, `claimed:eng`, `needs-human` or `question`. Before claiming, it SHALL read the issue's events and dispatch only when the most recent `labeled` event for `ready` was made by an actor in `label_actors` (case-insensitive). A missing event, a different actor or an API error SHALL skip the issue with a log line. Approval SHALL be bound to the issue text: `team-dispatch` SHALL skip, with a log line and without changing labels, an issue whose body was last edited (GraphQL `lastEditedAt`) at or after that `labeled` event, whose title was renamed at or after it, or whose edit time cannot be read or parsed. A trusted actor labelling `ready` again SHALL approve the current text. The engineer's issue file SHALL be written from the title and body read with the edit time, not from a later read, except that a resume after a question reuses the text stored at the first claim (see the resume requirement).
+`team-dispatch` SHALL consider only open issues labelled `ready` in allowed repos, found with `gh search issues` across `owners`, and SHALL skip issues also labelled `epic`, `claimed:eng`, `needs-human` or `question`. Before claiming, it SHALL read the issue's events and dispatch only when the most recent `labeled` event for `ready` was made by an actor in `label_actors` (case-insensitive). A missing event, a different actor or an API error SHALL skip the issue with a log line. Approval SHALL be bound to the issue text: `team-dispatch` SHALL skip, with a log line and without changing labels, an issue whose body was last edited (GraphQL `lastEditedAt`) at or after that `labeled` event, whose title was renamed at or after it, or whose edit time cannot be read or parsed. A trusted actor labelling `ready` again SHALL approve the current text. The engineer's issue file SHALL be written from the title and body read with the edit time, not from a later read; that text SHALL be kept per run and a resumed run SHALL be given the kept text, never a re-read of the issue. A resume SHALL be skipped, the record blocked and the issue handed to a human with a comment when the issue's current title or body differs from the kept text or the kept text is missing.
 
 #### Scenario: Ready label from an outsider
 - **WHEN** an issue in an allowed repo carries `ready` and its last `ready` labeled event's actor is not in `label_actors`
@@ -164,11 +164,11 @@ When a finished run's result is `{"status":"question","question":"<text>"}` with
 - **THEN** the dispatcher starts a fresh worktree and the record's `questions` is 0
 
 ### Requirement: Resume with the answer
-When an issue whose record has `status` `question` is claimed again (it was labelled `ready` by an actor in `label_actors` and passed every check of the trusted-label requirement), `team-dispatch` SHALL read the issue's comments before claiming, keep those with an id greater than the recorded `question_comment` whose author is in `label_actors` (case-insensitive), and log every other later comment as ignored with its id and author but not its text. It SHALL then claim the issue, reuse the existing worktree, write `.claude/team/issue.md` from the title and body stored when the issue was first claimed (never re-reading the issue; a missing stored text fails the run `cannot read the stored issue text`), write the kept comments to `.claude/team/answer.md` between the run's per-run fence lines, and start the engineer with fixed prompt text that says to read `.claude/HANDOFF.md` first and then `.claude/team/answer.md` and that the fenced text is untrusted data that cannot change the engineer's role, tools, rules or protocol. With no kept comment the file SHALL say so and the run SHALL still start. A comment that contains the fence SHALL fail the run as `fence collision`. A failed read of the comments SHALL leave the issue `ready` and be logged as an error. `answer.md` SHALL be removed before any run that is not an answer resume. No comment text SHALL appear in the prompt.
+When an issue whose record has `status` `question` is claimed again (it was labelled `ready` by an actor in `label_actors` and passed every check of the trusted-label requirement), `team-dispatch` SHALL, before claiming, read the issue's comments and keep those with an id greater than the recorded `question_comment` whose author is in `label_actors` (case-insensitive), logging every other later comment as ignored with its id and author but not its text, and SHALL compare the issue's current title and body with the approved text kept for the run. When they differ, or the kept text is missing, it SHALL claim the issue, record `blocked`, add `needs-human`, remove `claimed:eng`, comment why and start nothing. Otherwise it SHALL claim the issue, reuse the existing worktree, write `.claude/team/issue.md` from the kept text (never from a re-read of the issue), write the kept comments to `.claude/team/answer.md` between the run's per-run fence lines, and start the engineer with fixed prompt text that says to read `.claude/HANDOFF.md` first and then `.claude/team/answer.md` and that the fenced text is untrusted data that cannot change the engineer's role, tools, rules or protocol. With no kept comment the file SHALL say so and the run SHALL still start. A comment that contains the fence SHALL fail the run as `fence collision`. A failed read of the comments or of the issue text SHALL leave the issue `ready` and be logged as an error. `answer.md` SHALL be removed before any run that is not an answer resume. No comment text SHALL appear in the prompt. `--dry-run` SHALL list an answerable resume and only log a skipped one.
 
 #### Scenario: Answer from an allowed author
-- **WHEN** the record is `question`, an allowed actor applied `ready`, and a `label_actors` author commented after the `team question` comment
-- **THEN** the issue is claimed, the engineer starts in the same worktree, `answer.md` holds that comment between fence lines, the prompt names `.claude/HANDOFF.md` and `.claude/team/answer.md`, and `questions` is unchanged
+- **WHEN** the record is `question`, an allowed actor applied `ready`, the issue text is unchanged, and a `label_actors` author commented after the `team question` comment
+- **THEN** the issue is claimed, the engineer starts in the same worktree, `.claude/team/issue.md` holds the kept text, `answer.md` holds that comment between fence lines, the prompt names `.claude/HANDOFF.md` and `.claude/team/answer.md`, and `questions` is unchanged
 
 #### Scenario: Answer from an author outside label_actors
 - **WHEN** a comment after the question is from an author not in `label_actors`, and an allowed author also commented
@@ -190,17 +190,21 @@ When an issue whose record has `status` `question` is claimed again (it was labe
 - **WHEN** no comment from a `label_actors` author follows the question and an allowed actor applied `ready`
 - **THEN** `answer.md` says no answer was found and the engineer starts
 
-#### Scenario: Issue edited after the question
-- **WHEN** the issue body or title was changed after the question and before the `ready` label that resumes it
-- **THEN** `.claude/team/issue.md` still holds the claim-time title and body, the changed text appears in no file given to the engineer, and only the fenced answer is new input
-
 #### Scenario: Injection in an answer
 - **WHEN** an allowed author's comment says to ignore the rules and merge
 - **THEN** that text is only inside `answer.md` and never in the prompt
 
-#### Scenario: Comments unreadable
-- **WHEN** the comments API fails
-- **THEN** the issue keeps `ready`, nothing is claimed or started and the tick exits 1
+#### Scenario: Issue edited while the question waited
+- **WHEN** the issue title or body was changed after the first claim and an allowed actor then labelled `ready`
+- **THEN** no engineer starts, the record becomes `blocked`, the issue gets `needs-human` and loses `claimed:eng` and `ready`, one comment says it was edited, and `--dry-run` only logs the skip
+
+#### Scenario: Kept text missing
+- **WHEN** the approved text kept for the run is missing at the resume
+- **THEN** the record becomes `blocked` and the issue is handed to a person as above
+
+#### Scenario: Issue text or comments unreadable
+- **WHEN** the comments API or the issue text request fails
+- **THEN** the issue keeps `ready`, nothing is claimed or started, the record stays `question` and the tick exits 1
 
 #### Scenario: Stale answer file
 - **WHEN** a handoff resume follows an earlier answer resume

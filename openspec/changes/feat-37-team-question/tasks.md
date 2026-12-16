@@ -18,6 +18,7 @@ Files: `tests/team_dispatch_test.sh`, `bin/team-dispatch`.
 - [x] 2.2 Tests, trust: answer from an author outside `label_actors` absent from `answer.md` and from argv and logged as ignored with its author but not its text; case-insensitive author match; comment before the question dropped; spoofed `team question` header does not move the boundary; `ready` from an outsider not dispatched; `ready` plus `question` not dispatched; no trusted comment gives a "no answer" file and still starts; fence line in an answer fails `fence collision`; comments API failure leaves `ready` and exits 1; paginated comments; `--dry-run` lists the resume and writes nothing
 - [x] 2.3 Tests, stale files: `answer.md` removed before a handoff resume and before a fresh run
 - [x] 2.4 Implement `gather_answers`, `write_answers`, resume modes (`new`, `handoff`, `answer`) and the prompt text
+- [x] 2.5 Merge feat-36's approved-text resume: one kept-text mechanism (`runs/<key>.approved`) for both resumes. Tests: answer resume writes `issue.md` from the kept text, an edited title or body (or a missing kept text) blocks with `needs-human` and no engineer, a failed text read stays `question` and exits 1, `--dry-run` only logs, no `.issue.txt` file
 
 ## 3. Status
 Files: `tests/team_status_test.sh`, `bin/team-status`.

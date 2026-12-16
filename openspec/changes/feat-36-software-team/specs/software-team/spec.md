@@ -27,7 +27,7 @@ The team scripts and hooks SHALL read their settings only from `config.json` in 
 - **THEN** `team_repo_allowed o/team-config` fails even though `o/*` is allowed
 
 ### Requirement: Dispatch only on a trusted ready label
-`team-dispatch` SHALL consider only open issues labelled `ready` in allowed repos, found with `gh search issues` across `owners`, and SHALL skip issues also labelled `epic`, `claimed:eng` or `needs-human`. Before claiming, it SHALL read the issue's events and dispatch only when the most recent `labeled` event for `ready` was made by an actor in `label_actors` (case-insensitive). A missing event, a different actor or an API error SHALL skip the issue with a log line. Approval SHALL be bound to the issue text: `team-dispatch` SHALL skip, with a log line and without changing labels, an issue whose body was last edited (GraphQL `lastEditedAt`) at or after that `labeled` event, whose title was renamed at or after it, or whose edit time cannot be read or parsed. A trusted actor labelling `ready` again SHALL approve the current text. The engineer's issue file SHALL be written from the title and body read with the edit time, not from a later read.
+`team-dispatch` SHALL consider only open issues labelled `ready` in allowed repos, found with `gh search issues` across `owners`, and SHALL skip issues also labelled `epic`, `claimed:eng` or `needs-human`. Before claiming, it SHALL read the issue's events and dispatch only when the most recent `labeled` event for `ready` was made by an actor in `label_actors` (case-insensitive). A missing event, a different actor or an API error SHALL skip the issue with a log line. Approval SHALL be bound to the issue text: `team-dispatch` SHALL skip, with a log line and without changing labels, an issue whose body was last edited (GraphQL `lastEditedAt`) at or after that `labeled` event, whose title was renamed at or after it, or whose edit time cannot be read or parsed. A trusted actor labelling `ready` again SHALL approve the current text. The engineer's issue file SHALL be written from the title and body read with the edit time, not from a later read; that text SHALL be kept per run and a resumed run SHALL be given the kept text, never a re-read of the issue. A resume SHALL be skipped, the record blocked and the issue handed to a human with a comment when the issue's current title or body differs from the kept text or the kept text is missing.
 
 #### Scenario: Ready label from an outsider
 - **WHEN** an issue in an allowed repo carries `ready` and its last `ready` labeled event's actor is not in `label_actors`
@@ -83,6 +83,18 @@ Each tick SHALL hold a lock directory under `$TEAM_STATE_DIR` and exit 3 when an
 #### Scenario: Concurrency cap
 - **WHEN** `concurrency` is 2, one run is live and three trusted `ready` issues exist
 - **THEN** exactly one new issue is claimed and launched
+
+#### Scenario: Handoff resumes from the approved text
+- **WHEN** a handed-off issue is resumed and its title and body still equal the text its first run was given
+- **THEN** the resumed run's issue file holds that kept text, not a later read of the issue
+
+#### Scenario: Handoff whose issue was edited
+- **WHEN** a run was handed off and the issue title or body was edited before the resume
+- **THEN** it is not resumed, the record becomes `blocked`, the issue gets `needs-human` and loses `claimed:eng`, one comment says it was edited after `ready` was labelled, and `--dry-run` only logs the skip
+
+#### Scenario: Approved text unreadable at resume
+- **WHEN** the issue text cannot be read at the resume, or the kept text is missing
+- **THEN** a failed read leaves the record `handoff` and the tick exits 1, and a missing kept text blocks the record as above
 
 #### Scenario: Handoff resumes first
 - **WHEN** a run record has status `handoff` and its issue is open and still `claimed:eng`, and a new trusted `ready` issue exists, with `concurrency` 1

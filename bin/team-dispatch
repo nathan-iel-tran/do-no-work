@@ -43,6 +43,7 @@ ERRORS=0
 SLOTS=0
 LABELS_DONE="|"
 FAIL_REASON=""
+STORED_REASON=""
 ISSUE_JSON=""
 APPROVED_JSON=""
 LABELED_AT=""
@@ -537,24 +538,29 @@ trusted_actor() {
   return 1
 }
 
+read_issue_text() {
+  local repo="$1" n="$2"
+  if ! gh_run api graphql -f query="$ISSUE_TEXT_QUERY" -f owner="${repo%%/*}" -f name="${repo#*/}" -F number="$n"; then
+    err "$repo#$n: issue text API failed: $GH_ERR"
+    return 1
+  fi
+  APPROVED_JSON="$(jq -c '.data.repository.issue | select(type == "object" and has("title") and has("body") and has("lastEditedAt"))' <<<"$GH_OUT")" || {
+    err "$repo#$n: cannot parse the issue text"
+    return 1
+  }
+  if [ -z "$APPROVED_JSON" ]; then
+    err "$repo#$n: the issue text is missing from the answer"
+    return 1
+  fi
+}
+
 approved_text() {
   local repo="$1" n="$2" verdict
   if [ "$RENAMED_AFTER_LABEL" -eq 1 ]; then
     skip "$repo#$n: the title was edited after ready was labelled; an allowed actor must label ready again"
     return 1
   fi
-  if ! gh_run api graphql -f query="$ISSUE_TEXT_QUERY" -f owner="${repo%%/*}" -f name="${repo#*/}" -F number="$n"; then
-    err "$repo#$n: issue edit time API failed: $GH_ERR"
-    return 1
-  fi
-  APPROVED_JSON="$(jq -c '.data.repository.issue | select(type == "object" and has("title") and has("body") and has("lastEditedAt"))' <<<"$GH_OUT")" || {
-    err "$repo#$n: cannot parse the issue edit time"
-    return 1
-  }
-  if [ -z "$APPROVED_JSON" ]; then
-    err "$repo#$n: the issue edit time is missing from the answer"
-    return 1
-  fi
+  read_issue_text "$repo" "$n" || return 1
   verdict="$(jq -r --arg at "$LABELED_AT" 'if .lastEditedAt == null then "unedited"
     elif (.lastEditedAt | fromdateiso8601) >= ($at | fromdateiso8601) then "edited" else "unedited" end' <<<"$APPROVED_JSON")" || {
     err "$repo#$n: cannot compare the issue edit time with the label time"
@@ -564,6 +570,43 @@ approved_text() {
     skip "$repo#$n: the issue was edited after ready was labelled; an allowed actor must label ready again"
     return 1
   fi
+}
+
+bind_approved_text() {
+  ISSUE_JSON="$(jq -c --argjson approved "$APPROVED_JSON" '. + {title: $approved.title, body: $approved.body}' <<<"$ISSUE_JSON")"
+}
+
+keep_approved_text() {
+  local key="$1" file="$RUNS/$1.approved"
+  mkdir -p "$RUNS" && jq -c '{title, body}' <<<"$APPROVED_JSON" >"$file.tmp" && mv "$file.tmp" "$file"
+}
+
+check_stored_text() {
+  local repo="$1" n="$2" key="$3" what="$4" approved verdict
+  STORED_REASON=""
+  if ! approved="$(jq -ec '{title, body} | select(.title != null and .body != null)' "$RUNS/$key.approved" 2>/dev/null)"; then
+    STORED_REASON="the approved issue text is missing"
+    return 0
+  fi
+  read_issue_text "$repo" "$n" || return 1
+  verdict="$(jq -r --argjson approved "$approved" 'if .title == $approved.title and .body == $approved.body then "same" else "edited" end' <<<"$APPROVED_JSON")" || {
+    err "$repo#$n: cannot compare the issue text with the approved text"
+    return 1
+  }
+  if [ "$verdict" != same ]; then
+    STORED_REASON="the issue was edited after ready was labelled, so the $what was not resumed; an allowed actor must label ready again"
+    return 0
+  fi
+  APPROVED_JSON="$approved"
+}
+
+resume_text() {
+  local repo="$1" n="$2" key="$3"
+  check_stored_text "$repo" "$n" "$key" handoff || return 1
+  [ -n "$STORED_REASON" ] || return 0
+  skip "$repo#$n: $STORED_REASON"
+  [ "$DRY" -eq 1 ] || conclude "$key" blocked "$STORED_REASON"
+  return 1
 }
 
 repo_gate() {
@@ -667,22 +710,15 @@ fence_into() {
 }
 
 write_issue_file() {
-  local key="$1" dir="$2/.claude/team" mode="$3" src="$SCRATCH/issue.txt" kept="$RUNS/$1.issue.txt"
+  local dir="$1/.claude/team" src="$SCRATCH/issue.txt"
   mkdir -p "$dir" || { FAIL_REASON="cannot create $dir"; return 1; }
-  if [ "$mode" = answer ]; then
-    cp "$kept" "$src" || { FAIL_REASON="cannot read the stored issue text $(basename "$kept")"; return 1; }
-  else
-    {
-      printf 'Title: '
-      jq -j '.title' <<<"$ISSUE_JSON"
-      printf '\n\n'
-      jq -j '.body // ""' <<<"$ISSUE_JSON"
-      printf '\n'
-    } >"$src" || { FAIL_REASON="cannot read the issue text"; return 1; }
-    if [ "$mode" = new ]; then
-      cp "$src" "$kept" || { FAIL_REASON="cannot store the issue text"; return 1; }
-    fi
-  fi
+  {
+    printf 'Title: '
+    jq -j '.title' <<<"$ISSUE_JSON"
+    printf '\n\n'
+    jq -j '.body // ""' <<<"$ISSUE_JSON"
+    printf '\n'
+  } >"$src" || { FAIL_REASON="cannot read the issue text"; return 1; }
   FENCE="$(team_fence)" || { FAIL_REASON="cannot generate a fence"; return 1; }
   fence_into "$src" "$dir/issue.md" issue
 }
@@ -750,7 +786,7 @@ launch() {
     conclude "$key" failed "$mode worktree is missing"
     return 1
   fi
-  if ! { write_issue_file "$key" "$wt" "$mode" && write_settings "$wt" && write_answers "$wt" "$mode" && spawn_run "$key" "$repo" "$n" "$wt" "$mode"; }; then
+  if ! { write_issue_file "$wt" && write_settings "$wt" && write_answers "$wt" "$mode" && spawn_run "$key" "$repo" "$n" "$wt" "$mode"; }; then
     conclude "$key" failed "$FAIL_REASON"
     return 1
   fi
@@ -794,19 +830,40 @@ gather_answers() {
 
 launch_new() {
   local repo="$1" n="$2" key wt mode=new
+  STORED_REASON=""
   key="$(team_key "$repo" "$n")" || return 1
   wt="$WORKTREES/$key"
   if has_question "$key"; then
     mode=answer
     gather_answers "$repo" "$n" "$(rec_get "$key" '.question_comment // 0')" || return 1
+    check_stored_text "$repo" "$n" "$key" run || return 1
   fi
   claim_issue "$repo" "$n" || return 1
-  ISSUE_JSON="$(jq -c --argjson approved "$APPROVED_JSON" '. + {title: $approved.title, body: $approved.body}' <<<"$ISSUE_JSON")" || {
+  if [ -n "$STORED_REASON" ]; then
+    skip "$repo#$n: $STORED_REASON"
+    conclude "$key" blocked "$STORED_REASON"
+    return 1
+  fi
+  bind_approved_text || {
     err "$repo#$n: cannot bind the approved text to the claim"
     return 1
   }
   begin_record "$key" "$repo" "$n" "$wt" "$mode" || { err "$key: cannot write the run record"; return 1; }
+  if [ "$mode" = new ] && ! keep_approved_text "$key"; then
+    conclude "$key" failed "cannot keep the approved issue text"
+    return 1
+  fi
   launch "$key" "$repo" "$n" "$wt" "$mode"
+}
+
+dry_answer_resume() {
+  local repo="$1" n="$2"
+  check_stored_text "$repo" "$n" "$(team_key "$repo" "$n")" run || return 0
+  if [ -n "$STORED_REASON" ]; then
+    skip "$repo#$n: $STORED_REASON"
+  else
+    printf 'would resume %s#%s with the answer\n' "$repo" "$n"
+  fi
 }
 
 consider() {
@@ -816,7 +873,7 @@ consider() {
   approved_text "$repo" "$n" || return 0
   if [ "$DRY" -eq 1 ]; then
     if has_question "$(team_key "$repo" "$n")"; then
-      printf 'would resume %s#%s with the answer\n' "$repo" "$n"
+      dry_answer_resume "$repo" "$n"
     else
       printf 'would claim %s#%s %s\n' "$repo" "$n" "$(clean "$title" 120)"
     fi
@@ -845,11 +902,16 @@ try_resume() {
     return 0
   fi
   repo_gate "$repo" || return 0
+  key="$(team_key "$repo" "$n")" || return 0
+  resume_text "$repo" "$n" "$key" || return 0
+  bind_approved_text || {
+    err "$repo#$n: cannot bind the approved text to the resume"
+    return 0
+  }
   if [ "$DRY" -eq 1 ]; then
     printf 'would resume %s#%s\n' "$repo" "$n"
     return 0
   fi
-  key="$(team_key "$repo" "$n")" || return 0
   wt="$WORKTREES/$key"
   begin_record "$key" "$repo" "$n" "$wt" handoff || { err "$key: cannot write the run record"; return 0; }
   launch "$key" "$repo" "$n" "$wt" handoff || rc=$?
@@ -930,7 +992,7 @@ gc_one() {
     err "$key: safe-worktree-remove refused: $(clean "$msg" 300)"
     return 0
   fi
-  rm -f "$RUNS/$key.json" "$RUNS/$key.pid" "$RUNS/$key.exit" "$RUNS/$key.issue.txt"
+  rm -f "$RUNS/$key.json" "$RUNS/$key.pid" "$RUNS/$key.exit" "$RUNS/$key.approved"
   team_log "$key: worktree removed and record dropped"
 }
 
