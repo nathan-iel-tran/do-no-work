@@ -5,4 +5,5 @@ __pycache__/
 *.pre-dotfiles.*
 .claude/settings.local.json
 .claude/HANDOFF.md
+.claude/worktrees/
 .claude/opsx
