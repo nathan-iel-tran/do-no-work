@@ -113,6 +113,8 @@ case "$1 ${2:-}" in
     ;;
   "issue view")
     [ ! -f "$FAKE_DIR/view-fail" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    [ ! -f "$FAKE_DIR/view-gone" ] || { echo "GraphQL: Could not resolve to an Issue with the number of ${3##*/}. (repository.issue)" >&2; exit 1; }
+    [ ! -f "$FAKE_DIR/view-denied" ] || { echo "GraphQL: Could not resolve to a Repository with the name 'o/app'. (repository)" >&2; exit 1; }
     if [ -f "$FAKE_DIR/closed-${3##*/}" ]; then echo '{"state":"CLOSED"}'; else echo '{"state":"OPEN"}'; fi
     ;;
   "label create")
@@ -682,6 +684,21 @@ run_miner
 touch "$FAKE_DIR/view-fail"
 run_miner
 check "an issue lookup that fails fails the run naming the issue" bash -c '[ "$1" = 1 ] && grep -q "issues/101" "$2" && [ "$3" = 1 ]' _ "$RC" "$FAKE_DIR/notify.log" "$(created)"
+rm "$FAKE_DIR/view-fail"
+touch "$FAKE_DIR/view-denied"
+run_miner
+check "a lookup that cannot resolve the repository is not a deleted issue and fails the run" bash -c '[ "$1" = 1 ] && [ "$2" = 1 ]' _ "$RC" "$(created)"
+rm "$FAKE_DIR/view-denied"
+touch "$FAKE_DIR/view-gone"
+run_miner
+check "a deleted ledger issue does not fail the run, it is logged and nothing is filed without new sources" bash -c '[ "$1$2$3" = 010 ] && grep -q "issues/101 is gone" "$4"' _ "$RC" "$(created)" "$(comments)" "$(log_file)"
+for n in 6 7; do
+  a_text "$PROJECTS/-work-app/s$n.jsonl" $TS2 "Editing again"
+  u_text "$PROJECTS/-work-app/s$n.jsonl" $TS2 "no, bare sed again in s$n, third strike"
+done
+set_reply sed-in-place-macos o/app '["~bare sed again in s6","~bare sed again in s7"]'
+run_miner
+check "a deleted ledger issue is re-filed once 2 new sources cite the class" bash -c '[ "$1$2$3" = 020 ] && [[ "$(jq -r .body "$4")" == *"Recurred after https://github.com/o/app/issues/101"* ]]' _ "$RC" "$(created)" "$(comments)" "$FAKE_DIR/created/102.json"
 public_world "use a suffix" "never bare sed"
 touch "$FAKE_DIR/no-search-index"
 set_reply sed-in-place-macos engine "$PUB"
