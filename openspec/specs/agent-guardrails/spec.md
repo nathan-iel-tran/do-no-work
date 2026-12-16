@@ -2,9 +2,7 @@
 
 ## Purpose
 The hooks in `claude/hooks/` and the wiring and deny rules in `claude/settings.example.json` bound what an unattended Claude Code agent may do: a push-and-merge dial the owner flips from chat, a guard that stops the agent rewriting that dial or the hooks, a merge gate that needs a review label and green CI, reversible-command auto-approval in OpenSpec repos, and checks that run when files change or the agent stops. Each hook reads Claude Code hook JSON on stdin; a permission hook prints a `permissionDecision` of `deny`, `ask` or `allow`, or prints nothing to leave the decision to the next hook and the normal prompt.
-
 ## Requirements
-
 ### Requirement: Autonomy dial state
 The dial SHALL be the single word `full` or `less` in `~/.claude/autonomy-level`. An absent file SHALL mean `full`. `autonomy-gate` SHALL answer `ask` when the file exists but cannot be read.
 
@@ -155,8 +153,13 @@ At every dial level, `autonomy-gate` SHALL answer `deny` to a Bash command that 
 - **THEN** the hook prints nothing and exits 0
 
 ### Requirement: Settings example wiring
-`claude/settings.example.json` SHALL wire `autonomy-gate`, `gate-self-merge` and `openspec-autonomy` under `PreToolUse` for `Bash`, `protect-lint-config` under `PreToolUse` for `Edit|Write|MultiEdit`, `autonomy-toggle` under `UserPromptSubmit`, `go-check` under `PostToolUse` for `Write|Edit`, and `stop-gate` under `Stop`. It SHALL carry `permissions.deny` entries for `rm`, `sudo`, `git push origin main`, `git push origin master`, `git push --force`, `gh pr merge --admin`, `Edit` of `~/.claude/settings.json` and `~/.claude/settings.local.json`, and `Edit` and `Write` of `~/.claude/autonomy-level`, `~/.claude/hooks/**` and `~/Github/do-no-work/claude/hooks/**`. `dnw-doctor` compares a user's settings against this file.
+`claude/settings.example.json` SHALL wire `autonomy-gate`, `gate-self-merge` and `openspec-autonomy` under `PreToolUse` for `Bash`, `protect-lint-config` under `PreToolUse` for `Edit|Write|MultiEdit`, `autonomy-toggle` under `UserPromptSubmit`, `go-check` under `PostToolUse` for `Write|Edit`, `stop-gate` under `Stop`, and `team-chief-context` under `SessionStart` with matcher `startup|clear|compact`. It SHALL NOT wire `team-context-budget`, which only the dispatcher's per-run settings file wires. It SHALL carry `permissions.deny` entries for `rm`, `sudo`, `git push origin main`, `git push origin master`, `git push --force`, `gh pr merge --admin`, `Edit` of `~/.claude/settings.json` and `~/.claude/settings.local.json`, and `Edit` and `Write` of `~/.claude/autonomy-level`, `~/.claude/hooks/**` and `~/Github/do-no-work/claude/hooks/**`. `dnw-doctor` compares a user's settings against this file.
 
 #### Scenario: Doctor against its own example
 - **WHEN** a user's settings are a copy of `claude/settings.example.json`
 - **THEN** `dnw-doctor` reports no missing hook or deny rule
+
+#### Scenario: Chief hook wired, budget hook not
+- **WHEN** a test reads `claude/settings.example.json`
+- **THEN** `SessionStart` has an entry with matcher `startup|clear|compact` running `team-chief-context.sh`, and no entry runs `team-context-budget.sh`
+
