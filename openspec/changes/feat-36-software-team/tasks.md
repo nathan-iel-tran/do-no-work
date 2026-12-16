@@ -33,10 +33,10 @@ Files: `claude/agents/chief.md`, `claude/agents/eng.md`, `claude/agents/libraria
 
 ## WP4. Hooks and settings wiring
 Files: `claude/hooks/team-chief-context.sh`, `claude/hooks/team-context-budget.sh`, `claude/settings.example.json`, `tests/team_hooks_test.sh`. Depends on: WP1.
-- [ ] 4.1 Tests, chief hook: no output without `agent_type: chief` / `DNW_TEAM_ROLE=chief`; with it, context has config summary, `chief.md`, memory index, today's daily-log section ("no entry today" when absent), board lines for allowed repos only; slow fake `gh` (sleep 10) gives `board unavailable` within ~5 s; missing config names `examples/team/`; always exit 0; output is valid SessionStart JSON
-- [ ] 4.2 Tests, budget hook: silent without `DNW_TEAM_ROLE=eng`; silent under ratio; one warning at or over ratio then silent (marker file); unreadable transcript → silent, exit 0; reads ratio and window from config
-- [ ] 4.3 Test: `settings.example.json` has the SessionStart `startup|clear|compact` entry for `team-chief-context.sh` and no `team-context-budget.sh` entry; JSON still parses
-- [ ] 4.4 Implement both hooks and the settings entry
+- [x] 4.1 Tests, chief hook: no output without `agent_type: chief` / `DNW_TEAM_ROLE=chief`; with it, context has config summary, `chief.md`, memory index, today's daily-log section ("no entry today" when absent), board lines for allowed repos only; slow fake `gh` (sleep 10) gives `board unavailable` within ~5 s; missing config names `examples/team/`; always exit 0; output is valid SessionStart JSON
+- [x] 4.2 Tests, budget hook: silent without `DNW_TEAM_ROLE=eng`; silent under ratio; one warning at or over ratio then silent (marker file); unreadable transcript → silent, exit 0; reads ratio and window from config
+- [x] 4.3 Test: `settings.example.json` has the SessionStart `startup|clear|compact` entry for `team-chief-context.sh` and no `team-context-budget.sh` entry; JSON still parses
+- [x] 4.4 Implement both hooks and the settings entry
 
 ## WP5. Librarian
 Files: `bin/team-librarian`, `tests/team_librarian_test.sh`. Depends on: WP1.
