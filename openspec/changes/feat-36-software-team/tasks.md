@@ -46,10 +46,10 @@ Files: `bin/team-librarian`, `tests/team_librarian_test.sh`. Depends on: WP1.
 
 ## WP6. Status and scheduler
 Files: `bin/team-status`, `bin/team-schedule`, `tests/team_status_test.sh`, `tests/team_schedule_test.sh`. Depends on: WP1.
-- [ ] 6.1 Tests, status: ordering (running, handoff, blocked, failed, last 10 pr), `--all`, `--json` with `alive`, missing state dir exit 2, fake `gh` and `claude` that fail the test if invoked
-- [ ] 6.2 Tests, schedule `print` for `systemd`, `launchd`, `cron`: intervals from config, `TEAM_CONFIG_DIR` in each unit, `OnCalendar=*-*-* 02:30:00`, `Persistent=true`; `auto` picks launchd on a faked `uname` Darwin, systemd when fake `systemctl --user` answers, else cron
-- [ ] 6.3 Tests, schedule `install`/`remove`/`status`: systemd writes four units under `~/.config/systemd/user`, calls `daemon-reload` and `enable --now`, prints the linger hint when fake `loginctl` says no; launchd writes two plists and calls `bootstrap`/`bootout`; cron install only prints; rerun is idempotent
-- [ ] 6.4 Implement both scripts (`--help`); unit templates as heredocs in `team-schedule`
+- [x] 6.1 Tests, status: ordering (running, handoff, blocked, failed, last 10 pr), `--all`, `--json` with `alive`, missing state dir exit 2, fake `gh` and `claude` that fail the test if invoked
+- [x] 6.2 Tests, schedule `print` for `systemd`, `launchd`, `cron`: intervals from config, `TEAM_CONFIG_DIR` in each unit, `OnCalendar=*-*-* 02:30:00`, `Persistent=true`; `auto` picks launchd on a faked `uname` Darwin, systemd when fake `systemctl --user` answers, else cron
+- [x] 6.3 Tests, schedule `install`/`remove`/`status`: systemd writes four units under `~/.config/systemd/user`, calls `daemon-reload` and `enable --now`, prints the linger hint when fake `loginctl` says no; launchd writes two plists and calls `bootstrap`/`bootout`; cron install only prints; rerun is idempotent
+- [x] 6.4 Implement both scripts (`--help`); unit templates as heredocs in `team-schedule`
 
 ## WP7. Guard files in dnw-apply
 Files: `bin/dnw-apply`, `tests/apply_test.sh`. Depends on: nothing (paths fixed by the design).
