@@ -142,6 +142,7 @@ Description=do-no-work team dispatcher tick
 Type=oneshot
 Environment=TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR
 ExecStart=/usr/bin/env bash -lc '$BIN/team-dispatch'
+KillMode=process
 
 ==> $UNIT_DIR/dnw-team-dispatch.timer <==
 [Unit]
@@ -176,6 +177,7 @@ WantedBy=timers.target
 EOF
 }
 
+out_block() { printf '%s\n' "$OUT" | awk -v h="$1" '/^==> /{p = (index($0, h) > 0); next} p'; }
 unit_block() { expected_systemd 10 02:30 | awk -v h="$1" '/^==> /{p = (index($0, h) > 0); next} p'; }
 
 plist_head() {
@@ -215,6 +217,7 @@ EOF
 dispatch_plist() {
   plist_head dispatch
   printf '  <key>StartInterval</key>\n  <integer>%s</integer>\n' "$(($1 * 60))"
+  printf '  <key>AbandonProcessGroup</key>\n  <true/>\n'
   plist_tail dispatch
 }
 
@@ -290,6 +293,10 @@ check "print systemd calls nothing" eq "$(cat "$FAKE_LOG")" ""
 check "dispatch timer fires every 10 minutes" has "$OUT" "OnUnitActiveSec=10min"
 check "librarian timer fires nightly at 02:30" has "$OUT" "OnCalendar=*-*-* 02:30:00"
 check "librarian timer is persistent" has "$OUT" "Persistent=true"
+check "only the dispatch service keeps detached runs alive after the tick" eq "$(printf '%s\n' "$OUT" | grep -c '^KillMode=process$')" 1
+check "KillMode=process sits in the dispatch service" \
+  has "$(out_block dnw-team-dispatch.service)" "KillMode=process"
+check "the librarian service keeps the default kill mode" lacks "$(out_block dnw-team-librarian.service)" "KillMode"
 check "units pin TEAM_CONFIG_DIR" eq "$(printf '%s\n' "$OUT" | grep -c "^Environment=TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR$")" 2
 cfg '. + {scheduler: "systemd", dispatch_every_minutes: 7, librarian_at: "04:05"}'
 run "$SCHEDULE" print
@@ -307,6 +314,10 @@ check "print launchd exits 0" eq "$RC" 0
 check "print launchd matches the expected plists" eq "$OUT" "$(expected_launchd 10 2 30)"
 check "print launchd writes no files" eq "$(files_under "$HOME")" ""
 check "print launchd creates no state dir" test ! -e "$TEAM_STATE_DIR"
+check "only the dispatch plist abandons its process group" eq "$(printf '%s\n' "$OUT" | grep -c '<key>AbandonProcessGroup</key>')" 1
+check "AbandonProcessGroup is true in the dispatch plist" \
+  has "$(out_block team-dispatch.plist)" "<key>AbandonProcessGroup</key>
+  <true/>"
 check "print launchd calls nothing" eq "$(cat "$FAKE_LOG")" ""
 cfg '. + {scheduler: "launchd", dispatch_every_minutes: 7, librarian_at: "14:05"}'
 run "$SCHEDULE" print

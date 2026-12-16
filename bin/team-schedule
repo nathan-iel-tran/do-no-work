@@ -198,6 +198,7 @@ Type=oneshot
 Environment=TEAM_CONFIG_DIR=$CONFIG_DIR
 ExecStart=/usr/bin/env bash -lc '$BIN_DIR/$2'
 EOF
+  [ -z "${3:-}" ] || printf '%s\n' "$3"
 }
 
 unit_dispatch_timer() {
@@ -230,7 +231,8 @@ EOF
 
 render_systemd() {
   case "$1" in
-    dnw-team-dispatch.service) unit_service "team dispatcher tick" team-dispatch ;;
+    # KillMode=process lets the detached engineer runs outlive the tick: https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html
+    dnw-team-dispatch.service) unit_service "team dispatcher tick" team-dispatch KillMode=process ;;
     dnw-team-librarian.service) unit_service "team librarian run" team-librarian ;;
     dnw-team-dispatch.timer) unit_dispatch_timer ;;
     dnw-team-librarian.timer) unit_librarian_timer ;;
@@ -351,6 +353,8 @@ render_launchd() {
     dev.do-no-work.team-dispatch)
       plist_head dispatch
       printf '  <key>StartInterval</key>\n  <integer>%s</integer>\n' "$((EVERY * 60))"
+      # AbandonProcessGroup lets the detached engineer runs outlive the tick: launchd.plist(5)
+      printf '  <key>AbandonProcessGroup</key>\n  <true/>\n'
       plist_tail dispatch
       ;;
     dev.do-no-work.team-librarian)
