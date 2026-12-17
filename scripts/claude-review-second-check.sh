@@ -13,7 +13,8 @@ Env: SECOND_MODE (the review job's second_check output; anything but enforce mea
      REPO, PR, EXPECTED_SHA, BASE_REV, POLICY_REV, EXPECTED_BASE_REF, PLAN_FILE, PLAN_DIGEST, BATCH_DIR
      (one directory per batch, claude-review-second-batch-<sha>-<batch id>), SECOND_JOB_RESULT, LEDGER_OUT,
      AUDIT_OUT, RUN_URL, GH_TOKEN, optional DISCORD_BOT_TOKEN and DISCORD_OWNER_ID (both needed to send the DM),
-     NOTIFY (default .claude-review-tools/claude/hooks/claude-notify.sh), POLICY_PATH, GH (tests).
+     NOTIFY (default .claude-review-tools/claude/hooks/claude-notify.sh),
+     COMMENT_AUTHOR (login of the token's own comments, default github-actions[bot]), POLICY_PATH, GH (tests).
 USAGE
 }
 
@@ -44,6 +45,7 @@ OUT_DIR="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/claude-review"
 LEDGER_OUT="${LEDGER_OUT:-$OUT_DIR/second-ledger.json}"
 AUDIT_OUT="${AUDIT_OUT:-$OUT_DIR/audit.jsonl}"
 RUN_URL="${RUN_URL:-}"
+COMMENT_AUTHOR="${COMMENT_AUTHOR:-github-actions[bot]}"
 
 ERRORS=""
 FINISHED=""
@@ -282,8 +284,10 @@ publish() {
 
 find_pending_comment() {
   local marker="claude-review-second sha=$EXPECTED_SHA mode=$MODE outcome=pending"
+  local plain='^[][A-Za-z0-9._-]+$'
+  [[ "$COMMENT_AUTHOR" =~ $plain ]] || return 1
   gh_call api "repos/$REPO/issues/$PR/comments" --paginate \
-    --jq ".[] | select(.body | contains(\"$marker\")) | .id" | tail -n 1
+    --jq ".[] | select(.user.login == \"$COMMENT_AUTHOR\" and (.body | contains(\"$marker\"))) | .id" | tail -n 1
 }
 
 post_pending() {
