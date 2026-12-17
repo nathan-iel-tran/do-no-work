@@ -1,7 +1,7 @@
 # PLAN
 
 ## Current State
-- Phase: software team (feat-36, feat-37, feat-39, feat-41) merged; feat-42 correction miner (weekly, drafts for `/correct`) in review
+- Phase: software team (feat-36, feat-37, feat-39, feat-41) merged; feat-42 correction miner (weekly, rule-named classes, tally across runs, drafts at 2 events, `ready` at 3 for lint and test) in review
 - Next: merge feat-42, archive feat-37, then feat-39, then feat-41, then the review-policy receipt rule after feat-40; `team-schedule install` on the host, run `team-miner --dry-run` once and file the first `ready` issue
 - Blocked: nothing
 

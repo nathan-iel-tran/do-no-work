@@ -1,5 +1,7 @@
 {
   "window_days": 7,
   "projects_dir": "~/.claude/projects",
-  "miner_at": "03:30"
+  "miner_at": "03:30",
+  "auto_ready_levels": ["lint", "test"],
+  "max_auto_ready": 3
 }

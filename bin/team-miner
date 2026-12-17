@@ -13,10 +13,12 @@ SINCE_JQ='(($d + "T00:00:00Z") | fromdate) - $n * 86400 | strftime("%Y-%m-%d")'
 MINER_CFG_CHECKS='
 def bad($k; ok; $why): select(has($k) and (.[$k] | ok | not)) | "\($k) \($why)";
 if type != "object" then "top level must be a JSON object" else (
-  (keys_unsorted[] | select(. as $k | ["window_days","projects_dir","miner_at"] | any(.[]; . == $k) | not) | "unknown key \"\(.)\""),
+  (keys_unsorted[] | select(. as $k | ["window_days","projects_dir","miner_at","auto_ready_levels","max_auto_ready"] | any(.[]; . == $k) | not) | "unknown key \"\(.)\""),
   bad("window_days"; type == "number" and . == floor and . >= 1; "must be an integer of at least 1"),
   bad("projects_dir"; type == "string" and length > 0; "must be a non-empty string"),
-  bad("miner_at"; type == "string" and test("^([01][0-9]|2[0-3]):[0-5][0-9]$"); "must be a HH:MM time")
+  bad("miner_at"; type == "string" and test("^([01][0-9]|2[0-3]):[0-5][0-9]$"); "must be a HH:MM time"),
+  bad("auto_ready_levels"; type == "array" and all(.[]; IN("lint","test")) and (unique | length) == length; "must be an array holding only \"lint\" and \"test\""),
+  bad("max_auto_ready"; type == "number" and . == floor and . >= 0; "must be an integer of at least 0")
 ) end
 '
 
@@ -111,17 +113,24 @@ map(.text |= clean(300) | .prior |= clean(200) | select(.text != ""))
 NEUTRAL_DEF='def neutral: gsub("<"; "&lt;") | gsub("@"; "@\u200b") | gsub("#(?<d>[0-9])"; "#\u200b\(.d)") | gsub("(?<a>[Gg][Hh])-(?<d>[0-9])"; "\(.a)\u200b-\(.d)") | gsub("://"; ":\u200b//") | gsub("\\]\\("; "]\u200b(") | gsub("!\\["; "!\u200b[");'
 
 REPLY_CHECK='
-def line($max): type == "string" and length >= 1 and length <= $max and ((test("[[:cntrl:]]")) | not) and ((contains("<!--") or contains("-->")) | not);
+def safe($max): type == "string" and length <= $max and ((test("[[:cntrl:]]")) | not) and ((contains("<!--") or contains("-->")) | not);
+def line($max): safe($max) and length >= 1;
 def member($set): . as $v | $set | any(.[]; . == $v);
-def okclass: type == "object" and keys == ["check","correction","fix_level","instances","key","target","title"]
+def okclass: type == "object" and keys == ["check","correction","fix_level","instances","key","rule","target"]
   and (.key | type == "string" and test("^[a-z0-9][a-z0-9-]{2,60}$"))
-  and (.title | line(120) and length >= 8) and (.correction | line(240)) and (.check | line(300))
+  and (.rule | safe(120)) and (.correction | line(240)) and (.check | line(300))
   and (.fix_level | IN("architecture","types","lint","test","prose"))
   and (.target | type == "string" and member($targets))
   and (.instances | type == "array" and length >= 1 and length <= 50 and (unique | length) == length and all(.[]; type == "string" and member($ids)));
 length == 1 and (.[0] | type == "object" and keys == ["classes"]
   and (.classes | type == "array" and length <= 20 and all(.[]; okclass) and ((map(.key) | unique | length) == length)))
 '
+
+RULE_RE='^[a-z0-9][a-z0-9+._/-]{0,30}: [^ ].* -> [^ ].*$'
+
+ACCEPT_LINE='add the check plus a test that fails on a real past instance (quoted below)'
+
+STATE_JQ='.state = (if (.promoted // false) then "ready" elif (.url // "") == "" then (if ((.events // []) | length) >= 2 then "needs-owner" else "logged" end) elif ((.blocked // "") != "") then "needs-owner" else "draft" end)'
 
 INSTANCES_JQ="$NEUTRAL_DEF"'
 select((.id as $i | $ids | index($i) != null) and (.iid as $x | $skip | index($x) == null))
@@ -150,6 +159,9 @@ FILED=0
 COMMENTED=0
 DROPPED=0
 WITHHELD=0
+PROMOTED=0
+AUTO_LEVELS='["lint","test"]'
+MAX_AUTO_READY=3
 LABELS_DONE="|"
 DEST=""
 
@@ -158,8 +170,10 @@ usage() {
 Usage: team-miner [--dry-run] [--days N] [--projects-dir DIR]
 Weekly miner of repeated corrections. Collects corrections from transcripts, PR review comments,
 claude-review findings, reverted or quickly fixed PRs and blocked runs with no model, has one read-only
-`claude -p --agent miner` run group them, and files each class seen at least twice as a draft issue
-labelled correction and draft (never ready), or comments on the open issue of the same class.
+`claude -p --agent miner` run group them into classes named as rules. A tally in the ledger counts the
+distinct source events per class across runs: one is logged, two files a draft issue labelled correction and
+draft (or comments on the open issue of the class), three promotes a lint or test class to ready (see
+auto_ready_levels and max_auto_ready in miner.json).
   --dry-run           collect and report the candidate counts and trust numbers; change nothing
   --days N            window in days ending today (default 7, or window_days in miner.json)
   --projects-dir DIR  Claude Code projects directory (default ~/.claude/projects, or projects_dir)
@@ -223,6 +237,8 @@ load_miner_config() {
     fi
     WINDOW_DAYS="$(jq -r '.window_days // 7' "$file")" || exit 2
     PROJECTS_DIR="$(jq -r --arg d "$PROJECTS_DIR" '.projects_dir // $d' "$file")" || exit 2
+    AUTO_LEVELS="$(jq -c '.auto_ready_levels // ["lint","test"]' "$file")" || exit 2
+    MAX_AUTO_READY="$(jq -r '.max_auto_ready // 3' "$file")" || exit 2
   fi
   [ -z "$DAYS" ] || WINDOW_DAYS="$DAYS"
   [ -z "$PROJECTS_ARG" ] || PROJECTS_DIR="$PROJECTS_ARG"
@@ -260,8 +276,8 @@ write_record() {
   tmp="$MINER_DIR/$RUN_DAY.json.tmp.$$"
   jq -n --arg date "$RUN_DAY" --arg status "$status" --arg summary "$summary" --arg finished "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     --argjson days "$WINDOW_DAYS" --argjson cands "$N_CANDS" --argjson classes "$CLASSES" --argjson filed "$FILED" \
-    --argjson commented "$COMMENTED" --argjson dropped "$DROPPED" --argjson withheld "$WITHHELD" --argjson rates "$RATES" \
-    '{date: $date, status: $status, window_days: $days, candidates: $cands, classes: $classes, filed: $filed, commented: $commented, dropped: $dropped, withheld: $withheld, summary: $summary, finished: $finished, rates: $rates}' \
+    --argjson commented "$COMMENTED" --argjson promoted "$PROMOTED" --argjson dropped "$DROPPED" --argjson withheld "$WITHHELD" --argjson rates "$RATES" \
+    '{date: $date, status: $status, window_days: $days, candidates: $cands, classes: $classes, filed: $filed, commented: $commented, promoted: $promoted, dropped: $dropped, withheld: $withheld, summary: $summary, finished: $finished, rates: $rates}' \
     >"$tmp" || return 1
   mv "$tmp" "$MINER_DIR/$RUN_DAY.json" || return 1
   [ "$status" = "done" ] || return 0
@@ -432,16 +448,21 @@ collect_runs() {
     fail "cannot read the run records in $dir"
 }
 
-merge_candidates() {
+hash_field() {
   local k
+  : >"$2"
+  while IFS= read -r k; do
+    sha12 "$k" >>"$2"
+  done < <(jq -r "$1" "$SCRATCH/cands.json")
+}
+
+merge_candidates() {
   local pub
   pub="$(awk -F'\t' '$2 == "false" { print tolower($1) }' "$SCRATCH/vis.tsv" | jq -R . | jq -s -c .)" || fail "cannot read the repo visibility"
   cat "$SCRATCH"/c-*.ndjson | jq -s -c --argjson max "$MAX_PER_SOURCE" --argjson pub "$pub" "$MERGE_JQ" >"$SCRATCH/cands.json" || fail "cannot merge the candidates"
-  : >"$SCRATCH/iids.txt"
-  while IFS= read -r k; do
-    sha12 "$k" >>"$SCRATCH/iids.txt"
-  done < <(jq -r '.[].k' "$SCRATCH/cands.json")
-  jq -c --rawfile iids "$SCRATCH/iids.txt" '($iids | split("\n")) as $x | to_entries | .[] | .value + {iid: $x[.key]} | del(.k)' "$SCRATCH/cands.json" >"$SCRATCH/candidates.ndjson" ||
+  hash_field '.[].k' "$SCRATCH/iids.txt"
+  hash_field '.[].event' "$SCRATCH/eids.txt"
+  jq -c --rawfile iids "$SCRATCH/iids.txt" --rawfile eids "$SCRATCH/eids.txt" '($iids | split("\n")) as $x | ($eids | split("\n")) as $e | to_entries | .[] | .value + {iid: $x[.key], eid: $e[.key]} | del(.k)' "$SCRATCH/cands.json" >"$SCRATCH/candidates.ndjson" ||
     fail "cannot number the candidates"
   N_CANDS="$(wc -l <"$SCRATCH/candidates.ndjson" | tr -d ' ')"
   [ "$DRY_RUN" -eq 1 ] || cp "$SCRATCH/candidates.ndjson" "$MINER_DIR/candidates.ndjson" || fail "cannot cache the candidates"
@@ -504,17 +525,22 @@ run_agent() {
 }
 
 validate_reply() {
-  local targets ids
+  local targets ids key
   targets="$(jq -n --rawfile t "$SCRATCH/targets.txt" '["engine"] + ($t | split("\n") | map(select(length > 0)))')" || fail "cannot read the targets"
   ids="$(jq -s -c 'map(.id)' "$SCRATCH/candidates.ndjson")" || fail "cannot read the candidate ids"
   jq -s -e --argjson targets "$targets" --argjson ids "$ids" "$REPLY_CHECK" "$SCRATCH/reply.txt" >/dev/null 2>&1 ||
     fail "the miner reply is not valid, nothing filed: $(head -c 200 "$SCRATCH/reply.txt" | tr '\n' ' ')"
-  jq -s -c '.[0].classes' "$SCRATCH/reply.txt" >"$SCRATCH/classes.json" || fail "cannot read the miner classes"
+  jq -s -c --arg re "$RULE_RE" '.[0].classes | map(select(.rule | test($re)))' "$SCRATCH/reply.txt" >"$SCRATCH/classes.json" || fail "cannot read the miner classes"
+  jq -s -r --arg re "$RULE_RE" '.[0].classes[] | select(.rule | test($re) | not) | .key' "$SCRATCH/reply.txt" >"$SCRATCH/unnamed.txt" || fail "cannot read the miner classes"
+  while IFS= read -r key; do
+    DROPPED=$((DROPPED + 1))
+    note "miner: dropped $key (not named as a rule: <tool or language>: <pattern> -> <consequence>)"
+  done <"$SCRATCH/unnamed.txt"
 }
 
 ledger_entry() {
   [ -f "$MINER_DIR/ledger.json" ] || return 0
-  jq -r --arg fp "$1" '.[$fp] | select(. != null) | "\(.repo) \(.url)"' "$MINER_DIR/ledger.json"
+  jq -r --arg fp "$1" '.[$fp] | select(. != null and (.url // "") != "") | "\(.repo) \(.url)"' "$MINER_DIR/ledger.json"
 }
 
 ledger_get() {
@@ -522,13 +548,44 @@ ledger_get() {
   jq -c --arg fp "$1" '.[$fp].instances // []' "$MINER_DIR/ledger.json"
 }
 
-ledger_add() {
-  local fp="$1" repo="$2" url="$3" iids="$4"
+ledger_update() {
+  local fp="$1" expr="$2"
+  shift 2
   [ -f "$MINER_DIR/ledger.json" ] || echo '{}' >"$MINER_DIR/ledger.json"
-  jq --arg fp "$fp" --arg repo "$repo" --arg url "$url" --argjson iids "$iids" \
-    '.[$fp] = {url: $url, repo: $repo, instances: ((.[$fp].instances // []) + $iids | unique)}' "$MINER_DIR/ledger.json" >"$MINER_DIR/ledger.json.new" ||
+  jq --arg fp "$fp" "$@" ".[\$fp] = ((.[\$fp] // {}) | $expr | $STATE_JQ)" "$MINER_DIR/ledger.json" >"$MINER_DIR/ledger.json.new" ||
     fail "cannot update the ledger"
   mv "$MINER_DIR/ledger.json.new" "$MINER_DIR/ledger.json" || fail "cannot update the ledger"
+}
+
+ledger_add() {
+  ledger_update "$1" '.repo = $repo | .url = $url | .instances = ((.instances // []) + $iids | unique)' --arg repo "$2" --arg url "$3" --argjson iids "$4"
+}
+
+target_repo() {
+  local target
+  target="$(jq -r .target <<<"$1")" || return 1
+  [ "$target" != engine ] || {
+    team_cfg .engine_repo
+    return
+  }
+  printf '%s\n' "$target"
+}
+
+tally_note() {
+  local fp="$1" class="$2" cur repo
+  repo="$(target_repo "$class")" || fail "cannot read engine_repo from config"
+  cur="$(jq -s -c --argjson ids "$(jq -c .instances <<<"$class")" '[.[] | select(.id as $i | $ids | index($i) != null)] | {events: (map(.eid) | unique), private: any(.[]; .private != false)}' "$SCRATCH/candidates.ndjson")" ||
+    fail "cannot read the class instances"
+  ledger_update "$fp" '.key = $c.key | .rule = $c.rule | .fix_level = $c.fix_level | .intended = $repo | .url = (.url // "") | .repo = (.repo // "") | .instances = (.instances // []) | .events = ((.events // []) + $cur.events | unique) | .private = ((.private // false) or $cur.private)' \
+    --argjson c "$class" --argjson cur "$cur" --arg repo "$repo"
+}
+
+tally_count() {
+  jq -r --arg fp "$1" '.[$fp].events | length' "$MINER_DIR/ledger.json"
+}
+
+new_events() {
+  jq -s -c --argjson ids "$1" --argjson skip "$2" 'map(select((.id as $i | $ids | index($i) != null) and (.iid as $x | $skip | index($x) == null)) | .eid) | unique' "$SCRATCH/candidates.ndjson"
 }
 
 instances_md() {
@@ -537,7 +594,7 @@ instances_md() {
 
 build_body() {
   jq -r --rawfile inst "$SCRATCH/inst.md" --arg fp "$2" --arg day "$RUN_DAY" "$NEUTRAL_DEF"'
-    "## Correction\n\n\(.correction | neutral)\n\n## Real instances\n\n\($inst)\n## Proposed fix\n\n**Level:** \(.fix_level) (architecture > types > lint > test > prose; the highest level that works)\n**Check:** \(.check | neutral)\n\n## Acceptance\n\n- WHEN the check runs on each instance above THEN it fails\n- WHEN the check runs on the fixed tree THEN it passes\n\nA draft from `team-miner` (\($day)), class `\(.key)`. Review it, run `/correct`, and label it `ready` yourself when it is right.\n\n<!-- correction-class: \($fp) key=\(.key) -->\n"' \
+    "## Correction\n\n**Rule:** \(.rule | neutral)\n\n\(.correction | neutral)\n\n## Proposed fix\n\n**Level:** \(.fix_level) (architecture > types > lint > test > prose; the highest level that works)\n**Check:** \(.check | neutral)\n\n## Acceptance\n\n- WHEN the check runs on each instance below THEN it fails\n- WHEN the check runs on the fixed tree THEN it passes\n\n## Real instances\n\n\($inst)\nA draft from `team-miner` (\($day)), class `\(.key)`. Review it, run `/correct`, and label it `ready` yourself when it is right. A lint or test class seen in three distinct events is labelled `ready` by team-miner with the gh identity it runs under.\n\n<!-- correction-class: \($fp) key=\(.key) -->\n"' \
     <<<"$1" >"$SCRATCH/body.md" || fail "cannot build the issue body"
 }
 
@@ -570,6 +627,12 @@ route_draft() {
   DEST="$CFG_REPO"
 }
 
+find_label() {
+  local repo="$1" name="$2"
+  gh_do label list -R "$repo" --search "$name" --json name --limit 100 >"$SCRATCH/labels.json" || fail "cannot list labels in $repo: $(gh_err)"
+  LABEL_NAME="$(jq -r --arg n "$name" 'map(.name | select(ascii_downcase == ($n | ascii_downcase))) | first // empty' "$SCRATCH/labels.json")" || fail "gh label list returned unreadable JSON for $repo"
+}
+
 ensure_label() {
   local repo="$1" name="$2" color="$3" have rest
   case "$LABELS_DONE" in
@@ -579,8 +642,8 @@ ensure_label() {
       return 0
       ;;
   esac
-  gh_do label list -R "$repo" --search "$name" --json name --limit 100 >"$SCRATCH/labels.json" || fail "cannot list labels in $repo: $(gh_err)"
-  have="$(jq -r --arg n "$name" 'map(.name | select(ascii_downcase == ($n | ascii_downcase))) | first // empty' "$SCRATCH/labels.json")" || fail "gh label list returned unreadable JSON for $repo"
+  find_label "$repo" "$name"
+  have="$LABEL_NAME"
   if [ -z "$have" ]; then
     gh_do label create "$name" -R "$repo" --color "$color" --description "Draft correction class mined by team-miner" >/dev/null ||
       fail "cannot create label $name in $repo: $(gh_err)"
@@ -602,10 +665,8 @@ add_recurrence() {
 }
 
 create_issue() {
-  local class="$1" fp="$2" key="$3" iids="$4" prev="${5:-}" target repo title url ids seen='[]' lab_correction
-  target="$(jq -r .target <<<"$class")"
-  repo="$target"
-  [ "$target" != engine ] || repo="$(team_cfg .engine_repo)" || fail "cannot read engine_repo from config"
+  local class="$1" fp="$2" key="$3" iids="$4" prev="${5:-}" repo title url ids seen='[]' lab_correction fresh='[]'
+  repo="$(target_repo "$class")" || fail "cannot read engine_repo from config"
   ids="$(jq -c .instances <<<"$class")"
   [ -z "$prev" ] || seen="$(ledger_get "$fp")"
   instances_md "$ids" "$seen"
@@ -618,10 +679,12 @@ create_issue() {
   ensure_label "$DEST" correction 5319e7
   lab_correction="$LABEL_NAME"
   ensure_label "$DEST" draft ededed
-  title="$(jq -r "$NEUTRAL_DEF"'.title | neutral' <<<"$class")" || fail "cannot read the title"
+  title="$(jq -r "$NEUTRAL_DEF"'.rule | neutral' <<<"$class")" || fail "cannot read the rule"
   url="$(gh_do issue create -R "$DEST" --title "$title" --body-file "$SCRATCH/body.md" --label "$lab_correction" --label "$LABEL_NAME")" ||
     fail "gh issue create failed in $DEST: $(gh_err)"
+  [ -z "$prev" ] || fresh="$(new_events "$ids" "$seen")" || fail "cannot read the new events"
   ledger_add "$fp" "$DEST" "$url" "$iids"
+  [ -z "$prev" ] || ledger_update "$fp" '.events = $ev | .promoted = false | .blocked = ""' --argjson ev "$fresh"
   FILED=$((FILED + 1))
   note "miner: filed $key as $url"
 }
@@ -673,28 +736,29 @@ recur() {
     note "miner: dropped $key (closed ${found#* }, $n new distinct sources)"
     return 0
   fi
+  CLASSES=$((CLASSES + 1))
   create_issue "$class" "$fp" "$key" "$iids" "$found"
 }
 
 file_class() {
-  local class="$1" key target fp n ids iids found
+  local class="$1" key fp ids iids found count
   key="$(jq -r .key <<<"$class")"
-  target="$(jq -r .target <<<"$class")"
+  fp="$(sha12 "$key|$(jq -r .target <<<"$class")")"
   ids="$(jq -c .instances <<<"$class")"
-  n="$(jq -s --argjson ids "$ids" '[.[] | select(.id as $i | $ids | index($i) != null) | .event] | unique | length' "$SCRATCH/candidates.ndjson")" || fail "cannot count the instances"
-  if [ "$n" -lt "$MIN_INSTANCES" ]; then
-    DROPPED=$((DROPPED + 1))
-    note "miner: dropped $key ($n distinct source: $(jq -r 'join(" ")' <<<"$ids"))"
-    return 0
-  fi
-  CLASSES=$((CLASSES + 1))
-  fp="$(sha12 "$key|$target")"
   iids="$(jq -s -c --argjson ids "$ids" 'map(select(.id as $i | $ids | index($i) != null) | .iid)' "$SCRATCH/candidates.ndjson")" || fail "cannot read the instance ids"
   found="$(ledger_entry "$fp")"
   if [ -n "$found" ] && ! issue_open "${found#* }"; then
     recur "$class" "$fp" "$key" "$iids" "$found"
     return 0
   fi
+  tally_note "$fp" "$class"
+  count="$(tally_count "$fp")" || fail "cannot read the tally"
+  if [ "$count" -lt "$MIN_INSTANCES" ]; then
+    DROPPED=$((DROPPED + 1))
+    note "miner: dropped $key ($count distinct source so far, kept in the tally)"
+    return 0
+  fi
+  CLASSES=$((CLASSES + 1))
   [ -n "$found" ] || found="$(jq -r --arg fp "$fp" 'select(.fp == $fp) | "\(.repo) \(.url)"' "$SCRATCH/open.ndjson" | head -n 1)"
   if [ -n "$found" ]; then
     comment_existing "$class" "$fp" "$key" "$iids" "${found%% *}" "${found#* }"
@@ -712,11 +776,76 @@ file_classes() {
   done
 }
 
+promote_block() {
+  local fp="$1" row level private repo intended
+  row="$(jq -r --arg fp "$fp" '.[$fp] | [.fix_level, ((.private // false) | tostring), .repo, (.intended // "-")] | join(" ")' "$MINER_DIR/ledger.json")" || return 1
+  read -r level private repo intended <<<"$row"
+  if ! jq -e --arg l "$level" 'index($l) != null' <<<"$AUTO_LEVELS" >/dev/null; then
+    echo "level $level is not in auto_ready_levels"
+  elif [ "$(lower "$repo")" != "$(lower "$intended")" ]; then
+    echo "filed in $repo, not in its target $intended"
+  elif [ "$private" != false ] && ! repo_private "$repo"; then
+    echo "cites private sources and $repo is public"
+  fi
+  return 0
+}
+
+ledger_field() {
+  jq -r --arg fp "$1" --arg k "$2" '.[$fp][$k]' "$MINER_DIR/ledger.json"
+}
+
+promote_edit() {
+  local fp="$1" url="$2" ready="$3" key="$4" d
+  gh_do issue view "$url" --json body,labels >"$SCRATCH/promo.json" || fail "cannot read $url: $(gh_err)"
+  if jq -e --arg r "$ready" '.labels | any(.[]; .name == $r)' "$SCRATCH/promo.json" >/dev/null; then
+    ledger_update "$fp" '.promoted = true'
+    note "miner: $key is already $ready: $url"
+    return 0
+  fi
+  jq -r --arg line "$ACCEPT_LINE" 'if (.body | contains($line)) then empty else .body | (if contains("\n## Acceptance\n\n") then sub("\n## Acceptance\n\n"; "\n## Acceptance\n\n- \($line)\n") else "## Acceptance\n\n- \($line)\n\n" + . end) end' "$SCRATCH/promo.json" >"$SCRATCH/promo.md" || fail "cannot build the promoted body"
+  if [ -s "$SCRATCH/promo.md" ]; then gh_do issue edit "$url" --body-file "$SCRATCH/promo.md" >/dev/null || fail "cannot edit $url: $(gh_err)"; fi
+  set -- --add-label "$ready"
+  while IFS= read -r d; do
+    set -- "$@" --remove-label "$d"
+  done < <(jq -r '.labels[].name | select(ascii_downcase == "draft")' "$SCRATCH/promo.json")
+  gh_do issue edit "$url" "$@" >/dev/null || fail "cannot label $url: $(gh_err)"
+  ledger_update "$fp" '.promoted = true'
+  PROMOTED=$((PROMOTED + 1))
+  note "miner: promoted $key to $ready: $url"
+}
+
+promote_issue() {
+  local fp="$1" url repo key
+  url="$(ledger_field "$fp" url)" || fail "cannot read the ledger"
+  repo="$(ledger_field "$fp" repo)" || fail "cannot read the ledger"
+  key="$(ledger_field "$fp" key)" || fail "cannot read the ledger"
+  issue_open "$url" || return 0
+  find_label "$repo" ready
+  if [ -z "$LABEL_NAME" ]; then
+    ledger_update "$fp" '.blocked = "no ready label in the repo"'
+    note "miner: $key stays draft: $repo has no ready label"
+    return 0
+  fi
+  promote_edit "$fp" "$url" "$LABEL_NAME" "$key"
+}
+
+promote_pending() {
+  local fp why
+  [ -f "$MINER_DIR/ledger.json" ] || return 0
+  while IFS= read -r fp; do
+    why="$(promote_block "$fp")" || fail "cannot check $fp for promotion"
+    ledger_update "$fp" '.blocked = $why' --arg why "$why"
+    [ -z "$why" ] || continue
+    [ "$PROMOTED" -lt "$MAX_AUTO_READY" ] || continue
+    promote_issue "$fp"
+  done < <(jq -r 'to_entries | map(select((.value.url // "") != "" and ((.value.promoted // false) | not) and ((.value.events // []) | length) >= 3)) | sort_by([-(.value.events | length), .key]) | .[].key' "$MINER_DIR/ledger.json")
+}
+
 finish() {
-  local summary="filed $FILED, commented $COMMENTED, dropped $DROPPED, withheld $WITHHELD ($N_CANDS candidates)"
+  local summary="filed $FILED, commented $COMMENTED, promoted $PROMOTED, dropped $DROPPED, withheld $WITHHELD ($N_CANDS candidates)"
   write_record "done" "$summary" || fail "cannot write the run record"
   note "miner: $summary"
-  [ $((FILED + COMMENTED + WITHHELD)) -eq 0 ] || notify "miner: $summary; see team-status and the correction issues"
+  [ $((FILED + COMMENTED + PROMOTED + WITHHELD)) -eq 0 ] || notify "miner: $summary; see team-status and the correction issues"
   exit 0
 }
 
@@ -745,6 +874,7 @@ main() {
   run_agent
   validate_reply
   file_classes
+  promote_pending
   finish
 }
 

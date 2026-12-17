@@ -127,7 +127,15 @@ miner_rec() {
 }
 miner_rec 2026-12-09 10 9 8
 miner_rec 2026-12-16 40 2 3
-printf '%s\n' '{"abc123abc123":{"url":"u","repo":"o/r","instances":[]}}' >"$MINER/ledger.json"
+cat >"$MINER/ledger.json" <<'EOF'
+{
+ "a1a1a1a1a1a1": {"url": "u1", "repo": "o/r", "instances": [], "rule": "bash: sed -i without a suffix -> breaks on BSD", "events": ["e1", "e2", "e3"], "state": "ready"},
+ "b2b2b2b2b2b2": {"url": "u2", "repo": "o/r", "instances": [], "rule": "git: push to main -> bypasses review", "events": ["e1", "e2", "e3", "e4"], "state": "needs-owner"},
+ "c3c3c3c3c3c3": {"url": "u3", "repo": "o/r", "instances": [], "rule": "jq: unquoted --arg -> splits on spaces", "events": ["e1", "e2"], "state": "draft"},
+ "d4d4d4d4d4d4": {"url": "", "repo": "", "instances": [], "rule": "ts: any in a public type -> loses checking", "events": ["e1"], "state": "logged"},
+ "e5e5e5e5e5e5": {"url": "u5", "repo": "o/r", "instances": [], "rule": "go: ignored error -> hides failures", "events": ["e1", "e2", "e3"], "state": "needs-owner"}
+}
+EOF
 printf '%s\n' '{"id":"c001"}' >"$MINER/candidates.ndjson"
 
 snapshot() { (cd "$TEAM_STATE_DIR" && find . | sort && find . -type f | sort | xargs cat | cksum); }
@@ -166,10 +174,17 @@ check "miner line shows the newest record's scalar fields" \
   matches "$OUT" '^miner +2026-12-16 +status=done window_days=7 candidates=13 classes=1 filed=1 commented=0 dropped=0 withheld=0 summary=filed 1 finished=2026-12-16T01:02:03Z$'
 check "the rates object is not printed on the miner line" lacks "$(printf '%s\n' "$OUT" | grep '^miner ')" "rates"
 check "older miner records are not listed" lacks "$OUT" "2026-12-09"
-check "ledger.json and the candidate cache are not mistaken for a record" lacks "$OUT" "abc123abc123"
+check "ledger.json and the candidate cache are not mistaken for a record" lacks "$OUT" "a1a1a1a1a1a1"
 check "trust line shows revert and fixed-within-14-days rates" \
   matches "$OUT" '^trust  7d  revert rate 2/40 \(5\.0%\)  fixed within 14d 3/40 \(7\.5%\)$'
 check "trust line follows the miner line" eq "$(printf '%s\n' "$OUT" | grep -nE '^(librarian|miner|trust) ' | cut -d: -f2 | cut -d' ' -f1 | paste -sd' ' -)" "librarian miner trust"
+
+echo "-- miner tally"
+check "the tally header counts the classes by state" matches "$OUT" '^tally  5 classes: 2 needs-owner, 1 draft, 1 ready, 1 logged$'
+check "tally rows list needs-owner first, then draft, ready, logged, the larger count first" eq "$(printf '%s\n' "$OUT" | grep -E '^  (needs-owner|draft|ready|logged) ' | sed -E 's/^  ([a-z-]+) +([0-9]+) .*/\1:\2/' | paste -sd' ' -)" "needs-owner:4 needs-owner:3 draft:2 ready:3 logged:1"
+check "a tally row shows the rule" matches "$OUT" '^  ready +3  bash: sed -i without a suffix -> breaks on BSD$'
+check "the tally follows the trust line" eq "$(printf '%s\n' "$OUT" | grep -nE '^(trust|tally) ' | cut -d: -f2 | cut -d' ' -f1 | paste -sd' ' -)" "trust tally"
+check "the tally is read only" eq "$(snapshot)" "$BEFORE"
 
 echo "-- --all"
 run "$STATUS" --all
@@ -307,6 +322,19 @@ check "a good newest run ignores the last good file" \
   matches "$OUT" '^trust  7d  revert rate 1/5 \(20\.0%\)  fixed within 14d 1/5 \(20\.0%\)$'
 jq -c '. + {status:"failed",rates:null}' "$MINER/2026-12-19.json" >"$MINER/2026-12-19.new"
 mv "$MINER/2026-12-19.new" "$MINER/2026-12-19.json"
+printf '{"date": ' >"$MINER/ledger.json"
+run "$STATUS"
+check "an unreadable ledger exits 1 and is named" bash -c '[ "$1" = 1 ] && [[ "$2" == *ledger.json* ]]' _ "$RC" "$ERR"
+echo '{}' >"$MINER/ledger.json"
+run "$STATUS"
+check "an empty ledger prints no tally" bash -c '[ "$1" = 0 ] && [[ "$2" != *tally* ]]' _ "$RC" "$OUT"
+jq -n '[range(0; 25) as $i | {key: ("f\($i)"), value: {url: "u", repo: "o/r", instances: [], rule: "bash: rule \($i) -> x\u0007y", events: ["a", "b"], state: "draft"}}] | from_entries' >"$MINER/ledger.json"
+run "$STATUS"
+check "the tally lists 20 rows and counts the rest" bash -c '[ "$(printf "%s\n" "$1" | grep -c "^  draft ")" = 20 ] && [[ "$1" == *"  ... 5 more"* ]] && [[ "$1" == *"25 classes"* ]]' _ "$OUT"
+check "control characters in a rule are not printed" bash -c '[[ "$1" != *$'"'"'\a'"'"'* ]]' _ "$OUT"
+rm "$MINER/ledger.json"
+run "$STATUS"
+check "no ledger prints no tally" bash -c '[ "$1" = 0 ] && [[ "$2" != *tally* ]]' _ "$RC" "$OUT"
 printf '{"date": ' >"$MINER/last-good.json"
 run "$STATUS"
 check "an unreadable last good file exits 1 and is named" bash -c '[ "$1" = 1 ] && [[ "$2" == *last-good.json* ]]' _ "$RC" "$ERR"

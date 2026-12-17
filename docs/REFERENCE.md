@@ -92,7 +92,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`dnw-verify`](scripts.md#dnw-verify) | Run a repo's verify skill and write a receipt with kept evidence |
 | [`team-dispatch`](scripts.md#team-dispatch) | Claim trusted `ready` issues and start headless engineers |
 | [`team-librarian`](scripts.md#team-librarian) | Nightly lessons from merged PRs into the private config repo |
-| [`team-miner`](scripts.md#team-miner) | Weekly repeated corrections into draft `correction` issues |
+| [`team-miner`](scripts.md#team-miner) | Weekly repeated corrections into draft `correction` issues, promoted to `ready` at three events |
 | [`team-status`](scripts.md#team-status) | Zero-token view of team runs |
 | [`team-schedule`](scripts.md#team-schedule) | Print, install or remove the dispatcher, librarian and miner timers |
 | [`team-lib.sh`](scripts.md#team-libsh) | Shared library the team scripts and hooks source |

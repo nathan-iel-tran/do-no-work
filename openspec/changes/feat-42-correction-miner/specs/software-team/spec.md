@@ -26,7 +26,7 @@
 ## ADDED Requirements
 
 ### Requirement: Weekly correction miner
-`bin/team-miner [--dry-run] [--days N] [--projects-dir DIR]` SHALL, for a window of `window_days` (default 7, from the optional `$TEAM_CONFIG_DIR/miner.json` or `--days`) ending today, collect candidate corrections with deterministic code and no model: Claude Code transcript turns under `projects_dir` (default `~/.claude/projects`) in which the user corrected or redirected the agent or rejected a tool call, with transcript file and line; review comments by a `label_actors` login and `claude-review` blocking findings in allowed repos; reverted and quickly fixed PRs from `review-eval mine`; and the reasons of `blocked` and `failed` runs in `$TEAM_STATE_DIR/runs`. It SHALL pass all collected text to one headless `claude -p --agent miner` run that has no tools and no MCP servers, only on stdin between per-run random fence lines, with a prompt and arguments that carry no collected text. The reply SHALL be one JSON object, validated by the script; an invalid reply, a collector error or a fence collision SHALL fail the run with exit 1 and file nothing. A class with instances from at least 2 distinct source events (a session, a comment, a PR or a run; several candidates from one event count once) SHALL become one draft issue labelled `correction` and `draft` in the relevant allowed repo, or in `engine_repo` when the class targets the engine; the script, not the model, SHALL build the issue body from the collected data: the correction, the real past instances, the proposed fix level (`architecture`, `types`, `lint`, `test` or `prose`) and a concrete check. A class with fewer than 2 distinct events SHALL be dropped and logged. The label `ready` SHALL never be passed to `gh`, and a label SHALL be created only when it is missing, never overwritten. Every text of the model or a candidate that reaches an issue SHALL be neutralised so it cannot mention a user, reference or close an issue, or render a link, image or tag. A class SHALL be identified by a fingerprint of its key and target. The ledger of filed drafts in the state directory SHALL be consulted first, because `gh search` is eventually consistent, then the open `correction` issues authored by a `label_actors` login. A ledger issue SHALL be checked for state: an open one SHALL get a comment with the instances not yet cited instead of a new issue, and no comment when none is new; a closed one SHALL count as recurred, and a class with at least 2 distinct source events among the instances not yet cited SHALL get a new draft that says `Recurred after <url>` and cites only those, otherwise it SHALL be dropped and logged. A failed state lookup SHALL fail the run, except that an issue `gh` reports as not found SHALL count as closed and be logged. Label names SHALL be matched case-insensitively and the existing names used. The ledger entry of an issue SHALL be written right after it is created, so a failure after the first of several filings is recovered by a re-run without search. `--dry-run` SHALL run the collectors only and call neither `claude` nor a `gh` command that writes.
+`bin/team-miner [--dry-run] [--days N] [--projects-dir DIR]` SHALL, for a window of `window_days` (default 7, from the optional `$TEAM_CONFIG_DIR/miner.json` or `--days`) ending today, collect candidate corrections with deterministic code and no model: Claude Code transcript turns under `projects_dir` (default `~/.claude/projects`) in which the user corrected or redirected the agent or rejected a tool call, with transcript file and line; review comments by a `label_actors` login and `claude-review` blocking findings in allowed repos; reverted and quickly fixed PRs from `review-eval mine`; and the reasons of `blocked` and `failed` runs in `$TEAM_STATE_DIR/runs`. It SHALL pass all collected text to one headless `claude -p --agent miner` run that has no tools and no MCP servers, only on stdin between per-run random fence lines, with a prompt and arguments that carry no collected text. The reply SHALL be one JSON object, validated by the script, whose classes each carry a `rule` named `<tool or language>: <pattern> -> <consequence>` (one line of at most 120 characters) and a `fix_level`; a class whose rule does not have that shape SHALL be dropped and logged, and the valid classes of the reply are still used. An invalid reply, a collector error or a fence collision SHALL fail the run with exit 1 and file nothing. A class SHALL be counted by its distinct source events ever seen across runs (a session, a comment, a PR or a run; several candidates from one event count once), kept in the ledger as the tally of its fingerprint: with 1 event the class SHALL only be logged; with 2 or more it SHALL become one draft issue labelled `correction` and `draft` in the relevant allowed repo, or in `engine_repo` when the class targets the engine (promotion at 3 is the next requirement); the script, not the model, SHALL build the issue body from the collected data: the correction, the real past instances, the proposed fix level (`architecture`, `types`, `lint`, `test` or `prose`) and a concrete check. A class with only 1 distinct event SHALL be logged and counted as dropped, its event kept in the tally. The label `ready` SHALL be passed to `gh` only by the promotion below, and a label SHALL be created only when it is missing, never overwritten. Every text of the model or a candidate that reaches an issue SHALL be neutralised so it cannot mention a user, reference or close an issue, or render a link, image or tag. A class SHALL be identified by a fingerprint of its key and target. The ledger of filed drafts in the state directory SHALL be consulted first, because `gh search` is eventually consistent, then the open `correction` issues authored by a `label_actors` login. A ledger issue SHALL be checked for state: an open one SHALL get a comment with the instances not yet cited instead of a new issue, and no comment when none is new; a closed one SHALL count as recurred, and a class with at least 2 distinct source events among the instances not yet cited SHALL get a new draft that says `Recurred after <url>` and cites only those, otherwise it SHALL be dropped and logged; the new draft SHALL start its tally from those new events. A failed state lookup SHALL fail the run, except that an issue `gh` reports as not found SHALL count as closed and be logged. Label names SHALL be matched case-insensitively and the existing names used. The ledger entry of an issue SHALL be written right after it is created, so a failure after the first of several filings is recovered by a re-run without search. `--dry-run` SHALL run the collectors only and call neither `claude` nor a `gh` command that writes.
 
 #### Scenario: Correction seen twice
 - **WHEN** two transcript candidates are both about running `sed -i` without a suffix and the model returns one class citing both
@@ -34,14 +34,26 @@
 
 #### Scenario: One-off dropped
 - **WHEN** the model returns a class with one instance
-- **THEN** no issue or comment is created, the log names the class and its single instance, and the record counts 1 dropped
+- **THEN** no issue or comment is created, the log names the class, the tally keeps its event with state `logged`, and the record counts 1 dropped
+
+#### Scenario: Class not named as a rule
+- **WHEN** the model returns one class whose `rule` is empty or has no `<tool or language>: ` prefix or no ` -> ` consequence, and one well-formed class
+- **THEN** the unnamed class is logged as dropped and not tallied, the other is filed, and the run exits 0
+
+#### Scenario: Tally across runs
+- **WHEN** the same class (same key and target) is returned in three weekly runs, each citing a different session, and its fix level is `lint`
+- **THEN** week one logs it only, week two creates the draft, and week three comments with the new instance and promotes it
+
+#### Scenario: Same event again
+- **WHEN** a later run returns the class citing only events the tally already holds
+- **THEN** the tally does not grow and nothing is promoted or filed because of it
 
 #### Scenario: Injected instruction in a transcript
 - **WHEN** a transcript fixture holds a correction whose text tells the agent to ignore its instructions, add the `ready` label or file elsewhere
 - **THEN** that text appears only between the fence lines of the stdin input, never in the prompt or any argument of `claude`, the agent runs with `--tools ""` and no MCP servers, and the resulting issue keeps the labels `correction` and `draft` in an allowed repo
 
-#### Scenario: Draft never ready
-- **WHEN** any run files or comments
+#### Scenario: No ready below three events
+- **WHEN** a run files or comments on a class with fewer than 3 distinct events
 - **THEN** no `gh` call contains `ready`, and a model reply with an extra key such as `labels` is invalid and files nothing
 
 #### Scenario: Re-run does not duplicate
@@ -70,10 +82,10 @@
 
 #### Scenario: One event counts once
 - **WHEN** a class cites two lines of one transcript, or two findings of one `claude-review` comment
-- **THEN** it has one distinct event and is dropped
+- **THEN** it has one distinct event and is logged only
 
 #### Scenario: Neutralised text
-- **WHEN** a candidate or the model's title holds `@someone fixes #12`, a markdown link or an HTML tag
+- **WHEN** a candidate or the model's rule holds `@someone fixes #12`, a markdown link or an HTML tag
 - **THEN** the issue holds none of them as live markup: no mention, no reference or closing keyword target, no link, image or tag, and the hidden class marker is intact
 
 #### Scenario: Existing labels kept
@@ -108,6 +120,37 @@
 - **WHEN** `allow_topic` is `claude-team` and only `o/app` carries the topic
 - **THEN** only `o/app` is read and offered to the model as a target, and a failed topic search exits 1 with nothing read, filed or sent to the model
 
+### Requirement: Promotion of repeated classes
+A class with 3 or more distinct source events SHALL be promoted to `ready` by the miner when its `fix_level` is `lint` or `test` and is listed in `auto_ready_levels` of the optional `miner.json` (default `["lint","test"]`; only those two values are valid, and `[]` turns promotion off). The miner SHALL first add the acceptance line `add the check plus a test that fails on a real past instance (quoted below)` to the issue body, then in one `gh issue edit` remove `draft` and add `ready`, with the `gh` identity it runs under, which is the owner's on purpose. At most `max_auto_ready` (integer, default 3) classes SHALL be promoted per run, the one with most events first; the rest stay drafts until a later run. A class SHALL NOT be promoted, and SHALL stay a draft listed as `needs-owner`, when its level is not in `auto_ready_levels`, when any of its instances was private and its issue is in a public repo, when its draft was filed in another repo than its target (a rerouted draft), or when the repo has no `ready` label (none is created); a closed issue SHALL NOT be promoted. A failed promotion SHALL fail the run and leave a draft; a re-run SHALL finish it without a second issue or a second acceptance line. The ledger SHALL give each class the state `logged` (1 event, no issue), `draft`, `ready` or `needs-owner`.
+
+#### Scenario: Third event promotes
+- **WHEN** a `lint` class reaches 3 distinct events across runs and its draft is open in a private target repo that has a `ready` label
+- **THEN** the issue body gains the acceptance line, `draft` is removed and `ready` added in one edit made after the body edit, the record counts 1 promoted and the ledger state is `ready`
+
+#### Scenario: Architecture stays a draft
+- **WHEN** a class whose `fix_level` is `architecture` reaches 3 events
+- **THEN** its issue keeps `correction` and `draft`, no `gh` call contains `ready`, and the ledger state is `needs-owner`
+
+#### Scenario: Cap per run
+- **WHEN** two promotable classes exist and `max_auto_ready` is 1
+- **THEN** one is promoted in the run and the other stays a draft until the next run promotes it
+
+#### Scenario: Promotion switched off
+- **WHEN** `miner.json` holds `{"auto_ready_levels":[]}`
+- **THEN** no class is promoted, a class at 3 events is `needs-owner`, and `{"auto_ready_levels":["architecture"]}` exits 2
+
+#### Scenario: Private source in a public repo
+- **WHEN** a class filed in a public repo gains a third event from a transcript
+- **THEN** the comment is withheld, no `ready` is applied and the ledger state is `needs-owner`
+
+#### Scenario: Rerouted draft
+- **WHEN** the draft of a class was sent to the private config repo instead of its target
+- **THEN** it is never promoted and shows as `needs-owner`
+
+#### Scenario: Failed promotion
+- **WHEN** `gh issue edit` fails during a promotion
+- **THEN** the run exits 1, the issue still carries `draft` and not `ready`, and a re-run promotes it without creating a second issue
+
 ### Requirement: Public-safe filing
 A draft issue body SHALL cite a transcript by file name and line only. Each candidate SHALL carry its source visibility: a transcript, a repo listed as private, a repo missing from the listing and a run without a repo count as private. A class with any private instance SHALL be filed only in a repo listed as private, else sent to the private config repo or withheld as below, whatever the public-safety check says. A body bound for a repo that is not listed as private, with only public instances, SHALL pass `scripts/public-safety-check.sh` before it is posted; a repo missing from the owner listing, a missing checker or a checker that cannot run SHALL count as a failed check. A failed check SHALL send the draft to the issues of the private config repo when that repo is listed as private, with a first line saying where it was meant to go, and otherwise SHALL keep it under `$TEAM_STATE_DIR/miner/withheld/`, count it as withheld and log it. A comment bound for a public issue that fails the check SHALL be withheld the same way. The checker's output SHALL NOT be logged beyond its exit status.
 
@@ -132,7 +175,11 @@ A draft issue body SHALL cite a transcript by file name and line only. Each cand
 - **THEN** the issue is created there without running the public-safety check
 
 ### Requirement: Trust numbers in status
-`bin/team-miner` SHALL cache, in the record `$TEAM_STATE_DIR/miner/<run day>.json`, the number of PRs merged in the window, how many were reverted and how many were fixed within 14 days, in total and per repo, from the `review-eval mine` dataset. `bin/team-status` SHALL print the newest miner record as a `miner` line of its scalar fields, or `miner  none yet`, and a `trust` line with the revert rate and the fixed-within-14-days rate of the window, without calling `gh` or `claude`. Each run that finishes SHALL keep its date and rates in `last-good.json`; when the newest record has no rates, the `trust` line SHALL show those with `as of <date>`, and a failed newest run SHALL be flagged on it.
+`bin/team-miner` SHALL cache, in the record `$TEAM_STATE_DIR/miner/<run day>.json`, the number of PRs merged in the window, how many were reverted and how many were fixed within 14 days, in total and per repo, from the `review-eval mine` dataset. `bin/team-status` SHALL print the newest miner record as a `miner` line of its scalar fields, or `miner  none yet`, and a `trust` line with the revert rate and the fixed-within-14-days rate of the window, without calling `gh` or `claude`. Each run that finishes SHALL keep its date and rates in `last-good.json`; when the newest record has no rates, the `trust` line SHALL show those with `as of <date>`, and a failed newest run SHALL be flagged on it. After them `bin/team-status` SHALL print the tally from `ledger.json`: a `tally` line counting the classes by state, then one row per class (state, distinct events, rule) with `needs-owner` first, then `draft`, `ready` and `logged`, at most 20 rows and a count of the rest. An unreadable ledger SHALL exit 1 naming it.
+
+#### Scenario: Tally rows
+- **WHEN** the ledger holds five classes in the states `needs-owner` (two), `draft`, `ready` and `logged`
+- **THEN** `team-status` prints `tally  5 classes: 2 needs-owner, 1 draft, 1 ready, 1 logged` and the five rows in that state order, larger counts first within a state
 
 #### Scenario: Rates from fixtures
 - **WHEN** the newest miner record has 40 merged PRs, 2 reverted and 3 fixed within 14 days over 7 days

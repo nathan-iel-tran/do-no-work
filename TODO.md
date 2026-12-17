@@ -23,6 +23,7 @@
 - [ ] feat-37 follow-up: archive `feat-36-software-team` before `feat-37-team-question`; the feat-37 delta modifies requirements feat-36 adds, so archiving feat-37 first fails.
 - [ ] feat-39 follow-up: archive `feat-37-team-question` before `feat-39-team-topic-scope`; the feat-39 Zero-token status text carries feat-37's question wording, so the other order drops it.
 - [ ] feat-42 follow-up: fold `window_days`, `projects_dir` and `miner_at` into `config.json` (the config tables in `bin/team-lib.sh` are free now that feat-39 has merged) and drop `miner.json`.
+- [ ] feat-42 follow-up: an issue quotes only the instances of the run that filed or commented on it; keep the excerpts of logged one-offs so a draft quotes every event it was counted from.
 - [ ] feat-42 follow-up: draft issues carry a `/correct` shape but no proposed test file; have the miner name the file path of the failing check once classes are stable.
 - [ ] feat-42 follow-up: trust numbers only cover the miner window; add a 30-day figure and chart the revert and fixed-within-14-days rates over time in `team-status --json`.
 - [ ] feat-41 follow-up: after feat-40 lands, add the `claude-review` policy rule that blocks a behaviour-changing engineer PR with no verify receipt in its `## Proof` (and looks twice at a PR that edits a verify skill and carries its receipt). Not in feat-41: it touches `scripts/claude-review-*` and the workflows.

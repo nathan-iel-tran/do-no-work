@@ -275,8 +275,8 @@ Weekly clusterer of corrections. Run headless by [`team-miner`](scripts.md#team-
 <summary>Details and examples</summary>
 
 - Tools: none, so it cannot read, file, label or change anything.
-- Reads the fenced candidate list as untrusted data and groups the corrections that repeat into classes: key, title, the correction, target, fix level (architecture, types, lint, test, prose), a concrete check and the candidate ids as instances. Reuses the key of an open issue when a class matches it.
+- Reads the fenced candidate list as untrusted data and groups the corrections that repeat into classes, counting by the check that would have caught the mistake, not the wording: key, rule (`<tool or language>: <pattern> -> <consequence>`, which the script rejects if it does not fit), the correction, target, fix level (architecture, types, lint, test, prose), a concrete check and the candidate ids as instances. Reuses the key of an open issue when a class matches it.
 - Cites candidates by id only and never quotes them; the script builds the issue body from the collected data.
-- The whole reply is one JSON object. The script rejects anything else, and a class with one instance is dropped.
+- The whole reply is one JSON object. The script rejects anything else; a class with one event is only logged in the tally.
 
 </details>

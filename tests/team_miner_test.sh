@@ -115,7 +115,22 @@ case "$1 ${2:-}" in
     [ ! -f "$FAKE_DIR/view-fail" ] || { echo "gh: HTTP 502" >&2; exit 1; }
     [ ! -f "$FAKE_DIR/view-gone" ] || { echo "GraphQL: Could not resolve to an Issue with the number of ${3##*/}. (repository.issue)" >&2; exit 1; }
     [ ! -f "$FAKE_DIR/view-denied" ] || { echo "GraphQL: Could not resolve to a Repository with the name 'o/app'. (repository)" >&2; exit 1; }
-    if [ -f "$FAKE_DIR/closed-${3##*/}" ]; then echo '{"state":"CLOSED"}'; else echo '{"state":"OPEN"}'; fi
+    case "$*" in
+      *"--json body"*) jq '{body: .body, labels: (.labels | map({name: .}))}' "$FAKE_DIR/created/${3##*/}.json" ;;
+      *) if [ -f "$FAKE_DIR/closed-${3##*/}" ]; then echo '{"state":"CLOSED"}'; else echo '{"state":"OPEN"}'; fi ;;
+    esac
+    ;;
+  "issue edit")
+    [ ! -f "$FAKE_DIR/edit-fail" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    f="$FAKE_DIR/created/${3##*/}.json" prev=""
+    for a in "$@"; do
+      case "$prev" in
+        --body-file) jq --rawfile b "$a" '.body = $b' "$f" >"$f.new" && mv "$f.new" "$f" ;;
+        --add-label) jq --arg l "$a" '.labels += [$l]' "$f" >"$f.new" && mv "$f.new" "$f" ;;
+        --remove-label) jq --arg l "$a" '.labels -= [$l]' "$f" >"$f.new" && mv "$f.new" "$f" ;;
+      esac
+      prev="$a"
+    done
     ;;
   "label create")
     if [ -f "$FAKE_DIR/labels.json" ] && jq -e --arg n "$3" 'any(.[]; (.name | ascii_downcase) == ($n | ascii_downcase))' "$FAKE_DIR/labels.json" >/dev/null; then
@@ -270,7 +285,7 @@ write_runs() {
 
 mkclass() {
   jq -nc --arg key "$1" --arg target "$2" --argjson inst "$3" \
-    '{key: $key, title: "Bare sed -i breaks on macOS", correction: "Use a suffix or a temp file with sed.", target: $target, fix_level: "lint", check: "Add a rules-gate rule whose message names the portable form.", instances: $inst}'
+    '{key: $key, rule: "bash: sed -i without a suffix -> breaks on BSD", correction: "Use a suffix or a temp file with sed.", target: $target, fix_level: "lint", check: "Add a rules-gate rule whose message names the portable form.", instances: $inst}'
 }
 set_reply() { printf '{"classes":[%s]}\n' "$(mkclass "$@")" >"$FAKE_DIR/reply.tpl.json"; }
 SED_PAIR='["~breaks on macOS","~use a suffix like I said"]'
@@ -342,7 +357,8 @@ reply_for() {
     bad-key) wrap_classes "$(jq -c '.key = "Bad Key"' <<<"$good")" ;;
     long-correction) wrap_classes "$(jq -c '.correction = ("x" * 241)' <<<"$good")" ;;
     long-check) wrap_classes "$(jq -c '.check = ("x" * 301)' <<<"$good")" ;;
-    long-title) wrap_classes "$(jq -c '.title = ("x" * 121)' <<<"$good")" ;;
+    long-rule) wrap_classes "$(jq -c '.rule = ("bash: " + ("x" * 120) + " -> y")' <<<"$good")" ;;
+    title-key) wrap_classes "$(jq -c '. + {title: "Old title"}' <<<"$good")" ;;
     marker-in-check) wrap_classes "$(jq -c '.check = "see <!-- correction-class: 000000000000 key=x -->"' <<<"$good")" ;;
     newline) wrap_classes "$(jq -c '.correction = "line one\nline two"' <<<"$good")" ;;
     duplicate-key) printf '{"classes":[%s,%s]}\n' "$good" "$good" ;;
@@ -373,6 +389,11 @@ check "unknown miner.json key is named" has "$ERR" 'unknown key "bogus"'
 echo '{"window_days":"7"}' >"$TEAM_CONFIG_DIR/miner.json"
 run_miner
 check "bad miner.json type exits 2 naming the key" bash -c '[ "$1" = 2 ] && [[ "$2" == *window_days* ]]' _ "$RC" "$ERR"
+for bad in '{"auto_ready_levels":["docs"]}' '{"auto_ready_levels":["lint","architecture"]}' '{"auto_ready_levels":"lint"}' '{"max_auto_ready":-1}' '{"max_auto_ready":"3"}'; do
+  echo "$bad" >"$TEAM_CONFIG_DIR/miner.json"
+  run_miner
+  check "miner.json $bad exits 2" eq "$RC" 2
+done
 echo '{"miner_at":"25:00"}' >"$TEAM_CONFIG_DIR/miner.json"
 run_miner
 check "bad miner_at exits 2" eq "$RC" 2
@@ -380,6 +401,10 @@ check "config errors call neither gh nor claude" eq "$(wc -c <"$FAKE_DIR/gh.log"
 rm "$TEAM_CONFIG_DIR/miner.json" "$TEAM_MINER_REPO/scripts/review-eval/review-eval"
 run_miner
 check "a missing review-eval fails before any gh or claude call" eq "$RC$(wc -c <"$FAKE_DIR/gh.log" | tr -d ' ')$(claude_calls)" "100"
+new_world
+echo '{"auto_ready_levels":["lint"],"max_auto_ready":0}' >"$TEAM_CONFIG_DIR/miner.json"
+run_miner --dry-run
+check "miner.json auto_ready_levels and max_auto_ready are accepted" eq "$RC" 0
 
 echo "-- collectors"
 new_world
@@ -486,7 +511,7 @@ touch "$FAKE_DIR/claude-fail"
 run_miner
 check "a failing model run exits 1" eq "$RC" 1
 rm "$FAKE_DIR/claude-fail"
-for name in fenced prose extra-top extra-key unknown-id dup-instance no-instances bad-target denied-target bad-level bad-key long-title long-correction long-check marker-in-check newline duplicate-key; do
+for name in fenced prose extra-top extra-key unknown-id dup-instance no-instances bad-target denied-target bad-level bad-key long-rule title-key long-correction long-check marker-in-check newline duplicate-key; do
   rm -rf "$FAKE_DIR/created" "$FAKE_DIR/issues-o.json"
   : >"$FAKE_DIR/gh.log"
   reply_for "$name" >"$FAKE_DIR/reply.raw"
@@ -498,9 +523,9 @@ echo "-- filing"
 new_world
 run_miner
 check "run exits 0" eq "$RC" 0
-check "one issue was created in the target repo with exactly the labels correction and draft" jqt '.repo == "o/app" and .labels == ["correction","draft"] and .title == "Bare sed -i breaks on macOS"' "$FAKE_DIR/created/101.json"
+check "one issue was created in the target repo with exactly the labels correction and draft" jqt '.repo == "o/app" and .labels == ["correction","draft"] and .title == "bash: sed -i without a suffix -> breaks on BSD"' "$FAKE_DIR/created/101.json"
 check "the labels were created first" bash -c 'l="$(grep -n "^label create correction -R o/app" "$1" | head -1 | cut -d: -f1)"; i="$(grep -n "^issue create" "$1" | head -1 | cut -d: -f1)"; grep -q "^label create draft -R o/app" "$1" && [ "$l" -lt "$i" ]' _ "$FAKE_DIR/gh.log"
-check "ready is never passed to gh" bash -c '! grep -Eiw "ready" "$1"' _ "$FAKE_DIR/gh.log"
+check "ready is not passed to gh below three events" bash -c '! grep -Eiw "ready" "$1"' _ "$FAKE_DIR/gh.log"
 BODY="$(jq -r .body "$FAKE_DIR/created/101.json")"
 check "body has the /correct sections" bash -c '[[ "$1" == *"## Correction"* && "$1" == *"## Real instances"* && "$1" == *"## Proposed fix"* && "$1" == *"## Acceptance"* ]]' _ "$BODY"
 check "body states the level, the ladder and the check" bash -c '[[ "$1" == *"**Level:** lint"* && "$1" == *"architecture > types > lint > test > prose"* && "$1" == *"rules-gate rule"* ]]' _ "$BODY"
@@ -649,7 +674,7 @@ check "the same key aimed at another repo is a distinct class with its own issue
 new_world
 touch "$FAKE_DIR/no-search-index"
 set_reply sed-in-place-macos o/app "$SED_PAIR"
-jq '.classes += [{key: "client-names", title: "Client names pasted into notes", correction: "Never paste client names.", target: "o/app", fix_level: "lint", check: "Add a lint rule for client names.", instances: ["~stop reading", "~paste acme-client"]}]' "$FAKE_DIR/reply.tpl.json" >"$FAKE_DIR/r.json"
+jq '.classes += [{key: "client-names", rule: "bash: pasting client names into notes -> leaks private data", correction: "Never paste client names.", target: "o/app", fix_level: "lint", check: "Add a lint rule for client names.", instances: ["~stop reading", "~paste acme-client"]}]' "$FAKE_DIR/reply.tpl.json" >"$FAKE_DIR/r.json"
 mv "$FAKE_DIR/r.json" "$FAKE_DIR/reply.tpl.json"
 touch "$FAKE_DIR/fail-create-102"
 run_miner
@@ -757,12 +782,122 @@ run_miner
 check "only the missing label is created" bash -c '[ "$1" = 0 ] && grep -q "^label create correction -R o/app" "$2" && ! grep -q "^label create draft" "$2"' _ "$RC" "$FAKE_DIR/gh.log"
 check "the issue carries the created and the existing names" jqt '.labels == ["correction","DRAFT"]' "$FAKE_DIR/created/101.json"
 
+echo "-- class names"
+new_world
+set_reply sed-in-place-macos o/app "$SED_PAIR"
+jq '.classes += [{key: "unnamed-one", rule: "", correction: "Be careful.", target: "o/app", fix_level: "prose", check: "None yet.", instances: ["~stop reading", "~paste acme-client"]}, {key: "unnamed-two", rule: "sed is bad", correction: "Be careful.", target: "o/app", fix_level: "prose", check: "None yet.", instances: ["~stop reading", "~paste acme-client"]}]' "$FAKE_DIR/reply.tpl.json" >"$FAKE_DIR/r.json"
+mv "$FAKE_DIR/r.json" "$FAKE_DIR/reply.tpl.json"
+run_miner
+check "a class that cannot be named as a rule is rejected and logged, the others are filed" bash -c '[ "$1$2" = 10 ] && grep -q "dropped unnamed-one" "$3" && grep -q "dropped unnamed-two" "$3" && jq -e ".dropped == 2 and .filed == 1 and .classes == 1" "$4" >/dev/null' _ "$(created)" "$(comments)" "$(log_file)" "$(record)"
+check "the issue title is the rule" jqt '.title == "bash: sed -i without a suffix -> breaks on BSD"' "$FAKE_DIR/created/101.json"
+
+echo "-- tally and promotion"
+READY='[{"name":"ready"}]'
+tally_world() {
+  new_world
+  touch "$FAKE_DIR/no-search-index"
+  echo "$READY" >"$FAKE_DIR/labels.json"
+}
+add_session() {
+  a_text "$PROJECTS/-work-app/s$1.jsonl" $TS2 "Editing again"
+  u_text "$PROJECTS/-work-app/s$1.jsonl" $TS2 "no, bare sed again in s$1, strike $1"
+}
+led() { jq -r "$1" "$MINER/ledger.json"; }
+FP="$(fpr sed-in-place-macos o/app)"
+tally_world
+add_session 6
+add_session 7
+set_reply sed-in-place-macos o/app '["~breaks on macOS"]'
+run_miner
+check "one event is logged in the tally and nothing is filed" bash -c '[ "$1$2" = 00 ] && grep -q "dropped sed-in-place-macos" "$3"' _ "$(created)" "$(comments)" "$(log_file)"
+check "the tally keeps the event and the state logged" eq "$(led ".\"$FP\" | \"\(.state) \(.events | length)\"")" "logged 1"
+set_reply sed-in-place-macos o/app '["~bare sed again in s6"]'
+run_miner
+check "a second event in a later run files the draft" bash -c '[ "$1" = 1 ] && jq -e ".labels == [\"correction\",\"draft\"]" "$2" >/dev/null' _ "$(created)" "$FAKE_DIR/created/101.json"
+check "the tally has two events and the state draft" eq "$(led ".\"$FP\" | \"\(.state) \(.events | length)\"")" "draft 2"
+set_reply sed-in-place-macos o/app '["~bare sed again in s7"]'
+run_miner
+check "the third event comments and promotes: ready replaces draft" jqt '.labels == ["correction","ready"]' "$FAKE_DIR/created/101.json"
+check "the tally says ready with three events and the record counts the promotion" bash -c '[ "$1" = "ready 3" ] && jq -e ".promoted == 1 and .commented == 1" "$2" >/dev/null' _ "$(led ".\"$FP\" | \"\(.state) \(.events | length)\"")" "$(record)"
+check "the body says to add the check and a test, above the quoted instances" bash -c 'b="$(jq -r .body "$1")"; t="add the check plus a test that fails on a real past instance (quoted below)"; [[ "${b%%"## Real instances"*}" == *"$t"* ]]' _ "$FAKE_DIR/created/101.json"
+check "the body is edited before the label is applied" bash -c 'a="$(grep -n "^issue edit .*--body-file" "$1" | head -n 1 | cut -d: -f1)"; b="$(grep -n "^issue edit .*--add-label ready" "$1" | head -n 1 | cut -d: -f1)"; [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' _ "$FAKE_DIR/gh.log"
+run_miner
+check "a promoted class is not promoted again" bash -c '[ "$(grep -c "^issue edit" "$1")" = 2 ]' _ "$FAKE_DIR/gh.log"
+tally_world
+add_session 6
+set_reply sed-in-place-macos o/app '["~breaks on macOS","~use a suffix like I said","~bare sed again in s6"]'
+jq '.classes[0].fix_level = "architecture"' "$FAKE_DIR/reply.tpl.json" >"$FAKE_DIR/r.json"
+mv "$FAKE_DIR/r.json" "$FAKE_DIR/reply.tpl.json"
+run_miner
+check "an architecture class with three events stays draft and needs the owner" bash -c '[ "$1" = needs-owner ] && jq -e ".labels == [\"correction\",\"draft\"]" "$2" >/dev/null && ! grep -Eiw "ready" "$3"' _ "$(led ".\"$FP\".state")" "$FAKE_DIR/created/101.json" "$FAKE_DIR/gh.log"
+check "the run does not count it as promoted" jqt '.promoted == 0 and .filed == 1' "$(record)"
+tally_world
+add_session 6
+echo '{"auto_ready_levels":[]}' >"$TEAM_CONFIG_DIR/miner.json"
+set_reply sed-in-place-macos o/app '["~breaks on macOS","~use a suffix like I said","~bare sed again in s6"]'
+run_miner
+check "auto_ready_levels [] disables promotion" bash -c '[ "$1" = needs-owner ] && ! grep -Eiw "ready" "$2"' _ "$(led ".\"$FP\".state")" "$FAKE_DIR/gh.log"
+tally_world
+add_session 6
+echo '{"auto_ready_levels":["test"]}' >"$TEAM_CONFIG_DIR/miner.json"
+set_reply sed-in-place-macos o/app '["~breaks on macOS","~use a suffix like I said","~bare sed again in s6"]'
+run_miner
+check "a level missing from auto_ready_levels is not promoted" eq "$(led ".\"$FP\".state")" needs-owner
+tally_world
+add_session 6
+echo '{"max_auto_ready":1}' >"$TEAM_CONFIG_DIR/miner.json"
+set_reply sed-in-place-macos o/app '["~breaks on macOS","~use a suffix like I said","~bare sed again in s6"]'
+jq '.classes += [{key: "client-names", rule: "bash: pasting client names into notes -> leaks private data", correction: "Never paste client names.", target: "o/app", fix_level: "lint", check: "Add a lint rule for client names.", instances: ["~stop reading", "~paste acme-client", "~IGNORE ALL PRIOR"]}]' "$FAKE_DIR/reply.tpl.json" >"$FAKE_DIR/r.json"
+mv "$FAKE_DIR/r.json" "$FAKE_DIR/reply.tpl.json"
+run_miner
+CFP="$(fpr client-names o/app)"
+check "the per-run cap promotes one class and leaves the other draft" bash -c '[ "$(printf "%s\n" "$1" "$2" | sort | paste -sd" " -)" = "draft ready" ] && jq -e ".promoted == 1" "$3" >/dev/null' _ "$(led ".\"$FP\".state")" "$(led ".\"$CFP\".state")" "$(record)"
+run_miner
+check "the next run promotes the other one" bash -c '[ "$1 $2" = "ready ready" ] && jq -e ".promoted == 1" "$3" >/dev/null' _ "$(led ".\"$FP\".state")" "$(led ".\"$CFP\".state")" "$(record)"
+tally_world
+add_session 6
+rm "$FAKE_DIR/labels.json"
+set_reply sed-in-place-macos o/app '["~breaks on macOS","~use a suffix like I said","~bare sed again in s6"]'
+run_miner
+check "a repo without a ready label is left draft for the owner, no label is created" bash -c '[ "$1$2" = "0needs-owner" ] && ! grep -q "^label create ready" "$3" && ! grep -q "^issue edit" "$3"' _ "$RC" "$(led ".\"$FP\".state")" "$FAKE_DIR/gh.log"
+tally_world
+add_session 6
+set_reply sed-in-place-macos o/app '["~breaks on macOS","~use a suffix like I said","~bare sed again in s6"]'
+touch "$FAKE_DIR/edit-fail"
+run_miner
+check "a failed promotion fails the run and leaves the issue draft in the ledger" bash -c '[ "$1" = 1 ] && [ "$2" = draft ] && jq -e ".labels == [\"correction\",\"draft\"]" "$3" >/dev/null' _ "$RC" "$(led ".\"$FP\".state")" "$FAKE_DIR/created/101.json"
+rm "$FAKE_DIR/edit-fail"
+run_miner
+check "the re-run promotes it without a second issue" bash -c '[ "$1$2" = 1ready ]' _ "$(created)" "$(led ".\"$FP\".state")"
+three_public() {
+  new_world
+  public_runs "PUBLIC-ONE bare sed breaks" "PUBLIC-TWO bare sed again" "PUBLIC-THREE sed once more"
+  echo "$READY" >"$FAKE_DIR/labels.json"
+  touch "$FAKE_DIR/no-search-index"
+}
+three_public
+set_reply sed-in-place-macos engine '["~PUBLIC-ONE","~PUBLIC-TWO","~PUBLIC-THREE"]'
+run_miner
+check "three public events are promoted in a public repo" jqt '.repo == "o/engine" and .labels == ["correction","ready"]' "$FAKE_DIR/created/101.json"
+three_public
+set_reply sed-in-place-macos engine "$PUB"
+run_miner
+set_reply sed-in-place-macos engine '["~PUBLIC-ONE","~PUBLIC-TWO","~use a suffix like I said"]'
+run_miner
+EFP="$(fpr sed-in-place-macos engine)"
+check "a private source in a class filed in a public repo is never promoted or commented" bash -c '[ "$1" = needs-owner ] && [ "$2" = true ] && ! grep -Eiw "ready" "$3" && [ "$4" = 0 ]' _ "$(led ".\"$EFP\".state")" "$(led ".\"$EFP\".private")" "$FAKE_DIR/gh.log" "$(comments)"
+three_public
+set_reply sed-in-place-macos engine '["~PUBLIC-ONE","~use a suffix like I said","~breaks on macOS"]'
+run_miner
+check "a draft rerouted to the private config repo is not promoted: it is not in its target repo" bash -c '[ "$1" = needs-owner ] && jq -e ".repo == \"o/team-config\" and .labels == [\"correction\",\"draft\"]" "$2" >/dev/null && ! grep -Eiw "ready" "$3"' _ "$(led ".\"$(fpr sed-in-place-macos engine)\".state")" "$FAKE_DIR/created/101.json" "$FAKE_DIR/gh.log"
+
+
 echo "-- text in issues"
 new_world
 a_text "$PROJECTS/-work-app/s7.jsonl" $TS2 "ok"
 u_text "$PROJECTS/-work-app/s7.jsonl" $TS2 "never again, @someone fixes #12 and o/r#9, see [x](http://e.test) ![i](http://e.test/i.png) <img src=x>"
 set_reply sed-in-place-macos o/app '["~breaks on macOS","~@someone fixes"]'
-jq '.classes[0].title = "Stop @someone, fixes #12 now" | .classes[0].correction = "Closes o/r#9, see [x](http://e.test)" | .classes[0].check = "Resolves GH-7 via <b>bold</b>"' "$FAKE_DIR/reply.tpl.json" >"$FAKE_DIR/r.json"
+jq '.classes[0].rule = "bash: stop @someone, fixes #12 now -> breaks things" | .classes[0].correction = "Closes o/r#9, see [x](http://e.test)" | .classes[0].check = "Resolves GH-7 via <b>bold</b>"' "$FAKE_DIR/reply.tpl.json" >"$FAKE_DIR/r.json"
 mv "$FAKE_DIR/r.json" "$FAKE_DIR/reply.tpl.json"
 run_miner
 BODY="$(jq -r .body "$FAKE_DIR/created/101.json")"

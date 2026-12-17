@@ -16,7 +16,7 @@
 - [x] 3.2 Implement the input, the agent run and the validator
 
 ## 4. Filing and privacy
-- [x] 4.1 Tests, filing: a class of two becomes one issue with `correction` and `draft`, body shape and base-name citations, `ready` in no `gh` call, one-off dropped and logged, engine target uses `engine_repo`
+- [x] 4.1 Tests, filing: a class of two becomes one issue with `correction` and `draft`, body shape and base-name citations, `ready` in no `gh` call below three events, one-off dropped and logged, engine target uses `engine_repo`
 - [x] 4.2 Tests, dedupe: ledger first (a re-run with empty search adds nothing), same key with another target is distinct, two candidates of one session or comment are one instance, a new instance adds one comment, a closed ledger issue files a `Recurred after` draft only with 2 new sources, a failed state lookup fails the run (a deleted issue counts as closed), non-actor issues ignored
 - [x] 4.3 Tests, privacy: a class with any private instance never reaches a public repo; a home path, a deny pattern, unknown visibility or a missing checker routes to the config repo or withholds; private targets skip the check; an erroring visibility check withholds a public comment; checker output never logged
 - [x] 4.4 Tests: `@mention`, `#N`, closing keywords and links neutralised; labels matched case-insensitively and never overwritten; a failure after the first of two filings leaves it in the ledger; record, notify and dry run
@@ -32,4 +32,12 @@
 
 ## 7. Docs, release notes and checks
 - [x] 7.1 `docs/team.md`, `docs/scripts.md`, `docs/skills.md`, `docs/config.md`, `docs/REFERENCE.md`, README, `changelog.d/feat-42.md`, `TODO.md`, `PLAN.md`
+- [x] 7.3 Docs for the tally and promotion: `docs/{team,scripts,skills,config,REFERENCE}.md`, README, `examples/team/miner.json`, `changelog.d/feat-42.md`, `TODO.md`, `PLAN.md`, noting that the miner applies `ready` with the owner's `gh` identity on purpose and `auto_ready_levels: []` turns it off
 - [ ] 7.2 `./tests/run-all.sh`, shellcheck, `./scripts/public-safety-check.sh`, `./scripts/changelog.sh check`, the fleet comment check, `openspec validate feat-42-correction-miner --strict`, `openspec validate --all --strict`
+
+## 8. Rule naming, tally and promotion
+- [x] 8.1 Tests: the miner agent names `rule` as `<tool or language>: <pattern> -> <consequence>` and counts by the check that would have caught the mistake; a class with an empty or unshaped rule is dropped, logged and not tallied while the valid classes are filed; the old `title` key and any extra key are invalid
+- [x] 8.2 Tests, tally: one event is logged and not filed, a second event in a later run files the draft, a third comments and promotes, the same event again changes nothing, `auto_ready_levels` and `max_auto_ready` validated (unknown level, wrong type, negative exit 2)
+- [x] 8.3 Tests, promotion: an architecture class at three events stays a draft and is `needs-owner`; `auto_ready_levels: []` and a level outside the list promote nothing; `max_auto_ready` caps a run and the next run promotes the rest; a repo without a `ready` label is left alone; a class with a private source in a public repo is never promoted; a rerouted draft is never promoted; a failed edit fails the run and a re-run finishes it; the body edit comes before the label edit
+- [x] 8.4 Tests, status: the tally line and rows by state, 20 rows and a count of the rest, control characters stripped, no ledger or an empty one prints nothing, an unreadable ledger exits 1
+- [x] 8.5 Implement the rule schema, the tally in `ledger.json`, the promotion pass, the two config keys and the status tally

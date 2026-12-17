@@ -13,7 +13,9 @@
 #   order: running, question, handoff, blocked, failed, other, then the last 10 pr
 #   runs (all with --all), newest first within each group; then a questions line
 #   (open and asked) when any run asked, then the last librarian night, the last miner run and
-#   its trust line (revert rate and fixed-within-14-days rate of the miner window)
+#   its trust line (revert rate and fixed-within-14-days rate of the miner window), then the
+#   miner tally: one row per class with its distinct-event count and state (needs-owner, draft,
+#   ready, logged), the first 20 rows, needs-owner first
 #   age: time since start for a running run, since the end for the rest
 #   --json  print the records as one array, each with an "alive" boolean
 #
@@ -36,7 +38,8 @@ usage() {
   cat <<'USAGE'
 Usage: team-status [--json] [--all] [--coverage]
 Zero-token view of software team runs, read from the state directory only. After the runs: the
-open questions, the last librarian night, the last miner run and its revert and fixed-within-14-days rates.
+open questions, the last librarian night, the last miner run, its revert and fixed-within-14-days rates and
+its tally of correction classes (count and state: logged, draft, ready, needs-owner).
   --json      print the run records as one JSON array, each with an "alive" boolean
   --all       list every pr run, not just the last 10
   --coverage  add a verify coverage section: each in-scope repo with, without or unknown
@@ -254,6 +257,33 @@ print_trust() {
   [ -z "$line" ] || printf '%s\n' "$line"
 }
 
+# shellcheck disable=SC2016 # jq program: the dollar variables belong to jq
+TALLY_PROGRAM='
+def order: {"needs-owner": 0, "draft": 1, "ready": 2, "logged": 3}[.] // 4;
+def clean: tostring | gsub("[[:cntrl:]]"; " ") | .[0:120];
+def pad($w): . + (" " * ($w - length));
+if type != "object" then error("not a JSON object") else
+  [.[] | select(type == "object") | {state: ((.state // "logged") | clean), n: ((.events // []) | length), rule: ((.rule // .key // "?") | clean)}] as $rows
+  | if ($rows | length) == 0 then empty else
+    def count($s): $rows | map(select(.state == $s)) | length;
+    "tally  \($rows | length) classes: \(count("needs-owner")) needs-owner, \(count("draft")) draft, \(count("ready")) ready, \(count("logged")) logged",
+    ($rows | sort_by([(.state | order), -.n, .rule]) | .[0:20][] | "  \(.state | pad(11))  \(.n)  \(.rule)"),
+    (if ($rows | length) > 20 then "  ... \(($rows | length) - 20) more" else empty end)
+  end
+end
+'
+
+print_tally() {
+  local file="$STATE/miner/ledger.json" lines
+  [ -f "$file" ] || return 0
+  lines="$(jq -r "$TALLY_PROGRAM" "$file")" || {
+    echo "team-status: unreadable ledger $file" >&2
+    BAD=1
+    return
+  }
+  [ -z "$lines" ] || printf '%s\n' "$lines"
+}
+
 print_scope() {
   local topic tmp repos rc=0 failed count
   [ "$JSON" -eq 0 ] || return 0
@@ -327,7 +357,7 @@ main() {
   collect_records
   selected="$(jq -sc --argjson showall "$([ "$ALL" -eq 1 ] && echo true || echo false)" "$SELECT_PROGRAM" <<<"$RECORDS")" || exit 1
   print_runs "$selected" || exit 1
-  [ "$JSON" -eq 1 ] || { print_questions; print_last_record librarian ""; print_last_record miner date; print_trust; print_scope; }
+  [ "$JSON" -eq 1 ] || { print_questions; print_last_record librarian ""; print_last_record miner date; print_trust; print_tally; print_scope; }
   [ "$COVERAGE" -eq 0 ] || print_coverage
   exit "$BAD"
 }
