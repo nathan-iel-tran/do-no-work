@@ -12,6 +12,16 @@ cr_exec() {
   ' > "$1"
 }
 
+cr_exec_calls() {
+  jq -n --arg ws "$2" --argjson calls "$3" --arg sub "${4:-success}" '
+    [{type: "system", subtype: "init", cwd: $ws}]
+    + [$calls | to_entries[] | .key as $k | .value as $c
+       | ({type: "assistant", message: {content: [{type: "tool_use", id: "b\($k)", name: "Bash", input: {command: $c.command}}]}},
+          {type: "user", message: {content: [{type: "tool_result", tool_use_id: "b\($k)", content: $c.text, is_error: ($c.error // false)}]}})]
+    + [{type: "result", subtype: $sub, is_error: ($sub != "success")}]
+  ' > "$1"
+}
+
 cr_header() { printf 'diff --git a/%s b/%s\nindex 111..222 100644\n--- a/%s\n+++ b/%s\n@@ -1 +1 @@\n-old\n+new\n' "$1" "$1" "$1" "$1"; }
 
 cr_repo() {
