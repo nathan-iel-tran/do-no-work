@@ -40,6 +40,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`post-pr-create`](hooks.md#post-pr-create) | Tell the session how the new PR gets reviewed |
 | [`flip-todo-on-merge`](hooks.md#flip-todo-on-merge) | Tick the matching TODO.md line after a merge |
 | [`team-chief-context`](hooks.md#team-chief-context) | Load the team config, chief notes and issue board into a `chief` session |
+| [`team-mechanic-write-guard`](hooks.md#team-mechanic-write-guard) | Deny a mechanic write outside `claude/agents/`, `examples/team/`, `docs/`, `openspec/changes/`, `tests/` and any Bash off its test and validate list |
 | [`team-chief-write-guard`](hooks.md#team-chief-write-guard) | Deny a chief edit outside `knowledge.write_paths` and any Bash command off its short list |
 | [`team-chief-after-write`](hooks.md#team-chief-after-write) | Run `knowledge.after_write` after a chief edit and surface a failure |
 | [`team-context-budget`](hooks.md#team-context-budget) | Tell an unattended engineer to hand off at the context budget |
@@ -73,6 +74,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`eng`](skills.md#eng) | Headless engineer: one issue per run, ends with a PR |
 | [`librarian`](skills.md#librarian) | Nightly curator of lessons from merged PRs |
 | [`miner`](skills.md#miner) | Weekly clusterer of repeated corrections into draft issues |
+| [`mechanic`](skills.md#mechanic) | Headless builder of new engineer roles and repairer of failing bots, run by `team-mechanic` |
 
 ## CLI scripts (bin/)
 
@@ -97,6 +99,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`team-dispatch`](scripts.md#team-dispatch) | Claim trusted `ready` issues and start headless engineers |
 | [`team-librarian`](scripts.md#team-librarian) | Nightly lessons from merged PRs into the private config repo |
 | [`team-miner`](scripts.md#team-miner) | Weekly repeated corrections into draft `correction` issues |
+| [`team-mechanic`](scripts.md#team-mechanic) | Build a new engineer role or repair failing runs, as a PR the owner merges |
 | [`team-status`](scripts.md#team-status) | Zero-token view of team runs |
 | [`team-schedule`](scripts.md#team-schedule) | Print, install or remove the dispatcher and librarian timers |
 | [`team-knowledge`](scripts.md#team-knowledge) | Look up the owner's notes for the chief: search MCP, else grep |

@@ -1,5 +1,8 @@
 # TODO
 
+- [ ] feat-52 follow-up: after feat-50 merges, rebase and delete the `team_roles_validate` copy and `_TEAM_ROLE_DENY_RULES` from `bin/team-lib.sh` in favour of feat-50's validator and `team-dispatch`'s `DENY_RULES`; have `team-dispatch` fail a registry entry that has no `claude/agents/<agent>` file.
+- [ ] feat-52 follow-up: `team-mechanic` leaves its worktrees under `$TEAM_STATE_DIR/mechanic/`; remove it with `safe-worktree-remove` once the PR merges (a `--clean` flag).
+- [ ] feat-52 follow-up: when the same failure reason hits two or more runs in 24h, have `team-status` (or the dispatcher) note it in the chief's context and suggest `team-mechanic repair --recent`; not done here because feat-48 and fix-43 are editing `bin/team-dispatch`. Nothing runs the mechanic automatically.
 - [ ] `tests/review_test.sh`: the fake `gh pr comment --body-file -` never reads stdin, so `bin/repo-bootstrap` (`printf ... | gh pr comment`) can hit "printf: write error: Broken pipe" when the runner ignores SIGPIPE; make the fake drain stdin (not the fix-40 cause: no job control involved).
 - [ ] `tests/apply_test.sh` `copy_repo` (and `drive_install_test.sh`): `tar -cf - | tar -xf -` can print "tar: Write error" because the extracting tar stops at the end-of-archive marker while the creator is still padding the record; use `tar -cf - ... | tar -xf -` with a drain (`cat >/dev/null` after) or `cpio -p`/`rsync` instead (not the fix-40 cause).
 - [ ] Re-merge the `hooks` block of `claude/settings.example.json` into `~/.claude/settings.json` so `edit-accumulator` is wired, the Stop timeout is 240 s and flip-todo-on-merge gets the hook JSON (no `jq` wrapper) (`dnw-doctor` flags the missing hook).

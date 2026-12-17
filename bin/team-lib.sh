@@ -1322,6 +1322,187 @@ team_knowledge_bash_ok() {
     git) _team_bash_git ;;
     team-status) _team_bash_status ;;
     team-knowledge) _team_bash_knowledge ;;
-    *) _team_bash_fail "'${TB_WORDS[0]}' is not on the chief's command list (gh, git, team-status, team-knowledge)" ;;
+    team-mechanic) team_mechanic_chief_ok "${1:-}" ;;
+    *) _team_bash_fail "'${TB_WORDS[0]}' is not on the chief's command list (gh, git, team-status, team-knowledge, team-mechanic)" ;;
+  esac
+}
+
+_TEAM_ROLE_DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
+
+_TEAM_ROLES_CHECKS='
+def strs: type == "array" and all(.[]; type == "string" and length > 0);
+def forbidden($deny):
+  . as $t
+  | ($t == "Bash") or ($t == "Bash(*)") or ($t | test("^Bash\\(gh(:\\*| \\*)\\)$"))
+    or any($deny[]; (sub("^Bash\\("; "") | sub(":\\*\\)$"; "")) as $p | ($t | startswith("Bash(" + $p)));
+def role_problems($name; $deny):
+  .[$name] as $r
+  | if ($r | type) != "object" then "role \($name): must be an object" else (
+      ($r | keys_unsorted[] | select(. as $k | ["agent","label","allowed_tools","mcp_servers","proof"] | any(.[]; . == $k) | not) | "role \($name): unknown key \"\(.)\""),
+      (select(($name | test("^[a-z][a-z0-9-]{0,29}$")) | not) | "role \($name): name must be lowercase letters, digits and hyphens, at most 30 characters"),
+      (select($name == "eng") | "role eng: eng is the implicit default role and cannot be redefined"),
+      (select(($r.agent // null) | (type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]*\\.md$")) | not) | "role \($name): agent must be a file name ending .md"),
+      (select($r.label != "role:" + $name) | "role \($name): label must be role:\($name)"),
+      (select(($r | has("proof")) and ($r.proof != null and $r.proof != "screenshots")) | "role \($name): proof must be \"screenshots\" or null"),
+      (select(($r | has("proof") | not)) | "role \($name): proof is required (\"screenshots\" or null)"),
+      (select(($r | has("allowed_tools")) and (($r.allowed_tools | strs) | not)) | "role \($name): allowed_tools must be an array of non-empty strings"),
+      (select(($r | has("mcp_servers")) and (($r.mcp_servers | type) != "object")) | "role \($name): mcp_servers must be an object"),
+      (select(($r.allowed_tools | strs) // false) | $r.allowed_tools[] | select(forbidden($deny)) | "role \($name): allowed_tools grants \"\(.)\", which a role may never hold")
+    ) end;
+if type != "object" or (.roles | type) != "object" then "top level must be an object with a roles object"
+elif (.roles | length) == 0 then "roles must name at least one role"
+else (keys_unsorted[] | select(. != "roles") | "unknown key \"\(.)\""), (.roles | keys_unsorted[] as $n | role_problems($n; $deny))
+end
+'
+
+team_roles_validate() {
+  local file="${1:-}" problems line rc=0
+  if [ ! -f "$file" ]; then
+    echo "team: roles: cannot read '$file'" >&2
+    return 2
+  fi
+  jq -e type "$file" >/dev/null 2>&1 || {
+    echo "team: roles: invalid JSON in $file" >&2
+    return 2
+  }
+  problems="$(jq -r --argjson deny "$_TEAM_ROLE_DENY_RULES" "$_TEAM_ROLES_CHECKS" "$file")" || return 1
+  [ -z "$problems" ] && return 0
+  while IFS= read -r line; do
+    echo "team: roles: $line" >&2
+  done <<<"$problems"
+  return 2
+}
+
+_TEAM_MECHANIC_BUILD_DIRS="claude/agents examples/team docs openspec/changes tests"
+_TEAM_MECHANIC_REPAIR_DIRS="bin claude/agents docs openspec/changes tests changelog.d"
+_TEAM_MECHANIC_REPAIR_FILES="TODO.md"
+
+_team_mechanic_fail() {
+  echo "team: role: $*" >&2
+  return 1
+}
+
+_team_mechanic_root() {
+  local root="${DNW_MECHANIC_ROOT:-}"
+  case "$root" in
+    /*) team_knowledge_canon "$root" ;;
+    *) _team_mechanic_fail "DNW_MECHANIC_ROOT is not set to an absolute path, so the scope cannot be read" ;;
+  esac
+}
+
+team_mechanic_read_ok() {
+  local path="${1:-}" root canon
+  [ -n "$path" ] || _team_mechanic_fail "empty path" || return 1
+  root="$(_team_mechanic_root)" || return 1
+  canon="$(team_knowledge_canon "$path" 2>&1)" || {
+    _team_mechanic_fail "${canon#team: knowledge: }"
+    return 1
+  }
+  case "$canon/" in "$root"/*) return 0 ;; esac
+  _team_mechanic_fail "$canon is outside the worktree $root"
+}
+
+_team_mechanic_scope() {
+  case "${DNW_MECHANIC_MODE:-build}" in
+    build) printf '%s\n' "$_TEAM_MECHANIC_BUILD_DIRS" ;;
+    repair) printf '%s\n' "$_TEAM_MECHANIC_REPAIR_DIRS" ;;
+    *) _team_mechanic_fail "DNW_MECHANIC_MODE must be build or repair" ;;
+  esac
+}
+
+_team_mechanic_in_scope() {
+  local canon="$1" root="$2" dirs dir file
+  dirs="$(_team_mechanic_scope)" || return 1
+  for dir in $dirs; do
+    case "$canon" in "$root/$dir"/*) return 0 ;; esac
+  done
+  if [ "${DNW_MECHANIC_MODE:-build}" = repair ]; then
+    for file in $_TEAM_MECHANIC_REPAIR_FILES; do
+      [ "$canon" != "$root/$file" ] || return 0
+    done
+    case "$canon" in "$root/.claude/team/diagnosis.md") return 0 ;; esac
+  fi
+  case "$canon" in "$root/.claude/team/pr-body.md" | "$root/.claude/team/result.json") return 0 ;; esac
+  _team_mechanic_fail "$canon is outside the mechanic's ${DNW_MECHANIC_MODE:-build} write scope ($dirs under $root, and .claude/team/pr-body.md and result.json)"
+}
+
+team_mechanic_write_ok() {
+  local path="${1:-}" root canon
+  [ -n "$path" ] || _team_mechanic_fail "empty path" || return 1
+  root="$(_team_mechanic_root)" || return 1
+  canon="$(team_knowledge_canon "$path" 2>&1)" || {
+    _team_mechanic_fail "${canon#team: knowledge: }"
+    return 1
+  }
+  _team_mechanic_in_scope "$canon" "$root"
+}
+
+_team_mechanic_runner_words() {
+  if [ "${TB_WORDS[0]}" = bash ]; then echo 2; else echo 1; fi
+}
+
+_team_mechanic_bash_test() {
+  local arg
+  case "${TB_WORDS[0]}" in
+    bash) arg="${TB_WORDS[1]:-}" ;;
+    *) arg="${TB_WORDS[0]}" ;;
+  esac
+  case "$arg" in
+    tests/run-all.sh | ./tests/run-all.sh)
+      [ "${#TB_WORDS[@]}" -eq 1 ] && return 0
+      [ "${TB_WORDS[0]}" = bash ] && [ "${#TB_WORDS[@]}" -eq 2 ] && return 0
+      [ "${#TB_WORDS[@]}" -eq $(($(_team_mechanic_runner_words) + 2)) ] || return 1
+      [ "${TB_WORDS[$((${#TB_WORDS[@]} - 2))]}" = --only ] || return 1
+      case "${TB_WORDS[$((${#TB_WORDS[@]} - 1))]}" in *[!A-Za-z0-9_*.-]* | "") return 1 ;; esac
+      ;;
+    tests/*_test.sh)
+      [ "${TB_WORDS[0]}" = bash ] && [ "${#TB_WORDS[@]}" -eq 2 ] || return 1
+      case "$arg" in *[!A-Za-z0-9_./-]* | *..*) return 1 ;; esac
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+_team_mechanic_bash_openspec() {
+  local i
+  [ "${TB_WORDS[1]:-}" = validate ] && [ "${#TB_WORDS[@]}" -ge 3 ] && [ "${#TB_WORDS[@]}" -le 4 ] || return 1
+  for ((i = 2; i < ${#TB_WORDS[@]}; i++)); do
+    case "${TB_WORDS[$i]}" in
+      --strict | --all) ;;
+      -* | "" | *[!a-z0-9._-]*) return 1 ;;
+    esac
+  done
+}
+
+team_mechanic_bash_ok() {
+  _team_bash_split "${1:-}" || return 1
+  [ "${#TB_WORDS[@]}" -gt 0 ] || _team_mechanic_fail "empty command" || return 1
+  case "${TB_WORDS[0]}" in
+    openspec) _team_mechanic_bash_openspec ;;
+    bash | ./tests/run-all.sh) _team_mechanic_bash_test ;;
+    *) false ;;
+  esac || _team_mechanic_fail "the mechanic may run only bash tests/<name>_test.sh, bash tests/run-all.sh [--only <glob>] and openspec validate <id> [--strict], one plain command"
+}
+
+team_mechanic_chief_ok() {
+  local cmd="${1:-}" arg
+  case "$cmd" in
+    "team-mechanic build '"*"'")
+      arg="${cmd#team-mechanic build \'}"
+      arg="${arg%\'}"
+      case "$arg" in
+        *"'"* | *[[:cntrl:]]*) _team_mechanic_fail "the description may not hold a single quote or control character" ;;
+        "") _team_mechanic_fail "the description is empty" ;;
+      esac
+      ;;
+    "team-mechanic repair") ;;
+    "team-mechanic repair "*)
+      arg="${cmd#team-mechanic repair }"
+      case "$arg" in
+        --recent) ;;
+        -* | *[!A-Za-z0-9_.-]* | "") _team_mechanic_fail "team-mechanic repair takes --recent or a run key of letters, digits, dot, underscore and hyphen" ;;
+      esac
+      ;;
+    *) _team_mechanic_fail "only team-mechanic build '<description>' and team-mechanic repair [--recent|<run key>] are allowed" ;;
   esac
 }

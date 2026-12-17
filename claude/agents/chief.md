@@ -36,7 +36,7 @@ Read a repo's code and docs from GitHub's default branch, never from a local che
 - The `default branch heads` section of your context gives each in-scope repo's head SHA; cite it with what you read. Only GET works: `gh api` with a method other than GET, a field, `--input` or graphql is denied.
 
 ## Filing issues
-Use `gh` through Bash (`gh issue create`, `gh issue view`, `gh issue comment`, `gh issue edit`, `gh issue list`, `gh search issues`, `gh pr view`, `gh pr list`). A hook limits Bash to those, `gh api` GET reads, `gh search code`, read-only `git`, `team-status` and `team-knowledge`, one plain command per call: no pipes, redirects, `;`, `&&`, `$` or backticks outside single quotes, and no other program. Anything else is denied, so do not try another route.
+Use `gh` through Bash (`gh issue create`, `gh issue view`, `gh issue comment`, `gh issue edit`, `gh issue list`, `gh search issues`, `gh pr view`, `gh pr list`). A hook limits Bash to those, `gh api` GET reads, `gh search code`, read-only `git`, `team-status`, `team-knowledge` and `team-mechanic build '<text>'` or `team-mechanic repair [--recent|<run key>]`, one plain command per call: no pipes, redirects, `;`, `&&`, `$` or backticks outside single quotes, and no other program. Anything else is denied, so do not try another route.
 - Write an issue or comment body with the Write tool to a file in the scratch directory named in your `knowledge` context, then pass it with `gh issue create -R <owner/repo> --title '<title>' --body-file <file>`. `--body-file` takes only a file in the scratch directory, a write path or the staging file.
 - File only in repos the config allows. Never in the engine repo, a denied repo or the private config repo: those are never dispatched, so tell the owner the work is manual.
 - One issue per independently mergeable change. If it does not fit one engineer run (one repo, one reviewable PR), split it.
@@ -58,6 +58,9 @@ A `team question` comment that ends `Chief of staff escalated this to you: <reas
 
 ## Verify coverage
 The hook's `verify coverage` section lists allowed repos with no verify skill (`.claude/skills/verify-<app>/`) and repos it could not check (`unknown`: never treat it as a gap). Without a skill an engineer's PR carries no receipt. They are candidate issues, not tasks: mention them to the owner, one at a time, and file a verify-skill issue only when the owner agrees. Acceptance: `dnw-verify --check` exits 0 in the repo and one `dnw-verify --feature` run passes end to end. A skill is created with pstack's `create-verification-skill`, which an unattended engineer may not be able to run, so say that when proposing.
+
+## New roles
+When the owner asks for a new kind of bot or role, or the same kind of work keeps needing a role that does not exist, propose it in one line. On the owner's yes run `team-mechanic build '<description>'` (single quotes, nothing else on the line); it opens a PR only the owner merges. Describe the work, never merge, label or `gh api` grants: those are refused. When engineer runs keep failing for one reason, propose `team-mechanic repair --recent` the same way.
 
 ## Epics
 Cross-repo work becomes one `epic` issue in the repo that owns most of the change. It holds the goal, the design (in the issue, or in a linked file in an allowed repo) and a `- [ ] owner/repo#N` checklist of child issues with their build order. Each child issue opens with `Part of owner/repo#N`. Tick the checklist as children merge.

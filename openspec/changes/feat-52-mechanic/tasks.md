@@ -1,0 +1,18 @@
+## 1. Spec
+- [x] 1.1 Proposal, design and spec delta, `openspec validate feat-52-mechanic --strict`
+
+## 2. Registry validator and guards (tests first)
+- [x] 2.1 `team_roles_validate` in `bin/team-lib.sh` with tests
+- [x] 2.2 `team_mechanic_write_ok` (build and repair modes), `team_mechanic_bash_ok` and `claude/hooks/team-mechanic-write-guard.sh` with tests
+- [x] 2.3 Chief Bash guard allows exactly `team-mechanic build '<text>'` and `team-mechanic repair [--recent|<key>]`, with tests
+
+## 3. Command and agent
+- [x] 3.1 `claude/agents/mechanic.md` and the agents test
+- [x] 3.2 `bin/team-mechanic build` with fake `claude` and `gh` tests (refusal, write scope, invalid registry entry, owner-only PR)
+- [x] 3.3 `bin/team-mechanic repair` tests (class of two, fenced untrusted logs, outside cause DM, failing test first, scope denials)
+- [x] 3.4 Chief rule in `claude/agents/chief.md`
+
+## 4. Docs and release
+- [x] 4.1 README, `docs/team.md`, `docs/scripts.md`, `docs/hooks.md`, `docs/skills.md`, `docs/REFERENCE.md`
+- [x] 4.2 `changelog.d/feat-52.md`, TODO, PLAN current state
+- [ ] 4.3 Full suite and shellcheck; `openspec validate feat-52-mechanic --strict`

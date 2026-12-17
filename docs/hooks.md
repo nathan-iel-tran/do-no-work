@@ -30,6 +30,7 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 | [`flip-todo-on-merge`](#flip-todo-on-merge) | PostToolUse: `Bash`, `if: Bash(gh pr merge:*)` | Tick the matching TODO.md line after a merge |
 | [`team-chief-context`](#team-chief-context) | SessionStart: `startup\|clear\|compact` | Load the team config, your chief notes and the issue board into a `chief` session |
 | [`team-chief-write-guard`](#team-chief-write-guard) | PreToolUse, wired in `chief.md` | Deny a chief file edit outside `knowledge.write_paths` and any Bash command off its short list |
+| [`team-mechanic-write-guard`](#team-mechanic-write-guard) | PreToolUse, wired in `mechanic.md` | Confine the mechanic to its worktree, five write directories and a short Bash list |
 | [`team-chief-after-write`](#team-chief-after-write) | PostToolUse, wired in `chief.md` | Run `knowledge.after_write` after a chief edit |
 | [`team-context-budget`](#team-context-budget) | PostToolUse, wired per run by `team-dispatch` | Tell an unattended engineer to hand off at the context budget |
 
@@ -636,10 +637,30 @@ Lets the chief use `Edit`, `Write`, `MultiEdit` and `NotebookEdit` only inside y
 - Fail-open limit: Claude Code lets a call through when a hook times out. The timeout is 30 seconds and the script makes no network call, so it ends in milliseconds; a machine too loaded to run it in 30 seconds would let calls through.
 - Acts when `agent_type` is `chief` or `DNW_TEAM_ROLE=chief`; any other session, and any other tool (`Bash`, `Read`), gets no output.
 - The target is canonicalised first: `..` is applied and every symlink followed, a dangling final one too. It must be absolute (a relative path is denied), and inside a `write_paths` root, be the `staging_file` or sit in the scratch directory `<team state dir>/chief-scratch` (where the chief drafts issue bodies; `after_write` does not run for it). Never allowed, whatever the case of the name: anything under `~/.claude`, `$TEAM_CONFIG_DIR/config.json` (it holds the scope) or a `.git` path.
-- `Bash` is allowed only as one plain command with the head `gh`, `git`, `team-status` or `team-knowledge`, parsed by the hook rather than a shell: control characters, `; & | < > ( ) { } * ? [ ] # !`, a backslash, and `$` or a backtick outside single quotes are refused. `gh` only for `issue create|view|comment|edit|list`, `search issues|code`, `pr view|list` and `api` GET reads of `repos/<owner>/<repo>/...` (an `Accept` header, `--jq`, `--paginate`; `-X`/`--method` only as GET, no `-f`/`-F`/`--field`/`--input`/`--hostname`, no graphql; quote an endpoint holding `?`), without `--recover`, `--editor`, `-e`, `--web`, `-w`, `--input` or a bundled short flag; `--body-file` and `-F` only for a file in the scratch dir, a write path or the staging file. `git` only for `status`, `log`, `show`, `diff`, `rev-parse`, `ls-files`, `ls-tree`, `describe` and `shortlog`, never with `--output`, `--ext-diff`, `--textconv`, `--open-files-in-pager` or any abbreviation of them (git accepts `--outpu`, `--ext-d`, `--text`), and the writing subcommands (`format-patch`, `archive`, `bundle`) are not on the list. `team-status` takes `--json`, `--all`, `--coverage`; `team-knowledge` takes `status` or `search <query> [k]`. An agent's `tools` field cannot scope Bash (`Bash(gh:*)` is not supported there), and permission rules live in `settings.json`, so this hook is the only layer.
+- `Bash` is allowed only as one plain command with the head `gh`, `git`, `team-status` or `team-knowledge`, parsed by the hook rather than a shell: control characters, `; & | < > ( ) { } * ? [ ] # !`, a backslash, and `$` or a backtick outside single quotes are refused. `gh` only for `issue create|view|comment|edit|list`, `search issues|code`, `pr view|list` and `api` GET reads of `repos/<owner>/<repo>/...` (an `Accept` header, `--jq`, `--paginate`; `-X`/`--method` only as GET, no `-f`/`-F`/`--field`/`--input`/`--hostname`, no graphql; quote an endpoint holding `?`), without `--recover`, `--editor`, `-e`, `--web`, `-w`, `--input` or a bundled short flag; `--body-file` and `-F` only for a file in the scratch dir, a write path or the staging file. `git` only for `status`, `log`, `show`, `diff`, `rev-parse`, `ls-files`, `ls-tree`, `describe` and `shortlog`, never with `--output`, `--ext-diff`, `--textconv`, `--open-files-in-pager` or any abbreviation of them (git accepts `--outpu`, `--ext-d`, `--text`), and the writing subcommands (`format-patch`, `archive`, `bundle`) are not on the list. `team-status` takes `--json`, `--all`, `--coverage`; `team-knowledge` takes `status` or `search <query> [k]`; `team-mechanic` takes exactly `build '<text>'` (one single-quoted argument) or `repair` with `--recent` or a run key of `[A-Za-z0-9_.-]`, nothing else (no flag, pipe, `$` or double quotes). An agent's `tools` field cannot scope Bash (`Bash(gh:*)` is not supported there), and permission rules live in `settings.json`, so this hook is the only layer.
 - Denies, with a reason, on any failure: unreadable input, no `tool_name` or path, the lib missing, a config that does not load, a path it cannot resolve, an empty `write_paths`. A path inside prints nothing, so your permission mode still decides whether you are asked.
 - Not covered: the chief posting text it has read into an issue with `--body`. Keep `after_write` and any script it runs outside `write_paths`.
 - Logs each deny with the shared guard log. Test: `tests/team_knowledge_test.sh`.
+
+</details>
+
+### `team-mechanic-write-guard`
+
+Confines the headless `mechanic` (run by `team-mechanic`) to its worktree. A guard hook: it only denies.
+
+| When it runs | PreToolUse for the file tools, `Read`, `Glob`, `Grep` and `Bash`, only while the `mechanic` agent is active |
+|---|---|
+| **Disable** | Remove the `hooks:` block from `~/.claude/agents/mechanic.md`; the mechanic is then unconfined, so delete the agent instead |
+| **Source** | [`team-mechanic-write-guard.sh`](../claude/hooks/team-mechanic-write-guard.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Wired in the agent file like the chief's guard, with `DNW_TEAM_ROLE=mechanic` and `|| exit 2`. `team-mechanic` sets `DNW_MECHANIC_ROOT` to the worktree and `DNW_MECHANIC_MODE` to `build` or `repair`; without the root, or with another mode, every call is denied.
+- `Edit`, `Write`, `MultiEdit` and `NotebookEdit`: the canonical path (`..` applied, symlinks followed) must sit, in build mode, under `claude/agents/`, `examples/team/`, `docs/`, `openspec/changes/` or `tests/` of the root, in repair mode under `bin/`, `claude/agents/`, `docs/`, `openspec/changes/`, `tests/` or `changelog.d/` or be `TODO.md`, and in both be `.claude/team/pr-body.md` or `result.json` (repair also `diagnosis.md`). `claude/hooks/`, `.github/`, settings files, `scripts/`, `openspec/specs/` and the private config are outside both.
+- `Read`, `Glob` and `Grep` stay inside the root; a glob with `..` or an absolute pattern outside is denied.
+- `Bash` is one plain command: `bash tests/<name>_test.sh`, `bash tests/run-all.sh` or `./tests/run-all.sh` with an optional `--only <glob>`, or `openspec validate <id|--all> [--strict]`. The parser is the chief guard's.
+- Denies, with a reason, on any failure. Tests: `tests/team_mechanic_test.sh`.
 
 </details>
 

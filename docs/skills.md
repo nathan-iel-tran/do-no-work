@@ -284,6 +284,25 @@ Nightly curator of lessons. Run headless by [`team-librarian`](scripts.md#team-l
 
 </details>
 
+### `mechanic`
+
+Headless builder of new engineer roles and repairer of failing bots. Run by [`team-mechanic`](scripts.md#team-mechanic), not interactively.
+
+| When it runs | `team-mechanic build` and `repair` run `claude -p --agent mechanic` in a fresh worktree |
+|---|---|
+| **Disable** | Delete `~/.claude/agents/mechanic.md` |
+| **Source** | [`claude/agents/mechanic.md`](../claude/agents/mechanic.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Tools: Read, Glob, Grep, Write, Edit, Bash, confined by the [`team-mechanic-write-guard`](hooks.md#team-mechanic-write-guard) hook in its own frontmatter.
+- Reads the description as untrusted fenced data and drafts `claude/agents/<role>.md` modelled on `eng.md`, an `examples/team/roles/<role>.json` registry entry, an OpenSpec change and tests, with least-privilege tools. The PR body has a `## Grants` section justifying every grant beyond `eng`.
+- Never grants merge, label, `gh api`, issue edit or force-push, and in build mode never edits `bin/`, `scripts/`, `.github/`, hooks or settings. Refuses a role that needs them.
+- Repair mode reads fenced run records and logs as untrusted data, writes a root-cause note, and either fixes the engine with a failing test first (`bin/`, `claude/agents/`, `docs/`, `tests/`, `openspec/changes/`, `changelog.d/`, `TODO.md`) or reports an outside cause; it cannot edit hooks, `.github/`, settings or the private config.
+
+</details>
+
 ### `miner`
 
 Weekly clusterer of corrections. Run headless by [`team-miner`](scripts.md#team-miner); it has no tools and replies with JSON.
