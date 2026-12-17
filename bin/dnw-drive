@@ -86,7 +86,21 @@ dd_sha256() {
 }
 
 dd_key() {
-  { cat "$1/package-lock.json" "$1/src/runtime-deps.mjs"; } | dd_sha256 | cut -c1-16
+  local engine="$1" digest key
+  if [ ! -r "$engine/package-lock.json" ] || [ ! -r "$engine/src/runtime-deps.mjs" ]; then
+    echo "dnw-drive: cannot read the lockfile and runtime-deps.mjs in $engine" >&2
+    return 1
+  fi
+  digest="$(cat "$engine/package-lock.json" "$engine/src/runtime-deps.mjs" | dd_sha256)" || return 1
+  key="${digest:0:16}"
+  case "$key" in
+    *[!0-9a-f]* | '') key="" ;;
+  esac
+  if [ "${#key}" -ne 16 ]; then
+    echo "dnw-drive: the hash tool gave no usable digest for $engine" >&2
+    return 1
+  fi
+  printf '%s' "$key"
 }
 
 dd_engine_key() {
@@ -159,6 +173,16 @@ dd_prune() {
   done < <(ls -1dt "$deps"/*/ 2>/dev/null)
 }
 
+dd_prune_stale_tmp() {
+  local deps="$1" d pid
+  while IFS= read -r d; do
+    pid="${d##*.tmp.}"
+    case "$pid" in '' | *[!0-9]*) continue ;; esac
+    if kill -0 "$pid" 2>/dev/null; then continue; fi
+    rm -rf "$d"
+  done < <(find "$deps" -maxdepth 1 -type d -name '*.tmp.*' -mtime +0)
+}
+
 DD_TMP=""
 
 dd_drop_tmp() {
@@ -186,6 +210,7 @@ dd_build_runtime() {
   mv "$DD_TMP" "$deps/$key"
   DD_TMP=""
   dd_prune "$deps" "$key"
+  dd_prune_stale_tmp "$deps"
 }
 
 dd_setup() {

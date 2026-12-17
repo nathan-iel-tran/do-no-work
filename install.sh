@@ -203,7 +203,7 @@ install_drive() {
   "$HOME/.local/bin/dnw-drive" setup </dev/null || rc=$?
   case "$rc" in
     0) ;;
-    2) log "drive: setup skipped (see the message above); it needs node 22.12 or later and npm" ;;
+    2) log "drive: setup skipped (dnw-drive exited 2, an environment problem; see its message above)" ;;
     *) log "dnw-drive setup failed (continuing)" ;;
   esac
 }

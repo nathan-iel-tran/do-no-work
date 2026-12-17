@@ -201,7 +201,7 @@ check_drive() {
   engine="$(dd_engine_path)"
   dd_engine_ok "$engine" || return 0
   if ! key="$(dd_key "$engine")"; then
-    emit warn tools "drive runtime key cannot be computed (no shasum or sha256sum)" "install shasum (perl) or sha256sum (coreutils)"
+    emit warn tools "drive runtime key cannot be computed (see the message above)" "install shasum (perl) or sha256sum (coreutils), then rerun dnw-doctor"
     return 0
   fi
   rt="$(dd_runtime_home)"

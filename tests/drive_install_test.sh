@@ -174,6 +174,29 @@ check "no hash tool exits 2 saying so" "[ $rc -eq 2 ] && has 'neither shasum nor
 bump_lock
 check "changing the lockfile changes the key" "[ '$(expected_key)' != '$key' ]"
 
+echo "-- the key fails loudly, even without pipefail"
+fresh
+key="$(expected_key)"
+key_probe='. "$1"; if k="$(dd_key "$2")"; then echo "ok key=[$k]"; else echo "failed key=[$k]"; fi'
+run dd /bin/bash -c "$key_probe" _ "$SHIM" "$engine"
+check "a healthy engine gives the key" "has '^ok key=\\[$key\\]\$'"
+run dd PATH="$bare" /bin/bash -c "$key_probe" _ "$SHIM" "$engine"
+check "no hash tool: non-zero, an empty key and a message" "has 'neither shasum nor sha256sum' && has '^failed key=\\[\\]\$'"
+empty_hash="$c/empty-hash"
+tools_dir "$empty_hash" cat cut sed head tr uname dirname
+printf '#!/bin/bash\ncat > /dev/null\n' > "$empty_hash/shasum"
+chmod +x "$empty_hash/shasum"
+run dd PATH="$empty_hash" /bin/bash -c "$key_probe" _ "$SHIM" "$engine"
+check "a hash tool that prints nothing fails with a message" "has 'no usable digest' && has '^failed key=\\[\\]\$'"
+printf '#!/bin/bash\ncat > /dev/null\necho "oops  -"\n' > "$empty_hash/shasum"
+run dd PATH="$empty_hash" /bin/bash -c "$key_probe" _ "$SHIM" "$engine"
+check "a hash tool that prints a non-digest fails" "has 'no usable digest' && has '^failed key=\\[\\]\$'"
+run dd PATH="$empty_hash" "$SHIM" list
+check "list then exits 2 saying the key could not be computed" "[ $rc -eq 2 ] && has 'could not compute the runtime key'"
+mkdir -p "$c/no-lock/src"
+run dd /bin/bash -c "$key_probe" _ "$SHIM" "$c/no-lock"
+check "an engine without a lockfile fails with a message" "has 'cannot read the lockfile' && has '^failed key=\\[\\]\$'"
+
 echo "-- node and npm checks"
 fresh
 run dd FAKE_NODE_VERSION=20.18.0 "$SHIM" setup
@@ -253,6 +276,22 @@ bump_lock
 run dd "$SHIM" setup --no-browser
 keyC="$(expected_key)"
 check "the oldest of three is removed" "[ ! -e '$rt/deps/$keyA' ] && [ -f '$rt/deps/$keyB/READY' ] && [ -f '$rt/deps/$keyC/READY' ]"
+
+echo "-- stale temporary directories are pruned"
+fresh
+key="$(expected_key)"
+mkdir -p "$rt/deps"
+sleep 0 &
+dead=$!
+wait "$dead"
+mkdir -p "$rt/deps/aaaa.tmp.$dead" "$rt/deps/bbbb.tmp.$$" "$rt/deps/cccc.tmp.$dead" "$rt/deps/dddd.tmp.notapid"
+touch -t 202001010000 "$rt/deps/aaaa.tmp.$dead" "$rt/deps/bbbb.tmp.$$" "$rt/deps/dddd.tmp.notapid"
+run dd "$SHIM" setup --no-browser
+check "an old directory of a dead pid is removed" "[ ! -e '$rt/deps/aaaa.tmp.$dead' ]"
+check "an old directory of a live pid is kept" "[ -d '$rt/deps/bbbb.tmp.$$' ]"
+check "a recent directory is kept" "[ -d '$rt/deps/cccc.tmp.$dead' ]"
+check "a directory with no pid suffix is left alone" "[ -d '$rt/deps/dddd.tmp.notapid' ]"
+check "the runtime itself is ready" "[ $rc -eq 0 ] && [ -f '$rt/deps/$key/READY' ]"
 
 echo "-- the engine changed under a ready runtime"
 fresh
@@ -341,6 +380,12 @@ check "a failing setup is logged and the install exits 0" "[ $rc -eq 0 ] && has 
 fresh
 run inst FAKE_NODE_VERSION=20.18.0 "$REPO/install.sh"
 check "node too old: setup is skipped with the reason and the install exits 0" "[ $rc -eq 0 ] && [ \"\$(logcount '^npm ci ')\" = 0 ] && has '22\\.12' && has 'drive: setup skipped'"
+
+fresh
+drive_log_lines() { grep '^==> drive:' <<<"$out" || true; }
+run inst DNW_DRIVE_ENGINE="$c/missing-engine" "$REPO/install.sh"
+check "engine not found: the shim says so and the install continues" "[ $rc -eq 0 ] && has 'engine not found at $c/missing-engine' && has 'done\\. Open a new shell'"
+check "engine not found: the installer does not blame node or npm" "drive_log_lines | grep -q 'drive: setup skipped' && ! drive_log_lines | grep -Eiq 'node|npm'"
 
 echo "-- install: no node_modules is ever placed"
 fresh
