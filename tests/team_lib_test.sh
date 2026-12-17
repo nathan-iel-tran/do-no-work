@@ -157,6 +157,8 @@ check "security at defaults to 03:30" eq "$(team_cfg .security.at)" 03:30
 check "security report_dir defaults to security" eq "$(team_cfg .security.report_dir)" security
 check "security semgrep_rules defaults to empty" eq "$(team_cfg .security.semgrep_rules)" ""
 check "security history_commits defaults to 200" eq "$(team_cfg .security.history_commits)" 200
+check "security scan_timeout_seconds defaults to 300" eq "$(team_cfg .security.scan_timeout_seconds)" 300
+check "security model_timeout_seconds defaults to 900" eq "$(team_cfg .security.model_timeout_seconds)" 900
 load_ok "$(patch '.security = {enabled: true, weekday: "mon"}')"
 check "a partial security object keeps the other defaults" eq "$(team_cfg .security.at)" 03:30
 check "security override applies" eq "$(team_cfg .security.weekday)" mon
@@ -170,6 +172,9 @@ reject "security report_dir absolute" "$(patch '.security = {report_dir: "/x"}')
 reject "security report_dir empty" "$(patch '.security = {report_dir: ""}')" security.report_dir
 reject "security semgrep_rules relative" "$(patch '.security = {semgrep_rules: "rules"}')" security.semgrep_rules
 reject "security history_commits zero" "$(patch '.security = {history_commits: 0}')" security.history_commits
+reject "security scan_timeout_seconds zero" "$(patch '.security = {scan_timeout_seconds: 0}')" security.scan_timeout_seconds
+reject "security model_timeout_seconds string" "$(patch '.security = {model_timeout_seconds: "9"}')" security.model_timeout_seconds
+reject "security model_timeout_seconds too large" "$(patch '.security = {model_timeout_seconds: 86401}')" security.model_timeout_seconds
 reject "security history_commits too large" "$(patch '.security = {history_commits: 5001}')" security.history_commits
 load_ok "$(patch '.security = {semgrep_rules: "~/rules/semgrep"}')"
 check "security semgrep_rules accepts a tilde path" jq -e '.security.semgrep_rules | startswith("~/")' <<<"$TEAM_CFG"

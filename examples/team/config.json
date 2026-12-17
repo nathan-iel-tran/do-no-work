@@ -32,6 +32,8 @@
     "at": "03:30",
     "report_dir": "security",
     "semgrep_rules": "",
-    "history_commits": 200
+    "history_commits": 200,
+    "scan_timeout_seconds": 300,
+    "model_timeout_seconds": 900
   }
 }

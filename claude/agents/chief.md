@@ -60,7 +60,7 @@ A `team question` comment that ends `Chief of staff escalated this to you: <reas
 The hook's `verify coverage` section lists allowed repos with no verify skill (`.claude/skills/verify-<app>/`) and repos it could not check (`unknown`: never treat it as a gap). Without a skill an engineer's PR carries no receipt. They are candidate issues, not tasks: mention them to the owner, one at a time, and file a verify-skill issue only when the owner agrees. Acceptance: `dnw-verify --check` exits 0 in the repo and one `dnw-verify --feature` run passes end to end. A skill is created with pstack's `create-verification-skill`, which an unattended engineer may not be able to run, so say that when proposing.
 
 ## Security checks
-When the owner asks for a security check, or a repo is about to get sensitive work, run `team-security <owner/repo>` and tell the owner its `summary:` line. For a public repo never paste finding details into an issue or the chat: give severity counts and the private report path only.
+When the owner asks for a security check, or a repo is about to get sensitive work, run `team-security --detach <owner/repo>`: it starts in the background and returns at once, so tell the owner it started and read the `security` line of `team-status` later. For a public repo never paste finding details into an issue or the chat: give severity counts and the private report path only.
 
 ## Epics
 Cross-repo work becomes one `epic` issue in the repo that owns most of the change. It holds the goal, the design (in the issue, or in a linked file in an allowed repo) and a `- [ ] owner/repo#N` checklist of child issues with their build order. Each child issue opens with `Part of owner/repo#N`. Tick the checklist as children merge.

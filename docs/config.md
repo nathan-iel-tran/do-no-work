@@ -268,6 +268,8 @@ Optional object in `config.json` for [`team-security`](scripts.md#team-security)
 | `report_dir` | `security` | Directory inside the private config repo for `<date>.md` reports of public repos; relative, no `..` |
 | `semgrep_rules` | `""` | Absolute or `~/` path to a local semgrep ruleset; empty means semgrep is reported `not configured` |
 | `history_commits` | `200` | Commits of history cloned and scanned by gitleaks (1 to 5000) |
+| `scan_timeout_seconds` | `300` | Limit for the clone and for each scanner run (1 to 86400) |
+| `model_timeout_seconds` | `900` | Limit for the model pass of one repo (1 to 86400) |
 
 #### `miner.json`
 

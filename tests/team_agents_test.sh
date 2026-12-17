@@ -90,7 +90,7 @@ check "chief: ready, epic, needs-human labels" "mentions '$f' 'ready' && mention
 check "chief: acceptance as WHEN/THEN" "mentions '$f' 'WHEN' && mentions '$f' 'THEN'"
 check "chief: children link to the epic" "mentions '$f' 'Part of '"
 check "chief: ready only from a trusted actor" "mentions_re '$f' 'configured actor|owner.s .gh. login'"
-check "chief: runs team-security for a security check" "mentions '$f' 'team-security <owner/repo>' && mentions_re '$f' 'security check'"
+check "chief: runs team-security for a security check" "mentions '$f' 'team-security --detach <owner/repo>' && mentions_re '$f' 'security check'"
 check "chief: never pastes public finding details" "mentions_re '$f' 'public repo never paste finding details' && mentions_re '$f' 'severity counts'"
 check "chief: reads progress from team-status" "mentions '$f' 'team-status'"
 check "chief: /clear policy, no compaction" "mentions '$f' '/clear' && mentions_re '$f' 'never rel[^.]*compaction'"

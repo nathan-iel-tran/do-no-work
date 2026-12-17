@@ -342,6 +342,8 @@ team-security
 team-security o/app
 team-security Some-Org/my_repo.v2
 team-security 'o/app'
+team-security --detach
+team-security --detach o/app
 CMDS
 while IFS= read -r c; do
   [ -n "$c" ] || continue
@@ -452,6 +454,12 @@ gh issue
 gh
 git
 team-status ~/x
+team-security --detach --detach
+team-security o/app --detach
+team-security --detach o/app o/web
+team-security --detach o
+team-security --detach;ls
+team-security --detach $HOME
 team-security o
 team-security o/app extra
 team-security o/app o/web
