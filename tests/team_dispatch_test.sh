@@ -161,15 +161,26 @@ cat >"$FAKEBIN/claude" <<'EOF'
 #!/bin/bash
 set -uo pipefail
 C="$FAKE/claude"
-agent="" prev=""
-for a in "$@"; do
-  [ "$prev" = "--agent" ] && agent="$a"
-  prev="$a"
+agent="" prompt="" mode="" nonflag=0
+argv=("$@")
+while [ $# -gt 0 ]; do
+  a="$1"; shift
+  if [ "$mode" = positional ]; then prompt="$a"; nonflag=$((nonflag + 1)); continue; fi
+  case "$a" in
+    --) mode=positional ;;
+    --agent) agent="${1-}"; shift ;;
+    --add-dir|--allowedTools|--tools)
+      while [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; do shift; done ;;
+    --permission-mode|--settings|--output-format|--max-turns|--json-schema) shift ;;
+    -*) ;;
+    *) prompt="$a"; nonflag=$((nonflag + 1)) ;;
+  esac
 done
+[ "$nonflag" -eq 1 ] || { echo "fake claude: expected exactly one prompt, got $nonflag (variadic flag eating it? use --)" >&2; exit 64; }
 tag="$agent.$$"
 mkdir -p "$C/calls"
-printf '%s\n' "${@:1:$#-1}" >"$C/calls/$tag.args"
-printf '%s' "${!#}" >"$C/calls/$tag.prompt"
+printf '%s\n' "${argv[@]}" >"$C/calls/$tag.args"
+printf '%s' "$prompt" >"$C/calls/$tag.prompt"
 pwd -P >"$C/calls/$tag.cwd"
 echo $$ >"$C/calls/$tag.pid"
 env | grep -E '^(DNW_TEAM_ROLE|TEAM_KEY|DNW_TEAM_IO)=' >"$C/calls/$tag.env" || true
@@ -1498,6 +1509,11 @@ rargs="$(claude_file reviewer args)"
 rprompt="$(cat "$(claude_file reviewer prompt)")"
 check "reviewer argv: -p --agent reviewer" grep -qx -- 'reviewer' "$rargs"
 check "reviewer argv: dontAsk with read-only tools" grep -qxF -- 'Read Grep Glob' "$rargs"
+rio="$TEAM_STATE_DIR/runs/o__app__1.io"
+check "reviewer argv: --add-dir <io>" grep -qxF -- "$rio" "$rargs"
+check "reviewer argv: --add-dir precedes <io>" eq "$(grep -x -B1 -F -- "$rio" "$rargs" | head -1)" '--add-dir'
+check "reviewer prompt: names the review input file" has "$rprompt" "$rio/review-input.md"
+check "reviewer argv: prompt is the positional after --" grep -qx -- '--' "$rargs"
 check "reviewer prompt: diff text not in the prompt" lacks "$rprompt" 'reviewme'
 check "reviewer prompt: says the diff is untrusted data" has "$rprompt" 'untrusted data'
 check "reviewer input file: holds the fenced diff" grep -qF 'reviewme' "$TEAM_STATE_DIR/runs/o__app__1.io/review-input.md"
@@ -1553,6 +1569,16 @@ wait_run o__app__1
 tick
 check "failed run is never reviewed" eq "$(nclaude reviewer)" 0
 
+echo "-- fresh run clears stale io"
+new_env
+trusted_issue o/app 1 ready
+mkdir -p "$TEAM_STATE_DIR/runs/o__app__1.io"
+printf 'commit: stale\n' >"$TEAM_STATE_DIR/runs/o__app__1.io/HANDOFF.md"
+tick
+wait_run o__app__1
+check "fresh run: stale HANDOFF.md from an earlier run is gone" test ! -e "$(io1)/HANDOFF.md"
+check "fresh run: the engineer still ran" eq "$(nclaude eng)" 1
+
 echo "-- gc"
 new_env
 trusted_issue o/app 1 ready
@@ -1565,12 +1591,16 @@ wt="$TEAM_STATE_DIR/worktrees/o__app__1"
 tick --gc
 check "gc keeps the worktree of an open issue and open PR" test -d "$wt"
 check "gc keeps the record" test -f "$TEAM_STATE_DIR/runs/o__app__1.json"
+check "gc keeps the settings file of a live issue" test -f "$TEAM_STATE_DIR/runs/o__app__1.settings"
+check "gc keeps the io directory of a live issue" test -d "$TEAM_STATE_DIR/runs/o__app__1.io"
 check "gc calls safe-worktree-remove for nothing yet" test ! -e "$FAKE/swr.calls"
 set_issue_state o/app 1 CLOSED
 tick --gc
 check "gc removes the worktree of a closed issue" has "$(cat "$FAKE/swr.calls")" "$wt"
 check "gc drops the record" test ! -e "$TEAM_STATE_DIR/runs/o__app__1.json"
 check "gc drops the approved text" test ! -e "$TEAM_STATE_DIR/runs/o__app__1.approved"
+check "gc drops the settings file" test ! -e "$TEAM_STATE_DIR/runs/o__app__1.settings"
+check "gc drops the io directory" test ! -e "$TEAM_STATE_DIR/runs/o__app__1.io"
 check "gc exits 0" eq "$RC" 0
 
 new_env

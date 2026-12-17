@@ -361,7 +361,7 @@ review_pr() {
   rc=0
   run_bounded "$((max * 60))" "$SCRATCH/review.out" \
     bash -c 'cd "$1" || exit 66; shift; exec "$@"' team-review "$wt" \
-    claude -p --agent reviewer --permission-mode dontAsk --allowedTools "Read Grep Glob" --add-dir "$io" \
+    claude -p --agent reviewer --permission-mode dontAsk --allowedTools "Read Grep Glob" --add-dir "$io" -- \
     "$(review_prompt "$repo" "$url" "$fence" "$io")" || rc=$?
   if [ "$rc" -ne 0 ] || [ ! -s "$SCRATCH/review.out" ]; then
     err "$key: reviewer failed (exit $rc) or printed nothing"
@@ -572,7 +572,7 @@ chief_run() {
   run_bounded "$secs" "$CHIEF_DIR/out.json" env DNW_TEAM_ROLE=chief-answer \
     bash -c 'cd "$1" || exit 66; in="$2"; shift 2; exec "$@" <"$in"' team-chief "$CHIEF_DIR/cwd" "$CHIEF_IN" \
     claude -p --agent chief-answer --tools "" --strict-mcp-config --disable-slash-commands --permission-mode dontAsk \
-    --max-turns 4 --no-session-persistence --output-format json --json-schema "$CHIEF_SCHEMA" \
+    --max-turns 4 --no-session-persistence --output-format json --json-schema "$CHIEF_SCHEMA" -- \
     "$(chief_prompt "$CHIEF_FENCE")" || rc=$?
   case "$rc" in
     0) ;;
@@ -1211,7 +1211,7 @@ spawn_run() {
   printf '== %s start%s\n' "$(now)" "$([ "$mode" = new ] || echo " ($mode resume)")" >>"$RUNS/$key.log"
   env DNW_TEAM_ROLE=eng TEAM_KEY="$key" DNW_TEAM_IO="$io" bash -c "$RUNNER" team-run "$wt" "$RUNS/$key.exit" \
     claude -p --agent eng --permission-mode dontAsk --allowedTools "$tools" \
-    --settings "$RUNS/$key.settings" --add-dir "$io" --output-format json \
+    --settings "$RUNS/$key.settings" --add-dir "$io" --output-format json -- \
     "$(eng_prompt "$repo" "$n" "$FENCE" "$mode" "$io")" >>"$RUNS/$key.log" 2>&1 </dev/null &
   pid=$!
   printf '%s\n' "$pid" >"$RUNS/$key.pid" || {
