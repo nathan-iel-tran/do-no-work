@@ -56,9 +56,9 @@ check "scope: findings get stable ids" "[ \"\$(findings_scope '[$F,$F]' '$RANGES
 
 L0=$(jq -n -c '{schema:1, repo:"o/r", pr:7, head_sha:"abc123", tier:"T1", review_summary:"All good.", limits:{max_changed_lines:100}, errors:[],
   files:[
-    {path:"src/a.ts",tier:"T1",lines_changed:10,status:"read",skip_reason:null,review_config:false,tools:["Read"]},
-    {path:"docs/a.md",tier:"T0",lines_changed:2,status:"diff_seen",skip_reason:null,review_config:false,tools:["git diff"]},
-    {path:"package-lock.json",tier:"T1",lines_changed:500,status:"skipped",skip_reason:"lockfile",review_config:false,tools:[]}],
+    {path:"src/a.ts",tier:"T1",lines_changed:10,status:"read",skip_reason:null,review_config:false,human_floor:false,tools:["Read"]},
+    {path:"docs/a.md",tier:"T0",lines_changed:2,status:"diff_seen",skip_reason:null,review_config:false,human_floor:false,tools:["git diff"]},
+    {path:"package-lock.json",tier:"T1",lines_changed:500,status:"skipped",skip_reason:"lockfile",review_config:false,human_floor:false,tools:[]}],
   findings:[],
   summary:{files_total:3,read:1,diff_seen:1,skipped:1,unseen:0,lines_changed:12,dropped_findings:0,exec_log:"ok",complete:true}}')
 outcome() { printf '%s' "$1" | outcome_compute; }
@@ -85,6 +85,17 @@ check "outcome: nit and pre_existing findings do not block" "[ \"\$(decision \"\
 check "outcome: T2 is never REVIEWED" "[ \"\$(codes \"\$(ledger_with '$L0' '.tier=\"T2\"|.files[0].tier=\"T2\"')\")\" = t2 ]"
 check "outcome: the T2 reason names the path" "[[ \"\$(outcome \"\$(ledger_with '$L0' '.tier=\"T2\"|.files[0].tier=\"T2\"')\" | jq -r '.reasons[0].text')\" == *'\`src/a.ts\`'* ]]"
 check "outcome: a review config change is its own reason" "[ \"\$(codes \"\$(ledger_with '$L0' '.files[0].review_config=true')\")\" = review_config ]"
+check "outcome: a human floor file is its own reason and needs a human" "[ \"\$(codes \"\$(ledger_with '$L0' '.files[0].human_floor=true')\")\" = human_floor ] && [ \"\$(decision \"\$(ledger_with '$L0' '.files[0].human_floor=true')\")\" = needs-human ]"
+check "outcome: the human floor reason names the path and says no AI review may approve it" "[[ \"\$(outcome \"\$(ledger_with '$L0' '.files[0].human_floor=true')\" | jq -r '.reasons[0].text')\" == *'no AI review may approve'*'\`src/a.ts\`'* ]]"
+L_FLOOR7=$(jq -c '.files = [range(0; 7) | {path: "claude/hooks/h\(.).sh", tier: "T1", lines_changed: 1, status: "diff_seen", skip_reason: null, review_config: false, human_floor: true, tools: ["git diff"]}] | .summary.files_total = 7' <<< "$L0")
+FLOOR7_TEXT=$(outcome "$L_FLOOR7" | jq -r '.reasons[0].text')
+check "outcome: the human floor reason names the first five paths and counts the rest" "[[ \"\$FLOOR7_TEXT\" == *'\`claude/hooks/h0.sh\`'* && \"\$FLOOR7_TEXT\" == *'\`claude/hooks/h4.sh\`'* && \"\$FLOOR7_TEXT\" != *'h5.sh'* && \"\$FLOOR7_TEXT\" == *'and 2 more'* ]]"
+check "outcome: a review config file raises review_config and human_floor together" "[ \"\$(codes \"\$(ledger_with '$L0' '.files[0].review_config=true|.files[0].human_floor=true')\")\" = review_config,human_floor ]"
+check "outcome: a floor file is not REVIEWED even with a clean, fully covered review" "[ \"\$(decision \"\$(ledger_with '$L0' '.files[1].human_floor=true|.files[1].tier=\"T0\"')\")\" = needs-human ]"
+check "outcome: a skipped floor file still blocks" "[ \"\$(codes \"\$(ledger_with '$L0' '.files[2].human_floor=true')\")\" = human_floor ]"
+check "outcome: a file with no human_floor flag is treated as floor, never approved" "[ \"\$(codes \"\$(ledger_with '$L0' 'del(.files[0].human_floor)')\")\" = human_floor ]"
+check "outcome: a null human_floor flag is treated as floor" "[ \"\$(codes \"\$(ledger_with '$L0' '.files[0].human_floor=null')\")\" = human_floor ]"
+check "outcome: the human floor reason sits after review_config and before important" "[ \"\$(codes \"\$(ledger_with '$L0' '.tier=\"T2\"|.files[0].tier=\"T2\"|.files[0].review_config=true|.files[0].human_floor=true|.findings=[$FIND_IMPORTANT]|.summary.lines_changed=999')\")\" = t2,review_config,human_floor,important,size ]"
 check "outcome: a missing execution log needs a human" "[ \"\$(codes \"\$(ledger_with '$L0' '.summary.exec_log=\"missing\"')\")\" = exec_log ]"
 check "outcome: an unfinished review needs a human" "[[ \"\$(outcome \"\$(ledger_with '$L0' '.summary.exec_log=\"unfinished\"')\" | jq -r '.reasons[0].text')\" == *'did not finish'* ]]"
 check "outcome: an unopened file needs a human and is named" "[ \"\$(codes \"\$(ledger_with '$L0' '.files[1].status=\"unseen\"|.summary.unseen=1')\")\" = unseen ] && [[ \"\$(outcome \"\$(ledger_with '$L0' '.files[1].status=\"unseen\"|.summary.unseen=1')\" | jq -r '.reasons[0].text')\" == *'\`docs/a.md\`'* ]]"
@@ -96,6 +107,7 @@ BT=$'\x60'
 L_BT=$(jq -c --arg bt "$BT" '.tier = "T2" | .files[0].tier = "T2" | .files[0].path = ("a" + $bt + "b")' <<< "$L0")
 BT_TEXT=$(outcome "$L_BT" | jq -r '.reasons[0].text')
 check "outcome: a path with a backtick cannot break out of its code span" "[[ \"\$BT_TEXT\" == *\"\${BT}a'b\${BT}\"* ]]"
+check "outcome: a floor path with a backtick cannot break out of its code span" "[[ \"\$(outcome \"\$(jq -c --arg bt \"\$BT\" '.files[0].human_floor=true | .files[0].path = (\"a\" + \$bt + \"b\")' <<< '$L0')\" | jq -r '.reasons[0].text')\" == *\"\${BT}a'b\${BT}\"* ]]"
 
 render() { printf '%s' "$1" | jq -c --argjson o "$(outcome "$1")" '. + {outcome: $o}' | render_comment; }
 body_ok=$(render "$L0")

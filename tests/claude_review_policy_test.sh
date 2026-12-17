@@ -156,6 +156,72 @@ for b in notjson unknownkey badmax zeromax badt2 badskip array; do
   check "invalid policy fails closed: $b" "! load $b >/dev/null 2>&1"
 done
 check "unresolvable base revision fails closed" "! load nosuchbranch >/dev/null 2>&1"
+FAKEBIN="$TMP/failing-ls-tree"
+mkdir -p "$FAKEBIN"
+printf '#!/bin/bash\nfor a in "$@"; do\n  [ "$a" = ls-tree ] && { echo "fatal: simulated ls-tree failure" >&2; exit 128; }\ndone\nexec "%s" "$@"\n' "$(command -v git)" > "$FAKEBIN/git"
+chmod +x "$FAKEBIN/git"
+load_failing_ls_tree() { (cd "$repo" && PATH="$FAKEBIN:$PATH" policy_load main .github/review-policy.json); }
+check "a failing git ls-tree on a good revision is an error, not the built-in defaults" "! load_failing_ls_tree >/dev/null 2>&1"
+check "a failing git ls-tree prints a reason naming the policy path" "[[ \"\$(load_failing_ls_tree 2>&1)\" == *'cannot list .github/review-policy.json at main'* ]]"
+check "a failing git ls-tree prints no policy JSON" "[[ \"\$(load_failing_ls_tree 2>&1)\" != *max_changed_lines* ]]"
+check "a revision with no policy file still loads the built-in defaults" "[ \"\$(load main | jq -r .policy_version)\" = builtin ]"
 check "invalid policy prints a reason" "[[ \"\$(load unknownkey 2>&1)\" == *'unknown policy key: max_lines'* ]]"
+
+floor_flag() {
+  local changed
+  changed=$(jq -n --arg p "$1" '[{path: $p, added: 1, deleted: 0, binary: false, mode_old: "100644", mode_new: "100644"}]')
+  classify_files "$changed" "${2:-$DEFAULTS}" | jq -r '.[0].human_floor'
+}
+BUILTIN_FLOOR_COUNT=$(jq '.human_floor | length' "$LIB/default-policy.json")
+check "built-in policy: human_floor is a non-empty list and second_check defaults to shadow" "[ \"\$BUILTIN_FLOOR_COUNT\" -gt 0 ] && [ \"\$(printf '%s' \"\$DEFAULTS\" | jq -c '.second_check | [.mode, .model, .resolvable, .chunk_lines, .chunk_bytes, .batch_chunks, .max_batches, .turns_per_chunk, .base_turns]')\" = '[\"shadow\",\"claude-opus-5-5\",[\"t2\",\"unseen\",\"size\"],300,20000,5,16,3,10]' ]"
+check "no policy file: the merged policy has the built-in floor and second_check" "[ \"\$(load main | jq '.human_floor | length')\" = \"\$BUILTIN_FLOOR_COUNT\" ] && [ \"\$(load main | jq -r .second_check.mode)\" = shadow ]"
+
+commit_policy hf '{"human_floor": ["deploy/**", "Ops/*.sh"]}'
+HF=$(load hf)
+check "policy: a repo human_floor is appended after the built-in list" "[ \"\$(printf '%s' \"\$HF\" | jq -c '.human_floor[-2:]')\" = '[\"deploy/**\",\"Ops/*.sh\"]' ] && [ \"\$(printf '%s' \"\$HF\" | jq '.human_floor | length')\" = \$((BUILTIN_FLOOR_COUNT + 2)) ] && printf '%s' \"\$HF\" | jq -e '.human_floor | index(\"claude/settings.example.json\") != null' >/dev/null"
+check "policy: a repo human_floor glob classifies its paths as floor" "[ \"\$(floor_flag deploy/run.sh \"\$HF\")\" = true ] && [ \"\$(floor_flag ops/x.sh \"\$HF\")\" = true ] && [ \"\$(floor_flag src/app.ts \"\$HF\")\" = false ]"
+check "policy: the repo policy leaves second_check at the built-in defaults" "[ \"\$(printf '%s' \"\$HF\" | jq -c .second_check)\" = \"\$(printf '%s' \"\$DEFAULTS\" | jq -c .second_check)\" ]"
+
+commit_policy hfempty '{"human_floor": [], "t0": ["scripts/**", "claude/**"], "skip": {"vendored": ["scripts/**", "claude/**"]}}'
+HFE=$(load hfempty)
+check "policy: an empty human_floor removes nothing, and t0 or skip globs cannot lower a floor path" "[ \"\$(printf '%s' \"\$HFE\" | jq '.human_floor | length')\" = \"\$BUILTIN_FLOOR_COUNT\" ] && [ \"\$(floor_flag scripts/claude-review-collect.sh \"\$HFE\")\" = true ] && [ \"\$(floor_flag claude/settings.example.json \"\$HFE\")\" = true ]"
+
+for m in off shadow enforce; do
+  commit_policy "mode_$m" "{\"second_check\": {\"mode\": \"$m\"}}"
+  check "policy: second_check mode $m is accepted" "[ \"\$(load mode_$m | jq -r .second_check.mode)\" = $m ]"
+done
+SC=$(load mode_enforce)
+check "policy: a repo mode keeps the built-in model, limits and floor" "[ \"\$(printf '%s' \"\$SC\" | jq -c '.second_check | del(.mode)')\" = \"\$(printf '%s' \"\$DEFAULTS\" | jq -c '.second_check | del(.mode)')\" ] && [ \"\$(printf '%s' \"\$SC\" | jq '.human_floor | length')\" = \"\$BUILTIN_FLOOR_COUNT\" ]"
+commit_policy sc_empty '{"second_check": {}}'
+check "policy: an empty second_check object keeps the built-in mode" "[ \"\$(load sc_empty | jq -r .second_check.mode)\" = shadow ]"
+commit_policy sc_both '{"second_check": {"mode": "off"}, "human_floor": ["deploy/**"], "max_changed_lines": 7}'
+check "policy: second_check and human_floor combine with the existing keys" "[ \"\$(load sc_both | jq -c '[.second_check.mode, .max_changed_lines, (.human_floor | index(\"deploy/**\") != null)]')\" = '[\"off\",7,true]' ]"
+
+commit_policy sc_badmode '{"second_check": {"mode": "auto"}}'
+commit_policy sc_upper '{"second_check": {"mode": "OFF"}}'
+commit_policy sc_numeric '{"second_check": {"mode": 1}}'
+commit_policy sc_null_mode '{"second_check": {"mode": null}}'
+commit_policy sc_model '{"second_check": {"model": "claude-sonnet-5-5"}}'
+commit_policy sc_extra '{"second_check": {"mode": "off", "chunk_lines": 5}}'
+commit_policy sc_string '{"second_check": "off"}'
+commit_policy sc_array '{"second_check": []}'
+commit_policy sc_null '{"second_check": null}'
+commit_policy hf_string '{"human_floor": "deploy/**"}'
+commit_policy hf_number '{"human_floor": [1]}'
+commit_policy hf_object '{"human_floor": {}}'
+commit_policy hf_null '{"human_floor": null}'
+for b in sc_badmode sc_upper sc_numeric sc_null_mode sc_model sc_extra sc_string sc_array sc_null hf_string hf_number hf_object hf_null; do
+  check "invalid policy fails closed: $b" "! load $b >/dev/null 2>&1"
+done
+check "invalid second_check mode names the problem" "[[ \"\$(load sc_badmode 2>&1)\" == *'second_check'*'mode'* ]]"
+check "an extra second_check key names the key" "[[ \"\$(load sc_extra 2>&1)\" == *'chunk_lines'* ]]"
+check "an invalid human_floor names the key" "[[ \"\$(load hf_string 2>&1)\" == *'human_floor'* ]]"
+
+check "the real own policy still merges with the floor and second_check defaults" "[ \"\$(printf '%s' \"\$OWN\" | jq '.human_floor | length')\" = \"\$BUILTIN_FLOOR_COUNT\" ] && [ \"\$(printf '%s' \"\$OWN\" | jq -r .second_check.mode)\" = shadow ]"
+check "this repo's own policy: the guard helpers and review scripts are floor" "[ \"\$(floor_flag claude/hooks/push-guard.py \"\$OWN\")\" = true ] && [ \"\$(floor_flag scripts/claude-review-collect.sh \"\$OWN\")\" = true ] && [ \"\$(floor_flag claude/hooks/stop-gate.sh \"\$OWN\")\" = false ]"
+NOFLOOR=$(printf '%s' "$DEFAULTS" | jq -c 'del(.human_floor)')
+check "classify_files fails closed when the policy has no human_floor" "! classify_files '[{\"path\":\"src/a.ts\",\"added\":1,\"deleted\":0,\"binary\":false}]' '$NOFLOOR' >/dev/null 2>&1"
+EMPTYFLOOR=$(printf '%s' "$DEFAULTS" | jq -c '.human_floor = []')
+check "classify_files fails closed when the policy's human_floor is empty" "! classify_files '[{\"path\":\"src/a.ts\",\"added\":1,\"deleted\":0,\"binary\":false}]' '$EMPTYFLOOR' >/dev/null 2>&1"
 
 exit "$fail"

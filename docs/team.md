@@ -2,6 +2,11 @@
 
 A small team of Claude roles that turns labelled GitHub issues into PRs while you are away. Tokens are spent only when there is an issue to build or a conversation to have: the decision to run is bash, `gh` and `jq`. [Back to the README](../README.md).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/software-team-dark.svg">
+  <img alt="Software team: you and the chief file issues in scope repos and add ready; a dispatcher on a 10-minute timer starts a headless eng per issue, which runs dnw-verify and opens a PR with Proof and Lessons for claude-review and merge. A run can instead ask a question, hand off at about 60 percent context, or end blocked or failed. A nightly librarian files the lessons in the private config repo and notes it in the daily log the chief loads at session start." src="diagrams/software-team.svg">
+</picture>
+
 - [Roles](#roles)
 - [Labels](#labels)
 - [Set it up](#set-it-up)

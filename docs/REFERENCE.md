@@ -90,6 +90,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`pasteimg`](scripts.md#pasteimg) | Windows clipboard image to a WSL path |
 | [`chrome-devtools-mcp-gated`](scripts.md#chrome-devtools-mcp-gated) | Chrome MCP only in UI repos |
 | [`dnw-verify`](scripts.md#dnw-verify) | Run a repo's verify skill and write a receipt with kept evidence |
+| [`dnw-drive`](scripts.md#dnw-drive) | Drive a real Chromium against a local app; runtime built once outside the repo by `dnw-drive setup` |
 | [`team-dispatch`](scripts.md#team-dispatch) | Claim trusted `ready` issues and start headless engineers |
 | [`team-librarian`](scripts.md#team-librarian) | Nightly lessons from merged PRs into the private config repo |
 | [`team-miner`](scripts.md#team-miner) | Weekly repeated corrections into draft `correction` issues |
