@@ -35,6 +35,12 @@ Files: `tests/team_eng_prompt_test.sh`, `claude/agents/eng.md`, `examples/team/`
 - [x] 4.3 Edit `eng.md`; add the three example files; write "Checks and permissions" in `docs/team.md`; update the `team-dispatch` card and the config page
 - [x] 4.4 `changelog.d/feat-48.md`, `TODO.md`, `PLAN.md`
 
+## 8. Review fixes: environment and deny rules (PR 1)
+Files: `tests/team_env_test.sh`, `tests/team_checks_parse_test.sh`, `tests/team_lib_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`, `examples/team/config.json`, `docs/team.md`, `docs/config.md`.
+- [x] 8.1 Tests: `eng_env` config key; `env` list in `.claude/team.json` (valid names, 20 cap, every deny-pattern class refused); engineer environment holds the allowlist and none of the secrets; `eng_env`, `env` and a missing name behave as specified; each new deny rule is in the settings file and cannot be allowed by a repo
+- [x] 8.2 Implement `team_env_wanted`, `team_env_collect`, `eng_env_names`, the `env -i` launch, the `env` validation and the six new deny rules
+- [x] 8.3 Docs: "Checks and permissions" environment bullet and its honest limit, `eng_env` row, spec, design and proposal
+
 ## 5. Proof gate
 Files: `tests/team_proof_gate_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`.
 - [x] 5.1 Tests: passing checks recorded with results and a kept log; a failing check comments on the PR with its name and tail and ends `blocked` with `needs-human`; timeout; head mismatch; dirty tracked tree; credentials stripped; no declared checks; no commits skipped; a failed PR comment still ends `blocked`; each declared check runs once; the gate runs once per finalisation

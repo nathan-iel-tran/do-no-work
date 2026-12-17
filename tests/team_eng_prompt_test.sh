@@ -53,7 +53,7 @@ check "a workaround comment means fix the root cause" mentions_re 'justifies a w
 echo "-- examples"
 # shellcheck source=bin/team-lib.sh
 . "$REPO/bin/team-lib.sh"
-DENY='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
+DENY='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)"]'
 for lang in go node python; do
   f="$REPO/examples/team/team-json/$lang.json"
   out="$(team_checks_parse "$f" "$DENY" 2>&1)" || out=""
