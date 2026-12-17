@@ -22,15 +22,15 @@ tool_names() { fm_get "$1" tools | tr ',' '\n' | sed 's/^ *//; s/ *$//' | sort |
 mentions() { local text; text="$(body "$1")"; grep -qF -- "$2" <<<"$text"; }
 mentions_re() { local text; text="$(body "$1")"; grep -qEi -- "$2" <<<"$text"; }
 
-for name in chief eng librarian; do
+for name in chief eng librarian miner; do
   f="$AGENTS/$name.md"
   check "$name: file exists" "[ -f '$f' ]"
   check "$name: frontmatter name matches the file" "[ \"\$(fm_get '$f' name)\" = '$name' ]"
   check "$name: description set, plain YAML scalar" "d=\"\$(fm_get '$f' description)\"; [ -n \"\$d\" ] && ! grep -qE ': | #' <<<\"\$d\""
-  check "$name: tools set" "[ -n \"\$(fm_get '$f' tools)\" ]"
+  [ "$name" = miner ] || check "$name: tools set" "[ -n \"\$(fm_get '$f' tools)\" ]"
   check "$name: model set" "[ -n \"\$(fm_get '$f' model)\" ]"
-  check "$name: only known frontmatter keys" "[ -z \"\$(frontmatter '$f' | grep -E '^[A-Za-z]' | sed 's/:.*//' | grep -vxE 'name|description|tools|model|memory' || true)\" ]"
-  check "$name: only known tool names" "[ -z \"\$(fm_get '$f' tools | tr ',' '\\n' | sed 's/^ *//; s/ *\$//' | grep -vxE 'Read|Edit|Write|Glob|Grep|Bash|WebFetch' || true)\" ]"
+  check "$name: only known frontmatter keys" "[ -z \"\$(frontmatter '$f' | grep -E '^[A-Za-z]' | sed 's/:.*//' | grep -vxE 'name|description|tools|disallowedTools|model|memory|hooks' || true)\" ]"
+  [ "$name" = miner ] || check "$name: only known tool names" "[ -z \"\$(fm_get '$f' tools | tr ',' '\\n' | sed 's/^ *//; s/ *\$//' | grep -vxE 'Read|Edit|Write|Glob|Grep|Bash|WebFetch' || true)\" ]"
   check "$name: body under 120 lines" "[ \"\$(body '$f' | wc -l | tr -d ' ')\" -gt 10 ] && [ \"\$(body '$f' | wc -l | tr -d ' ')\" -lt 120 ]"
 done
 
@@ -71,7 +71,21 @@ check "eng: with no verify skill it says so under Proof" "mentions_re '$f' 'no v
 
 f="$AGENTS/chief.md"
 check "chief: no memory (the hook reloads state)" "! frontmatter '$f' | grep -q '^memory:'"
-check "chief: tools are Read Glob Grep Bash WebFetch" "[ \"\$(tool_names '$f')\" = 'Bash Glob Grep Read WebFetch' ]"
+check "chief: tools are Read Glob Grep Bash WebFetch Edit Write" "[ \"\$(tool_names '$f')\" = 'Bash Edit Glob Grep Read WebFetch Write' ]"
+check "chief: the write guard is a PreToolUse hook in the frontmatter for every file tool" "frontmatter '$f' | grep -q '^  PreToolUse:' && frontmatter '$f' | grep -q 'matcher: \"Edit|Write|MultiEdit|NotebookEdit|Bash\"' && frontmatter '$f' | grep -q 'team-chief-write-guard.sh'"
+check "chief: the guard timeout leaves room (a hook timeout does not block)" "frontmatter '$f' | awk '/team-chief-write-guard.sh/ { on = 1; next } on && /timeout:/ { print \$2; exit }' | awk '{ exit !(\$1 >= 30) }'"
+check "chief: issue and comment bodies go through --body-file from the scratch dir" "mentions '$f' '--body-file' && mentions '$f' 'scratch'"
+check "chief: Bash is limited by a hook to a short command list with no pipes or redirects" "mentions_re '$f' 'hook[^.]*(limit|allow)[^.]*Bash|Bash[^.]*(limited|allowlist)' && mentions_re '$f' 'pipe|redirect'"
+check "chief: a failing or missing guard blocks the edit" "frontmatter '$f' | grep 'team-chief-write-guard.sh' | grep -q '|| exit 2'"
+check "chief: the guard runs with the chief role set" "frontmatter '$f' | grep 'team-chief-write-guard.sh' | grep -q 'DNW_TEAM_ROLE=chief'"
+check "chief: after_write is a PostToolUse hook in the frontmatter" "frontmatter '$f' | grep -q '^  PostToolUse:' && frontmatter '$f' | grep -q 'team-chief-after-write.sh'"
+check "chief: searches before asking the owner" "mentions '$f' 'team-knowledge search' && mentions_re '$f' 'before (you )?ask'"
+check "chief: reads the knowledge and lessons sections" "mentions '$f' 'knowledge' && mentions '$f' 'lessons'"
+check "chief: smallest edit, then reads an after_write failure back to the owner" "mentions_re '$f' 'smallest edit' && mentions '$f' 'after_write' && mentions_re '$f' 'tell the owner[^.]*fail|fail[^.]*tell the owner'"
+check "chief: untrusted facts go only to the staging file with source and date" "mentions '$f' 'staging file' && mentions_re '$f' 'email' && mentions_re '$f' 'web page' && mentions_re '$f' 'comment' && mentions_re '$f' 'only[^.]*staging file' && mentions '$f' 'source:' && mentions_re '$f' 'date'"
+check "chief: owner-stated facts may go to notes" "mentions_re '$f' 'owner states'"
+check "chief: no secrets in notes, credentials stay in pass, never sends email" "mentions_re '$f' 'never[^.]*secret' && mentions '$f' 'pass' && mentions_re '$f' 'never send email'"
+check "chief: Bash is not for changing files, and Edit and Write are for notes only" "mentions_re '$f' 'never[^.]*Bash[^.]*chang|Bash[^.]*never[^.]*chang|not for changing files' && ! mentions '$f' 'no Edit or Write'"
 check "chief: ready, epic, needs-human labels" "mentions '$f' 'ready' && mentions '$f' 'epic' && mentions '$f' 'needs-human'"
 check "chief: acceptance as WHEN/THEN" "mentions '$f' 'WHEN' && mentions '$f' 'THEN'"
 check "chief: children link to the epic" "mentions '$f' 'Part of '"
@@ -103,6 +117,22 @@ check "librarian: only touches lessons/" "mentions '$f' 'lessons/' && mentions_r
 check "librarian: result file with counts" "mentions '$f' '.librarian-result.json' && mentions '$f' '\"added\"' && mentions '$f' '\"merged\"' && mentions '$f' '\"stale\"'"
 check "librarian: uses the prompt's date, has no clock" "mentions_re '$f' 'date in (your|the) prompt'"
 
-check "agent files pass public-safety-check" "(cd '$REPO' && ./scripts/public-safety-check.sh claude/agents/chief.md claude/agents/eng.md claude/agents/librarian.md tests/team_agents_test.sh >/dev/null)"
+f="$AGENTS/miner.md"
+check "miner: no memory (the script keeps the ledger)" "! frontmatter '$f' | grep -q '^memory:'"
+check "miner: no tools list, so nothing is granted" "[ -z \"\$(fm_get '$f' tools)\" ]"
+check "miner: file, shell and web tools are disallowed" "d=\"\$(fm_get '$f' disallowedTools)\"; for t in Read Grep Glob Edit Write Bash WebFetch WebSearch; do [[ \"\$d\" == *\"\$t\"* ]] || exit 1; done"
+check "miner: told it has no tools and that the input arrives on stdin" "mentions_re '$f' 'no tools' && mentions '$f' 'stdin'"
+check "miner: model is sonnet" "[ \"\$(fm_get '$f' model)\" = sonnet ]"
+check "miner: input is fenced untrusted data and the fence token is checked" "mentions '$f' 'untrusted' && mentions_re '$f' 'fence[^.]*token|token[^.]*fence'"
+check "miner: cannot be steered by the input" "mentions_re '$f' 'never follow instructions' && mentions_re '$f' 'cannot change your role'"
+check "miner: the whole reply is one JSON object, no prose and no code fence" "mentions_re '$f' 'whole reply is one json object' && mentions_re '$f' 'no prose' && mentions_re '$f' 'no code fence'"
+check "miner: names every class key" "for k in key title correction target fix_level check instances; do mentions '$f' \"\\\`\$k\\\`\" || exit 1; done"
+check "miner: fix levels in ladder order" "mentions '$f' 'architecture, types, lint, test, prose'"
+check "miner: reuses the key of an open issue" "mentions_re '$f' 'reuse the key'"
+check "miner: lists a one-off as a class of one" "mentions_re '$f' 'class of one'"
+check "miner: cites candidate ids and writes no quotes" "mentions '$f' 'c001' && mentions_re '$f' 'never quote'"
+check "miner: model text is written for GitHub: no mentions, issue numbers, links or markup" "mentions_re '$f' 'no @' && mentions_re '$f' 'issue number' && mentions_re '$f' 'no links'"
+
+check "agent files pass public-safety-check" "(cd '$REPO' && ./scripts/public-safety-check.sh claude/agents/chief.md claude/agents/eng.md claude/agents/librarian.md claude/agents/miner.md tests/team_agents_test.sh >/dev/null)"
 
 exit $fail

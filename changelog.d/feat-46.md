@@ -1,0 +1,1 @@
+Chief looks up your notes (search MCP or grep), updates them only inside knowledge.write_paths, and runs only a short list of plain Bash commands, all enforced by a frontmatter hook; after_write runs after each edit, untrusted facts go to a staging file, and your lessons and knowledge sources are in its session context.

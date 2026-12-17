@@ -27,6 +27,18 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Shell syntax
         run: for f in install.sh tests/*.sh bin/* claude/hooks/*.sh; do head -1 "$f" | grep -q bash && bash -n "$f"; done
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Restore drive runtime
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/dnw-drive-runtime
+          key: dnw-drive-${{ runner.os }}-${{ hashFiles('drive/package-lock.json') }}
+      - name: Build drive runtime
+        run: |
+          echo "DNW_DRIVE_HOME=$RUNNER_TEMP/dnw-drive-runtime" >> "$GITHUB_ENV"
+          DNW_DRIVE_HOME="$RUNNER_TEMP/dnw-drive-runtime" DNW_DRIVE_ENGINE=drive bin/dnw-drive setup
       - name: Tests
         run: ./tests/run-all.sh
       - name: Public safety
@@ -61,12 +73,24 @@ jobs:
       - name: Assert installed files
         shell: pwsh
         run: |
-          foreach ($rel in '.claude\hooks\autonomy-gate.sh', '.local\bin\safe-worktree-remove') {
+          foreach ($rel in '.claude\hooks\autonomy-gate.sh', '.local\bin\safe-worktree-remove', '.local\bin\dnw-drive', '.local\share\do-no-work\drive\package.json') {
             $p = Join-Path $env:WIN_HOME $rel
             $item = Get-Item -LiteralPath $p -ErrorAction Stop
             if ($item.PSIsContainer -or $item.LinkType) { throw "$p is not a regular file" }
             Write-Host "ok $p"
           }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Drive runtime and doctor
+        shell: bash
+        run: |
+          set -o pipefail
+          HOME="$(cygpath -u "$WIN_HOME")"
+          export HOME
+          "$HOME/.local/bin/dnw-drive" setup
+          "$HOME/.local/bin/dnw-drive" doctor | tee "$RUNNER_TEMP/drive-doctor.txt"
+          grep -E '^ok +webgl ' "$RUNNER_TEMP/drive-doctor.txt"
 
   gitleaks:
     runs-on: ubuntu-latest
