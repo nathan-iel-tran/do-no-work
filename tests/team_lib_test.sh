@@ -69,6 +69,8 @@ check "eng_allowed_tools defaults to empty" eq "$(team_cfg '.eng_allowed_tools |
 check "memory_index defaults to empty" eq "$(team_cfg .memory_index)" ""
 check "allow_topic defaults to empty" eq "$(team_cfg .allow_topic)" ""
 check "reindex_command defaults to empty" eq "$(team_cfg .reindex_command)" ""
+check "chief_answers defaults to true" eq "$(team_cfg .chief_answers)" true
+check "chief_answer_seconds defaults to 300" eq "$(team_cfg .chief_answer_seconds)" 300
 check "given value kept" eq "$(team_cfg '.owners[0]')" o
 for topic in claude-team a a1-b2 "$(printf 'a%.0s' $(seq 1 50))"; do
   load_ok "$(patch ".allow_topic = \"$topic\"")"
@@ -77,6 +79,9 @@ done
 load_ok "$(patch '. + {concurrency: 3, handoff_ratio: 0.5}')"
 check "override concurrency" eq "$(team_cfg .concurrency)" 3
 check "override handoff_ratio" eq "$(team_cfg .handoff_ratio)" 0.5
+load_ok "$(patch '. + {chief_answers: false, chief_answer_seconds: 5}')"
+check "override chief_answers false" eq "$(team_cfg .chief_answers)" false
+check "override chief_answer_seconds" eq "$(team_cfg .chief_answer_seconds)" 5
 check "TEAM_CFG is exported" bash -c '[ -n "${TEAM_CFG:-}" ]'
 load_ok "$MIN"
 
@@ -132,6 +137,12 @@ reject "allow_topic with a space" "$(patch '.allow_topic = "claude team"')" allo
 reject "allow_topic with a comma" "$(patch '.allow_topic = "a,b"')" allow_topic
 reject "allow_topic with a leading hyphen" "$(patch '.allow_topic = "-claude"')" allow_topic
 reject "allow_topic with a slash" "$(patch '.allow_topic = "o/claude"')" allow_topic
+reject "chief_answers string" "$(patch '.chief_answers = "yes"')" chief_answers
+reject "chief_answers number" "$(patch '.chief_answers = 1')" chief_answers
+reject "chief_answers null" "$(patch '.chief_answers = null')" chief_answers
+reject "chief_answer_seconds zero" "$(patch '.chief_answer_seconds = 0')" chief_answer_seconds
+reject "chief_answer_seconds fraction" "$(patch '.chief_answer_seconds = 1.5')" chief_answer_seconds
+reject "chief_answer_seconds string" "$(patch '.chief_answer_seconds = "300"')" chief_answer_seconds
 reject "allow_topic of 51 characters" "$(patch ".allow_topic = \"$(printf 'a%.0s' $(seq 1 51))\"")" allow_topic
 reject "allow_topic null" "$(patch '.allow_topic = null')" allow_topic
 reject "invalid JSON" '{"owners": [' "invalid JSON"

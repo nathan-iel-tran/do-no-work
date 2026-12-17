@@ -10,7 +10,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 |---|---|
 | [hooks.md](hooks.md) | 14 hook scripts, plus 1 in a skill |
 | [commands.md](commands.md) | 7 slash commands |
-| [skills.md](skills.md) | 7 skills and 4 agents |
+| [skills.md](skills.md) | 7 skills and 6 agents |
 | [scripts.md](scripts.md) | 19 `bin/` scripts, repo scripts, installers |
 | [config.md](config.md) | CI workflows, settings example, templates |
 | [install.md](install.md) | Install steps and the personal overlay |
@@ -69,6 +69,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`wanderlog`](skills.md#wanderlog) | Wanderlog trip API CLI |
 | [`reviewer`](skills.md#reviewer) | Read-only review subagent, ends with a verdict |
 | [`chief`](skills.md#chief) | Software team chief of staff: files issues, marks them `ready`, looks up and updates your notes |
+| [`chief-answer`](skills.md#chief-answer) | Headless pass that answers or escalates one engineer question |
 | [`eng`](skills.md#eng) | Headless engineer: one issue per run, ends with a PR |
 | [`librarian`](skills.md#librarian) | Nightly curator of lessons from merged PRs |
 | [`miner`](skills.md#miner) | Weekly clusterer of repeated corrections into draft issues |

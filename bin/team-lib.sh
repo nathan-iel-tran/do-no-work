@@ -6,7 +6,7 @@ _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":"","knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""}}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""}}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -49,6 +49,8 @@ def knowledge_problems:
     bad("daily_log"; type == "string"; "must be a string"),
     bad("reindex_command"; type == "string"; "must be a string"),
     bad("allow_topic"; type == "string" and test("^[a-z0-9][a-z0-9-]{0,49}$"); "must be a GitHub topic: lowercase letters, digits and hyphens, starting with a letter or digit, at most 50 characters"),
+    bad("chief_answers"; type == "boolean"; "must be true or false"),
+    bad("chief_answer_seconds"; posint; "must be an integer of at least 1"),
     (select(has("knowledge")) | .knowledge | knowledge_problems)
   ) end
 '
