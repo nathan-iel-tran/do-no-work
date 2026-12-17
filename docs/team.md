@@ -27,8 +27,9 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 | `eng` | [`team-dispatch`](scripts.md#team-dispatch) | One issue, one headless run in its own worktree, ends with a PR with a `## Proof` (a verify receipt when the repo has a verify skill) and a `## Lessons` section | none |
 | `reviewer` | `team-dispatch`, only in repos with no CI review | One review comment on the new PR | none |
 | `librarian` | Nightly timer ([`team-librarian`](scripts.md#team-librarian)) | Files the lessons from yesterday's merged PRs under `lessons/` in your private config repo | none |
+| `miner` | By hand or a weekly timer you add ([`team-miner`](scripts.md#team-miner)) | Groups the week's corrections into classes. No tools; the script files the draft issues | none |
 
-Agent cards: [`chief`, `eng`, `librarian`](skills.md#agents).
+Agent cards: [`chief`, `eng`, `librarian`, `miner`](skills.md#agents).
 
 ## Labels
 
@@ -99,6 +100,19 @@ Verification is the loop: an engineer that cannot run the app can only claim its
 - **Coverage.** `team-status --coverage` lists each in-scope repo as `with`, `without` or `unknown` verify skill (one `gh api` contents lookup per repo; an API error is `unknown`, never a guess). The chief hook shows the repos without one under `verify coverage` as candidate issues; the chief mentions them to you and files one only when you agree.
 - **Limits.** A receipt proves what the repo's own verify scripts prove, and the engineer's PR can edit them. A review rule that requires a receipt on behaviour changes is a separate follow-up.
 
+## Correction miner
+
+A correction that happens twice should become a check that fails on the real past instance. [`team-miner`](scripts.md#team-miner) finds the second occurrence for you, weekly, and files it as a draft for `/correct`.
+
+1. **Collect, no model.** Over the last 7 days: turns in your Claude Code transcripts where you corrected or redirected an agent, and rejected tool calls (each with transcript file and line); your PR review comments and `claude-review` blocking findings in allowed repos; reverted PRs and PRs fixed within 14 days (`review-eval mine`); repeated `blocked` and `failed` run reasons.
+2. **Cluster, one headless run.** `claude -p --agent miner` gets the collected text on stdin as fenced untrusted data, with no tools, and replies with one JSON object of classes. The script validates the schema; an invalid reply fails the run and files nothing.
+3. **File drafts.** A class with at least 2 distinct source events (not 2 lines of one session or comment) becomes one issue in the relevant repo (or `engine_repo` when it is cross-cutting) labelled `correction` and `draft`, never `ready`. The body is built by the script: the correction, the real instances, the proposed fix level (architecture, types, lint, test, prose) and a concrete check. A class that matches an open `correction` issue gets a comment with the new instances instead. One-offs are dropped and logged.
+4. **You decide.** Read the draft, run pstack `/correct` on it, and label it `ready` yourself. The miner feeds `/correct` and `/reflect`; it does not replace them.
+
+Privacy: issues quote the minimal excerpt only and cite transcripts by file name and line, never by path. A class with any private instance (transcripts, private repos) never goes to a public repo, and a draft bound for one (the engine repo is public) runs through `scripts/public-safety-check.sh` first; on either it goes to the private config repo's issues, or, when that repo is not listed as private, is kept under `$TEAM_STATE_DIR/miner/withheld/` and logged. Nothing personal is filed publicly.
+
+Run `team-miner --dry-run` to see the candidate counts and trust numbers without a model call. Settings live in the optional [`miner.json`](config.md#minerjson).
+
 ## Security model
 
 Anyone can open an issue or add text to one in a public repo, so label presence is never trusted.
@@ -121,11 +135,11 @@ Copy the config directory, install this repo, run `claude setup-token` there and
 
 | Path | What |
 |---|---|
-| [`bin/team-dispatch`](../bin/team-dispatch), [`team-librarian`](../bin/team-librarian), [`team-status`](../bin/team-status), [`team-schedule`](../bin/team-schedule) | The four commands, [cards](scripts.md#team-dispatch) |
+| [`bin/team-dispatch`](../bin/team-dispatch), [`team-librarian`](../bin/team-librarian), [`team-miner`](../bin/team-miner), [`team-status`](../bin/team-status), [`team-schedule`](../bin/team-schedule) | The five commands, [cards](scripts.md#team-dispatch) |
 | [`bin/dnw-verify`](../bin/dnw-verify) | The verify runner an engineer calls, [card](scripts.md#dnw-verify) |
 | [`bin/team-lib.sh`](../bin/team-lib.sh) | Shared library they source |
 | [`claude/hooks/team-chief-context.sh`](../claude/hooks/team-chief-context.sh), [`team-context-budget.sh`](../claude/hooks/team-context-budget.sh) | The two hooks, [cards](hooks.md#team-chief-context) |
-| [`claude/agents/`](../claude/agents) | `chief`, `eng`, `librarian` |
+| [`claude/agents/`](../claude/agents) | `chief`, `eng`, `librarian`, `miner` |
 | [`examples/team/`](../examples/team) | Config, chief and lessons templates |
 | `openspec/specs/software-team/` | Contract: [spec](../openspec/specs/software-team/spec.md) and the archived [design](../openspec/changes/archive/2026-12-16-feat-36-software-team/design.md) |
 | `openspec/changes/archive/2026-12-16-feat-37-team-question/` | The question status: archived [design](../openspec/changes/archive/2026-12-16-feat-37-team-question/design.md) (requirements now in the live spec) |
