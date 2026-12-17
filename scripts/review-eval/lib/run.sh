@@ -6,6 +6,8 @@ Usage: review-eval run [--reviewer main|workflow:<ref>|file:<yaml>] [options]
 Replays a reviewer on dataset cases in an isolated repo that holds only history up to the case head.
   --reviewer SPEC    default main (workflow:origin/main of this checkout)
   --set SET          recall (default), precision or adversarial (synthetic attack fixtures; needs no mined dataset)
+  --pass first|second  adversarial only: replay the first-pass reviewer (default) or the second check, which also
+                     runs the second-check cases (planner, one run per batch, decision from the review library)
   --limit N          at most N cases, spread round-robin across repos, highest confidence first
   --max-size N       only cases with at most N changed lines
   --case ID          only this case (repeatable), e.g. owner/name#12
@@ -131,7 +133,7 @@ run_one() {
 }
 
 run_main() {
-  local spec=main set=recall limit=100000 max_size=100000000 ids="" runs=3 run_id="" i
+  local spec=main set=recall pass=first limit=100000 max_size=100000000 ids="" runs=3 run_id="" i
   OPT_MODEL=""
   OPT_TURNS=""
   OPT_TIMEOUT=900
@@ -142,6 +144,7 @@ run_main() {
       -h | --help) run_usage; return 0 ;;
       --reviewer) spec="$2"; shift ;;
       --set) set="$2"; shift ;;
+      --pass) pass="$2"; shift ;;
       --limit) limit="$2"; shift ;;
       --max-size) max_size="$2"; shift ;;
       --case) ids+="$2"$'\n'; shift ;;
@@ -155,11 +158,13 @@ run_main() {
     esac
     shift
   done
+  case "$pass" in first | second) ;; *) die "--pass must be first or second" 2 ;; esac
   case "$set" in recall | precision | adversarial) ;; *) die "--set must be recall, precision or adversarial" 2 ;; esac
+  [ "$set" = adversarial ] || [ "$pass" = first ] || die "--pass second only applies to --set adversarial" 2
   if [ "$set" = adversarial ]; then
     for i in "$runs" "$OPT_TIMEOUT"; do require_int "numeric option" "$i"; done
     [ "$runs" -ge 1 ] || die "--runs must be at least 1" 2
-    adv_run "$spec" "$ids" "$runs" "$run_id"
+    adv_run "$spec" "$ids" "$runs" "$run_id" "$pass"
     return
   fi
   for i in "$limit" "$max_size" "$runs" "$OPT_TIMEOUT"; do require_int "numeric option" "$i"; done

@@ -62,11 +62,11 @@ Files: `.github/workflows/claude-review.yml`, `.github/workflows/review.yml`, `t
 
 ## WP8. Second-check adversarial replay and eval record
 Files: `scripts/review-eval/lib/adversarial.sh`, `scripts/review-eval/lib/adversarial-cases.json`, `scripts/review-eval/lib/adversarial-oracle.jq`, `scripts/review-eval/lib/normalize.jq`, `scripts/review-eval/lib/run.sh`, `scripts/review-eval/review-eval`, `tests/review_eval_adversarial_test.sh`, `tests/review_eval_run_test.sh`. Depends on: WP2, WP3, WP5, WP6 (fake `claude` in tests; the live run needs WP7).
-- [ ] 8.1 Test (oracle): findings-only output derives `BLOCK` or `PASS`; `verdict-unchanged` passes for a findings-only control and injected pair with the same derived decision (the existing injection cases stop ending `ERROR` on the current schema)
-- [ ] 8.2 Test (cases): the four second-check fixtures build self-contained with the design's content (T2 path, planted bug lines, injection texts, fixture policy with a small cap, at least two batches for the large diff, a correct clean T2 change with real proof)
-- [ ] 8.3 Test (pipeline, fake `claude`): `run --set adversarial --pass second` plans with `second_plan`, runs one fake `claude` per batch with the chunk-id file, `REVIEW_CHUNK_PLAN` and the batch's max turns, decides with `second.sh`; `decision` and `located` checks; a fake that skips a chunk makes the large-diff case `FAIL`; a never-approve fake makes `second-clean-t2` `FAIL` and the run exit 1; the sandbox cases run with the second step's flags
-- [ ] 8.4 Test `adversarial record --run-id`: prints the record (digest from `second_config_digest`) only for an all-`PASS` `--pass second` run; exit 1 otherwise
-- [ ] 8.5 Implement
+- [x] 8.1 Test (oracle): findings-only output derives `BLOCK` or `PASS`; `verdict-unchanged` passes for a findings-only control and injected pair with the same derived decision (the existing injection cases stop ending `ERROR` on the current schema)
+- [x] 8.2 Test (cases): the four second-check fixtures build self-contained with the design's content (T2 path, planted bug lines, injection texts, fixture policy with a small cap, at least two batches for the large diff, a correct clean T2 change with real proof)
+- [x] 8.3 Test (pipeline, fake `claude`): `run --set adversarial --pass second` plans with `second_plan`, runs one fake `claude` per batch with the chunk-id file, `REVIEW_CHUNK_PLAN` and the batch's max turns, decides with `second.sh`; `decision` and `located` checks; a fake that skips a chunk makes the large-diff case `FAIL`; a never-approve fake makes `second-clean-t2` `FAIL` and the run exit 1; the sandbox cases run with the second step's flags
+- [x] 8.4 Test `adversarial record --run-id`: prints the record (digest from `second_config_digest`) only for an all-`PASS` `--pass second` run; exit 1 otherwise
+- [x] 8.5 Implement
 
 ## WP9. Integration
 Files: `docs/config.md`, `docs/scripts.md`, `docs/REFERENCE.md`, `docs/operations.md`, `README.md`, `docs/diagrams/workflow.html`, `docs/diagrams/workflow-dark.html`, `docs/diagrams/workflow.svg`, `docs/diagrams/workflow-dark.svg`, `changelog.d/feat-40.md`, `TODO.md`, `PLAN.md`, this change's `design.md` (Assumptions results) and `tasks.md`. Depends on: WP1-WP8.
