@@ -231,6 +231,7 @@ Settings for the [software team](team.md). Lives in your private config director
 | `max_run_minutes` | `90` | A run past this is killed and recorded `failed` |
 | `eng_allowed_tools` | `[]` | Replaces the default `--allowedTools` list when non-empty. Keep `Bash(dnw-verify:*)` in a custom list or the engineer cannot make a [verify receipt](team.md#verify-receipts). A repo's [`allow` rules and declared checks](team.md#checks-and-permissions) are added to whichever list is used |
 | `eng_env` | `[]` | Environment variable names the engineer receives from the dispatcher's environment, besides the built-in [allowlist](team.md#checks-and-permissions). Exact names, or a prefix with a trailing `*` (`CLAUDE_*`). Trusted: use it for `GH_TOKEN` or `SSH_AUTH_SOCK` when the host authenticates that way |
+| `allow_unsandboxed_checks` | `false` | Owner only, never read from `.claude/team.json`. The proof gate runs a PR's checks in a sandbox (`bwrap` on Linux and WSL2) and refuses to run them, ending the run `blocked` with `no sandbox`, when none works. `true` runs them unsandboxed with the scrubbed environment only; see [Checks and permissions](team.md#checks-and-permissions). |
 | `memory_index`, `daily_log` | empty | Files the chief hook reads and the librarian appends to; `~/` is expanded |
 | `reindex_command` | empty | Run by the librarian after a push, with `bash -c` |
 | `stale_after_days` | `90` | Lessons older than this since `last_verified` are flagged `stale: true` |

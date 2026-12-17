@@ -26,6 +26,7 @@ fx_gh() {
 #!/bin/bash
 set -uo pipefail
 G="$FAKE/gh"
+all="$*"
 { printf 'gh'; for a in "$@"; do printf ' %s' "${a//$'\n'/\\n}"; done; printf '\n'; } >>"$G/calls.log"
 fk() { printf '%s__%s' "${1%%/*}" "${1#*/}"; }
 jarr() { printf '%s\n' "$@" | jq -R . | jq -sc 'map(select(length > 0))'; }
@@ -67,7 +68,19 @@ case "${pos[0]:-}" in
   pr)
     k="$(pk "${pos[2]:-}")"
     case "${pos[1]:-}" in
-      view) cat "$G/prs/$k.json" || die "gh: Could not resolve to a PullRequest" ;;
+      view)
+        case "$all" in
+          *headRefOid*)
+            n=$(($(cat "$G/headcalls" 2>/dev/null || echo 0) + 1))
+            echo "$n" >"$G/headcalls"
+            if [ -f "$G/head_flip" ] && [ "$n" -ge 2 ]; then
+              jq -c '.headRefOid = "ffffffffffffffffffffffffffffffffffffffff"' "$G/prs/$k.json"
+              exit 0
+            fi
+            ;;
+        esac
+        cat "$G/prs/$k.json" || die "gh: Could not resolve to a PullRequest"
+        ;;
       comment)
         [ ! -f "$G/prcomment_fail" ] || die "gh: HTTP 500"
         printf 'PR %s: %s\n' "${pos[2]}" "${body//$'\n'/\\n}" >>"$G/comments.log"
@@ -123,7 +136,6 @@ env | grep -E '^(DNW_TEAM_ROLE|TEAM_KEY)=' >"$C/calls/$tag.env" || true
 env | sort >"$C/calls/$tag.fullenv"
 [ -n "${FAKE_EDIT_TEAM_JSON:-}" ] && { mkdir -p .claude; printf '%s\n' "$FAKE_EDIT_TEAM_JSON" >.claude/team.json; }
 mkdir -p .claude/team
-[ -z "${FAKE_PLANT_CONFIG:-}" ] || git config "${FAKE_PLANT_CONFIG%% *}" "${FAKE_PLANT_CONFIG#* }"
 if [ -n "${FAKE_COMMIT_FILE:-}" ]; then
   cpath="${FAKE_COMMIT_FILE%%=*}"
   [ -z "${FAKE_BRANCH:-}" ] || git switch -q -c "$FAKE_BRANCH"
@@ -136,6 +148,7 @@ if [ -n "${FAKE_COMMIT_FILE:-}" ]; then
     '. + {headRefOid: $h, headRefName: $n, isCrossRepository: $c}' "$FAKE/gh/prs/o__app__34.json" >"$FAKE/gh/prs/o__app__34.json.tmp"
   mv "$FAKE/gh/prs/o__app__34.json.tmp" "$FAKE/gh/prs/o__app__34.json"
 fi
+[ -z "${FAKE_PLANT_CONFIG:-}" ] || git config "${FAKE_PLANT_CONFIG%% *}" "${FAKE_PLANT_CONFIG#* }"
 case "${FAKE_CLAUDE_MODE:-pr}" in
   pr) printf '{"status":"pr","pr":"%s"}\n' "$FAKE_PR_URL" >.claude/team/result.json ;;
   handoff) printf '{"status":"handoff"}\n' >.claude/team/result.json; printf 'notes\n' >.claude/HANDOFF.md ;;
@@ -166,6 +179,13 @@ F="${FAKE:-$TMPDIR/../fake}"
 printf '%s|%s\n' "$(pwd -P)" "$*" >>"$F/precommit.calls"
 if [ -f "$F/precommit_missing" ]; then echo "pre-commit: command not found" >&2; exit 127; fi
 if [ "${1:-}" = run ]; then
+  cfg=.pre-commit-config.yaml prev=""
+  for a in "$@"; do
+    [ "$prev" = -c ] && cfg="$a"
+    prev="$a"
+  done
+  [ ! -f "$cfg" ] || cp "$cfg" "$TMPDIR/precommit.cfg.seen"
+  if grep -q strict-hook "$cfg" 2>/dev/null; then echo "strict-hook.......Failed" >&2; exit 1; fi
   if [ -f "$F/precommit_run_fail" ]; then echo "trailing-whitespace.......Failed - files were modified by this hook" >&2; exit 1; fi
   echo "all hooks passed"
   exit 0
@@ -184,7 +204,7 @@ done
 exec "$@"
 BWRAP
   chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/pre-commit" "$FAKEBIN/bwrap"
-  BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice"],"engine_repo":"o/engine","eng_env":["FAKE*","GIT_*"]}'
+  BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice"],"engine_repo":"o/engine","eng_env":["FAKE*","GIT_*"],"allow_unsandboxed_checks":true}'
   N=0
   T="" OUT="" ERR="" RC=0
 }
@@ -229,7 +249,7 @@ fx_new_env() {
   export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"
   export PATH="$FAKEBIN:$ORIG_PATH"
   export FAKE_PR_URL="https://github.com/o/app/pull/34"
-  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REASON FAKE_EDIT_TEAM_JSON FAKE_CLAUDE_STDOUT TEAM_FENCE FAKE_COMMIT_FILE FAKE_HEAD_OVERRIDE FAKE_DIRTY FAKE_BRANCH FAKE_PR_BRANCH FAKE_PR_CROSS FAKE_PLANT_CONFIG
+  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REASON FAKE_EDIT_TEAM_JSON FAKE_CLAUDE_STDOUT TEAM_FENCE FAKE_COMMIT_FILE FAKE_HEAD_OVERRIDE FAKE_DIRTY FAKE_BRANCH FAKE_PR_BRANCH FAKE_PR_CROSS FAKE_PLANT_CONFIG WSL_DISTRO_NAME WSL_INTEROP
   printf '%s\n' "$BASE" >"$TEAM_CONFIG_DIR/config.json"
   fx_remote o/app
   fx_issue o/app 1

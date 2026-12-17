@@ -1,12 +1,13 @@
 #!/bin/bash
 # shellcheck disable=SC2016 # jq programs: the dollar variables belong to jq
+# shellcheck disable=SC2034 # the TEAM_* variables are read by team-dispatch, which sources this file
 
 TEAM_EXIT_FENCE_COLLISION=4
 _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":""}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":""}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -35,6 +36,7 @@ def bad($k; ok; $why): select(has($k) and (.[$k] | ok | not)) | "\($k) \($why)";
     bad("librarian_at"; type == "string" and test("^([01][0-9]|2[0-3]):[0-5][0-9]$"); "must be a HH:MM time"),
     bad("eng_allowed_tools"; strs and all(.[]; length > 0); "must be an array of non-empty strings"),
     bad("eng_env"; strs and all(.[]; test("^[A-Za-z_][A-Za-z0-9_]*\\*?$")); "must be an array of environment variable names, each with an optional trailing *"),
+    bad("allow_unsandboxed_checks"; type == "boolean"; "must be true or false"),
     bad("memory_index"; type == "string"; "must be a string"),
     bad("daily_log"; type == "string"; "must be a string"),
     bad("reindex_command"; type == "string"; "must be a string"),
@@ -880,6 +882,35 @@ team_denials_hint() {
   else
     printf '%s\nNo allow rule is suggested: the commands match a hard deny, cannot be derived or are already allowed.\n' "$listed"
   fi
+}
+
+TEAM_HIDE_FILES='.netrc .git-credentials .npmrc .pypirc'
+TEAM_HIDE_DIRS='.docker .kube .aws .ssh .gnupg .password-store .config .claude .local/share/keyrings'
+TEAM_SANDBOX_KIND=""
+TEAM_SANDBOX_WHY=""
+
+team_is_wsl() {
+  [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ]
+}
+
+team_sandbox_probe() {
+  local msg
+  TEAM_SANDBOX_KIND=none
+  TEAM_SANDBOX_WHY=""
+  case "$(uname -s)" in
+    Linux)
+      if ! command -v bwrap >/dev/null 2>&1; then
+        TEAM_SANDBOX_WHY="bwrap is not installed"
+        return 0
+      fi
+      if ! msg="$(bwrap --ro-bind / / -- true 2>&1)"; then
+        TEAM_SANDBOX_WHY="bwrap is not usable: $(printf '%s' "$msg" | tr '\n\r\t' '   ' | cut -c1-200)"
+        return 0
+      fi
+      TEAM_SANDBOX_KIND=bwrap
+      ;;
+    *) TEAM_SANDBOX_WHY="no sandbox is supported on $(uname -s)" ;;
+  esac
 }
 
 team_env_wanted() {

@@ -65,6 +65,13 @@ Files: `tests/team_proof_gate_test.sh`, `tests/team_checks_fixture.sh`, `tests/t
 - [x] 9.3 `tests/team_dispatch_test.sh`: the fake engineer commits and the fake `gh` serves the checker, because a `pr` result now has to be backed by a commit
 - [x] 9.4 Docs: "Checks and permissions" gate, environment and sandbox bullets with the honest limit, spec, design, proposal
 
+## 11. Review fixes: sandbox, claim and pre-commit (PR 2)
+Files: `tests/team_gate_sandbox_test.sh`, `tests/team_proof_gate_test.sh`, `tests/team_checks_fixture.sh`, `tests/team_lib_test.sh`, `tests/team_dispatch_test.sh`, `bin/team-dispatch`, `bin/team-lib.sh`, `examples/team/config.json`, `docs/team.md`, `docs/config.md`, `docs/scripts.md`.
+- [x] 11.1 Tests: no sandbox fails closed and the PR code never runs; the owner opt-in and its refusal in `team.json`; every credential file and directory hidden, missing paths not listed, `/mnt` on WSL; per-run caches and their removal by `--gc`; the default branch's pre-commit config catches a weakened one; the head and the worktree are compared again after the checks; a planted `core.fsmonitor` is refused and never executed; `allow_unsandboxed_checks` validated
+- [x] 11.2 Implement `allow_unsandboxed_checks`, `team_sandbox_probe`, `gate_bwrap`, `gate_sandbox`, per-run caches, `gate_recheck`, the pre-commit config copy and the hardened git calls in the gate
+- [x] 11.3 `tests/team_dispatch_test.sh`: the base config opts in to unsandboxed checks, because the fakes cannot sandbox
+- [x] 11.4 Docs: sandbox bullet, fail-closed rule, config row, spec requirement and scenarios, design, proposal
+
 ## 7. Docs, release notes and checks
 Files: `docs/team.md`, `docs/scripts.md`, `changelog.d/feat-48.md`, `TODO.md`, `PLAN.md`, this `tasks.md`.
 - [x] 7.1 Validate: `openspec validate feat-48-eng-permissions --strict` before code, `openspec validate --all --strict` before each PR

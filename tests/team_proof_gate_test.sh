@@ -143,8 +143,9 @@ check "a variable the repo lists is passed" has "$log" 'MYREPO_FLAG=on'
 check "a listed name the dispatcher lacks is not invented" lacks "$log" 'NOT_SET_ANYWHERE'
 check "HOME is a scratch directory, not the real home" eq "$(result_of scratch status)" pass
 check "the real ~/.npmrc is not visible" eq "$(result_of npmrc status)" pass
-check "a cache directory is passed by name, not through HOME" has "$log" "GOMODCACHE=$T/gomod"
-check "the cache home points at the real cache" has "$log" "XDG_CACHE_HOME=$T/home/.cache"
+check "a cache directory is passed by name, per run, not the owner's" has "$log" "GOMODCACHE=$TEAM_STATE_DIR/cache/$KEY/gomod"
+check "the owner's cache directory is not passed" lacks "$log" "$T/gomod"
+check "the cache home is per run" has "$log" "XDG_CACHE_HOME=$TEAM_STATE_DIR/cache/$KEY/xdg"
 check "the run passed" eq "$(rec $KEY '.status')" pr
 reset_engineer
 
@@ -176,7 +177,7 @@ engineer_commits "$OK_FILE"
 fx_run
 base="$(git -C "$(wt1)" merge-base origin/HEAD HEAD)"
 check "pre-commit: the hooks were installed first" has "$(cat "$FAKE/precommit.calls")" '|install'
-check "pre-commit: run from the merge base to HEAD, in the worktree" has "$(cat "$FAKE/precommit.calls")" "$(cd "$(wt1)" && pwd -P)|run --from-ref $base --to-ref HEAD"
+check "pre-commit: run from the merge base to HEAD, in the worktree" has "$(cat "$FAKE/precommit.calls")" "$(cd "$(wt1)" && pwd -P)|run -c $TEAM_STATE_DIR/runs/$KEY.pre-commit-config.yaml --from-ref $base --to-ref HEAD"
 check "pre-commit: recorded as a check that passed" eq "$(result_of pre-commit status)" pass
 check "pre-commit: the run ends pr" eq "$(rec $KEY '.status')" pr
 reset_engineer
@@ -219,7 +220,8 @@ check "bwrap: ~/.config is hidden" has "$calls" "--tmpfs $T/home/.config"
 check "bwrap: ~/.claude is hidden" has "$calls" "--tmpfs $T/home/.claude"
 check "bwrap: a directory that does not exist is not listed" lacks "$calls" '.password-store'
 check "bwrap: the worktree is writable" has "$calls" "--bind $(wt1) $(wt1)"
-check "bwrap: the cache home is writable" has "$calls" "--bind $T/home/.cache $T/home/.cache"
+check "bwrap: the per-run cache is writable" has "$calls" "--bind $TEAM_STATE_DIR/cache/$KEY $TEAM_STATE_DIR/cache/$KEY"
+check "bwrap: the owner's cache is not bound writable" lacks "$calls" "--bind $T/home/.cache"
 check "bwrap: the check ran through it" has "$(clog)" 'inside'
 check "bwrap: the run passed" eq "$(rec $KEY '.status')" pr
 reset_engineer

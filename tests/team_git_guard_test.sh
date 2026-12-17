@@ -14,7 +14,7 @@ MARK=""
 plant_fsmonitor() {
   MARK="$T/fsmonitor.marker"
   : >"$MARK"
-  printf '#!/bin/bash\necho ran >>"%s"\nprintf "\\0"\n' "$MARK" >"$T/fsmonitor.sh"
+  printf '#!/bin/bash\n[ -n "${DNW_TEAM_ROLE:-}" ] || echo ran >>"%s"\nprintf "\\0"\n' "$MARK" >"$T/fsmonitor.sh"
   chmod +x "$T/fsmonitor.sh"
   git -C "$1" config core.fsmonitor "$T/fsmonitor.sh"
 }
@@ -32,7 +32,7 @@ cp "$(baseline)" "$T/baseline.empty"
 git -C "$(clone)" config --list --show-scope | awk -F'\t' '$1=="local" && $2 ~ /^core\.fsmonitor=/ {print $2}' >"$(baseline)"
 : >"$MARK"
 fx_issue o/app 2
-tick --once o/app#2
+FAKE_COMMIT_FILE='feature.txt=hello' tick --once o/app#2
 wait_run $KEY2
 tick
 check "the owner accepted the entry: the next run starts" eq "$(rec $KEY2 '.status')" pr

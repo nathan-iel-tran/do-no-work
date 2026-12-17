@@ -67,6 +67,7 @@ check "context_window_tokens defaults to 200000" eq "$(team_cfg .context_window_
 check "deny_repos defaults to empty" eq "$(team_cfg '.deny_repos | length')" 0
 check "eng_allowed_tools defaults to empty" eq "$(team_cfg '.eng_allowed_tools | length')" 0
 check "eng_env defaults to empty" eq "$(team_cfg '.eng_env | length')" 0
+check "allow_unsandboxed_checks defaults to false" eq "$(team_cfg '.allow_unsandboxed_checks')" false
 check "memory_index defaults to empty" eq "$(team_cfg .memory_index)" ""
 check "allow_topic defaults to empty" eq "$(team_cfg .allow_topic)" ""
 check "reindex_command defaults to empty" eq "$(team_cfg .reindex_command)" ""
@@ -130,6 +131,10 @@ reject "eng_env name with a leading digit" "$(patch '.eng_env = ["1A"]')" eng_en
 reject "eng_env lone star" "$(patch '.eng_env = ["*"]')" eng_env
 reject "eng_env star in the middle" "$(patch '.eng_env = ["A*B"]')" eng_env
 reject "eng_env empty string" "$(patch '.eng_env = [""]')" eng_env
+reject "allow_unsandboxed_checks string" "$(patch '.allow_unsandboxed_checks = "yes"')" allow_unsandboxed_checks
+reject "allow_unsandboxed_checks number" "$(patch '.allow_unsandboxed_checks = 1')" allow_unsandboxed_checks
+load_ok "$(patch '.allow_unsandboxed_checks = true')"
+check "allow_unsandboxed_checks accepts true" eq "$(team_cfg '.allow_unsandboxed_checks')" true
 load_ok "$(patch '.eng_env = ["GH_TOKEN","FAKE*","HTTPS_PROXY"]')"
 check "eng_env accepts names and a prefix glob" eq "$(team_cfg '.eng_env | join(" ")')" 'GH_TOKEN FAKE* HTTPS_PROXY'
 reject "memory_index number" "$(patch '.memory_index = 3')" memory_index
