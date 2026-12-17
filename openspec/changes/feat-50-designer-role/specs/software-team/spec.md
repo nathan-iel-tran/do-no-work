@@ -34,6 +34,13 @@ When `team-dispatch` claims an issue it SHALL resolve one role. A `role:<name>` 
 - **WHEN** `role:design` was applied by a login not in `label_actors`
 - **THEN** the label is ignored, the run uses `eng`, and the skip is logged
 
+### Requirement: Role in team-status
+`team-status` SHALL show `role=<name>` before `runs=` on the line of every run whose record has a role other than `eng`, and SHALL show no role tag for `eng`.
+
+#### Scenario: Designer run listed
+- **WHEN** a run record has role `design`
+- **THEN** its line reads `running  o/r#13  role=design runs=1 ...`
+
 ### Requirement: Screenshot proof gate
 For a role with `proof` `"screenshots"`, a finished run whose PR body has no markdown image or `<img>` tag inside its `## Proof` section SHALL be concluded `blocked` with reason `proof has no screenshot` and `needs-human` added.
 

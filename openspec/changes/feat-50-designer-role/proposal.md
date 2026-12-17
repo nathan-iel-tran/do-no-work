@@ -6,6 +6,7 @@ The team has one engineer role. Frontend work needs a different one: it must fol
 - **Dispatcher routing** (`bin/team-dispatch`): an issue with exactly one trusted `role:<name>` label for a configured role runs that role's agent with its tools and, when `mcp_servers` is set, `--mcp-config` plus `--strict-mcp-config`. Two role labels or an unknown role label: no run, `needs-human` with the reason. A `role:` label counts only when applied by a `label_actors` login. The role is kept in the run record so a resume uses the same one.
 - **Proof gate**: for a role with `proof: "screenshots"` the post-run check refuses a PR whose `## Proof` section holds no image link.
 - **Designer agent** (`claude/agents/designer.md`): built from `eng.md`, plus the owner's UI rules (project design files first, `impeccable` as the one taste skill, headless browser through the chrome-devtools MCP at 390px then desktop, before and after screenshots, one fix batch and one confirm round, no reduced-motion opt-outs).
+- **Status**: `team-status` shows `role=<name>` on runs of a non-default role.
 - **Label**: `role:design` is created through `ensure_label`.
 - **Chief**: one line, add `role:design` next to `ready` on frontend or visual work.
 - Docs, `examples/team/` config, tests, `changelog.d/feat-50.md`.

@@ -65,7 +65,7 @@ The dispatcher removes `ready` when it claims an issue and never adds it back. T
 
 - `agent` is a file in `claude/agents` (installed to `~/.claude/agents`), `label` must be `role:<name>`, `allowed_tools` defaults to `eng_allowed_tools`, `mcp_servers` becomes `--mcp-config` plus `--strict-mcp-config` (the run sees only those servers), and `proof: "screenshots"` makes the dispatcher refuse a PR whose `## Proof` has no image (the run is `blocked` and the issue gets `needs-human`).
 - The config is checked on every command. A role cannot grant `gh pr merge`, `gh issue edit`, `gh label`, `gh api`, bare `Bash` or anything the per-run deny list blocks, and the deny list still applies to every role.
-- An issue with exactly one trusted role label runs that role. Two role labels or a label for a role you have not configured: no run, `needs-human` with the reason. A role label from anyone outside `label_actors` is ignored. The role is kept in the run record, so a resume uses the same agent.
+- An issue with exactly one trusted role label runs that role. Two role labels or a label for a role you have not configured: no run, `needs-human` with the reason. A role label from anyone outside `label_actors` is ignored. The role is kept in the run record, so a resume uses the same agent, and `team-status` shows `role=<name>` on each run of a non-default role so the chief can report which bot is on what.
 - The chief adds `role:design` beside `ready` on frontend or visual work. The dispatcher creates the label in a repo the first time it routes to it; create it yourself first (`gh label create role:design -R owner/repo`) if the chief should label before any run.
 
 ### The designer host setup
