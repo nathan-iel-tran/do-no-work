@@ -43,7 +43,13 @@ cat >"$TMP/fakebin/sleep" <<'FAKE'
 [ ! -f "$CTL/instant-timeout" ] || [ "$1" != 99 ] || exit 0
 exec /bin/sleep "$@"
 FAKE
-chmod +x "$TMP/fakebin/cp" "$TMP/fakebin/mv" "$TMP/fakebin/sleep"
+REAL_MKFIFO="$(command -v mkfifo)"
+cat >"$TMP/fakebin/mkfifo" <<FAKE
+#!/bin/bash
+$REAL_MKFIFO "\$@" || exit 1
+[ ! -f "\$CTL/term-in-fork-window" ] || kill -TERM "\$PPID"
+FAKE
+chmod +x "$TMP/fakebin/cp" "$TMP/fakebin/mv" "$TMP/fakebin/sleep" "$TMP/fakebin/mkfifo"
 export PATH="$TMP/fakebin:$PATH"
 
 SKILL_REL=.claude/skills/verify-app
@@ -449,10 +455,10 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
   new_repo
   touch "$CTL/sleep-drive"
   run --feature "drive race" --timeout 1
-  [ -z "$ERR" ] || { noisy=$((noisy + 1)); seen="$ERR"; }
+  [ -z "$ERR" ] || { noisy=$((noisy + 1)); seen="${seen}<${ERR}>"; }
   [ "$RC" -eq 1 ] || wrong=$((wrong + 1))
 done
-check "a drive killed by the timeout never prints job noise (10 runs; last: $seen)" eq "$noisy" 0
+check "a drive killed by the timeout never prints job noise (10 runs; saw: $seen)" eq "$noisy" 0
 check "a drive killed by the timeout always exits 1 (10 runs)" eq "$wrong" 0
 
 echo "-- dirty tree and feature text"
@@ -505,6 +511,16 @@ check "TERM exits 143" eq "$RC" 143
 check "cleanup ran once on interrupt" eq "$(count_trace cleanup)" 1
 check "no receipt for an interrupted run" no_receipt
 check "the drive's child is gone after an interrupt" bash -c '! kill -0 "$(cat "$1/child.pid")" 2>/dev/null' _ "$CTL"
+
+echo "-- TERM at the fork window"
+new_repo
+touch "$CTL/term-in-fork-window"
+run --feature "term at fork"
+check "a TERM during the drive fork is not lost (exit 143)" eq "$RC" 143
+check "a TERM during the drive fork still runs cleanup once" eq "$(count_trace cleanup)" 1
+check "a TERM during the drive fork leaves no receipt" no_receipt
+check "a TERM during the drive fork never starts the drive" eq "$(count_trace drive-main)" 0
+rm -f "$CTL/term-in-fork-window"
 
 echo "-- documentation states the limit"
 TEAM_DOC="$(cat "$REPO/docs/team.md")"

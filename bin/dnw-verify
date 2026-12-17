@@ -27,6 +27,7 @@ GATE=""
 STEP_STATUS=""
 RUNNING_PID=""
 WATCHER_PID=""
+PENDING_SIG=""
 CLEANUP_STARTED=0
 COPIED=0
 
@@ -220,14 +221,26 @@ kill_tree() {
 run_bounded() {
   local log="$1" script="$2" rc=0 flag="$SCRATCH/timed-out"
   rm -f "$flag"
-  trap '' TERM
+  local ready="$SCRATCH/ready" rc_wait=0
+  PENDING_SIG=""
+  trap 'PENDING_SIG=143' TERM
+  rm -f "$ready"
+  mkfifo "$ready" || die 2 "cannot create the ready pipe"
   (
     trap 'exit 143' TERM
+    echo ready >"$ready"
     (cd "$ROOT" && exec "$script")
     exit $?
   ) >"$log" 2>&1 </dev/null &
   RUNNING_PID=$!
+  {
+    until read -r _ <&3; do
+      rc_wait=$?
+      [ "$rc_wait" -gt 128 ] || die 2 "cannot read the ready pipe"
+    done
+  } 3<>"$ready"
   trap 'on_signal 143' TERM
+  [ -z "$PENDING_SIG" ] || on_signal "$PENDING_SIG"
   (
     sleep "$TIMEOUT"
     : >"$flag"
