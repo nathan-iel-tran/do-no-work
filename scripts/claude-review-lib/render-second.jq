@@ -89,4 +89,10 @@ def summary_md:
    + [.second_check.targets[] | "| `\(.path | cell)` | \(.reasons | join(", ") | cell) | \(.status | cell) | \(.chunk_ids | join(", ") | cell) |"]
    | join("\n"));
 
-if $view == "summary" then summary_md else comment end
+def pending:
+  (["## Claude review: second check", "", "**Second check: deciding**", "",
+    "A second review of this pull request is running. This comment is replaced with the result.", "",
+    "Reviewed commit: `\(.head_sha)`"] | join("\n"))
+  + "\n\n<!-- claude-review-second sha=\(.head_sha) mode=\(.second_check.mode) outcome=pending -->";
+
+if $view == "summary" then summary_md elif $view == "pending" then pending else comment end

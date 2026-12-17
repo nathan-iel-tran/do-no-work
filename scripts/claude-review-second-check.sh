@@ -58,6 +58,7 @@ CHANGES="{}"
 LEDGER=""
 PR_STATE=""
 HEAD_PROBLEM=""
+COMMENT_ID=""
 AUDIT_READY=false
 if [ "$MODE" = enforce ] && [ -n "$DM_BOT" ] && [ -n "$DM_OWNER" ]; then
   AUDIT_READY=true
@@ -115,7 +116,7 @@ on_exit() {
   FINISHED=1
   echo "::error::claude-review second check failed unexpectedly (exit $rc)"
   printf "## Claude review: second check\n\n**Outcome: needs-human**\n\nThe second check failed unexpectedly (exit %s), so nothing was auto-approved.\n\nReviewed commit: \`%s\`\n" \
-    "$rc" "$EXPECTED_SHA" | gh_call pr comment "$PR" -R "$REPO" --body-file - || warn "could not post the failure comment"
+    "$rc" "$EXPECTED_SHA" | put_comment || warn "could not post the failure comment"
   if [ "$MODE" = enforce ]; then
     mark_needs_human || warn "could not apply needs-human"
   fi
@@ -267,8 +268,26 @@ write_summary() {
   } >> "$GITHUB_STEP_SUMMARY"
 }
 
-post_comment() {
-  printf '%s' "$LEDGER" | second_render comment | gh_call pr comment "$PR" -R "$REPO" --body-file -
+put_comment() {
+  if [ -n "$COMMENT_ID" ]; then
+    jq -Rs '{body: .}' | gh_call api "repos/$REPO/issues/comments/$COMMENT_ID" -X PATCH --input - > /dev/null
+  else
+    gh_call pr comment "$PR" -R "$REPO" --body-file - > /dev/null
+  fi
+}
+
+publish() {
+  printf '%s' "$LEDGER" | second_render comment | put_comment
+}
+
+post_pending() {
+  local url
+  url=$(printf '%s' "$LEDGER" | second_render pending | gh_call pr comment "$PR" -R "$REPO" --body-file -) || return 1
+  COMMENT_ID="${url##*issuecomment-}"
+  [[ "$COMMENT_ID" =~ ^[0-9]+$ ]] || {
+    COMMENT_ID=""
+    return 1
+  }
 }
 
 send_dm() {
@@ -297,7 +316,7 @@ finish_shadow() {
     send_dm || true
   fi
   record
-  if ! post_comment; then
+  if ! publish; then
     fail "could not post the shadow comment"
   fi
   FINISHED=1
@@ -311,35 +330,54 @@ label_needs_human_and_fail() {
 
 finish_needs_human() {
   record
-  post_comment || warn "could not post the second-check comment"
+  publish || warn "could not post the second-check comment"
   label_needs_human_and_fail
 }
 
 finish_head_moved() {
   set_reason error "$HEAD_PROBLEM; labels untouched"
   record
-  post_comment || warn "could not post the second-check comment"
+  publish || warn "could not post the second-check comment"
   fail "$HEAD_PROBLEM; labels untouched"
 }
 
-approve() {
-  if ! post_comment; then
-    set_reason error "the approval comment could not be posted"
-    finish_needs_human
+rollback() {
+  set_reason "$1" "$2"
+  if [ "$(printf '%s' "$LEDGER" | jq -r '.second_check.dm')" = pending ]; then
+    set_dm not_needed
   fi
-  if ! send_dm; then
-    set_reason audit_unavailable "the approval DM could not be sent"
+  mark_needs_human
+  record
+  publish || warn "could not update the second-check comment"
+  label_needs_human_and_fail
+}
+
+apply_reviewed() {
+  if printf '%s' "$PR_STATE" | jq -e '.labels | map(.name) | index("needs-human")' > /dev/null; then
+    gh_call pr edit "$PR" -R "$REPO" --remove-label needs-human
+  fi
+  gh_call pr edit "$PR" -R "$REPO" --add-label REVIEWED
+}
+
+approve() {
+  if ! post_pending; then
+    set_reason error "the pending comment could not be posted"
     finish_needs_human
   fi
   check_head
   if [ -n "$HEAD_PROBLEM" ]; then
     finish_head_moved
   fi
+  set_dm pending
   record
-  if printf '%s' "$PR_STATE" | jq -e '.labels | map(.name) | index("needs-human")' > /dev/null; then
-    gh_call pr edit "$PR" -R "$REPO" --remove-label needs-human
+  apply_reviewed
+  check_head
+  if [ -n "$HEAD_PROBLEM" ]; then
+    rollback error "$HEAD_PROBLEM after REVIEWED was applied; the label was rolled back"
   fi
-  gh_call pr edit "$PR" -R "$REPO" --add-label REVIEWED
+  send_dm || rollback audit_unavailable "the approval DM could not be sent; the label was rolled back"
+  publish || rollback error "the final comment could not be written; the label was rolled back"
+  record
   FINISHED=1
   echo "Applied REVIEWED to ${REPO}#${PR} at ${EXPECTED_SHA} (second check)"
 }

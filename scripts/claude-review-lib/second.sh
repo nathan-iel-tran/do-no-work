@@ -142,7 +142,7 @@ second_dm_text() {
     include "redact";
     .second_check as $s
     | [$s.targets[] | select(.status == "read" or .status == "diff_seen") | .path] as $read
-    | (if $s.mode == "shadow" then "[shadow] claude-review second check would approve" else "claude-review second check approved" end) as $head
+    | (if $s.mode == "shadow" then "[shadow] claude-review second check would approve" else "claude-review second check applied REVIEWED to" end) as $head
     | "\($head) \(.repo)#\(.pr) at \(.head_sha[0:7]) with \($s.model): read \($read | length) file(s) in \($s.chunks) chunk(s): "
       + ($read[:10] | map(redact) | join(", "))
       + (if ($read | length) > 10 then " and \(($read | length) - 10) more" else "" end)

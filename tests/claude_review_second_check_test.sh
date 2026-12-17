@@ -187,7 +187,7 @@ check "dm: the path text survives" "grep -qF 'abc' <<< \"\$T\""
 LGS=$(jq -c '.second_check.mode = "shadow"' <<< "$LG")
 check "dm: shadow text is prefixed and says would approve" "second_dm_text u <<< '$LGS' | grep -q '^\[shadow\] claude-review second check would approve o/r#7 at '"
 check "dm: enforce text names repo, short sha, model, counts and run" \
-  "second_dm_text https://example.invalid/run/1 <<< '$LG' | grep -qF 'claude-review second check approved o/r#7 at ${TSHA:0:7} with claude-opus-5-5: read 0 file(s) in 1 chunk(s): . https://example.invalid/run/1'"
+  "second_dm_text https://example.invalid/run/1 <<< '$LG' | grep -qF 'claude-review second check applied REVIEWED to o/r#7 at ${TSHA:0:7} with claude-opus-5-5: read 0 file(s) in 1 chunk(s): . https://example.invalid/run/1'"
 LGM=$(jq -c --arg long "x" '.second_check.targets = [range(0; 13) as $i | {path: "f\($i).ts", reasons: ["t2"], status: "diff_seen", chunk_ids: []}]' <<< "$LG")
 check "dm: more than ten paths say how many more" "second_dm_text u <<< '$LGM' | grep -q 'f9.ts and 3 more'"
 
@@ -197,13 +197,30 @@ echo "$*" >> "$LOG"
 echo "${GH_TOKEN:-none}" >> "$TOKLOG"
 case "$1 $2" in
   "pr comment")
-    cat > "$COMMENT"
+    body=$(cat)
     [ -z "${STUB_COMMENT_FAIL:-}" ] || exit 1
+    n=$(( $(grep -c '^=== comment' "$COMMENTSALL") + 1 ))
+    { echo "=== comment $n"; printf '%s\n' "$body"; } >> "$COMMENTSALL"
+    printf '%s' "$body" > "$COMMENT"
+    echo "https://github.com/o/r/pull/7#issuecomment-$n"
+    ;;
+  "api repos/"*)
+    body=$(jq -r .body)
+    [ -z "${STUB_PATCH_FAIL:-}" ] || exit 1
+    { echo "=== edit $2"; printf '%s\n' "$body"; } >> "$COMMENTSALL"
+    printf '%s' "$body" > "$COMMENT"
     ;;
   "pr view")
     [ -n "${STUB_HEAD:-}" ] || exit 1
-    if [ -n "${STUB_HEAD_AFTER_DM:-}" ] && [ -s "$NOTIFYLOG" ]; then STUB_HEAD="$STUB_HEAD_AFTER_DM"; fi
-    jq -n -c --arg h "$STUB_HEAD" --arg b "${STUB_BASE:-main}" --arg l "${STUB_PR_LABELS:-}" '{headRefOid: $h, baseRefName: $b, labels: ($l | split(",") | map(select(length > 0) | {name: .}))}'
+    if [ -n "${STUB_HEAD_AFTER_LABEL:-}" ] && grep -q -- '--add-label REVIEWED' "$LOG"; then STUB_HEAD="$STUB_HEAD_AFTER_LABEL"; fi
+    jq -n -c --arg h "$STUB_HEAD" --arg b "${STUB_BASE:-main}" --rawfile l "$LABELS" '{headRefOid: $h, baseRefName: $b, labels: ($l | split("\n") | map(select(length > 0) | {name: .}))}'
+    ;;
+  "pr edit")
+    all="$*"
+    case "$all" in
+      *--add-label*) l="${all#*--add-label }"; grep -qx "${l%% *}" "$LABELS" || echo "${l%% *}" >> "$LABELS" ;;
+      *--remove-label*) l="${all#*--remove-label }"; grep -vx "${l%% *}" "$LABELS" > "$LABELS.t"; mv "$LABELS.t" "$LABELS" ;;
+    esac
     ;;
   "label list")
     printf '%s' "${STUB_REPO_LABELS:-}" | jq -R -c 'split(",") | map(select(length > 0) | {name: .})'
@@ -220,7 +237,7 @@ cat "$CLAUDE_NOTIFY_ENV" > "$NOTIFYENV"
 exit "${STUB_NOTIFY_RC:-0}"
 STUB
 chmod +x "$work/gh" "$work/notify"
-export LOG="$work/log" COMMENT="$work/comment.md" TOKLOG="$work/toklog" NOTIFYLOG="$work/notifylog" NOTIFYPATH="$work/notifypath" NOTIFYMODE="$work/notifymode" NOTIFYENV="$work/notifyenv"
+export LOG="$work/log" COMMENT="$work/comment.md" TOKLOG="$work/toklog" NOTIFYLOG="$work/notifylog" NOTIFYPATH="$work/notifypath" NOTIFYMODE="$work/notifymode" NOTIFYENV="$work/notifyenv" COMMENTSALL="$work/comments-all" LABELS="$work/labels"
 BOT=SECRETBOT123abcXYZ
 OWNER=OWNERID9876543210
 RT="$work/rt"
@@ -249,6 +266,8 @@ go() {
   : > "$LOG"
   : > "$COMMENT"
   : > "$NOTIFYLOG"
+  : > "$COMMENTSALL"
+  printf '%s\n' "${STUB_PR_LABELS-needs-human}" | tr ',' '\n' | grep -v '^$' > "$LABELS" || true
   rm -f "$work/audit.jsonl" "$work/summary.md"
   (
     cd "$repo" || exit 1
@@ -256,12 +275,18 @@ go() {
       PLAN_FILE="$work/plan.json" PLAN_DIGEST="$(sha_of "$work/plan.json")" BATCH_DIR="$work/batches" SECOND_JOB_RESULT=success \
       LEDGER_OUT="$work/ledger.json" AUDIT_OUT="$work/audit.jsonl" RUN_URL=https://example.invalid/run/9 RUNNER_TEMP="$RT" \
       GITHUB_STEP_SUMMARY="$work/summary.md" GH_TOKEN=ghtoken-abc DISCORD_BOT_TOKEN="$BOT" DISCORD_OWNER_ID="$OWNER" \
-      SECOND_MODE="$mode" STUB_HEAD="$sha" STUB_REPO_LABELS="needs-human,REVIEWED" STUB_PR_LABELS="needs-human" "$@" \
+      SECOND_MODE="$mode" STUB_HEAD="$sha" STUB_REPO_LABELS="needs-human,REVIEWED" "$@" \
       bash "$SCRIPT"
   ) > "$work/out" 2>&1
   RC=$?
   SHA="$sha"
+  if grep -q 'Outcome: REVIEWED' "$COMMENTSALL" && ! has_label REVIEWED; then
+    echo "FAIL stale comment: a comment says REVIEWED but the label did not stick ($br $mode)"
+    fail=1
+  fi
 }
+has_label() { grep -qx "$1" "$LABELS"; }
+never_claims_reviewed() { ! grep -q 'Outcome: REVIEWED' "$COMMENTSALL"; }
 added() { grep -q -- "--add-label $1" "$LOG"; }
 removed() { grep -q -- "--remove-label $1" "$LOG"; }
 said() { grep -qF -- "$1" "$COMMENT"; }
@@ -271,23 +296,28 @@ go t2 enforce ''
 eq "enforce approve: exit 0" 0 "$RC"
 check "enforce approve: adds REVIEWED" "added REVIEWED"
 check "enforce approve: removes needs-human" "removed needs-human"
-check "enforce approve: the DM is sent before REVIEWED is added" \
-  "[ \$(grep -n '^NOTIFY' '$LOG' | head -1 | cut -d: -f1) -lt \$(grep -n -- '--add-label REVIEWED' '$LOG' | head -1 | cut -d: -f1) ]"
-check "enforce approve: the DM text names the repo and model" "grep -q 'approved o/r#7 at ${SHA:0:7} with claude-opus-5-5: read 1 file(s) in 1 chunk(s): src/auth/login.ts' '$NOTIFYLOG'"
+check "enforce approve: the DM is sent after REVIEWED is added" \
+  "[ \$(grep -n '^NOTIFY' '$LOG' | head -1 | cut -d: -f1) -gt \$(grep -n -- '--add-label REVIEWED' '$LOG' | head -1 | cut -d: -f1) ]"
+check "enforce approve: one comment is posted and then edited, the edit comes last" \
+  "[ \$(grep -c '^pr comment' '$LOG') = 1 ] && [ \$(grep -c '^api repos/o/r/issues/comments/1 -X PATCH' '$LOG') = 1 ] && [ \$(grep -n '^api' '$LOG' | cut -d: -f1) -gt \$(grep -n '^NOTIFY' '$LOG' | cut -d: -f1) ]"
+check "enforce approve: the first body is the neutral pending text" "head -6 '$COMMENTSALL' | grep -q 'deciding' && ! sed -n '1,/^=== edit/p' '$COMMENTSALL' | grep -q 'REVIEWED'"
+check "enforce approve: the label stuck" "has_label REVIEWED && ! has_label needs-human"
+check "enforce approve: the DM text says REVIEWED applied" "grep -q 'claude-review second check applied REVIEWED to o/r#7 at ${SHA:0:7} with claude-opus-5-5: read 1 file(s) in 1 chunk(s): src/auth/login.ts' '$NOTIFYLOG'"
 check "enforce approve: the comment is posted before REVIEWED is added" \
   "[ \$(grep -n '^pr comment' '$LOG' | head -1 | cut -d: -f1) -lt \$(grep -n -- '--add-label REVIEWED' '$LOG' | head -1 | cut -d: -f1) ]"
-check "enforce approve: the comment is posted before the DM" \
-  "[ \$(grep -n '^pr comment' '$LOG' | head -1 | cut -d: -f1) -lt \$(grep -n '^NOTIFY' '$LOG' | head -1 | cut -d: -f1) ]"
+check "enforce approve: the pending comment is posted before REVIEWED is added" \
+  "[ \$(grep -n '^pr comment' '$LOG' | head -1 | cut -d: -f1) -lt \$(grep -n -- '--add-label REVIEWED' '$LOG' | head -1 | cut -d: -f1) ]"
 check "enforce approve: comment carries reviewed-by" "said 'reviewed-by: second-check (claude-opus-5-5)'"
 check "enforce approve: comment carries the hidden marker" "said '<!-- claude-review-second sha=$SHA mode=enforce outcome=REVIEWED reviewed-by=second-check -->'"
 check "enforce approve: comment says Outcome: REVIEWED" "said '**Outcome: REVIEWED**'"
 check "enforce approve: comment lists the target and its status" "said '\`src/auth/login.ts\` (t2): diff_seen'"
 check "enforce approve: comment says what the first pass vouched for" "said 'First pass vouched for 1 other file(s).'"
+eq "enforce approve: the audit line before the label says pending" pending "$(head -n 1 "$work/audit.jsonl" | jq -r .dm)"
 eq "enforce approve: audit line decision and dm" 'REVIEWED sent enforce' "$(audit_field '[.decision, .dm, .mode] | join(" ")')"
 eq "enforce approve: audit line facts" 'o/r 7 claude-opus-5-5 claude-sonnet-5-5 1 1 ["src/auth/login.ts"]' \
   "$(audit_field '[.repo, .pr, .model, .first_model, .chunks, .batches, .files_read] | map(tostring) | join(" ")')"
 eq "enforce approve: audit line holds the plan digest and run url" "$(sha_of "$work/plan.json") https://example.invalid/run/9" "$(audit_field '[.plan_digest, .run_url] | join(" ")')"
-eq "enforce approve: the audit file has one line" 1 "$(wc -l < "$work/audit.jsonl" | tr -d ' ')"
+eq "enforce approve: the audit file has the pre-label and the final line" 2 "$(wc -l < "$work/audit.jsonl" | tr -d ' ')"
 check "enforce approve: the job summary lists the target and chunk" "grep -q 'src/auth/login.ts.*diff_seen.*c1' '$work/summary.md'"
 check "enforce approve: the job summary carries the audit line" "grep -qF '\"decision\":\"REVIEWED\"' '$work/summary.md'"
 check "enforce approve: the ledger is written" "jq -e '.outcome.decision == \"REVIEWED\"' '$work/ledger.json' > /dev/null"
@@ -311,7 +341,9 @@ check "secrets: no notify temp directory is left behind" "[ -z \"\$(ls '$RT' | g
 go t2 enforce '' STUB_NOTIFY_RC=1
 eq "enforce DM failure: exit 1" 1 "$RC"
 check "enforce DM failure: needs-human" "added needs-human"
-check "enforce DM failure: REVIEWED is not added" "! added REVIEWED"
+check "enforce DM failure: the REVIEWED label is rolled back" "added REVIEWED && removed REVIEWED && has_label needs-human && ! has_label REVIEWED"
+check "enforce DM failure: no comment ever says REVIEWED" "never_claims_reviewed"
+eq "enforce DM failure: the rollback has its own audit line" 2 "$(wc -l < "$work/audit.jsonl" | tr -d ' ')"
 eq "enforce DM failure: audit decision and dm" 'needs-human failed' "$(audit_field '[.decision, .dm] | join(" ")')"
 check "enforce DM failure: comment says why" "said 'approval DM could not be sent'"
 check "enforce DM failure: no reviewed-by line" "! said 'reviewed-by: second-check ('"
@@ -362,11 +394,20 @@ go t2 enforce '' EXPECTED_BASE_REF=release
 eq "enforce base changed: exit 1" 1 "$RC"
 check "enforce base changed: labels untouched" "! grep -q '^pr edit' '$LOG'"
 
-go t2 enforce '' STUB_HEAD_AFTER_DM=2222222222222222222222222222222222222222
-eq "enforce head moves after the DM: exit 1" 1 "$RC"
-check "enforce head moves after the DM: REVIEWED is never added" "! added REVIEWED"
-check "enforce head moves after the DM: a comment says so" "said 'PR head moved'"
-eq "enforce head moves after the DM: audit decision" needs-human "$(audit_field .decision)"
+go t2 enforce '' STUB_HEAD_AFTER_LABEL=2222222222222222222222222222222222222222
+eq "enforce head moves after the label: exit 1" 1 "$RC"
+check "enforce head moves after the label: the REVIEWED label is rolled back" "added REVIEWED && removed REVIEWED && has_label needs-human && ! has_label REVIEWED"
+check "enforce head moves after the label: no DM was sent" "[ ! -s '$NOTIFYLOG' ]"
+check "enforce head moves after the label: no comment ever says REVIEWED" "never_claims_reviewed"
+check "enforce head moves after the label: the comment is edited to say so" "said 'PR head moved' && grep -q '^api' '$LOG'"
+eq "enforce head moves after the label: audit decision" needs-human "$(audit_field .decision)"
+
+go t2 enforce '' STUB_PATCH_FAIL=1
+eq "enforce final edit fails: exit 1" 1 "$RC"
+check "enforce final edit fails: the REVIEWED label is rolled back" "added REVIEWED && removed REVIEWED && has_label needs-human && ! has_label REVIEWED"
+check "enforce final edit fails: no comment ever says REVIEWED" "never_claims_reviewed"
+check "enforce final edit fails: the visible comment is still the neutral one" "said 'deciding'"
+eq "enforce final edit fails: audit decision" needs-human "$(audit_field .decision)"
 
 go t2floor enforce ''
 eq "enforce floor file in the PR: exit 1" 1 "$RC"
