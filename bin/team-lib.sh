@@ -925,7 +925,7 @@ team_seatbelt_profile() {
   local home="$1" p
   shift
   printf '(version 1)\n(allow default)\n(deny file-write*)\n'
-  printf '(allow file-write* (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/(fd|tty|pty)")'
+  printf '(allow file-write* (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper") (subpath "/dev/fd")'
   for p in "$@" /tmp /var/tmp; do
     [ ! -d "$p" ] || printf ' (subpath "%s")' "$(team_sbpl_quote "$(team_realpath "$p")")"
   done
