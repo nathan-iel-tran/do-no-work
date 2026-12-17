@@ -820,11 +820,28 @@ finalize_question() {
   answer_question "$key" "$repo" "$wt" "$asked" || conclude "$key" failed "$FAIL_REASON"
 }
 
+run_segment() {
+  awk '/^== [^ ]+ start/ { buf = ""; next } { buf = buf $0 "\n" } END { printf "%s", buf }' "$1"
+}
+
+redact_tokens() {
+  sed -E \
+    -e 's/(ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]+/[redacted]/g' \
+    -e 's/github_pat_[A-Za-z0-9_]+/[redacted]/g' \
+    -e 's/sk-[A-Za-z0-9_-]+/[redacted]/g' \
+    -e 's/AKIA[A-Z0-9]+/[redacted]/g' \
+    -e 's/xox[bp]-[A-Za-z0-9-]+/[redacted]/g'
+}
+
 denied_tools() {
-  local log="$RUNS/$1.log"
+  local log="$RUNS/$1.log" list
   [ -r "$log" ] || return 0
-  jq -rR 'fromjson? | select(type == "object" and has("permission_denials"))' "$log" 2>/dev/null |
-    jq -rs 'last // {} | [.permission_denials[]? | .tool_name + " " + ((.tool_input.file_path // .tool_input.path // (.tool_input.command // "" | .[0:60])) | tostring)] | .[0:5] | join(", ")'
+  list="$(run_segment "$log" | jq -rR 'fromjson? | select(type == "object" and has("permission_denials"))' 2>/dev/null |
+    jq -rs 'last // {} | [.permission_denials[]? | .tool_name + (
+      if .tool_name == "Bash" then " " + ((.tool_input.command // "") | sub("^(\\s*[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)+"; "") | split(" ")[0:3] | join(" "))
+      elif .tool_name == "Write" or .tool_name == "Edit" then " " + ((.tool_input.file_path // "") | tostring)
+      else "" end)] | .[0:5] | join(", ")')" || return 1
+  printf '%s' "$list" | redact_tokens | neutralise
 }
 
 no_result_reason() {
@@ -1159,7 +1176,7 @@ write_answers() {
 write_settings() {
   jq -n --argjson deny "$DENY_RULES" \
     '{permissions: {deny: $deny}, hooks: {PostToolUse: [{hooks: [{type: "command", command: "bash ~/.claude/hooks/team-context-budget.sh"}]}]}}' \
-    >"$RUNS/$1.settings.json" || {
+    >"$RUNS/$1.settings" || {
     FAIL_REASON="cannot write the settings file"
     return 1
   }
@@ -1194,7 +1211,7 @@ spawn_run() {
   printf '== %s start%s\n' "$(now)" "$([ "$mode" = new ] || echo " ($mode resume)")" >>"$RUNS/$key.log"
   env DNW_TEAM_ROLE=eng TEAM_KEY="$key" DNW_TEAM_IO="$io" bash -c "$RUNNER" team-run "$wt" "$RUNS/$key.exit" \
     claude -p --agent eng --permission-mode dontAsk --allowedTools "$tools" \
-    --settings "$RUNS/$key.settings.json" --add-dir "$io" --output-format json \
+    --settings "$RUNS/$key.settings" --add-dir "$io" --output-format json \
     "$(eng_prompt "$repo" "$n" "$FENCE" "$mode" "$io")" >>"$RUNS/$key.log" 2>&1 </dev/null &
   pid=$!
   printf '%s\n' "$pid" >"$RUNS/$key.pid" || {
@@ -1440,7 +1457,7 @@ gc_one() {
     err "$key: safe-worktree-remove refused: $(clean "$msg" 300)"
     return 0
   fi
-  rm -f "$RUNS/$key.json" "$RUNS/$key.pid" "$RUNS/$key.exit" "$RUNS/$key.approved" "$RUNS/$key.settings.json"
+  rm -f "$RUNS/$key.json" "$RUNS/$key.pid" "$RUNS/$key.exit" "$RUNS/$key.approved" "$RUNS/$key.settings"
   rm -rf "$(io_dir "$key")"
   team_log "$key: worktree removed and record dropped"
 }
