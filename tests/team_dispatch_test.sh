@@ -145,6 +145,7 @@ case "${pos[0]:-}" in
         [ ! -f "$G/comments_fail_$k" ] || die "gh: HTTP 502"
         if [ -f "$G/comments/$k.json" ]; then cat "$G/comments/$k.json"; else echo '[]'; fi
         ;;
+      repos/*/rules/branches/*) echo '[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"pull_request"}]' ;;
       repos/*/contents/.github/workflows/review.yml)
         k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/.*$#\1__\2#')"
         [ ! -f "$G/contents_fail" ] || die "gh: HTTP 500"
