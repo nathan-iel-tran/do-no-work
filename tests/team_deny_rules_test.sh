@@ -16,10 +16,8 @@ check() {
   fi
 }
 
-# Model of https://code.claude.com/docs/en/permissions#wildcard-patterns: a * matches any text including spaces and may sit anywhere,
-# a rule without * matches one exact command, :* at the end is the same as a trailing " *", and a trailing " *" that is the only
-# wildcard also matches the bare command. Deny rules apply to every subcommand of a compound command
-# (https://code.claude.com/docs/en/permissions#compound-commands).
+# https://code.claude.com/docs/en/permissions#wildcard-patterns: * matches any text including spaces anywhere in a rule, no * is an exact match, :* at the end is a trailing " *", and a trailing " *" that is the only wildcard also matches the bare command
+# https://code.claude.com/docs/en/permissions#compound-commands: a deny rule applies to every subcommand of a compound command
 rule_matches() {
   local cmd="$1" pat="${2#Bash(}" base
   pat="${pat%)}"
