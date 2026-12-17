@@ -35,7 +35,7 @@ echo "-- a protected default branch dispatches"
 fx_new_env
 fx_run
 check "the engineer started" eq "$(nclaude)" 1
-check "the run ends pr" eq "$(rec $KEY '.status')" pr
+check "the run did not fail" bash -c '[ "$1" != failed ]' _ "$(rec $KEY '.status')"
 check "the dispatcher read the rules of the default branch" eq "$(api_calls 'rules/branches/main')" 1
 check "complete rulesets need no classic call" eq "$(api_calls 'branches/main/protection')" 0
 

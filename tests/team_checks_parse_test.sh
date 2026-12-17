@@ -133,6 +133,9 @@ done
 for bad in 'Bash(/tmp/x.sh:*)' 'Bash(../x.sh:*)' 'Bash(scripts/../x.sh:*)' 'Bash(scripts/../../x:*)' 'Bash(./:*)' 'Bash(a//b:*)' 'Bash(./.:*)' 'Bash(././x:*)' 'Bash(scripts/.:*)'; do
   check "rejects the path $bad" rejects "$(rule_json "$bad")" 'script path'
 done
+for bad in 'Bash(cd web:*)' 'Bash(cd:*)'; do
+  check "rejects the builtin $bad" rejects "$(rule_json "$bad")" 'needs no rule'
+done
 for bad in 'Bash(FOO=1 make test:*)' 'Bash(CI=1 pytest:*)' 'Bash(A=b:*)'; do
   check "rejects the variable assignment $bad" rejects "$(rule_json "$bad")" 'variable assignment'
 done
