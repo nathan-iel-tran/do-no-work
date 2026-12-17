@@ -49,8 +49,8 @@ Files: `scripts/claude-review-second-input.sh` (new), `scripts/claude-review-sec
 
 ## WP6. review-eval reviewer step selection
 Files: `scripts/review-eval/lib/reviewer.sh`, `scripts/review-eval/lib/extract-block.awk`, `scripts/review-eval/lib/extract-scalar.awk`, `scripts/review-eval/lib/step-env.awk`, `scripts/review-eval/lib/step-run.awk`, `tests/review_eval_test.sh`, `tests/fixtures/review-eval/workflow-two-pass.yml` (new). Depends on: nothing.
-- [ ] 6.1 Test: the two-pass fixture gives `--pass first` (and no flag) only the `claude` step's prompt, flags, settings, env and removal script, and `--pass second` only the `second-claude` step's, with the model expanded from the fixture ref's policy and `{{MAX_TURNS}}`, `{{RUNNER_TEMP}}` placeholders; an unknown pass and a missing step id exit 2 naming them; the existing single-step fixtures and the real workflow still load with `--pass first`
-- [ ] 6.2 Implement
+- [x] 6.1 Test: the two-pass fixture gives `--pass first` (and no flag) only the `claude` step's prompt, flags, settings, env and removal script, and `--pass second` only the `second-claude` step's, with the model expanded from the fixture ref's policy and `{{MAX_TURNS}}`, `{{RUNNER_TEMP}}` placeholders; an unknown pass and a missing step id exit 2 naming them; the existing single-step fixtures and the real workflow still load with `--pass first`
+- [x] 6.2 Implement
 
 ## WP7. Workflow jobs
 Files: `.github/workflows/claude-review.yml`, `.github/workflows/review.yml`, `tests/claude_review_workflow_test.sh`, `tests/claude_review_prompt_test.sh`, `tests/claude_review_sandbox_test.sh`. Depends on: WP3, WP4, WP5, WP6 on `main`.
