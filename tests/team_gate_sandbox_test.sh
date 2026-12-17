@@ -18,12 +18,13 @@ strict_env() {
   fx_new_env
   fx_cfg 'del(.allow_unsandboxed_checks)'
 }
-reset_engineer() { unset FAKE_COMMIT_FILE FAKE_PLANT_CONFIG WSL_DISTRO_NAME; }
+reset_engineer() { unset FAKE_COMMIT_FILE FAKE_PLANT_CONFIG FAKE_DROP_SANDBOX WSL_DISTRO_NAME; }
 
 echo "-- no sandbox: the gate fails closed and PR code never runs"
 strict_env
 team_json '{"checks":[{"name":"mark","run":"touch '"$T"'/pr-code-ran"}]}'
-export FAKE_COMMIT_FILE="$OK_FILE"
+export FAKE_COMMIT_FILE="$OK_FILE" FAKE_DROP_SANDBOX=1
+: >"$TMPDIR/bwrap.on"
 fx_run
 check "closed: the run is blocked" eq "$(rec $KEY '.status')" blocked
 check "closed: the reason says no sandbox" has "$(rec $KEY '.reason')" 'no sandbox'
@@ -52,6 +53,7 @@ echo "-- the opt-in is the owner's, never the repo's"
 strict_env
 team_json '{"checks":[{"name":"mark","run":"touch '"$T"'/pr-code-ran"}],"allow_unsandboxed_checks":true}'
 export FAKE_COMMIT_FILE="$OK_FILE"
+: >"$TMPDIR/bwrap.on"
 fx_run
 check "repo opt-in: the file is refused" has "$(rec $KEY '.reason')" 'unknown key'
 check "repo opt-in: no engineer started" eq "$(nclaude)" 0

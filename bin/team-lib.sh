@@ -7,7 +7,7 @@ _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":""}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"eng_sandbox_domains":[],"eng_sandbox_allow_read":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":""}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -37,6 +37,8 @@ def bad($k; ok; $why): select(has($k) and (.[$k] | ok | not)) | "\($k) \($why)";
     bad("eng_allowed_tools"; strs and all(.[]; length > 0); "must be an array of non-empty strings"),
     bad("eng_env"; strs and all(.[]; test("^[A-Za-z_][A-Za-z0-9_]*\\*?$")); "must be an array of environment variable names, each with an optional trailing *"),
     bad("allow_unsandboxed_checks"; type == "boolean"; "must be true or false"),
+    bad("eng_sandbox_domains"; strs and all(.[]; test("^(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$")); "must be an array of host names, each with an optional leading *."),
+    bad("eng_sandbox_allow_read"; strs and all(.[]; test("^(~/|/)\\S+$")); "must be an array of paths starting with ~/ or /, without whitespace"),
     bad("memory_index"; type == "string"; "must be a string"),
     bad("daily_log"; type == "string"; "must be a string"),
     bad("reindex_command"; type == "string"; "must be a string"),
@@ -888,9 +890,54 @@ TEAM_HIDE_FILES='.netrc .git-credentials .npmrc .pypirc'
 TEAM_HIDE_DIRS='.docker .kube .aws .ssh .gnupg .password-store .config .claude .local/share/keyrings'
 TEAM_SANDBOX_KIND=""
 TEAM_SANDBOX_WHY=""
+TEAM_CLAUDE_SANDBOX_WHY=""
 
 team_is_wsl() {
   [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ]
+}
+
+team_realpath() {
+  if [ -d "$1" ]; then
+    (cd "$1" && pwd -P)
+  else
+    printf '%s/%s' "$(cd "$(dirname "$1")" && pwd -P)" "$(basename "$1")"
+  fi
+}
+
+team_sbpl_quote() {
+  local v="${1//\\/\\\\}"
+  printf '%s' "${v//\"/\\\"}"
+}
+
+team_seatbelt_profile() {
+  local home="$1" p
+  shift
+  printf '(version 1)\n(allow default)\n(deny file-write*)\n'
+  printf '(allow file-write* (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/(fd|tty|pty)")'
+  for p in "$@" /tmp /var/tmp; do
+    [ ! -d "$p" ] || printf ' (subpath "%s")' "$(team_sbpl_quote "$(team_realpath "$p")")"
+  done
+  printf ')\n'
+  for p in $TEAM_HIDE_DIRS; do
+    [ ! -d "$home/$p" ] || printf '(deny file-read* file-write* (subpath "%s"))\n' "$(team_sbpl_quote "$(team_realpath "$home/$p")")"
+  done
+  for p in $TEAM_HIDE_FILES; do
+    [ ! -e "$home/$p" ] || printf '(deny file-read* file-write* (literal "%s"))\n' "$(team_sbpl_quote "$(team_realpath "$home/$p")")"
+  done
+}
+
+team_claude_sandbox_probe() {
+  [ -n "$TEAM_SANDBOX_KIND" ] || team_sandbox_probe
+  TEAM_CLAUDE_SANDBOX_WHY="$TEAM_SANDBOX_WHY"
+  case "$TEAM_SANDBOX_KIND" in
+    seatbelt) return 0 ;;
+    bwrap)
+      command -v socat >/dev/null 2>&1 && return 0
+      TEAM_CLAUDE_SANDBOX_WHY="socat is not installed, and Claude Code's sandbox needs bubblewrap and socat"
+      return 1
+      ;;
+  esac
+  return 1
 }
 
 team_sandbox_probe() {
@@ -908,6 +955,17 @@ team_sandbox_probe() {
         return 0
       fi
       TEAM_SANDBOX_KIND=bwrap
+      ;;
+    Darwin)
+      if ! command -v sandbox-exec >/dev/null 2>&1; then
+        TEAM_SANDBOX_WHY="sandbox-exec is not installed"
+        return 0
+      fi
+      if ! msg="$(sandbox-exec -p '(version 1)(allow default)' /usr/bin/true 2>&1)"; then
+        TEAM_SANDBOX_WHY="sandbox-exec is not usable: $(printf '%s' "$msg" | tr '\n\r\t' '   ' | cut -c1-200)"
+        return 0
+      fi
+      TEAM_SANDBOX_KIND=seatbelt
       ;;
     *) TEAM_SANDBOX_WHY="no sandbox is supported on $(uname -s)" ;;
   esac

@@ -148,6 +148,7 @@ if [ -n "${FAKE_COMMIT_FILE:-}" ]; then
     '. + {headRefOid: $h, headRefName: $n, isCrossRepository: $c}' "$FAKE/gh/prs/o__app__34.json" >"$FAKE/gh/prs/o__app__34.json.tmp"
   mv "$FAKE/gh/prs/o__app__34.json.tmp" "$FAKE/gh/prs/o__app__34.json"
 fi
+[ -z "${FAKE_DROP_SANDBOX:-}" ] || rm -f "$TMPDIR/bwrap.on" "$TMPDIR/sbx.on"
 [ -z "${FAKE_PLANT_CONFIG:-}" ] || git config "${FAKE_PLANT_CONFIG%% *}" "${FAKE_PLANT_CONFIG#* }"
 case "${FAKE_CLAUDE_MODE:-pr}" in
   pr) printf '{"status":"pr","pr":"%s"}\n' "$FAKE_PR_URL" >.claude/team/result.json ;;
@@ -203,7 +204,22 @@ while [ $# -gt 0 ]; do
 done
 exec "$@"
 BWRAP
-  chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/pre-commit" "$FAKEBIN/bwrap"
+  cat >"$FAKEBIN/uname" <<'UNAME'
+#!/bin/bash
+if [ -f "$TMPDIR/uname.darwin" ]; then echo Darwin; else exec /usr/bin/uname "$@"; fi
+UNAME
+  cat >"$FAKEBIN/sandbox-exec" <<'SBX'
+#!/bin/bash
+if [ ! -f "$TMPDIR/sbx.on" ]; then echo "sandbox-exec: sandbox_apply: Operation not permitted" >&2; exit 71; fi
+printf '%s\n' "$*" >>"$TMPDIR/sbx.calls"
+case "${1:-}" in
+  -f) cp "$2" "$TMPDIR/sbx.profile"; shift 2 ;;
+  -p) shift 2 ;;
+esac
+exec "$@"
+SBX
+  printf '#!/bin/bash\nexit 0\n' >"$FAKEBIN/socat"
+  chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/pre-commit" "$FAKEBIN/bwrap" "$FAKEBIN/uname" "$FAKEBIN/sandbox-exec" "$FAKEBIN/socat"
   BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice"],"engine_repo":"o/engine","eng_env":["FAKE*","GIT_*"],"allow_unsandboxed_checks":true}'
   N=0
   T="" OUT="" ERR="" RC=0
@@ -249,7 +265,7 @@ fx_new_env() {
   export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"
   export PATH="$FAKEBIN:$ORIG_PATH"
   export FAKE_PR_URL="https://github.com/o/app/pull/34"
-  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REASON FAKE_EDIT_TEAM_JSON FAKE_CLAUDE_STDOUT TEAM_FENCE FAKE_COMMIT_FILE FAKE_HEAD_OVERRIDE FAKE_DIRTY FAKE_BRANCH FAKE_PR_BRANCH FAKE_PR_CROSS FAKE_PLANT_CONFIG WSL_DISTRO_NAME WSL_INTEROP
+  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REASON FAKE_EDIT_TEAM_JSON FAKE_CLAUDE_STDOUT TEAM_FENCE FAKE_COMMIT_FILE FAKE_HEAD_OVERRIDE FAKE_DIRTY FAKE_BRANCH FAKE_PR_BRANCH FAKE_PR_CROSS FAKE_PLANT_CONFIG FAKE_DROP_SANDBOX WSL_DISTRO_NAME WSL_INTEROP
   printf '%s\n' "$BASE" >"$TEAM_CONFIG_DIR/config.json"
   fx_remote o/app
   fx_issue o/app 1

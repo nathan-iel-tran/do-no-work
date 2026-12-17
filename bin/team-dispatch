@@ -36,6 +36,10 @@ GATE_TAIL_BYTES=3000
 GATE_KEEP_BYTES=262144
 PRECOMMIT_SECS=900
 GATE_RUNNER='wt="$1"; cmd="$2"; rcf="$3"; cap="$4"; shift 4; cd "$wt" || exit 66; { "$@" bash -c "$cmd" 2>&1; echo "$?" >"$rcf"; } | tail -c "$cap"; rc="$(cat "$rcf" 2>/dev/null)"; exit "${rc:-70}"'
+ENG_SANDBOX_DOMAINS='github.com api.github.com codeload.github.com objects.githubusercontent.com raw.githubusercontent.com registry.npmjs.org pypi.org files.pythonhosted.org proxy.golang.org sum.golang.org crates.io static.crates.io index.crates.io'
+# shellcheck disable=SC2088 # these are literal ~/ paths for the Claude Code settings file, which expands them
+ENG_ALLOW_READ='~/.config/gh ~/.config/git'
+ENG_SANDBOXED=false
 QUESTION_CAP=2
 QUESTION_MAX_BYTES=4000
 ISSUE_TEXT_QUERY='query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { title body lastEditedAt } } }'
@@ -469,15 +473,22 @@ gate_cache_dir() {
   printf '%s/cache/%s' "$STATE" "$1"
 }
 
+cache_env_add() {
+  local cache
+  cache="$(gate_cache_dir "$1")"
+  mkdir -p "$cache" || return 1
+  TEAM_ENV+=("GOMODCACHE=$cache/gomod" "GOCACHE=$cache/gobuild" "npm_config_cache=$cache/npm" "UV_CACHE_DIR=$cache/uv"
+    "PIP_CACHE_DIR=$cache/pip" "PRE_COMMIT_HOME=$cache/pre-commit" "CARGO_HOME=$cache/cargo" "XDG_CACHE_HOME=$cache/xdg")
+  if [ -d "$HOME/.rustup" ]; then TEAM_ENV+=("RUSTUP_HOME=$HOME/.rustup"); fi
+}
+
 gate_env() {
-  local key="$1" home="$SCRATCH/home" names cache
-  cache="$(gate_cache_dir "$key")"
-  mkdir -p "$home" "$cache" || { FAIL_REASON="cannot create the scratch home or the cache directory"; return 1; }
+  local key="$1" home="$SCRATCH/home" names
+  mkdir -p "$home" || { FAIL_REASON="cannot create the scratch home"; return 1; }
   names="$(jq -r '.env | join(" ")' "$RUNS/$key.declared")" || { FAIL_REASON="cannot read the stored env names"; return 1; }
   team_env_collect "$home" "$names"
-  TEAM_ENV+=("GOMODCACHE=$cache/gomod" "GOCACHE=$cache/gobuild" "npm_config_cache=$cache/npm" "UV_CACHE_DIR=$cache/uv"
-    "PIP_CACHE_DIR=$cache/pip" "PRE_COMMIT_HOME=$cache/pre-commit" "CARGO_HOME=$cache/cargo" "XDG_CACHE_HOME=$cache/xdg" "${GIT_HARD_ENV[@]}")
-  if [ -d "$HOME/.rustup" ]; then TEAM_ENV+=("RUSTUP_HOME=$HOME/.rustup"); fi
+  cache_env_add "$key" || { FAIL_REASON="cannot create the cache directory"; return 1; }
+  TEAM_ENV+=("${GIT_HARD_ENV[@]}")
 }
 
 gate_bwrap() {
@@ -499,20 +510,30 @@ gate_bwrap() {
   GATE_SANDBOX_NAME=bwrap
 }
 
+gate_seatbelt() {
+  local key="$1" wt="$2" profile="$SCRATCH/gate.sb"
+  if ! team_seatbelt_profile "$HOME" "$wt" "$SCRATCH/home" "$(gate_cache_dir "$key")" "${TMPDIR:-/tmp}" >"$profile"; then
+    FAIL_REASON="cannot write the sandbox-exec profile"
+    return 1
+  fi
+  GATE_SANDBOX=(sandbox-exec -f "$profile")
+  GATE_SANDBOX_NAME=seatbelt
+}
+
 gate_sandbox() {
   local key="$1" wt="$2"
   GATE_SANDBOX=()
   GATE_SANDBOX_NAME=none
   [ -n "$TEAM_SANDBOX_KIND" ] || team_sandbox_probe
-  if [ "$TEAM_SANDBOX_KIND" = bwrap ]; then
-    gate_bwrap "$key" "$wt"
-    return 0
-  fi
+  case "$TEAM_SANDBOX_KIND" in
+    bwrap) gate_bwrap "$key" "$wt"; return 0 ;;
+    seatbelt) gate_seatbelt "$key" "$wt"; return ;;
+  esac
   if [ "$(team_cfg '.allow_unsandboxed_checks')" = true ]; then
     team_log "no sandbox ($TEAM_SANDBOX_WHY): the checks run unsandboxed because allow_unsandboxed_checks is set"
     return 0
   fi
-  FAIL_REASON="no sandbox ($TEAM_SANDBOX_WHY): install bubblewrap, or set allow_unsandboxed_checks to true in the owner config to run the PR's checks unsandboxed"
+  FAIL_REASON="no sandbox ($TEAM_SANDBOX_WHY): install bubblewrap (Linux, WSL2), or set allow_unsandboxed_checks to true in the owner config to run the PR's checks unsandboxed"
   return 1
 }
 
@@ -1122,11 +1143,66 @@ checks_prompt() {
     + "\nNever bypass a git hook (no --no-verify). When a command you need is denied, write blocked with the exact command instead of working around it."' "$RUNS/$1.declared"
 }
 
+eng_sandbox_decide() {
+  ENG_SANDBOXED=false
+  if team_claude_sandbox_probe; then
+    ENG_SANDBOXED=true
+    return 0
+  fi
+  if [ "$(team_cfg '.allow_unsandboxed_checks')" = true ]; then
+    team_log "no sandbox for the engineer ($TEAM_CLAUDE_SANDBOX_WHY): it runs unsandboxed because allow_unsandboxed_checks is set"
+    return 0
+  fi
+  FAIL_REASON="no sandbox for the engineer ($TEAM_CLAUDE_SANDBOX_WHY): install bubblewrap and socat (Linux, WSL2), or set allow_unsandboxed_checks to true in the owner config to run the engineer unsandboxed"
+  return 1
+}
+
+read_deny_rules() {
+  local p
+  for p in $TEAM_HIDE_DIRS; do
+    case "$p" in .config | .claude) continue ;; esac
+    printf 'Read(~/%s/**)\n' "$p"
+  done
+  for p in $TEAM_HIDE_FILES; do printf 'Read(~/%s)\n' "$p"; done
+  printf 'Read(~/.claude/.credentials.json)\n'
+}
+
+eng_sandbox_json() {
+  local key="$1" wt="$2" common gitdir hide="" p
+  if ! common="$(git "${GIT_HARD[@]}" -C "$wt" rev-parse --path-format=absolute --git-common-dir)" ||
+    ! gitdir="$(git "${GIT_HARD[@]}" -C "$wt" rev-parse --absolute-git-dir)"; then
+    FAIL_REASON="cannot find the git directories of the worktree"
+    return 1
+  fi
+  mkdir -p "$(gate_cache_dir "$key")" || { FAIL_REASON="cannot create the cache directory"; return 1; }
+  for p in $TEAM_HIDE_DIRS $TEAM_HIDE_FILES; do hide="$hide~/$p"$'\n'; done
+  if team_is_wsl; then case "$STATE/" in /mnt/*) ;; *) hide="$hide/mnt"$'\n' ;; esac; fi
+  jq -nc --arg hide "$hide" --arg cache "$(gate_cache_dir "$key")" --arg common "$common" --arg gitdir "$gitdir" \
+    --arg domains "$ENG_SANDBOX_DOMAINS $(team_cfg '.eng_sandbox_domains | join(" ")')" \
+    --arg allow "$ENG_ALLOW_READ $(team_cfg '.eng_sandbox_allow_read | join(" ")')" '
+    def words: split(" ") | map(select(length > 0));
+    ($allow | words | unique) as $reopen
+    | {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false,
+       filesystem: {denyRead: (($hide | split("\n") | map(select(length > 0))) - $reopen), allowRead: $reopen,
+                    allowWrite: [$cache, $common], denyWrite: [($common + "/config"), ($common + "/hooks"), ($gitdir + "/config.worktree")]},
+       network: {allowedDomains: ($domains | words | unique)}}' || { FAIL_REASON="cannot build the sandbox settings"; return 1; }
+}
+
 write_settings() {
-  jq -n --argjson deny "$DENY_RULES" \
-    '{permissions: {deny: $deny}, hooks: {PostToolUse: [{hooks: [{type: "command", command: "bash ~/.claude/hooks/team-context-budget.sh"}]}]}}' \
-    >"$1/.claude/team/settings.json" || {
+  local key="$1" wt="$2" sandbox=null reopen
+  if [ "$ENG_SANDBOXED" = true ]; then sandbox="$(eng_sandbox_json "$key" "$wt")" || return 1; fi
+  reopen="$ENG_ALLOW_READ $(team_cfg '.eng_sandbox_allow_read | join(" ")')"
+  jq -n --argjson deny "$DENY_RULES" --argjson sandbox "$sandbox" --arg reads "$(read_deny_rules)" --arg reopen "$reopen" '
+    ($reopen | split(" ") | map(select(length > 0)) | map("Read(" + . + ")", "Read(" + . + "/**)")) as $open
+    | {permissions: {deny: ($deny + (($reads | split("\n") | map(select(length > 0))) - $open))},
+       hooks: {PostToolUse: [{hooks: [{type: "command", command: "bash ~/.claude/hooks/team-context-budget.sh"}]}]}}
+      + (if $sandbox == null then {} else {sandbox: $sandbox} end)' \
+    >"$wt/.claude/team/settings.json" || {
     FAIL_REASON="cannot write the settings file"
+    return 1
+  }
+  team_record "$key" '.sandbox = {engineer: (if $on == "true" then "claude" else "none" end)}' --arg on "$ENG_SANDBOXED" || {
+    FAIL_REASON="cannot record the sandbox"
     return 1
   }
 }
@@ -1165,6 +1241,7 @@ spawn_run() {
   team_record "$key" '.allowed_tools = $t' --arg t "$tools" || { FAIL_REASON="cannot record the allowed tools"; return 1; }
   names="$(eng_env_names "$key")" || { FAIL_REASON="cannot read the engineer environment"; return 1; }
   team_env_collect "${HOME:?HOME is not set}" "$names"
+  if [ "$ENG_SANDBOXED" = true ]; then cache_env_add "$key" || { FAIL_REASON="cannot create the cache directory"; return 1; }; fi
   rm -f "$RUNS/$key.exit" "$wt/.claude/team/result.json" "$wt/.claude/team/budget-warned"
   [ "$mode" = answer ] || rm -f "$wt/.claude/team/answer.md"
   printf '== %s start%s\n' "$(now)" "$([ "$mode" = new ] || echo " ($mode resume)")" >>"$RUNS/$key.log"
@@ -1185,6 +1262,7 @@ $(checks_prompt "$key")" >>"$RUNS/$key.log" 2>&1 </dev/null &
 launch() {
   local key="$1" repo="$2" n="$3" wt="$4" mode="$5"
   FAIL_REASON=""
+  eng_sandbox_decide || { conclude "$key" blocked "$FAIL_REASON"; return 1; }
   if [ "$mode" = new ]; then
     prepare_worktree "$repo" "$wt" || { conclude "$key" failed "$FAIL_REASON"; return 1; }
   elif [ ! -d "$wt" ]; then
@@ -1192,7 +1270,7 @@ launch() {
     return 1
   fi
   if ! { load_team_checks "$key" "$repo" "$mode" && { [ "$mode" = new ] || git_cfg_check "$wt" "$repo"; } && { [ "$mode" != new ] || install_git_hooks "$key" "$wt"; } &&
-    write_issue_file "$wt" && write_settings "$wt" && write_answers "$wt" "$mode" && spawn_run "$key" "$repo" "$n" "$wt" "$mode"; }; then
+    write_issue_file "$wt" && write_settings "$key" "$wt" && write_answers "$wt" "$mode" && spawn_run "$key" "$repo" "$n" "$wt" "$mode"; }; then
     conclude "$key" failed "$FAIL_REASON"
     return 1
   fi
