@@ -31,21 +31,21 @@ Files: `scripts/claude-review-show.sh`, `scripts/claude-review-lib/exec-log.jq`,
 
 ## WP4. First-pass hand-off in the verdict script
 Files: `scripts/claude-review-verdict.sh`, `scripts/claude-review-lib/render.jq`, `tests/claude_review_verdict_test.sh`. Depends on: WP1, WP2.
-- [ ] 4.1 Test: `second-check.out` holds `mode=skip` even when the script fails later; mode `off`, no `SECOND_CHECK_WORKFLOW`, or a first-pass `REVIEWED`: no plan, comment, labels and exit code exactly as before
-- [ ] 4.2 Test shadow: eligible T2-only PR gets `needs-human`, exit 1, `plan.json` and `second-check.out` (`mode`, `batches`, `digest` equal to the file's sha256, `model`), comment line "running in shadow mode ... changes no label"
-- [ ] 4.3 Test enforce: matching record gives no label added, exit 0, line "it decides the label"; unverified record gives the shadow behaviour plus the unverified line; head moved gives no plan
-- [ ] 4.4 Test: an ineligible PR's comment says `Second check: not run` with the reasons; paths in the line are code spans; the first-pass hidden marker is unchanged
-- [ ] 4.5 Implement (`FIRST_MODEL`, `SECOND_CHECK_WORKFLOW` added to the usage text)
+- [x] 4.1 Test: `second-check.out` holds `mode=skip` even when the script fails later; mode `off`, no `SECOND_CHECK_WORKFLOW`, or a first-pass `REVIEWED`: no plan, comment, labels and exit code exactly as before
+- [x] 4.2 Test shadow: eligible T2-only PR gets `needs-human`, exit 1, `plan.json` and `second-check.out` (`mode`, `batches`, `digest` equal to the file's sha256, `model`), comment line "running in shadow mode ... changes no label"
+- [x] 4.3 Test enforce: matching record gives no label added, exit 0, line "it decides the label"; unverified record gives the shadow behaviour plus the unverified line; head moved gives no plan
+- [x] 4.4 Test: an ineligible PR's comment says `Second check: not run` with the reasons; paths in the line are code spans; the first-pass hidden marker is unchanged
+- [x] 4.5 Implement (`FIRST_MODEL`, `SECOND_CHECK_WORKFLOW` added to the usage text)
 
 ## WP5. Second-check batch input and decision scripts
 Files: `scripts/claude-review-second-input.sh` (new), `scripts/claude-review-second-check.sh` (new), `scripts/claude-review-lib/second.sh` (new), `scripts/claude-review-lib/second-outcome.jq` (new), `scripts/claude-review-lib/render-second.jq` (new), `tests/claude_review_second_input_test.sh` (new), `tests/claude_review_second_check_test.sh` (new), `tests/help_flags_test.sh`. Depends on: WP1, WP2 (plan format), WP3 (chunk-credited facts; tests craft facts directly).
-- [ ] 5.1 Test (input): digest mismatch exits 1 and writes nothing; unknown batch exits 1; a valid batch writes its chunk ids one per line and nothing else; an existing target file is refused; `--help`
-- [ ] 5.2 Test (`second.sh`, pure): `second_merge_facts` is `ok` only with one `ok` directory per planned batch; findings from all batches validated and scoped; second ledger statuses over targets; `second-outcome.jq` reasons `error`, `human_floor` (recomputed, plan ignored), `important`, `outside_diff`, `exec_log`, `unseen`, `audit_unavailable`; nits and `pre_existing` never block; no `t2` or `size` reason
-- [ ] 5.3 Test (script, enforce) with fake `gh` and fake notify: approve sends the DM, appends the audit line, removes `needs-human`, adds `REVIEWED`, comment has `reviewed-by: second-check (<model>)` and the hidden marker, job summary lists targets and chunks, exit 0; DM failure, missing secrets, important finding, missing batch, digest mismatch, `SECOND_JOB_RESULT=failure` each end `needs-human` and exit 1; head moved leaves labels untouched, exit 1; a forced crash is trapped to `needs-human`
-- [ ] 5.4 Test (script, shadow): comment "Would decide: <decision>", audit line, no `gh pr edit` call at all, DM only with both secrets and `[shadow]` prefixed, exit 0
-- [ ] 5.5 Test: neither DM secret appears in stdout, stderr, the comment, ledger, audit file or any fake `gh` argv; the notify env file is mode 600 under the temp dir and gone after the run; DM text capped at 1800 characters with backticks and control characters stripped
-- [ ] 5.6 Add both scripts to `tests/help_flags_test.sh`
-- [ ] 5.7 Implement to the design's "Decision" and "Audit" sections
+- [x] 5.1 Test (input): digest mismatch exits 1 and writes nothing; unknown batch exits 1; a valid batch writes its chunk ids one per line and nothing else; an existing target file is refused; `--help`
+- [x] 5.2 Test (`second.sh`, pure): `second_merge_facts` is `ok` only with one `ok` directory per planned batch; findings from all batches validated and scoped; second ledger statuses over targets; `second-outcome.jq` reasons `error`, `human_floor` (recomputed, plan ignored), `important`, `outside_diff`, `exec_log`, `unseen`, `audit_unavailable`; nits and `pre_existing` never block; no `t2` or `size` reason
+- [x] 5.3 Test (script, enforce) with fake `gh` and fake notify: approve sends the DM, appends the audit line, removes `needs-human`, adds `REVIEWED`, comment has `reviewed-by: second-check (<model>)` and the hidden marker, job summary lists targets and chunks, exit 0; DM failure, missing secrets, important finding, missing batch, digest mismatch, `SECOND_JOB_RESULT=failure` each end `needs-human` and exit 1; head moved leaves labels untouched, exit 1; a forced crash is trapped to `needs-human`
+- [x] 5.4 Test (script, shadow): comment "Would decide: <decision>", audit line, no `gh pr edit` call at all, DM only with both secrets and `[shadow]` prefixed, exit 0
+- [x] 5.5 Test: neither DM secret appears in stdout, stderr, the comment, ledger, audit file or any fake `gh` argv; the notify env file is mode 600 under the temp dir and gone after the run; DM text capped at 1800 characters with backticks and control characters stripped
+- [x] 5.6 Add both scripts to `tests/help_flags_test.sh`
+- [x] 5.7 Implement to the design's "Decision" and "Audit" sections
 
 ## WP6. review-eval reviewer step selection
 Files: `scripts/review-eval/lib/reviewer.sh`, `scripts/review-eval/lib/extract-block.awk`, `scripts/review-eval/lib/extract-scalar.awk`, `scripts/review-eval/lib/step-env.awk`, `scripts/review-eval/lib/step-run.awk`, `tests/review_eval_test.sh`, `tests/fixtures/review-eval/workflow-two-pass.yml` (new). Depends on: nothing.
