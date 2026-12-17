@@ -38,7 +38,12 @@ cat >"$TMP/fakebin/mv" <<'FAKE'
 [ ! -f "$CTL/fail-mv" ] || { echo "mv: injected failure" >&2; exit 1; }
 exec /bin/mv "$@"
 FAKE
-chmod +x "$TMP/fakebin/cp" "$TMP/fakebin/mv"
+cat >"$TMP/fakebin/sleep" <<'FAKE'
+#!/bin/bash
+[ ! -f "$CTL/instant-timeout" ] || [ "$1" != 99 ] || exit 0
+exec /bin/sleep "$@"
+FAKE
+chmod +x "$TMP/fakebin/cp" "$TMP/fakebin/mv" "$TMP/fakebin/sleep"
 export PATH="$TMP/fakebin:$PATH"
 
 SKILL_REL=.claude/skills/verify-app
@@ -428,6 +433,16 @@ check "result fail after a timeout" eq "$(rj .result)" fail
 new_repo
 DNW_VERIFY_TIMEOUT=1 run --feature "x"
 check "default timeout is read from DNW_VERIFY_TIMEOUT" eq "$RC" 0
+noisy=0 wrong=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  new_repo
+  touch "$CTL/sleep-drive" "$CTL/instant-timeout"
+  run --feature "races" --timeout 99
+  [ -z "$ERR" ] || noisy=$((noisy + 1))
+  [ "$RC" -eq 1 ] || wrong=$((wrong + 1))
+done
+check "a timeout that fires at once never prints job noise (20 runs)" eq "$noisy" 0
+check "a timeout that fires at once always exits 1 (20 runs)" eq "$wrong" 0
 
 echo "-- dirty tree and feature text"
 new_repo
