@@ -22,6 +22,8 @@
 - [ ] feat-36 follow-up: spec the `claude/agents/` and `bin/team-*` surfaces in `openspec/specs/` when the change is archived, and update the "not yet specified" list in `CLAUDE.md`.
 - [ ] feat-37 follow-up: archive `feat-36-software-team` before `feat-37-team-question`; the feat-37 delta modifies requirements feat-36 adds, so archiving feat-37 first fails.
 - [ ] feat-39 follow-up: archive `feat-37-team-question` before `feat-39-team-topic-scope`; the feat-39 Zero-token status text carries feat-37's question wording, so the other order drops it.
+- [ ] feat-42 follow-up: fold `window_days` and `projects_dir` into `config.json` (the config tables in `bin/team-lib.sh` are free now that feat-39 has merged) and drop `miner.json`.
+- [ ] feat-42 follow-up: draft issues carry a `/correct` shape but no proposed test file; have the miner name the file path of the failing check once classes are stable.
 - [ ] feat-41 follow-up: after feat-40 lands, add the `claude-review` policy rule that blocks a behaviour-changing engineer PR with no verify receipt in its `## Proof` (and looks twice at a PR that edits a verify skill and carries its receipt). Not in feat-41: it touches `scripts/claude-review-*` and the workflows.
 - [ ] feat-41 follow-up: a verify skill in every deployable repo; the `verify coverage` section of `team-status --coverage` and the chief hook lists the gaps.
 - [ ] feat-48 follow-up: on a host, run one engineer on a repo with a `.claude/team.json` and a denied command, and confirm that the user-level hooks load next to `--settings` and that `permission_denials` has the documented shape (written from the docs: `claude` could not be started in the sandbox the change was built in).
@@ -29,3 +31,7 @@
 - [ ] feat-48 follow-up: archive `feat-41-verify-receipts` before `feat-48-eng-permissions`; both add requirements to `software-team`.
 - [ ] feat-48 follow-up: redraw `docs/diagrams/software-team` with the diagram-design plugin: a dispatcher proof gate (declared checks, comment check) sits between the engineer's PR and the review; a failing gate ends `blocked` with `needs-human`.
 - [ ] feat-48 follow-up: run the proof gate with real `bwrap` on a host and a real Go or Node repo: a check that writes outside the worktree, the scratch home, the temporary directories or the cache locations fails with a read-only error and needs its directory added to `gate_sandbox`. The argument shape was run by hand on Linux; the tests use a fake `bwrap`.
+- [ ] feat-46 follow-up (feat-47): the librarian promotes entries from the chief's `knowledge.staging_file` into notes with a `last_verified` date; until then staged facts wait for the owner.
+- [ ] feat-46 follow-up: feat-45's `chief-answer` agent calls `team_knowledge_search` from `bin/team-lib.sh` and fences its output with `team_fenced_file`; it must not read the staging file as an answer.
+- [ ] feat-46 follow-up: the owner adds `knowledge` to the private `config.json` (see `docs/team.md#knowledge`), then runs `dnw-apply` so `chief.md`, the two hooks and `team-knowledge` are installed.
+- [ ] feat-46 follow-up: add the chief knowledge flow (search, scoped write guard, staging file, `after_write`) to `docs/diagrams/software-team*` with the diagram-design plugin.

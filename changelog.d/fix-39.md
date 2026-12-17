@@ -1,0 +1,1 @@
+Enforce the file-edit and email-send permission rules: drop the `Write(path)` rules Claude Code never matches (their `Edit(path)` twins already guard), deny sending mail through the claude.ai Gmail connector, and fail the test on a rule Claude Code ignores.

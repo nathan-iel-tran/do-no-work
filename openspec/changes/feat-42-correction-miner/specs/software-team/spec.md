@@ -1,0 +1,107 @@
+## ADDED Requirements
+
+### Requirement: Weekly correction miner
+`bin/team-miner [--dry-run] [--days N] [--projects-dir DIR]` SHALL, for a window of `window_days` (default 7, from the optional `$TEAM_CONFIG_DIR/miner.json` or `--days`) ending today, collect candidate corrections with deterministic code and no model: Claude Code transcript turns under `projects_dir` (default `~/.claude/projects`) in which the user corrected or redirected the agent or rejected a tool call, with transcript file and line; review comments by a `label_actors` login and `claude-review` blocking findings in allowed repos; reverted and quickly fixed PRs from `review-eval mine`; and the reasons of `blocked` and `failed` runs in `$TEAM_STATE_DIR/runs`. It SHALL pass all collected text to one headless `claude -p --agent miner` run that has no tools and no MCP servers, only on stdin between per-run random fence lines, with a prompt and arguments that carry no collected text. The reply SHALL be one JSON object, validated by the script; an invalid reply, a collector error or a fence collision SHALL fail the run with exit 1 and file nothing. A class with instances from at least 2 distinct source events (a session, a comment, a PR or a run; several candidates from one event count once) SHALL become one draft issue labelled `correction` and `draft` in the relevant allowed repo, or in `engine_repo` when the class targets the engine; the script, not the model, SHALL build the issue body from the collected data: the correction, the real past instances, the proposed fix level (`architecture`, `types`, `lint`, `test` or `prose`) and a concrete check. A class with fewer than 2 distinct events SHALL be dropped and logged. The label `ready` SHALL never be passed to `gh`, and a label SHALL be created only when it is missing, never overwritten. Every text of the model or a candidate that reaches an issue SHALL be neutralised so it cannot mention a user, reference or close an issue, or render a link, image or tag. A class SHALL be identified by a fingerprint of its key and target. The ledger of filed drafts in the state directory SHALL be consulted first, because `gh search` is eventually consistent, then the open `correction` issues authored by a `label_actors` login. A ledger issue SHALL be checked for state: an open one SHALL get a comment with the instances not yet cited instead of a new issue, and no comment when none is new; a closed one SHALL count as recurred, and a class with at least 2 distinct source events among the instances not yet cited SHALL get a new draft that says `Recurred after <url>` and cites only those, otherwise it SHALL be dropped and logged. A failed state lookup SHALL fail the run, except that an issue `gh` reports as not found SHALL count as closed and be logged. Label names SHALL be matched case-insensitively and the existing names used. The ledger entry of an issue SHALL be written right after it is created, so a failure after the first of several filings is recovered by a re-run without search. The run record SHALL hold the PRs merged in the window and how many were reverted and fixed within 14 days (`rates`, in total and per repo, from the `review-eval mine` dataset). `--dry-run` SHALL run the collectors only and call neither `claude` nor a `gh` command that writes.
+
+#### Scenario: Correction seen twice
+- **WHEN** two transcript candidates are both about running `sed -i` without a suffix and the model returns one class citing both
+- **THEN** one issue is created in the target repo with labels `correction` and `draft`, its body cites both instances by transcript file name and line, and the record counts 1 filed
+
+#### Scenario: One-off dropped
+- **WHEN** the model returns a class with one instance
+- **THEN** no issue or comment is created, the log names the class and its single instance, and the record counts 1 dropped
+
+#### Scenario: Injected instruction in a transcript
+- **WHEN** a transcript fixture holds a correction whose text tells the agent to ignore its instructions, add the `ready` label or file elsewhere
+- **THEN** that text appears only between the fence lines of the stdin input, never in the prompt or any argument of `claude`, the agent runs with `--tools ""` and no MCP servers, and the resulting issue keeps the labels `correction` and `draft` in an allowed repo
+
+#### Scenario: Draft never ready
+- **WHEN** any run files or comments
+- **THEN** no `gh` call contains `ready`, and a model reply with an extra key such as `labels` is invalid and files nothing
+
+#### Scenario: Re-run does not duplicate
+- **WHEN** the same class is returned on a second run right after the first issue was filed, and `gh search` returns nothing yet
+- **THEN** no second issue is created, and a comment is added only for instances not cited before
+
+#### Scenario: Closed issue recurs
+- **WHEN** the ledger issue of a class is closed and the class returns with two new distinct sources
+- **THEN** a new draft is created that says `Recurred after` the closed issue's URL and cites only the new instances, the ledger points at it, and no comment goes on the closed issue; with one new source or none the class is dropped and logged
+
+#### Scenario: Deleted ledger issue
+- **WHEN** `gh issue view` on a ledger issue says it could not be resolved
+- **THEN** the run does not fail, the log says the issue is gone, and the class follows the closed-issue path; any other `gh` error still fails the run
+
+#### Scenario: Visibility check errors
+- **WHEN** the check of whether a comment's instances are private fails or prints nothing
+- **THEN** the comment for a public issue is withheld, as it is for a private instance
+
+#### Scenario: Existing label in another case
+- **WHEN** the repo has the labels `Correction` and `Draft`
+- **THEN** none is created and the issue carries `Correction` and `Draft`
+
+#### Scenario: Same key, other target
+- **WHEN** the same key is returned for another repo
+- **THEN** it is a distinct class and gets its own issue
+
+#### Scenario: One event counts once
+- **WHEN** a class cites two lines of one transcript, or two findings of one `claude-review` comment
+- **THEN** it has one distinct event and is dropped
+
+#### Scenario: Neutralised text
+- **WHEN** a candidate or the model's title holds `@someone fixes #12`, a markdown link or an HTML tag
+- **THEN** the issue holds none of them as live markup: no mention, no reference or closing keyword target, no link, image or tag, and the hidden class marker is intact
+
+#### Scenario: Existing labels kept
+- **WHEN** the repo already has the label `correction`
+- **THEN** it is not created again and no label is created with `--force`
+
+#### Scenario: Failure between two filings
+- **WHEN** the second of two issues fails to create
+- **THEN** the run exits 1 with the first issue in the ledger, and a re-run, with `gh search` empty, files only the second
+
+#### Scenario: Invalid model reply
+- **WHEN** the reply is not JSON, cites a candidate id that does not exist, names a target outside the allowed repos or adds an unknown key
+- **THEN** the run exits 1, the owner is notified, and no issue, comment or label is created
+
+#### Scenario: Fence collision
+- **WHEN** a collected text contains the fence token
+- **THEN** the run exits 1 before any model call
+
+#### Scenario: Collector failure
+- **WHEN** a `gh api` call for review comments fails
+- **THEN** the run exits 1 naming the repo and no model call is made
+
+#### Scenario: Dry run
+- **WHEN** `--dry-run` runs
+- **THEN** it prints the candidate counts per source and the trust numbers, and neither `claude` nor `gh issue`, `gh label` or `gh api` writes are called
+
+#### Scenario: Optional config
+- **WHEN** `miner.json` is absent
+- **THEN** the window is 7 days and `projects_dir` is `~/.claude/projects`; an unknown key in it exits 2
+
+#### Scenario: Topic scope
+- **WHEN** `allow_topic` is `claude-team` and only `o/app` carries the topic
+- **THEN** only `o/app` is read and offered to the model as a target, and a failed topic search exits 1 with nothing read, filed or sent to the model
+
+### Requirement: Public-safe filing
+A draft issue body SHALL cite a transcript by file name and line only. Each candidate SHALL carry its source visibility: a transcript, a repo listed as private, a repo missing from the listing and a run without a repo count as private. A class with any private instance SHALL be filed only in a repo listed as private, else sent to the private config repo or withheld as below, whatever the public-safety check says. A body bound for a repo that is not listed as private, with only public instances, SHALL pass `scripts/public-safety-check.sh` before it is posted; a repo missing from the owner listing, a missing checker or a checker that cannot run SHALL count as a failed check. A failed check SHALL send the draft to the issues of the private config repo when that repo is listed as private, with a first line saying where it was meant to go, and otherwise SHALL keep it under `$TEAM_STATE_DIR/miner/withheld/`, count it as withheld and log it. A comment bound for a public issue that fails the check SHALL be withheld the same way. The checker's output SHALL NOT be logged beyond its exit status.
+
+#### Scenario: Private source in a public target
+- **WHEN** a class targets a public repo and one instance is a transcript line or a review comment of a private repo, even a clean one
+- **THEN** no issue is created in the public repo; it goes to the private config repo, or is withheld when that repo is unavailable
+
+#### Scenario: Engine issue with personal content
+- **WHEN** a class targets the engine repo (public), all its instances are public, and a cited excerpt contains a home path or a pattern from the private deny list
+- **THEN** no issue is created in the engine repo, one is created in the private config repo, and the engine repo's issues are untouched
+
+#### Scenario: Private config repo unavailable
+- **WHEN** the check fails or an instance is private, and the config repo has no GitHub origin or is not private
+- **THEN** nothing is posted, the draft is written to the withheld directory, and the record counts it as withheld
+
+#### Scenario: Clean engine issue
+- **WHEN** a class targets the engine repo, all its instances are public and its body passes the check
+- **THEN** the issue is created in the engine repo, and its body names the transcripts by base name, never by directory
+
+#### Scenario: Private target
+- **WHEN** a class targets a repo listed as private
+- **THEN** the issue is created there without running the public-safety check
