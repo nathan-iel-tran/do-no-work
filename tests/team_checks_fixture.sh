@@ -257,6 +257,25 @@ fx_remote_file() {
   rm -rf "$work"
 }
 
+fx_team_json() {
+  local src="$1" work n i name run
+  work="$FAKE/work-team-$RANDOM"
+  git clone -q "$FAKE/remotes/o__app.git" "$work"
+  mkdir -p "$work/.claude" "$work/scripts"
+  n="$(jq '(.checks // []) | length' <<<"$src")"
+  for ((i = 0; i < n; i++)); do
+    name="$(jq -r ".checks[$i].name" <<<"$src")"
+    run="$(jq -r ".checks[$i].run" <<<"$src")"
+    printf '#!/bin/bash\n%s\n' "$run" >"$work/scripts/$name.sh"
+    chmod +x "$work/scripts/$name.sh"
+  done
+  jq -c 'if has("checks") then .checks |= map(.run = "./scripts/\(.name).sh") else . end' <<<"$src" >"$work/.claude/team.json"
+  git -C "$work" add -A
+  git -C "$work" commit -q -m "add team.json and check scripts"
+  git -C "$work" push -q origin HEAD:main
+  rm -rf "$work"
+}
+
 fx_new_env() {
   N=$((N + 1))
   T="$TMP/e$N"

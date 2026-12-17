@@ -12,7 +12,7 @@ labels_of() { jq -r '[.labels[].name] | sort | join(",")' "$FAKE/gh/issues/$KEY.
 pr_comment() { cat "$FAKE/gh/prs/o__app__34.comment.txt" 2>/dev/null || true; }
 clog() { cat "$TEAM_STATE_DIR/runs/$KEY.checks.log" 2>/dev/null || true; }
 result_of() { rec $KEY ".checks.results[] | select(.name == \"$1\") | .$2"; }
-team_json() { fx_remote_file o/app .claude/team.json "$1"; }
+team_json() { fx_team_json "$1"; }
 cachedir() { printf '%s/cache/%s' "$TEAM_STATE_DIR" "$KEY"; }
 strict_env() {
   fx_new_env
