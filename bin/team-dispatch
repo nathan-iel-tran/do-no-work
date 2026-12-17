@@ -769,7 +769,7 @@ post_chief_answer() {
   if ! rec_err="$(team_record "$key" '.status = "answered" | .questions = $q | .question = $t | .answer_comment = $c | .answer_text = $a | .ended = $e
       | .chief_log = ((.chief_log // []) + [{at: $e, outcome: "answered", comment: $c}])' \
     --argjson q "$((asked + 1))" --arg t "$(clean "$(cat "$SCRATCH/question.txt")" 300)" --argjson c "$cid" \
-    --arg a "$(cat "$CHIEF_DIR/answer.safe")" --arg e "$(now)" 2>&1)"; then
+    --arg a "$(cat "$CHIEF_DIR/answer.txt")" --arg e "$(now)" 2>&1)"; then
     unrecorded "$key" "chief answer" "$(printf '%s\n' "$GH_OUT" | tail -n 1)" "$(clean "$rec_err" 300)"
     return 1
   fi

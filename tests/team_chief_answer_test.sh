@@ -584,15 +584,29 @@ check "defang answer: posted as an answer" eq "$(comment_count o/app 1 '## team 
 check "defang answer: no mention, issue reference, URL, link, image or tag is live" defanged "$(last_comment o/app 1)"
 check "defang answer: the words survive" has "$(last_comment o/app 1)" 'evil.example'
 check "defang answer: the mention is broken with a zero width space" has "$(last_comment o/app 1)" "Ping @${ZW}octocat"
-check "defang answer: the engineer got the posted text" wait_for test -s "$(wt1)/.claude/team/answer.md"
-check "defang answer: answer.md has no live form" defanged "$(sed '1,/^From chief of staff:/d' "$(wt1)/.claude/team/answer.md")"
-check "defang answer: answer.md holds the same broken mention" file_has "Ping @${ZW}octocat" "$(wt1)/.claude/team/answer.md"
+check "defang answer: the engineer got an answer" wait_for test -s "$(wt1)/.claude/team/answer.md"
+check "defang answer: answer.md holds the raw answer" file_has 'Ping @octocat and @org/team now. Fixes #12' "$(wt1)/.claude/team/answer.md"
+check "defang answer: answer.md has no zero width space" file_lacks "$ZW" "$(wt1)/.claude/team/answer.md"
 new_env
 export FAKE_CLAUDE_MODE=ask-then-hold FAKE_QUESTION='Keep the old column order?' FAKE_CHIEF_ANSWER='Use @types/node 20, see packages/a#1 or (#4) and a plain sentence.'
 trusted_issue o/app 1 ready
 ask_round
 check "defang answer: an ordinary answer keeps its words" has "$(last_comment o/app 1)" 'a plain sentence.'
 check "defang answer: an ordinary answer is still defanged" defanged "$(last_comment o/app 1)"
+check "defang answer: the comment does not hold the package name raw" lacks "$(last_comment o/app 1)" '@types/node'
+check "defang answer: the engineer gets the package name byte-exact" wait_for file_has 'Use @types/node 20, see packages/a#1 or (#4)' "$(wt1)/.claude/team/answer.md"
+new_env
+export FAKE_CLAUDE_MODE=ask-then-hold FAKE_QUESTION='Keep the old column order?' FAKE_CHIEF_ANSWER='Run http://localhost:3000 and use Array<T> with @Override.'
+trusted_issue o/app 1 ready
+tick
+wait_run o__app__1
+live_run o/other 9
+tick
+check "defang answer: the record holds the raw answer" eq "$(rec o__app__1 .answer_text)" 'Run http://localhost:3000 and use Array<T> with @Override.'
+check "defang answer: the posted comment is defanged" defanged "$(last_comment o/app 1)"
+free_slot o/other 9
+tick
+check "defang answer: the resumed engineer gets the raw answer" wait_for file_has 'Run http://localhost:3000 and use Array<T> with @Override.' "$(wt1)/.claude/team/answer.md"
 new_env
 export FAKE_CLAUDE_MODE=question FAKE_QUESTION='Keep the old column order?' FAKE_CHIEF_MODE=escalate
 export FAKE_CHIEF_REASON=$'Ask @octocat now; fixes #9 and o/other#2, see https://evil.example/r or [x](https://evil.example) <script>x</script> www.evil.example'
