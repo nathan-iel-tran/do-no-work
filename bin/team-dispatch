@@ -210,6 +210,24 @@ begin_record() {
     --arg r "$repo" --argjson n "$n" --arg s "$(now)" --arg w "$wt" --arg mode "$mode"
 }
 
+denial_hint() {
+  local key="$1" denials hint
+  denials="$(rec_get "$key" '(.denials // []) | tojson')" || return 0
+  [ "$denials" != '[]' ] || return 0
+  hint="$(team_denials_hint "$denials" "$(rec_get "$key" '.allowed_tools // ""')" "$DENY_RULES")" || return 0
+  [ -z "$hint" ] || printf '\n\n%s' "$hint"
+}
+
+record_denials() {
+  local key="$1" denials
+  denials="$(team_denials_parse "$RUNS/$key.log")" || { err "$key: cannot read the denials from the log"; return 0; }
+  if [ "$denials" = '[]' ]; then
+    team_record "$key" 'del(.denials)' || err "$key: cannot clear the denials"
+    return 0
+  fi
+  team_record "$key" '.denials = $d' --argjson d "$denials" || err "$key: cannot record the denials"
+}
+
 hand_to_human() {
   local key="$1" status="$2" reason="$3" repo n text
   repo="$(rec_get "$key" '.repo // ""')" || return 1
@@ -222,7 +240,7 @@ hand_to_human() {
   if ! gh_run issue edit "$n" -R "$repo" --add-label needs-human --remove-label claimed:eng; then
     err "$repo#$n: cannot label needs-human: $GH_ERR"
   fi
-  text="Team dispatcher: run $status${reason:+: $(clean "$reason" 300)}. Log: $key.log"
+  text="Team dispatcher: run $status${reason:+: $(clean "$reason" 300)}. Log: $key.log$(denial_hint "$key")"
   if ! gh_run issue comment "$n" -R "$repo" --body "$text"; then
     err "$repo#$n: cannot comment: $GH_ERR"
   fi
@@ -446,6 +464,7 @@ finalize_run() {
   local key="$1" repo wt rc
   repo="$(rec_get "$key" '.repo // ""')" || return 1
   wt="$(rec_get "$key" '.worktree // ""')" || return 1
+  record_denials "$key"
   if [ ! -f "$RUNS/$key.exit" ]; then
     conclude "$key" failed "run ended without an exit status"
   else
@@ -729,6 +748,60 @@ write_answers() {
   fence_into "$SCRATCH/answer.txt" "$wt/.claude/team/answer.md" answer
 }
 
+load_team_checks() {
+  local key="$1" repo="$2" mode="$3" clone="$REPOS/$2" out="$RUNS/$1.declared" rc=0 hooks=false
+  if [ "$mode" != new ]; then prepare_clone "$repo" || return 1; fi
+  team_checks_read "$clone" "$DENY_RULES" "$out" 2>"$SCRATCH/checks.err" || rc=$?
+  case "$rc" in
+    0 | 3) ;;
+    *)
+      FAIL_REASON="$(clean "$(cat "$SCRATCH/checks.err")" 300)"
+      return 1
+      ;;
+  esac
+  if git -C "$clone" cat-file -e "origin/HEAD:.pre-commit-config.yaml" 2>/dev/null; then hooks=true; fi
+  if ! jq -c --argjson h "$hooks" '. + {precommit: $h}' "$out" >"$out.tmp" || ! mv "$out.tmp" "$out"; then
+    FAIL_REASON="cannot store the declared checks"
+    return 1
+  fi
+  team_record "$key" '.declared = {declared: $d[0].declared, checks: [$d[0].checks[].name]}' --slurpfile d "$out" || {
+    FAIL_REASON="cannot record the declared checks"
+    return 1
+  }
+  if [ "$rc" -eq 3 ]; then
+    team_log "$repo: no declared checks (no .claude/team.json on the default branch)"
+  else
+    team_log "$repo: declared checks: $(jq -r '[.checks[].name] | join(", ")' "$out")"
+  fi
+}
+
+install_git_hooks() {
+  local key="$1" wt="$2" rc=0 msg
+  [ "$(jq -r '.precommit' "$RUNS/$key.declared")" = true ] || return 0
+  msg="$(cd "$wt" && pre-commit install 2>&1)" || rc=$?
+  case "$rc" in
+    0) ;;
+    127) FAIL_REASON="pre-commit is not installed"; return 1 ;;
+    *) FAIL_REASON="pre-commit install failed: $(clean "$msg" 300)"; return 1 ;;
+  esac
+}
+
+compose_tools() {
+  local key="$1" rule out="$2"
+  while IFS= read -r rule; do
+    [ -n "$rule" ] || continue
+    case " $out " in *" $rule "*) continue ;; esac
+    out="$out $rule"
+  done <<<"$(jq -r '(.allow + .derived + (if .precommit then ["Bash(pre-commit:*)"] else [] end))[]' "$RUNS/$key.declared")"
+  printf '%s' "$out"
+}
+
+checks_prompt() {
+  jq -r 'if (.checks | length) == 0 then "No checks are declared for this repo: run its own test and lint commands for what you touched and paste their raw output under ## Proof."
+    else "Declared checks. Run every one before you open the PR and paste the raw output under ## Proof:\n" + ([.checks[] | "- \(.name): \(.run)"] | join("\n")) end
+    + "\nNever bypass a git hook (no --no-verify). When a command you need is denied, write blocked with the exact command instead of working around it."' "$RUNS/$1.declared"
+}
+
 write_settings() {
   jq -n --argjson deny "$DENY_RULES" \
     '{permissions: {deny: $deny}, hooks: {PostToolUse: [{hooks: [{type: "command", command: "bash ~/.claude/hooks/team-context-budget.sh"}]}]}}' \
@@ -761,13 +834,16 @@ spawn_run() {
   local key="$1" repo="$2" n="$3" wt="$4" mode="$5" tools pid
   tools="$(team_cfg '.eng_allowed_tools | join(" ")')" || { FAIL_REASON="cannot read eng_allowed_tools"; return 1; }
   [ -n "$tools" ] || tools="$DEFAULT_TOOLS"
+  tools="$(compose_tools "$key" "$tools")"
+  team_record "$key" '.allowed_tools = $t' --arg t "$tools" || { FAIL_REASON="cannot record the allowed tools"; return 1; }
   rm -f "$RUNS/$key.exit" "$wt/.claude/team/result.json" "$wt/.claude/team/budget-warned"
   [ "$mode" = answer ] || rm -f "$wt/.claude/team/answer.md"
   printf '== %s start%s\n' "$(now)" "$([ "$mode" = new ] || echo " ($mode resume)")" >>"$RUNS/$key.log"
   env DNW_TEAM_ROLE=eng TEAM_KEY="$key" bash -c "$RUNNER" team-run "$wt" "$RUNS/$key.exit" \
     claude -p --agent eng --permission-mode dontAsk --allowedTools "$tools" \
     --settings "$wt/.claude/team/settings.json" --output-format json \
-    "$(eng_prompt "$repo" "$n" "$FENCE" "$mode")" >>"$RUNS/$key.log" 2>&1 </dev/null &
+    "$(eng_prompt "$repo" "$n" "$FENCE" "$mode")
+$(checks_prompt "$key")" >>"$RUNS/$key.log" 2>&1 </dev/null &
   pid=$!
   printf '%s\n' "$pid" >"$RUNS/$key.pid" || {
     FAIL_REASON="cannot write the pid file"
@@ -786,7 +862,8 @@ launch() {
     conclude "$key" failed "$mode worktree is missing"
     return 1
   fi
-  if ! { write_issue_file "$wt" && write_settings "$wt" && write_answers "$wt" "$mode" && spawn_run "$key" "$repo" "$n" "$wt" "$mode"; }; then
+  if ! { load_team_checks "$key" "$repo" "$mode" && { [ "$mode" != new ] || install_git_hooks "$key" "$wt"; } &&
+    write_issue_file "$wt" && write_settings "$wt" && write_answers "$wt" "$mode" && spawn_run "$key" "$repo" "$n" "$wt" "$mode"; }; then
     conclude "$key" failed "$FAIL_REASON"
     return 1
   fi
@@ -993,7 +1070,7 @@ gc_one() {
     err "$key: safe-worktree-remove refused: $(clean "$msg" 300)"
     return 0
   fi
-  rm -f "$RUNS/$key.json" "$RUNS/$key.pid" "$RUNS/$key.exit" "$RUNS/$key.approved"
+  rm -f "$RUNS/$key.json" "$RUNS/$key.pid" "$RUNS/$key.exit" "$RUNS/$key.approved" "$RUNS/$key.declared"
   team_log "$key: worktree removed and record dropped"
 }
 

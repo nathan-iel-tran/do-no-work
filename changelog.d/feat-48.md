@@ -1,0 +1,1 @@
+Let a repo declare its checks and extra allowed commands in `.claude/team.json` (read from the default branch), grant the engineer exactly those commands, install pre-commit hooks in its worktree, and record denied commands with the `allow` rule to add; engineers keep comments out of their diffs.

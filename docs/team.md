@@ -13,6 +13,7 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 - [Choose the repos](#choose-the-repos)
 - [Day to day](#day-to-day)
 - [Verify receipts](#verify-receipts)
+- [Checks and permissions](#checks-and-permissions)
 - [Security model](#security-model)
 - [Move to another host](#move-to-another-host)
 - [Files](#files)
@@ -99,6 +100,31 @@ Verification is the loop: an engineer that cannot run the app can only claim its
 - **Coverage.** `team-status --coverage` lists each in-scope repo as `with`, `without` or `unknown` verify skill (one `gh api` contents lookup per repo; an API error is `unknown`, never a guess). The chief hook shows the repos without one under `verify coverage` as candidate issues; the chief mentions them to you and files one only when you agree.
 - **Limits.** A receipt proves what the repo's own verify scripts prove, and the engineer's PR can edit them. A review rule that requires a receipt on behaviour changes is a separate follow-up.
 
+## Checks and permissions
+
+An engineer runs with `--permission-mode dontAsk` and an explicit `--allowedTools` list: a command that is not on the list is denied at once and the run never waits on a prompt. A repo whose checks need `pnpm`, `cargo`, `docker compose` or `golangci-lint` declares them, so the engineer can run exactly those and the dispatcher knows what "done" means.
+
+- **Declare.** Commit `.claude/team.json` to the repo's default branch (examples for [Go](../examples/team/team-json/go.json), [Node](../examples/team/team-json/node.json) and [Python](../examples/team/team-json/python.json)):
+
+  ```json
+  {
+    "checks": [
+      {"name": "test", "run": "go test ./..."},
+      {"name": "lint", "run": "golangci-lint run", "timeout": 600}
+    ],
+    "allow": ["Bash(docker compose:*)"]
+  }
+  ```
+
+  `checks` are the repo's definition of done: up to 12, each a name (`a-z`, digits, `_`, `-`) and a one-line command, with an optional `timeout` in seconds (1 to 3600, default 900). `allow` is up to 40 extra `Bash(...)` rules.
+- **What the engineer gets.** The default list, plus your `allow` rules, plus one rule per command of every check, derived from its first words (`go test ./...` gives `Bash(go test:*)`, `golangci-lint run` gives `Bash(golangci-lint run:*)`, `cd web && npm test` gives one rule per part). With `eng_allowed_tools` set, that list replaces the default one and the repo's rules are added to it. When the repo has a `.pre-commit-config.yaml` the dispatcher runs `pre-commit install` in the new worktree (a missing `pre-commit` or a failed install fails the run before any model call) and allows `Bash(pre-commit:*)`.
+- **Read from the default branch.** The dispatcher reads the file from its clone cache at the start of each run, never from the engineer's worktree, so an engineer that edits it widens nothing for that run. A change reaches the next run once a person merges it.
+- **Strict.** An invalid file fails the run with `invalid .claude/team.json: <problem>` in the `needs-human` comment, and is never ignored. Refused: unknown keys, over-long or multi-line commands, `Bash(*)` and any rule that starts with a wildcard, `rm`, `sudo`, `curl`, `ssh` and the other barred commands, a shell wrapper (`bash`, `sh`, `env`, `xargs`...) with a wildcard straight after it, a rule that overlaps a deny rule (`gh api`, `gh pr merge`, `git push --force`, `git push origin main`...), a check that cannot be turned into a rule (`$(...)`, backticks, subshells; move it into a script and declare the script), and a check named `comments`. No file means the default list, and the run says `no declared checks`.
+- **Hooks always run.** Your user-level hooks (autonomy dial, push guard, merge gate, secrets) load in every engineer run: the dispatcher never passes `--bare` or `--setting-sources`, and `--settings` adds the per-run file on top of the user file instead of replacing it ([Claude Code settings](https://code.claude.com/docs/en/settings#settings-precedence)). Git hooks run on every commit, `--no-verify` is forbidden in the prompt and blocked by the guard hooks.
+- **Why `dontAsk` and not `auto`.** Auto mode drops broad allow rules such as package-manager runs, asks a classifier model about each command (so a command can pass today and be blocked tomorrow), pauses after repeated blocks and needs a supported model ([Permission modes](https://code.claude.com/docs/en/permission-modes)). `bypassPermissions` switches the deny list off. Neither is used.
+- **Denied commands are visible.** The dispatcher reads `permission_denials` from the run's JSON result and keeps the denied tool and command (never file content) in the run record. `team-status` shows `denied=N` and a `denied` line per run. When a run ends `blocked` or `failed` with denials, the `needs-human` comment names the denied commands and the exact rules to add to the `allow` array of `.claude/team.json`. Open a PR on the repo with them. The dispatcher never adds a rule itself.
+- **Not a sandbox.** `allow` rules and check commands run code from the repo being built, the trust `make`, `npm` and `go` already have. The file is reviewed in the repo's own PR flow, which is the control.
+
 ## Security model
 
 Anyone can open an issue or add text to one in a public repo, so label presence is never trusted.
@@ -123,6 +149,7 @@ Copy the config directory, install this repo, run `claude setup-token` there and
 |---|---|
 | [`bin/team-dispatch`](../bin/team-dispatch), [`team-librarian`](../bin/team-librarian), [`team-status`](../bin/team-status), [`team-schedule`](../bin/team-schedule) | The four commands, [cards](scripts.md#team-dispatch) |
 | [`bin/dnw-verify`](../bin/dnw-verify) | The verify runner an engineer calls, [card](scripts.md#dnw-verify) |
+| [`examples/team/team-json/`](../examples/team/team-json) | `.claude/team.json` examples for a Go, a Node and a Python repo |
 | [`bin/team-lib.sh`](../bin/team-lib.sh) | Shared library they source |
 | [`claude/hooks/team-chief-context.sh`](../claude/hooks/team-chief-context.sh), [`team-context-budget.sh`](../claude/hooks/team-context-budget.sh) | The two hooks, [cards](hooks.md#team-chief-context) |
 | [`claude/agents/`](../claude/agents) | `chief`, `eng`, `librarian` |

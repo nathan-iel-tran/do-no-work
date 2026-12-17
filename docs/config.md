@@ -229,7 +229,7 @@ Settings for the [software team](team.md). Lives in your private config director
 | `librarian_at` | `02:30` | Librarian time, local `HH:MM` |
 | `context_window_tokens`, `handoff_ratio` | `200000`, `0.6` | An engineer hands off at ratio times window |
 | `max_run_minutes` | `90` | A run past this is killed and recorded `failed` |
-| `eng_allowed_tools` | `[]` | Replaces the default `--allowedTools` list when non-empty. Keep `Bash(dnw-verify:*)` in a custom list or the engineer cannot make a [verify receipt](team.md#verify-receipts) |
+| `eng_allowed_tools` | `[]` | Replaces the default `--allowedTools` list when non-empty. Keep `Bash(dnw-verify:*)` in a custom list or the engineer cannot make a [verify receipt](team.md#verify-receipts). A repo's [`allow` rules and declared checks](team.md#checks-and-permissions) are added to whichever list is used |
 | `memory_index`, `daily_log` | empty | Files the chief hook reads and the librarian appends to; `~/` is expanded |
 | `reindex_command` | empty | Run by the librarian after a push, with `bash -c` |
 | `stale_after_days` | `90` | Lessons older than this since `last_verified` are flagged `stale: true` |

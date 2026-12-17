@@ -668,3 +668,203 @@ team_verify_report() {
   cat "$dir/report.tsv"
   ! awk -F'\t' '$2 == "unknown" { found = 1 } END { exit !found }' "$dir/report.tsv"
 }
+
+_TEAM_HARD_DENY='["Bash(rm:*)","Bash(sudo:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git push --force:*)","Bash(gh pr merge --admin:*)"]'
+_TEAM_CHECKS_MAX_BYTES=20000
+
+_TEAM_CHECKS_DEFS='
+def barred: ["rm","sudo","su","doas","curl","wget","ssh","scp","nc","ncat","socat"];
+def wrappers: ["bash","sh","zsh","dash","ksh","env","eval","exec","xargs","nohup","timeout","command","builtin"];
+def listed($l; $x): any($l[]; . == $x);
+def words: split(" ") | map(select(length > 0));
+def cmdtext: sub("^Bash\\("; "") | sub("\\)$"; "") | sub(":\\*$"; "") | sub(" ?\\*$"; "");
+def dedupe: reduce .[] as $r ([]; if listed(.; $r) then . else . + [$r] end);
+def overlap($c; $d): ($c | startswith($d)) or ($d | startswith($c));
+def rule_problem($deny):
+  . as $r
+  | if type != "string" then "rule \(tojson) is not a string"
+    elif ($r | test("^Bash\\([A-Za-z0-9_./][A-Za-z0-9_./:*=@+ -]*\\)$") | not) then "\($r): must be Bash(<command>) with a command word first and only letters, digits, _ . / : * = @ + - and space"
+    elif ($r | length) > 106 then "\($r): at most 100 characters between the brackets"
+    else
+      ($r | cmdtext) as $c
+      | ($c | words) as $w
+      | ($w[0] | split("/") | last) as $p
+      | if listed(barred; $p) then "\($r): \($p) is not allowed in a repo rule"
+        elif listed(wrappers; $p) and ($w | length) < 2 then "\($r): \($p) needs a literal argument before any wildcard"
+        else ([$deny[] | select(. as $d | overlap($c; $d | cmdtext))] | first // null) as $hit
+          | if $hit != null then "\($r): overlaps the deny rule \($hit)" else null end
+        end
+    end;
+def lead: if length > 0 and (.[0] | test("^[A-Za-z_][A-Za-z0-9_]*=")) then .[1:] | lead else . end;
+def takew: if length > 0 and (.[0] | test("^[a-z][a-z0-9_-]*$")) then [.[0]] + (.[1:] | takew) else [] end;
+def derive_seg:
+  (words | lead) as $w
+  | if ($w | length) == 0 then error("empty command segment")
+    elif ($w[0] | test("^[A-Za-z0-9_./][A-Za-z0-9_./+-]*$") | not) then error("cannot derive a rule from \"\($w[0])\"")
+    elif ($w[0] | contains("/")) then "Bash(\($w[0]):*)"
+    else
+      (if listed(wrappers; $w[0]) then ($w[1:2] | map(select(test("^[A-Za-z0-9_./][A-Za-z0-9_./-]*$")))) else ($w[1:3] | takew) end) as $s
+      | "Bash(\(([$w[0]] + $s) | join(" ")):*)"
+    end;
+def segments: [splits("&&|\\|\\||;|\\|")];
+def derive_rules:
+  if test("\\$\\(|`|<\\(|>\\(") then error("cannot derive a rule from a command with command substitution")
+  else [segments[] | derive_seg] | dedupe end;
+def ref($i): "check \($i + 1)" + (if (.name | type) == "string" then " (\(.name))" else "" end);
+def run_problems($r; $deny):
+  if (.run | type) != "string" or (.run | length) < 1 or (.run | length) > 400 then "\($r): run must be a string of 1 to 400 characters"
+  elif (.run | explode | any(. < 32 or . == 127)) then "\($r): run must be a single line without control characters"
+  else (try (.run | derive_rules[] | rule_problem($deny) | select(. != null) | "\($r): \(.)") catch "\($r): \(.)") end;
+def check_problems($deny; $i):
+  if type != "object" then "check \($i + 1) is not an object"
+  else
+    ref($i) as $r
+    | (keys_unsorted[] as $k | select(listed(["name","run","timeout"]; $k) | not) | "\($r): unknown key \"\($k)\""),
+      (if (.name | type) != "string" or (.name | test("^[a-z0-9][a-z0-9_-]{0,31}$") | not) then "\($r): name must match ^[a-z0-9][a-z0-9_-]{0,31}$"
+       elif .name == "comments" then "\($r): the name comments is reserved for the built-in comment check" else empty end),
+      run_problems($r; $deny),
+      (if has("timeout") and ((.timeout | type) != "number" or .timeout != (.timeout | floor) or .timeout < 1 or .timeout > 3600) then "\($r): timeout must be an integer from 1 to 3600 seconds" else empty end)
+  end;
+def list_problems($deny):
+  if type != "array" then "checks must be an array"
+  elif length > 12 then "at most 12 checks"
+  else
+    . as $cs
+    | (range(0; length) as $i | $cs[$i] | check_problems($deny; $i)),
+      ([.[] | select(type == "object") | .name | strings] | group_by(.)[] | select(length > 1) | "duplicate check name \(.[0])")
+  end;
+def problems($deny):
+  if type != "object" then "top level must be a JSON object"
+  else
+    (keys_unsorted[] as $k | select(listed(["checks","allow"]; $k) | not) | "unknown key \"\($k)\""),
+    (if has("checks") then (.checks | list_problems($deny)) else empty end),
+    (if has("allow") then (.allow | if type != "array" then "allow must be an array" elif length > 40 then "at most 40 allow rules" else (.[] | rule_problem($deny) | select(. != null) | "allow: \(.)") end) else empty end)
+  end;
+'
+
+_TEAM_CHECKS_PARSE="$_TEAM_CHECKS_DEFS"'
+($deny + $hard) as $all
+| (first(problems($all)) // null) as $p
+| if $p != null then {error: $p}
+  else {declared: true,
+        checks: [(.checks // [])[] | {name, run, timeout: (.timeout // null)}],
+        allow: ((.allow // []) | dedupe),
+        derived: ([(.checks // [])[] | .run | derive_rules[]] | dedupe)}
+  end
+'
+
+_TEAM_CHECKS_SUGGEST="$_TEAM_CHECKS_DEFS"'
+($deny + $hard) as $all
+| $cmd
+| [segments[] | try derive_seg catch empty]
+| dedupe[]
+| select(rule_problem($all) == null)
+'
+
+team_checks_parse() {
+  local file="${1:-}" deny="${2:-[]}" size out err
+  if [ ! -f "$file" ]; then
+    echo "invalid .claude/team.json: $file does not exist" >&2
+    return 1
+  fi
+  size="$(wc -c <"$file" | tr -d ' ')"
+  if [ "$size" -gt "$_TEAM_CHECKS_MAX_BYTES" ]; then
+    echo "invalid .claude/team.json: larger than $_TEAM_CHECKS_MAX_BYTES bytes" >&2
+    return 1
+  fi
+  if ! jq -e . "$file" >/dev/null 2>&1; then
+    echo "invalid .claude/team.json: not valid JSON" >&2
+    return 1
+  fi
+  out="$(jq -c --argjson deny "$deny" --argjson hard "$_TEAM_HARD_DENY" "$_TEAM_CHECKS_PARSE" "$file")" || {
+    echo "team: checks: cannot evaluate .claude/team.json" >&2
+    return 2
+  }
+  err="$(jq -r '.error // empty' <<<"$out")"
+  if [ -n "$err" ]; then
+    echo "invalid .claude/team.json: $err" >&2
+    return 1
+  fi
+  printf '%s\n' "$out"
+}
+
+team_checks_suggest() {
+  local cmd="${1:-}" deny="${2:-[]}"
+  jq -nr --arg cmd "$cmd" --argjson deny "$deny" --argjson hard "$_TEAM_HARD_DENY" "$_TEAM_CHECKS_SUGGEST"
+}
+
+team_checks_read() {
+  local clone="${1:-}" deny="${2:-[]}" out="${3:-}" ref=origin/HEAD src rc=0
+  rm -f "$out"
+  if ! git -C "$clone" rev-parse --verify --quiet "$ref^{commit}" >/dev/null 2>&1; then
+    echo "cannot read the default branch of the clone cache" >&2
+    return 2
+  fi
+  if ! git -C "$clone" cat-file -e "$ref:.claude/team.json" 2>/dev/null; then
+    printf '{"declared":false,"checks":[],"allow":[],"derived":[]}\n' >"$out" || return 2
+    return 3
+  fi
+  if [ "$(git -C "$clone" cat-file -t "$ref:.claude/team.json")" != blob ]; then
+    echo "invalid .claude/team.json: not a file" >&2
+    return 1
+  fi
+  src="$out.src"
+  git -C "$clone" show "$ref:.claude/team.json" >"$src" || {
+    rm -f "$src"
+    echo "cannot read .claude/team.json from the default branch" >&2
+    return 2
+  }
+  team_checks_parse "$src" "$deny" >"$out.tmp" || rc=$?
+  rm -f "$src"
+  if [ "$rc" -ne 0 ]; then
+    rm -f "$out.tmp"
+    return "$rc"
+  fi
+  mv "$out.tmp" "$out"
+}
+
+_TEAM_DENIALS_PROGRAM='
+def entry:
+  select(type == "object")
+  | {tool: ((.tool_name // "unknown") | tostring | gsub("[[:cntrl:]]"; " ")),
+     detail: ((.tool_input | if type == "object" then (.command // .file_path // .path // .pattern // "") else "" end)
+              | tostring | gsub("[[:cntrl:]]"; " ") | .[0:300])};
+[inputs | fromjson? | (if type == "array" then .[] else . end)
+  | select(type == "object" and .type == "result")
+  | ((.permission_denials // []) | if type == "array" then .[] else empty end) | entry]
+| reduce .[] as $e ([]; if any(.[]; . == $e) then . else . + [$e] end)
+| .[0:20]
+'
+
+team_denials_parse() {
+  local log="${1:-}"
+  if [ ! -f "$log" ]; then
+    echo '[]'
+    return 0
+  fi
+  awk '/^== .* start/ { buf = ""; next } { buf = buf $0 "\n" } END { printf "%s", buf }' "$log" |
+    jq -Rnc "$_TEAM_DENIALS_PROGRAM"
+}
+
+team_denials_hint() {
+  local denials="${1:-[]}" allowed="${2:-}" deny="${3:-[]}" tool detail rule shown="" rules="" listed
+  while IFS=$'\t' read -r tool detail; do
+    [ -n "$tool" ] || continue
+    detail="$(printf '%s' "$detail" | tr '`' "'")"
+    shown="$shown- $tool: \`${detail:-no detail}\`"$'\n'
+    [ "$tool" = Bash ] || continue
+    while IFS= read -r rule; do
+      [ -n "$rule" ] || continue
+      case " $allowed " in *" $rule "*) continue ;; esac
+      case "$rules" in *"- \`$rule\`"*) continue ;; esac
+      rules="$rules- \`$rule\`"$'\n'
+    done <<<"$(team_checks_suggest "$detail" "$deny")"
+  done <<<"$(jq -r '.[0:10][] | [.tool, .detail] | @tsv' <<<"$denials")"
+  [ -n "$shown" ] || return 0
+  listed="Denied tool calls:"$'\n'"$shown"
+  if [ -n "$rules" ]; then
+    printf '%s\nAdd to the "allow" array of `.claude/team.json` on the default branch, through a normal PR:\n%s' "$listed" "$rules"
+  else
+    printf '%s\nNo allow rule is suggested: the commands match a hard deny, cannot be derived or are already allowed.\n' "$listed"
+  fi
+}

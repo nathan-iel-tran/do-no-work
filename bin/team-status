@@ -12,7 +12,8 @@
 #   a question run shows its question; questions=M appears once a run has asked
 #   order: running, question, handoff, blocked, failed, other, then the last 10 pr
 #   runs (all with --all), newest first within each group; then a questions line
-#   (open and asked) when any run asked, then the last librarian night
+#   (open and asked) when any run asked, then up to five lines of denied tool calls
+#   (denied=N on the run line), then the last librarian night
 #   age: time since start for a running run, since the end for the rest
 #   --json  print the records as one array, each with an "alive" boolean
 #
@@ -131,7 +132,8 @@ def age:
         else "\($d / 86400 | floor)d" end
     end;
 def asked: (.questions // 0) | if type == "number" then floor else 0 end;
-def counts: "runs=\(.runs // 0)" + (if asked > 0 then " questions=\(asked)" else "" end);
+def denied: (.denials // []) | if type == "array" then length else 0 end;
+def counts: "runs=\(.runs // 0)" + (if asked > 0 then " questions=\(asked)" else "" end) + (if denied > 0 then " denied=\(denied)" else "" end);
 def detail:
   (if .status == "failed" or .status == "blocked" then [.reason, .pr]
     elif .status == "question" then [.question, .reason]
@@ -190,6 +192,25 @@ print_questions() {
     return
   }
   [ -z "$line" ] || printf '%s\n' "$line"
+}
+
+# shellcheck disable=SC2016 # jq program: the dollar variables belong to jq
+DENIED_PROGRAM='
+def clean: tostring | gsub("[[:cntrl:]]"; " ");
+map(select(type == "object" and ((.denials // []) | type) == "array" and ((.denials // []) | length) > 0))
+| sort_by(.ended // .started // "") | reverse | .[0:5][]
+| "denied  \(if .repo != null and .issue != null then "\(.repo)#\(.issue)" else ._key end | clean)  "
+  + ([.denials[] | "\(.tool | clean): \(.detail | clean)"] | join("; ") | .[0:200])
+'
+
+print_denials() {
+  local lines
+  lines="$(jq -rs "$DENIED_PROGRAM" <<<"$RECORDS")" || {
+    echo "team-status: cannot list the denials" >&2
+    BAD=1
+    return
+  }
+  [ -z "$lines" ] || printf '%s\n' "$lines"
 }
 
 print_librarian() {
@@ -286,7 +307,7 @@ main() {
   collect_records
   selected="$(jq -sc --argjson showall "$([ "$ALL" -eq 1 ] && echo true || echo false)" "$SELECT_PROGRAM" <<<"$RECORDS")" || exit 1
   print_runs "$selected" || exit 1
-  [ "$JSON" -eq 1 ] || { print_questions; print_librarian; print_scope; }
+  [ "$JSON" -eq 1 ] || { print_questions; print_denials; print_librarian; print_scope; }
   [ "$COVERAGE" -eq 0 ] || print_coverage
   exit "$BAD"
 }

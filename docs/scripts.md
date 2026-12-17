@@ -431,8 +431,8 @@ One tick of the software team dispatcher: claims trusted `ready` issues and star
 2. Resolves the `allow_topic` scope when one is set (one `gh search repos` per owner; a failed search puts that owner's repos out of scope and the tick exits 1), then searches open `ready` issues in the `owners`, drops disallowed repos and issues labelled `epic`, `claimed:eng`, `needs-human` or `question`.
 3. Requires the latest `ready` label event to come from a `label_actors` login, and the issue body and title to be unedited since that event (an edit needs a fresh `ready` from an allowed actor).
 4. Resumes handed-off runs first (from the issue text kept at claim time; an issue edited since gets `needs-human` instead), then the oldest new issues, up to `concurrency`.
-5. Claims (`claimed:eng` replaces `ready`), makes a worktree, writes the issue as a fenced file and starts `claude -p --agent eng` detached.
-6. Finalises a finished run from its `result.json` (`pr`, `handoff`, `question`, `blocked`, or `failed`), checks the PR body has `## Lessons`, comments and adds `needs-human` on failure, and runs the reviewer once on repos with no CI review.
+5. Claims (`claimed:eng` replaces `ready`), makes a worktree, reads the repo's [`.claude/team.json`](team.md#checks-and-permissions) from the default branch (an invalid file fails the run, no file runs on the default list), installs pre-commit hooks when the repo has a config, writes the issue as a fenced file and starts `claude -p --agent eng` detached with the default list plus the repo's `allow` rules and one rule per declared check.
+6. Finalises a finished run from its `result.json` (`pr`, `handoff`, `question`, `blocked`, or `failed`), records the `permission_denials` of its JSON result, checks the PR body has `## Lessons`, comments and adds `needs-human` on failure (naming denied commands and the `allow` rule to add), and runs the reviewer once on repos with no CI review.
 7. A `question` result (needs `.claude/HANDOFF.md`) posts a `team question` comment from a file, swaps `claimed:eng` for `question` and keeps the worktree. A third question on one issue (`QUESTION_CAP` is 2) goes to `needs-human` instead. When the chief or you relabel the issue `ready`, the same actor check applies, then the run resumes in its worktree with the issue text kept at the first claim (an edited issue gets `needs-human` instead) and the later comments of `label_actors` authors as a fenced `.claude/team/answer.md`. Other authors' comments are ignored and logged.
 
 | Flag | Meaning |
@@ -443,7 +443,7 @@ One tick of the software team dispatcher: claims trusted `ready` issues and star
 
 Exit: 0 done (including nothing to do), 1 the tick logged an error and finished the rest, 2 config or usage error, 3 another tick holds the lock.
 
-Needs `gh`, `jq`, `claude`, `$TEAM_CONFIG_DIR/config.json` and [`team-lib.sh`](#team-libsh). State is under `$TEAM_STATE_DIR`. Test: `tests/team_dispatch_test.sh`.
+Needs `gh`, `jq`, `claude`, `$TEAM_CONFIG_DIR/config.json` and [`team-lib.sh`](#team-libsh). State is under `$TEAM_STATE_DIR`. Tests: `tests/team_dispatch_test.sh`, `tests/team_checks_parse_test.sh`, `tests/team_checks_run_test.sh`.
 
 </details>
 
@@ -488,10 +488,10 @@ Zero-token view of software team runs. See [Software team](team.md).
 
 - Reads `$TEAM_STATE_DIR` for the runs and never calls `claude`. The `gh` calls are the read-only topic search behind the `scope` section (made only when `config.json` exists, sets `allow_topic` and `--json` is not given) and, with `--coverage`, the verify lookups.
 - `--coverage` adds `verify coverage  <n> repos: <w> with, <wo> without, <u> unknown` and one indented line per in-scope repo, `without` first, then `unknown` with the reason, then `with`. It needs the team config. In scope is the topic set when `allow_topic` is set, else each `allow_repos` entry (`owner/*` expanded with `gh repo list`), minus deny, engine and config repos. Each repo is one `gh api` contents lookup of `.claude/skills` and of the `SKILL.md` of a `verify-*` directory: a 404 is `without`, any other error, a timeout or an unreadable answer is `unknown`, never a guess. Not with `--json`.
-- Order: running, question, handoff, blocked, failed, then the last 10 `pr` runs (`--all` for every one), then a `questions  <open> open, <asked> asked` line when any run asked, then the last librarian night, then the `scope` section: `scope  topic <t>  <n> in scope` and one indented repo per line, then `verify coverage`. An owner whose search failed is named on that line, the reason goes to stderr and the exit code is 1.
+- Order: running, question, handoff, blocked, failed, then the last 10 `pr` runs (`--all` for every one), then a `questions  <open> open, <asked> asked` line when any run asked, then up to five `denied  owner/repo#n  <tool>: <detail>` lines for runs with denied tool calls (`denied=N` on the run line), then the last librarian night, then the `scope` section: `scope  topic <t>  <n> in scope` and one indented repo per line, then `verify coverage`. An owner whose search failed is named on that line, the reason goes to stderr and the exit code is 1.
 - One line per run: `status  owner/repo#n  runs=N [questions=M]  age  pr-or-reason`; a `question` run shows its question. `--json` prints the records as one array, each with an `alive` boolean.
 
-Exit: 0 ok, 1 an unreadable record, an invalid config, a failed topic search or an unknown coverage answer, 2 usage error, no state directory or (with `--coverage`) no team config. Tests: `tests/team_status_test.sh`, `tests/team_scope_test.sh`, `tests/team_coverage_test.sh`.
+Exit: 0 ok, 1 an unreadable record, an invalid config, a failed topic search or an unknown coverage answer, 2 usage error, no state directory or (with `--coverage`) no team config. Tests: `tests/team_status_test.sh`, `tests/team_status_checks_test.sh`, `tests/team_scope_test.sh`, `tests/team_coverage_test.sh`.
 
 </details>
 

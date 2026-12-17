@@ -24,3 +24,7 @@
 - [ ] feat-39 follow-up: archive `feat-37-team-question` before `feat-39-team-topic-scope`; the feat-39 Zero-token status text carries feat-37's question wording, so the other order drops it.
 - [ ] feat-41 follow-up: after feat-40 lands, add the `claude-review` policy rule that blocks a behaviour-changing engineer PR with no verify receipt in its `## Proof` (and looks twice at a PR that edits a verify skill and carries its receipt). Not in feat-41: it touches `scripts/claude-review-*` and the workflows.
 - [ ] feat-41 follow-up: a verify skill in every deployable repo; the `verify coverage` section of `team-status --coverage` and the chief hook lists the gaps.
+- [ ] feat-48 follow-up: on a host, run one engineer on a repo with a `.claude/team.json` and a denied command, and confirm that the user-level hooks load next to `--settings` and that `permission_denials` has the documented shape (written from the docs: `claude` could not be started in the sandbox the change was built in).
+- [ ] feat-48 follow-up: bump the comment-check pin in `bin/team-dispatch` together with the one in `.github/workflows/comment-check.yml` (`review-pin-bump` moves only the workflow).
+- [ ] feat-48 follow-up: archive `feat-41-verify-receipts` before `feat-48-eng-permissions`; both add requirements to `software-team`.
+
