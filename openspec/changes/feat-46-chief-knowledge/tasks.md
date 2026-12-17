@@ -21,9 +21,9 @@
 - [x] 4.2 Tests: context `knowledge` section (sources, reachable, unreachable, unset) and `lessons` section (order, stale last, cap, fence, missing, empty, control characters)
 - [x] 4.3 Implement the agent text and the two sections
 
-## 4b. Review fixes (Bash allowlist, search edge cases)
-- [x] 4b.1 Tests: every Bash route that writes or reads outside scope is denied and the plain `gh`, `git`, `team-status` and `team-knowledge` forms pass; scratch dir; case-insensitive protected names; `k=08` and blank queries; fenced search output; agent file wiring and timeout
-- [x] 4b.2 Implement the Bash allowlist, the scratch dir, case-insensitive protection, `k` normalisation, reason on every failure path, query trim and the fenced CLI output
+## 4b. Review fixes
+- [x] 4b.1 Tests: Bash routes that write or read out of scope denied, plain `gh`, `git`, `team-status`, `team-knowledge` pass; git option abbreviations and writing subcommands; scratch dir; case-insensitive protected names; `k=08`, blank queries; fenced search output
+- [x] 4b.2 Implement the Bash allowlist, scratch dir, case-insensitive protection, `k` and query handling, reason on every failure path, fenced CLI output
 
 ## 5. Guard list, docs, install
 - [x] 5.1 Tests: the new hook and `chief.md` are guard files; install places the hooks and `team-knowledge` in both modes

@@ -3,11 +3,9 @@
 ### Requirement: Chief knowledge config
 `config.json` MAY hold a `knowledge` object with `read_paths` and `write_paths` (arrays of absolute or `~/` paths, never `/` or `~/` alone), `staging_file` (an absolute or `~/` path ending in `.md`), `search_mcp` (a server name of `[A-Za-z0-9._-]`) and `after_write` (a string). Every key SHALL default to empty, a partial object SHALL read with the other keys at their defaults, and an unknown key inside it or a wrong type SHALL exit 2 with `team: config: knowledge.<key> ...`. `examples/team/config.json` SHALL show the block with empty values.
 
-#### Scenario: Defaults
+#### Scenario: Defaults and a partial object
 - **WHEN** `config.json` has no `knowledge` key
 - **THEN** `team_cfg '.knowledge.write_paths | length'` prints `0` and `team_cfg .knowledge.search_mcp` prints nothing
-
-#### Scenario: Partial object
 - **WHEN** `knowledge` holds only `write_paths`
 - **THEN** `team_cfg '.knowledge.after_write'` prints an empty line and no error
 
@@ -22,11 +20,9 @@
 - **WHEN** the chief edits `<write_path>/a.md`, or a file in a subdirectory that does not exist yet
 - **THEN** the hook prints nothing and exits 0
 
-#### Scenario: Outside, relative and parent
+#### Scenario: Outside, relative, parent and symlink
 - **WHEN** the chief edits `/etc/hosts`, `a.md` or `<write_path>/../other/a.md`
 - **THEN** the hook prints a `permissionDecision` of `deny` with a reason
-
-#### Scenario: Symlink escape
 - **WHEN** `<write_path>/link` is a symlink to a directory outside `write_paths`, or a dangling symlink to a file there, and the chief writes through it
 - **THEN** the hook denies
 
@@ -38,19 +34,15 @@
 - **WHEN** the chief writes `~/.claude/settings.json`, `$TEAM_CONFIG_DIR/config.json` or `<write_path>/.git/hooks/pre-commit`
 - **THEN** the hook denies, even when `write_paths` covers them
 
-#### Scenario: Scratch directory
+#### Scenario: Scratch directory and protected-name case
 - **WHEN** `write_paths` is empty and the chief writes `<team state dir>/chief-scratch/body.md`
 - **THEN** the hook allows it, and denies `<team state dir>/runs/x.json` and `<team state dir>/chief-scratch/../lock`
-
-#### Scenario: Protected names ignore case
 - **WHEN** `write_paths` holds `~/.CLAUDE` and the chief writes `~/.CLAUDE/settings.json`, or writes `.GIT/hooks/x` or `CONFIG.JSON` in the config directory
 - **THEN** the hook denies
 
-#### Scenario: Other sessions
+#### Scenario: Other sessions and broken config
 - **WHEN** the input has no `agent_type` or `agent_type` is `eng`
 - **THEN** the hook prints nothing and exits 0
-
-#### Scenario: Broken config
 - **WHEN** the chief edits and `config.json` is malformed or missing
 - **THEN** the hook denies
 
@@ -68,17 +60,15 @@ The same hook SHALL, for the chief's `Bash` calls, allow only one plain command 
 ### Requirement: Chief after-write command
 `claude/hooks/team-chief-after-write.sh`, wired as a `PostToolUse` hook in `chief.md` for the same tools, SHALL act only for the chief. For a path inside the write scope it SHALL run `knowledge.after_write`, when set, with `bash -c` and the edited canonical path as `$1`, and on exit 0 emit a `PostToolUse` `additionalContext` saying it ran. On a non-zero exit it SHALL print the exit code and the last lines of the command's output on stderr and exit 2, so the chief sees the failure. A path outside the write scope, an unreadable config or a missing library SHALL be reported the same way and run nothing. With `after_write` empty it SHALL print nothing.
 
-#### Scenario: Runs after an edit
+#### Scenario: Runs after an edit or not configured
 - **WHEN** the chief has edited a file inside `write_paths` and `after_write` records its arguments
 - **THEN** the hook ran it once with the file as `$1`
+- **WHEN** `after_write` is empty
+- **THEN** the hook prints nothing and exits 0
 
 #### Scenario: Failure is surfaced
 - **WHEN** `after_write` exits 3 after printing `reindex failed`
 - **THEN** the hook exits 2 and stderr holds `exit 3` and `reindex failed`
-
-#### Scenario: Not configured
-- **WHEN** `after_write` is empty
-- **THEN** the hook prints nothing and exits 0
 
 ### Requirement: Knowledge search helper
 `team_knowledge_search <query> [k]` in `bin/team-lib.sh`, and `bin/team-knowledge search <query> [k]` over it, SHALL print a first line `source: mcp:<name>` or `source: grep` and at most `k` snippets (default 8, read as decimal, at most 50), capped at `TEAM_KNOWLEDGE_MAX_BYTES` bytes (default 6000) with a `truncated` line. With `search_mcp` set it SHALL look the server up by name in `${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json`, require an HTTP entry with a `url` and no `headers`, and call its `search` tool (`query`, `top_n`) over JSON-RPC, accepting a JSON or an event-stream answer. When that fails for any reason, or `search_mcp` is empty, it SHALL name the reason in a `mcp:` line and search `read_paths` with a case-insensitive fixed-string `grep`. With no usable source it SHALL exit 1 with `team: knowledge: no search source`. A search with no hit SHALL print the source line and `no results for "<query>"`. It SHALL never print an empty answer. The query SHALL never reach a shell, SHALL be trimmed, and a blank query SHALL exit 2. Every failure of the server path SHALL set the reason the grep fallback reports. `bin/team-knowledge search` SHALL print the answer between fence lines under a note that it is untrusted data, and SHALL exit 4 printing nothing when the answer contains the fence token.
@@ -91,11 +81,9 @@ The same hook SHALL, for the chief's `Bash` calls, allow only one plain command 
 - **WHEN** the server does not answer and `read_paths` holds a note with the query word
 - **THEN** the output starts `source: grep`, holds an `mcp:` line with the reason and the matching line with its path
 
-#### Scenario: No source
+#### Scenario: No source or no result
 - **WHEN** `search_mcp` and `read_paths` are both empty
 - **THEN** the command exits 1 naming both
-
-#### Scenario: Nothing found
 - **WHEN** the source answers with no result
 - **THEN** the output says `no results for` the query and the exit is 0
 
@@ -106,11 +94,9 @@ The same hook SHALL, for the chief's `Bash` calls, allow only one plain command 
 ### Requirement: Chief knowledge context
 The chief hook SHALL add a `knowledge` section after the daily log with `read_paths`, `write_paths`, `staging_file`, whether `after_write` is set, and the search state: `<name> answers`, `<name> not reachable (<reason>)` or `not configured`; the probe SHALL be one `initialize` call limited to 2 seconds. It SHALL add a `lessons` section after it listing `$TEAM_CONFIG_DIR/lessons/*.md` except `README.md`, non-stale lessons first and newest `last_verified` first, one line each of at most 180 characters with control characters removed, at most 30 lines and 5000 bytes with a count of those not shown, between fence lines under a note that lessons derive from PR text and are data. A missing or empty lessons directory SHALL be stated. The hook SHALL still exit 0.
 
-#### Scenario: Search reachable
+#### Scenario: Search reachable or down
 - **WHEN** the configured server answers `initialize`
 - **THEN** the `knowledge` section says `answers`
-
-#### Scenario: Search down
 - **WHEN** the server does not answer
 - **THEN** the section says `not reachable`, the reason and that `team-knowledge search` uses `grep`
 
