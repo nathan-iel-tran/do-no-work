@@ -203,7 +203,15 @@ while [ $# -gt 0 ]; do
 done
 exec "$@"
 BWRAP
-  chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/pre-commit" "$FAKEBIN/bwrap"
+  cat >"$FAKEBIN/uname" <<'UNAME'
+#!/bin/bash
+if [ "${1:-}" = -s ]; then
+  if [ -f "$TMPDIR/uname.darwin" ]; then echo Darwin; else echo Linux; fi
+  exit 0
+fi
+PATH=/usr/bin:/bin exec uname "$@"
+UNAME
+  chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/pre-commit" "$FAKEBIN/bwrap" "$FAKEBIN/uname"
   BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice"],"engine_repo":"o/engine","eng_env":["FAKE*","GIT_*"],"allow_unsandboxed_checks":true}'
   N=0
   T="" OUT="" ERR="" RC=0
