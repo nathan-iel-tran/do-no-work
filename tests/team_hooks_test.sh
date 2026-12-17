@@ -54,6 +54,15 @@ if [ "$1 $2" = "repo list" ]; then
 fi
 if [ "$1" = api ]; then
   rest="${2#repos/}"
+  case "$rest" in
+    */commits/HEAD)
+      key="${rest%/commits/HEAD}"
+      key="${key/\//__}.head"
+      if [ -f "$GH_DIR/$key" ]; then cat "$GH_DIR/$key"; exit 0; fi
+      echo "gh: Not Found (HTTP 404)" >&2
+      exit 1
+      ;;
+  esac
   repo="${rest%%/contents/*}"
   sub="${rest#*/contents/}"
   case "$sub" in
@@ -359,26 +368,32 @@ git -C "$REPO" show HEAD:examples/team/config.json >/dev/null 2>&1 || true
 
 echo "-- chief hook: topic scope"
 TOPIC_CFG="$(jq -c '. + {allow_topic: "claude-team"}' <<<"$CFG")"
-printf '%s' '[{"fullName":"o/app","isArchived":false},{"fullName":"o/old","isArchived":true},{"fullName":"o/secrets","isArchived":false},{"fullName":"o/engine","isArchived":false}]' >"$GH_DIR/o.repos.json"
+printf '%s' '[{"fullName":"o/app","isArchived":false},{"fullName":"o/gone","isArchived":false},{"fullName":"o/old","isArchived":true},{"fullName":"o/secrets","isArchived":false},{"fullName":"o/engine","isArchived":false}]' >"$GH_DIR/o.repos.json"
 write_cfg "$TOPIC_CFG"
+printf '0123456789abcdef0123456789abcdef01234567\n' >"$GH_DIR/o__app.head"
 : >"$GH_LOG"
 run_hook "$CHIEF" "$(start_input startup chief)"
 C="$(ctx)"
 check "topic: exits 0" eq "$RC" 0
 check "topic: config names the topic" has "$C" "scope topic: claude-team"
-check "topic: config lists only the in-scope repos" has "$C" "in scope now: o/app"$'\n'
+check "topic: config lists only the in-scope repos" has "$C" "in scope now: o/app, o/gone"$'\n'
 check "topic: archived, denied and engine repos are not in scope" lacks "$(printf '%s\n' "$C" | grep '^in scope now')" "o/old"
 check "topic: board keeps the topic repo" has "$C" "o/app#1 [ready] cap-1"
 check "topic: board drops an allowed repo without the topic" lacks "$C" "o/api#"
 check "topic: question list drops it too" lacks "$C" "line break"
 check "topic: board still drops the engine and denied repos" lacks "$C" "engine-issue"
+check "topic: heads section lists the default branch SHA" has "$C" "o/app  0123456789abcdef0123456789abcdef01234567"
+check "topic: heads section says where to read" has "$C" "default branch heads"
+check "topic: a repo whose head cannot be read says so" has "$C" "o/gone  unavailable"
 check "topic: one repo search for the owner" eq "$(grep -c '^search repos' "$GH_LOG")" 1
 check "topic: the search asks for the topic" grep -q -- "--topic claude-team" "$GH_LOG"
 check "topic: no line is longer than 180 chars" no_long_lines
 jq -nc '[range(1; 46) | {fullName: "o/r\(.)", isArchived: false}]' >"$GH_DIR/o.repos.json"
+: >"$GH_LOG"
 run_hook "$CHIEF" "$(start_input startup chief)"
 C="$(ctx)"
 check "topic: the scope list is capped at 40 repos" has "$C" "... 5 more"
+check "topic: heads are read for at most 40 repos" test "$(grep -c 'commits/HEAD' "$GH_LOG")" -le 40
 check "topic: exactly 40 repos are listed" eq "$(printf '%s\n' "$C" | grep '^in scope now' | awk -F', ' '{ print NF }')" 41
 : >"$GH_DIR/o.repos.fail"
 run_hook "$CHIEF" "$(start_input startup chief)"
