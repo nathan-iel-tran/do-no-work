@@ -145,6 +145,7 @@ case "${pos[0]:-}" in
         [ ! -f "$G/comments_fail_$k" ] || die "gh: HTTP 502"
         if [ -f "$G/comments/$k.json" ]; then cat "$G/comments/$k.json"; else echo '[]'; fi
         ;;
+      repos/*/rules/branches/*) echo '[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"pull_request"}]' ;;
       repos/*/contents/.github/workflows/review.yml)
         k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/.*$#\1__\2#')"
         [ ! -f "$G/contents_fail" ] || die "gh: HTTP 500"
@@ -1093,7 +1094,7 @@ check "allowlist: no entry names a skill path" lacks "$tools_arg" '.claude/skill
 check "allowlist: no entry names a verify skill" lacks "$tools_arg" 'verify-'
 check "allowlist: no entry runs a launch or drive script" bash -c '! grep -qE "launch|drive|doctor|cleanup" <<<"$1"' _ "$tools_arg"
 check "allowlist: no free shell" bash -c '! grep -qE "Bash\((bash|sh|env|xargs):" <<<"$1"' _ "$tools_arg"
-check "settings deny list is unchanged by the verify grant" eq "$(jq -c '.permissions.deny' "$TEAM_STATE_DIR/worktrees/o__app__1/.claude/team/settings.json")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git -C *)","Bash(git --git-dir*)","Bash(git --work-tree*)","Bash(git --config-env*)","Bash(git * --no-verify*)","Bash(git commit -n*)","Bash(git commit * -n*)","Bash(git push * main)","Bash(git push * master)","Bash(git push * main *)","Bash(git push * master *)","Bash(git push *:main)","Bash(git push *:master)","Bash(git push *:refs/heads/main)","Bash(git push *:refs/heads/master)","Bash(git push *+main)","Bash(git push *+master)","Bash(git push * --force)","Bash(git push * --force *)","Bash(git push * -f)","Bash(git push * -f *)","Bash(git push *--mirror*)","Bash(git push *--all*)"]'
+check "settings deny list is unchanged by the verify grant" eq "$(jq -c '.permissions.deny' "$TEAM_STATE_DIR/worktrees/o__app__1/.claude/team/settings.json")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git -*)","Bash(git * --no-v*)","Bash(git commit -n*)","Bash(git commit * -n*)","Bash(git push *refs/heads/*)","Bash(git push *:heads/*)","Bash(git push * main)","Bash(git push * master)","Bash(git push * main *)","Bash(git push * master *)","Bash(git push *:main)","Bash(git push *:master)","Bash(git push *+main)","Bash(git push *+master)","Bash(git push * --force)","Bash(git push * --force *)","Bash(git push * -f)","Bash(git push * -f *)","Bash(git push *--m*)","Bash(git push *--b*)","Bash(git push *--al*)"]'
 check "argv: --settings points at the generated file" grep -qxF -- "$settings" "$args"
 check "argv: --output-format json" grep -qx -- 'json' "$args"
 check "settings file exists" test -f "$settings"

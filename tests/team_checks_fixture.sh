@@ -101,6 +101,17 @@ case "${pos[0]:-}" in
         k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/issues/([0-9]+)/events$#\1__\2__\3#')"
         if [ -f "$G/events/$k.json" ]; then cat "$G/events/$k.json"; else echo '[]'; fi
         ;;
+      repos/*/rules/branches/*)
+        pk2="$(fk "$(printf '%s' "$path" | sed -E 's#^repos/([^/]+/[^/]+)/.*#\1#')")"
+        [ ! -f "$G/protection/$pk2.rules_fail" ] || die "gh: HTTP 500"
+        if [ -f "$G/protection/$pk2.rules" ]; then cat "$G/protection/$pk2.rules"; else echo '[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"pull_request"}]'; fi
+        ;;
+      repos/*/branches/*/protection)
+        pk2="$(fk "$(printf '%s' "$path" | sed -E 's#^repos/([^/]+/[^/]+)/.*#\1#')")"
+        printf '%s\n' "$path" >>"$G/protection/classic.calls"
+        [ ! -f "$G/protection/$pk2.classic_fail" ] || die "gh: Resource not accessible by personal access token (HTTP 403)"
+        if [ -f "$G/protection/$pk2.classic" ]; then cat "$G/protection/$pk2.classic"; else die "gh: Branch not protected (HTTP 404)"; fi
+        ;;
       repos/*/contents/.github/workflows/review.yml) echo 'uses: claude-review.yml' ;;
       repos/*/contents/scripts/*)
         [ ! -f "$G/checker_fail" ] || die "gh: HTTP 502"
@@ -148,6 +159,7 @@ if [ -n "${FAKE_COMMIT_FILE:-}" ]; then
     '. + {headRefOid: $h, headRefName: $n, isCrossRepository: $c}' "$FAKE/gh/prs/o__app__34.json" >"$FAKE/gh/prs/o__app__34.json.tmp"
   mv "$FAKE/gh/prs/o__app__34.json.tmp" "$FAKE/gh/prs/o__app__34.json"
 fi
+[ -z "${FAKE_DROP_PROTECTION:-}" ] || printf '[]\n' >"$FAKE/gh/protection/o__app.rules"
 [ -z "${FAKE_BASELINE_COPY:-}" ] || cp "$TEAM_STATE_DIR/gitcfg/o__app" "$FAKE_BASELINE_COPY"
 [ -z "${FAKE_PLANT_CONFIG:-}" ] || git config "${FAKE_PLANT_CONFIG%% *}" "${FAKE_PLANT_CONFIG#* }"
 case "${FAKE_CLAUDE_MODE:-pr}" in
@@ -249,7 +261,7 @@ fx_new_env() {
   N=$((N + 1))
   T="$TMP/e$N"
   mkdir -p "$T/home" "$T/cfg" "$T/state" "$T/bin" "$T/tmp" "$T/fake/seed" "$T/fake/remotes" \
-    "$T/fake/gh/issues" "$T/fake/gh/events" "$T/fake/gh/prs" "$T/fake/claude/calls" "$T/fake/checker"
+    "$T/fake/gh/issues" "$T/fake/gh/events" "$T/fake/gh/prs" "$T/fake/gh/protection" "$T/fake/claude/calls" "$T/fake/checker"
   : >"$T/fake/gh/calls.log"
   : >"$T/fake/gh/comments.log"
   cp "$REPO/tests/fixtures/fleet-comment-check/"* "$T/fake/checker/"
@@ -258,12 +270,14 @@ fx_new_env() {
   export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"
   export PATH="$FAKEBIN:$ORIG_PATH"
   export FAKE_PR_URL="https://github.com/o/app/pull/34"
-  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REASON FAKE_EDIT_TEAM_JSON FAKE_CLAUDE_STDOUT TEAM_FENCE FAKE_COMMIT_FILE FAKE_HEAD_OVERRIDE FAKE_DIRTY FAKE_BRANCH FAKE_PR_BRANCH FAKE_PR_CROSS FAKE_PLANT_CONFIG FAKE_BASELINE_COPY WSL_DISTRO_NAME WSL_INTEROP
+  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REASON FAKE_EDIT_TEAM_JSON FAKE_CLAUDE_STDOUT TEAM_FENCE FAKE_COMMIT_FILE FAKE_HEAD_OVERRIDE FAKE_DIRTY FAKE_BRANCH FAKE_PR_BRANCH FAKE_PR_CROSS FAKE_PLANT_CONFIG FAKE_BASELINE_COPY FAKE_DROP_PROTECTION WSL_DISTRO_NAME WSL_INTEROP
   printf '%s\n' "$BASE" >"$TEAM_CONFIG_DIR/config.json"
   fx_remote o/app
   fx_issue o/app 1
   fx_pr
 }
+
+fx_protection() { printf '%s\n' "$2" >"$FAKE/gh/protection/o__app.$1"; }
 
 fx_cfg() { jq -c "$1" <<<"$BASE" >"$TEAM_CONFIG_DIR/config.json"; }
 

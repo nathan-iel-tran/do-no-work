@@ -688,16 +688,57 @@ _TEAM_HARD_DENY='["Bash(rm:*)","Bash(sudo:*)","Bash(git push origin main:*)","Ba
 _TEAM_CHECKS_MAX_BYTES=20000
 
 _TEAM_CHECKS_DEFS='
-def barred: ["rm","sudo","su","doas","curl","wget","ssh","scp","nc","ncat","socat"];
-def runners: ["env","xargs","timeout","nice","nohup","eval","exec","command","builtin","time","stdbuf","watch","script","setsid","ionice","flock"];
-def interpreter: test("^(bash|sh|zsh|dash|ash|ksh|csh|tcsh|fish|pwsh|powershell|osascript|awk|gawk|mawk|nawk|tclsh|julia|Rscript|python[0-9.]*|pypy[0-9]*|perl[0-9.]*|ruby[0-9.]*|node(js)?[0-9.]*|php[0-9.]*|lua(jit)?[0-9.]*)$");
-def findaction: ["-exec","-execdir","-ok","-okdir","-delete","-fprint","-fprint0","-fprintf","-fls","-files0-from"];
+def pkg: {sub: ["test","ci","install"], run: true};
+def known: {
+  "pytest": {}, "ruff": {}, "mypy": {}, "black": {}, "flake8": {}, "isort": {}, "pyright": {},
+  "eslint": {}, "tsc": {}, "jest": {}, "vitest": {}, "shellcheck": {}, "golangci-lint": {}, "gofmt": {}, "openspec": {},
+  "prettier": {first: "--check"},
+  "go": {sub: ["test","build","vet","fmt"]},
+  "cargo": {sub: ["test","build","check","clippy","fmt","doc"]},
+  "npm": pkg, "pnpm": pkg, "yarn": pkg,
+  "make": {target: true},
+  "uv": {via: "run"}
+};
+def interpreters: ["bash","sh","zsh","dash","python","python3","node","ruby","perl"];
 def listed($l; $x): any($l[]; . == $x);
 def words: split(" ") | map(select(length > 0));
-def cmdtext: sub("^Bash\\("; "") | sub("\\)$"; "") | sub(":\\*$"; "") | sub(" ?\\*$"; "");
+def cmdtext: sub("^Bash\\("; "") | sub("\\)$"; "") | sub(":\\*$"; "") | sub(" \\*$"; "");
+def denytext: cmdtext | split("*")[0];
 def dedupe: reduce .[] as $r ([]; if listed(.; $r) then . else . + [$r] end);
 def overlap($c; $d): ($c | startswith($d)) or ($d | startswith($c));
-def lead: if length > 0 and (.[0] | test("^[A-Za-z_][A-Za-z0-9_]*=")) then .[1:] | lead else . end;
+def opt: test("^[-+]");
+def plain: test("^[A-Za-z0-9_][A-Za-z0-9_.-]*$");
+def script_name: test("^[A-Za-z0-9][A-Za-z0-9:_-]*$");
+def make_opt: test("^-j[0-9]*$|^(-k|-s|-n|-B|--keep-going|--silent)$");
+def rel_path: ltrimstr("./") | split("/") | (length > 0 and all(.[]; test("^[A-Za-z0-9_.][A-Za-z0-9_.-]*$") and . != "." and . != ".."));
+def script_path: contains("/") and rel_path;
+def runner_problem:
+  . as $w
+  | known[$w[0]] as $s
+  | if $s.via != null then
+      (if length >= 3 and $w[1] == "run" and ($w[2] != "uv") and (known | has($w[2])) then ($w[2:] | runner_problem) else "uv is only allowed as uv run followed by a test or lint runner from the list" end)
+    elif $s.target then
+      (if length >= 2 and ($w[1] | plain) and all($w[2:][]; plain or make_opt) then null else "make needs the target straight after it, with no -f, --eval, -E or variable assignment: make test, make lint -j4" end)
+    elif $s.sub != null then
+      (if length < 2 then "\($w[0]) needs a subcommand: \(($s.sub + (if $s.run then ["run <script>"] else [] end)) | join(", "))"
+       elif $w[1] == "run" and $s.run then (if length >= 3 and ($w[2] | script_name) then null else "\($w[0]) run needs the script name straight after run, before any option" end)
+       elif listed($s.sub; $w[1]) then null
+       else "\($w[0]) \($w[1]) is not allowed, use \(($s.sub + (if $s.run then ["run <script>"] else [] end)) | join(", "))" end)
+    elif $s.first != null then
+      (if length >= 2 and $w[1] == $s.first then null else "\($w[0]) must be written \($w[0]) \($s.first)" end)
+    else null end;
+def seg_problem:
+  . as $w
+  | if length == 0 then "empty command segment"
+    elif ($w[0] | test("^[A-Za-z_][A-Za-z0-9_]*=")) then "a command cannot start with a variable assignment (\($w[0])): set it in a script, or list the name in env"
+    elif $w[0] == "cd" then (if length == 2 and ($w[1] | rel_path) then null else "cd takes one directory inside the repo, with no .. and no leading /" end)
+    elif ($w[0] | contains("/")) then (if ($w[0] | script_path) then null else "\($w[0]) is not a script path from the repo root (no leading /, no ..)" end)
+    elif listed(interpreters; $w[0]) then
+      (if length >= 2 and ($w[1] | script_path) and all($w[2:][]; opt | not) then null
+       else "\($w[0]) is only allowed as \($w[0]) <script path from the repo root, such as scripts/x or ./x> with no word starting with - or + after it, never -c, -e, -m or --eval" end)
+    elif (known | has($w[0])) then runner_problem
+    else "\($w[0]) is not a known test or lint runner and not a script path from the repo root (the runners are listed in docs/team.md)"
+    end;
 def rule_problem($deny):
   . as $r
   | if type != "string" then "rule \(tojson) is not a string"
@@ -705,34 +746,41 @@ def rule_problem($deny):
     elif ($r | length) > 106 then "\($r): at most 100 characters between the brackets"
     else
       ($r | cmdtext) as $c
-      | ($c | words | lead) as $w
-      | if ($w | length) == 0 then "\($r): no command after the variable assignments"
+      | if ($c | contains("*")) then "\($r): a wildcard is only allowed as :* or a space and * at the very end of the rule"
         else
-          ($w[0] | split("/") | last) as $p
-          | if listed(barred; $p) then "\($r): \($p) is not allowed in a repo rule"
-            elif listed(runners; $p) then "\($r): \($p) runs its arguments as a command: write the command it runs, not the wrapper"
-            elif ($p | interpreter) and (($w | length) < 2 or ($w[1] | startswith("-"))) then "\($r): \($p) needs a literal argument (a script path) before any wildcard, never a flag such as -c, -e or -m"
-            elif $p == "find" and (($r | contains("*")) or any($w[]; listed(findaction; .))) then "\($r): find with a wildcard or an action (-exec, -delete, ...) can run commands, write an exact find rule or a script"
-            elif ($c | contains("*")) then "\($r): a wildcard is only allowed at the end of the rule"
-            else ([$deny[] | select(. as $d | overlap($c; $d | cmdtext))] | first // null) as $hit
+          ($c | words | seg_problem) as $p
+          | if $p != null then "\($r): \($p)"
+            else ([$deny[] | select(. as $d | overlap($c; $d | denytext))] | first // null) as $hit
               | if $hit != null then "\($r): overlaps the deny rule \($hit)" else null end
             end
         end
     end;
 def takew: if length > 0 and (.[0] | test("^[a-z][a-z0-9_-]*$")) then [.[0]] + (.[1:] | takew) else [] end;
-def derive_seg:
-  (words | lead) as $w
-  | if ($w | length) == 0 then error("empty command segment")
-    elif ($w[0] | test("^[A-Za-z0-9_./][A-Za-z0-9_./+-]*$") | not) then error("cannot derive a rule from \"\($w[0])\"")
-    elif ($w[0] | contains("/")) then "Bash(\($w[0]):*)"
+def rule_words:
+  . as $w
+  | if $w[0] == "cd" then empty
+    elif ($w[0] | contains("/")) then [$w[0]]
+    elif listed(interpreters; $w[0]) then [$w[0], $w[1]]
     else
-      (if (listed(runners; $w[0]) or ($w[0] | interpreter)) then ($w[1:2] | map(select(test("^[A-Za-z0-9_./][A-Za-z0-9_./-]*$")))) else ($w[1:3] | takew) end) as $s
-      | "Bash(\(([$w[0]] + $s) | join(" ")):*)"
+      known[$w[0]] as $s
+      | if $s.via != null then ["uv", "run"] + ($w[2:] | rule_words)
+        elif $s.target or $s.first != null then [$w[0], $w[1]]
+        elif $s.sub != null then (if $w[1] == "run" and $s.run then $w[0:3] else $w[0:2] end)
+        else [$w[0]] + ($w[1:3] | takew)
+        end
     end;
-def segments: [splits("&&|\\|\\||;|\\|")];
+def script_of:
+  . as $w
+  | if $w[0] == "cd" then empty
+    elif ($w[0] | contains("/")) then ($w[0] | ltrimstr("./"))
+    elif listed(interpreters; $w[0]) then ($w[1] | ltrimstr("./"))
+    else empty end;
+def normredir: gsub("[0-9]*[<>]&[0-9-]*"; " ") | gsub("&>>?"; ">") | gsub("\\|&"; "|");
+def segments: normredir | [splits("&&|\\|\\||[;|&]")];
+def seg_rule: words as $w | ($w | seg_problem) as $p | if $p != null then error($p) else ($w | rule_words | "Bash(\(join(" ")):*)") end;
 def derive_rules:
   if test("\\$\\(|`|<\\(|>\\(") then error("cannot derive a rule from a command with command substitution")
-  else [segments[] | derive_seg] | dedupe end;
+  else [segments[] | seg_rule] | dedupe end;
 def ref($i): "check \($i + 1)" + (if (.name | type) == "string" then " (\(.name))" else "" end);
 def run_problems($r; $deny):
   if (.run | type) != "string" or (.run | length) < 1 or (.run | length) > 400 then "\($r): run must be a string of 1 to 400 characters"
@@ -784,14 +832,15 @@ _TEAM_CHECKS_PARSE="$_TEAM_CHECKS_DEFS"'
         checks: [(.checks // [])[] | {name, run, timeout: (.timeout // null)}],
         allow: ((.allow // []) | dedupe),
         env: ((.env // []) | dedupe),
-        derived: ([(.checks // [])[] | .run | derive_rules[]] | dedupe)}
+        derived: ([(.checks // [])[] | .run | derive_rules[]] | dedupe),
+        scripts: ([(.allow // [])[] | cmdtext | words | script_of] + [(.checks // [])[] | .run | segments[] | words | script_of] | dedupe)}
   end
 '
 
 _TEAM_CHECKS_SUGGEST="$_TEAM_CHECKS_DEFS"'
 ($deny + $hard) as $all
 | $cmd
-| [segments[] | try derive_seg catch empty]
+| [segments[] | try seg_rule catch empty]
 | dedupe[]
 | select(rule_problem($all) == null)
 '
@@ -836,7 +885,7 @@ team_checks_read() {
     return 2
   fi
   if ! git -C "$clone" cat-file -e "$ref:.claude/team.json" 2>/dev/null; then
-    printf '{"declared":false,"checks":[],"allow":[],"derived":[],"env":[]}\n' >"$out" || return 2
+    printf '{"declared":false,"checks":[],"allow":[],"derived":[],"env":[],"scripts":[]}\n' >"$out" || return 2
     return 3
   fi
   if [ "$(git -C "$clone" cat-file -t "$ref:.claude/team.json")" != blob ]; then
@@ -851,11 +900,45 @@ team_checks_read() {
   }
   team_checks_parse "$src" "$deny" >"$out.tmp" || rc=$?
   rm -f "$src"
+  if [ "$rc" -eq 0 ]; then
+    _team_checks_scripts_exist "$clone" "$ref" "$out.tmp" || rc=$?
+  fi
   if [ "$rc" -ne 0 ]; then
     rm -f "$out.tmp"
     return "$rc"
   fi
   mv "$out.tmp" "$out"
+}
+
+_team_checks_scripts_exist() {
+  local clone="$1" ref="$2" parsed="$3" path line paths
+  paths="$(jq -r '.scripts[]' "$parsed")" || return 2
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    line="$(git -C "$clone" ls-tree "$ref" -- "$path" 2>/dev/null)" || line=""
+    case "$line" in
+      "100644 blob "* | "100755 blob "*) ;;
+      *)
+        echo "invalid .claude/team.json: $path is not a regular file on the default branch: a rule or check can only run a script that is already committed there" >&2
+        return 1
+        ;;
+    esac
+  done <<<"$paths"
+}
+
+team_protection_missing() {
+  local rules="${1:-[]}" classic="${2:-null}"
+  jq -nr --argjson rules "$rules" --argjson classic "$classic" '
+    def types: if ($rules | type) == "array" then [$rules[] | select(type == "object") | .type] else [] end;
+    def ruled($t): any(types[]; . == $t);
+    def admins: $classic != null and ($classic.enforce_admins.enabled == true);
+    def c_push: admins and ($classic.required_pull_request_reviews != null or $classic.restrictions != null);
+    def c_force: admins and ($classic.allow_force_pushes.enabled == false);
+    def c_delete: admins and ($classic.allow_deletions.enabled == false);
+    (if ruled("pull_request") or ruled("update") or c_push then empty else "direct pushes" end),
+    (if ruled("non_fast_forward") or c_force then empty else "force pushes" end),
+    (if ruled("deletion") or c_delete then empty else "deletion" end),
+    (if $classic != null and (admins | not) then "administrators can bypass the branch protection" else empty end)'
 }
 
 _TEAM_DENIALS_PROGRAM='
