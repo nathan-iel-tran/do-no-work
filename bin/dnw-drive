@@ -1,0 +1,288 @@
+#!/bin/bash
+
+dd_usage() {
+  cat <<'USAGE'
+Usage: dnw-drive <command> [options]
+
+Drives a real Chromium against a local app: scenario runs, an interactive session, visual baselines.
+The engine's dependencies live in a runtime outside the repo. Build it once with `dnw-drive setup`.
+
+Commands:
+  setup [--offline] [--no-browser]
+  doctor
+  list [--skill <name>] [--dir <path>] [--json]
+  run --base-url <url> [--skill <name>] [--dir <path>] [--only <id>]... [--viewport <name>]...
+      [--out <dir>] [--update-baselines] [--no-visual] [--trace retain-on-failure|on|off]
+      [--jobs <n>] [--repeat <n>] [--timeout <seconds>] [--json]
+  trace <trace.zip>
+  baseline-diff [--base <ref>]
+  open <path|url> [--base-url <url>] [--session <name>] [--viewport <name>|<w>x<h>]
+  goto|snapshot|click|tap|fill|type|press|hover|select|check|uncheck|upload|scroll|wait|shot|a11y|viewport|problems
+  save <file> [--name <text>] [--feature <id>] [--force]
+  close [--session <name>]
+  sessions
+
+  setup builds the runtime: npm ci from the engine's lockfile, then Chromium's headless shell.
+  --help, --version and setup work without a runtime; every other command needs one.
+
+Environment:
+  DNW_DRIVE_ENGINE     engine directory (default ~/.local/share/do-no-work/drive)
+  DNW_DRIVE_HOME       runtime directory (default ${XDG_DATA_HOME:-~/.local/share}/do-no-work/drive-runtime)
+  DNW_DRIVE_BASE_URL   base URL for run and open
+  DNW_DRIVE_CHROME     use this browser executable instead of the downloaded one
+
+Exit codes: 0 done, 1 a scenario or check failed, 2 usage or environment error, 3 no scenarios.
+USAGE
+}
+
+dd_die() {
+  local code="$1"
+  shift
+  echo "dnw-drive: $*" >&2
+  exit "$code"
+}
+
+dd_is_windows() {
+  case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) return 0 ;; esac
+  return 1
+}
+
+dd_native_path() {
+  if ! dd_is_windows; then
+    printf '%s' "$1"
+    return 0
+  fi
+  cygpath -w "$1" || dd_die 2 "cygpath could not convert $1"
+}
+
+dd_engine_path() {
+  printf '%s' "${DNW_DRIVE_ENGINE:-$HOME/.local/share/do-no-work/drive}"
+}
+
+dd_engine_ok() {
+  [ -f "$1/package.json" ] && [ -f "$1/package-lock.json" ] && [ -f "$1/src/runtime-deps.mjs" ] && [ -f "$1/src/cli.mjs" ]
+}
+
+dd_engine_dir() {
+  local dir
+  dir="$(dd_engine_path)"
+  dd_engine_ok "$dir" || dd_die 2 "engine not found at $dir (run install.sh, or set DNW_DRIVE_ENGINE)"
+  (cd "$dir" && pwd)
+}
+
+dd_runtime_home() {
+  printf '%s' "${DNW_DRIVE_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/do-no-work/drive-runtime}"
+}
+
+dd_sha256() {
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256
+  elif command -v sha256sum >/dev/null 2>&1; then
+    sha256sum
+  else
+    echo "dnw-drive: neither shasum nor sha256sum found on PATH" >&2
+    return 1
+  fi
+}
+
+dd_key() {
+  local engine="$1" digest key
+  if [ ! -r "$engine/package-lock.json" ] || [ ! -r "$engine/src/runtime-deps.mjs" ]; then
+    echo "dnw-drive: cannot read the lockfile and runtime-deps.mjs in $engine" >&2
+    return 1
+  fi
+  digest="$(cat "$engine/package-lock.json" "$engine/src/runtime-deps.mjs" | dd_sha256)" || return 1
+  key="${digest:0:16}"
+  case "$key" in
+    *[!0-9a-f]* | '') key="" ;;
+  esac
+  if [ "${#key}" -ne 16 ]; then
+    echo "dnw-drive: the hash tool gave no usable digest for $engine" >&2
+    return 1
+  fi
+  printf '%s' "$key"
+}
+
+dd_engine_key() {
+  local key
+  key="$(dd_key "$1")" || dd_die 2 "could not compute the runtime key for $1"
+  printf '%s' "$key"
+}
+
+dd_node_ok() {
+  local v major rest minor
+  v="$(node --version 2>/dev/null)" || return 1
+  v="${v#v}"
+  major="${v%%.*}"
+  rest="${v#*.}"
+  minor="${rest%%.*}"
+  case "$major$minor" in *[!0-9]* | '') return 1 ;; esac
+  [ "$major" -gt 22 ] || { [ "$major" -eq 22 ] && [ "$minor" -ge 12 ]; }
+}
+
+dd_require_node() {
+  command -v node >/dev/null 2>&1 || dd_die 2 "node not found on PATH; Node 22.12 or later is required"
+  dd_node_ok || dd_die 2 "Node 22.12 or later is required (found $(node --version 2>/dev/null))"
+}
+
+dd_require_npm() {
+  command -v npm >/dev/null 2>&1 || dd_die 2 "npm not found on PATH; it comes with Node 22.12 or later"
+}
+
+dd_install_browser() {
+  local deps="$1" rt="$2" browsers cli
+  mkdir -p "$rt/browsers"
+  browsers="$(dd_native_path "$rt/browsers")" || return 1
+  cli="$(dd_native_path "$deps/node_modules/playwright/cli.js")" || return 1
+  PLAYWRIGHT_BROWSERS_PATH="$browsers" node "$cli" install chromium --only-shell
+}
+
+dd_json_version() {
+  sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1" | head -1
+}
+
+dd_shell_revision() {
+  awk '/"name"[[:space:]]*:[[:space:]]*"chromium-headless-shell"/ { found = 1; next }
+       found && /"revision"/ { gsub(/[^0-9]/, ""); print; exit }' "$1"
+}
+
+dd_write_ready() {
+  local dir="$1" key="$2" playwright revision
+  playwright="$(dd_json_version "$dir/node_modules/playwright/package.json")"
+  revision="$(dd_shell_revision "$dir/node_modules/playwright-core/browsers.json")"
+  [ -n "$playwright" ] || dd_die 1 "cannot read the Playwright version from the installed runtime"
+  [ -n "$revision" ] || dd_die 1 "cannot read the headless shell revision from the installed runtime"
+  {
+    printf 'key=%s\n' "$key"
+    printf 'node=%s\n' "$(node --version)"
+    printf 'playwright=%s\n' "$playwright"
+    printf 'browser=chromium-headless-shell %s\n' "$revision"
+    printf 'date=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  } > "$dir/READY"
+}
+
+dd_prune() {
+  local deps="$1" keep="$2" d name kept=0
+  while IFS= read -r d; do
+    d="${d%/}"
+    name="${d##*/}"
+    case "$name" in *.tmp.*) continue ;; esac
+    if [ "$name" = "$keep" ]; then continue; fi
+    kept=$((kept + 1))
+    if [ "$kept" -gt 1 ]; then rm -rf "$d"; fi
+  done < <(ls -1dt "$deps"/*/ 2>/dev/null)
+}
+
+dd_prune_stale_tmp() {
+  local deps="$1" d pid
+  while IFS= read -r d; do
+    pid="${d##*.tmp.}"
+    case "$pid" in '' | *[!0-9]*) continue ;; esac
+    if kill -0 "$pid" 2>/dev/null; then continue; fi
+    rm -rf "$d"
+  done < <(find "$deps" -maxdepth 1 -type d -name '*.tmp.*' -mtime +0)
+}
+
+DD_TMP=""
+
+dd_drop_tmp() {
+  if [ -n "$DD_TMP" ]; then rm -rf "$DD_TMP"; fi
+}
+
+dd_build_runtime() {
+  local engine="$1" key="$2" rt="$3" offline="$4" browser="$5"
+  local deps="$rt/deps" npm_args
+  DD_TMP="$deps/$key.tmp.$$"
+  trap dd_drop_tmp EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  trap 'exit 129' HUP
+  mkdir -p "$DD_TMP"
+  cp "$engine/package.json" "$engine/package-lock.json" "$engine/src/runtime-deps.mjs" "$DD_TMP/"
+  npm_args=(ci --ignore-scripts --no-audit --no-fund)
+  if [ "$offline" -eq 1 ]; then npm_args+=(--offline); fi
+  (cd "$DD_TMP" && npm "${npm_args[@]}") || dd_die 1 "npm ci failed; no runtime was built"
+  if [ "$browser" -eq 1 ]; then
+    dd_install_browser "$DD_TMP" "$rt" || dd_die 1 "the browser download failed; no runtime was built"
+  fi
+  dd_write_ready "$DD_TMP" "$key"
+  rm -rf "${deps:?}/$key"
+  mv "$DD_TMP" "$deps/$key"
+  DD_TMP=""
+  dd_prune "$deps" "$key"
+  dd_prune_stale_tmp "$deps"
+}
+
+dd_setup() {
+  local offline=0 browser=1 engine key rt
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --offline) offline=1 ;;
+      --no-browser) browser=0 ;;
+      *) dd_die 2 "unknown flag for setup: $1 (see --help)" ;;
+    esac
+    shift
+  done
+  dd_require_node
+  dd_require_npm
+  engine="$(dd_engine_dir)" || exit 2
+  key="$(dd_engine_key "$engine")" || exit 2
+  rt="$(dd_runtime_home)"
+  mkdir -p "$rt/deps"
+  if [ -f "$rt/deps/$key/READY" ]; then
+    if [ "$browser" -eq 1 ]; then
+      dd_install_browser "$rt/deps/$key" "$rt" || dd_die 1 "the browser download failed"
+    fi
+    echo "drive runtime $key: ready"
+    return 0
+  fi
+  dd_build_runtime "$engine" "$key" "$rt" "$offline" "$browser"
+  echo "drive runtime $key: ready"
+}
+
+dd_exec() {
+  local engine key rt deps native_deps native_browsers native_cli
+  engine="$(dd_engine_dir)" || exit 2
+  key="$(dd_engine_key "$engine")" || exit 2
+  rt="$(dd_runtime_home)"
+  deps="$rt/deps/$key"
+  [ -f "$deps/READY" ] || dd_die 2 "runtime missing for this engine (key $key); run dnw-drive setup"
+  dd_require_node
+  native_deps="$(dd_native_path "$deps")" || exit 2
+  native_browsers="$(dd_native_path "$rt/browsers")" || exit 2
+  native_cli="$(dd_native_path "$engine/src/cli.mjs")" || exit 2
+  export DNW_DRIVE_DEPS="$native_deps" PLAYWRIGHT_BROWSERS_PATH="$native_browsers"
+  exec node "$native_cli" "$@"
+}
+
+dd_version() {
+  local engine version
+  engine="$(dd_engine_dir)" || exit 2
+  version="$(dd_json_version "$engine/package.json")"
+  [ -n "$version" ] || dd_die 2 "cannot read the version from $engine/package.json"
+  echo "dnw-drive $version"
+}
+
+dd_main() {
+  set -uo pipefail
+  case "${1:-}" in
+    '')
+      dd_usage >&2
+      exit 2
+      ;;
+    -h | --help)
+      dd_usage
+      exit 0
+      ;;
+    --version) dd_version ;;
+    setup)
+      shift
+      dd_setup "$@"
+      ;;
+    *) dd_exec "$@" ;;
+  esac
+}
+
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  dd_main "$@"
+fi

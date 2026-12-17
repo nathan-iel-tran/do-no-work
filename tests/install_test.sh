@@ -20,6 +20,8 @@ run_mode() {
   check "skill installed"       "[ -e '$home/.claude/skills/tighten/SKILL.md' ]"
   check "bin script installed"  "[ -x '$home/.local/bin/safe-worktree-remove' ]"
   check "verify runner installed and executable" "[ -x '$home/.local/bin/dnw-verify' ] && '$home/.local/bin/dnw-verify' --help | grep -q 'Usage: dnw-verify'"
+  check "drive runner installed and executable" "[ -x '$home/.local/bin/dnw-drive' ]"
+  check "drive engine installed with its lockfile" "cmp -s '$REPO/drive/package-lock.json' '$home/.local/share/do-no-work/drive/package-lock.json' && [ -f '$home/.local/share/do-no-work/drive/src/runtime-deps.mjs' ]"
   check "sourced lib installed beside the scripts" "[ -f '$home/.local/bin/team-lib.sh' ]"
   check "team hooks find the lib at the path they source" "HOME='$home' bash -c '. \"\$HOME/.local/bin/team-lib.sh\" && type team_config_load >/dev/null'"
   check "install does not make sourced libs executable in the checkout" "[ -z \"\$(sourced_libs_executable)\" ]"
@@ -28,8 +30,10 @@ run_mode() {
   check "rc sources dotfiles"   "grep -qs 'dotfiles.sh' '$home/.bashrc' '$home/.bash_profile'"
   if [ "$mode" = --copy ]; then
     check "copy mode: no symlinks" "[ ! -L '$home/.gitconfig' ]"
+    check "copy mode: the engine is a plain directory" "[ -d '$home/.local/share/do-no-work/drive' ] && [ ! -L '$home/.local/share/do-no-work/drive' ]"
   else
     check "link mode: symlinked"   "[ -L '$home/.gitconfig' ]"
+    check "link mode: the engine is linked whole" "[ \"\$(readlink '$home/.local/share/do-no-work/drive')\" = '$REPO/drive' ]"
   fi
   HOME="$home" DOTFILES_SKIP_UPSTREAM=1 "$REPO/install.sh" --no-deps $mode >/dev/null </dev/null
   check "rerun makes no backups" "[ ! -d '$home/.dotfiles-backup' ]"

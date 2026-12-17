@@ -188,7 +188,7 @@ The wiring for every hook, plus permissions, statusline, sandbox and auto mode e
 
 | Section | Holds |
 |---|---|
-| `permissions.deny` | rm, sudo, push to main or master, force push, `--admin` merge, edits to settings and the dial |
+| `permissions.deny` | rm, sudo, push to main or master, force push, `--admin` merge, edits to settings and the dial, sending mail through the claude.ai Gmail connector (`send_message`, `reply`, `forward`; drafts stay allowed) |
 | `permissions.ask` | Edits to hooks |
 | `hooks` | All [hooks](hooks.md), including the SessionStart entry for [`team-chief-context`](hooks.md#team-chief-context).  `autonomy-gate`, `gate-self-merge` and `block-secrets` carry `onFailure: block`, so a crashed guard blocks the call. `go-check` is `async` + `asyncRewake`. `worktree-guard` and `rules-gate` have no `onFailure` |
 | `statusLine` | [`pstack-budget-statusline`](scripts.md#pstack-budget-statusline) |
@@ -197,6 +197,11 @@ The wiring for every hook, plus permissions, statusline, sandbox and auto mode e
 
 - Replace the placeholder registry domain and `homeserver.local`.
 - Keep the deny block if you wire `openspec-autonomy`.
+- Write file rules as `Edit(path)`. Claude Code accepts `Write(path)`, `NotebookEdit(path)`, `MultiEdit(path)`, `Glob(path)` and `Grep(path)` but never matches them (it warns at start), so a deny or ask on one guards nothing; `Edit(path)` covers every file-editing tool and `Read(path)` covers Glob and Grep.
+- Write a `Bash` prefix as `Bash(cmd *)` or `Bash(cmd:*)`, never both: `:*` only counts at the end of the pattern, so `Bash(scp * host:*)` is a literal prefix that never matches.
+- Name a connector tool `mcp__claude_ai_<server>__<tool>` with no parentheses (Claude Code skips an `mcp__` rule that has them).
+- `tests/hooks_test.sh` fails on a rule of those kinds in the example.
+- A rule you add to your own settings is not checked by that test; `claude` lists the ones it ignores in its start-up warnings.
 - For large directories such as `node_modules`, set `worktree.symlinkDirectories` here rather than copying them with `.worktreeinclude`.
 
 </details>
