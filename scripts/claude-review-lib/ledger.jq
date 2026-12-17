@@ -27,7 +27,7 @@ $files[0] as $fl
     [(if (reads_of($f) | length) > 0 then "Read" else empty end),
      (if grepped($f) then "Grep" else empty end),
      (if header_seen($f) or ((shown_keys($f) | length) > 0) then "git diff" else empty end)];
-  ($fl | map({path, tier, lines_changed, status: status(.), skip_reason, review_config, tools: tools(.)})) as $out
+  ($fl | map({path, tier, lines_changed, status: status(.), skip_reason, review_config, human_floor, tools: tools(.)})) as $out
 | ($out | map(select(.status == "unseen")) | length) as $unseen
 | {
     schema: 1,

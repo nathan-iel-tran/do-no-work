@@ -9,7 +9,7 @@ def rel: sub("^\\./"; "") | if ($ws != "") and startswith($ws + "/") then .[($ws
 
 def show_command:
   (.input.command // "") as $c
-  | ($c | test("^\\s*(\\./)?\\.claude-review-tools/scripts/claude-review-show\\.sh\\s+(diff|log)(\\s|$)")) and (($c | test("[|;&<>`$()\\n]")) | not);
+  | ($c | test("^\\s*(\\./)?\\.claude-review-tools/scripts/claude-review-show\\.sh\\s+(diff|log|chunk)(\\s|$)")) and (($c | test("[|;&<>`$()\\n]")) | not);
 
 def read_window:
   ((.input.offset // 1) | if type == "number" and . >= 1 then . else 1 end) as $s
