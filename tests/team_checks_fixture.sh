@@ -125,12 +125,14 @@ env | sort >"$C/calls/$tag.fullenv"
 mkdir -p .claude/team
 if [ -n "${FAKE_COMMIT_FILE:-}" ]; then
   cpath="${FAKE_COMMIT_FILE%%=*}"
+  [ -z "${FAKE_BRANCH:-}" ] || git switch -q -c "$FAKE_BRANCH"
   mkdir -p "$(dirname "$cpath")"
   printf '%s\n' "${FAKE_COMMIT_FILE#*=}" >"$cpath"
   git add -A -- "$cpath" && git commit -q -m "engineer change"
   sha="${FAKE_HEAD_OVERRIDE:-$(git rev-parse HEAD)}"
   [ -z "${FAKE_DIRTY:-}" ] || printf 'dirty\n' >>README.md
-  jq -c --arg h "$sha" '. + {headRefOid: $h}' "$FAKE/gh/prs/o__app__34.json" >"$FAKE/gh/prs/o__app__34.json.tmp"
+  jq -c --arg h "$sha" --arg n "${FAKE_PR_BRANCH:-${FAKE_BRANCH:-eng-branch}}" --argjson c "${FAKE_PR_CROSS:-false}" \
+    '. + {headRefOid: $h, headRefName: $n, isCrossRepository: $c}' "$FAKE/gh/prs/o__app__34.json" >"$FAKE/gh/prs/o__app__34.json.tmp"
   mv "$FAKE/gh/prs/o__app__34.json.tmp" "$FAKE/gh/prs/o__app__34.json"
 fi
 case "${FAKE_CLAUDE_MODE:-pr}" in
@@ -158,13 +160,29 @@ mv "$1" "$FAKE/removed/"
 EOF
   cat >"$FAKEBIN/pre-commit" <<'EOF'
 #!/bin/bash
-printf '%s|%s\n' "$(pwd -P)" "$*" >>"$FAKE/precommit.calls"
-if [ -f "$FAKE/precommit_missing" ]; then echo "pre-commit: command not found" >&2; exit 127; fi
-if [ -f "$FAKE/precommit_fail" ]; then echo "Cowardly refusing to install hooks with core.hooksPath set" >&2; exit 1; fi
+F="${FAKE:-$TMPDIR/../fake}"
+printf '%s|%s\n' "$(pwd -P)" "$*" >>"$F/precommit.calls"
+if [ -f "$F/precommit_missing" ]; then echo "pre-commit: command not found" >&2; exit 127; fi
+if [ "${1:-}" = run ]; then
+  if [ -f "$F/precommit_run_fail" ]; then echo "trailing-whitespace.......Failed - files were modified by this hook" >&2; exit 1; fi
+  echo "all hooks passed"
+  exit 0
+fi
+if [ -f "$F/precommit_fail" ]; then echo "Cowardly refusing to install hooks with core.hooksPath set" >&2; exit 1; fi
 exit 0
 EOF
-  chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/pre-commit"
-  BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice"],"engine_repo":"o/engine","eng_env":["FAKE*"]}'
+  cat >"$FAKEBIN/bwrap" <<'BWRAP'
+#!/bin/bash
+if [ ! -f "$TMPDIR/bwrap.on" ]; then echo "bwrap: setting up uid map: Permission denied" >&2; exit 1; fi
+printf '%s\n' "$*" >>"$TMPDIR/bwrap.calls"
+while [ $# -gt 0 ]; do
+  if [ "$1" = -- ]; then shift; break; fi
+  shift
+done
+exec "$@"
+BWRAP
+  chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/pre-commit" "$FAKEBIN/bwrap"
+  BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice"],"engine_repo":"o/engine","eng_env":["FAKE*","GIT_*"]}'
   N=0
   T="" OUT="" ERR="" RC=0
 }
@@ -209,7 +227,7 @@ fx_new_env() {
   export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"
   export PATH="$FAKEBIN:$ORIG_PATH"
   export FAKE_PR_URL="https://github.com/o/app/pull/34"
-  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REASON FAKE_EDIT_TEAM_JSON FAKE_CLAUDE_STDOUT TEAM_FENCE FAKE_COMMIT_FILE FAKE_HEAD_OVERRIDE FAKE_DIRTY
+  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REASON FAKE_EDIT_TEAM_JSON FAKE_CLAUDE_STDOUT TEAM_FENCE FAKE_COMMIT_FILE FAKE_HEAD_OVERRIDE FAKE_DIRTY FAKE_BRANCH FAKE_PR_BRANCH FAKE_PR_CROSS
   printf '%s\n' "$BASE" >"$TEAM_CONFIG_DIR/config.json"
   fx_remote o/app
   fx_issue o/app 1

@@ -150,6 +150,10 @@ case "${pos[0]:-}" in
         [ ! -f "$G/contents_fail" ] || die "gh: HTTP 500"
         cat "$G/contents/$k.review.yml" 2>/dev/null || die "gh: Not Found (HTTP 404)"
         ;;
+      repos/*/contents/scripts/*)
+        name="${path#*/contents/scripts/}"
+        cat "$FAKE/checker/${name%%\?*}" || die "gh: Not Found (HTTP 404)"
+        ;;
       *) die "fake gh: unhandled: $*" 99 ;;
     esac
     ;;
@@ -179,7 +183,12 @@ if [ "$agent" = reviewer ]; then
 fi
 mkdir -p .claude/team
 case "${FAKE_CLAUDE_MODE:-pr}" in
-  pr) printf '{"status":"pr","pr":"%s"}\n' "$FAKE_PR_URL" >.claude/team/result.json ;;
+  pr)
+    printf '{"status":"pr","pr":"%s"}\n' "$FAKE_PR_URL" >.claude/team/result.json
+    git commit -q --allow-empty -m "engineer change"
+    prj="$FAKE/gh/prs/$(printf '%s' "${FAKE_PR_URL#https://github.com/}" | tr '[:upper:]' '[:lower:]' | sed -E 's#^([^/]+)/([^/]+)/pull/([0-9]+)$#\1__\2__\3#').json"
+    [ ! -f "$prj" ] || { jq -c --arg h "$(git rev-parse HEAD)" '. + {headRefOid: $h, headRefName: "eng", isCrossRepository: false}' "$prj" >"$prj.tmp" && mv "$prj.tmp" "$prj"; }
+    ;;
   handoff)
     printf '{"status":"handoff"}\n' >.claude/team/result.json
     [ -n "${FAKE_NO_HANDOFF_MD:-}" ] || printf 'commit: abc123\n' >.claude/HANDOFF.md
@@ -232,7 +241,7 @@ echo "$id"
 EOF
 chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/addcomment"
 
-BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine","eng_env":["FAKE*"]}'
+BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine","eng_env":["FAKE*","GIT_*"]}'
 N=0
 T="" OUT="" ERR="" RC=0
 
@@ -253,7 +262,8 @@ new_env() {
   N=$((N + 1))
   T="$TMP/e$N"
   mkdir -p "$T/home" "$T/cfg" "$T/state" "$T/bin" "$T/tmp" "$T/fake/seed" "$T/fake/remotes" \
-    "$T/fake/gh/issues" "$T/fake/gh/events" "$T/fake/gh/prs" "$T/fake/gh/contents" "$T/fake/claude/calls"
+    "$T/fake/gh/issues" "$T/fake/gh/events" "$T/fake/gh/prs" "$T/fake/gh/contents" "$T/fake/claude/calls" "$T/fake/checker"
+  cp "$REPO/tests/fixtures/fleet-comment-check/"* "$T/fake/checker/"
   : >"$T/fake/gh/calls.log"
   : >"$T/fake/gh/comments.log"
   cp "$REPO/bin/team-dispatch" "$REPO/bin/team-lib.sh" "$T/bin/"
@@ -1114,7 +1124,7 @@ check "env: TEAM_KEY set" grep -qx 'TEAM_KEY=o__app__1' "$(claude_file eng env)"
 check "cwd is the worktree" eq "$(cat "$(claude_file eng cwd)")" "$(cd "$TEAM_STATE_DIR/worktrees/o__app__1" && pwd -P)"
 wt="$TEAM_STATE_DIR/worktrees/o__app__1"
 check "worktree is detached" detached "$wt"
-check "worktree is at origin/HEAD" eq "$(git -C "$wt" rev-parse HEAD)" "$(git --git-dir="$FAKE/remotes/o__app.git" rev-parse HEAD)"
+check "worktree is at origin/HEAD" eq "$(git -C "$wt" rev-parse HEAD^)" "$(git --git-dir="$FAKE/remotes/o__app.git" rev-parse HEAD)"
 check ".claude/team is excluded from git" eq "$(git -C "$wt" status --porcelain)" ""
 check "log file written under runs/" test -f "$TEAM_STATE_DIR/runs/o__app__1.log"
 check "pid file written" test -s "$TEAM_STATE_DIR/runs/o__app__1.pid"

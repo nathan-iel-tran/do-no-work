@@ -72,6 +72,7 @@ check "check name uppercase" rejects '{"checks":[{"name":"Test","run":"go test .
 check "check name with a space" rejects '{"checks":[{"name":"my test","run":"go test ./..."}]}' 'name must match'
 check "check name of 33 characters" rejects "{\"checks\":[{\"name\":\"$(printf 'a%.0s' $(seq 1 33))\",\"run\":\"go test ./...\"}]}" 'name must match'
 check "check name of 32 characters" accepts "{\"checks\":[{\"name\":\"$(printf 'a%.0s' $(seq 1 32))\",\"run\":\"go test ./...\"}]}"
+check "reserved check name pre-commit" rejects '{"checks":[{"name":"pre-commit","run":"go test ./..."}]}' 'pre-commit'
 check "reserved check name comments" rejects '{"checks":[{"name":"comments","run":"go test ./..."}]}' 'comments'
 check "duplicate check names" rejects '{"checks":[{"name":"t","run":"go test ./..."},{"name":"t","run":"go vet ./..."}]}' 'duplicate'
 check "unknown check key" rejects '{"checks":[{"name":"t","run":"go test ./...","cwd":"x"}]}' 'unknown key "cwd"'
@@ -132,7 +133,7 @@ check "env: a name of 65 characters" rejects "{\"env\":[\"A$(printf 'a%.0s' $(se
 for ok in GOFLAGS CGO_ENABLED NODE_ENV HTTPS_PROXY NO_COLOR CI LANG_X PYTHONPATH go_env; do
   check "env: $ok is allowed" accepts "{\"env\":[\"$ok\"]}"
 done
-for bad in NPM_TOKEN GH_TOKEN GITHUB_TOKEN GITHUB_ACTOR GH_HOST AWS_REGION AWS_PROFILE SSH_AUTH_SOCK SSH_AGENT_PID MY_SECRET api_key MYAPIKEY DB_PASSWORD DB_PASSWD ANTHROPIC_API_KEY ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR GOOGLE_APPLICATION_CREDENTIALS HOME PATH IFS ENV BASH_ENV SHELLOPTS PROMPT_COMMAND LD_PRELOAD DYLD_INSERT_LIBRARIES GIT_SSH_COMMAND GIT_ASKPASS gh_token ssh_auth_sock Npm_Token; do
+for bad in XDG_CONFIG_HOME XDG_DATA_HOME xdg_cache_home NPM_TOKEN GH_TOKEN GITHUB_TOKEN GITHUB_ACTOR GH_HOST AWS_REGION AWS_PROFILE SSH_AUTH_SOCK SSH_AGENT_PID MY_SECRET api_key MYAPIKEY DB_PASSWORD DB_PASSWD ANTHROPIC_API_KEY ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR GOOGLE_APPLICATION_CREDENTIALS HOME PATH IFS ENV BASH_ENV SHELLOPTS PROMPT_COMMAND LD_PRELOAD DYLD_INSERT_LIBRARIES GIT_SSH_COMMAND GIT_ASKPASS gh_token ssh_auth_sock Npm_Token; do
   check "env: $bad is refused" rejects "{\"env\":[\"$bad\"]}" "env $bad is not allowed"
 done
 

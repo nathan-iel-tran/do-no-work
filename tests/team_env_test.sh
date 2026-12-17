@@ -28,7 +28,9 @@ unplant() {
 echo "-- the engineer starts with an allowlisted environment"
 fx_new_env
 plant
+export FAKE_COMMIT_FILE='feature.txt=hello'
 fx_run
+unset FAKE_COMMIT_FILE
 unplant
 check "the engineer started" eq "$(nclaude)" 1
 for v in AWS_SECRET_ACCESS_KEY AWS_ACCESS_KEY_ID NPM_TOKEN SSH_AUTH_SOCK GH_TOKEN GITHUB_TOKEN DOCKER_AUTH_CONFIG CUSTOM_PLAIN MYREPO_FLAG; do

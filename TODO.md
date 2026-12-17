@@ -28,3 +28,4 @@
 - [ ] feat-48 follow-up: bump the comment-check pin in `bin/team-dispatch` together with the one in `.github/workflows/comment-check.yml` (`review-pin-bump` moves only the workflow).
 - [ ] feat-48 follow-up: archive `feat-41-verify-receipts` before `feat-48-eng-permissions`; both add requirements to `software-team`.
 - [ ] feat-48 follow-up: redraw `docs/diagrams/software-team` with the diagram-design plugin: a dispatcher proof gate (declared checks, comment check) sits between the engineer's PR and the review; a failing gate ends `blocked` with `needs-human`.
+- [ ] feat-48 follow-up: run the proof gate with real `bwrap` on a host and a real Go or Node repo: a check that writes outside the worktree, the scratch home, the temporary directories or the cache locations fails with a read-only error and needs its directory added to `gate_sandbox`. The argument shape was run by hand on Linux; the tests use a fake `bwrap`.

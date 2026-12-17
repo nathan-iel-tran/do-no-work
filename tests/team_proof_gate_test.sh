@@ -122,6 +122,108 @@ check "other variables are kept" eq "$(result_of home status)" pass
 check "the run passed" eq "$(rec $KEY '.status')" pr
 reset_engineer
 
+echo "-- a check starts from an empty environment and a scratch home"
+fx_new_env
+mkdir -p "$T/gomod" "$T/home/.cache"
+printf '//registry.npmjs.org/:_authToken=real-token\n' >"$T/home/.npmrc"
+team_json '{"env":["MYREPO_FLAG","NOT_SET_ANYWHERE"],"checks":[{"name":"vars","run":"printenv | sort"},{"name":"npmrc","run":"test ! -e \"$HOME/.npmrc\""},{"name":"scratch","run":"test \"$HOME\" != \"'"$T"'/home\""},{"name":"gomod","run":"printenv GOMODCACHE"}]}'
+engineer_commits "$OK_FILE"
+export AWS_SECRET_ACCESS_KEY=aws-secret AWS_ACCESS_KEY_ID=aws-id NPM_TOKEN=npm-tok SSH_AUTH_SOCK=/tmp/agent.sock GH_TOKEN=gh-tok GITHUB_TOKEN=ghp-tok \
+  CLAUDE_CODE_OAUTH_TOKEN=oauth-tok ANTHROPIC_API_KEY=api-key CUSTOM_PLAIN=plain MYREPO_FLAG=on LC_ALL=C GOMODCACHE="$T/gomod"
+fx_run
+unset GOMODCACHE AWS_SECRET_ACCESS_KEY AWS_ACCESS_KEY_ID NPM_TOKEN SSH_AUTH_SOCK GH_TOKEN GITHUB_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY CUSTOM_PLAIN MYREPO_FLAG LC_ALL
+log="$(clog)"
+for v in AWS_SECRET_ACCESS_KEY AWS_ACCESS_KEY_ID NPM_TOKEN SSH_AUTH_SOCK GH_TOKEN GITHUB_TOKEN CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY CUSTOM_PLAIN; do
+  check "a check never sees $v" lacks "$log" "$v="
+done
+check "no secret value reaches the log" bash -c '! grep -qE "aws-secret|npm-tok|gh-tok|ghp-tok|oauth-tok|api-key|real-token" "$1"' _ "$TEAM_STATE_DIR/runs/$KEY.checks.log"
+check "PATH is kept" has "$log" 'PATH='
+check "a locale variable is kept" has "$log" 'LC_ALL=C'
+check "a variable the repo lists is passed" has "$log" 'MYREPO_FLAG=on'
+check "a listed name the dispatcher lacks is not invented" lacks "$log" 'NOT_SET_ANYWHERE'
+check "HOME is a scratch directory, not the real home" eq "$(result_of scratch status)" pass
+check "the real ~/.npmrc is not visible" eq "$(result_of npmrc status)" pass
+check "a cache directory is passed by name, not through HOME" has "$log" "GOMODCACHE=$T/gomod"
+check "the cache home points at the real cache" has "$log" "XDG_CACHE_HOME=$T/home/.cache"
+check "the run passed" eq "$(rec $KEY '.status')" pr
+reset_engineer
+
+echo "-- a check's output is capped on disk"
+fx_new_env
+team_json '{"checks":[{"name":"big","run":"head -c 600000 /dev/zero | tr \"\\0\" x; echo THE-END; exit 1"},{"name":"small","run":"echo tiny"}]}'
+engineer_commits "$OK_FILE"
+fx_run
+check "capped: the kept log is bounded" bash -c '[ "$(wc -c <"$1")" -lt 270000 ]' _ "$TEAM_STATE_DIR/runs/$KEY.checks.log"
+check "capped: the end of the output is kept" has "$(clog)" 'THE-END'
+check "capped: truncation is noted in the log" has "$(clog)" '[output truncated: the first bytes were dropped, the last 262144 bytes are kept]'
+check "capped: the result says truncated" eq "$(result_of big truncated)" true
+check "capped: a short output is not marked" eq "$(result_of small truncated)" false
+check "capped: the failing exit code is still seen" eq "$(result_of big exit)" 1
+check "capped: the PR comment stays bounded" bash -c '[ "$(wc -c <"$1")" -lt 3800 ]' _ "$FAKE/gh/prs/o__app__34.comment.txt"
+fx_new_env
+team_json '{"checks":[{"name":"flood","run":"head -c 80000000 /dev/zero | tr \"\\0\" y"}]}'
+engineer_commits "$OK_FILE"
+fx_run
+check "flood: the run finished and passed the check" eq "$(result_of flood status)" pass
+check "flood: the kept log is bounded" bash -c '[ "$(wc -c <"$1")" -lt 270000 ]' _ "$TEAM_STATE_DIR/runs/$KEY.checks.log"
+check "flood: marked truncated" eq "$(result_of flood truncated)" true
+reset_engineer
+
+echo "-- the repo's pre-commit hooks run again over the PR"
+fx_new_env
+fx_remote_file o/app .pre-commit-config.yaml 'repos: []'
+engineer_commits "$OK_FILE"
+fx_run
+base="$(git -C "$(wt1)" merge-base origin/HEAD HEAD)"
+check "pre-commit: the hooks were installed first" has "$(cat "$FAKE/precommit.calls")" '|install'
+check "pre-commit: run from the merge base to HEAD, in the worktree" has "$(cat "$FAKE/precommit.calls")" "$(cd "$(wt1)" && pwd -P)|run --from-ref $base --to-ref HEAD"
+check "pre-commit: recorded as a check that passed" eq "$(result_of pre-commit status)" pass
+check "pre-commit: the run ends pr" eq "$(rec $KEY '.status')" pr
+reset_engineer
+fx_new_env
+fx_remote_file o/app .pre-commit-config.yaml 'repos: []'
+engineer_commits "$OK_FILE"
+: >"$FAKE/precommit_run_fail"
+fx_run
+check "skipped hook: the gate fails on pre-commit" eq "$(rec $KEY '.reason')" 'proof gate failed: pre-commit'
+check "skipped hook: blocked with needs-human" has "$(labels_of)" needs-human
+check "skipped hook: the PR comment has the hook output" has "$(pr_comment)" 'Failed - files were modified by this hook'
+check "skipped hook: the comment names the check" has "$(pr_comment)" '### pre-commit (exit 1)'
+reset_engineer
+fx_new_env
+engineer_commits "$OK_FILE"
+fx_run
+check "no pre-commit config: the hooks are not run" test ! -e "$FAKE/precommit.calls"
+check "no pre-commit config: no pre-commit result" eq "$(rec $KEY '[.checks.results[].name] | index("pre-commit")')" null
+
+echo "-- bwrap hides the owner's config when it is usable"
+fx_new_env
+mkdir -p "$T/home/.ssh" "$T/home/.config" "$T/home/.claude" "$T/home/.cache"
+engineer_commits "$OK_FILE"
+fx_run
+check "no usable bwrap: recorded as none" eq "$(rec $KEY '.checks.sandbox')" none
+check "no usable bwrap: the checks still ran" eq "$(result_of comments status)" pass
+check "no usable bwrap: the reason is logged" has "$(errall)" 'bwrap is not usable'
+reset_engineer
+fx_new_env
+mkdir -p "$T/home/.ssh" "$T/home/.config" "$T/home/.claude" "$T/home/.cache"
+team_json '{"checks":[{"name":"echo","run":"echo inside"}]}'
+engineer_commits "$OK_FILE"
+: >"$TMPDIR/bwrap.on"
+fx_run
+calls="$(cat "$TMPDIR/bwrap.calls")"
+check "bwrap: recorded" eq "$(rec $KEY '.checks.sandbox')" bwrap
+check "bwrap: the root is read-only" has "$calls" '--ro-bind / /'
+check "bwrap: ~/.ssh is hidden" has "$calls" "--tmpfs $T/home/.ssh"
+check "bwrap: ~/.config is hidden" has "$calls" "--tmpfs $T/home/.config"
+check "bwrap: ~/.claude is hidden" has "$calls" "--tmpfs $T/home/.claude"
+check "bwrap: a directory that does not exist is not listed" lacks "$calls" '.password-store'
+check "bwrap: the worktree is writable" has "$calls" "--bind $(wt1) $(wt1)"
+check "bwrap: the cache home is writable" has "$calls" "--bind $T/home/.cache $T/home/.cache"
+check "bwrap: the check ran through it" has "$(clog)" 'inside'
+check "bwrap: the run passed" eq "$(rec $KEY '.status')" pr
+reset_engineer
+
 echo "-- runs once"
 fx_new_env
 : >"$T/counter"
@@ -142,13 +244,42 @@ check "none declared: the run passes" eq "$(rec $KEY '.status')" pr
 check "none declared: the log says so" has "$(errall)" 'no declared checks'
 reset_engineer
 
-echo "-- no commits"
+echo "-- a pr result must be backed by the run's own commit"
 fx_new_env
 fx_run
-check "no commits: skipped" eq "$(rec $KEY '.checks.status')" skipped
-check "no commits: the reason" eq "$(rec $KEY '.checks.reason')" 'no commits ahead of the default branch'
-check "no commits: the run still ends pr" eq "$(rec $KEY '.status')" pr
-check "no commits: nothing was fetched" test ! -e "$FAKE/gh/checker_fetches.log"
+check "no commits: blocked, not passed" eq "$(rec $KEY '.status')" blocked
+check "no commits: the reason" eq "$(rec $KEY '.reason')" 'proof gate failed: no commit ahead of the default branch'
+check "no commits: never recorded as pr" bash -c '! grep -q "\"status\":\"pr\"" "$1"' _ "$TEAM_STATE_DIR/runs/$KEY.json"
+check "no commits: the record says failed" eq "$(rec $KEY '.checks.status')" failed
+check "no commits: needs-human" has "$(labels_of)" needs-human
+check "no commits: the PR is told" has "$(pr_comment)" 'no commit ahead of the default branch'
+check "no commits: no check ran and nothing was fetched" test ! -e "$FAKE/gh/checker_fetches.log"
+fx_new_env
+engineer_commits "$OK_FILE"
+export FAKE_BRANCH=feat-x
+fx_run
+check "a branch that matches the PR head ref: passes" eq "$(rec $KEY '.status')" pr
+reset_engineer
+fx_new_env
+engineer_commits "$OK_FILE"
+export FAKE_BRANCH=feat-x FAKE_PR_BRANCH=somebody-elses
+fx_run
+check "a PR from another branch: blocked" eq "$(rec $KEY '.status')" blocked
+check "a PR from another branch: both names are in the reason" has "$(rec $KEY '.reason')" 'somebody-elses'
+check "a PR from another branch: the worktree branch is named" has "$(rec $KEY '.reason')" 'feat-x'
+check "a PR from another branch: no check ran" eq "$(clog)" ""
+reset_engineer
+fx_new_env
+engineer_commits "$OK_FILE"
+export FAKE_PR_CROSS=true
+fx_run
+check "a PR from a fork: blocked" eq "$(rec $KEY '.status')" blocked
+check "a PR from a fork: the reason" has "$(rec $KEY '.reason')" 'another repository'
+reset_engineer
+fx_new_env
+engineer_commits "$OK_FILE"
+fx_run
+check "a detached worktree: only the commit is compared and the run passes" eq "$(rec $KEY '.status')" pr
 
 echo "-- the worktree cannot be compared"
 fx_new_env

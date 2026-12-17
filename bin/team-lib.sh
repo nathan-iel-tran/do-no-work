@@ -722,7 +722,8 @@ def check_problems($deny; $i):
     ref($i) as $r
     | (keys_unsorted[] as $k | select(listed(["name","run","timeout"]; $k) | not) | "\($r): unknown key \"\($k)\""),
       (if (.name | type) != "string" or (.name | test("^[a-z0-9][a-z0-9_-]{0,31}$") | not) then "\($r): name must match ^[a-z0-9][a-z0-9_-]{0,31}$"
-       elif .name == "comments" then "\($r): the name comments is reserved for the built-in comment check" else empty end),
+       elif .name == "comments" then "\($r): the name comments is reserved for the built-in comment check"
+       elif .name == "pre-commit" then "\($r): the name pre-commit is reserved for the built-in pre-commit re-run" else empty end),
       run_problems($r; $deny),
       (if has("timeout") and ((.timeout | type) != "number" or .timeout != (.timeout | floor) or .timeout < 1 or .timeout > 3600) then "\($r): timeout must be an integer from 1 to 3600 seconds" else empty end)
   end;
@@ -734,7 +735,7 @@ def list_problems($deny):
     | (range(0; length) as $i | $cs[$i] | check_problems($deny; $i)),
       ([.[] | select(type == "object") | .name | strings] | group_by(.)[] | select(length > 1) | "duplicate check name \(.[0])")
   end;
-def env_denied: ascii_upcase | test("TOKEN|SECRET|KEY|PASSWORD|PASSWD|CREDENTIAL|^AWS_|^SSH_|^GH_|^GITHUB_|^ANTHROPIC_|^CLAUDE|^GIT_|^LD_|^DYLD_|^BASH_|^NPM_CONFIG_|^(HOME|PATH|IFS|ENV|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND|CDPATH|GLOBIGNORE)$");
+def env_denied: ascii_upcase | test("TOKEN|SECRET|KEY|PASSWORD|PASSWD|CREDENTIAL|^AWS_|^SSH_|^GH_|^GITHUB_|^ANTHROPIC_|^CLAUDE|^GIT_|^LD_|^DYLD_|^BASH_|^XDG_|^NPM_CONFIG_|^(HOME|PATH|IFS|ENV|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND|CDPATH|GLOBIGNORE)$");
 def env_problems:
   if type != "array" then "env must be an array"
   elif length > 20 then "at most 20 env names"

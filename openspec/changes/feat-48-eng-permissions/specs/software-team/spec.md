@@ -115,7 +115,7 @@ When a run ends, `team-dispatch` SHALL read the `permission_denials` of the clau
 - **THEN** the prompt holds a `test:` and a `lint:` line with their commands
 
 ### Requirement: Proof gate on engineer PRs
-After a run ends with result `pr` and the Lessons check passes, `team-dispatch` SHALL, with no model call, run in the worktree at the PR head: every check stored for the run, with its timeout (default 900 seconds) and the credential variables `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GH_TOKEN` and `GITHUB_TOKEN` removed from the environment, and the comment check. A worktree with no commit ahead of `origin/HEAD` SHALL be recorded `skipped` with that reason. A worktree that cannot be compared with `origin/HEAD` SHALL fail the gate, never skip it. Otherwise the worktree HEAD SHALL equal the PR's `headRefOid` and have no uncommitted change to a tracked file; if not, the gate fails. All output SHALL go to `runs/<key>.checks.log`. When any check fails, times out or cannot run, the dispatcher SHALL post one PR comment naming each failing check with a fenced tail of at most 40 lines and 3000 bytes, SHALL end the run `blocked` with reason `proof gate failed: <names>` (so the issue gets `needs-human` and a comment) and SHALL never record `pr`. When all pass, the run record SHALL hold `checks` with status `passed` and each result. The gate SHALL run once per finalisation and SHALL NOT resume the engineer. A failed PR comment is logged and does not turn a failure into a pass.
+After a run ends with result `pr` and the Lessons check passes, `team-dispatch` SHALL, with no model call, run in the worktree at the PR head: every check stored for the run, with its timeout (default 900 seconds), then `pre-commit run --from-ref <merge-base with origin/HEAD> --to-ref HEAD` as the check `pre-commit` when the default branch has `.pre-commit-config.yaml`, then the comment check. Each check SHALL start under `env -i` with only `PATH`, the locale variables, `TERM`, `TMPDIR`, `TZ`, `USER`, `LOGNAME`, `SHELL`, the repo's `env` names the dispatcher holds, a scratch `HOME` that is not the owner's, and the cache locations `XDG_CACHE_HOME`, `GOMODCACHE`, `GOCACHE`, `npm_config_cache`, `UV_CACHE_DIR`, `PIP_CACHE_DIR` and `RUSTUP_HOME` when those directories exist. No other variable, and in particular none of `CLAUDE_*`, `ANTHROPIC_*`, `GH_TOKEN`, `GITHUB_TOKEN`, `AWS_*`, `NPM_TOKEN` and `SSH_AUTH_SOCK`, SHALL reach a check. When `bwrap` is installed and a probe run succeeds, each check SHALL run under it with the root read-only, the worktree, the scratch home, the temporary directories and the cache locations writable, and the owner's `~/.ssh`, `~/.config`, `~/.gnupg`, `~/.password-store`, `~/.claude` and `~/.aws` replaced by empty directories; otherwise it SHALL run without it and the run record SHALL say `sandbox` `none`. A result `pr` with no commit ahead of `origin/HEAD` SHALL fail the gate, as SHALL a worktree that cannot be compared with `origin/HEAD`. The worktree HEAD SHALL equal the PR's `headRefOid`, the PR SHALL not come from another repository, the PR's `headRefName` SHALL equal the worktree's branch when the worktree is on a branch, and the worktree SHALL have no uncommitted change to a tracked file; if not, the gate fails and no check runs. Output SHALL go to `runs/<key>.checks.log`, at most the last 262144 bytes of each check, with a note when the start was dropped, and the result SHALL say `truncated`. When any check fails, times out or cannot run, the dispatcher SHALL post one PR comment naming each failing check with a fenced tail of at most 40 lines and 3000 bytes, SHALL end the run `blocked` with reason `proof gate failed: <names>` (so the issue gets `needs-human` and a comment) and SHALL never record `pr`. When all pass, the run record SHALL hold `checks` with status `passed` and each result. The gate SHALL run once per finalisation and SHALL NOT resume the engineer. A failed PR comment is logged and does not turn a failure into a pass. A check named `pre-commit` in `.claude/team.json` SHALL be rejected like one named `comments`.
 
 #### Scenario: Failing check
 - **WHEN** the run ends `pr`, the declared `test` check exits 1 and the other passes
@@ -133,17 +133,34 @@ After a run ends with result `pr` and the Lessons check passes, `team-dispatch` 
 - **WHEN** the worktree HEAD differs from the PR's `headRefOid`
 - **THEN** no check runs, the gate fails with a reason that names both commits
 
-#### Scenario: Credentials stripped
-- **WHEN** the dispatcher environment holds `CLAUDE_CODE_OAUTH_TOKEN`
-- **THEN** a check that prints its environment does not show it
+#### Scenario: Claimed PR is not the run's
+- **WHEN** the engineer's result names a PR but the worktree has no commit ahead of the default branch, or the PR's head branch is another branch than the worktree's, or the PR comes from a fork
+- **THEN** no check runs and the gate fails with a reason that says which
+
+#### Scenario: Secrets absent from a check
+- **WHEN** the dispatcher environment holds `AWS_SECRET_ACCESS_KEY`, `NPM_TOKEN`, `SSH_AUTH_SOCK`, `GH_TOKEN`, `GITHUB_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_API_KEY`
+- **THEN** a check that prints its environment shows none of them, and its `HOME` is a scratch directory without the owner's `~/.npmrc`
+
+#### Scenario: Repo env names
+- **WHEN** the repo's `env` is `["MYREPO_FLAG"]` and the dispatcher holds `MYREPO_FLAG`
+- **THEN** a check sees `MYREPO_FLAG` and no other unlisted variable
+
+#### Scenario: Output cap
+- **WHEN** a check prints 600000 bytes and exits 1, or prints 80 megabytes
+- **THEN** `runs/<key>.checks.log` holds at most the last 262144 bytes of it with a truncation note, its result says `truncated`, and the PR comment holds at most 3000 bytes of it
+
+#### Scenario: Skipped hook caught
+- **WHEN** the repo has `.pre-commit-config.yaml` and a hook fails when run over the PR's commits
+- **THEN** the gate fails on `pre-commit` and the PR comment holds the hook output, whatever the commit did to skip it
+
+#### Scenario: Sandbox
+- **WHEN** `bwrap` works on the host
+- **THEN** the checks run under it, `~/.ssh` and `~/.config` are empty inside, the record says `sandbox` `bwrap`, and without `bwrap` the record says `none`
 
 #### Scenario: No declared checks
 - **WHEN** the run has no declared checks
 - **THEN** only the comment check runs and the record says `no declared checks`
 
-#### Scenario: No commits
-- **WHEN** the worktree has no commit ahead of `origin/HEAD`
-- **THEN** the record's `checks.status` is `skipped` with reason `no commits ahead of the default branch`, and the run still ends `pr`
 
 ### Requirement: Built-in comment check
 The proof gate SHALL always run the fleet comment checker (`scripts/check-comments.sh` and `scripts/comment-scan.awk` of `nathan-iel-tran/.github`) at the commit this repo's `.github/workflows/comment-check.yml` pins, against `origin/HEAD` and the worktree HEAD, as the check named `comments`. The files SHALL be fetched with `gh api` at that commit, cached under `$TEAM_STATE_DIR/comment-check/<commit>/` and reused. A repo's `.claude/team.json` SHALL NOT be able to disable it or give it patterns, and a check named `comments` in `team.json` SHALL be rejected. A fetch failure SHALL fail the gate with the error and never pass it.

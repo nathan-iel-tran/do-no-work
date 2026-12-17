@@ -52,6 +52,13 @@ Files: `tests/team_proof_gate_test.sh`, `tests/team_status_checks_test.sh`, `tes
 - [x] 6.2 Tests, status: `checks=<status>` in the count column, plain run unchanged, `--json` fields, no `gh` call
 - [x] 6.3 Implement the checker fetch and run, and the status lines
 
+## 9. Review fixes: gate (PR 2)
+Files: `tests/team_proof_gate_test.sh`, `tests/team_checks_fixture.sh`, `tests/team_checks_parse_test.sh`, `tests/team_dispatch_test.sh`, `bin/team-dispatch`, `bin/team-lib.sh`, `docs/team.md`, `docs/scripts.md`.
+- [x] 9.1 Tests: a check never sees a planted secret and runs under a scratch home with caches passed by name; a `pr` result with no commit, another branch or a fork fails; a 600000-byte and an 80 MB output stay under 270000 bytes on disk with a note; `pre-commit run` over the PR catches a hook the commit skipped; `bwrap` hides the config directories when usable and the record says `none` when not; `pre-commit` and `XDG_*` are refused in `team.json`
+- [x] 9.2 Implement `gate_env`, `gate_sandbox`, the capped runner, `run_precommit_check`, the PR head checks and the stricter no-commit rule
+- [x] 9.3 `tests/team_dispatch_test.sh`: the fake engineer commits and the fake `gh` serves the checker, because a `pr` result now has to be backed by a commit
+- [x] 9.4 Docs: "Checks and permissions" gate, environment and sandbox bullets with the honest limit, spec, design, proposal
+
 ## 7. Docs, release notes and checks
 Files: `docs/team.md`, `docs/scripts.md`, `changelog.d/feat-48.md`, `TODO.md`, `PLAN.md`, this `tasks.md`.
 - [x] 7.1 Validate: `openspec validate feat-48-eng-permissions --strict` before code, `openspec validate --all --strict` before each PR

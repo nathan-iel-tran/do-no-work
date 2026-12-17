@@ -30,6 +30,10 @@ COMMENT_CHECK_FILES='check-comments.sh comment-scan.awk'
 COMMENT_CHECK_SECS=300
 GATE_TAIL_LINES=40
 GATE_TAIL_BYTES=3000
+GATE_KEEP_BYTES=262144
+PRECOMMIT_SECS=900
+GATE_HIDE_DIRS='.ssh .config .gnupg .password-store .claude .aws'
+GATE_RUNNER='wt="$1"; cmd="$2"; rcf="$3"; cap="$4"; shift 4; cd "$wt" || exit 66; { "$@" bash -c "$cmd" 2>&1; echo "$?" >"$rcf"; } | tail -c "$cap"; rc="$(cat "$rcf" 2>/dev/null)"; exit "${rc:-70}"'
 QUESTION_CAP=2
 QUESTION_MAX_BYTES=4000
 ISSUE_TEXT_QUERY='query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { title body lastEditedAt } } }'
@@ -63,6 +67,9 @@ LOGF=""
 CHECKER_DIR=""
 GATE_RESULTS="[]"
 GATE_HEAD=""
+GATE_TRUNCATED=false
+GATE_SANDBOX=()
+GATE_SANDBOX_NAME=""
 
 usage() {
   cat <<'USAGE'
@@ -402,23 +409,95 @@ gate_section() {
 }
 
 gate_result() {
-  local name="$1" status="$2" code="$3"
-  GATE_RESULTS="$(jq -c --arg n "$name" --arg s "$status" --arg c "$code" \
-    '. + [{name: $n, status: $s, exit: (if $c == "" then null else ($c | tonumber) end)}]' <<<"$GATE_RESULTS")"
+  local name="$1" status="$2" code="$3" truncated="$4"
+  GATE_RESULTS="$(jq -c --arg n "$name" --arg s "$status" --arg c "$code" --argjson t "$truncated" \
+    '. + [{name: $n, status: $s, exit: (if $c == "" then null else ($c | tonumber) end), truncated: $t}]' <<<"$GATE_RESULTS")"
+}
+
+gate_trim_output() {
+  local out="$1" size
+  GATE_TRUNCATED=false
+  size="$(wc -c <"$out" | tr -d ' ')"
+  [ "$size" -gt "$GATE_KEEP_BYTES" ] || return 0
+  GATE_TRUNCATED=true
+  tail -c "$GATE_KEEP_BYTES" "$out" >"$out.trim" && mv "$out.trim" "$out"
 }
 
 gate_finish_check() {
   local key="$1" name="$2" status="$3" code="$4" detail="$5" out="$6"
-  gate_result "$name" "$status" "$code"
-  printf '== %s (%s)\n' "$name" "$detail" >>"$RUNS/$key.checks.log"
-  cat "$out" >>"$RUNS/$key.checks.log"
+  gate_trim_output "$out"
+  gate_result "$name" "$status" "$code" "$GATE_TRUNCATED"
+  {
+    printf '== %s (%s)\n' "$name" "$detail"
+    if [ "$GATE_TRUNCATED" = true ]; then
+      printf '[output truncated: the first bytes were dropped, the last %s bytes are kept]\n' "$GATE_KEEP_BYTES"
+    fi
+    cat "$out"
+  } >>"$RUNS/$key.checks.log"
   [ "$status" = pass ] || gate_section "$name ($detail)" "$out"
 }
 
+gate_cache_env() {
+  local name="$1" rel dir
+  shift
+  dir="${!name:-}"
+  if [ -z "$dir" ]; then
+    for rel in "$@"; do
+      [ -d "$HOME/$rel" ] || continue
+      dir="$HOME/$rel"
+      break
+    done
+  fi
+  [ -n "$dir" ] && [ -d "$dir" ] || return 0
+  TEAM_ENV+=("$name=$dir")
+}
+
+gate_env() {
+  local key="$1" home="$SCRATCH/home" names cache
+  mkdir -p "$home" || { FAIL_REASON="cannot create the scratch home"; return 1; }
+  names="$(jq -r '.env | join(" ")' "$RUNS/$key.declared")" || { FAIL_REASON="cannot read the stored env names"; return 1; }
+  team_env_collect "$home" "$names"
+  cache="${XDG_CACHE_HOME:-$HOME/.cache}"
+  if [ -d "$cache" ]; then TEAM_ENV+=("XDG_CACHE_HOME=$cache"); fi
+  gate_cache_env GOMODCACHE go/pkg/mod
+  gate_cache_env GOCACHE Library/Caches/go-build .cache/go-build
+  gate_cache_env npm_config_cache .npm
+  gate_cache_env UV_CACHE_DIR Library/Caches/uv .cache/uv
+  gate_cache_env PIP_CACHE_DIR Library/Caches/pip .cache/pip
+  gate_cache_env RUSTUP_HOME .rustup
+}
+
+gate_sandbox() {
+  local wt="$1" home="$SCRATCH/home" msg d entry
+  GATE_SANDBOX=()
+  GATE_SANDBOX_NAME=none
+  command -v bwrap >/dev/null 2>&1 || return 0
+  if ! msg="$(bwrap --ro-bind / / -- true 2>&1)"; then
+    team_log "bwrap is not usable, the checks run without it: $(clean "$msg" 200)"
+    return 0
+  fi
+  GATE_SANDBOX=(bwrap --ro-bind / / --dev /dev --proc /proc --die-with-parent --new-session)
+  for d in $GATE_HIDE_DIRS; do
+    [ ! -d "$HOME/$d" ] || GATE_SANDBOX+=(--tmpfs "$HOME/$d")
+  done
+  for d in "$wt" "$home" "${TMPDIR:-/tmp}" /tmp /var/tmp; do
+    [ ! -d "$d" ] || GATE_SANDBOX+=(--bind "$d" "$d")
+  done
+  for entry in "${TEAM_ENV[@]}"; do
+    case "$entry" in
+      XDG_CACHE_HOME=* | GOMODCACHE=* | GOCACHE=* | npm_config_cache=* | UV_CACHE_DIR=* | PIP_CACHE_DIR=*) GATE_SANDBOX+=(--bind "${entry#*=}" "${entry#*=}") ;;
+    esac
+  done
+  GATE_SANDBOX+=(--)
+  GATE_SANDBOX_NAME=bwrap
+}
+
 run_gate_check() {
-  local key="$1" wt="$2" name="$3" secs="$4" cmd="$5" out="$SCRATCH/check.out" rc=0 started
+  local key="$1" wt="$2" name="$3" secs="$4" cmd="$5" out="$SCRATCH/check.out" rcf="$SCRATCH/check.rc" rc=0 started
   started="$(date +%s)"
-  run_bounded "$secs" "$out" bash -c 'cd "$1" || exit 66; exec env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u GH_TOKEN -u GITHUB_TOKEN bash -c "$2" 2>&1' team-check "$wt" "$cmd" || rc=$?
+  : >"$rcf"
+  run_bounded "$secs" "$out" bash -c "$GATE_RUNNER" team-check "$wt" "$cmd" "$rcf" "$((GATE_KEEP_BYTES + 1))" \
+    env -i "${TEAM_ENV[@]}" ${GATE_SANDBOX[@]+"${GATE_SANDBOX[@]}"} || rc=$?
   case "$rc" in
     0) gate_finish_check "$key" "$name" pass 0 "exit 0, $(($(date +%s) - started))s" "$out" ;;
     124) gate_finish_check "$key" "$name" timeout "" "timeout after ${secs}s" "$out" ;;
@@ -431,6 +510,17 @@ run_declared_checks() {
   while IFS=$'\t' read -r name secs cmd; do
     [ -z "$name" ] || run_gate_check "$key" "$wt" "$name" "$secs" "$cmd"
   done <<<"$(jq -r '.checks[] | [.name, ((.timeout // 900) | tostring), .run] | join("\t")' "$RUNS/$key.declared")"
+}
+
+run_precommit_check() {
+  local key="$1" wt="$2" base out="$SCRATCH/check.out"
+  [ "$(jq -r '.precommit' "$RUNS/$key.declared")" = true ] || return 0
+  if ! base="$(git -C "$wt" merge-base origin/HEAD HEAD 2>"$SCRATCH/git.err")"; then
+    printf 'cannot find the merge base with origin/HEAD: %s\n' "$(clean "$(cat "$SCRATCH/git.err")" 200)" >"$out"
+    gate_finish_check "$key" pre-commit error "" error "$out"
+    return 0
+  fi
+  run_gate_check "$key" "$wt" pre-commit "$PRECOMMIT_SECS" "pre-commit run --from-ref $base --to-ref HEAD"
 }
 
 run_comment_check() {
@@ -454,15 +544,26 @@ gate_ahead() {
 }
 
 gate_at_head() {
-  local wt="$1" url="$2" head want
-  if ! gh_run pr view "$url" --json headRefOid; then
+  local wt="$1" url="$2" head want ref cross branch
+  if ! gh_run pr view "$url" --json headRefOid,headRefName,isCrossRepository; then
     FAIL_REASON="cannot read the PR head: $GH_ERR"
     return 1
   fi
   want="$(jq -r '.headRefOid // ""' <<<"$GH_OUT")"
+  ref="$(jq -r '.headRefName // ""' <<<"$GH_OUT")"
+  cross="$(jq -r '.isCrossRepository // false' <<<"$GH_OUT")"
   head="$(git -C "$wt" rev-parse HEAD)" || { FAIL_REASON="cannot read the worktree commit"; return 1; }
+  branch="$(git -C "$wt" symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+  if [ "$cross" = true ]; then
+    FAIL_REASON="the PR head is in another repository"
+    return 1
+  fi
   if [ "$head" != "$want" ]; then
     FAIL_REASON="worktree ${head:0:12} is not the PR head ${want:0:12}"
+    return 1
+  fi
+  if [ -n "$branch" ] && [ "$branch" != "$ref" ]; then
+    FAIL_REASON="the PR head branch $ref is not the worktree branch $branch"
     return 1
   fi
   if [ -n "$(git -C "$wt" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
@@ -470,6 +571,20 @@ gate_at_head() {
     return 1
   fi
   GATE_HEAD="$head"
+}
+
+gate_precheck() {
+  local wt="$1" url="$2" rc=0
+  gate_ahead "$wt" || rc=$?
+  case "$rc" in
+    0) ;;
+    1)
+      FAIL_REASON="no commit ahead of the default branch"
+      return 1
+      ;;
+    *) return 1 ;;
+  esac
+  gate_at_head "$wt" "$url"
 }
 
 gate_fail() {
@@ -483,37 +598,34 @@ gate_fail() {
 
 gate_record() {
   local key="$1" status="$2" reason="$3"
-  team_record "$key" '.checks = ({status: $s, head: $h, results: $r} + (if $why == "" then {} else {reason: $why} end))' \
-    --arg s "$status" --arg h "${GATE_HEAD:-}" --arg why "$reason" --argjson r "$GATE_RESULTS" ||
+  team_record "$key" '.checks = ({status: $s, head: $h, results: $r}
+      + (if $why == "" then {} else {reason: $why} end)
+      + (if $sb == "" then {} else {sandbox: $sb} end))' \
+    --arg s "$status" --arg h "${GATE_HEAD:-}" --arg why "$reason" --arg sb "${GATE_SANDBOX_NAME:-}" --argjson r "$GATE_RESULTS" ||
     err "$key: cannot record the checks result"
 }
 
+gate_start() {
+  local key="$1" wt="$2"
+  gate_env "$key" || return 1
+  gate_sandbox "$wt"
+}
+
 proof_gate() {
-  local key="$1" wt="$2" url="$3" names rc=0
+  local key="$1" wt="$2" url="$3" names
   LOGF="$RUNS/$key.log"
   GATE_RESULTS='[]'
   GATE_HEAD=""
+  GATE_SANDBOX_NAME=""
   : >"$RUNS/$key.checks.log"
   : >"$SCRATCH/gate-comment.md"
-  gate_ahead "$wt" || rc=$?
-  case "$rc" in
-    0) ;;
-    1)
-      gate_record "$key" skipped "no commits ahead of the default branch"
-      return 0
-      ;;
-    *)
-      gate_record "$key" failed "$FAIL_REASON"
-      gate_fail "$key" "$url" "$FAIL_REASON"
-      return 1
-      ;;
-  esac
-  if ! gate_at_head "$wt" "$url"; then
+  if ! gate_precheck "$wt" "$url" || ! gate_start "$key" "$wt"; then
     gate_record "$key" failed "$FAIL_REASON"
     gate_fail "$key" "$url" "$FAIL_REASON"
     return 1
   fi
   run_declared_checks "$key" "$wt"
+  run_precommit_check "$key" "$wt"
   run_comment_check "$key" "$wt"
   names="$(jq -r '[.[] | select(.status != "pass") | .name] | join(", ")' <<<"$GATE_RESULTS")"
   if [ -n "$names" ]; then
