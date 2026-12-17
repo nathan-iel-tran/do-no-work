@@ -425,7 +425,7 @@ run --feature "hangs" --timeout 1
 elapsed=$((SECONDS - start))
 check "a hanging drive is cut off quickly (took ${elapsed}s)" test "$elapsed" -le 10
 check "timeout exits 1" eq "$RC" 1
-check "a timeout leaves no shell job noise on stderr" eq "$ERR" ""
+check "a timeout leaves no shell job noise on stderr (got: $ERR)" eq "$ERR" ""
 check "drive recorded timeout with exit 124" eq "$(step_field drive-main '.status + " " + (.exit | tostring)')" "timeout 124"
 check "the drive's child process is gone" bash -c '! kill -0 "$(cat "$1/child.pid")" 2>/dev/null' _ "$CTL"
 check "cleanup ran after a timeout" eq "$(count_trace cleanup)" 1
@@ -443,6 +443,17 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
 done
 check "a timeout that fires at once never prints job noise (20 runs)" eq "$noisy" 0
 check "a timeout that fires at once always exits 1 (20 runs)" eq "$wrong" 0
+noisy=0 wrong=0 seen=""
+rm -f "$CTL/instant-timeout"
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  new_repo
+  touch "$CTL/sleep-drive"
+  run --feature "drive race" --timeout 1
+  [ -z "$ERR" ] || { noisy=$((noisy + 1)); seen="$ERR"; }
+  [ "$RC" -eq 1 ] || wrong=$((wrong + 1))
+done
+check "a drive killed by the timeout never prints job noise (10 runs; last: $seen)" eq "$noisy" 0
+check "a drive killed by the timeout always exits 1 (10 runs)" eq "$wrong" 0
 
 echo "-- dirty tree and feature text"
 new_repo

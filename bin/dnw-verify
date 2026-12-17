@@ -220,8 +220,14 @@ kill_tree() {
 run_bounded() {
   local log="$1" script="$2" rc=0 flag="$SCRATCH/timed-out"
   rm -f "$flag"
-  (cd "$ROOT" && exec "$script") >"$log" 2>&1 </dev/null &
+  trap '' TERM
+  (
+    trap 'exit 143' TERM
+    (cd "$ROOT" && exec "$script")
+    exit $?
+  ) >"$log" 2>&1 </dev/null &
   RUNNING_PID=$!
+  trap 'on_signal 143' TERM
   (
     sleep "$TIMEOUT"
     : >"$flag"

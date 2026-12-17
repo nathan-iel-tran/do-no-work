@@ -1,0 +1,1 @@
+Fix the flaky macOS bash 3.2 test: a drive killed by the timeout no longer reports its termination as a shell job on stderr; the drive now runs under a wrapper that exits normally, and the test shows the stderr it saw.
