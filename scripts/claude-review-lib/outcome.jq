@@ -9,6 +9,7 @@ def exec_log_reason:
 [(.errors[] | {code: "error", text: .}),
  (select(.tier == "T2") | {code: "t2", text: "risk tier T2, never auto-approved: " + ([.files[] | select(.tier == "T2") | .path] | listed)}),
  (select(any(.files[]; .review_config)) | {code: "review_config", text: "the PR changes the review workflow, scripts or policy: " + ([.files[] | select(.review_config) | .path] | listed)}),
+ (select(any(.files[]; .human_floor != false)) | {code: "human_floor", text: "the PR changes files no AI review may approve: " + ([.files[] | select(.human_floor != false) | .path] | listed)}),
  (select(blocking | length > 0) | {code: "important", text: "\(blocking | length) important finding(s) in the diff"}),
  (select(escalated | length > 0) | {code: "outside_diff", text: "\(escalated | length) important or security finding(s) outside the diff: " + ([escalated[] | located] | listed)}),
  (select(.summary.exec_log != "ok") | {code: "exec_log", text: (exec_log_reason // "the execution log is unusable")}),

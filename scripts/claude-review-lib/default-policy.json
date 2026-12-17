@@ -29,5 +29,33 @@
     "scripts/claude-review-inputs.sh",
     "scripts/claude-review-show.sh",
     "scripts/claude-review-lib/**"
-  ]
+  ],
+  "human_floor": [
+    ".github/review-policy.json",
+    ".github/workflows/review.yml",
+    ".github/workflows/claude-review.yml",
+    "examples/claude-review-caller.yml",
+    "scripts/claude-review-*",
+    "scripts/claude-review-lib/**",
+    "claude/hooks/gate-self-merge.sh",
+    "claude/hooks/autonomy-gate.sh",
+    "claude/hooks/autonomy_gate.py",
+    "claude/hooks/autonomy-toggle.sh",
+    "claude/hooks/push-guard.py",
+    "claude/hooks/openspec-autonomy.sh",
+    "claude/hooks/guard-log.sh",
+    "claude/hooks/guard_log.py",
+    "claude/settings.example.json"
+  ],
+  "second_check": {
+    "mode": "shadow",
+    "model": "claude-opus-5-5",
+    "resolvable": ["t2", "unseen", "size"],
+    "chunk_lines": 300,
+    "chunk_bytes": 20000,
+    "batch_chunks": 5,
+    "max_batches": 16,
+    "turns_per_chunk": 3,
+    "base_turns": 10
+  }
 }
