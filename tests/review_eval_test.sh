@@ -134,6 +134,65 @@ check "a snapshot is byte-stable" "[ \"\$(rv workflow-string.yml)\" = \"\$(rv wo
 out=$("$RE" reviewer workflow:no-such-ref 2>&1) && rc=0 || rc=$?
 check "an unknown git ref exits 2" "[ $rc -eq 2 ]"
 
+echo "# reviewer step selection"
+TP="$FX/workflow-two-pass.yml"
+rp() { "$RE" reviewer "file:$TP" "$@"; }
+check "no flag and --pass first are the same snapshot" "[ \"\$(rp)\" = \"\$(rp --pass first)\" ] && [ \"\$(rp --pass first)\" = \"\$(\"$RE\" reviewer --pass first \"file:$TP\")\" ]"
+check "the first pass takes the prompt, flags, settings and env of the step with id claude only" "rp --pass first | jq -e '.pass == \"first\" and (.prompt | contains(\"FIRST-PASS-MARKER\") and (contains(\"SECOND-PASS-MARKER\") or contains(\"DECOY-MARKER\") | not)) and .disallowed_tools == \"Edit,Write,first-disallowed\" and .model == \"claude-sonnet-5-5\" and .max_turns == 20 and (.settings | contains(\"\\\"first\\\":true\")) and .step_env == {REVIEW_BASE_REV: \"origin/{{BASE_REF}}\", FIRST_ENV: \"first-env-value\"} and (.json_schema.properties | has(\"first\")) and (.id | endswith(\".second\") | not)' > /dev/null"
+check "the first pass takes the settings-removal script of its own job" "rp --pass first | jq -e '(.sanitize_script | contains(\".mcp.json\")) and (.sanitize_script | contains(\"second-pass-sanitizer\") | not)' > /dev/null"
+check "the first pass does not read the second step or the decoy step" "! rp --pass first | grep -q 'second-disallowed'"
+
+TWO="$TMP/two-pass-repo"
+mkdir -p "$TWO/.github/workflows" "$TWO/scripts/claude-review-lib"
+cp -R "$REPO/scripts/review-eval" "$TWO/scripts/review-eval"
+cp "$TP" "$TWO/.github/workflows/claude-review.yml"
+git -C "$TWO" init -q
+echo '{"second_check":{"model":"claude-ref-one"}}' > "$TWO/scripts/claude-review-lib/default-policy.json"
+git -C "$TWO" add -A
+git -C "$TWO" -c user.email=t@example.com -c user.name=t commit -q -m one
+echo '{"second_check":{"model":"claude-ref-two"}}' > "$TWO/scripts/claude-review-lib/default-policy.json"
+git -C "$TWO" -c user.email=t@example.com -c user.name=t commit -q -am two
+RE2="$TWO/scripts/review-eval/review-eval"
+r2() { "$RE2" reviewer "$@"; }
+check "the second pass takes the prompt, flags, settings and env of the step with id second-claude only" "r2 'file:$TWO/.github/workflows/claude-review.yml' --pass second | jq -e '.pass == \"second\" and (.prompt | contains(\"SECOND-PASS-MARKER\") and contains(\"second-check-chunks.txt\") and (contains(\"FIRST-PASS-MARKER\") or contains(\"DECOY-MARKER\") | not)) and .disallowed_tools == \"Edit,Write,second-disallowed\" and .permission_mode == \"dontAsk\" and .setting_sources == \"user\" and (.settings | contains(\"\\\"second\\\":true\")) and (.json_schema.properties | has(\"second\")) and .step_env == {REVIEW_CHUNK_PLAN: \"{{RUNNER_TEMP}}/claude-review-second/plan.json\"}' > /dev/null"
+check "the second pass takes the settings-removal script of its own job" "r2 'file:$TWO/.github/workflows/claude-review.yml' --pass second | jq -e '(.sanitize_script | contains(\"second-pass-sanitizer\")) and (.sanitize_script | contains(\".mcp.json\"))' > /dev/null"
+check "the second pass expands second_model from the policy and keeps MAX_TURNS and RUNNER_TEMP placeholders" "r2 'workflow:HEAD' --pass second | jq -e '.model == \"claude-ref-two\" and .max_turns == \"{{MAX_TURNS}}\" and (.prompt | contains(\"{{PR}}\") and contains(\"{{FENCE}}\") and (contains(\"\${{\") | not)) and (.step_env.REVIEW_CHUNK_PLAN | startswith(\"{{RUNNER_TEMP}}/\"))' > /dev/null"
+check "the second snapshot has its own id and differs from the first" "[ \"\$(r2 workflow:HEAD --pass second | jq -r .id)\" != \"\$(r2 workflow:HEAD --pass first | jq -r .id)\" ] && r2 workflow:HEAD --pass second | jq -e '.id | contains(\".second@\")' > /dev/null"
+check "the policy comes from the same git ref as the workflow" "[ \"\$(r2 workflow:HEAD~1 --pass second | jq -r .model)\" = claude-ref-one ] && [ \"\$(r2 workflow:HEAD --pass second | jq -r .model)\" = claude-ref-two ]"
+echo '{"second_check":{"model":"claude-worktree"}}' > "$TWO/scripts/claude-review-lib/default-policy.json"
+check "a file spec reads the policy of the checkout the tool runs from" "[ \"\$(r2 'file:$TWO/.github/workflows/claude-review.yml' --pass second | jq -r .model)\" = claude-worktree ]"
+check "the first pass needs no policy" "[ \"\$(r2 workflow:HEAD --pass first | jq -r .model)\" = claude-sonnet-5-5 ]"
+check "in this checkout the second pass takes the model of its built-in policy" "[ \"\$(rp --pass second | jq -r .model)\" = \"\$(jq -r .second_check.model '$REPO/scripts/claude-review-lib/default-policy.json')\" ] && [ -n \"\$(rp --pass second | jq -r .model)\" ]"
+git -C "$TWO" checkout -q -- scripts/claude-review-lib/default-policy.json
+
+out=$(rp --pass third 2>&1) && rc=0 || rc=$?
+check "an unknown pass exits 2 naming it" "[ $rc -eq 2 ] && printf '%s' \"\$out\" | grep -q 'third'"
+out=$(rp --pass 2>&1) && rc=0 || rc=$?
+check "--pass without a value exits 2" "[ $rc -eq 2 ]"
+out=$("$RE" reviewer "file:$FX/workflow-string.yml" --pass second 2>&1) && rc=0 || rc=$?
+check "a workflow without a second-claude step exits 2 naming it" "[ $rc -eq 2 ] && printf '%s' \"\$out\" | grep -q 'second-claude'"
+sed 's/^        id: claude$/        id: renamed/' "$TP" > "$TMP/no-first.yml"
+out=$("$RE" reviewer "file:$TMP/no-first.yml" 2>&1) && rc=0 || rc=$?
+check "a workflow without a claude step exits 2 naming it" "[ $rc -eq 2 ] && printf '%s' \"\$out\" | grep -q \"'claude'\""
+sed 's#FIRST_ENV: first-env-value#FIRST_ENV: ${{ runner.temp }}/x#' "$TP" > "$TMP/first-temp.yml"
+out=$("$RE" reviewer "file:$TMP/first-temp.yml" 2>&1) && rc=0 || rc=$?
+check "the first pass rejects a second-pass expression" "[ $rc -eq 2 ] && printf '%s' \"\$out\" | grep -q 'runner.temp'"
+sed 's/--max-turns \${{ matrix.batch.max_turns }}/--max-turns many/' "$TP" > "$TMP/bad-turns.yml"
+out=$(r2 "file:$TMP/bad-turns.yml" --pass second 2>&1) && rc=0 || rc=$?
+check "a turn cap that is neither a number nor the placeholder exits 2" "[ $rc -eq 2 ] && printf '%s' \"\$out\" | grep -q 'many'"
+echo '{"second_check":{}}' > "$TWO/scripts/claude-review-lib/default-policy.json"
+out=$(r2 "file:$TWO/.github/workflows/claude-review.yml" --pass second 2>&1) && rc=0 || rc=$?
+check "a policy with no second_check.model exits 2 naming it" "[ $rc -eq 2 ] && printf '%s' \"\$out\" | grep -q 'second_check.model'"
+echo '{"second_check":{"model":"bad model;x"}}' > "$TWO/scripts/claude-review-lib/default-policy.json"
+out=$(r2 "file:$TWO/.github/workflows/claude-review.yml" --pass second 2>&1) && rc=0 || rc=$?
+check "a model id with unsafe characters exits 2" "[ $rc -eq 2 ] && printf '%s' \"\$out\" | grep -q 'second_check.model'"
+git -C "$TWO" checkout -q -- scripts/claude-review-lib/default-policy.json
+same_first() { [ "$(rv "$1" 2>&1)" = "$("$RE" reviewer "file:$FX/$1" --pass first 2>&1)" ]; }
+for w in workflow-string.yml workflow-structured.yml workflow-sandboxed.yml workflow-bad-expression.yml; do
+  check "$w gives the same result with --pass first and with no flag" "same_first $w"
+done
+check "the real claude-review workflow loads with --pass first" "'$RE' reviewer 'file:$REPO/.github/workflows/claude-review.yml' --pass first | jq -e '.pass == \"first\" and (.prompt | contains(\"{{PR}}\")) and (.sanitize_script | contains(\".mcp.json\")) and (.step_env | has(\"REVIEW_HEAD_SHA\"))' > /dev/null"
+
 norm() { jq -c -L "$REPO/scripts/review-eval/lib" 'include "normalize"; normalize'; }
 check "string findings parse path:line and are important only under BLOCK" "[ \"\$(echo '{\"verdict\":\"BLOCK\",\"summary\":\"s\",\"findings\":[\"src/a.sh:12 off by one\",\"\`src/b.sh:3-9\` bad quote\",\"no location here\"]}' | norm | jq -c '[.findings[] | [.path, .start_line, .end_line, .severity, .located]]')\" = '[[\"src/a.sh\",12,12,\"important\",true],[\"src/b.sh\",3,9,\"important\",true],[null,0,0,\"important\",false]]' ]"
 check "string findings under PASS are nits and the run is not blocking" "[ \"\$(echo '{\"verdict\":\"PASS\",\"summary\":\"s\",\"findings\":[\"src/a.sh:12 style\"]}' | norm | jq -c '[.findings[0].severity, .blocking]')\" = '[\"nit\",false]' ]"

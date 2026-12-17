@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Reviewer step selection
-`review-eval reviewer <spec> [--pass first|second]` SHALL select the `claude-code-action` step whose `id` is `claude` for `first` (the default) or `second-claude` for `second`, and SHALL take the prompt, `claude_args`, `settings` and step `env` from that step only and the settings-removal script from the same job. For the second pass it SHALL expand `needs.review.outputs.second_model` to `second_check.model` from `scripts/claude-review-lib/default-policy.json` at the same ref, and SHALL turn `matrix.batch.max_turns` and `runner.temp` into placeholders filled at replay. An unknown pass, or a workflow without the selected step id, SHALL exit 2 naming it.
+`review-eval reviewer <spec> [--pass first|second]` SHALL select the `claude-code-action` step whose `id` is `claude` for `first` (the default) or `second-claude` for `second`, and SHALL take the prompt, `claude_args`, `settings` and step `env` from that step only and the settings-removal script from the same job. For the second pass it SHALL expand `needs.review.outputs.second_model` to `second_check.model` from `scripts/claude-review-lib/default-policy.json` at the same ref (the working tree of the checkout the tool runs from for `file:`), and SHALL turn `matrix.batch.max_turns` and `runner.temp` into the placeholders `{{MAX_TURNS}}` and `{{RUNNER_TEMP}}` filled at replay. The snapshot SHALL carry `pass`. An unknown pass, a workflow without the selected step id, or a policy without a usable `second_check.model` SHALL exit 2 naming it.
 
 #### Scenario: Two passes in one workflow
 - **WHEN** a workflow has a `claude` step in one job and a `second-claude` step in another
