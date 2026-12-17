@@ -108,6 +108,8 @@ check "chief: no one-question-at-a-time ask rule for unclear targets" "! mention
 check "chief: asks first only when the repo is unknown or chief.md says so" "mentions_re '$f' 'cannot be determined from the config' && mentions_re '$f' 'chief.md. says'"
 check "chief: someone else's issue is never labelled ready without the owner" "mentions_re '$f' 'someone else wrote' && mentions_re '$f' 'only after the owner says yes'"
 check "chief: ready never goes on an epic" "mentions '$f' '\`ready\` never goes on an \`epic\`'"
+check "chief: the no-ask default is scoped to issues the chief writes itself" "mentions_re '$f' 'issues you write yourself'"
+check "chief: the carve-out lists issues someone else wrote, verify-skill issues, escalated questions and chief.md reservations" "mentions_re '$f' 'still needs the owner' && mentions_re '$f' 'someone else wrote[^.]*never' && mentions_re '$f' 'verify-skill issue[^.]*owner agrees' && mentions_re '$f' 'escalated engineer question' && mentions_re '$f' 'reserves'"
 check "chief: files a verify-skill issue only when the owner agrees" "mentions_re '$f' 'create-verification-skill' && mentions_re '$f' 'owner'"
 check "chief: an escalated team question is the owner's to answer, not answered from memory alone" "mentions '$f' 'Chief of staff escalated this to you' && mentions_re '$f' 'owner.s to answer'"
 

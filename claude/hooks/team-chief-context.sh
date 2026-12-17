@@ -4,6 +4,7 @@
 CLIP=180
 GH_TIMEOUT=4
 BOARD_MAX=40
+LABELS_LINES_MAX=8
 LESSONS_MAX=30
 LESSONS_BYTES=5000
 LIB="$HOME/.local/bin/team-lib.sh"
@@ -338,7 +339,7 @@ section_verify() {
 }
 
 section_labels() {
-  local report rc=0 repo label reason
+  local report rc=0 repo label reason total
   echo "=== labels ==="
   if [ "${BOARD_OK:-0}" -ne 1 ]; then
     echo "not checked: the board lookup failed, so GitHub is not answering"
@@ -360,7 +361,9 @@ section_labels() {
     else
       echo "could not ensure label $label in $repo: $reason"
     fi
-  done <<<"$report" | clip
+  done < <(printf '%s\n' "$report" | head -n "$LABELS_LINES_MAX") | clip
+  total="$(printf '%s\n' "$report" | wc -l | tr -d ' ')"
+  [ "$total" -le "$LABELS_LINES_MAX" ] || echo "... $((total - LABELS_LINES_MAX)) more not shown"
   cat "$SCRATCH/labels.err" >&2
   echo "(the chief cannot create labels; tell the owner which are missing before using them)"
 }

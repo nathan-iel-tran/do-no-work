@@ -33,7 +33,7 @@ export TEAM_TODAY="2026-12-16"
 export GH_LOG="$TMP/gh.log"
 export GH_DIR="$TMP/gh"
 FAKEBIN="$TMP/fakebin"
-unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_FENCE TEAM_CFG DNW_TEAM_ROLE GH_SLEEP GH_FAIL
+unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_FENCE TEAM_CFG DNW_TEAM_ROLE GH_SLEEP GH_FAIL GH_SLEEP_LABEL GH_SLEEP_LIST
 mkdir -p "$HOME/.local/bin" "$HOME/mem" "$HOME/kb" "$TEAM_CONFIG_DIR" "$GH_DIR" "$FAKEBIN"
 ln -s "$REPO/bin/team-lib.sh" "$HOME/.local/bin/team-lib.sh"
 export PATH="$FAKEBIN:$PATH"
@@ -42,6 +42,8 @@ cat >"$FAKEBIN/gh" <<'GH'
 #!/bin/bash
 printf '%s\n' "$*" >>"$GH_LOG"
 [ -z "${GH_SLEEP:-}" ] || sleep "$GH_SLEEP"
+[ "$1" != label ] || [ -z "${GH_SLEEP_LABEL:-}" ] || sleep "$GH_SLEEP_LABEL"
+[ "$1 $2" != "repo list" ] || [ -z "${GH_SLEEP_LIST:-}" ] || sleep "$GH_SLEEP_LIST"
 if [ "${GH_FAIL:-0}" != 0 ]; then
   echo "gh: HTTP 502" >&2
   exit 1
@@ -688,6 +690,25 @@ GH_FAIL=1 run_hook "$CHIEF" "$(start_input startup chief)"
 C="$(ctx)"
 check "labels: a dead gh makes no label call" eq "$(label_calls '')" 0
 check "labels: a dead gh says labels were not checked" has "$C" "not checked"
+reset_labels
+SECONDS=0
+GH_SLEEP_LABEL=3 run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "labels: slow label calls leave the hook under its 15s timeout" test "$SECONDS" -lt 12
+check "labels: slow label calls still emit session JSON" valid_session_start
+check "labels: slow label calls keep the config section" has "$C" "owners: o"
+check "labels: slow label calls keep the board" has "$C" "=== board ==="
+check "labels: slow label calls keep the verify section" has "$C" "=== verify coverage ==="
+check "labels: repos not done in budget say so" has "$C" "labels not checked this run"
+check "labels: the labels section is capped" test "$(printf '%s\n' "$C" | sed -n '/=== labels/,/=== verify/p' | wc -l)" -le 14
+check "labels: unfinished repos are not stamped" test ! -e "$LABELS_DIR/o__web.stamp"
+reset_labels
+SECONDS=0
+GH_SLEEP_LIST=10 run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "labels: a slow repo enumeration is cut at the budget, not 30s" test "$SECONDS" -lt 14
+check "labels: a slow repo enumeration still emits the board" has "$C" "=== board ==="
+check "labels: a slow repo enumeration is reported" has "$C" "could not ensure labels in o/*"
 reset_labels
 
 echo "-- settings example wiring"

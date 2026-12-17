@@ -700,10 +700,22 @@ team_label_spec() {
 
 _TEAM_LABELS_TTL_MIN=1440
 
+_team_labels_left() {
+  local left cap="${TEAM_LABELS_GH_TIMEOUT:-30}"
+  left=$((${TEAM_LABELS_DEADLINE:-0} - $(date +%s)))
+  [ "$left" -ge 1 ] || return 1
+  [ "$left" -le "$cap" ] || left="$cap"
+  printf '%s\n' "$left"
+}
+
 _team_labels_call() {
-  local out="$1"
+  local out="$1" left
   shift
-  team_gh_timed "${TEAM_LABELS_GH_TIMEOUT:-30}" "$out" "$@"
+  left="$(_team_labels_left)" || {
+    echo "labels not checked this run: time budget spent" >"$out.err"
+    return 124
+  }
+  team_gh_timed "$left" "$out" "$@"
 }
 
 _team_labels_stamp() {
@@ -719,12 +731,12 @@ _team_labels_fresh() {
 
 _team_labels_existing() {
   local repo="$1" tmp="$2" rc=0
-  _team_labels_call "$tmp/list" label list -R "$repo" --json name --limit 1000 || rc=$?
+  _team_labels_call "$tmp/labels.list" label list -R "$repo" --json name --limit 1000 || rc=$?
   if [ "$rc" -ne 0 ]; then
-    printf '%s\t-\t%s\n' "$repo" "$(_team_verify_reason "$tmp/list" "$rc")" >>"$tmp/problems.tsv"
+    printf '%s\t-\t%s\n' "$repo" "$(_team_verify_reason "$tmp/labels.list" "$rc")" >>"$tmp/problems.tsv"
     return 1
   fi
-  jq -r 'if type == "array" and length < 1000 and all(.[]; (.name | type) == "string") then .[].name | ascii_downcase else error("unexpected") end' "$tmp/list" >"$tmp/existing" 2>/dev/null || {
+  jq -r 'if type == "array" and length < 1000 and all(.[]; (.name | type) == "string") then .[].name | ascii_downcase else error("unexpected") end' "$tmp/labels.list" >"$tmp/existing" 2>/dev/null || {
     printf '%s\t-\tunreadable or cut-off label list\n' "$repo" >>"$tmp/problems.tsv"
     return 1
   }
@@ -761,22 +773,49 @@ _team_labels_repo() {
   }
 }
 
+_team_labels_worker() {
+  local repo="$1" dir="$2" n="$3"
+  mkdir -p "$dir/w/$n" || return 1
+  : >"$dir/w/$n/problems.tsv"
+  _team_labels_repo "$repo" "$dir/w/$n" || :
+}
+
+_team_labels_run_all() {
+  local dir="$1" repo n=0 pids=""
+  while IFS= read -r repo; do
+    [ -n "$repo" ] || continue
+    n=$((n + 1))
+    _team_labels_worker "$repo" "$dir" "$n" 2>>"$dir/worker.err" &
+    pids="$pids $!"
+    if [ $((n % 10)) -eq 0 ]; then
+      _team_verify_wait "$pids"
+      pids=""
+    fi
+  done
+  _team_verify_wait "$pids"
+}
+
 team_labels_ensure() {
-  local dir="${1:-}" repos repo
+  local dir="${1:-}" repos left f
   _team_need_cfg || return 2
   if [ -z "$dir" ]; then
     echo "team: labels: usage: team_labels_ensure <scratch-dir>" >&2
     return 2
   fi
-  mkdir -p "$dir" || return 2
+  mkdir -p "$dir/w" || return 2
   : >"$dir/failed.tsv"
   : >"$dir/problems.tsv"
-  repos="$(_team_verify_scope_repos "$dir")" || return 2
+  : >"$dir/worker.err"
+  TEAM_LABELS_DEADLINE=$(($(date +%s) + ${TEAM_LABELS_BUDGET:-5}))
+  left="$(_team_labels_left)" || left=1
+  repos="$(TEAM_VERIFY_GH_TIMEOUT="$left" _team_verify_scope_repos "$dir")" || return 2
   awk -F'\t' '{ print $1 "\t-\t" $3 }' "$dir/failed.tsv" >>"$dir/problems.tsv"
-  while IFS= read -r repo; do
-    [ -n "$repo" ] || continue
-    _team_labels_repo "$repo" "$dir" || :
-  done <<<"$repos"
+  _team_labels_run_all "$dir" <<<"$repos"
+  for f in "$dir"/w/*/problems.tsv; do
+    [ -f "$f" ] || continue
+    cat "$f" >>"$dir/problems.tsv"
+  done
+  cat "$dir/worker.err" >&2
   cat "$dir/problems.tsv"
   [ ! -s "$dir/problems.tsv" ]
 }
