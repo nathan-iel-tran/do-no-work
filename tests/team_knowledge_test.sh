@@ -316,6 +316,9 @@ gh issue create -R o/app --title 'single $quoted `ok`' --body-file @SCRATCH@/b.m
 git log --oneline -5
 git status
 git diff origin/main...HEAD --stat
+git log --oneline --stat --pretty=format:%h --grep=output -- docs
+git diff --name-only --output-indicator-new=+
+git ls-files -o --exclude-standard
 team-status
 team-status --json --all
 team-knowledge search "widget runbook" 3
@@ -369,6 +372,33 @@ jq . /etc/passwd
 git -c core.pager=x log
 git log --output=/tmp/x
 git diff --output /tmp/x
+git show --output=/tmp/x HEAD
+git log --output
+git log --outpu=/tmp/x
+git log --out=/tmp/x
+git diff --ou /tmp/x
+git diff --o=/tmp/x
+git show --ext-diff
+git show --ext-d
+git diff --ext
+git diff --e
+git log -p --textconv
+git log -p --textcon
+git diff --text
+git diff --t
+git log --open-files-in-pager
+git log --open-files
+git log --open=less
+git format-patch -o /tmp/x HEAD~1
+git format-patch --output-directory=/tmp/x HEAD~1
+git format-patch --stdout HEAD~1
+git archive --output=/tmp/x.tar HEAD
+git archive HEAD
+git bundle create /tmp/x.bundle HEAD
+git fast-export HEAD
+git blame -o x file
+git shortlog --output=/tmp/x
+git rev-parse --output=/tmp/x
 git push origin main
 git reset --hard
 gh api repos/o/app/issues -X POST

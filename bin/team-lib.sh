@@ -1191,8 +1191,20 @@ _team_bash_gh() {
   _team_bash_gh_flags 3
 }
 
+_TB_GIT_DENIED_LONG="--output --ext-diff --textconv --open-files-in-pager"
+
+_team_bash_git_flag_denied() {
+  local name="${1#--}" denied
+  name="${name%%=*}"
+  [ -n "$name" ] || return 1
+  for denied in $_TB_GIT_DENIED_LONG; do
+    case "$denied" in "--$name"*) return 0 ;; esac
+  done
+  return 1
+}
+
 _team_bash_git() {
-  local i=2 sub="${TB_WORDS[1]:-}"
+  local i=2 sub="${TB_WORDS[1]:-}" word
   case "$sub" in
     status | log | show | diff | rev-parse | ls-files | ls-tree | describe | shortlog) ;;
     *)
@@ -1201,10 +1213,13 @@ _team_bash_git() {
       ;;
   esac
   while [ "$i" -lt "${#TB_WORDS[@]}" ]; do
-    case "${TB_WORDS[$i]}" in
-      --output | --output=* | --ext-diff | --textconv | --open-files-in-pager*)
-        _team_bash_fail "git ${TB_WORDS[$i]} is not allowed: it writes files or runs programs"
-        return
+    word="${TB_WORDS[$i]}"
+    case "$word" in
+      --*)
+        _team_bash_git_flag_denied "$word" && {
+          _team_bash_fail "git $word is not allowed: it, or an abbreviation of it, writes files or runs programs"
+          return
+        }
         ;;
     esac
     i=$((i + 1))
