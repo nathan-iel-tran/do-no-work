@@ -30,11 +30,7 @@ PostToolUse, same wiring style. For a chief edit it re-checks the path against t
 
 ## Search
 
-`team_knowledge_search <query> [k]`:
-1. `search_mcp` set: read `.mcpServers.<name>` from `${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json`; it must be an HTTP entry with a `url` and no `headers`. POST `initialize`, then `notifications/initialized`, then `tools/call` `search` with `{query, top_n}` (the engraph-style contract), reading JSON or `text/event-stream` answers. Output starts `source: mcp:<name>`.
-2. Any failure there (no entry, unsupported entry, connection, timeout, HTTP or JSON-RPC error, no text) is named in a `mcp: <reason>` line and the helper falls back to a case-insensitive fixed-string `grep` over `read_paths`, output starting `source: grep`.
-3. No `read_paths` or nothing usable: exit 1 with `team: knowledge: no search source: <reasons>`.
-4. A search that finds nothing prints the source line and `no results for "<query>"`, exit 0.
+`team_knowledge_search <query> [k]`: with `search_mcp` set, read `.mcpServers.<name>` from `${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json` (an HTTP entry with a `url` and no `headers`), POST `initialize`, `notifications/initialized`, then `tools/call` `search` with `{query, top_n}` (the engraph-style contract), reading JSON or `text/event-stream` answers; output starts `source: mcp:<name>`. Any failure there is named in a `mcp: <reason>` line and the helper falls back to a case-insensitive fixed-string `grep` over `read_paths` (`source: grep`). No `read_paths` or nothing usable: exit 1 with `team: knowledge: no search source: <reasons>`. A search that finds nothing prints the source line and `no results for "<query>"`, exit 0.
 
 Output is capped at `TEAM_KNOWLEDGE_MAX_BYTES` (default 6000) with a `truncated` line. The chief reaches it through `bin/team-knowledge search`; a headless caller sources `team-lib.sh` and fences the output with `team_fenced_file`. The chief is not given the MCP tools: the helper talks to the endpoint itself, so nothing depends on how Claude Code exposes MCP tools to an agent with a `tools` allowlist.
 

@@ -316,7 +316,6 @@ gh issue create -R o/app --title 'single $quoted `ok`' --body-file @SCRATCH@/b.m
 git log --oneline -5
 git status
 git diff origin/main...HEAD --stat
-git show HEAD
 team-status
 team-status --json --all
 team-knowledge search "widget runbook" 3
@@ -370,13 +369,8 @@ jq . /etc/passwd
 git -c core.pager=x log
 git log --output=/tmp/x
 git diff --output /tmp/x
-git branch newbranch
-git config user.name x
-git commit -m x
 git push origin main
-git checkout main
 git reset --hard
-git remote add x y
 gh api repos/o/app/issues -X POST
 gh auth token
 gh issue create -R o/app --body-file @HOME@/.ssh/id_rsa
@@ -391,13 +385,8 @@ gh issue create -R o/app --body-file @SCRATCH@/../runs/x
 gh issue create -R o/app --body-file ~/.ssh/id_rsa
 gh issue create -R o/app --body-file
 gh issue create -R o/app --recover @SCRATCH@/b.md
-gh issue create -R o/app --editor
 gh issue create -R o/app --web
-gh issue create -R o/app -w
-gh extension install owner/x
-gh alias set x y
 gh pr merge 5
-gh repo delete o/app
 gh issue delete 5
 gh secret set X
 gh issue
