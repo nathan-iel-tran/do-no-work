@@ -11,6 +11,8 @@ failures=0
 . "$ROOT/tests/claude_review_fixture.sh"
 # shellcheck source=/dev/null
 . "$ROOT/scripts/claude-review-lib/ledger.sh"
+# shellcheck source=/dev/null
+. "$ROOT/scripts/claude-review-lib/second-plan.sh"
 
 cat > "$work/gh" <<'STUB'
 echo "$*" >> "$LOG"
@@ -116,6 +118,7 @@ go() {
   shift 3
   : > "$LOG"
   : > "$COMMENT"
+  rm -rf "$work/second"
   printf '%s' "$review" > "$work/review.json"
   exec_log_analyze "$exe" "$WS" > "$work/facts.json"
   sha=$(cd "$repo" && git rev-parse "$br")
@@ -123,7 +126,7 @@ go() {
     cd "${RUN_DIR:-$repo}" || exit 1
     env GH="$work/gh" REPO=o/r PR=7 EXPECTED_SHA="$sha" BASE_REV=main POLICY_REV=main EXPECTED_BASE_REF=main \
       STRUCTURED_OUTPUT_FILE="$work/review.json" EXECUTION_FACTS_FILE="$work/facts.json" \
-      LEDGER_OUT="$work/ledger.json" STUB_HEAD="$sha" STUB_REPO_LABELS="needs-human,REVIEWED" "$@" \
+      LEDGER_OUT="$work/ledger.json" SECOND_OUT_DIR="$work/second" STUB_HEAD="$sha" STUB_REPO_LABELS="needs-human,REVIEWED" "$@" \
       bash "$SCRIPT"
   ) > "$work/out" 2>&1
   RC=$?
@@ -415,5 +418,110 @@ ok "malformed facts are reported as unparseable" said 'could not be parsed'
 echo '{"state":"ok","reads":[],"greps":[],"shown":{},"headers":[]}' > "$work/emptyfacts.json"
 go t1 "$CLEAN" "$(exec_full t1)" EXECUTION_FACTS_FILE="$work/emptyfacts.json"
 ok "facts that show nothing leave every file unseen" refused
+
+sha_of() {
+  if command -v sha256sum > /dev/null 2>&1; then sha256sum < "$1" | cut -d' ' -f1; else shasum -a 256 < "$1" | cut -d' ' -f1; fi
+}
+out_has() { grep -qxF -- "$1" "$work/second/second-check.out"; }
+out_val() { sed -n "s/^$1=//p" "$work/second/second-check.out"; }
+no_label_calls() { ! grep -q -e '--add-label' -e '--remove-label' -e 'label create' "$LOG"; }
+mk_repo() {
+  cr_repo "$1"
+  (cd "$1" && printf '%s' "$2" > .github/review-policy.json && git commit -qam policy)
+  cr_branch "$1" t2 src/auth/login.ts
+  cr_branch "$1" t1 src/app.ts
+}
+SC_ENV=(FIRST_MODEL=claude-sonnet-5-5 SECOND_CHECK_WORKFLOW=1)
+SECOND_MODEL=$(jq -r '.second_check.model' "$ROOT/scripts/claude-review-lib/default-policy.json")
+
+go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}" LEDGER_OUT=/dev/null/nope/ledger.json
+ok "a script that fails after planning leaves second-check.out at mode=skip" out_has mode=skip
+ok "and the failure is still needs-human" refused
+
+go t2 "$CLEAN" "$(exec_full t2)"
+ok "without SECOND_CHECK_WORKFLOW there is no plan" test ! -e "$work/second/plan.json"
+ok "second-check.out says skip" out_has mode=skip
+ok "the comment has no second-check line" bash -c '! grep -q "Second check" "$1"' _ "$COMMENT"
+ok "labels and exit code are unchanged" refused
+
+go t1 "$CLEAN" "$(exec_full t1)" "${SC_ENV[@]}"
+ok "a first-pass REVIEWED makes no plan" test ! -e "$work/second/plan.json"
+ok "a first-pass REVIEWED writes mode=skip" out_has mode=skip
+ok "a first-pass REVIEWED still approves" approved
+ok "a first-pass REVIEWED has no second-check line" bash -c '! grep -q "Second check" "$1"' _ "$COMMENT"
+
+off_repo="$work/off"
+mk_repo "$off_repo" '{"second_check": {"mode": "off"}}'
+repo_saved="$repo"
+repo="$off_repo"
+go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}"
+repo="$repo_saved"
+ok "mode off makes no plan" test ! -e "$work/second/plan.json"
+ok "mode off writes mode=skip" out_has mode=skip
+ok "mode off has no second-check line" bash -c '! grep -q "Second check" "$1"' _ "$COMMENT"
+ok "mode off labels as before" refused
+
+go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}"
+ok "shadow: the PR is still needs-human" refused
+ok "shadow: plan.json is written" test -s "$work/second/plan.json"
+ok "shadow: second-check.out names the mode" out_has mode=shadow
+ok "shadow: second-check.out names the model" out_has "model=$SECOND_MODEL"
+ok "shadow: the digest is the sha256 of plan.json" test "$(out_val digest)" = "$(sha_of "$work/second/plan.json")"
+ok "shadow: batches are the plan's id and max_turns" test "$(out_val batches)" = "$(jq -c '[.batches[] | {id, max_turns}]' "$work/second/plan.json")"
+ok "shadow: the plan carries the reviewed head" test "$(jq -r .head_sha "$work/second/plan.json")" = "$SHA"
+ok "shadow: the comment says it changes no label" said "Second check: running in shadow mode on \`$SECOND_MODEL\` for 1 file(s) in 1 chunk(s); it changes no label."
+ok "shadow: the hidden marker is unchanged" said "<!-- claude-review sha=$SHA outcome=needs-human -->"
+ok "shadow: the ledger records the second check" test "$(ledger '.second.mode')" = shadow
+
+go t2 "$CLEAN" "$(exec_full t2)" FIRST_MODEL="$SECOND_MODEL" SECOND_CHECK_WORKFLOW=1
+ok "the same model makes no plan" test ! -e "$work/second/plan.json"
+ok "the comment says not run and names same_model" said "Second check: not run: same_model"
+ok "the same model labels as before" refused
+
+go t1 "$(review_with "$(finding important)")" "$(exec_full t1)" "${SC_ENV[@]}"
+ok "an unresolvable reason is named in the comment" said 'Second check: not run: not resolvable: `important`.'
+ok "an unresolvable reason makes no plan" test ! -e "$work/second/plan.json"
+ok "an unresolvable reason writes mode=skip" out_has mode=skip
+
+go cfg "$CLEAN" "$(exec_full cfg)" "${SC_ENV[@]}"
+ok "a floor path is listed as a code span" said 'human floor: `.github/review-policy.json`'
+ok "a floor path is not a target" test ! -e "$work/second/plan.json"
+ok "a floor path stays needs-human" refused
+
+go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}" STUB_HEAD=ffffffffffffffffffffffffffffffffffffffff
+ok "a head that moved gets no plan" test ! -e "$work/second/plan.json"
+ok "a head that moved writes mode=skip" out_has mode=skip
+ok "a head that moved says not run" said 'Second check: not run'
+
+enf_repo="$work/enf"
+mk_repo "$enf_repo" '{"second_check": {"mode": "enforce"}}'
+tools="$work/tools"
+mkdir -p "$tools/.github/workflows" "$tools/scripts"
+cp -R "$ROOT/scripts/claude-review-lib" "$tools/scripts/claude-review-lib"
+cp "$ROOT/scripts/claude-review-show.sh" "$tools/scripts/claude-review-show.sh"
+printf 'jobs:\n  second-analyze:\n    runs-on: x\n  other:\n    runs-on: y\n' > "$tools/.github/workflows/claude-review.yml"
+jq -n --arg d "$(second_config_digest "$tools")" '{config_digest: $d, passed: 21, total: 21, run_id: "1", date: "2026-12-20"}' > "$tools/scripts/claude-review-lib/second-check-eval.json"
+repo="$enf_repo"
+
+go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}" CR_TOOLS_ROOT="$tools"
+ok "enforce with a matching record hands off: exit 0" test "$RC" -eq 0
+ok "enforce with a matching record adds and removes no label" no_label_calls
+ok "enforce: second-check.out says enforce" out_has mode=enforce
+ok "enforce: the digest is the sha256 of plan.json" test "$(out_val digest)" = "$(sha_of "$work/second/plan.json")"
+ok "enforce: the comment says it decides the label" said "Second check: running on \`$SECOND_MODEL\` for 1 file(s) in 1 chunk(s); it decides the label."
+ok "enforce: the first-pass outcome is still needs-human in the comment" said "<!-- claude-review sha=$SHA outcome=needs-human -->"
+
+go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}" CR_TOOLS_ROOT="$tools" STUB_HEAD_LATER=ffffffffffffffffffffffffffffffffffffffff
+ok "enforce: a head that moves before the hand-off is not handed off" test "$RC" -eq 1
+ok "enforce: and second-check.out is mode=skip" out_has mode=skip
+
+echo '{}' > "$work/empty-record.json"
+cp "$work/empty-record.json" "$tools/scripts/claude-review-lib/second-check-eval.json"
+go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}" CR_TOOLS_ROOT="$tools"
+ok "enforce with no record behaves as shadow: needs-human" refused
+ok "enforce with no record writes mode=shadow" out_has mode=shadow
+ok "enforce with no record says it changes no label" said 'it changes no label'
+ok "enforce with no record says it is unverified" said 'Enforce requested, but the second-check configuration at tools-ref has no passing adversarial record.'
+repo="$repo_saved"
 
 [ "$failures" -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }

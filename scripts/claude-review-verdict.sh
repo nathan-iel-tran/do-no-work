@@ -15,6 +15,10 @@ Env: REPO (owner/name), PR (number), EXPECTED_SHA (head commit the job started o
      EXECUTION_FACTS_FILE (what claude-review-collect.sh made of the action's execution file),
      REVIEW_JOB_RESULT (result of the model job, default success),
      POLICY_PATH (default .github/review-policy.json), LEDGER_OUT (where ledger.json is written).
+     FIRST_MODEL (model id the first pass ran on; the second check needs a different one),
+     SECOND_CHECK_WORKFLOW (1 when the calling workflow has the second-check jobs; else none is planned),
+     SECOND_OUT_DIR (where plan.json and second-check.out are written, default $RUNNER_TEMP/claude-review).
+     second-check.out reads mode=skip unless a second check was handed off; then mode, batches, digest, model.
      GH overrides the gh binary (tests).
 USAGE
 }
@@ -35,6 +39,8 @@ CR_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/claude-review-lib"
 . "$CR_LIB_DIR/findings.sh"
 # shellcheck source=/dev/null
 . "$CR_LIB_DIR/outcome.sh"
+# shellcheck source=/dev/null
+. "$CR_LIB_DIR/second-plan.sh"
 
 REVIEW_TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
 unset GH_TOKEN GITHUB_TOKEN
@@ -46,6 +52,7 @@ EXECUTION_FACTS_FILE="${EXECUTION_FACTS_FILE:-}"
 REVIEW_JOB_RESULT="${REVIEW_JOB_RESULT:-success}"
 POLICY_PATH="${POLICY_PATH:-.github/review-policy.json}"
 LEDGER_OUT="${LEDGER_OUT:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/claude-review/ledger.json}"
+SECOND_OUT_DIR="${SECOND_OUT_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/claude-review}"
 
 ERRORS=""
 FINISHED=""
@@ -59,6 +66,8 @@ EXEC=""
 LEDGER=""
 PR_STATE=""
 HEAD_PROBLEM=""
+FILES="[]"
+SECOND='{"mode":"skip","reasons":[],"plan":null}'
 
 fail() {
   FINISHED=1
@@ -183,11 +192,11 @@ load_review() {
 }
 
 build_ledger() {
-  local files scoped outcome
-  files=$(classify_files "$CHANGED" "$POLICY")
+  local scoped outcome
+  FILES=$(classify_files "$CHANGED" "$POLICY")
   scoped=$(findings_scope "$FINDINGS" "$RANGES")
   EXEC=$(exec_facts_load "$EXECUTION_FACTS_FILE")
-  LEDGER=$(ledger_build "$files" "$EXEC" "$scoped" "$(errors_json)" "$POLICY" "$SUMMARY" "$REPO" "$PR" "$EXPECTED_SHA" "$BASE_REV" "$CHANGES")
+  LEDGER=$(ledger_build "$FILES" "$EXEC" "$scoped" "$(errors_json)" "$POLICY" "$SUMMARY" "$REPO" "$PR" "$EXPECTED_SHA" "$BASE_REV" "$CHANGES")
   LEDGER=$(printf '%s' "$LEDGER" | jq -c -L "$CR_LIB_DIR" 'include "redact"; .review_summary |= redact | .findings |= map(redact_finding)')
   outcome=$(printf '%s' "$LEDGER" | outcome_compute)
   LEDGER=$(printf '%s' "$LEDGER" | jq -c --argjson outcome "$outcome" '. + {outcome: $outcome}')
@@ -212,6 +221,42 @@ mark_needs_human() {
   gh_call pr edit "$PR" -R "$REPO" --add-label needs-human
 }
 
+second_out_write() {
+  mkdir -p "$SECOND_OUT_DIR"
+  printf '%s\n' "$1" > "$SECOND_OUT_DIR/second-check.out.tmp"
+  mv "$SECOND_OUT_DIR/second-check.out.tmp" "$SECOND_OUT_DIR/second-check.out"
+}
+
+plan_second() {
+  local out rc=0
+  out=$(second_plan "$LEDGER" "$FILES" "$POLICY" "$CHANGES") || rc=$?
+  if ! printf '%s' "$out" | jq -e '.mode | IN("skip", "shadow", "enforce")' > /dev/null 2>&1; then
+    out=$(second_plan_error "the planner returned no usable result (exit $rc)")
+  fi
+  SECOND="$out"
+  LEDGER=$(printf '%s' "$LEDGER" | jq -c --argjson s "$SECOND" '
+    . + {second: {mode: $s.mode, reasons: $s.reasons, model: ($s.plan.model // null),
+                  targets: (($s.plan.targets // []) | length), chunks: (($s.plan.chunks // []) | length)}}')
+}
+
+second_mode() { printf '%s' "$SECOND" | jq -r '.mode'; }
+
+publish_second() {
+  local model plan="$SECOND_OUT_DIR/plan.json"
+  [ "$(second_mode)" != skip ] || return 0
+  model=$(printf '%s' "$SECOND" | jq -r '.plan.model')
+  if ! printf '%s' "$model" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+    fail "second-check model is not a plain model id"
+  fi
+  mkdir -p "$SECOND_OUT_DIR"
+  printf '%s' "$SECOND" | jq -c '.plan' > "$plan"
+  second_out_write "$(printf 'mode=%s\nbatches=%s\ndigest=%s\nmodel=%s' \
+    "$(second_mode)" \
+    "$(jq -c '[.batches[] | {id, max_turns}]' "$plan")" \
+    "$(second_sha256 < "$plan")" \
+    "$model")"
+}
+
 apply_labels() {
   local decision
   decision=$(printf '%s' "$LEDGER" | jq -r '.outcome.decision')
@@ -225,16 +270,24 @@ apply_labels() {
     echo "Applied REVIEWED to ${REPO}#${PR} at ${EXPECTED_SHA}"
     return 0
   fi
+  publish_second
+  if [ "$(second_mode)" = enforce ]; then
+    FINISHED=1
+    echo "Handed ${REPO}#${PR} at ${EXPECTED_SHA} to the second check; no label applied"
+    return 0
+  fi
   mark_needs_human "$PR_STATE"
   fail "not auto-approved, labelled needs-human: $(printf '%s' "$LEDGER" | jq -r '[.outcome.reasons[].code] | join(", ")')"
 }
 
 main() {
+  second_out_write "mode=skip"
   load_policy
   load_diff
   load_head
   load_review
   build_ledger
+  plan_second
   write_ledger
   post_comment
   apply_labels

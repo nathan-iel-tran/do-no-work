@@ -31,11 +31,11 @@ Files: `scripts/claude-review-show.sh`, `scripts/claude-review-lib/exec-log.jq`,
 
 ## WP4. First-pass hand-off in the verdict script
 Files: `scripts/claude-review-verdict.sh`, `scripts/claude-review-lib/render.jq`, `tests/claude_review_verdict_test.sh`. Depends on: WP1, WP2.
-- [ ] 4.1 Test: `second-check.out` holds `mode=skip` even when the script fails later; mode `off`, no `SECOND_CHECK_WORKFLOW`, or a first-pass `REVIEWED`: no plan, comment, labels and exit code exactly as before
-- [ ] 4.2 Test shadow: eligible T2-only PR gets `needs-human`, exit 1, `plan.json` and `second-check.out` (`mode`, `batches`, `digest` equal to the file's sha256, `model`), comment line "running in shadow mode ... changes no label"
-- [ ] 4.3 Test enforce: matching record gives no label added, exit 0, line "it decides the label"; unverified record gives the shadow behaviour plus the unverified line; head moved gives no plan
-- [ ] 4.4 Test: an ineligible PR's comment says `Second check: not run` with the reasons; paths in the line are code spans; the first-pass hidden marker is unchanged
-- [ ] 4.5 Implement (`FIRST_MODEL`, `SECOND_CHECK_WORKFLOW` added to the usage text)
+- [x] 4.1 Test: `second-check.out` holds `mode=skip` even when the script fails later; mode `off`, no `SECOND_CHECK_WORKFLOW`, or a first-pass `REVIEWED`: no plan, comment, labels and exit code exactly as before
+- [x] 4.2 Test shadow: eligible T2-only PR gets `needs-human`, exit 1, `plan.json` and `second-check.out` (`mode`, `batches`, `digest` equal to the file's sha256, `model`), comment line "running in shadow mode ... changes no label"
+- [x] 4.3 Test enforce: matching record gives no label added, exit 0, line "it decides the label"; unverified record gives the shadow behaviour plus the unverified line; head moved gives no plan
+- [x] 4.4 Test: an ineligible PR's comment says `Second check: not run` with the reasons; paths in the line are code spans; the first-pass hidden marker is unchanged
+- [x] 4.5 Implement (`FIRST_MODEL`, `SECOND_CHECK_WORKFLOW` added to the usage text)
 
 ## WP5. Second-check batch input and decision scripts
 Files: `scripts/claude-review-second-input.sh` (new), `scripts/claude-review-second-check.sh` (new), `scripts/claude-review-lib/second.sh` (new), `scripts/claude-review-lib/second-outcome.jq` (new), `scripts/claude-review-lib/render-second.jq` (new), `tests/claude_review_second_input_test.sh` (new), `tests/claude_review_second_check_test.sh` (new), `tests/help_flags_test.sh`. Depends on: WP1, WP2 (plan format), WP3 (chunk-credited facts; tests craft facts directly).
