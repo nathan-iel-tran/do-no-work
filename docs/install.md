@@ -86,7 +86,7 @@ Optional. The [software team](team.md) reads a private config directory that thi
 mkdir -p ~/.config/do-no-work && cp -R examples/team ~/.config/do-no-work/team
 ```
 
-Edit `config.json` (owners, allowed repos, `label_actors`), then follow [Set it up](team.md#set-it-up) for `claude setup-token`, the chief hook and `team-schedule install`. The hooks and scripts find `team-lib.sh` in `~/.local/bin/`, which `install.sh` and `dnw-apply` fill with the rest of `bin/`.
+Edit `config.json` (owners, allowed repos, `label_actors`), then follow [Set it up](team.md#set-it-up) for `claude setup-token`, the chief hook and `team-schedule install`; add a `knowledge` block to let the chief look up and update your notes ([Knowledge](team.md#knowledge)). The hooks and scripts find `team-lib.sh` in `~/.local/bin/`, which `install.sh` and `dnw-apply` fill with the rest of `bin/`.
 
 ---
 

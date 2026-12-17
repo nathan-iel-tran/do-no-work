@@ -16,6 +16,13 @@
   "memory_index": "",
   "daily_log": "",
   "reindex_command": "",
+  "knowledge": {
+    "read_paths": [],
+    "write_paths": [],
+    "staging_file": "",
+    "search_mcp": "",
+    "after_write": ""
+  },
   "stale_after_days": 90,
   "chief_answers": true,
   "chief_answer_seconds": 300

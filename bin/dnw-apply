@@ -10,7 +10,8 @@
 # if no overlay exists, runs install.sh (copy mode if the existing install is copy mode), runs
 # dnw-doctor, then records HEAD in ${XDG_STATE_HOME:-~/.local/state}/do-no-work/applied.
 # If guard hooks, deny rules or the software-team files that bound an unattended agent
-# (bin/team-dispatch, bin/team-lib.sh, claude/agents/eng.md) changed since the recorded commit,
+# (bin/team-dispatch, bin/team-lib.sh, claude/agents/eng.md, claude/agents/chief.md and the two
+# team-chief write hooks) changed since the recorded commit,
 # appends to audit.log in that directory and DMs the owner via claude-notify.sh --message.
 # The first run (no recorded commit) never alerts. Exit: doctor's code (0 ok, 1 fails), 2 on refusal.
 set -euo pipefail
@@ -29,7 +30,10 @@ claude/hooks/worktree-guard.sh
 claude/settings.example.json
 bin/team-dispatch
 bin/team-lib.sh
-claude/agents/eng.md"
+claude/agents/eng.md
+claude/agents/chief.md
+claude/hooks/team-chief-write-guard.sh
+claude/hooks/team-chief-after-write.sh"
 DRY=0
 REPO=""
 DEFAULT=""

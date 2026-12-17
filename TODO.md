@@ -30,3 +30,7 @@
 - [ ] feat-45 follow-up: add `claude/agents/chief-answer.md` to the `dnw-apply` guard alert list (`bin/dnw-apply` and `tests/apply_test.sh`); it decides what is escalated to the owner and is not on the list yet.
 - [ ] feat-45 follow-up: after PR 75 lands, set `"chief_answers":false` in the `BASE` config of `tests/team_dispatch_fixture.sh` (the one-line change `tests/team_dispatch_test.sh` carries today) and let `tests/team_chief_answer_test.sh` source that fixture instead of its own fake `gh` and `claude`.
 - [ ] feat-45 follow-up: a `repos_context` config key (REPOS-style notes per repo) as one more fenced input to the chief answer pass; today it gets `chief.md`, the memory index, the repo's `CLAUDE.md` and its lessons.
+- [ ] feat-46 follow-up (feat-47): the librarian promotes entries from the chief's `knowledge.staging_file` into notes with a `last_verified` date; until then staged facts wait for the owner.
+- [ ] feat-46 follow-up: feat-45's `chief-answer` agent calls `team_knowledge_search` from `bin/team-lib.sh` and fences its output with `team_fenced_file`; it must not read the staging file as an answer.
+- [ ] feat-46 follow-up: the owner adds `knowledge` to the private `config.json` (see `docs/team.md#knowledge`), then runs `dnw-apply` so `chief.md`, the two hooks and `team-knowledge` are installed.
+- [ ] feat-46 follow-up: add the chief knowledge flow (search, scoped write guard, staging file, `after_write`) to `docs/diagrams/software-team*` with the diagram-design plugin.

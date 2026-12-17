@@ -239,7 +239,18 @@ Settings for the [software team](team.md). Lives in your private config director
 | `chief_answers` | `true` | The chief of staff answers engineer questions first and escalates only what it cannot or must not settle. `false` restores the old flow: every question goes to you; see [Questions](team.md#day-to-day) |
 | `chief_answer_seconds` | `300` | Wall-clock cap for one chief answer pass, separate from `max_run_minutes`; a pass that runs over is killed and the question is escalated |
 | `reindex_command` | empty | Run by the librarian after a push, with `bash -c` |
+| `knowledge` | all empty | The chief's notes: `read_paths`, `write_paths`, `staging_file`, `search_mcp`, `after_write`; see below and [Knowledge](team.md#knowledge) |
 | `stale_after_days` | `90` | Lessons older than this since `last_verified` are flagged `stale: true` |
+
+`knowledge` is an object; every key is optional and a partial object reads with the rest empty:
+
+| Key | Meaning |
+|---|---|
+| `read_paths` | Files and directories where the chief looks things up (listed in its context, searched by the grep fallback). Absolute or `~/`. It does not restrict `Read` |
+| `write_paths` | Directories or files the chief may edit; a [guard hook](hooks.md#team-chief-write-guard) denies every other edit. Empty means the chief edits nothing. Never `/` or `~/` alone |
+| `staging_file` | A `.md` file where the chief puts facts from untrusted sources (email, web pages, issue and PR comments), each with source and date. Always writable by the chief, whatever `write_paths` says |
+| `search_mcp` | Name of an MCP server in `~/.claude.json` that exposes `search(query, top_n)` over HTTP; empty means grep only. See [`team-knowledge`](scripts.md#team-knowledge) |
+| `after_write` | Run with `bash -c` after each chief edit, the edited path as `$1`, for example a reindex then a commit and push script. Failures are shown to the chief. Keep the script outside `write_paths` |
 
 - Unknown keys, wrong types and bad JSON exit 2 with `team: config: <reason>`.
 - A missing file exits 2 with a pointer to `examples/team/`.

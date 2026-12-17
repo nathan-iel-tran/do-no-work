@@ -201,7 +201,7 @@ Read-only review subagent that ends with `VERDICT: PASS` or `VERDICT: BLOCK`.
 
 ### `chief`
 
-Chief of staff for the [software team](team.md): turns your requests into issues and marks buildable ones `ready`. Never writes code.
+Chief of staff for the [software team](team.md): turns your requests into issues and marks buildable ones `ready`, and looks up and updates your notes. Never writes code.
 
 | When it runs | You start it: `claude --agent chief` |
 |---|---|
@@ -211,7 +211,8 @@ Chief of staff for the [software team](team.md): turns your requests into issues
 <details>
 <summary>Details and examples</summary>
 
-- Tools: Read, Glob, Grep, Bash (for `gh`, read-only `git` and `team-status`), WebFetch. No Edit or Write. No `memory`: [`team-chief-context`](hooks.md#team-chief-context) reloads state at every start and `/clear`.
+- Tools: Read, Glob, Grep, Bash (limited to `gh`, read-only `git`, `team-status` and `team-knowledge`), WebFetch, Edit, Write. Edit and Write are limited to your `knowledge.write_paths`, the staging file and a scratch directory, and Bash to one plain command from that list, by a [guard hook](hooks.md#team-chief-write-guard) wired in the agent's own frontmatter, so nothing is added to `settings.json`. Issue and comment bodies go through `--body-file` from the scratch directory. No `memory`: [`team-chief-context`](hooks.md#team-chief-context) reloads state at every start and `/clear`.
+- Searches your notes with [`team-knowledge search`](scripts.md#team-knowledge) before asking you anything it could find, updates them with the smallest edit, and puts a fact from email, a web page or an issue or PR comment only in the `staging_file`, with its source and date. Never puts a secret in a note, sends email or touches `pass`. Setup: [Knowledge](team.md#knowledge).
 - Files issues one per independently mergeable change, with `WHEN`/`THEN` acceptance criteria. Applies `ready` only to buildable ones, with your `gh` login. Groups cross-repo work under an `epic`.
 - Answers open `question` issues from your memory and notes with a `team answer` comment and relabels them `ready`; when it cannot, adds `needs-human` and asks you. A question the unattended [`chief-answer`](#chief-answer) pass already escalated (its comment ends `Chief of staff escalated this to you`) goes to you with the reason, not back through memory.
 - Mentions the `verify coverage` repos (no verify skill) to you as candidate issues and files one only when you agree.
