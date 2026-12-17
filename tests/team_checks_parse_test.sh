@@ -116,6 +116,26 @@ check "an unrelated gh subcommand is not an overlap" accepts "$(rule_json 'Bash(
 first_problem_only() { rejects '{"allow":["Bash(rm:*)","Bash(gh api:*)"]}' 'Bash(rm:*)' && ! has "$ERR" 'Bash(gh api:*)'; }
 check "only the first problem is reported" first_problem_only
 
+echo "-- env names"
+check "env names are kept in order and deduplicated" accepts '{"env":["GOFLAGS","CGO_ENABLED","GOFLAGS"]}'
+check "env: normalised list" eq "$(jq -c '.env' <<<"$OUT")" '["GOFLAGS","CGO_ENABLED"]'
+parse '{}'
+check "no env key: an empty list" eq "$(jq -c '.env' <<<"$OUT")" '[]'
+check "env not an array" rejects '{"env":"GOFLAGS"}' 'env must be an array'
+check "env: 21 names" rejects "{\"env\":[$(printf '"V%s",' $(seq 1 20))\"V21\"]}" 'at most 20 env names'
+check "env: 20 names" accepts "{\"env\":[$(printf '"V%s",' $(seq 1 19))\"V20\"]}"
+check "env: a number" rejects '{"env":[1]}' 'env'
+check "env: a name with a space" rejects '{"env":["A B"]}' 'env name'
+check "env: a name with a leading digit" rejects '{"env":["1A"]}' 'env name'
+check "env: a glob" rejects '{"env":["FAKE*"]}' 'env name'
+check "env: a name of 65 characters" rejects "{\"env\":[\"A$(printf 'a%.0s' $(seq 1 64))\"]}" 'env name'
+for ok in GOFLAGS CGO_ENABLED NODE_ENV HTTPS_PROXY NO_COLOR CI LANG_X PYTHONPATH go_env; do
+  check "env: $ok is allowed" accepts "{\"env\":[\"$ok\"]}"
+done
+for bad in NPM_TOKEN GH_TOKEN GITHUB_TOKEN GITHUB_ACTOR GH_HOST AWS_REGION AWS_PROFILE SSH_AUTH_SOCK SSH_AGENT_PID MY_SECRET api_key MYAPIKEY DB_PASSWORD DB_PASSWD ANTHROPIC_API_KEY ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CONFIG_DIR GOOGLE_APPLICATION_CREDENTIALS HOME PATH IFS ENV BASH_ENV SHELLOPTS PROMPT_COMMAND LD_PRELOAD DYLD_INSERT_LIBRARIES GIT_SSH_COMMAND GIT_ASKPASS gh_token ssh_auth_sock Npm_Token; do
+  check "env: $bad is refused" rejects "{\"env\":[\"$bad\"]}" "env $bad is not allowed"
+done
+
 echo "-- derivation"
 derived() { parse "$(jq -nc --arg r "$1" '{checks: [{name: "t", run: $r}]}')"; jq -c '.derived' <<<"$OUT"; }
 check "go test" eq "$(derived 'go test ./...')" '["Bash(go test:*)"]'

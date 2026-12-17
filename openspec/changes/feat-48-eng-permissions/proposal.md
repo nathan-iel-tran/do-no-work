@@ -8,16 +8,18 @@ The owner wants engineers to always run the repo's own test suite and hooks, and
 - **Denials** (`bin/team-dispatch`, `bin/team-lib.sh`, `bin/team-status`): the `permission_denials` of the claude JSON result are parsed into the run record (tool and command or path, never file content). `team-status` lists them. A run that ends `blocked` or `failed` with denials gets an issue comment naming the denied commands and the exact `allow` rule to add to `.claude/team.json`. Nothing widens automatically.
 - **Proof gate** (`bin/team-dispatch`, `bin/team-lib.sh`; stacked PR): after a run ends `pr`, the dispatcher itself runs every declared check in the worktree at the PR head, with a timeout each and the output in `runs/<key>.checks.log`, plus the fleet comment check on the diff against the default branch. Any failure comments on the PR with the failing check names and a bounded tail, and the run ends `blocked` with `needs-human`. All passing is recorded and `team-status` shows it. Zero tokens.
 - **Comment check** (stacked PR): the gate runs the fleet's `check-comments.sh` from `nathan-iel-tran/.github` at the same pinned ref as this repo's own `comment-check.yml`, fetched through `gh` and cached. A repo cannot turn it off from `team.json`.
+- **Environment** (`bin/team-dispatch`, `bin/team-lib.sh`): the engineer starts under `env -i` with an allowlist instead of the dispatcher's whole environment (no `AWS_*`, `NPM_TOKEN`, `SSH_AUTH_SOCK`, `GH_TOKEN`); the owner's `eng_env` config key and the repo's `env` list in `.claude/team.json` (validated against a credential deny pattern) widen it by name.
+- **Deny rules** (`bin/team-dispatch`): the per-run deny list also blocks `git commit --no-verify`, `git commit -n`, `git push --no-verify`, `git push -f`, `git push origin main` and `git push origin master`; a repo `allow` rule cannot overlap them.
 - **Engineer** (`claude/agents/eng.md`): run every declared check before opening the PR and paste the raw output under `## Proof`; when a needed command is denied, write `blocked` with the exact command; never `--no-verify`; no comments by default (license headers, public API docs, linked external constraints and suppressions with a reason only) and delete other comments in every file touched.
 - **Docs and examples**: `examples/team/` gets a `.claude/team.json` for a Go, a Node and a Python repo; `docs/team.md` gets "Checks and permissions".
 
 ## Non-goals
-- No change to `DENY_RULES`, to the global deny rules in `claude/settings.example.json`, to the guard hooks, `label_actors` or who may apply `ready`.
+- No change to the global deny rules in `claude/settings.example.json`, to the guard hooks, `label_actors` or who may apply `ready`. The per-run `DENY_RULES` only grow.
 - No auto-widening: the dispatcher suggests an `allow` rule and a person adds it through a normal PR.
 - No resume of the engineer to fix a failed check: a failure goes to a person (see design).
-- No sandbox: declared checks and `allow` rules run code from the repo being built, the trust `make`, `npm` and `go` already have.
+- No sandbox: declared checks and `allow` rules run code from the repo being built, the trust `make`, `npm` and `go` already have. Removing environment variables hides secrets held in variables; a process of the same user can still read files by path.
 - No per-repo opt-out of the comment check, and no new allowed-comment patterns (the fleet checker has none).
-- No change to the question flow, the chief files or `claude/agents/chief*.md`; no edit to existing `tests/team_dispatch_test.sh` cases.
+- No change to the question flow, the chief files or `claude/agents/chief*.md`; no edit to existing `tests/team_dispatch_test.sh` cases beyond the two lines the environment allowlist and the longer deny list force (`eng_env: ["FAKE*"]` in its config, the new deny list in its pin).
 
 ## Impact
 - New requirements in the `software-team` spec (added only, so the unarchived `feat-41` change to the engineer contract does not collide): repo-declared checks, allowlist composition, git hooks, denial visibility, the engineer's checks and comment discipline, the proof gate, the comment check, and status.

@@ -6,7 +6,7 @@ _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":""}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":""}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -34,6 +34,7 @@ def bad($k; ok; $why): select(has($k) and (.[$k] | ok | not)) | "\($k) \($why)";
     bad("scheduler"; . as $s | ["auto","systemd","launchd","cron"] | any(.[]; . == $s); "must be one of auto, systemd, launchd, cron"),
     bad("librarian_at"; type == "string" and test("^([01][0-9]|2[0-3]):[0-5][0-9]$"); "must be a HH:MM time"),
     bad("eng_allowed_tools"; strs and all(.[]; length > 0); "must be an array of non-empty strings"),
+    bad("eng_env"; strs and all(.[]; test("^[A-Za-z_][A-Za-z0-9_]*\\*?$")); "must be an array of environment variable names, each with an optional trailing *"),
     bad("memory_index"; type == "string"; "must be a string"),
     bad("daily_log"; type == "string"; "must be a string"),
     bad("reindex_command"; type == "string"; "must be a string"),
@@ -733,11 +734,21 @@ def list_problems($deny):
     | (range(0; length) as $i | $cs[$i] | check_problems($deny; $i)),
       ([.[] | select(type == "object") | .name | strings] | group_by(.)[] | select(length > 1) | "duplicate check name \(.[0])")
   end;
+def env_denied: ascii_upcase | test("TOKEN|SECRET|KEY|PASSWORD|PASSWD|CREDENTIAL|^AWS_|^SSH_|^GH_|^GITHUB_|^ANTHROPIC_|^CLAUDE|^GIT_|^LD_|^DYLD_|^BASH_|^NPM_CONFIG_|^(HOME|PATH|IFS|ENV|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND|CDPATH|GLOBIGNORE)$");
+def env_problems:
+  if type != "array" then "env must be an array"
+  elif length > 20 then "at most 20 env names"
+  else
+    .[] | if type != "string" or (test("^[A-Za-z_][A-Za-z0-9_]{0,63}$") | not) then "env name \(tojson) must match ^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+          elif env_denied then "env \(.) is not allowed: a name with TOKEN, SECRET, KEY, PASSWORD, CREDENTIAL, AWS_, SSH_, GH_, GITHUB_, ANTHROPIC_, CLAUDE, GIT_, LD_, DYLD_ or BASH_, or a shell variable such as HOME or PATH, is never passed"
+          else empty end
+  end;
 def problems($deny):
   if type != "object" then "top level must be a JSON object"
   else
-    (keys_unsorted[] as $k | select(listed(["checks","allow"]; $k) | not) | "unknown key \"\($k)\""),
+    (keys_unsorted[] as $k | select(listed(["checks","allow","env"]; $k) | not) | "unknown key \"\($k)\""),
     (if has("checks") then (.checks | list_problems($deny)) else empty end),
+    (if has("env") then (.env | env_problems) else empty end),
     (if has("allow") then (.allow | if type != "array" then "allow must be an array" elif length > 40 then "at most 40 allow rules" else (.[] | rule_problem($deny) | select(. != null) | "allow: \(.)") end) else empty end)
   end;
 '
@@ -749,6 +760,7 @@ _TEAM_CHECKS_PARSE="$_TEAM_CHECKS_DEFS"'
   else {declared: true,
         checks: [(.checks // [])[] | {name, run, timeout: (.timeout // null)}],
         allow: ((.allow // []) | dedupe),
+        env: ((.env // []) | dedupe),
         derived: ([(.checks // [])[] | .run | derive_rules[]] | dedupe)}
   end
 '
@@ -801,7 +813,7 @@ team_checks_read() {
     return 2
   fi
   if ! git -C "$clone" cat-file -e "$ref:.claude/team.json" 2>/dev/null; then
-    printf '{"declared":false,"checks":[],"allow":[],"derived":[]}\n' >"$out" || return 2
+    printf '{"declared":false,"checks":[],"allow":[],"derived":[],"env":[]}\n' >"$out" || return 2
     return 3
   fi
   if [ "$(git -C "$clone" cat-file -t "$ref:.claude/team.json")" != blob ]; then
@@ -867,4 +879,29 @@ team_denials_hint() {
   else
     printf '%s\nNo allow rule is suggested: the commands match a hard deny, cannot be derived or are already allowed.\n' "$listed"
   fi
+}
+
+team_env_wanted() {
+  local name="$1" pat
+  case "$name" in
+    PATH | LANG | LANGUAGE | LC_* | TERM | TMPDIR | TZ | USER | LOGNAME | SHELL) return 0 ;;
+  esac
+  while IFS= read -r pat; do
+    case "$pat" in
+      '') ;;
+      *'*') case "$name" in "${pat%\*}"*) return 0 ;; esac ;;
+      "$name") return 0 ;;
+    esac
+  done <<<"$(tr ' ' '\n' <<<"${2:-}")"
+  return 1
+}
+
+team_env_collect() {
+  local home="${1:-}" extra="${2:-}" name
+  TEAM_ENV=()
+  for name in $(compgen -e); do
+    team_env_wanted "$name" "$extra" || continue
+    TEAM_ENV+=("$name=${!name}")
+  done
+  TEAM_ENV+=("HOME=$home")
 }

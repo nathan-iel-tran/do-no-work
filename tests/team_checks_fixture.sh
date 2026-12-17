@@ -120,6 +120,7 @@ printf '%s\n' "${@:1:$#-1}" >"$C/calls/$tag.args"
 printf '%s' "${!#}" >"$C/calls/$tag.prompt"
 pwd -P >"$C/calls/$tag.cwd"
 env | grep -E '^(DNW_TEAM_ROLE|TEAM_KEY)=' >"$C/calls/$tag.env" || true
+env | sort >"$C/calls/$tag.fullenv"
 [ -n "${FAKE_EDIT_TEAM_JSON:-}" ] && { mkdir -p .claude; printf '%s\n' "$FAKE_EDIT_TEAM_JSON" >.claude/team.json; }
 mkdir -p .claude/team
 case "${FAKE_CLAUDE_MODE:-pr}" in
@@ -153,7 +154,7 @@ if [ -f "$FAKE/precommit_fail" ]; then echo "Cowardly refusing to install hooks 
 exit 0
 EOF
   chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/pre-commit"
-  BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice"],"engine_repo":"o/engine"}'
+  BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice"],"engine_repo":"o/engine","eng_env":["FAKE*"]}'
   N=0
   T="" OUT="" ERR="" RC=0
 }

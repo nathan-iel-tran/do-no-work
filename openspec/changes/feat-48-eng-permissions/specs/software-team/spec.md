@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Repo-declared checks
-A repo SHALL declare its definition of done in `.claude/team.json`, an object with optional `checks` (at most 12 objects `{name, run, timeout}`: `name` matches `^[a-z0-9][a-z0-9_-]{0,31}$` and is unique, `run` is a single-line string of 1 to 400 characters without control characters, `timeout` is an optional integer of 1 to 3600 seconds) and optional `allow` (at most 40 strings of the form `Bash(<command>)`). Before it starts or resumes a run, `team-dispatch` SHALL read that file from the default branch of its clone cache (`origin/HEAD`), never from the engineer's worktree, SHALL reject a file over 20000 bytes, unparsable JSON, an unknown key, and any entry that breaks these limits, and SHALL fail the run with a reason that begins `invalid .claude/team.json:` and names the first problem. An `allow` rule SHALL be rejected when its command is empty, starts with a wildcard (`Bash`, `Bash(*)` and `Bash(:*)` included), holds a character outside letters, digits and `_ . / : * = @ + -` and space, is longer than 100 characters, names `rm`, `sudo`, `su`, `doas`, `curl`, `wget`, `ssh`, `scp`, `nc`, `ncat` or `socat`, names a wrapper (`bash`, `sh`, `zsh`, `dash`, `ksh`, `env`, `eval`, `exec`, `xargs`, `nohup`, `timeout`, `command`, `builtin`) with a wildcard straight after it, or overlaps a rule in `DENY_RULES` or the global hard-deny list (two rules overlap when one command is a prefix of the other). A file that is absent on the default branch SHALL fall back to the default list, and the run record and log SHALL say `no declared checks`; an unreadable default branch SHALL fail the run and never count as an absent file.
+A repo SHALL declare its definition of done in `.claude/team.json`, an object with optional `checks` (at most 12 objects `{name, run, timeout}`: `name` matches `^[a-z0-9][a-z0-9_-]{0,31}$` and is unique, `run` is a single-line string of 1 to 400 characters without control characters, `timeout` is an optional integer of 1 to 3600 seconds) and optional `allow` (at most 40 strings of the form `Bash(<command>)`) and optional `env` (at most 20 environment variable names matching `^[A-Za-z_][A-Za-z0-9_]{0,63}$`, none containing `TOKEN`, `SECRET`, `KEY`, `PASSWORD`, `PASSWD` or `CREDENTIAL`, none starting with `AWS_`, `SSH_`, `GH_`, `GITHUB_`, `ANTHROPIC_`, `CLAUDE`, `GIT_`, `LD_`, `DYLD_`, `BASH_` or `NPM_CONFIG_` in any letter case, and none of `HOME`, `PATH`, `IFS`, `ENV`, `SHELLOPTS`, `BASHOPTS`, `PS4`, `PROMPT_COMMAND`, `CDPATH`, `GLOBIGNORE`). Before it starts or resumes a run, `team-dispatch` SHALL read that file from the default branch of its clone cache (`origin/HEAD`), never from the engineer's worktree, SHALL reject a file over 20000 bytes, unparsable JSON, an unknown key, and any entry that breaks these limits, and SHALL fail the run with a reason that begins `invalid .claude/team.json:` and names the first problem. An `allow` rule SHALL be rejected when its command is empty, starts with a wildcard (`Bash`, `Bash(*)` and `Bash(:*)` included), holds a character outside letters, digits and `_ . / : * = @ + -` and space, is longer than 100 characters, names `rm`, `sudo`, `su`, `doas`, `curl`, `wget`, `ssh`, `scp`, `nc`, `ncat` or `socat`, names a wrapper (`bash`, `sh`, `zsh`, `dash`, `ksh`, `env`, `eval`, `exec`, `xargs`, `nohup`, `timeout`, `command`, `builtin`) with a wildcard straight after it, or overlaps a rule in `DENY_RULES` or the global hard-deny list (two rules overlap when one command is a prefix of the other). A file that is absent on the default branch SHALL fall back to the default list, and the run record and log SHALL say `no declared checks`; an unreadable default branch SHALL fail the run and never count as an absent file.
 
 #### Scenario: Valid file
 - **WHEN** the default branch holds `{"checks":[{"name":"test","run":"go test ./..."}],"allow":["Bash(pnpm:*)"]}`
@@ -23,12 +23,16 @@ A repo SHALL declare its definition of done in `.claude/team.json`, an object wi
 - **WHEN** the file has an unknown key, a check without `run`, a duplicate check name, a multi-line command, a timeout of 0 or 4000, 13 checks, or 41 rules
 - **THEN** the run fails with `invalid .claude/team.json:` and the first problem
 
+#### Scenario: Env names
+- **WHEN** `env` holds `NPM_TOKEN`, `gh_token`, `AWS_REGION`, `SSH_AUTH_SOCK`, `MY_SECRET`, `HOME` or `LD_PRELOAD`
+- **THEN** the run fails with `invalid .claude/team.json:` and `env <name> is not allowed`
+
 #### Scenario: Missing file
 - **WHEN** the default branch has no `.claude/team.json`
 - **THEN** the run uses the default list, its record says `no declared checks` and nothing else changes
 
 ### Requirement: Engineer allowlist composition
-`team-dispatch` SHALL pass `--permission-mode dontAsk` and an `--allowedTools` list made of the base list (`eng_allowed_tools` when set, else the default list), the repo's `allow` rules, one rule per command segment of every declared check, and `Bash(pre-commit:*)` when the default branch has `.pre-commit-config.yaml`, with duplicates dropped. A check command SHALL be split on `&&`, `||`, `;` and `|`; leading `NAME=value` words are skipped; the rule is the first word and, unless that word contains `/`, up to two following words made of lowercase letters, digits, `_` and `-` (`go test ./...` gives `Bash(go test:*)`, `golangci-lint run` gives `Bash(golangci-lint run:*)`, `./scripts/check.sh` gives `Bash(./scripts/check.sh:*)`). A command with `$(`, a backtick, a subshell or a segment with no command word SHALL be invalid, and a derived rule SHALL pass the same checks as an `allow` rule. The generated settings file's deny list SHALL be unchanged and no run SHALL use `bypassPermissions`, `--dangerously-skip-permissions` or `--permission-mode auto`.
+`team-dispatch` SHALL pass `--permission-mode dontAsk` and an `--allowedTools` list made of the base list (`eng_allowed_tools` when set, else the default list), the repo's `allow` rules, one rule per command segment of every declared check, and `Bash(pre-commit:*)` when the default branch has `.pre-commit-config.yaml`, with duplicates dropped. A check command SHALL be split on `&&`, `||`, `;` and `|`; leading `NAME=value` words are skipped; the rule is the first word and, unless that word contains `/`, up to two following words made of lowercase letters, digits, `_` and `-` (`go test ./...` gives `Bash(go test:*)`, `golangci-lint run` gives `Bash(golangci-lint run:*)`, `./scripts/check.sh` gives `Bash(./scripts/check.sh:*)`). A command with `$(`, a backtick, a subshell or a segment with no command word SHALL be invalid, and a derived rule SHALL pass the same checks as an `allow` rule. The generated settings file's deny list SHALL be `DENY_RULES`: `Bash(gh pr merge:*)`, `Bash(gh issue edit:*)`, `Bash(gh pr edit:*)`, `Bash(gh label:*)`, `Bash(gh api:*)`, `Bash(git push --force:*)`, `Bash(git push -f:*)`, `Bash(git push --no-verify:*)`, `Bash(git push origin main:*)`, `Bash(git push origin master:*)`, `Bash(git commit --no-verify:*)` and `Bash(git commit -n:*)`, and a repo rule that overlaps one SHALL be rejected. No run SHALL use `bypassPermissions`, `--dangerously-skip-permissions` or `--permission-mode auto`.
 
 #### Scenario: Rules reach the argv
 - **WHEN** the repo declares `allow` `Bash(pnpm:*)` and checks `go test ./...` and `golangci-lint run`
@@ -49,6 +53,21 @@ A repo SHALL declare its definition of done in `.claude/team.json`, an object wi
 #### Scenario: Mode is fixed
 - **WHEN** any run starts
 - **THEN** the argv holds `--permission-mode dontAsk` and none of `bypassPermissions`, `--dangerously-skip-permissions`, `--bare` or `--setting-sources`
+
+### Requirement: Engineer environment
+`team-dispatch` SHALL start the engineer with `env -i` and only these variables when the dispatcher has them: `PATH`, `LANG`, `LANGUAGE`, `LC_*`, `TERM`, `TMPDIR`, `TZ`, `USER`, `LOGNAME`, `SHELL`, `CLAUDE_*`, `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `DNW_*`, `XDG_*`, `TEAM_CONFIG_DIR`, `TEAM_STATE_DIR`, every name (exact, or with a trailing `*` for a prefix) in the owner's `eng_env` config key, every name in the run's stored `env`, the run's own `DNW_TEAM_ROLE` and `TEAM_KEY`, and the dispatcher's real `HOME`. Every other variable, including `AWS_*`, `NPM_TOKEN`, `SSH_AUTH_SOCK`, `GH_TOKEN` and `GITHUB_TOKEN`, SHALL be absent from the engineer's environment. `eng_env` SHALL be an array of names, each with an optional trailing `*`, and defaults to empty. A name in a repo's `env` that the dispatcher does not have SHALL not be created.
+
+#### Scenario: Secrets absent
+- **WHEN** the dispatcher environment holds `AWS_SECRET_ACCESS_KEY`, `NPM_TOKEN`, `SSH_AUTH_SOCK`, `GH_TOKEN`, `GITHUB_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN`
+- **THEN** the engineer's environment holds `CLAUDE_CODE_OAUTH_TOKEN`, `PATH`, `HOME`, `DNW_TEAM_ROLE` and `TEAM_KEY` and none of the others
+
+#### Scenario: Owner opt-in
+- **WHEN** `eng_env` is `["GH_TOKEN"]` and the dispatcher holds `GH_TOKEN`
+- **THEN** the engineer receives `GH_TOKEN`
+
+#### Scenario: Repo opt-in
+- **WHEN** the repo's `env` is `["GOFLAGS"]` and the dispatcher holds `GOFLAGS`
+- **THEN** the engineer receives `GOFLAGS`, and no other unlisted variable
 
 ### Requirement: Git hooks run for engineers
 When the default branch has `.pre-commit-config.yaml`, `team-dispatch` SHALL run `pre-commit install` in a new worktree before the engineer starts, and a missing `pre-commit` or a failed install SHALL fail the run with a reason that says so. The engineer SHALL never bypass a hook (`--no-verify`). The run SHALL load the owner's user-level hooks next to the per-run settings file, so the argv holds neither `--bare` nor `--setting-sources`.

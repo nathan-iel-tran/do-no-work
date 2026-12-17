@@ -232,7 +232,7 @@ echo "$id"
 EOF
 chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/addcomment"
 
-BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine"}'
+BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine","eng_env":["FAKE*"]}'
 N=0
 T="" OUT="" ERR="" RC=0
 
@@ -1083,7 +1083,7 @@ check "allowlist: no entry names a skill path" lacks "$tools_arg" '.claude/skill
 check "allowlist: no entry names a verify skill" lacks "$tools_arg" 'verify-'
 check "allowlist: no entry runs a launch or drive script" bash -c '! grep -qE "launch|drive|doctor|cleanup" <<<"$1"' _ "$tools_arg"
 check "allowlist: no free shell" bash -c '! grep -qE "Bash\((bash|sh|env|xargs):" <<<"$1"' _ "$tools_arg"
-check "settings deny list is unchanged by the verify grant" eq "$(jq -c '.permissions.deny' "$TEAM_STATE_DIR/worktrees/o__app__1/.claude/team/settings.json")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
+check "settings deny list is unchanged by the verify grant" eq "$(jq -c '.permissions.deny' "$TEAM_STATE_DIR/worktrees/o__app__1/.claude/team/settings.json")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)"]'
 check "argv: --settings points at the generated file" grep -qxF -- "$settings" "$args"
 check "argv: --output-format json" grep -qx -- 'json' "$args"
 check "settings file exists" test -f "$settings"

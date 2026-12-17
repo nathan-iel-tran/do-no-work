@@ -22,7 +22,7 @@ check "no file: the record says not declared" eq "$(rec $KEY '.declared.declared
 check "no file: stored copy declares nothing" eq "$(jq -c '[.declared, .derived, .allow]' "$TEAM_STATE_DIR/runs/$KEY.declared")" '[false,[],[]]'
 check "no file: the stored copy is not a second run record" eq "$("$REPO/bin/team-status" --json | jq 'length')" 1
 check "no file: the record keeps the list that was passed" eq "$(rec $KEY '.allowed_tools')" "$DEFAULT_LIST"
-check "no file: deny list in the settings file is unchanged" eq "$(jq -c '.permissions.deny' "$(wt1)/.claude/team/settings.json")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
+check "no file: the deny list in the settings file is the dispatcher's" eq "$(jq -c '.permissions.deny' "$(wt1)/.claude/team/settings.json")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)"]'
 check "no file: the settings file never disables hooks" bash -c '! jq -e "has(\"disableAllHooks\")" "$1" >/dev/null' _ "$(wt1)/.claude/team/settings.json"
 args="$(cat "$(claude_file args)")"
 check "argv: dontAsk" has "$args" $'--permission-mode\ndontAsk'
