@@ -9,7 +9,8 @@ builds a ledger over the plan's targets and computes the outcome; the model neve
 "would decide" comment and changes no label. Enforce mode applies REVIEWED (after the approval DM) or needs-human.
 Exit 0 when the shadow comment was posted or REVIEWED was applied; exit 1 otherwise. Fails closed.
 Run in a checkout of the PR head (fetch-depth 0) with the base and default branches fetched.
-Env: REPO, PR, EXPECTED_SHA, BASE_REV, POLICY_REV, EXPECTED_BASE_REF, PLAN_FILE, PLAN_DIGEST, BATCH_DIR
+Env: SECOND_MODE (the review job's second_check output; anything but enforce means no label is ever touched),
+     REPO, PR, EXPECTED_SHA, BASE_REV, POLICY_REV, EXPECTED_BASE_REF, PLAN_FILE, PLAN_DIGEST, BATCH_DIR
      (one directory per batch, claude-review-second-batch-<sha>-<batch id>), SECOND_JOB_RESULT, LEDGER_OUT,
      AUDIT_OUT, RUN_URL, GH_TOKEN, optional DISCORD_BOT_TOKEN and DISCORD_OWNER_ID (both needed to send the DM),
      NOTIFY (default .claude-review-tools/claude/hooks/claude-notify.sh), POLICY_PATH, GH (tests).
@@ -46,7 +47,10 @@ RUN_URL="${RUN_URL:-}"
 
 ERRORS=""
 FINISHED=""
-MODE=enforce
+MODE=shadow
+if [ "${SECOND_MODE:-}" = enforce ]; then
+  MODE=enforce
+fi
 POLICY=""
 CHANGED="[]"
 RANGES="{}"
@@ -55,6 +59,9 @@ LEDGER=""
 PR_STATE=""
 HEAD_PROBLEM=""
 AUDIT_READY=false
+if [ "$MODE" = enforce ] && [ -n "$DM_BOT" ] && [ -n "$DM_OWNER" ]; then
+  AUDIT_READY=true
+fi
 WORK=$(mktemp -d)
 
 fail() {
@@ -120,23 +127,22 @@ load_plan() {
   local out
   cp "$PLAN_FILE" "$WORK/plan.raw" 2> /dev/null || {
     add_error "plan file unreadable"
-    second_empty_plan > "$WORK/plan.json"
+    second_empty_plan "$MODE" > "$WORK/plan.json"
     return 0
   }
   if [ "$(second_sha256 < "$WORK/plan.raw")" != "$PLAN_DIGEST" ]; then
     add_error "plan digest does not match the review job's output"
-    second_empty_plan > "$WORK/plan.json"
+    second_empty_plan "$MODE" > "$WORK/plan.json"
     return 0
   fi
   if ! out=$(second_plan_check "$WORK/plan.raw" "$EXPECTED_SHA"); then
     add_error "plan unusable: $(clip "$out")"
-    second_empty_plan > "$WORK/plan.json"
+    second_empty_plan "$MODE" > "$WORK/plan.json"
     return 0
   fi
   printf '%s' "$out" > "$WORK/plan.json"
-  MODE=$(jq -r '.mode' "$WORK/plan.json")
-  if [ "$MODE" = enforce ] && [ -n "$DM_BOT" ] && [ -n "$DM_OWNER" ]; then
-    AUDIT_READY=true
+  if [ "$(jq -r '.mode' "$WORK/plan.json")" != "$MODE" ]; then
+    add_error "plan mode differs from the review job's second_check output"
   fi
 }
 
@@ -317,15 +323,19 @@ finish_head_moved() {
 }
 
 approve() {
+  if ! post_comment; then
+    set_reason error "the approval comment could not be posted"
+    finish_needs_human
+  fi
   if ! send_dm; then
     set_reason audit_unavailable "the approval DM could not be sent"
     finish_needs_human
   fi
-  record
-  if ! post_comment; then
-    set_reason error "the approval comment could not be posted"
-    label_needs_human_and_fail
+  check_head
+  if [ -n "$HEAD_PROBLEM" ]; then
+    finish_head_moved
   fi
+  record
   if printf '%s' "$PR_STATE" | jq -e '.labels | map(.name) | index("needs-human")' > /dev/null; then
     gh_call pr edit "$PR" -R "$REPO" --remove-label needs-human
   fi

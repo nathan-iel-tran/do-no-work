@@ -202,6 +202,7 @@ case "$1 $2" in
     ;;
   "pr view")
     [ -n "${STUB_HEAD:-}" ] || exit 1
+    if [ -n "${STUB_HEAD_AFTER_DM:-}" ] && [ -s "$NOTIFYLOG" ]; then STUB_HEAD="$STUB_HEAD_AFTER_DM"; fi
     jq -n -c --arg h "$STUB_HEAD" --arg b "${STUB_BASE:-main}" --arg l "${STUB_PR_LABELS:-}" '{headRefOid: $h, baseRefName: $b, labels: ($l | split(",") | map(select(length > 0) | {name: .}))}'
     ;;
   "label list")
@@ -255,7 +256,7 @@ go() {
       PLAN_FILE="$work/plan.json" PLAN_DIGEST="$(sha_of "$work/plan.json")" BATCH_DIR="$work/batches" SECOND_JOB_RESULT=success \
       LEDGER_OUT="$work/ledger.json" AUDIT_OUT="$work/audit.jsonl" RUN_URL=https://example.invalid/run/9 RUNNER_TEMP="$RT" \
       GITHUB_STEP_SUMMARY="$work/summary.md" GH_TOKEN=ghtoken-abc DISCORD_BOT_TOKEN="$BOT" DISCORD_OWNER_ID="$OWNER" \
-      STUB_HEAD="$sha" STUB_REPO_LABELS="needs-human,REVIEWED" STUB_PR_LABELS="needs-human" "$@" \
+      SECOND_MODE="$mode" STUB_HEAD="$sha" STUB_REPO_LABELS="needs-human,REVIEWED" STUB_PR_LABELS="needs-human" "$@" \
       bash "$SCRIPT"
   ) > "$work/out" 2>&1
   RC=$?
@@ -275,6 +276,8 @@ check "enforce approve: the DM is sent before REVIEWED is added" \
 check "enforce approve: the DM text names the repo and model" "grep -q 'approved o/r#7 at ${SHA:0:7} with claude-opus-5-5: read 1 file(s) in 1 chunk(s): src/auth/login.ts' '$NOTIFYLOG'"
 check "enforce approve: the comment is posted before REVIEWED is added" \
   "[ \$(grep -n '^pr comment' '$LOG' | head -1 | cut -d: -f1) -lt \$(grep -n -- '--add-label REVIEWED' '$LOG' | head -1 | cut -d: -f1) ]"
+check "enforce approve: the comment is posted before the DM" \
+  "[ \$(grep -n '^pr comment' '$LOG' | head -1 | cut -d: -f1) -lt \$(grep -n '^NOTIFY' '$LOG' | head -1 | cut -d: -f1) ]"
 check "enforce approve: comment carries reviewed-by" "said 'reviewed-by: second-check (claude-opus-5-5)'"
 check "enforce approve: comment carries the hidden marker" "said '<!-- claude-review-second sha=$SHA mode=enforce outcome=REVIEWED reviewed-by=second-check -->'"
 check "enforce approve: comment says Outcome: REVIEWED" "said '**Outcome: REVIEWED**'"
@@ -359,6 +362,12 @@ go t2 enforce '' EXPECTED_BASE_REF=release
 eq "enforce base changed: exit 1" 1 "$RC"
 check "enforce base changed: labels untouched" "! grep -q '^pr edit' '$LOG'"
 
+go t2 enforce '' STUB_HEAD_AFTER_DM=2222222222222222222222222222222222222222
+eq "enforce head moves after the DM: exit 1" 1 "$RC"
+check "enforce head moves after the DM: REVIEWED is never added" "! added REVIEWED"
+check "enforce head moves after the DM: a comment says so" "said 'PR head moved'"
+eq "enforce head moves after the DM: audit decision" needs-human "$(audit_field .decision)"
+
 go t2floor enforce ''
 eq "enforce floor file in the PR: exit 1" 1 "$RC"
 check "enforce floor file in the PR: needs-human, never REVIEWED" "added needs-human && ! added REVIEWED"
@@ -420,7 +429,20 @@ eq "shadow comment cannot be posted: exit 1" 1 "$RC"
 check "shadow comment cannot be posted: still no pr edit" "! grep -q '^pr edit' '$LOG'"
 
 go t2 shadow '' PLAN_DIGEST=0000000000000000000000000000000000000000000000000000000000000000
-check "shadow forged plan: never REVIEWED" "! added REVIEWED"
+eq "shadow forged plan: exit 0, comment posted" 0 "$RC"
+check "shadow forged plan: no pr edit and no label call at all" "! grep -qE '^(pr edit|label)' '$LOG'"
+check "shadow forged plan: the comment names the digest error" "said 'digest'"
+go t2 shadow '' PLAN_FILE="$work/nope.json"
+check "shadow missing plan: no pr edit at all" "! grep -q '^pr edit' '$LOG'"
+echo x > "$work/out_is_file"
+go t2 shadow '' LEDGER_OUT="$work/out_is_file/ledger.json"
+eq "shadow crash: exit 1" 1 "$RC"
+check "shadow crash: a failure comment, no pr edit" "said 'failed unexpectedly' && ! grep -q '^pr edit' '$LOG'"
+go t2 enforce '' SECOND_MODE=
+check "unset SECOND_MODE: shadow semantics, no pr edit" "! grep -q '^pr edit' '$LOG'"
+check "unset SECOND_MODE: never REVIEWED, plan mode mismatch is an error" "jq -e '.outcome.reasons | map(.code) | index(\"error\")' '$work/ledger.json' > /dev/null"
+go t2 enforce '' SECOND_MODE=bogus
+check "unknown SECOND_MODE: no pr edit" "! grep -q '^pr edit' '$LOG'"
 
 bash "$SCRIPT" --help > "$work/help" 2>&1
 eq "--help exits 0" 0 "$?"

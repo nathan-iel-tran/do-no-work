@@ -9,7 +9,7 @@ CR_LIB_DIR="${CR_LIB_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 . "$CR_LIB_DIR/second-plan.sh"
 
 second_empty_plan() {
-  printf '%s' '{"schema":1,"head_sha":"","mode":"enforce","model":"","first_model":"","first_pass":{"reasons":[],"vouched":[]},"targets":[],"chunks":[],"batches":[]}'
+  jq -n -c --arg mode "$1" '{schema: 1, head_sha: "", mode: $mode, model: "", first_model: "", first_pass: {reasons: [], vouched: []}, targets: [], chunks: [], batches: []}'
 }
 
 second_plan_check() {
