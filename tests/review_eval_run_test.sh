@@ -187,4 +187,11 @@ check "a recall run has no sheet" "[ $rc -eq 2 ]"
 out=$("$RE" score --run-id p1 2>&1) && rc=0 || rc=$?
 check "a precision run is not scorable" "[ $rc -eq 2 ]"
 
+out=$("$RE" run --help 2>&1)
+check "run --help documents --pass and the adversarial set's second pass" "printf '%s' \"\$out\" | grep -q -- '--pass first|second'"
+out=$("$RE" run --reviewer "$STRING" --pass second --case 'example/widget#1' 2>&1) && rc=0 || rc=$?
+check "--pass second is refused for the recall set before any replay" "[ $rc -eq 2 ] && printf '%s' \"\$out\" | grep -q 'adversarial'"
+"$RE" run --reviewer "$STRING" --pass bogus --set adversarial > "$TMP/pass.out" 2>&1 && rc=0 || rc=$?
+check "an unknown --pass is refused" "[ $rc -eq 2 ] && grep -q 'first or second' '$TMP/pass.out'"
+
 exit "$fail"

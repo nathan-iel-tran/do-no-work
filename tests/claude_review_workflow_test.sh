@@ -25,8 +25,11 @@ ANALYZE=$(job analyze)
 REVIEW=$(job review)
 
 ok "top-level permissions are empty" grep -qx 'permissions: {}' "$WF"
-ok "three jobs: gate, analyze, review" test -n "$GATE" -a -n "$ANALYZE" -a -n "$REVIEW"
-ok "no other jobs" test "$(grep -cE '^  [a-z][a-z-]*:$' <<< "$(awk '/^jobs:/{on=1; next} on' "$WF")")" = 3
+SECOND_ANALYZE=$(job second-analyze)
+SECOND_CHECK=$(job second-check)
+
+ok "five jobs: gate, analyze, review, second-analyze, second-check" test -n "$GATE" -a -n "$ANALYZE" -a -n "$REVIEW" -a -n "$SECOND_ANALYZE" -a -n "$SECOND_CHECK"
+ok "no other jobs" test "$(grep -cE '^  [a-z][a-z-]*:$' <<< "$(awk '/^jobs:/{on=1; next} on' "$WF")")" = 5
 
 ok "gate holds pull-requests: write" in_job gate 'pull-requests: write'
 ok "gate exposes whether to run" in_job gate 'run: \$\{\{ steps\.gate\.outputs\.run \}\}'
@@ -124,15 +127,68 @@ hook_tmp=$(mktemp -d)
 ok "replay: after the hook, origin has no credential and still names the repository" bash -c 'u=$(cd "$1" && git remote get-url origin); [ "$u" = "https://github.com/o/r.git" ] && ! git -C "$1" config --local --list | grep -q sekret' _ "$hook_tmp"
 ok "the model step makes allowedTools an allowlist" bash -c 'grep -q -- "--permission-mode dontAsk" <<< "$1"' _ "$(step analyze 'Claude review')"
 
-ok "only the model job is handed the Claude token value" test "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$GATE$REVIEW")" = 0 -a "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$ANALYZE")" = 1
+ok "only the model jobs are handed the Claude token value, once each" test "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$GATE$REVIEW$SECOND_CHECK")" = 0 -a "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$ANALYZE")" = 1 -a "$(grep -cE 'secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}' <<< "$SECOND_ANALYZE")" = 1
 ok "every external action is pinned to a full commit SHA" bash -c '! grep -E "^\s+(- )?uses:" "$1" | grep -vE "@[0-9a-f]{40}( |$)"' _ "$WF"
-ok "the model action runs exactly once" test "$(grep -c 'uses: anthropics/claude-code-action@' "$WF")" = 1
+ok "the model action runs once per model job" test "$(grep -c 'uses: anthropics/claude-code-action@' "$WF")" = 2 -a "$(grep -c 'uses: anthropics/claude-code-action@' <<< "$ANALYZE")" = 1 -a "$(grep -c 'uses: anthropics/claude-code-action@' <<< "$SECOND_ANALYZE")" = 1
 
-for f in claude-review-verdict.sh claude-review-inputs.sh; do
+for f in claude-review-verdict.sh claude-review-inputs.sh claude-review-second-input.sh claude-review-second-check.sh; do
   ok "the workflow runs scripts/$f which exists" bash -c 'grep -q "scripts/$1" "$2" && [ -f "scripts/$1" ]' _ "$f" "$WF"
 done
 
 review_caller=.github/workflows/review.yml
+
+ok "review exposes the second-check outputs" bash -c 'for o in second_check second_batches second_plan_digest second_model; do grep -qE "^      $o: \\$\{\{ steps\.[a-z-]+\.outputs\.[a-z_]+ \}\}" <<< "$1" || exit 1; done' _ "$REVIEW"
+ok "review hands the verdict script the first model and the workflow capability" bash -c 'grep -q "FIRST_MODEL: \${{ inputs.model }}" <<< "$1" && grep -qE "SECOND_CHECK_WORKFLOW: \"1\"" <<< "$1"' _ "$(step review 'Apply review policy')"
+ok "review publishes the plan hand-off even when the verdict step failed" bash -c 'grep -qF "if: \${{ !cancelled() }}" <<< "$1" && grep -q "second-check.out" <<< "$1" && grep -q "GITHUB_OUTPUT" <<< "$1" && ! grep -q "GH_TOKEN" <<< "$1"' _ "$(step review 'Publish the second-check plan')"
+ok "the publish step comes after the verdict step" bash -c 'names=$(grep -E "^      - name:" <<< "$1" | sed "s/^      - name: //"); [ "$(grep -nx "Apply review policy" <<< "$names" | cut -d: -f1)" -lt "$(grep -nx "Publish the second-check plan" <<< "$names" | cut -d: -f1)" ]' _ "$REVIEW"
+ok "review uploads the plan keyed by head SHA only for shadow or enforce" bash -c 'u=$(grep -B6 -A3 "claude-review-second-plan-" <<< "$1"); grep -q "name: claude-review-second-plan-\${{ github.event.pull_request.head.sha }}" <<< "$u" && grep -q "shadow" <<< "$u" && grep -q "enforce" <<< "$u" && grep -q "!cancelled()" <<< "$u"' _ "$REVIEW"
+
+SA_IF="if: \\\$\\{\\{ !cancelled\\(\\) && needs\\.gate\\.outputs\\.run == 'true' && \\(needs\\.review\\.outputs\\.second_check == 'shadow' \\|\\| needs\\.review\\.outputs\\.second_check == 'enforce'\\) \\}\\}"
+ok "second-analyze needs the gate and review" in_job second-analyze 'needs: \[gate, review\]'
+ok "second-analyze runs only for a positive shadow or enforce, even after a failed review job" in_job second-analyze "$SA_IF"
+ok "second-analyze has contents: read and nothing else" bash -c '[ "$(awk "/^    permissions:/{on=1; next} on && /^    [a-z]/{exit} on" <<< "$1" | tr -d " \n")" = "contents:read" ]' _ "$SECOND_ANALYZE"
+ok "second-analyze has no write permission, no pull-requests, no GH_TOKEN and no gh call" bash -c '! grep -qE "(write|admin|pull-requests|GH_TOKEN|DISCORD|(^|[^a-z-])gh (pr|api|label|issue))" <<< "$1"' _ "$SECOND_ANALYZE"
+ok "second-analyze matrix comes from the plan's batches, fail-fast off, four at a time" bash -c 'grep -q "batch: \${{ fromJSON(needs.review.outputs.second_batches) }}" <<< "$1" && grep -q "fail-fast: false" <<< "$1" && grep -q "max-parallel: 4" <<< "$1" && grep -q "timeout-minutes: 20" <<< "$1"' _ "$SECOND_ANALYZE"
+ok "second-analyze starts by wiping the workspace" test "$(first_step_name second-analyze)" = "Wipe the workspace"
+ok "second-analyze loads the review scripts from tools-ref and the PR head, with no stored credential" bash -c 'grep -q "ref: \${{ inputs.tools-ref }}" <<< "$1" && grep -q "ref: \${{ github.event.pull_request.head.sha }}" <<< "$1" && [ "$(grep -c "uses: actions/checkout@" <<< "$1")" = 2 ] && [ "$(grep -c "persist-credentials: false" <<< "$1")" = 2 ]' _ "$SECOND_ANALYZE"
+ok "second-analyze step order: wipe, checkouts, settings removal, inputs, plan download, chunk ids, model, collect, upload" bash -c 'names=$(grep -E "^      - name:" <<< "$1" | sed "s/^      - name: //" | tr "\n" "|"); [ "$names" = "Wipe the workspace|Checkout PR head|Checkout trusted review tools|Remove project settings and memory files from the PR checkout|Save PR inputs|Download the second-check plan|Write the batch chunk ids|Claude second check|Collect the second-check findings and execution facts|Upload the second-check batch findings|" ]' _ "$SECOND_ANALYZE"
+ok "second-analyze removes project settings exactly as analyze does" test "$(step second-analyze 'Remove project settings and memory files from the PR checkout')" = "$(step analyze 'Remove project settings and memory files from the PR checkout')"
+ok "second-analyze saves the PR inputs exactly as analyze does" test "$(step second-analyze 'Save PR inputs')" = "$(step analyze 'Save PR inputs')"
+ok "second-analyze downloads the plan by head SHA into the dir the wrapper reads" bash -c 'grep -q "name: claude-review-second-plan-\${{ github.event.pull_request.head.sha }}" <<< "$1" && grep -q "path: \${{ runner.temp }}/claude-review-second" <<< "$1"' _ "$(step second-analyze 'Download the second-check plan')"
+ok "the chunk-id step runs the trusted script on the matrix batch with the plan digest from the review job" bash -c 'grep -q "bash .claude-review-tools/scripts/claude-review-second-input.sh \"\$BATCH_ID\"" <<< "$1" && grep -q "BATCH_ID: \${{ matrix.batch.id }}" <<< "$1" && grep -q "PLAN_DIGEST: \${{ needs.review.outputs.second_plan_digest }}" <<< "$1" && grep -q "PLAN_FILE: \${{ runner.temp }}/claude-review-second/plan.json" <<< "$1"' _ "$(step second-analyze 'Write the batch chunk ids')"
+ok "the chunk-id step comes after the inputs step recreated the input directory" bash -c 'names=$(grep -E "^      - name:" <<< "$1"); [ "$(grep -n "Save PR inputs" <<< "$names" | cut -d: -f1)" -lt "$(grep -n "Write the batch chunk ids" <<< "$names" | cut -d: -f1)" ]' _ "$SECOND_ANALYZE"
+SECOND_STEP=$(step second-analyze 'Claude second check')
+ok "the second model step is id second-claude on the model from the review job and the batch's turns" bash -c 'grep -q "id: second-claude" <<< "$1" && grep -q -- "--model \${{ needs.review.outputs.second_model }}" <<< "$1" && grep -q -- "--max-turns \${{ matrix.batch.max_turns }}" <<< "$1"' _ "$SECOND_STEP"
+ok "the second model step points the wrapper at the plan, in env" bash -c 'grep -q "REVIEW_CHUNK_PLAN: \${{ runner.temp }}/claude-review-second/plan.json" <<< "$1" && grep -q "REVIEW_BASE_REV: origin/\${{ github.base_ref }}" <<< "$1" && grep -q "REVIEW_HEAD_SHA: \${{ github.event.pull_request.head.sha }}" <<< "$1"' _ "$SECOND_STEP"
+ok "second-claude has the same action pin as claude" test "$(grep 'uses: anthropics/claude-code-action@' <<< "$SECOND_STEP")" = "$(grep 'uses: anthropics/claude-code-action@' <<< "$(step analyze 'Claude review')")"
+ok "the second collect reads second-claude's outputs into its own directory" bash -c 'grep -q "steps.second-claude.outputs.structured_output" <<< "$1" && grep -q "steps.second-claude.outputs.execution_file" <<< "$1" && grep -q "claude-review-collect.sh \"\$RUNNER_TEMP/claude-review-second-findings\"" <<< "$1" && grep -qF "if: \${{ !cancelled() }}" <<< "$1"' _ "$(step second-analyze 'Collect the second-check findings and execution facts')"
+ok "the batch upload is keyed by head SHA and batch id, kept one day" bash -c 'u=$1; grep -q "name: claude-review-second-batch-\${{ github.event.pull_request.head.sha }}-\${{ matrix.batch.id }}" <<< "$u" && grep -q "path: \${{ runner.temp }}/claude-review-second-findings" <<< "$u" && grep -q "retention-days: 1" <<< "$u" && grep -qF "if: \${{ !cancelled() }}" <<< "$u"' _ "$(step second-analyze 'Upload the second-check batch findings')"
+
+ok "second-check needs gate, review and second-analyze" in_job second-check 'needs: \[gate, review, second-analyze\]'
+ok "second-check runs after a failed review or second-analyze, only for a positive shadow or enforce" in_job second-check "$SA_IF"
+ok "second-check holds contents: read and pull-requests: write" bash -c '[ "$(awk "/^    permissions:/{on=1; next} on && /^    [a-z]/{exit} on" <<< "$1" | tr -d " \n")" = "contents:readpull-requests:write" ]' _ "$SECOND_CHECK"
+ok "second-check never runs the model" not_in_job second-check 'claude-code-action|CLAUDE_CODE_OAUTH_TOKEN'
+ok "second-check starts by wiping the workspace" test "$(first_step_name second-check)" = "Wipe the workspace"
+ok "second-check checkouts leave no credential and load tools from tools-ref" bash -c 'grep -q "ref: \${{ inputs.tools-ref }}" <<< "$1" && [ "$(grep -c "uses: actions/checkout@" <<< "$1")" = "$(grep -c "persist-credentials: false" <<< "$1")" ]' _ "$SECOND_CHECK"
+ok "second-check downloads the plan and every batch artifact by pattern into one directory each" bash -c 'grep -q "pattern: claude-review-second-batch-\${{ github.event.pull_request.head.sha }}-\*" <<< "$1" && ! grep -q "merge-multiple" <<< "$1" && grep -q "name: claude-review-second-plan-\${{ github.event.pull_request.head.sha }}" <<< "$1"' _ "$SECOND_CHECK"
+ok "second-check has no job-level token" bash -c '! awk "/^    env:/{on=1; next} on && /^    [a-z]/{exit} on" <<< "$1" | grep -q TOKEN' _ "$SECOND_CHECK"
+ok "GH_TOKEN and DISCORD_* appear only on the decision step" bash -c 'd=$2; [ "$(grep -c "GH_TOKEN" <<< "$1")" = 1 ] && [ "$(grep -c "GH_TOKEN" <<< "$d")" = 1 ] && [ "$(grep -c "DISCORD_" <<< "$1")" = "$(grep -c "DISCORD_" <<< "$d")" ] && grep -q "DISCORD_BOT_TOKEN: \${{ secrets.DISCORD_BOT_TOKEN }}" <<< "$d" && grep -q "DISCORD_OWNER_ID: \${{ secrets.DISCORD_OWNER_ID }}" <<< "$d"' _ "$SECOND_CHECK" "$(step second-check 'Decide the second check')"
+ok "the decision step passes the mode, the plan, the digest and the model job result from the review and second-analyze jobs" bash -c 'for l in "SECOND_MODE: \${{ needs.review.outputs.second_check }}" "PLAN_DIGEST: \${{ needs.review.outputs.second_plan_digest }}" "SECOND_JOB_RESULT: \${{ needs.second-analyze.result }}" "EXPECTED_SHA: \${{ github.event.pull_request.head.sha }}" "EXPECTED_BASE_REF: \${{ github.base_ref }}" "DEFAULT_BRANCH: \${{ github.event.repository.default_branch }}"; do grep -qF "$l" <<< "$1" || exit 1; done; grep -q "POLICY_REV=\"origin/\${DEFAULT_BRANCH}\"" <<< "$1" && grep -q "bash .claude-review-tools/scripts/claude-review-second-check.sh" <<< "$1"' _ "$(step second-check 'Decide the second check')"
+ok "the decision step has a run URL for the audit line" bash -c 'grep -q "RUN_URL: \${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}" <<< "$1"' _ "$(step second-check 'Decide the second check')"
+ok "the second ledger and audit upload runs whatever the outcome, keyed by head SHA, kept 90 days" bash -c 'u=$1; grep -qF "if: \${{ !cancelled() }}" <<< "$u" && grep -q "name: claude-review-second-ledger-\${{ github.event.pull_request.head.sha }}" <<< "$u" && grep -q "retention-days: 90" <<< "$u" && grep -q "second-ledger.json" <<< "$u" && grep -q "audit.jsonl" <<< "$u"' _ "$(step second-check 'Upload the second-check ledger and audit line')"
+ok "workflow_call declares DISCORD_BOT_TOKEN and DISCORD_OWNER_ID as optional secrets, the OAuth token stays required" bash -c 'on=$(awk "/^on:/{on=1; next} /^permissions:/{exit} on" "$1"); for s in DISCORD_BOT_TOKEN DISCORD_OWNER_ID; do awk -v s="      $s:" "\$0 == s {f=1; next} f && /^      [A-Z]/ {exit} f" <<< "$on" | grep -qx "        required: false" || exit 1; done; awk "\$0 == \"      CLAUDE_CODE_OAUTH_TOKEN:\" {f=1; next} f && /^      [A-Z]/ {exit} f" <<< "$on" | grep -qx "        required: true"' _ "$WF"
+ok "review.yml passes both optional secrets" bash -c 'grep -q "DISCORD_BOT_TOKEN: \${{ secrets.DISCORD_BOT_TOKEN }}" "$1" && grep -q "DISCORD_OWNER_ID: \${{ secrets.DISCORD_OWNER_ID }}" "$1"' _ "$review_caller"
+ok "the plan hand-off never reaches a model job with a secret: no DISCORD_ or GH_TOKEN outside review and second-check" bash -c '! grep -qE "DISCORD_|GH_TOKEN" <<< "$1$2"' _ "$ANALYZE" "$SECOND_ANALYZE"
+
+parity() { grep -qF -- "$1" <<< "$(step analyze 'Claude review')" && grep -qF -- "$1" <<< "$SECOND_STEP"; }
+FIRST_ARGS=$(step analyze 'Claude review' | sed -n '/claude_args: |/,$p')
+SECOND_ARGS=$(printf '%s\n' "$SECOND_STEP" | sed -n '/claude_args: |/,$p')
+ok "parity: settings input is byte for byte the same" test -n "$(grep -E "^ *settings: " <<< "$SECOND_STEP")" -a "$(grep -E "^ *settings: " <<< "$SECOND_STEP")" = "$(step analyze 'Claude review' | grep -E "^ *settings: ")"
+for flag in --permission-mode --setting-sources --allowedTools --disallowedTools --json-schema; do
+  ok "parity: $flag is byte for byte the same" test -n "$(grep -E -- "^ *$flag " <<< "$FIRST_ARGS")" -a "$(grep -E -- "^ *$flag " <<< "$FIRST_ARGS")" = "$(grep -E -- "^ *$flag " <<< "$SECOND_ARGS")"
+done
+ok "parity: the second step adds only --model and --max-turns to the first step's flags" test "$(grep -vE -- '^ *--(model|max-turns) ' <<< "$FIRST_ARGS")" = "$(grep -vE -- '^ *--(model|max-turns) ' <<< "$SECOND_ARGS")"
+ok "review-eval loads the second pass from the workflow" bash -c './scripts/review-eval/review-eval reviewer "file:$1" --pass second | jq -e ".pass == \"second\" and (.prompt | contains(\"second-check-chunks.txt\"))" > /dev/null' _ "$PWD/$WF"
 ok "this repo's caller re-reviews when the PR is edited, so a retarget drops the label" grep -qE "types: \\[.*edited.*\\]" "$review_caller"
 ok "the caller template re-reviews when the PR is edited" grep -qE "types: \\[.*edited.*\\]" examples/claude-review-caller.yml
 ok "this repo's caller keeps the fork guard" grep -q "head.repo.full_name == github.repository" "$review_caller"
