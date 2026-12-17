@@ -1,0 +1,1 @@
+engineer run files (result, PR body, HANDOFF, issue, answer, settings) moved out of the protected `.claude/` path into a per-run directory under the team state dir, so engineer runs no longer end `failed: no result file`
