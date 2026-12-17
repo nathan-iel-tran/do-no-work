@@ -222,8 +222,8 @@ mark_needs_human() {
 }
 
 second_out_write() {
-  mkdir -p "$SECOND_OUT_DIR"
-  printf '%s\n' "$1" > "$SECOND_OUT_DIR/second-check.out.tmp"
+  mkdir -p "$SECOND_OUT_DIR" || return 1
+  printf '%s\n' "$1" > "$SECOND_OUT_DIR/second-check.out.tmp" || return 1
   mv "$SECOND_OUT_DIR/second-check.out.tmp" "$SECOND_OUT_DIR/second-check.out"
 }
 
@@ -242,19 +242,24 @@ plan_second() {
 second_mode() { printf '%s' "$SECOND" | jq -r '.mode'; }
 
 publish_second() {
-  local model plan="$SECOND_OUT_DIR/plan.json"
+  local model batches digest plan="$SECOND_OUT_DIR/plan.json"
   [ "$(second_mode)" != skip ] || return 0
-  model=$(printf '%s' "$SECOND" | jq -r '.plan.model')
-  if ! printf '%s' "$model" | grep -Eq '^[A-Za-z0-9._-]+$'; then
-    fail "second-check model is not a plain model id"
-  fi
-  mkdir -p "$SECOND_OUT_DIR"
-  printf '%s' "$SECOND" | jq -c '.plan' > "$plan"
-  second_out_write "$(printf 'mode=%s\nbatches=%s\ndigest=%s\nmodel=%s' \
-    "$(second_mode)" \
-    "$(jq -c '[.batches[] | {id, max_turns}]' "$plan")" \
-    "$(second_sha256 < "$plan")" \
-    "$model")"
+  model=$(printf '%s' "$SECOND" | jq -r '.plan.model') || return 1
+  printf '%s' "$model" | grep -Eq '^[A-Za-z0-9._-]+$' || return 1
+  mkdir -p "$SECOND_OUT_DIR" || return 1
+  printf '%s' "$SECOND" | jq -c '.plan' > "$plan.tmp" || return 1
+  mv "$plan.tmp" "$plan" || return 1
+  batches=$(jq -c '[.batches[] | {id, max_turns}]' "$plan") || return 1
+  digest=$(second_sha256 < "$plan") || return 1
+  [ -n "$batches" ] && [ -n "$digest" ] || return 1
+  second_out_write "$(printf 'mode=%s\nbatches=%s\ndigest=%s\nmodel=%s' "$(second_mode)" "$batches" "$digest" "$model")"
+}
+
+second_handoff_failed() {
+  SECOND='{"mode":"skip","reasons":[],"plan":null}'
+  second_out_write "mode=skip" || warn "could not reset second-check.out"
+  mark_needs_human "$PR_STATE"
+  fail "second-check hand-off failed, labelled needs-human"
 }
 
 apply_labels() {
@@ -270,7 +275,7 @@ apply_labels() {
     echo "Applied REVIEWED to ${REPO}#${PR} at ${EXPECTED_SHA}"
     return 0
   fi
-  publish_second
+  publish_second || second_handoff_failed
   if [ "$(second_mode)" = enforce ]; then
     FINISHED=1
     echo "Handed ${REPO}#${PR} at ${EXPECTED_SHA} to the second check; no label applied"

@@ -24,6 +24,7 @@ case "$1 $2" in
     ;;
   "pr view")
     [ -n "${STUB_HEAD:-}" ] || exit 1
+    [ -z "${STUB_BLOCK:-}" ] || mkdir -p "$STUB_BLOCK"
     views=$(grep -c '^pr view' "$LOG")
     [ "$views" -le 1 ] || [ -z "${STUB_HEAD_LATER:-}" ] || STUB_HEAD="$STUB_HEAD_LATER"
     jq -n -c --arg h "$STUB_HEAD" --arg b "${STUB_BASE:-main}" --arg l "${STUB_PR_LABELS:-}" '{headRefOid: $h, baseRefName: $b, labels: ($l | split(",") | map(select(length > 0) | {name: .}))}'
@@ -127,7 +128,7 @@ go() {
     env GH="$work/gh" REPO=o/r PR=7 EXPECTED_SHA="$sha" BASE_REV=main POLICY_REV=main EXPECTED_BASE_REF=main \
       STRUCTURED_OUTPUT_FILE="$work/review.json" EXECUTION_FACTS_FILE="$work/facts.json" \
       LEDGER_OUT="$work/ledger.json" SECOND_OUT_DIR="$work/second" STUB_HEAD="$sha" STUB_REPO_LABELS="needs-human,REVIEWED" "$@" \
-      bash "$SCRIPT"
+      bash "${RUN_SCRIPT:-$SCRIPT}"
   ) > "$work/out" 2>&1
   RC=$?
   SHA="$sha"
@@ -495,6 +496,7 @@ ok "a head that moved says not run" said 'Second check: not run'
 
 enf_repo="$work/enf"
 mk_repo "$enf_repo" '{"second_check": {"mode": "enforce"}}'
+cr_branch "$enf_repo" cfg .github/review-policy.json
 tools="$work/tools"
 mkdir -p "$tools/.github/workflows" "$tools/scripts"
 cp -R "$ROOT/scripts/claude-review-lib" "$tools/scripts/claude-review-lib"
@@ -516,12 +518,73 @@ ok "enforce: a head that moves before the hand-off is not handed off" test "$RC"
 ok "enforce: and second-check.out is mode=skip" out_has mode=skip
 
 echo '{}' > "$work/empty-record.json"
+cp "$tools/scripts/claude-review-lib/second-check-eval.json" "$work/tools-record.json"
 cp "$work/empty-record.json" "$tools/scripts/claude-review-lib/second-check-eval.json"
 go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}" CR_TOOLS_ROOT="$tools"
 ok "enforce with no record behaves as shadow: needs-human" refused
 ok "enforce with no record writes mode=shadow" out_has mode=shadow
 ok "enforce with no record says it changes no label" said 'it changes no label'
 ok "enforce with no record says it is unverified" said 'Enforce requested, but the second-check configuration at tools-ref has no passing adversarial record.'
+repo="$repo_saved"
+
+bad_repo="$work/badmode"
+mk_repo "$bad_repo" '{"second_check": {"mode": "bogus"}}'
+repo="$bad_repo"
+go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}"
+repo="$repo_saved"
+ok "an invalid second_check.mode ends needs-human" refused
+ok "an invalid second_check.mode makes no plan" test ! -e "$work/second/plan.json"
+ok "an invalid second_check.mode leaves mode=skip" out_has mode=skip
+
+nosc="$work/scr_nosc"
+mkdir -p "$nosc"
+cp -R "$ROOT/scripts/." "$nosc/"
+jq -c 'del(.second_check)' "$ROOT/scripts/claude-review-lib/default-policy.json" > "$nosc/claude-review-lib/dp.json"
+cp "$nosc/claude-review-lib/dp.json" "$nosc/claude-review-lib/default-policy.json"
+RUN_SCRIPT="$nosc/claude-review-verdict.sh" go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}"
+ok "a policy with no second_check block ends needs-human" refused
+ok "a policy with no second_check block leaves mode=skip" out_has mode=skip
+ok "the planner error is in the comment" said 'Second check: not run: error: the second check could not be planned'
+
+repo="$enf_repo"
+go cfg "$CLEAN" "$(exec_full cfg)" "${SC_ENV[@]}" CR_TOOLS_ROOT="$tools"
+ok "enforce with a human-floor file does not hand off" refused
+ok "enforce with a human-floor file leaves mode=skip" out_has mode=skip
+
+cp "$work/tools-record.json" "$tools/scripts/claude-review-lib/second-check-eval.json"
+mkdir -p "$work/badsha"
+printf '#!/bin/bash\nexit 1\n' > "$work/badsha/sha256sum"
+cp "$work/badsha/sha256sum" "$work/badsha/shasum"
+chmod +x "$work/badsha/sha256sum" "$work/badsha/shasum"
+go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}" CR_TOOLS_ROOT="$tools" PATH="$work/badsha:$PATH"
+ok "enforce with a broken sha256 tool ends needs-human" refused
+ok "enforce with a broken sha256 tool leaves mode=skip" out_has mode=skip
+go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}" CR_TOOLS_ROOT="$tools" STUB_BLOCK="$work/second/plan.json.tmp"
+ok "enforce with an unwritable plan.json ends needs-human" refused
+ok "enforce with an unwritable plan.json leaves mode=skip" out_has mode=skip
+go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}" CR_TOOLS_ROOT="$tools" STUB_BLOCK="$work/second/second-check.out.tmp"
+ok "enforce with an unwritable second-check.out ends needs-human" refused
+ok "enforce with an unwritable second-check.out leaves mode=skip" out_has mode=skip
+go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}" CR_TOOLS_ROOT="$tools" STUB_BLOCK="$work/second/plan.json.tmp" REVIEW_JOB_RESULT=success
+ok "the failure is reported, not silent" grep -q 'second-check hand-off failed' "$work/out"
+repo="$repo_saved"
+
+(
+  cd "$enf_repo" || exit 1
+  git checkout -q -B oddbin main
+  mkdir -p src/auth
+  printf 'a\0b' > 'src/auth/b`t.bin'
+  git add -A && git commit -qm oddbin
+  git checkout -q -B nlbin main
+  printf 'a\0b' > "$(printf 'src/auth/x\ny.bin')"
+  git add -A && git commit -qm nlbin
+  git checkout -q main
+)
+repo="$enf_repo"
+go oddbin "$CLEAN" "$(exec_full oddbin)" "${SC_ENV[@]}"
+ok "a backtick in a target path is neutralised in the comment" said "Second check: not run: unreviewable: \`src/auth/b't.bin\`."
+go nlbin "$CLEAN" "$(exec_full nlbin)" "${SC_ENV[@]}"
+ok "a newline in a target path does not break the comment line" bash -c '! grep -q "^y.bin" "$1" && grep -q "^Second check: not run: unreviewable:" "$1"' _ "$COMMENT"
 repo="$repo_saved"
 
 [ "$failures" -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }
