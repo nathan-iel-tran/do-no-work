@@ -6,7 +6,7 @@ _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""}}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""}}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -55,6 +55,56 @@ def knowledge_problems:
   ) end
 '
 
+_TEAM_ROLE_DENY='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
+
+_TEAM_ROLES_CHECKS='
+def strs: type == "array" and all(.[]; type == "string");
+def cmd: if type == "string" and test("^Bash\\(.*\\)$") then sub("^Bash\\("; "") | sub("\\)$"; "") | sub(":?\\*$"; "") | sub(" +$"; "") else null end;
+def forbidden($deny): . == "Bash" or (cmd as $c | $c != null and ($c == "" or $c == "gh" or any($deny[] | cmd; . as $f | $f != null and ($c | startswith($f)))));
+def rbad($n; $k; ok; $why): select(has($k) and (.[$k] | ok | not)) | "roles.\($n).\($k) \($why)";
+def role_problems($n):
+  if type != "object" then "roles.\($n) must be an object" else (
+    (keys_unsorted[] | select(. as $k | ["agent","label","allowed_tools","mcp_servers","proof"] | any(.[]; . == $k) | not) | "roles.\($n).\(.) is not a known key"),
+    (select(has("agent") | not) | "roles.\($n).agent is required"),
+    (select(has("label") | not) | "roles.\($n).label is required"),
+    rbad($n; "agent"; type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]*$"); "must be an agent file name without a path or .md"),
+    (select(has("label") and .label != "role:\($n)") | "roles.\($n).label must be role:\($n)"),
+    rbad($n; "allowed_tools"; strs and all(.[]; length > 0); "must be an array of non-empty strings"),
+    (select(has("allowed_tools") and (.allowed_tools | strs)) | .allowed_tools[] | select(forbidden($deny)) | "roles.\($n).allowed_tools grants \(.), which a role may not hold"),
+    rbad($n; "mcp_servers"; type == "object" and all(.[]; type == "object"); "must be an object of MCP server objects"),
+    rbad($n; "proof"; . == null or . == "screenshots"; "must be \"screenshots\" or null")
+  ) end;
+if type != "object" then "roles must be an object" else (
+  to_entries[]
+  | .key as $n
+  | if ($n | test("^[a-z0-9][a-z0-9-]*$") | not) then "roles.\($n) is not a valid role name"
+    elif $n == "eng" then "roles.eng is implicit and cannot be configured"
+    else .value | role_problems($n) end
+) end
+'
+
+_team_roles_problems() {
+  local roles="$1" deny="$2" line dir name agent
+  jq -r --argjson deny "$deny" "$_TEAM_ROLES_CHECKS" <<<"$roles" || return 1
+  dir="${TEAM_AGENTS_DIR:-$HOME/.claude/agents}"
+  while IFS=$'\t' read -r name agent; do
+    [ -n "$name" ] || continue
+    case "$agent" in '' | *[!A-Za-z0-9._-]* | .*) continue ;; esac
+    [ -f "$dir/$agent.md" ] || printf 'roles.%s.agent %s.md not found in %s\n' "$name" "$agent" "$dir"
+  done <<<"$(jq -r 'to_entries[]? | [.key, (.value.agent // "")] | @tsv' <<<"$roles" 2>/dev/null)"
+}
+
+team_roles_check() {
+  local problems line
+  _team_need_cfg || return 2
+  problems="$(_team_roles_problems "$(jq -c '.roles' <<<"$TEAM_CFG")" "$(jq -c --argjson base "$_TEAM_ROLE_DENY" '$base + $extra' --argjson extra "$1" -n)")" || return 2
+  [ -n "$problems" ] || return 0
+  while IFS= read -r line; do
+    echo "team: config: $line" >&2
+  done <<<"$problems"
+  return 1
+}
+
 _TEAM_ALLOWED_CHECK='
 ($repo | ascii_downcase) as $r
 | def hit($e):
@@ -102,6 +152,7 @@ team_config_load() {
   fi
   TEAM_CFG="$(jq -c --argjson defaults "$_TEAM_CFG_DEFAULTS" '$defaults * .' "$file")" || return 1
   export TEAM_CFG
+  team_roles_check '[]' || { unset TEAM_CFG; return 2; }
 }
 
 team_cfg() {

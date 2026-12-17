@@ -242,6 +242,24 @@ Headless chief-of-staff pass that answers or escalates one engineer question. St
 
 </details>
 
+### `designer`
+
+Headless frontend engineer for issues labelled `role:design`. Same run protocol as [`eng`](#eng). Started by [`team-dispatch`](scripts.md#team-dispatch), not for interactive use.
+
+| When it runs | `team-dispatch` runs `claude -p --agent designer` when a `label_actors` login put `role:design` on a claimed issue and the `design` role is in `config.json` |
+|---|---|
+| **Disable** | Remove `roles.design` from `config.json`, or delete `~/.claude/agents/designer.md` |
+| **Source** | [`claude/agents/designer.md`](../claude/agents/designer.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Tools: eng's plus `Skill` and the `chrome-devtools` MCP server, further limited by the role's `allowed_tools`. Model: sonnet.
+- Reads `DESIGN.md`, `PRODUCT.md` and `design/refs/` first; project files win. `impeccable` is the one taste skill; Emil Kowalski skills for motion; `ui-ux-pro-max` only as an accessibility and contrast checklist. No reduced-motion opt-outs unless the repo has them.
+- Verifies in a headless browser at 390px then desktop: before screenshots, one fix batch, one confirm round with after screenshots, embedded in `## Proof`. Setup: [the designer host setup](team.md#the-designer-host-setup).
+
+</details>
+
 ### `eng`
 
 Headless engineer: one GitHub issue per run, in its own worktree, ending with a PR. Started by [`team-dispatch`](scripts.md#team-dispatch), not for interactive use.

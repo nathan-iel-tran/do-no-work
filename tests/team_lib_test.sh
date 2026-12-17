@@ -34,7 +34,9 @@ export HOME="$TMP/home"
 export TEAM_CONFIG_DIR="$TMP/cfg"
 export TEAM_STATE_DIR="$TMP/state"
 unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_TODAY TEAM_FENCE TEAM_CFG
-mkdir -p "$HOME" "$TEAM_CONFIG_DIR"
+mkdir -p "$HOME" "$TEAM_CONFIG_DIR" "$HOME/.claude/agents"
+: >"$HOME/.claude/agents/designer.md"
+export TEAM_AGENTS_DIR="$HOME/.claude/agents"
 
 OUT="" ERR="" RC=0
 run() {
@@ -624,6 +626,35 @@ check "today defaults to the local date" eq "$(team_today)" "$(date +%Y-%m-%d)"
 run env TEAM_TODAY=16/12/2026 bash -c ". '$LIB'; team_today"
 check "malformed TEAM_TODAY fails" eq "$RC" 1
 check "malformed TEAM_TODAY explains" has "$ERR" "TEAM_TODAY"
+
+echo "-- team_config_load: roles"
+ROLE='{"agent":"designer","label":"role:design","allowed_tools":["Read","Bash(git:*)"],"mcp_servers":{"chrome-devtools":{"command":"npx","args":["chrome-devtools-mcp@latest","--headless"]}},"proof":"screenshots"}'
+rpatch() { patch ".roles = {design: ($ROLE | $1)}"; }
+load_ok "$MIN"
+check "roles defaults to empty" eq "$(team_cfg '.roles | length')" 0
+load_ok "$(rpatch .)"
+check "role loads" eq "$(team_cfg '.roles.design.agent')" designer
+load_ok "$(rpatch 'del(.allowed_tools, .mcp_servers, .proof)')"
+check "role with only agent and label loads" eq "$(team_cfg '.roles.design.label')" role:design
+reject "role unknown key" "$(rpatch '. + {model: "x"}')" "roles.design"
+reject "role label wrong" "$(rpatch '.label = "design"')" "roles.design.label"
+reject "role label other name" "$(rpatch '.label = "role:ui"')" "roles.design.label"
+reject "role name with capitals" "$(patch ".roles = {Design: ($ROLE | .label = \"role:Design\")}")" "roles.Design"
+reject "role eng is implicit" "$(patch ".roles = {eng: ($ROLE | .label = \"role:eng\")}")" "roles.eng"
+reject "role agent missing" "$(rpatch '.agent = "nope"')" "roles.design.agent"
+reject "role agent with a path" "$(rpatch '.agent = "../x"')" "roles.design.agent"
+reject "role proof other value" "$(rpatch '.proof = "video"')" "roles.design.proof"
+reject "role mcp_servers not an object" "$(rpatch '.mcp_servers = []')" "roles.design.mcp_servers"
+reject "role allowed_tools not strings" "$(rpatch '.allowed_tools = [1]')" "roles.design.allowed_tools"
+reject "roles not an object" "$(patch '.roles = []')" "roles"
+for grant in 'Bash(gh pr merge:*)' 'Bash(gh pr merge 5:*)' 'Bash(gh issue edit:*)' 'Bash(gh label create:*)' 'Bash(gh api repos/o/r:*)' 'Bash(gh:*)' 'Bash' 'Bash(*)' 'Bash(git push --force:*)'; do
+  reject "role grant $grant" "$(rpatch ".allowed_tools = [\"$grant\"]")" "roles.design.allowed_tools"
+done
+load_ok "$(rpatch '.allowed_tools = ["Bash(gh pr create:*)", "Bash(gh pr view:*)", "Bash(git:*)", "mcp__chrome-devtools"]')"
+check "role with legal gh and git grants loads" eq "$(team_cfg '.roles.design.allowed_tools | length')" 4
+check "team_roles_check passes a clean config" team_roles_check '["Bash(gh pr merge:*)"]'
+load_ok "$(rpatch '.allowed_tools = ["Bash(npm publish:*)"]')"
+check "dispatcher deny rules are enforced too" rc_is 1 team_roles_check '["Bash(npm publish:*)"]'
 
 echo "-- sourcing"
 check "sourcing prints nothing and leaves shell options alone" bash -c "

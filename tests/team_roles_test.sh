@@ -1,0 +1,533 @@
+#!/bin/bash
+set -euo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+pass=0
+fail=0
+
+check() {
+  local name="$1"
+  shift
+  if "$@"; then
+    pass=$((pass + 1))
+    echo "ok   $name"
+  else
+    fail=$((fail + 1))
+    echo "FAIL $name"
+  fi
+}
+
+eq() { [ "$1" = "$2" ]; }
+has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
+lacks() { ! has "$1" "$2"; }
+
+TMP="$(mktemp -d)"
+BGPIDS=()
+cleanup() {
+  local p f
+  for p in ${BGPIDS[@]+"${BGPIDS[@]}"}; do kill "$p" 2>/dev/null || true; done
+  while IFS= read -r f; do
+    kill "$(cat "$f")" 2>/dev/null || true
+  done < <(find "$TMP" -name sleep.pid 2>/dev/null)
+  rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com GIT_CONFIG_NOSYSTEM=1
+unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_TODAY TEAM_FENCE TEAM_CFG GH_TOKEN GITHUB_TOKEN
+FAKEBIN="$TMP/fakebin"
+ORIG_PATH="$PATH"
+mkdir -p "$FAKEBIN"
+
+cat >"$FAKEBIN/gh" <<'EOF'
+#!/bin/bash
+set -uo pipefail
+G="$FAKE/gh"
+{ printf 'gh'; for a in "$@"; do printf ' %s' "${a//$'\n'/\\n}"; done; printf '\n'; } >>"$G/calls.log"
+fk() { printf '%s__%s' "${1%%/*}" "${1#*/}"; }
+jarr() { printf '%s\n' "$@" | jq -R . | jq -sc 'map(select(length > 0))'; }
+die() { echo "$1" >&2; exit "${2:-1}"; }
+repo="" owner="" body="" pos=() add=() del=() kv=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -R) repo="$2"; shift 2 ;;
+    --owner) owner="$2"; shift 2 ;;
+    --add-label) add+=("$2"); shift 2 ;;
+    --remove-label) del+=("$2"); shift 2 ;;
+    --body) body="$2"; shift 2 ;;
+    --body-file) body="$(cat "$2")"; shift 2 ;;
+    -f | -F) kv+=("$2"); shift 2 ;;
+    --json | --limit | --state | --sort | --order | --color | --description | --jq | -q | -H | --label | --topic) shift 2 ;;
+    --paginate | --force) shift ;;
+    *) pos+=("$1"); shift ;;
+  esac
+done
+pk() { printf '%s' "${1#https://github.com/}" | tr '[:upper:]' '[:lower:]' | sed -E 's#^([^/]+)/([^/]+)/pull/([0-9]+)$#\1__\2__\3#'; }
+case "${pos[0]:-}" in
+  search)
+    if [ "${pos[1]:-}" = repos ]; then
+      [ ! -f "$G/topic_fail_$owner" ] || die "gh: HTTP 502"
+      if [ -f "$G/topic_$owner.json" ]; then cat "$G/topic_$owner.json"; else echo '[]'; fi
+      exit 0
+    fi
+    [ ! -f "$G/search_fail" ] || die "gh: HTTP 500"
+    find "$G/issues" -name '*.json' -exec cat {} + | jq -s --arg o "$owner" '[.[] | select(.state == "OPEN" and ((.repository.nameWithOwner | split("/")[0] | ascii_downcase) == ($o | ascii_downcase)) and any(.labels[]; .name == "ready")) | {repository, number, title, labels, url, createdAt}]'
+    ;;
+  issue)
+    n="${pos[2]:-}"
+    f="$G/issues/$(fk "$repo")__$n.json"
+    case "${pos[1]:-}" in
+      view)
+        [ ! -f "$G/view_fail_$(fk "$repo")__$n" ] || die "gh: HTTP 502"
+        if [ -f "$G/view_body_$(fk "$repo")__$n" ]; then
+          jq -c --rawfile b "$G/view_body_$(fk "$repo")__$n" '.body = $b' "$f" || die "gh: Could not resolve to an issue"
+        else
+          cat "$f" || die "gh: Could not resolve to an issue"
+        fi
+        ;;
+      edit)
+        [ ! -f "$G/edit_fail_$(fk "$repo")__$n" ] || die "gh: HTTP 500"
+        [ ! -f "$G/edit_noop_$(fk "$repo")__$n" ] || exit 0
+        [ ! -f "$G/question_edit_fail" ] || case " ${add[*]:-} " in *" question "*) die "gh: HTTP 500" ;; esac
+        if [ -f "$G/edit_race_$(fk "$repo")__$n" ]; then
+          jq -c '.body = "EDITED DURING THE CLAIM" | .lastEditedAt = "2999-01-01T00:00:00Z"' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+        fi
+        jq -c --argjson add "$(jarr "${add[@]:-}")" --argjson del "$(jarr "${del[@]:-}")" \
+          '.labels = (((.labels | map(select(.name as $x | $del | index($x) | not))) + ($add | map({name: .}))) | unique_by(.name))' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+        ;;
+      comment)
+        case "$body" in "## team question"*) [ ! -f "$G/qcomment_fail" ] || die "gh: HTTP 500" ;; esac
+        printf 'ISSUE %s#%s: %s\n' "$repo" "$n" "${body//$'\n'/\\n}" >>"$G/comments.log"
+        cid="$(addcomment "$repo" "$n" dispatcher "$body")"
+        [ -f "$G/no_comment_url" ] || printf 'https://github.com/%s/issues/%s#issuecomment-%s\n' "$repo" "$n" "$cid"
+        ;;
+      *) die "fake gh: unhandled: $*" 99 ;;
+    esac
+    ;;
+  label)
+    [ ! -f "$G/label_fail" ] || die "gh: HTTP 403"
+    [ ! -f "$G/label_fail_${pos[2]:-}" ] || die "gh: HTTP 403"
+    ;;
+  repo)
+    git clone -q "$FAKE/remotes/$(fk "${pos[2]}").git" "${pos[3]}" || die "gh: clone failed"
+    ;;
+  pr)
+    k="$(pk "${pos[2]:-}")"
+    case "${pos[1]:-}" in
+      view)
+        [ ! -f "$G/prview_fail" ] || die "gh: HTTP 502"
+        cat "$G/prs/$k.json" || die "gh: Could not resolve to a PullRequest"
+        ;;
+      diff) cat "$G/prs/$k.diff" || die "gh: no diff" ;;
+      comment)
+        [ ! -f "$G/prcomment_fail" ] || die "gh: HTTP 500"
+        printf 'PR %s: %s\n' "${pos[2]}" "${body//$'\n'/\\n}" >>"$G/comments.log"
+        ;;
+      *) die "fake gh: unhandled: $*" 99 ;;
+    esac
+    ;;
+  api)
+    path="${pos[1]:-}"
+    case "$path" in
+      graphql)
+        gq() { local e; for e in "${kv[@]}"; do case "$e" in "$1="*) printf '%s' "${e#*=}"; return ;; esac; done; }
+        k="$(gq owner)__$(gq name)__$(gq number)"
+        [ ! -f "$G/graphql_fail_$k" ] || die "gh: HTTP 502"
+        [ ! -f "$G/graphql_garbage_$k" ] || { echo '{"data":{"repository":{"issue":{"title":"t"}}}}'; exit 0; }
+        jq -c '{data: {repository: {issue: {title, body, lastEditedAt: (.lastEditedAt // null)}}}}' "$G/issues/$k.json" || die "gh: Could not resolve to an issue"
+        ;;
+      repos/*/issues/*/events)
+        k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/issues/([0-9]+)/events$#\1__\2__\3#')"
+        [ ! -f "$G/events_fail_$k" ] || die "gh: HTTP 502"
+        if [ -f "$G/events/$k.json" ]; then cat "$G/events/$k.json"; else echo '[]'; fi
+        ;;
+      repos/*/issues/*/comments)
+        k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/issues/([0-9]+)/comments$#\1__\2__\3#')"
+        [ ! -f "$G/comments_fail_$k" ] || die "gh: HTTP 502"
+        if [ -f "$G/comments/$k.json" ]; then cat "$G/comments/$k.json"; else echo '[]'; fi
+        ;;
+      repos/*/contents/.github/workflows/review.yml)
+        k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/.*$#\1__\2#')"
+        [ ! -f "$G/contents_fail" ] || die "gh: HTTP 500"
+        cat "$G/contents/$k.review.yml" 2>/dev/null || die "gh: Not Found (HTTP 404)"
+        ;;
+      *) die "fake gh: unhandled: $*" 99 ;;
+    esac
+    ;;
+  *) die "fake gh: unhandled: $*" 99 ;;
+esac
+EOF
+
+cat >"$FAKEBIN/claude" <<'EOF'
+#!/bin/bash
+set -uo pipefail
+C="$FAKE/claude"
+agent="" prev=""
+for a in "$@"; do
+  [ "$prev" = "--agent" ] && agent="$a"
+  prev="$a"
+done
+tag="$agent.$$"
+mkdir -p "$C/calls"
+printf '%s\n' "${@:1:$#-1}" >"$C/calls/$tag.args"
+printf '%s' "${!#}" >"$C/calls/$tag.prompt"
+pwd -P >"$C/calls/$tag.cwd"
+echo $$ >"$C/calls/$tag.pid"
+env | grep -E '^(DNW_TEAM_ROLE|TEAM_KEY)=' >"$C/calls/$tag.env" || true
+if [ "$agent" = reviewer ]; then
+  printf 'REVIEW BODY\nVERDICT: PASS\n'
+  exit "${FAKE_REVIEWER_EXIT:-0}"
+fi
+mkdir -p .claude/team
+case "${FAKE_CLAUDE_MODE:-pr}" in
+  pr) printf '{"status":"pr","pr":"%s"}\n' "$FAKE_PR_URL" >.claude/team/result.json ;;
+  handoff)
+    printf '{"status":"handoff"}\n' >.claude/team/result.json
+    [ -n "${FAKE_NO_HANDOFF_MD:-}" ] || printf 'commit: abc123\n' >.claude/HANDOFF.md
+    ;;
+  blocked) jq -nc --arg r "$FAKE_REASON" '{status: "blocked", reason: $r}' >.claude/team/result.json ;;
+  question)
+    jq -nc --arg q "${FAKE_QUESTION-Which format?}" '{status: "question", question: $q}' >.claude/team/result.json
+    [ -n "${FAKE_NO_HANDOFF_MD:-}" ] || printf 'commit: abc123\n## Open questions\n- a question\n' >.claude/HANDOFF.md
+    ;;
+  rawjson)
+    printf '%s\n' "$FAKE_RESULT_JSON" >.claude/team/result.json
+    printf 'commit: abc123\n' >.claude/HANDOFF.md
+    ;;
+  badjson) printf 'not json\n' >.claude/team/result.json ;;
+  badstatus) printf '{"status":"done"}\n' >.claude/team/result.json ;;
+  nores) ;;
+  sleep)
+    sleep 300 &
+    echo $! >"$C/sleep.pid"
+    wait
+    ;;
+esac
+exit "${FAKE_CLAUDE_EXIT:-0}"
+EOF
+
+cat >"$FAKEBIN/swr" <<'EOF'
+#!/bin/bash
+echo "$1" >>"$FAKE/swr.calls"
+if [ -f "$FAKE/swr_refuse" ]; then
+  echo "safe-worktree-remove: refusing: uncommitted changes" >&2
+  exit 1
+fi
+mkdir -p "$FAKE/removed"
+mv "$1" "$FAKE/removed/"
+EOF
+cat >"$FAKEBIN/addcomment" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+repo="$1" n="$2" login="$3" body="$4"
+G="$FAKE/gh"
+mkdir -p "$G/comments"
+id="$(cat "$G/comment_seq" 2>/dev/null || echo 1000)"
+id=$((id + 1))
+echo "$id" >"$G/comment_seq"
+f="$G/comments/${repo%%/*}__${repo#*/}__$n.json"
+[ -f "$f" ] || echo '[]' >"$f"
+jq -c --argjson id "$id" --arg l "$login" --arg b "$body" '. + [{id: $id, user: {login: $l}, body: $b, created_at: "2026-01-02T00:00:00Z"}]' "$f" >"$f.tmp"
+mv "$f.tmp" "$f"
+echo "$id"
+EOF
+chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/addcomment"
+
+BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine","chief_answers":false}'
+N=0
+T="" ERR=""
+
+write_cfg() { printf '%s\n' "$1" >"$TEAM_CONFIG_DIR/config.json"; }
+cfg() { write_cfg "$(jq -c "$1" <<<"$BASE")"; }
+rkey() { printf '%s__%s__%s' "${1%%/*}" "${1#*/}" "$2"; }
+
+mk_remote() {
+  local k="${1%%/*}__${1#*/}"
+  git init -q -b main "$FAKE/seed/$k"
+  printf 'hello\n' >"$FAKE/seed/$k/README.md"
+  git -C "$FAKE/seed/$k" add README.md
+  git -C "$FAKE/seed/$k" commit -q -m init
+  git clone -q --bare "$FAKE/seed/$k" "$FAKE/remotes/$k.git"
+}
+
+new_env() {
+  N=$((N + 1))
+  T="$TMP/e$N"
+  mkdir -p "$T/home" "$T/cfg" "$T/state" "$T/bin" "$T/tmp" "$T/fake/seed" "$T/fake/remotes" \
+    "$T/fake/gh/issues" "$T/fake/gh/events" "$T/fake/gh/prs" "$T/fake/gh/contents" "$T/fake/claude/calls"
+  : >"$T/fake/gh/calls.log"
+  : >"$T/fake/gh/comments.log"
+  cp "$REPO/bin/team-dispatch" "$REPO/bin/team-lib.sh" "$T/bin/"
+  cp "$FAKEBIN/swr" "$T/bin/safe-worktree-remove"
+  export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"
+  export PATH="$FAKEBIN:$ORIG_PATH"
+  export FAKE_PR_URL="https://github.com/o/app/pull/34"
+  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REVIEWER_EXIT FAKE_NO_HANDOFF_MD FAKE_REASON FAKE_QUESTION FAKE_RESULT_JSON TEAM_FENCE
+  mkdir -p "$HOME/.claude/agents"
+  : >"$HOME/.claude/agents/designer.md"
+  export TEAM_AGENTS_DIR="$HOME/.claude/agents"
+  write_cfg "$BASE"
+  mk_remote o/app
+}
+
+add_issue() {
+  local repo="$1" n="$2" labels="$3" title="${4:-Issue $2}" body="${5:-Do the thing}"
+  jq -nc --arg repo "$repo" --argjson n "$n" --arg labels "$labels" --arg title "$title" --arg body "$body" '
+    {repository: {name: ($repo | split("/")[1]), nameWithOwner: $repo}, number: $n, title: $title, body: $body,
+     labels: ($labels | split(",") | map(select(length > 0) | {name: .})),
+     url: "https://github.com/\($repo)/issues/\($n)", state: "OPEN",
+     createdAt: "2026-01-01T00:\(if $n < 10 then "0" else "" end)\($n):00Z"}' \
+    >"$FAKE/gh/issues/$(rkey "$repo" "$n").json"
+}
+
+add_events() {
+  local repo="$1" n="$2"
+  shift 2
+  printf '%s\n' "$@" | jq -R . | jq -sc 'to_entries | map({event: "labeled", label: {name: "ready"}, actor: {login: .value},
+    created_at: "2026-01-01T00:00:\(if .key < 10 then "0" else "" end)\(.key)Z"})' \
+    >"$FAKE/gh/events/$(rkey "$repo" "$n").json"
+}
+
+trusted_issue() {
+  add_issue "$1" "$2" "${3:-ready}" "${4:-Issue $2}" "${5:-Do the thing}"
+  add_events "$1" "$2" alice
+}
+
+add_pr() {
+  jq -nc --arg b "$3" '{body: $b, state: "OPEN"}' >"$FAKE/gh/prs/$(rkey "$1" "$2").json"
+  printf 'diff --git a/x b/x\n+reviewme\n' >"$FAKE/gh/prs/$(rkey "$1" "$2").diff"
+}
+
+set_pr_state() {
+  local f
+  f="$FAKE/gh/prs/$(rkey "$1" "$2").json"
+  jq -c --arg s "$3" '.state = $s' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+}
+
+set_issue_state() {
+  local f
+  f="$FAKE/gh/issues/$(rkey "$1" "$2").json"
+  jq -c --arg s "$3" '.state = $s' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+}
+
+set_edited() {
+  local f
+  f="$FAKE/gh/issues/$(rkey "$1" "$2").json"
+  jq -c --arg t "$3" '.lastEditedAt = $t' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+}
+
+set_issue_text() {
+  local f
+  f="$FAKE/gh/issues/$(rkey "$1" "$2").json"
+  jq -c --arg k "$3" --arg v "$4" '.[$k] = $v' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+}
+
+write_events() { printf '%s\n' "$3" >"$FAKE/gh/events/$(rkey "$1" "$2").json"; }
+
+label_event() { printf '{"event":"labeled","label":{"name":"ready"},"actor":{"login":"%s"},"created_at":"%s"}' "$1" "$2"; }
+rename_event() { printf '{"event":"renamed","actor":{"login":"mallory"},"rename":{"from":"a","to":"b"},"created_at":"%s"}' "$1"; }
+
+tick() {
+  "$T/bin/team-dispatch" >/dev/null 2>"$T/err" || true
+  ERR="$(cat "$T/err")"
+}
+
+calls() { cat "$FAKE/gh/calls.log"; }
+ncalls() { grep -cF -- "$1" "$FAKE/gh/calls.log" || true; }
+comments() { cat "$FAKE/gh/comments.log"; }
+nclaude() { find "$FAKE/claude/calls" -name "$1.*.args" | wc -l | tr -d ' '; }
+claude_started() { [ -n "$(claude_file "$1" env)" ]; }
+nclaude_is() { [ "$(nclaude "$1")" = "$2" ]; }
+claude_file() { find "$FAKE/claude/calls" -name "$1.*.$2" | sort | head -1; }
+labels_of() { jq -r '[.labels[].name] | sort | join(",")' "$FAKE/gh/issues/$(rkey "$1" "$2").json"; }
+rec() { jq -r "$2" "$TEAM_STATE_DIR/runs/$1.json"; }
+alive_pid() {
+  kill -0 "$1" 2>/dev/null || return 1
+  [ "$(ps -o stat= -p "$1" 2>/dev/null | cut -c1)" != Z ]
+}
+wait_for() {
+  local i=0
+  while ! "$@"; do
+    i=$((i + 1))
+    [ "$i" -le 150 ] || return 1
+    sleep 0.1
+  done
+}
+run_finished() {
+  local pf="$TEAM_STATE_DIR/runs/$1.pid"
+  [ -f "$TEAM_STATE_DIR/runs/$1.exit" ] && [ -f "$pf" ] && ! alive_pid "$(cat "$pf")"
+}
+wait_run() { wait_for run_finished "$1"; }
+gone() { ! alive_pid "$1"; }
+detached() { ! git -C "$1" symbolic-ref -q HEAD >/dev/null; }
+never_ready() { ! grep -qF -- '--add-label ready' "$FAKE/gh/calls.log"; }
+add_comment() { "$FAKEBIN/addcomment" "$@" >/dev/null; }
+set_labels() {
+  local f
+  f="$FAKE/gh/issues/$(rkey "$1" "$2").json"
+  jq -c --arg l "$3" '.labels = ($l | split(",") | map(select(length > 0) | {name: .}))' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+}
+last_comment() { jq -r '.[-1].body' "$FAKE/gh/comments/$(rkey "$1" "$2").json"; }
+comment_count() { jq -r --arg h "$3" '[.[] | select(.body | startswith($h))] | length' "$FAKE/gh/comments/$(rkey "$1" "$2").json"; }
+asked() {
+  tick
+  wait_run o__app__1
+  tick
+}
+answered() {
+  set_labels o/app 1 ready
+  add_events o/app 1 alice
+}
+wt1() { printf '%s' "$TEAM_STATE_DIR/worktrees/o__app__1"; }
+
+live_run() {
+  local k
+  k="$(rkey "$1" "$2")"
+  mkdir -p "$TEAM_STATE_DIR/runs"
+  sleep 300 &
+  BGPIDS+=("$!")
+  printf '%s\n' "$!" >"$TEAM_STATE_DIR/runs/$k.pid"
+  jq -nc --arg r "$1" --argjson n "$2" '{repo: $r, issue: $n, status: "running", runs: 1, started: "2026-01-01T00:00:00Z", ended: null, pr: "", reason: "", worktree: "none"}' \
+    >"$TEAM_STATE_DIR/runs/$k.json"
+}
+
+
+DESIGN='{"agent":"designer","label":"role:design","allowed_tools":["Read","Skill","mcp__chrome-devtools","Bash(git:*)"],"mcp_servers":{"chrome-devtools":{"command":"npx","args":["chrome-devtools-mcp@latest","--headless"]}},"proof":"screenshots"}'
+OPS='{"agent":"designer","label":"role:ops"}'
+roles_cfg() { write_cfg "$(jq -c --argjson r "$1" '. + {roles: $r}' <<<"$BASE")"; }
+ev() { jq -nc --arg l "$1" --arg a "$2" --arg t "$3" '{event: "labeled", label: {name: $l}, actor: {login: $a}, created_at: $t}'; }
+role_issue() {
+  local labels="$1"
+  shift
+  add_issue o/app 1 "$labels"
+  write_events o/app 1 "$(jq -sc . < <(ev ready alice 2026-01-01T00:00:01Z; local pair; for pair in "$@"; do ev "${pair%%=*}" "${pair#*=}" 2026-01-01T00:00:02Z; done))"
+}
+args_of() { cat "$(claude_file "$1" args)"; }
+IMG=$'## Summary\nDid it\n\n## Proof\n![after 390px](https://example.com/a.png)\n\n## Lessons\n- one fact'
+
+echo "-- routing: designer"
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+role_issue ready,role:design role:design=alice
+add_pr o/app 34 "$IMG"
+tick
+wait_run o__app__1
+check "designer: designer agent started" eq "$(nclaude designer)" 1
+check "designer: eng not started" eq "$(nclaude eng)" 0
+check "designer: tools from the role" has "$(args_of designer)" 'mcp__chrome-devtools'
+check "designer: not the default tools" lacks "$(args_of designer)" 'Bash(npm:*)'
+check "designer: mcp-config flag" has "$(args_of designer)" '--mcp-config'
+check "designer: strict mcp flag" has "$(args_of designer)" '--strict-mcp-config'
+check "designer: mcp file lists the server" jq -e '.mcpServers["chrome-devtools"].command == "npx"' "$(wt1)/.claude/team/mcp.json" >/dev/null
+check "designer: prompt names the agent" has "$(cat "$(claude_file designer prompt)")" 'You are the designer agent'
+check "designer: DNW_TEAM_ROLE stays eng" grep -qx 'DNW_TEAM_ROLE=eng' "$(claude_file designer env)"
+check "designer: record role" eq "$(rec o__app__1 .role)" design
+check "designer: role:design label ensured once" eq "$(ncalls 'label create role:design')" 1
+tick
+check "designer: screenshot proof passes" eq "$(rec o__app__1 .status)" pr
+
+echo "-- routing: role without tools or mcp"
+new_env
+roles_cfg "{\"design\": $(jq -c 'del(.allowed_tools, .mcp_servers, .proof)' <<<"$DESIGN")}"
+role_issue ready,role:design role:design=alice
+tick
+wait_run o__app__1
+check "defaults: default tools" has "$(args_of designer)" 'Bash(npm:*)'
+check "defaults: no mcp flag" lacks "$(args_of designer)" '--mcp-config'
+check "defaults: no strict mcp flag" lacks "$(args_of designer)" '--strict-mcp-config'
+
+echo "-- routing: eng stays the default"
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+trusted_issue o/app 1 ready
+tick
+wait_run o__app__1
+check "eng: eng agent started" eq "$(nclaude eng)" 1
+check "eng: no mcp flag" lacks "$(args_of eng)" '--mcp-config'
+check "eng: record role" eq "$(rec o__app__1 .role)" eng
+
+echo "-- routing: bad labels"
+new_env
+roles_cfg "{\"design\": $DESIGN, \"ops\": $OPS}"
+role_issue ready,role:design,role:ops role:design=alice role:ops=alice
+tick
+check "two roles: no run" eq "$(nclaude designer)$(nclaude eng)" 00
+check "two roles: blocked" eq "$(rec o__app__1 .status)" blocked
+check "two roles: reason" has "$(rec o__app__1 .reason)" 'two role labels'
+check "two roles: needs-human" has "$(labels_of o/app 1)" needs-human
+check "two roles: claim released" lacks "$(labels_of o/app 1)" claimed:eng
+
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+role_issue ready,role:nope role:nope=alice
+tick
+check "unknown role: no run" eq "$(nclaude designer)$(nclaude eng)" 00
+check "unknown role: blocked" eq "$(rec o__app__1 .status)" blocked
+check "unknown role: reason names it" has "$(rec o__app__1 .reason)" 'role:nope'
+check "unknown role: needs-human" has "$(labels_of o/app 1)" needs-human
+
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+role_issue ready,role:design role:design=mallory
+tick
+check "untrusted role label: eng runs" eq "$(nclaude eng)" 1
+check "untrusted role label: designer does not" eq "$(nclaude designer)" 0
+check "untrusted role label: skip names the actor" has "$ERR" 'mallory'
+
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+role_issue ready,role:design
+tick
+check "role label without an event: ignored" eq "$(nclaude eng)" 1
+
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+role_issue ready,role:nope role:nope=mallory
+tick
+check "untrusted unknown role label does not block" eq "$(nclaude eng)" 1
+
+echo "-- routing: resume keeps the role"
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+role_issue ready,role:design role:design=alice
+FAKE_CLAUDE_MODE=handoff
+export FAKE_CLAUDE_MODE
+tick
+wait_run o__app__1
+tick
+check "resume: handoff run reaped and resumed by designer" eq "$(nclaude designer)" 2
+check "resume: eng never ran" eq "$(nclaude eng)" 0
+check "resume: role kept" eq "$(rec o__app__1 .role)" design
+unset FAKE_CLAUDE_MODE
+
+echo "-- proof gate"
+proof_case() {
+  local name="$1" proof="$2" body="$3" want="$4" role
+  new_env
+  role="$(jq -c --argjson p "$proof" '.proof = $p' <<<"$DESIGN")"
+  roles_cfg "{\"design\": $role}"
+  role_issue ready,role:design role:design=alice
+  add_pr o/app 34 "$body"
+  tick
+  wait_run o__app__1
+  tick
+  check "proof gate: $name" eq "$(rec o__app__1 .status)" "$want"
+}
+proof_case "markdown image passes" '"screenshots"' "$IMG" pr
+proof_case "img tag passes" '"screenshots"' $'## Proof\n<img src="https://example.com/a.png">\n\n## Lessons\n- x' pr
+proof_case "text only blocked" '"screenshots"' $'## Proof\nit works\n\n## Lessons\n- x' blocked
+proof_case "image in another section blocked" '"screenshots"' $'## Summary\n![a](https://example.com/a.png)\n\n## Proof\nit works\n\n## Lessons\n- x' blocked
+proof_case "no Proof section blocked" '"screenshots"' $'## Lessons\n- x\n![a](https://example.com/a.png)' blocked
+proof_case "null proof needs no image" null $'## Proof\nit works\n\n## Lessons\n- x' pr
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+role_issue ready,role:design role:design=alice
+add_pr o/app 34 $'## Proof\nit works\n\n## Lessons\n- x'
+tick
+wait_run o__app__1
+tick
+check "proof gate: reason" eq "$(rec o__app__1 .reason)" "proof has no screenshot"
+check "proof gate: needs-human" has "$(labels_of o/app 1)" needs-human
+
+echo
+echo "$pass ok, $fail FAIL"
+[ "$fail" -eq 0 ]

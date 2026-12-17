@@ -1,0 +1,1 @@
+The team can run extra engineer roles chosen by a `role:<name>` issue label (`roles` in `config.json`, validated strictly, with a screenshot proof gate), starting with a `designer` for frontend work that verifies in a headless browser and embeds before and after screenshots in its PR.

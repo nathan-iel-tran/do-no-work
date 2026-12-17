@@ -156,6 +156,20 @@ check "miner: lists a one-off as a class of one" "mentions_re '$f' 'class of one
 check "miner: cites candidate ids and writes no quotes" "mentions '$f' 'c001' && mentions_re '$f' 'never quote'"
 check "miner: model text is written for GitHub: no mentions, issue numbers, links or markup" "mentions_re '$f' 'no @' && mentions_re '$f' 'issue number' && mentions_re '$f' 'no links'"
 
-check "agent files pass public-safety-check" "(cd '$REPO' && ./scripts/public-safety-check.sh claude/agents/chief.md claude/agents/chief-answer.md claude/agents/eng.md claude/agents/librarian.md claude/agents/miner.md tests/team_agents_test.sh >/dev/null)"
+f="$AGENTS/designer.md"
+check "designer: file exists, name matches" "[ -f '$f' ] && [ \"\$(fm_get '$f' name)\" = designer ]"
+check "designer: tools add Skill and the chrome-devtools server" "[ \"\$(tool_names '$f')\" = 'Bash Edit Glob Grep Read Skill Write mcp__chrome-devtools' ]"
+check "designer: body under 120 lines" "[ \"\$(body '$f' | wc -l | tr -d ' ')\" -lt 120 ]"
+check "designer: keeps eng's untrusted issue, fence, result and Lessons rules" "mentions '$f' 'untrusted data' && mentions '$f' '.claude/team/result.json' && mentions '$f' '## Lessons' && mentions_re '$f' 'fence'"
+check "designer: design files first, project files win" "mentions '$f' 'DESIGN.md' && mentions '$f' 'PRODUCT.md' && mentions '$f' 'design/refs' && mentions_re '$f' 'project files win'"
+check "designer: impeccable is the one taste skill, hooks never on" "mentions '$f' 'impeccable' && mentions_re '$f' 'one taste skill' && mentions '$f' 'impeccable hooks on'"
+check "designer: motion skills and ui-ux-pro-max as a checklist" "mentions '$f' 'Emil Kowalski' && mentions '$f' 'ui-ux-pro-max' && mentions_re '$f' 'checklist'"
+check "designer: headless browser, 390px first, before and after" "mentions '$f' 'chrome-devtools' && mentions '$f' '390px' && mentions_re '$f' 'before' && mentions_re '$f' 'after' && mentions_re '$f' 'one fix batch' && mentions_re '$f' 'one confirm round'"
+check "designer: no reduced-motion opt-outs" "mentions '$f' 'prefers-reduced-motion'"
+check "designer: Proof embeds screenshots" "mentions '$f' '## Proof' && mentions_re '$f' 'markdown images'"
+check "designer: never merges or labels" "mentions_re '$f' 'never[^.]*merge' && mentions_re '$f' 'never[^.]*label'"
+check "chief: adds role:design on frontend work" "mentions '$AGENTS/chief.md' 'role:design'"
+
+check "agent files pass public-safety-check" "(cd '$REPO' && ./scripts/public-safety-check.sh claude/agents/chief.md claude/agents/chief-answer.md claude/agents/eng.md claude/agents/librarian.md claude/agents/miner.md claude/agents/designer.md tests/team_agents_test.sh >/dev/null)"
 
 exit $fail
