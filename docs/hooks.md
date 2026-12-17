@@ -29,7 +29,7 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 | [`post-pr-create`](#post-pr-create) | PostToolUse: `Bash`, `if: Bash(gh pr create:*)` | Tell the session how the new PR gets reviewed |
 | [`flip-todo-on-merge`](#flip-todo-on-merge) | PostToolUse: `Bash`, `if: Bash(gh pr merge:*)` | Tick the matching TODO.md line after a merge |
 | [`team-chief-context`](#team-chief-context) | SessionStart: `startup\|clear\|compact` | Load the team config, your chief notes and the issue board into a `chief` session |
-| [`team-chief-write-guard`](#team-chief-write-guard) | PreToolUse, wired in `chief.md` | Deny a chief file edit outside `knowledge.write_paths` |
+| [`team-chief-write-guard`](#team-chief-write-guard) | PreToolUse, wired in `chief.md` | Deny a chief file edit outside `knowledge.write_paths` and any Bash command off its short list |
 | [`team-chief-after-write`](#team-chief-after-write) | PostToolUse, wired in `chief.md` | Run `knowledge.after_write` after a chief edit |
 | [`team-context-budget`](#team-context-budget) | PostToolUse, wired per run by `team-dispatch` | Tell an unattended engineer to hand off at the context budget |
 
@@ -621,9 +621,9 @@ Loads the team's state into a `chief` session at start, `/clear` and compaction.
 
 ### `team-chief-write-guard`
 
-Lets the chief use `Edit`, `Write`, `MultiEdit` and `NotebookEdit` only inside your `knowledge.write_paths` (and the `staging_file`). A guard hook: it only denies.
+Lets the chief use `Edit`, `Write`, `MultiEdit` and `NotebookEdit` only inside your `knowledge.write_paths`, the `staging_file` and its scratch directory, and limits its `Bash` to a short command list. A guard hook: it only denies.
 
-| When it runs | PreToolUse for the four file tools, only while the `chief` agent is active |
+| When it runs | PreToolUse for the four file tools and `Bash`, only while the `chief` agent is active |
 |---|---|
 | **Disable** | Remove `Edit`, `Write` and the `hooks:` block from `~/.claude/agents/chief.md` (the guard is then moot); do not delete only the script, a missing script blocks every edit |
 | **Source** | [`team-chief-write-guard.sh`](../claude/hooks/team-chief-write-guard.sh) |
@@ -631,11 +631,13 @@ Lets the chief use `Edit`, `Write`, `MultiEdit` and `NotebookEdit` only inside y
 <details>
 <summary>Details and examples</summary>
 
-- Wired in the agent file, not in `settings.json`: a frontmatter hook runs only while that agent is active, including `claude --agent chief` as the main session, and the input carries `agent_type`. The command is `DNW_TEAM_ROLE=chief bash ~/.claude/hooks/team-chief-write-guard.sh || exit 2`, so a missing script or a crash blocks the edit. Checked end to end with Claude Code 2.1.336: an edit inside a write path went through, one outside and one through a symlink were denied, and a missing script blocked.
+- Wired in the agent file, not in `settings.json`: a frontmatter hook runs only while that agent is active, including `claude --agent chief` as the main session, and the input carries `agent_type`. The command is `DNW_TEAM_ROLE=chief bash ~/.claude/hooks/team-chief-write-guard.sh || exit 2`, so a missing script or a crash blocks the call. Checked end to end with Claude Code 2.1.336: an edit inside a write path went through, one outside and one through a symlink were denied, and a missing script blocked.
+- Fail-open limit: Claude Code lets a call through when a hook times out. The timeout is 30 seconds and the script makes no network call, so it ends in milliseconds; a machine too loaded to run it in 30 seconds would let calls through.
 - Acts when `agent_type` is `chief` or `DNW_TEAM_ROLE=chief`; any other session, and any other tool (`Bash`, `Read`), gets no output.
-- The target is canonicalised first: `..` is applied and every symlink followed, a dangling final one too. It must be absolute (a relative path is denied), and inside a `write_paths` root or be the `staging_file`. Never allowed: anything under `~/.claude`, `$TEAM_CONFIG_DIR/config.json` (it holds the scope) or a `.git` path.
+- The target is canonicalised first: `..` is applied and every symlink followed, a dangling final one too. It must be absolute (a relative path is denied), and inside a `write_paths` root, be the `staging_file` or sit in the scratch directory `<team state dir>/chief-scratch` (where the chief drafts issue bodies; `after_write` does not run for it). Never allowed, whatever the case of the name: anything under `~/.claude`, `$TEAM_CONFIG_DIR/config.json` (it holds the scope) or a `.git` path.
+- `Bash` is allowed only as one plain command with the head `gh`, `git`, `team-status` or `team-knowledge`, parsed by the hook rather than a shell: control characters, `; & | < > ( ) { } * ? [ ] # !`, a backslash, and `$` or a backtick outside single quotes are refused. `gh` only for `issue create|view|comment|edit|list`, `search issues` and `pr view|list`, without `--recover`, `--editor`, `-e`, `--web`, `-w`, `--input` or a bundled short flag; `--body-file` and `-F` only for a file in the scratch dir, a write path or the staging file. `git` only for `status`, `log`, `show`, `diff`, `rev-parse`, `ls-files`, `ls-tree`, `describe` and `shortlog`, never with `--output`, `--ext-diff` or `--textconv`. `team-status` takes `--json`, `--all`, `--coverage`; `team-knowledge` takes `status` or `search <query> [k]`. An agent's `tools` field cannot scope Bash (`Bash(gh:*)` is not supported there), and permission rules live in `settings.json`, so this hook is the only layer.
 - Denies, with a reason, on any failure: unreadable input, no `tool_name` or path, the lib missing, a config that does not load, a path it cannot resolve, an empty `write_paths`. A path inside prints nothing, so your permission mode still decides whether you are asked.
-- Not covered: `Bash`. The chief keeps it for `gh`, `git` and `team-status`, and a shell redirect is not a file-tool call. Keep `after_write` and any script it runs outside `write_paths`.
+- Not covered: the chief posting text it has read into an issue with `--body`. Keep `after_write` and any script it runs outside `write_paths`.
 - Logs each deny with the shared guard log. Test: `tests/team_knowledge_test.sh`.
 
 </details>

@@ -20,6 +20,10 @@ Decision, in order: not a file tool, or not the chief: exit 0, no output. Otherw
 
 Resolution is a component walk in bash (`team_knowledge_canon`): `..` is applied after symlinks, a symlink in any component, a dangling final symlink included, is followed, with a hop limit. It needs no `realpath` (absent on older macOS). Roots go through the same walk, so a symlinked `write_paths` entry works.
 
+## Bash allowlist
+
+The same script handles `Bash` (matcher `...|Bash`, timeout 30 s: a hook that times out does not block, so the script does no network work). `team_knowledge_bash_ok` in `bin/team-lib.sh` splits the command with its own quote-aware tokenizer instead of asking a shell: control characters and shell metacharacters outside single quotes, and `$`, backtick and backslash inside double quotes, are refused, so nothing a shell would expand, redirect or chain survives. The words are then checked against a minimal list (see the spec). `tools: Bash(gh:*)` is not available in an agent's `tools` field (only `Agent(type)` and `mcp__server__*` are documented), and permission rules live in `settings.json`, which the owner alone edits, so the hook is the only layer. An issue or comment body reaches `gh` only through `--body-file` from the scratch directory (`<team state dir>/chief-scratch`, always writable by the guard, never passed to `after_write`) or a write path. Protected names (`~/.claude`, `config.json`, `.git`) are compared lower-cased for case-insensitive filesystems. Not covered: the chief can still post text it has read from the notes into an issue with `--body`, which is the model's choice, not a file route.
+
 ## After write
 
 PostToolUse, same wiring style. For a chief edit it re-checks the path against the same function (out of scope: report, run nothing), then runs `bash -c "$after_write" team-knowledge <path>`. Exit 0: `additionalContext` saying it ran. Non-zero or a crash: exit 2 with the exit code and the last lines of its output on stderr, which the chief sees. `after_write` empty: nothing. It runs once per successful edit; the owner's command should be idempotent.

@@ -40,7 +40,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`post-pr-create`](hooks.md#post-pr-create) | Tell the session how the new PR gets reviewed |
 | [`flip-todo-on-merge`](hooks.md#flip-todo-on-merge) | Tick the matching TODO.md line after a merge |
 | [`team-chief-context`](hooks.md#team-chief-context) | Load the team config, chief notes and issue board into a `chief` session |
-| [`team-chief-write-guard`](hooks.md#team-chief-write-guard) | Deny a chief edit outside `knowledge.write_paths` |
+| [`team-chief-write-guard`](hooks.md#team-chief-write-guard) | Deny a chief edit outside `knowledge.write_paths` and any Bash command off its short list |
 | [`team-chief-after-write`](hooks.md#team-chief-after-write) | Run `knowledge.after_write` after a chief edit and surface a failure |
 | [`team-context-budget`](hooks.md#team-context-budget) | Tell an unattended engineer to hand off at the context budget |
 

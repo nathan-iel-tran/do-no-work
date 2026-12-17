@@ -25,6 +25,11 @@ Files: `tests/team_agents_test.sh`, `tests/team_knowledge_test.sh`, `claude/agen
 - [x] 4.2 Tests: context `knowledge` section (sources, reachable, unreachable, unset) and `lessons` section (order, stale last, cap, fence, missing, empty, control characters)
 - [x] 4.3 Implement the agent text and the two sections
 
+## 4b. Review fixes (Bash allowlist, search edge cases)
+Files: `tests/team_knowledge_test.sh`, `tests/team_agents_test.sh`, `bin/team-lib.sh`, `bin/team-knowledge`, `claude/hooks/team-chief-write-guard.sh`, `claude/hooks/team-chief-after-write.sh`, `claude/agents/chief.md`.
+- [x] 4b.1 Tests: every Bash route that writes or reads outside scope is denied and the plain `gh`, `git`, `team-status` and `team-knowledge` forms pass; scratch dir; case-insensitive protected names; `k=08` and blank queries; fenced search output; agent file wiring and timeout
+- [x] 4b.2 Implement the Bash allowlist, the scratch dir, case-insensitive protection, `k` normalisation, reason on every failure path, query trim and the fenced CLI output
+
 ## 5. Guard list, docs, install
 Files: `tests/apply_test.sh`, `tests/install_test.sh`, `bin/dnw-apply`, docs, `changelog.d/feat-46.md`, `TODO.md`.
 - [x] 5.1 Tests: the new hook and `chief.md` are guard files; install places the hooks and `team-knowledge` in both modes

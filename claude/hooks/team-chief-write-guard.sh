@@ -3,6 +3,7 @@
 
 LIB="$HOME/.local/bin/team-lib.sh"
 FILE_TOOLS="Edit Write MultiEdit NotebookEdit"
+GUARDED_TOOLS="$FILE_TOOLS Bash"
 finished=0
 input=""
 
@@ -32,15 +33,27 @@ target_path() {
   jq -er 'if (.tool_input | type) == "object" then (.tool_input.file_path // .tool_input.notebook_path // "") else error("no tool_input") end' <<<"$input"
 }
 
+check_file() {
+  local path reason
+  path="$(target_path 2>/dev/null)" || deny "the tool call has no readable path" path-missing
+  reason="$(team_knowledge_write_ok "$path" 2>&1)" || deny "${reason:-$path is not an allowed write target}" outside-scope
+}
+
+check_bash() {
+  local command reason
+  command="$(jq -er '.tool_input.command' <<<"$input" 2>/dev/null)" || deny "the Bash call has no command" command-missing
+  reason="$(team_knowledge_bash_ok "$command" 2>&1)" || deny "${reason:-the command is not allowed}" bash-denied
+}
+
 main() {
-  local tool path reason
+  local tool
   input="$(cat)" || deny "cannot read the hook input" stdin-failed
   is_chief || {
     finished=1
     exit 0
   }
   tool="$(jq -er '.tool_name' <<<"$input" 2>/dev/null)" || deny "the hook input has no tool_name" parse-failed
-  case " $FILE_TOOLS " in *" $tool "*) ;; *)
+  case " $GUARDED_TOOLS " in *" $tool "*) ;; *)
     finished=1
     exit 0
     ;;
@@ -49,8 +62,7 @@ main() {
   # shellcheck source=bin/team-lib.sh
   . "$LIB"
   team_config_load 2>/dev/null || deny "the team config does not load: $(team_config_load 2>&1 >/dev/null | head -n 1)" config-failed
-  path="$(target_path 2>/dev/null)" || deny "the tool call has no readable path" path-missing
-  reason="$(team_knowledge_write_ok "$path" 2>&1)" || deny "${reason:-$path is not an allowed write target}" outside-scope
+  if [ "$tool" = Bash ]; then check_bash; else check_file; fi
   finished=1
   exit 0
 }

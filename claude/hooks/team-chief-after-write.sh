@@ -28,6 +28,7 @@ main() {
   team_config_load 2>/dev/null || fail "the team config does not load: $(team_config_load 2>&1 >/dev/null | head -n 1)"
   [ -n "$(team_cfg .knowledge.after_write)" ] || exit 0
   path="$(jq -er '.tool_input.file_path // .tool_input.notebook_path // empty' <<<"$input" 2>/dev/null)" || fail "the tool call has no path"
+  team_knowledge_is_scratch "$path" && exit 0
   out="$(team_knowledge_write_ok "$path" 2>&1)" || fail "$path is outside knowledge.write_paths, so after_write did not run: $out"
   canon="$(team_knowledge_canon "$path")" || fail "cannot resolve $path"
   out="$(team_knowledge_after_write "$canon")" || rc=$?

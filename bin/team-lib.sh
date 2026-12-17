@@ -682,6 +682,10 @@ team_verify_report() {
 }
 
 _TEAM_KNOWLEDGE_HOPS=40
+_TEAM_KNOWLEDGE_MAX_K=50
+_TK_REASON=""
+_TK_URL=""
+_TK_SID=""
 
 _team_knowledge_fail() {
   echo "team: knowledge: $*" >&2
@@ -752,24 +756,44 @@ _team_knowledge_roots() {
   done < <(team_cfg ".knowledge.${key}[]")
 }
 
+_team_knowledge_lower() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]'
+}
+
 _team_knowledge_protected() {
-  local canon="$1" claude cfgfile
+  local canon="$1" claude cfgfile low
   claude="$(team_knowledge_canon "$HOME/.claude")" || return 1
   cfgfile="$(team_knowledge_canon "$TEAM_CONFIG_DIR/config.json")" || return 1
-  case "$canon/" in
+  low="$(_team_knowledge_lower "$canon")"
+  claude="$(_team_knowledge_lower "$claude")"
+  cfgfile="$(_team_knowledge_lower "$cfgfile")"
+  case "$low/" in
     "$claude"/* | */.git/*)
       _team_knowledge_fail "$canon is a protected path (settings, hooks and agents, or a .git directory)"
       return
       ;;
   esac
-  if [ "$canon" = "$cfgfile" ]; then
+  if [ "$low" = "$cfgfile" ]; then
     _team_knowledge_fail "$canon is the team config, which sets the write scope"
     return
   fi
 }
 
+team_knowledge_scratch_dir() {
+  printf '%s/chief-scratch\n' "$(team_state_path)"
+}
+
+team_knowledge_is_scratch() {
+  local canon scratch
+  canon="$(team_knowledge_canon "${1:-}")" || return 1
+  scratch="$(team_knowledge_canon "$(team_knowledge_scratch_dir)")" || return 1
+  case "$canon/" in "$scratch"/*) return 0 ;; esac
+  return 1
+}
+
 _team_knowledge_in_scope() {
   local canon="$1" staging root
+  team_knowledge_is_scratch "$canon" && return 0
   staging="$(team_cfg .knowledge.staging_file)" || return 2
   if [ -n "$staging" ]; then
     staging="$(team_knowledge_canon "$(team_expand_path "$staging")")" || return 2
@@ -778,7 +802,7 @@ _team_knowledge_in_scope() {
   while IFS= read -r root; do
     case "$canon/" in "$root"/*) return 0 ;; esac
   done < <(_team_knowledge_roots write_paths)
-  _team_knowledge_fail "$canon is outside knowledge.write_paths and is not knowledge.staging_file"
+  _team_knowledge_fail "$canon is outside knowledge.write_paths, is not knowledge.staging_file and is not in the chief scratch dir"
 }
 
 team_knowledge_write_ok() {
@@ -870,7 +894,10 @@ _team_knowledge_json_body() {
 
 _team_knowledge_call() {
   local query="$1" k="$2" limit="$3" req parsed
-  req="$(jq -nc --arg q "$query" --argjson k "$k" '{jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"search",arguments:{query:$q,top_n:$k}}}')" || return 1
+  req="$(jq -nc --arg q "$query" --argjson k "$k" '{jsonrpc:"2.0",id:2,method:"tools/call",params:{name:"search",arguments:{query:$q,top_n:$k}}}')" || {
+    _TK_REASON="cannot build the search request"
+    return 1
+  }
   _team_knowledge_post "$_TK_URL" "$req" "$_TK_SID" "$limit" || return 1
   parsed="$(_team_knowledge_json_body | jq -r '
     ([.result | .. | objects | select(.type? == "text") | .text] | join("\n")) as $t
@@ -885,7 +912,10 @@ _team_knowledge_call() {
     _TK_REASON="${parsed#*$'\n'}"
     return 1
   fi
-  printf '%s\n' "${parsed#*$'\n'}" >"$_TK_DIR/answer"
+  printf '%s\n' "${parsed#*$'\n'}" >"$_TK_DIR/answer" || {
+    _TK_REASON="cannot write the answer to $_TK_DIR"
+    return 1
+  }
 }
 
 _team_knowledge_mcp() {
@@ -968,14 +998,34 @@ _team_knowledge_search_in() {
   _team_knowledge_emit grep "$query"
 }
 
+_team_knowledge_trim() {
+  local text="$1"
+  text="${text#"${text%%[![:space:]]*}"}"
+  printf '%s' "${text%"${text##*[![:space:]]}"}"
+}
+
+_team_knowledge_k() {
+  local k="${1:-8}"
+  case "$k" in
+    '' | *[!0-9]*) k=8 ;;
+    ??????*) k="$_TEAM_KNOWLEDGE_MAX_K" ;;
+    *) k=$((10#$k)) ;;
+  esac
+  [ "$k" -ge 1 ] || k=8
+  [ "$k" -le "$_TEAM_KNOWLEDGE_MAX_K" ] || k="$_TEAM_KNOWLEDGE_MAX_K"
+  printf '%s\n' "$k"
+}
+
 team_knowledge_search() {
-  local query="${1:-}" k="${2:-8}" rc=0
+  local query k rc=0
   _team_need_cfg || return 2
-  case "$k" in '' | *[!0-9]* | 0) k=8 ;; esac
+  query="$(_team_knowledge_trim "${1:-}")"
   if [ -z "$query" ]; then
-    echo "team: knowledge: usage: team_knowledge_search <query> [k]" >&2
+    echo "team: knowledge: usage: team_knowledge_search <query> [k]; the query is empty" >&2
     return 2
   fi
+  k="$(_team_knowledge_k "${2:-8}")"
+  _TK_REASON=""
   _TK_DIR="$(mktemp -d)" || return 2
   _team_knowledge_search_in "$query" "$k" || rc=$?
   rm -rf "$_TK_DIR"
@@ -1008,6 +1058,194 @@ team_knowledge_status() {
   [ "$(team_cfg '.knowledge.write_paths | length')" -gt 0 ] || echo "write: none (the write guard denies every chief edit)"
   staging="$(team_cfg .knowledge.staging_file)" || return 2
   [ -z "$staging" ] || echo "staging file: $(team_expand_path "$staging")"
+  echo "scratch: $(team_knowledge_scratch_dir)"
   if [ -n "$(team_cfg .knowledge.after_write)" ]; then echo "after_write: set"; else echo "after_write: not set"; fi
   _team_knowledge_search_state
+}
+
+_TB_TAB="$(printf '\t')"
+
+_team_bash_fail() {
+  echo "team: knowledge: $*" >&2
+  return 1
+}
+
+_team_bash_push() {
+  [ "$_TB_HAVE" = 1 ] || [ -n "$_TB_WORD" ] || return 0
+  TB_WORDS[${#TB_WORDS[@]}]="$_TB_WORD"
+  _TB_WORD=""
+  _TB_HAVE=0
+}
+
+_team_bash_tilde() {
+  local next="${_TB_CMD:$_TB_I:1}"
+  if [ -n "$_TB_WORD" ] || [ "$_TB_HAVE" = 1 ]; then
+    _TB_WORD="$_TB_WORD~"
+    return 0
+  fi
+  case "$next" in
+    "" | " " | "/")
+      _TB_WORD="$HOME"
+      _TB_HAVE=1
+      ;;
+    *) _team_bash_fail "'~$next...' is not allowed; write the path in full" ;;
+  esac
+}
+
+_team_bash_plain() {
+  case "$1" in
+    " ") _team_bash_push ;;
+    "'")
+      _TB_QUOTE="'"
+      _TB_HAVE=1
+      ;;
+    '"')
+      _TB_QUOTE='"'
+      _TB_HAVE=1
+      ;;
+    "~") _team_bash_tilde ;;
+    ";" | "&" | "|" | "<" | ">" | "(" | ")" | "{" | "}" | "$" | '`' | "\\" | "*" | "?" | "[" | "]" | "#" | "!")
+      _team_bash_fail "the shell character '$1' is not allowed outside single quotes (one plain command per call)"
+      ;;
+    *) _TB_WORD="$_TB_WORD$1" ;;
+  esac
+}
+
+_team_bash_double() {
+  case "$1" in
+    '"') _TB_QUOTE="" ;;
+    '$' | '`' | "\\") _team_bash_fail "'$1' is not allowed inside double quotes; use single quotes" ;;
+    *) _TB_WORD="$_TB_WORD$1" ;;
+  esac
+}
+
+_team_bash_split() {
+  local ch
+  _TB_CMD="$1"
+  _TB_I=0
+  _TB_WORD=""
+  _TB_HAVE=0
+  _TB_QUOTE=""
+  TB_WORDS=()
+  case "$_TB_CMD" in
+    *[[:cntrl:]]*)
+      _team_bash_fail "newlines and control characters are not allowed"
+      return
+      ;;
+  esac
+  while [ "$_TB_I" -lt "${#_TB_CMD}" ]; do
+    ch="${_TB_CMD:$_TB_I:1}"
+    _TB_I=$((_TB_I + 1))
+    case "$_TB_QUOTE" in
+      "'")
+        if [ "$ch" = "'" ]; then _TB_QUOTE=""; else _TB_WORD="$_TB_WORD$ch"; fi
+        ;;
+      '"') _team_bash_double "$ch" || return 1 ;;
+      *) _team_bash_plain "$ch" || return 1 ;;
+    esac
+  done
+  [ -z "$_TB_QUOTE" ] || _team_bash_fail "unterminated quote" || return 1
+  _team_bash_push
+}
+
+_team_bash_scope_path() {
+  local out
+  out="$(team_knowledge_write_ok "$1" 2>&1)" && return 0
+  _team_bash_fail "a body file must be inside knowledge.write_paths, the staging file or the chief scratch dir: ${out#team: knowledge: }"
+}
+
+_team_bash_gh_flags() {
+  local i="$1" w
+  while [ "$i" -lt "${#TB_WORDS[@]}" ]; do
+    w="${TB_WORDS[$i]}"
+    i=$((i + 1))
+    case "$w" in
+      --body-file | -F)
+        [ "$i" -lt "${#TB_WORDS[@]}" ] || _team_bash_fail "$w needs a file" || return 1
+        _team_bash_scope_path "${TB_WORDS[$i]}" || return 1
+        i=$((i + 1))
+        ;;
+      --body-file=*) _team_bash_scope_path "${w#--body-file=}" || return 1 ;;
+      --recover | --recover=* | --editor | --editor=* | -e | --web | -w | --input | --input=*)
+        _team_bash_fail "gh $w is not allowed"
+        return
+        ;;
+      --* | -?) ;;
+      -*)
+        _team_bash_fail "write short flags separately (-R repo), not '$w'"
+        return
+        ;;
+    esac
+  done
+}
+
+_team_bash_gh() {
+  local pair="${TB_WORDS[1]:-} ${TB_WORDS[2]:-}"
+  case "$pair" in
+    "issue create" | "issue view" | "issue comment" | "issue edit" | "issue list" | "pr view" | "pr list" | "search issues") ;;
+    *)
+      _team_bash_fail "gh $pair is not allowed: the chief may run gh issue create|view|comment|edit|list, gh search issues and gh pr view|list"
+      return
+      ;;
+  esac
+  _team_bash_gh_flags 3
+}
+
+_team_bash_git() {
+  local i=2 sub="${TB_WORDS[1]:-}"
+  case "$sub" in
+    status | log | show | diff | rev-parse | ls-files | ls-tree | describe | shortlog) ;;
+    *)
+      _team_bash_fail "git ${sub:-} is not allowed: the chief may run git status, log, show, diff, rev-parse, ls-files, ls-tree, describe and shortlog"
+      return
+      ;;
+  esac
+  while [ "$i" -lt "${#TB_WORDS[@]}" ]; do
+    case "${TB_WORDS[$i]}" in
+      --output | --output=* | --ext-diff | --textconv | --open-files-in-pager*)
+        _team_bash_fail "git ${TB_WORDS[$i]} is not allowed: it writes files or runs programs"
+        return
+        ;;
+    esac
+    i=$((i + 1))
+  done
+}
+
+_team_bash_status() {
+  local i=1
+  while [ "$i" -lt "${#TB_WORDS[@]}" ]; do
+    case "${TB_WORDS[$i]}" in
+      --json | --all | --coverage) ;;
+      *)
+        _team_bash_fail "team-status takes only --json, --all and --coverage"
+        return
+        ;;
+    esac
+    i=$((i + 1))
+  done
+}
+
+_team_bash_knowledge() {
+  local n="${#TB_WORDS[@]}"
+  case "${TB_WORDS[1]:-}" in
+    status | --help | -h) [ "$n" -eq 2 ] ;;
+    search) [ "$n" -ge 3 ] && [ "$n" -le 4 ] && case "${TB_WORDS[3]:-0}" in *[!0-9]*) false ;; esac ;;
+    *) false ;;
+  esac || _team_bash_fail "team-knowledge takes search <query> [k] or status"
+}
+
+team_knowledge_bash_ok() {
+  _team_need_cfg || return 2
+  _team_bash_split "${1:-}" || return 1
+  if [ "${#TB_WORDS[@]}" -eq 0 ]; then
+    _team_bash_fail "empty command"
+    return
+  fi
+  case "${TB_WORDS[0]}" in
+    gh) _team_bash_gh ;;
+    git) _team_bash_git ;;
+    team-status) _team_bash_status ;;
+    team-knowledge) _team_bash_knowledge ;;
+    *) _team_bash_fail "'${TB_WORDS[0]}' is not on the chief's command list (gh, git, team-status, team-knowledge)" ;;
+  esac
 }
