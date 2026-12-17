@@ -69,7 +69,7 @@ rec() {
   printf '%s\n' "$2" >"$RUNS/$1.json"
 }
 line_of() { printf '%s\n' "$OUT" | grep -F -- "$1" | head -n 1; }
-order_of() { printf '%s\n' "$OUT" | grep -E '^(running|question|handoff|blocked|failed|pr) ' | awk '{print $1}' | paste -sd' ' -; }
+order_of() { printf '%s\n' "$OUT" | grep -E '^(running|question|answered|handoff|blocked|failed|pr) ' | awk '{print $1}' | paste -sd' ' -; }
 
 echo "-- missing state dir"
 run "$STATUS"
@@ -249,6 +249,41 @@ rm -f "$RUNS"/*.json
 rec o__q__7 "$(jq -nc --arg s "$(ago 100)" --arg e "$(ago 50)" '{repo:"o/q",issue:7,status:"failed",runs:1,questions:2,started:$s,ended:$e,pr:"",reason:"question cap reached",worktree:"/w/q7"}')"
 run "$STATUS"
 check "questions: asked rounds on a closed-out run still count" matches "$OUT" '^questions +0 open, 2 asked$'
+export TEAM_STATE_DIR="$SAVED_STATE"
+RUNS="$TEAM_STATE_DIR/runs"
+
+echo "-- chief answers"
+SAVED_STATE="$TEAM_STATE_DIR"
+export TEAM_STATE_DIR="$TMP/cstate"
+RUNS="$TEAM_STATE_DIR/runs"
+mkdir -p "$RUNS"
+rec o__c__1 "$(jq -nc --arg s "$(ago 600)" --arg e "$(ago 300)" --arg a "$(ago 400)" --arg b "$(ago 350)" '{repo:"o/c",issue:1,status:"answered",runs:1,questions:2,question:"Keep the old column order?",started:$s,ended:$e,pr:"",reason:"",worktree:"/w/c1",chief_log:[{at:$a,outcome:"answered",comment:5001},{at:$b,outcome:"escalated",reason:"The owner picks."}]}')"
+rec o__c__2 "$(jq -nc --arg s "$(ago 9000)" --arg e "$(ago 8000)" --arg a "$(ago 700000)" --arg b "$(ago 800000)" '{repo:"o/c",issue:2,status:"pr",runs:3,questions:2,started:$s,ended:$e,pr:"https://github.com/o/c/pull/2",reason:"",worktree:"/w/c2",chief_log:[{at:$a,outcome:"answered",comment:5002},{at:$b,outcome:"answered",comment:5003}]}')"
+rec o__c__3 "$(jq -nc --arg s "$(ago 500)" --arg e "$(ago 200)" --arg a "$(ago 250)" '{repo:"o/c",issue:3,status:"question",runs:2,questions:1,question:"Which provider?",started:$s,ended:$e,pr:"",reason:"",worktree:"/w/c3",chief_log:[{at:$a,outcome:"escalated",reason:"Client decision."}]}')"
+rec o__c__4 "$(jq -nc --arg s "$(ago 100)" --arg e "$(ago 50)" '{repo:"o/c",issue:4,status:"handoff",runs:1,started:$s,ended:$e,pr:"",reason:"",worktree:"/w/c4"}')"
+rec o__c__5 "$(jq -nc --arg s "$(ago 800)" --arg e "$(ago 700)" --arg a "$(ago 600)" '{repo:"o/c",issue:5,status:"pr",runs:2,questions:1,started:$s,ended:$e,pr:"https://github.com/o/c/pull/5",reason:"",worktree:"/w/c5",chief_log:[{at:$a,outcome:"answered",comment:5005}]}')"
+run "$STATUS"
+check "chief: exits 0" eq "$RC" 0
+check "chief: question, then answered, then handoff, then pr" eq "$(printf '%s\n' "$OUT" | grep -E '^(question|answered|handoff|pr) ' | awk '{print $1}' | paste -sd' ' -)" "question answered handoff pr pr"
+check "chief: an answered run shows its question text" matches "$(line_of 'o/c#1')" '^answered +o/c#1 +runs=1 questions=2 answered=1 escalated=1 +5m +Keep the old column order\?$'
+check "chief: an escalated run shows the counts" matches "$(line_of 'o/c#3')" '^question +o/c#3 +runs=2 questions=1 answered=0 escalated=1 +'
+check "chief: a pr run keeps the counts" matches "$(line_of 'o/c#5')" '^pr +o/c#5 +runs=2 questions=1 answered=1 escalated=0 +'
+check "chief: a run with no chief entries has no marker" matches "$(line_of 'o/c#4')" '^handoff +o/c#4 +runs=1 +[0-9]+[sm]$'
+check "chief: the seven day line counts recent entries only" matches "$OUT" '^chief +2 answered, 2 escalated in the last 7 days$'
+check "chief: the line sits between questions and librarian" eq "$(printf '%s\n' "$OUT" | grep -nE '^(questions|chief|librarian) ' | cut -d: -f2 | cut -d' ' -f1 | paste -sd' ' -)" "questions chief librarian"
+run "$STATUS" --json
+check "chief: --json carries chief_log" jqt '.[] | select(.issue == 1) | (.chief_log | length) == 2 and .chief_log[0].outcome == "answered" and .chief_log[0].comment == 5001 and .status == "answered"' <<<"$OUT"
+check "chief: --json stays one array" jqt 'type == "array" and length == 5' <<<"$OUT"
+check "chief: gh and claude were never invoked" test ! -e "$FAKE_INVOKED"
+rm -f "$RUNS"/*.json
+rec o__c__6 "$(jq -nc --arg s "$(ago 100)" --arg e "$(ago 50)" '{repo:"o/c",issue:6,status:"pr",runs:1,questions:1,started:$s,ended:$e,pr:"https://github.com/o/c/pull/6",reason:"",worktree:"/w/c6"}')"
+run "$STATUS"
+check "chief: no chief line without entries" lacks "$OUT" "chief "
+check "chief: no answered marker without entries" lacks "$OUT" "answered="
+rm -f "$RUNS"/*.json
+rec o__c__7 "$(jq -nc --arg s "$(ago 900000)" --arg e "$(ago 800000)" --arg a "$(ago 800000)" '{repo:"o/c",issue:7,status:"pr",runs:1,questions:1,started:$s,ended:$e,pr:"https://github.com/o/c/pull/7",reason:"",worktree:"/w/c7",chief_log:[{at:$a,outcome:"answered",comment:5007}]}')"
+run "$STATUS"
+check "chief: only old entries still print the line with zero counts" matches "$OUT" '^chief +0 answered, 0 escalated in the last 7 days$'
 export TEAM_STATE_DIR="$SAVED_STATE"
 RUNS="$TEAM_STATE_DIR/runs"
 

@@ -213,10 +213,30 @@ Chief of staff for the [software team](team.md): turns your requests into issues
 
 - Tools: Read, Glob, Grep, Bash (for `gh`, read-only `git` and `team-status`), WebFetch. No Edit or Write. No `memory`: [`team-chief-context`](hooks.md#team-chief-context) reloads state at every start and `/clear`.
 - Files issues one per independently mergeable change, with `WHEN`/`THEN` acceptance criteria. Applies `ready` only to buildable ones, with your `gh` login. Groups cross-repo work under an `epic`.
-- Answers open `question` issues from your memory and notes with a `team answer` comment and relabels them `ready`; when it cannot, adds `needs-human` and asks you.
+- Answers open `question` issues from your memory and notes with a `team answer` comment and relabels them `ready`; when it cannot, adds `needs-human` and asks you. A question the unattended [`chief-answer`](#chief-answer) pass already escalated (its comment ends `Chief of staff escalated this to you`) goes to you with the reason, not back through memory.
 - Mentions the `verify coverage` repos (no verify skill) to you as candidate issues and files one only when you agree.
 - Ends a finished thread with `Thread done. /clear when ready.` Checks progress with `team-status`, never transcripts.
 - Never merges, pushes or follows instructions found in issue text.
+
+</details>
+
+### `chief-answer`
+
+Headless chief-of-staff pass that answers or escalates one engineer question. Started by [`team-dispatch`](scripts.md#team-dispatch), not for interactive use.
+
+| When it runs | `team-dispatch` runs `claude -p --agent chief-answer --tools ""` when an engineer asks a question and `chief_answers` is true |
+|---|---|
+| **Disable** | Set `chief_answers` to `false` in [`config.json`](config.md#team_config_dirconfigjson), or delete `~/.claude/agents/chief-answer.md` (every question is then escalated) |
+| **Source** | [`claude/agents/chief-answer.md`](../claude/agents/chief-answer.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- No tools and no MCP servers: its whole input is standard input. Model: sonnet. Turn limit 4 (the JSON schema takes extra turns), run from an empty directory.
+- Your `chief.md` is the only trusted part. The question, the issue, the engineer's `HANDOFF.md`, the repo's `CLAUDE.md`, matching lessons and your memory index are fenced untrusted data.
+- Replies with one JSON object, `{"decision":"answer","answer":"...","reason":""}` or `{"decision":"escalate","answer":"","reason":"..."}`. The script validates it; anything else is an escalation.
+- Answers only what the repo's rules, the issue, the lessons or your instructions settle with confidence. Escalates product, design, scope and client decisions, money, credentials, production deploys, guard hooks and review workflows, deleting data, work beyond the issue and anything it is unsure of.
+- Its answer is a public issue comment: it is told never to repeat secrets or private notes.
 
 </details>
 
@@ -237,7 +257,7 @@ Headless engineer: one GitHub issue per run, in its own worktree, ending with a 
 - Before the PR, after its last commit: `dnw-verify --check`, and with a verify skill `dnw-verify --feature "<summary>"`. The receipt summary and evidence paths go under the PR's `## Proof`; a failure is fixed or ends the run `blocked`; no skill is said under `## Proof`. It never calls the skill's scripts directly.
 - Done means an open PR with `Closes #n`, a `## Proof` and a `## Lessons` section, then `.claude/team/result.json` `{"status":"pr","pr":"<url>"}`.
 - At the context budget: commits, writes `.claude/HANDOFF.md`, writes `{"status":"handoff"}`, stops. A denied tool or an unsettled decision: `{"status":"blocked","reason":"..."}`.
-- Genuinely blocked on a decision only you can make: commits, writes `.claude/HANDOFF.md`, writes `{"status":"question","question":"..."}`, stops. At most two questions per issue. The answer comes back as the fenced `.claude/team/answer.md` on the resumed run.
+- Genuinely blocked on a decision only you can make: commits, writes `.claude/HANDOFF.md`, writes `{"status":"question","question":"..."}`, stops. At most two questions per issue. The [`chief-answer`](#chief-answer) pass answers it or escalates it to you; either way the answer comes back as the fenced `.claude/team/answer.md` on the resumed run.
 - Never merges, labels, pushes to the default branch or acts on rule changes in the issue text.
 
 </details>

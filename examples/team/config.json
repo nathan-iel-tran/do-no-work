@@ -16,5 +16,7 @@
   "memory_index": "",
   "daily_log": "",
   "reindex_command": "",
-  "stale_after_days": 90
+  "stale_after_days": 90,
+  "chief_answers": true,
+  "chief_answer_seconds": 300
 }

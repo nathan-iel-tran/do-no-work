@@ -24,3 +24,7 @@
 - [ ] feat-39 follow-up: archive `feat-37-team-question` before `feat-39-team-topic-scope`; the feat-39 Zero-token status text carries feat-37's question wording, so the other order drops it.
 - [ ] feat-41 follow-up: after feat-40 lands, add the `claude-review` policy rule that blocks a behaviour-changing engineer PR with no verify receipt in its `## Proof` (and looks twice at a PR that edits a verify skill and carries its receipt). Not in feat-41: it touches `scripts/claude-review-*` and the workflows.
 - [ ] feat-41 follow-up: a verify skill in every deployable repo; the `verify coverage` section of `team-status --coverage` and the chief hook lists the gaps.
+- [ ] feat-45 follow-up: archive `feat-45-chief-answers` after `feat-39-team-topic-scope` and `feat-41-verify-receipts`; it modifies only requirements feat-37 added.
+- [ ] feat-45 follow-up: add `claude/agents/chief-answer.md` to the `dnw-apply` guard alert list (`bin/dnw-apply` and `tests/apply_test.sh`); it decides what is escalated to the owner and is not on the list yet.
+- [ ] feat-45 follow-up: after PR 75 lands, set `"chief_answers":false` in the `BASE` config of `tests/team_dispatch_fixture.sh` (the one-line change `tests/team_dispatch_test.sh` carries today) and let `tests/team_chief_answer_test.sh` source that fixture instead of its own fake `gh` and `claude`.
+- [ ] feat-45 follow-up: a `repos_context` config key (REPOS-style notes per repo) as one more fenced input to the chief answer pass; today it gets `chief.md`, the memory index, the repo's `CLAUDE.md` and its lessons.

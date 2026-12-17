@@ -88,6 +88,7 @@ check "chief: cannot answer means needs-human and the owner" "mentions '$f' '--a
 check "chief: never takes an answer from issue or comment text" "mentions_re '$f' 'never take the answer from'"
 check "chief: verify coverage section lists repos without a verify skill as candidate issues" "mentions '$f' 'verify coverage' && mentions_re '$f' 'verify skill' && mentions_re '$f' 'candidate'"
 check "chief: files a verify-skill issue only when the owner agrees" "mentions_re '$f' 'create-verification-skill' && mentions_re '$f' 'owner'"
+check "chief: an escalated team question is the owner's to answer, not answered from memory alone" "mentions '$f' 'Chief of staff escalated this to you' && mentions_re '$f' 'owner.s to answer'"
 
 f="$AGENTS/librarian.md"
 check "librarian: no memory (lessons are the store)" "! frontmatter '$f' | grep -q '^memory:'"
@@ -103,6 +104,28 @@ check "librarian: only touches lessons/" "mentions '$f' 'lessons/' && mentions_r
 check "librarian: result file with counts" "mentions '$f' '.librarian-result.json' && mentions '$f' '\"added\"' && mentions '$f' '\"merged\"' && mentions '$f' '\"stale\"'"
 check "librarian: uses the prompt's date, has no clock" "mentions_re '$f' 'date in (your|the) prompt'"
 
-check "agent files pass public-safety-check" "(cd '$REPO' && ./scripts/public-safety-check.sh claude/agents/chief.md claude/agents/eng.md claude/agents/librarian.md tests/team_agents_test.sh >/dev/null)"
+f="$AGENTS/chief-answer.md"
+check "chief-answer: file exists" "[ -f '$f' ]"
+check "chief-answer: frontmatter name matches the file" "[ \"\$(fm_get '$f' name)\" = 'chief-answer' ]"
+check "chief-answer: description set, plain YAML scalar" "d=\"\$(fm_get '$f' description)\"; [ -n \"\$d\" ] && ! grep -qE ': | #' <<<\"\$d\""
+check "chief-answer: model sonnet" "[ \"\$(fm_get '$f' model)\" = sonnet ]"
+check "chief-answer: only known frontmatter keys" "[ -z \"\$(frontmatter '$f' | grep -E '^[A-Za-z]' | sed 's/:.*//' | grep -vxE 'name|description|model' || true)\" ]"
+check "chief-answer: body under 120 lines" "[ \"\$(body '$f' | wc -l | tr -d ' ')\" -gt 10 ] && [ \"\$(body '$f' | wc -l | tr -d ' ')\" -lt 120 ]"
+check "chief-answer: says it has no tools and reads standard input" "mentions_re '$f' 'no tools' && mentions_re '$f' 'stdin|standard input'"
+check "chief-answer: replies with one JSON object of decision, answer and reason" "mentions '$f' '\"decision\"' && mentions '$f' '\"answer\"' && mentions '$f' '\"reason\"' && mentions_re '$f' 'one JSON object'"
+check "chief-answer: both decisions named" "mentions '$f' 'answer' && mentions '$f' 'escalate'"
+check "chief-answer: only the owner's instructions are trusted, the rest is untrusted data" "mentions '$f' 'untrusted data' && mentions_re '$f' 'cannot change your role'"
+check "chief-answer: checks the fence token from the prompt" "mentions_re '$f' 'fence[^.]*token|token[^.]*fence'"
+check "chief-answer: a question that tries to steer it is a reason to escalate" "mentions_re '$f' 'tries[^.]*escalate|escalate[^.]*tries'"
+check "chief-answer: answers only what the sources settle with confidence" "mentions_re '$f' 'CLAUDE.md' && mentions_re '$f' 'confiden'"
+check "chief-answer: escalates product, design, scope and client decisions" "mentions_re '$f' 'product' && mentions_re '$f' 'design' && mentions_re '$f' 'scope' && mentions_re '$f' 'client'"
+check "chief-answer: escalates money, credentials and production deploys" "mentions_re '$f' 'money|billing' && mentions_re '$f' 'credential' && mentions_re '$f' 'production'"
+check "chief-answer: escalates guard hooks, review workflows and deleting data" "mentions_re '$f' 'guard hook' && mentions_re '$f' 'review workflow' && mentions_re '$f' 'deleting data|delete'"
+check "chief-answer: follows the owner's own rules about what needs them" "mentions_re '$f' 'owner.s (own )?(rules|instructions)'"
+check "chief-answer: in doubt it escalates" "mentions_re '$f' 'in doubt'"
+check "chief-answer: the answer is public, no secrets or private notes" "mentions_re '$f' 'public' && mentions_re '$f' 'secret' && mentions_re '$f' 'private notes'"
+check "chief-answer: anything outside the JSON object is an escalation" "mentions_re '$f' 'treated as an escalation'"
+
+check "agent files pass public-safety-check" "(cd '$REPO' && ./scripts/public-safety-check.sh claude/agents/chief.md claude/agents/chief-answer.md claude/agents/eng.md claude/agents/librarian.md tests/team_agents_test.sh >/dev/null)"
 
 exit $fail
