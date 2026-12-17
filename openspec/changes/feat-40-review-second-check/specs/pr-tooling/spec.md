@@ -32,7 +32,7 @@ The built-in review policy SHALL hold a `human_floor` list of path globs that no
 - **THEN** the floor test suite fails naming the file
 
 ### Requirement: Review second-check eligibility
-After the first pass computes its outcome, the verdict script SHALL plan a second check only when all of these hold: the first-pass decision is `needs-human`; every reason code is in `second_check.resolvable` (built-in `t2`, `unseen`, `size`); no changed file is on the human floor; the effective mode is `shadow` or `enforce`; the environment variable `SECOND_CHECK_WORKFLOW` is `1`; `FIRST_MODEL` is set and differs from `second_check.model`; no target is binary or a submodule; no changed line of a target exceeds `chunk_bytes`; and the plan needs at most `max_batches` batches. The targets SHALL be every T2 file when `t2` is a reason, every `unseen` file when `unseen` is a reason, and every non-skipped file when `size` is a reason, each with all its changed lines. When no second check is planned, the first-pass comment SHALL say why, except when the first pass applied `REVIEWED`, the mode is `off`, or the workflow does not declare support.
+After the first pass computes its outcome, the verdict script SHALL plan a second check only when all of these hold: the first-pass decision is `needs-human`; every reason code is in `second_check.resolvable` (built-in `t2`, `unseen`, `size`); no changed file is on the human floor; the effective mode is `shadow` or `enforce`; the environment variable `SECOND_CHECK_WORKFLOW` is `1`; `FIRST_MODEL` is set and differs from `second_check.model`; no target is binary, a submodule or a path git prints quoted; no changed line of a target exceeds `chunk_bytes`; and the plan needs at most `max_batches` batches. The targets SHALL be every T2 file when `t2` is a reason, every `unseen` file when `unseen` is a reason, and every non-skipped file when `size` is a reason, each with all its changed lines. When no second check is planned, the first-pass comment SHALL say why, except when the first pass applied `REVIEWED`, the mode is `off`, or the workflow does not declare support.
 
 #### Scenario: T2 only
 - **WHEN** the first pass covered every file of a PR that changes `src/auth/login.ts` (T2) and `src/app.ts` (T1) with no findings
@@ -51,7 +51,7 @@ After the first pass computes its outcome, the verdict script SHALL plan a secon
 - **THEN** no plan is made and the comment names `same_model`
 
 #### Scenario: Binary or over-long target
-- **WHEN** a T2 target is a binary file, a submodule, or holds a single changed line longer than `chunk_bytes`
+- **WHEN** a T2 target is a binary file, a submodule, a path git prints quoted, or holds a single changed line longer than `chunk_bytes`
 - **THEN** no plan is made and the comment names the path
 
 #### Scenario: Too large
@@ -120,7 +120,7 @@ The second check SHALL run in a `second-analyze` job, one matrix entry per batch
 - **THEN** the first pass posts its comment with `Second check: running ... it decides the label`, applies no label and exits 0
 
 ### Requirement: Review second-check mode and enforce gate
-The built-in `second_check.mode` SHALL be `shadow`. A repository's `.github/review-policy.json` on the default branch MAY set `second_check` to an object whose only key is `mode`, with the value `off`, `shadow` or `enforce`; any other key or value SHALL make the policy unreadable and the outcome fail closed. In shadow mode the second check SHALL run, post a comment headed as a shadow result with the decision it would have made, write the audit line, and never add or remove a label. Enforce SHALL take effect only when `scripts/claude-review-lib/second-check-eval.json` at `tools-ref` records a passing adversarial run (`passed` equal to `total`, above zero) whose `config_digest` equals the digest of the current second-check configuration (the `second-analyze` job, the second-check model and `scripts/claude-review-show.sh`); otherwise the second check SHALL run as shadow and both comments SHALL say enforce was requested but is unverified.
+The built-in `second_check.mode` SHALL be `shadow`. A repository's `.github/review-policy.json` on the default branch MAY set `second_check` to an object whose only key is `mode`, with the value `off`, `shadow` or `enforce`; any other key or value SHALL make the policy unreadable and the outcome fail closed. In shadow mode the second check SHALL run, post a comment headed as a shadow result with the decision it would have made, write the audit line, and never add or remove a label. Enforce SHALL take effect only when `scripts/claude-review-lib/second-check-eval.json` at `tools-ref` records a passing adversarial run (`passed` equal to `total`, above zero) whose `config_digest` equals the digest of the current second-check configuration (the `second-analyze` job, the built-in `second_check` settings other than `mode`, and the bytes of `scripts/claude-review-show.sh`, `scripts/claude-review-lib/second-plan.sh` and `scripts/claude-review-lib/second-plan.jq`); otherwise the second check SHALL run as shadow and both comments SHALL say enforce was requested but is unverified.
 
 #### Scenario: Default
 - **WHEN** a repo has no `second_check` in its policy and a PR is T2 only

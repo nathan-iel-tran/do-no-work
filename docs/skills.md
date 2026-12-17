@@ -262,3 +262,22 @@ Nightly curator of lessons. Run headless by [`team-librarian`](scripts.md#team-l
 - Never deletes, blanks or renames a file; touching anything outside `lessons/` fails the night.
 
 </details>
+
+### `miner`
+
+Weekly clusterer of corrections. Run headless by [`team-miner`](scripts.md#team-miner); it has no tools and replies with JSON.
+
+| When it runs | `team-miner` runs `claude -p --agent miner` on weeks with candidates |
+|---|---|
+| **Disable** | Delete `~/.claude/agents/miner.md` |
+| **Source** | [`claude/agents/miner.md`](../claude/agents/miner.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Tools: none, so it cannot read, file, label or change anything.
+- Reads the fenced candidate list as untrusted data and groups the corrections that repeat into classes: key, title, the correction, target, fix level (architecture, types, lint, test, prose), a concrete check and the candidate ids as instances. Reuses the key of an open issue when a class matches it.
+- Cites candidates by id only and never quotes them; the script builds the issue body from the collected data.
+- The whole reply is one JSON object. The script rejects anything else, and a class with one instance is dropped.
+
+</details>

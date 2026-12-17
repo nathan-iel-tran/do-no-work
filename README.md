@@ -82,7 +82,7 @@ The CI `claude-review` job runs a model on untrusted PR text with a few tools. [
 
 ## Software team
 
-Label an issue `ready` and an unattended engineer builds it into a PR; a chief of staff files the issues and a nightly librarian keeps the lessons. It runs only when there is work, from a timer, and it trusts the `ready` label only when one of your own logins applied it. Engineers cannot edit labels or merge; one blocked on a decision can ask a question, which the chief answers from your notes; with a `knowledge` block in the private config the chief searches them and updates them inside folders you name. In a repo with a verify skill an engineer proves its PR with a `dnw-verify` receipt. Setup, roles and the security model: [docs/team.md](docs/team.md).
+Label an issue `ready` and an unattended engineer builds it into a PR; a chief of staff files the issues, a nightly librarian keeps the lessons and a miner turns repeated corrections into draft issues. It runs only when there is work, from a timer, and it trusts the `ready` label only when one of your own logins applied it. Engineers cannot edit labels or merge; one blocked on a decision can ask a question, which the chief answers from your notes; with a `knowledge` block in the private config the chief searches them and updates them inside folders you name. In a repo with a verify skill an engineer proves its PR with a `dnw-verify` receipt. Setup, roles and the security model: [docs/team.md](docs/team.md).
 
 ## Install
 
@@ -112,11 +112,11 @@ Every guard deny or ask is logged to `~/.claude/guard-log.jsonl` (hashed command
 | [Catalogue](docs/REFERENCE.md) | Every hook, command, skill, script and config file, one line each |
 | [Hooks](docs/hooks.md) | Guard, gate and context hooks |
 | [Commands](docs/commands.md) | `/log`, `/prune`, `/test`, `/review-pr`, `/deploy`, `/hc`, `/rollback` |
-| [Skills and agents](docs/skills.md) | `autobuild`, `backlog`, `call`, `hookify`, `research`, `tighten`, `wanderlog`, `reviewer`, `chief`, `eng`, `librarian` |
+| [Skills and agents](docs/skills.md) | `autobuild`, `backlog`, `call`, `hookify`, `research`, `tighten`, `wanderlog`, `reviewer`, `chief`, `eng`, `librarian`, `miner` |
 | [Scripts](docs/scripts.md) | `bin/` CLI scripts, repo scripts and installers |
 | [Config and CI](docs/config.md) | Settings example, templates, CI workflows |
 | [Install](docs/install.md) | Install steps, what lands where, personal overlay |
-| [Software team](docs/team.md) | Chief, engineers and librarian: setup, labels, scheduler, security model |
+| [Software team](docs/team.md) | Chief, engineers, librarian and correction miner: setup, labels, scheduler, security model |
 | [Operations](docs/operations.md) | PR format, changelog, new repos, CI review, secrets, tests |
 | [Diagrams](docs/diagrams.md) | Every diagram in one place: workflow, guardrails, session start, autobuild, install |
 | [Workflow research](docs/workflow-research.md) | What was adopted and what to try next |

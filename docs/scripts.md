@@ -541,6 +541,34 @@ Exit: 0 done or nothing to do, 1 failure, 2 config or usage error. Test: `tests/
 
 </details>
 
+### `team-miner`
+
+Weekly miner of repeated corrections: mistakes become draft issues. See [Software team](team.md#correction-miner).
+
+| When it runs | By hand, or from a weekly timer you add yourself |
+|---|---|
+| **Disable** | Stop the timer you added |
+| **Source** | [`bin/team-miner`](../bin/team-miner) |
+
+<details>
+<summary>Details and examples</summary>
+
+`team-miner [--dry-run] [--days N] [--projects-dir DIR]`
+
+- Scope: the repos `allow_repos`, `deny_repos` and `allow_topic` allow, like the other team scripts. A failed topic search fails the run with nothing read.
+- Window: `--days`, else `window_days` in [`miner.json`](config.md#minerjson), else 7, ending today. `--projects-dir` overrides `projects_dir` (default `~/.claude/projects`).
+- Collects with no model: transcript turns that correct or redirect the agent and rejected tool calls (excerpt, file name, line); review comments by a `label_actors` login and `claude-review` blocking findings in allowed repos; reverted PRs and PRs fixed within 14 days from `review-eval mine`; `blocked` and `failed` run reasons. All text is untrusted: it reaches the model only on stdin between fence lines, never in the prompt, and the `miner` agent runs with no tools and no MCP servers.
+- The reply must be one JSON object that passes the script's schema check (keys, fix level, known targets and instance ids, no extra keys). Anything else exits 1 and files nothing.
+- A class with at least 2 distinct source events (a session, a comment, a PR, a run) becomes a draft issue labelled `correction` and `draft`, never `ready`; labels are created only when missing. A class is the key plus its target. The ledger is checked first (search lags), then open `correction` issues by fingerprint. An open match gets a comment with the instances not yet cited; a closed one has recurred, so with 2 new distinct sources it gets a new draft that says `Recurred after <url>`, else it is dropped; a deleted issue counts as closed. Labels are matched case-insensitively. One-offs are dropped and logged. Model and excerpt text is neutralised so it cannot mention, reference, close or link anything.
+- A class with any private instance (transcripts, private repos) is never filed publicly. A public body must also pass `scripts/public-safety-check.sh`. Otherwise it goes to the private config repo, or is withheld under `$TEAM_STATE_DIR/miner/withheld/` when that repo is not private.
+- `--dry-run` prints the window, the candidate counts and the trust numbers; no model call, no issue, nothing written.
+- Writes `$TEAM_STATE_DIR/miner/<run date>.json` (with the `rates`), `<run date>.log`, `candidates.ndjson` and `ledger.json`. A failure DMs you through `claude-notify.sh`.
+- Needs `gh`, `jq`, `claude` and a do-no-work checkout for `review-eval` and the safety check: found from a symlinked install, else set `TEAM_MINER_REPO`.
+
+Exit: 0 done or nothing to do, 1 failure, 2 config or usage error. Test: `tests/team_miner_test.sh`.
+
+</details>
+
 ### `team-status`
 
 Zero-token view of software team runs. See [Software team](team.md).
@@ -581,8 +609,8 @@ Renders, installs and removes the timers for the dispatcher and the librarian fr
 | `scheduler` | Writes |
 |---|---|
 | `systemd` | `~/.config/systemd/user/dnw-team-{dispatch,librarian}.{service,timer}`, then `daemon-reload` and `enable --now`. The dispatch timer uses `OnActiveSec` and `OnUnitActiveSec`; only the librarian timer uses `OnCalendar` with `Persistent=true`. The dispatch service sets `KillMode=process` so detached engineer runs outlive the tick |
-| `launchd` | Two plists under `~/Library/LaunchAgents` (`StartInterval` with `AbandonProcessGroup`, and `StartCalendarInterval`), bootstrapped into `gui/<uid>` |
-| `cron` | Prints two crontab lines; never edits the crontab |
+| `launchd` | Three plists under `~/Library/LaunchAgents` (`StartInterval` with `AbandonProcessGroup`, and `StartCalendarInterval`, with `Weekday` 0 for the miner), bootstrapped into `gui/<uid>` |
+| `cron` | Prints three crontab lines; never edits the crontab |
 | `auto` (default) | `launchd` on Darwin, else `systemd` when `systemctl --user` answers, else `cron` |
 
 - `print` writes to stdout and changes nothing. `status` lists the timers.

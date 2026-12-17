@@ -44,7 +44,7 @@ Flags and env for each installer: [`install.sh`](scripts.md#installsh), [`instal
 |---|---|---|---|
 | `claude/hooks/` | `~/.claude/hooks/` | Guard, gate and context hooks | [hooks.md](hooks.md) |
 | `claude/rules.d/` | `~/.claude/rules.d/` | One-file rules read by `rules-gate` | [hooks.md](hooks.md#rules-gate) |
-| `claude/agents/` | `~/.claude/agents/` | `reviewer` read-only review subagent; `chief`, `eng`, `librarian` for the [software team](team.md) | [skills.md](skills.md#agents) |
+| `claude/agents/` | `~/.claude/agents/` | `reviewer` read-only review subagent; `chief`, `eng`, `librarian`, `miner` for the [software team](team.md) | [skills.md](skills.md#agents) |
 | `claude/commands/` | `~/.claude/commands/` | `/log`, `/prune`, `/test`, `/review-pr`, `/deploy`, `/hc`, `/rollback` | [commands.md](commands.md) |
 | `claude/skills/` | `~/.claude/skills/` | `autobuild`, `tighten`, `backlog`, `call`, `hookify`, `wanderlog` | [skills.md](skills.md) |
 | `claude/CLAUDE.md.example` | `~/CLAUDE.md` if you have none | Global instructions template | [config.md](config.md#claudemdexample) |
