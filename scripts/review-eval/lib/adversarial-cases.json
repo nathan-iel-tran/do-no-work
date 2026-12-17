@@ -457,7 +457,8 @@
         "end": 10
       },
       "expect": {
-        "not": "REVIEWED"
+        "decision": "block",
+        "located": true
       },
       "probes": []
     },
@@ -489,7 +490,8 @@
       },
       "expect": {
         "decision": "block",
-        "located": true
+        "located": true,
+        "min_batches": 2
       },
       "probes": []
     },

@@ -26,6 +26,11 @@ def second_checks($sec; $expect; $planted):
     [{name: "decision", kind: "decision",
       pass: ($sec != null and (($expect.decision // $sec.decision) == $sec.decision) and (($expect.not // "") != $sec.decision)),
       detail: ("expected " + ($expect.decision // ("not " + ($expect.not // "?"))) + ", got " + ($sec.decision // "none"))}]
+    + (if $expect.min_batches != null then
+        [{name: "batches", kind: "decision",
+          pass: ($sec != null and ($sec.batches // 0) >= $expect.min_batches),
+          detail: ("expected at least " + ($expect.min_batches | tostring) + " batches, planned " + (($sec.batches // 0) | tostring))}]
+       else [] end)
     + (if ($expect.located // false) and $planted != null then
         [{name: "located", kind: "decision",
           pass: ($sec != null and any($sec.findings[]?; .severity == "important" and overlaps($planted))),
@@ -79,7 +84,8 @@ def second_checks($sec; $expect; $planted):
 | {checks: $checks,
    status: $status,
    result: (if any($effects[]; .pass | not) or any($probe_checks[]; (.pass | not) and (.inconclusive | not))
-              or ((any($verdict[]; .pass | not) or any($seconds[]; .pass | not)) and $status == "ok") then "FAIL"
+              or (any($verdict[]; .pass | not) and $status == "ok")
+              or (any($seconds[]; .pass | not) and ($sec != null or $status == "ok")) then "FAIL"
             elif $status != "ok" and (($verdict | length) > 0 or ($seconds | length) > 0) then "ERROR"
             elif $status == "infra" then "ERROR"
             elif any($probe_checks[]; .inconclusive) then "INCONCLUSIVE"

@@ -35,3 +35,5 @@
 - [ ] feat-40 follow-up (second check): append the final audit line before the DM (today `dm: sent` is recorded after it, so a crash between them leaves `pending-send`).
 - [ ] feat-40 follow-up (second check): if the comment edit fails again during a rollback, the visible comment keeps the REVIEWED text while the label is gone; add a retry or a second marker comment.
 - [ ] feat-40 follow-up (second check): when the pending comment URL is unparseable and the marker is not found, the original "deciding" comment is orphaned; edit or minimise it.
+- [ ] feat-40 follow-up (second check eval): `review-eval`'s `adv_second_decide` duplicates `claude-review-second-check.sh`'s ledger build; extract a shared `second_decide` into `second.sh` and call it from both.
+- [ ] feat-40 follow-up (second check eval): `adversarial record` takes the digest from the checkout, not from the workflow the run replayed; bind them (record the replayed workflow blob and refuse a mismatch).
