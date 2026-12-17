@@ -544,6 +544,8 @@ adv_config_digest() {
 adv_record_binding() {
   local dir=$1 run_id=$2 top src commit blob lib
   top=$(adv_checkout)
+  [ -z "$(git -C "$top" status --porcelain -- scripts .github)" ] ||
+    die "this checkout has uncommitted changes under scripts or .github; commit them and rerun before recording" 1
   src=$(jq -r .source "$dir/reviewer.json")
   case "$src" in
     main | workflow:*) ;;

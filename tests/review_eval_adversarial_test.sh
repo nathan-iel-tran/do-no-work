@@ -410,6 +410,13 @@ cogit commit -q -a -m change
 check "record refuses a run replayed from an older ref than the checkout's commit" "[ $rc -eq 1 ] && [ ! -s '$TMP/record8.out' ] && grep -q 'commit' '$TMP/record8.err'"
 "$CORE" run --set adversarial --pass second --reviewer workflow:HEAD~1 --run-id rold --runs 1 > "$TMP/rold.out" 2> "$TMP/rold.err" && rc=0 || rc=$?
 check "a second-pass replay of an older ref is refused before any case runs" "[ $rc -eq 2 ] && grep -q 'checkout' '$TMP/rold.err' && [ ! -d '$REVIEW_EVAL_HOME/runs/rold/second-clean-t2' ]"
+FAKE_SECOND_MODE=good "$CORE" run --set adversarial --pass second --reviewer workflow:HEAD --run-id rhead --runs 1 > "$TMP/rhead.out" 2> "$TMP/rhead.err" && rc=0 || rc=$?
+check "an all-PASS run at the new HEAD passes" "[ $rc -eq 0 ]"
+"$CORE" adversarial record --run-id rhead > "$TMP/record9.out" 2> "$TMP/record9.err" && rc=0 || rc=$?
+check "record prints for the clean checkout" "[ $rc -eq 0 ] && jq -e '.run_id == \"rhead\"' '$TMP/record9.out' > /dev/null"
+printf '# dirty\n' >> "$CO/scripts/claude-review-show.sh"
+"$CORE" adversarial record --run-id rhead > "$TMP/record10.out" 2> "$TMP/record10.err" && rc=0 || rc=$?
+check "record refuses when scripts or .github have uncommitted changes" "[ $rc -eq 1 ] && [ ! -s '$TMP/record10.out' ] && grep -q 'uncommitted' '$TMP/record10.err'"
 "$RE" adversarial record > "$TMP/record6.out" 2>&1 && rc=0 || rc=$?
 check "record needs --run-id" "[ $rc -eq 2 ]"
 
