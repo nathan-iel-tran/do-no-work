@@ -35,6 +35,13 @@ Files: `tests/team_status_test.sh`, `bin/team-status`.
 - [x] 5.1 Tests: `answered` ranks after `question` and shows its question; `answered=<a> escalated=<e>`; the seven-day line counts only recent entries and is absent without entries; `--json` carries `chief_log`; `gh` and `claude` never called
 - [x] 5.2 Implement the rank, detail, counts and summary line
 
+## 5a. Review fixes
+Files: `tests/team_chief_answer_test.sh`, `bin/team-dispatch`, `docs/`, this change.
+- [x] 5a.1 Tests: the fake `claude` prints the real envelope (`structured_output` object, prose `result`); prose result with valid `structured_output` answers; valid JSON only in `result`, null or string `structured_output` escalate. Implement `chief_envelope` on `structured_output`; paste a real envelope's keys into the PR Proof
+- [x] 5a.2 Tests: hostile answer and hostile reason defanged in the comment, `answer_text`, `answer.md` and `chief_log`. Implement `neutralise` in `post_chief_answer` and `post_question`
+- [x] 5a.3 Tests: answer copying 40+ characters or a line of `chief.md` or the memory index escalates on a public repo, is posted on a private repo, escalates when the visibility lookup fails; a copying reason is withheld. Implement `chief_guard_public_text`
+- [x] 5a.4 Tests: a posted answer or question that cannot be recorded leaves the URL and cause in the run log and tick log and a `needs-human` comment naming the URL. Implement `unrecorded`
+
 ## 6. Docs, release notes and checks
 Files: `docs/team.md`, `docs/config.md`, `docs/scripts.md`, `docs/skills.md`, `docs/REFERENCE.md`, `docs/install.md`, `README.md`, `changelog.d/feat-45.md`, `TODO.md`, `PLAN.md`, this `tasks.md`.
 - [x] 6.1 `docs/team.md` question flow, labels and security model; `docs/config.md` keys; `docs/scripts.md` `team-dispatch` and `team-status` cards; `docs/skills.md` `chief-answer` card; catalogue counts in `docs/REFERENCE.md`, `docs/install.md` and `README.md`; the question box of `docs/diagrams/software-team*` (the HTML sources and exported SVGs, label text only) and the alt text in `docs/diagrams.md`

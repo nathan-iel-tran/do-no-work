@@ -234,9 +234,9 @@ Headless chief-of-staff pass that answers or escalates one engineer question. St
 
 - No tools and no MCP servers: its whole input is standard input. Model: sonnet. Turn limit 4 (the JSON schema takes extra turns), run from an empty directory.
 - Your `chief.md` is the only trusted part. The question, the issue, the engineer's `HANDOFF.md`, the repo's `CLAUDE.md`, matching lessons and your memory index are fenced untrusted data.
-- Replies with one JSON object, `{"decision":"answer","answer":"...","reason":""}` or `{"decision":"escalate","answer":"","reason":"..."}`. The script validates it; anything else is an escalation.
+- Replies with one JSON object, `{"decision":"answer","answer":"...","reason":""}` or `{"decision":"escalate","answer":"","reason":"..."}`, read from the envelope's `structured_output`. The script validates it; anything else is an escalation.
 - Answers only what the repo's rules, the issue, the lessons or your instructions settle with confidence. Escalates product, design, scope and client decisions, money, credentials, production deploys, guard hooks and review workflows, deleting data, work beyond the issue and anything it is unsure of.
-- Its answer is a public issue comment: it is told never to repeat secrets or private notes.
+- Its answer is a public issue comment: it is told never to repeat secrets or private notes, and the script defangs mentions and links and refuses to post text copied from `chief.md` or the memory index on a repo that is not private.
 
 </details>
 

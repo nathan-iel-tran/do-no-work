@@ -35,6 +35,8 @@ CHIEF_CLIP_LESSONS=6000
 CHIEF_CLIP_MEMORY=6000
 CHIEF_MEMORY_LINES=80
 CHIEF_LESSON_MAX=8
+CHIEF_LEAK_RUN=40
+CHIEF_LEAK_LINE=8
 CHIEF_SCHEMA='{"type":"object","properties":{"decision":{"type":"string","enum":["answer","escalate"]},"answer":{"type":"string"},"reason":{"type":"string"}},"required":["decision","answer","reason"],"additionalProperties":false}'
 CHIEF_TOPICS='credentials|(password|passphrase|credential|secret|api[ _-]?key|private[ _-]?key|access[ _-]?token)s?
 production|(production|prod) (deploy|release|database|db|environment)|(deploy|release)(ing)? to prod(uction)?
@@ -55,6 +57,17 @@ $0 == "---" { done = 1; exit }
   for (i = 1; i <= n; i++) if (a[i] == want) hit = 1
 }
 END { if (done && hit && !stale) printf "%s\t%s\n", v, FILENAME }
+'
+LEAK_AWK='
+function norm(t) { t = tolower(t); gsub(/[ \t\r]+/, " ", t); sub(/^ /, "", t); sub(/ $/, "", t); return t }
+function bare(t) { sub(/^[-*#>+ ]+/, "", t); return t }
+NR == FNR { n = norm($0); priv = priv (priv == "" ? "" : " ") n; n = bare(n); if (length(n) >= line_min) lines[++count] = n; next }
+{ ans = ans (ans == "" ? "" : " ") norm($0) }
+END {
+  for (i = 1; i <= count; i++) if (index(ans, lines[i])) exit 1
+  last = length(ans) - run + 1
+  for (i = 1; i <= last; i++) if (index(priv, substr(ans, i, run))) exit 1
+}
 '
 ISSUE_TEXT_QUERY='query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { title body lastEditedAt } } }'
 
@@ -571,15 +584,15 @@ chief_envelope() {
   local verdict
   verdict="$(jq -r 'if type != "object" or .type != "result" then "envelope"
     elif .is_error != false or .subtype != "success" then "error \(.subtype // "unknown")"
-    elif (.result | type) != "string" then "envelope" else "ok" end' "$CHIEF_DIR/out.json" 2>/dev/null)" || verdict=envelope
+    elif .structured_output == null then "unstructured" else "ok" end' "$CHIEF_DIR/out.json" 2>/dev/null)" || verdict=envelope
   case "$verdict" in
     ok) ;;
     error*) CHIEF_REASON="claude reported an error (${verdict#error })"; return 1 ;;
+    unstructured) CHIEF_REASON="the chief answer pass returned no structured_output"; return 1 ;;
     *) CHIEF_REASON="the chief answer pass printed something that is not a claude result"; return 1 ;;
   esac
-  jq -r '.result' "$CHIEF_DIR/out.json" >"$CHIEF_DIR/result.txt" || { CHIEF_REASON="cannot read the pass result"; return 1; }
-  if ! jq -s -c 'if length == 1 then .[0] else error("not one value") end' "$CHIEF_DIR/result.txt" >"$CHIEF_DIR/reply.json" 2>/dev/null ||
-    ! jq -e '(keys | sort) == ["answer","decision","reason"] and (.decision == "answer" or .decision == "escalate")
+  jq -c '.structured_output' "$CHIEF_DIR/out.json" >"$CHIEF_DIR/reply.json" || { CHIEF_REASON="cannot read the pass reply"; return 1; }
+  if ! jq -e 'type == "object" and (keys | sort) == ["answer","decision","reason"] and (.decision == "answer" or .decision == "escalate")
       and (.answer | type == "string") and (.reason | type == "string")' "$CHIEF_DIR/reply.json" >/dev/null 2>&1; then
     CHIEF_REASON="the reply was not the expected JSON object with decision, answer and reason"
     return 1
@@ -618,6 +631,54 @@ chief_validate() {
   CHIEF_REASON="${reason:-no reason given}"
 }
 
+neutralise() {
+  local z=$'\342\200\213'
+  sed -E \
+    -e "s/@([A-Za-z0-9_])/@${z}\\1/g" \
+    -e "s/#([0-9])/#${z}\\1/g" \
+    -e "s/([Gg][Hh])-([0-9])/\\1-${z}\\2/g" \
+    -e "s,://,:${z}//,g" \
+    -e "s/(^|[^A-Za-z0-9])([Ww][Ww][Ww])\\./\\1\\2${z}./g" \
+    -e "s/\\]\\(/]${z}(/g" \
+    -e "s/</<${z}/g"
+}
+
+chief_repo_private() {
+  local repo="$1"
+  if ! gh_run repo view "$repo" --json visibility --jq .visibility; then
+    team_log "$repo: cannot read the repo visibility, treating it as public: $GH_ERR"
+    return 1
+  fi
+  [ "$GH_OUT" = PRIVATE ]
+}
+
+chief_copies_private() {
+  local text="$1" src rc
+  for src in "$TEAM_CONFIG_DIR/chief.md" "$CHIEF_DIR/memory.full"; do
+    [ -s "$src" ] || continue
+    rc=0
+    LC_ALL=C awk -v run="$CHIEF_LEAK_RUN" -v line_min="$CHIEF_LEAK_LINE" "$LEAK_AWK" "$src" "$text" || rc=$?
+    [ "$rc" -eq 0 ] || return "$rc"
+  done
+}
+
+chief_guard_public_text() {
+  local repo="$1" rc=0
+  chief_repo_private "$repo" && return 0
+  if [ "$CHIEF_DECISION" = answer ]; then
+    chief_copies_private "$CHIEF_DIR/answer.txt" || rc=$?
+    case "$rc" in
+      0) return 0 ;;
+      1) CHIEF_REASON="the answer copied text from your private notes, so it was not posted to a public repo" ;;
+      *) CHIEF_REASON="the answer could not be checked against your private notes, so it was not posted to a public repo" ;;
+    esac
+    CHIEF_DECISION=escalate
+    return 0
+  fi
+  printf '%s\n' "$CHIEF_REASON" >"$CHIEF_DIR/reason.txt"
+  chief_copies_private "$CHIEF_DIR/reason.txt" || CHIEF_REASON="the reason copied text from your private notes and was withheld"
+}
+
 chief_usage() {
   local key="$1" line
   line="$(jq -r '"in=\((.usage.input_tokens // 0) + (.usage.cache_creation_input_tokens // 0) + (.usage.cache_read_input_tokens // 0)) out=\(.usage.output_tokens // 0) cost=\(.total_cost_usd // "unknown")"' "$CHIEF_DIR/out.json" 2>/dev/null)" || return 0
@@ -636,6 +697,7 @@ chief_consult() {
   if chief_run; then
     chief_validate || :
     chief_usage "$key"
+    chief_guard_public_text "$repo"
   fi
   [ "$CHIEF_DECISION" = answer ] || [ -n "$CHIEF_REASON" ] || CHIEF_REASON="no reason given"
 }
@@ -644,10 +706,19 @@ question_comment_id() {
   printf '%s\n' "$1" | sed -nE 's|^.*#issuecomment-([0-9]+)$|\1|p' | tail -n 1
 }
 
+unrecorded() {
+  local key="$1" what="$2" url="$3" detail="$4"
+  printf '== %s %s posted at %s but not recorded: %s\n' "$(now)" "$what" "$url" "$detail" >>"$RUNS/$key.log" ||
+    err "$key: cannot log the posted $what URL $url"
+  err "$key: $what posted at $url but not recorded: $detail"
+  FAIL_REASON="cannot record the $what, already posted at $url"
+}
+
 post_question() {
-  local key="$1" repo="$2" asked="$3" n cid
+  local key="$1" repo="$2" asked="$3" n cid url rec_err
   n="$(rec_get "$key" '.issue')" || { FAIL_REASON="cannot read the run record"; return 1; }
   ensure_label "$repo" question || { FAIL_REASON="cannot create the question label"; return 1; }
+  CHIEF_REASON="$(printf '%s\n' "$CHIEF_REASON" | neutralise)" || { FAIL_REASON="cannot defang the chief reason"; return 1; }
   {
     printf '## team question\n\n'
     cat "$SCRATCH/question.txt"
@@ -658,6 +729,7 @@ post_question() {
     FAIL_REASON="cannot post the question: $GH_ERR"
     return 1
   fi
+  url="$(printf '%s\n' "$GH_OUT" | tail -n 1)"
   cid="$(question_comment_id "$GH_OUT")"
   if [ -z "$cid" ]; then
     FAIL_REASON="cannot read the question comment id from: $(clean "$GH_OUT" 100)"
@@ -667,21 +739,22 @@ post_question() {
     FAIL_REASON="cannot mark the issue question: $GH_ERR"
     return 1
   fi
-  team_record "$key" '.status = "question" | .questions = $q | .question = $t | .question_comment = $c | .ended = $e
+  if ! rec_err="$(team_record "$key" '.status = "question" | .questions = $q | .question = $t | .question_comment = $c | .ended = $e
       | (if $why == "" then . else .chief_log = ((.chief_log // []) + [{at: $e, outcome: "escalated", reason: $why}]) end)' \
-    --argjson q "$((asked + 1))" --arg t "$(clean "$(cat "$SCRATCH/question.txt")" 300)" --argjson c "$cid" --arg e "$(now)" --arg why "$CHIEF_REASON" || {
-    FAIL_REASON="cannot record the question"
+    --argjson q "$((asked + 1))" --arg t "$(clean "$(cat "$SCRATCH/question.txt")" 300)" --argjson c "$cid" --arg e "$(now)" --arg why "$CHIEF_REASON" 2>&1)"; then
+    unrecorded "$key" question "$url" "$(clean "$rec_err" 300)"
     return 1
-  }
+  fi
   team_log "$key: question $((asked + 1)) of $QUESTION_CAP posted on $repo#$n"
 }
 
 post_chief_answer() {
-  local key="$1" repo="$2" asked="$3" n cid
+  local key="$1" repo="$2" asked="$3" n cid rec_err
   n="$(rec_get "$key" '.issue')" || { FAIL_REASON="cannot read the run record"; return 1; }
+  neutralise <"$CHIEF_DIR/answer.txt" >"$CHIEF_DIR/answer.safe" || { FAIL_REASON="cannot defang the chief answer"; return 1; }
   {
     printf '## team answer (chief)\n\n'
-    cat "$CHIEF_DIR/answer.txt"
+    cat "$CHIEF_DIR/answer.safe"
     printf '\n'
   } >"$SCRATCH/chief-answer.md" || { FAIL_REASON="cannot write the chief answer comment"; return 1; }
   if ! gh_run issue comment "$n" -R "$repo" --body-file "$SCRATCH/chief-answer.md"; then
@@ -693,13 +766,13 @@ post_chief_answer() {
     FAIL_REASON="cannot read the chief answer comment id from: $(clean "$GH_OUT" 100)"
     return 1
   fi
-  team_record "$key" '.status = "answered" | .questions = $q | .question = $t | .answer_comment = $c | .answer_text = $a | .ended = $e
+  if ! rec_err="$(team_record "$key" '.status = "answered" | .questions = $q | .question = $t | .answer_comment = $c | .answer_text = $a | .ended = $e
       | .chief_log = ((.chief_log // []) + [{at: $e, outcome: "answered", comment: $c}])' \
     --argjson q "$((asked + 1))" --arg t "$(clean "$(cat "$SCRATCH/question.txt")" 300)" --argjson c "$cid" \
-    --arg a "$(cat "$CHIEF_DIR/answer.txt")" --arg e "$(now)" || {
-    FAIL_REASON="cannot record the chief answer"
+    --arg a "$(cat "$CHIEF_DIR/answer.safe")" --arg e "$(now)" 2>&1)"; then
+    unrecorded "$key" "chief answer" "$(printf '%s\n' "$GH_OUT" | tail -n 1)" "$(clean "$rec_err" 300)"
     return 1
-  }
+  fi
   team_log "$key: question $((asked + 1)) of $QUESTION_CAP answered by the chief on $repo#$n"
 }
 
