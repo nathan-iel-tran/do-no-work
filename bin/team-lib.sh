@@ -1075,15 +1075,16 @@ _team_knowledge_mcp() {
 }
 
 team_knowledge_probe() {
-  local name rc=0
+  local name rc=0 limit
   _team_need_cfg || return 2
   name="$(team_cfg .knowledge.search_mcp)" || return 2
   if [ -z "$name" ]; then
     echo "search_mcp is not set" >&2
     return 1
   fi
+  limit="$(_team_deadline_limit "${TEAM_KNOWLEDGE_PROBE_TIMEOUT:-2}")" || return 3
   _TK_DIR="$(mktemp -d)" || return 2
-  { _team_knowledge_endpoint "$name" && _team_knowledge_open "${TEAM_KNOWLEDGE_PROBE_TIMEOUT:-2}"; } || rc=$?
+  { _team_knowledge_endpoint "$name" && _team_knowledge_open "$limit"; } || rc=$?
   [ "$rc" -eq 0 ] || echo "$_TK_REASON" >&2
   rm -rf "$_TK_DIR"
   return "$rc"
@@ -1181,17 +1182,18 @@ team_knowledge_search() {
 }
 
 _team_knowledge_search_state() {
-  local name reason
+  local name reason rc=0
   name="$(team_cfg .knowledge.search_mcp)" || return 2
   if [ -z "$name" ]; then
     echo "search: not configured (team-knowledge search greps read_paths)"
     return 0
   fi
-  if reason="$(team_knowledge_probe 2>&1)"; then
-    echo "search: $name answers"
-    return 0
-  fi
-  echo "search: $name not reachable ($reason); team-knowledge search falls back to grep over read_paths"
+  reason="$(team_knowledge_probe 2>&1)" || rc=$?
+  case "$rc" in
+    0) echo "search: $name answers" ;;
+    3) echo "search: $name not checked this run (time budget spent)" ;;
+    *) echo "search: $name not reachable ($reason); team-knowledge search falls back to grep over read_paths" ;;
+  esac
 }
 
 team_knowledge_status() {

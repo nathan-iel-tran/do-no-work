@@ -759,6 +759,37 @@ check "deadline: TEAM_CHIEF_HOOK_DEADLINE shortens the budget" test "$SECONDS" -
 write_cfg "$CFG"
 reset_labels
 
+echo "-- chief hook: knowledge probe under the deadline"
+python3 - "$TMP/hang.port" <<'PY' &
+import socket, sys, time
+s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(16)
+open(sys.argv[1], "w").write(str(s.getsockname()[1]))
+conns = []
+while True:
+    conns.append(s.accept()[0])
+PY
+HANG_PID=$!
+until [ -s "$TMP/hang.port" ]; do sleep 0.1; done
+write_cfg "$(jq -c --arg n notes-search '. + {knowledge: {search_mcp: $n}}' <<<"$CFG")"
+printf '%s\n' "{\"mcpServers\":{\"notes-search\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:$(cat "$TMP/hang.port")/mcp\"}}}" >"$HOME/.claude.json"
+reset_labels
+SECONDS=0
+GH_SLEEP=3 run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "knowledge deadline: a hung search server with slow gh stays under 14s" test "$SECONDS" -lt 14
+check "knowledge deadline: a hung search server still emits session JSON" valid_session_start
+check "knowledge deadline: a hung search server keeps chief.md" has "$C" "CHIEF-MARKER first line"
+check "knowledge deadline: the search line is present" has "$C" "search: notes-search"
+run_hook "$CHIEF" "$(start_input startup chief)" TEAM_CHIEF_HOOK_DEADLINE=0
+C="$(ctx)"
+check "knowledge deadline: no time left skips the probe" has "$C" "search: notes-search not checked this run (time budget spent)"
+check "knowledge deadline: the skip still emits chief.md" has "$C" "CHIEF-MARKER first line"
+kill "$HANG_PID" 2>/dev/null || :
+wait "$HANG_PID" 2>/dev/null || :
+rm -f "$HOME/.claude.json"
+write_cfg "$CFG"
+reset_labels
+
 echo "-- settings example wiring"
 check "settings example still parses" jqt . "$EXAMPLE"
 check "SessionStart runs team-chief-context.sh with matcher startup|clear|compact" jqt \

@@ -13,6 +13,8 @@
 
 - [x] 2.5 Tests: three slow wildcard owners and an everything-slow `gh` stay under the 15s timeout and still emit `chief.md`, config and the board; `TEAM_CHIEF_HOOK_DEADLINE` shortens the budget
 - [x] 2.6 Implement the hook-wide deadline in `team_gh_timed` (per-call cap is the smaller of its limit and the time left; under one second left refuses the call) and make the labels budget part of it
+- [x] 2.7 Tests: a search server that accepts and never answers, with slow `gh`, keeps the hook under 14s and emits valid JSON; no time left skips the probe with `not checked this run`
+- [x] 2.8 Put the knowledge probe under the deadline and default the deadline to 11s
 
 ## 3. Chief prompt
 - [x] 3.1 Tests: `## Assumptions` in the body template, default from patterns, notes and search, assumptions told in one line, ask-first exceptions, someone else's issue still needs the owner, `ready` never on an epic, the no-ask default scoped to issues the chief writes with the carve-out text
