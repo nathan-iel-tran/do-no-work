@@ -41,3 +41,4 @@
 - [ ] feat-40 follow-up (second check): when the pending comment URL is unparseable and the marker is not found, the original "deciding" comment is orphaned; edit or minimise it.
 - [ ] feat-49 follow-up: `team-chief-context` lists the in-scope repos twice per start (`labels` and `verify coverage` each run `gh repo list` per wildcard owner); share one enumeration between the two sections.
 - [ ] feat-40 follow-up (second check eval): `review-eval`'s `adv_second_decide` duplicates `claude-review-second-check.sh`'s ledger build; extract a shared `second_decide` into `second.sh` and call it from both.
+- [ ] fix-42 follow-up: `kill_tree` KILL escalation after 2s can still print "Killed: 9" on bash 3.2 for a TERM-ignoring drive; the wrapper only covers the TERM path.
