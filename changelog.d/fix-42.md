@@ -1,1 +1,1 @@
-Fix the flaky macOS bash 3.2 test: a drive killed by the timeout no longer reports its termination as a shell job on stderr. The drive runs under a wrapper that exits normally, the parent records (rather than loses) a TERM during the fork, and the test shows the stderr it saw.
+Fix the flaky macOS bash 3.2 test: the drive and its timeout watcher now run inside one background subshell whose stderr is the step log, so a timeout kill is reported there and never on dnw-verify's stderr. The test shows the stderr it saw.

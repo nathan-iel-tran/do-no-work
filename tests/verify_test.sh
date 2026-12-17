@@ -43,13 +43,7 @@ cat >"$TMP/fakebin/sleep" <<'FAKE'
 [ ! -f "$CTL/instant-timeout" ] || [ "$1" != 99 ] || exit 0
 exec /bin/sleep "$@"
 FAKE
-REAL_MKFIFO="$(command -v mkfifo)"
-cat >"$TMP/fakebin/mkfifo" <<FAKE
-#!/bin/bash
-$REAL_MKFIFO "\$@" || exit 1
-[ ! -f "\$CTL/term-in-fork-window" ] || kill -TERM "\$PPID"
-FAKE
-chmod +x "$TMP/fakebin/cp" "$TMP/fakebin/mv" "$TMP/fakebin/sleep" "$TMP/fakebin/mkfifo"
+chmod +x "$TMP/fakebin/cp" "$TMP/fakebin/mv" "$TMP/fakebin/sleep"
 export PATH="$TMP/fakebin:$PATH"
 
 SKILL_REL=.claude/skills/verify-app
@@ -512,15 +506,25 @@ check "cleanup ran once on interrupt" eq "$(count_trace cleanup)" 1
 check "no receipt for an interrupted run" no_receipt
 check "the drive's child is gone after an interrupt" bash -c '! kill -0 "$(cat "$1/child.pid")" 2>/dev/null' _ "$CTL"
 
-echo "-- TERM at the fork window"
+echo "-- group-directed TERM"
 new_repo
-touch "$CTL/term-in-fork-window"
-run --feature "term at fork"
-check "a TERM during the drive fork is not lost (exit 143)" eq "$RC" 143
-check "a TERM during the drive fork still runs cleanup once" eq "$(count_trace cleanup)" 1
-check "a TERM during the drive fork leaves no receipt" no_receipt
-check "a TERM during the drive fork never starts the drive" eq "$(count_trace drive-main)" 0
-rm -f "$CTL/term-in-fork-window"
+touch "$CTL/sleep-drive"
+set -m
+(cd "$RD" && exec "$VERIFY" --feature "group term") >"$TMP/grp.out" 2>"$TMP/grp.err" &
+gpid=$!
+set +m
+n=0
+while [ ! -s "$CTL/drive.pid" ] && [ "$n" -lt 100 ]; do
+  sleep 0.1
+  n=$((n + 1))
+done
+kill -TERM -- "-$gpid"
+RC=0
+wait "$gpid" || RC=$?
+check "a group-directed TERM exits 143" eq "$RC" 143
+check "a group-directed TERM runs cleanup once" eq "$(count_trace cleanup)" 1
+check "a group-directed TERM leaves no receipt" no_receipt
+check "a group-directed TERM leaves no drive child" bash -c '! kill -0 "$(cat "$1/child.pid")" 2>/dev/null' _ "$CTL"
 
 echo "-- documentation states the limit"
 TEAM_DOC="$(cat "$REPO/docs/team.md")"

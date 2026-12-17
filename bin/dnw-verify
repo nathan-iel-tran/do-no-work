@@ -26,8 +26,6 @@ FAILED=0
 GATE=""
 STEP_STATUS=""
 RUNNING_PID=""
-WATCHER_PID=""
-PENDING_SIG=""
 CLEANUP_STARTED=0
 COPIED=0
 
@@ -219,40 +217,28 @@ kill_tree() {
 }
 
 run_bounded() {
-  local log="$1" script="$2" rc=0 flag="$SCRATCH/timed-out"
-  rm -f "$flag"
-  local ready="$SCRATCH/ready" rc_wait=0
-  PENDING_SIG=""
-  trap 'PENDING_SIG=143' TERM
-  rm -f "$ready"
-  mkfifo "$ready" || die 2 "cannot create the ready pipe"
+  local log="$1" script="$2" rc=0
   (
-    trap 'exit 143' TERM
-    echo ready >"$ready"
-    (cd "$ROOT" && exec "$script")
-    exit $?
+    flag="$SCRATCH/timed-out"
+    rm -f "$flag"
+    (cd "$ROOT" && exec "$script") </dev/null &
+    drive=$!
+    (
+      sleep "$TIMEOUT"
+      : >"$flag"
+      kill_tree "$drive"
+    ) >/dev/null 2>&1 &
+    watcher=$!
+    disown "$watcher"
+    drive_rc=0
+    wait "$drive" || drive_rc=$?
+    kill_tree "$watcher"
+    if [ -e "$flag" ]; then exit 124; fi
+    exit "$drive_rc"
   ) >"$log" 2>&1 </dev/null &
   RUNNING_PID=$!
-  {
-    until read -r _ <&3; do
-      rc_wait=$?
-      [ "$rc_wait" -gt 128 ] || die 2 "cannot read the ready pipe"
-    done
-  } 3<>"$ready"
-  trap 'on_signal 143' TERM
-  [ -z "$PENDING_SIG" ] || on_signal "$PENDING_SIG"
-  (
-    sleep "$TIMEOUT"
-    : >"$flag"
-    kill_tree "$RUNNING_PID"
-  ) >/dev/null 2>&1 &
-  WATCHER_PID=$!
-  disown "$WATCHER_PID"
   { wait "$RUNNING_PID"; } 2>/dev/null || rc=$?
-  kill_tree "$WATCHER_PID"
   RUNNING_PID=""
-  WATCHER_PID=""
-  if [ -e "$flag" ]; then return 124; fi
   return "$rc"
 }
 
@@ -367,7 +353,6 @@ run_sequence() {
 on_signal() {
   local code="$1" f="$ROOT/$SKILL/scripts/cleanup.sh"
   trap '' INT TERM HUP
-  [ -z "$WATCHER_PID" ] || kill_tree "$WATCHER_PID"
   [ -z "$RUNNING_PID" ] || kill_tree "$RUNNING_PID"
   if [ "$CLEANUP_STARTED" -eq 0 ] && [ -e "$f" ]; then
     CLEANUP_STARTED=1
