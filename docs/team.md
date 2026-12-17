@@ -24,7 +24,7 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 
 | Role | Started by | Does | Idle cost |
 |---|---|---|---|
-| `chief` | You: `claude --agent chief` | Talks with you, files issues, marks buildable ones `ready`, groups cross-repo work under an `epic`, looks up and updates your notes. Writes no code | none |
+| `chief` | You: `claude --agent chief` | Talks with you, reads repos from GitHub's default branch (never a local clone), files issues, marks buildable ones `ready`, groups cross-repo work under an `epic`, looks up and updates your notes. Writes no code | none |
 | `chief-answer` | `team-dispatch`, when an engineer asks a question | One bounded pass with no tools that answers the question from your `chief.md`, the repo's rules and lessons, or escalates it to you | none |
 | `eng` | [`team-dispatch`](scripts.md#team-dispatch) | One issue, one headless run in its own worktree, ends with a PR with a `## Proof` (a verify receipt when the repo has a verify skill) and a `## Lessons` section | none |
 | `reviewer` | `team-dispatch`, only in repos with no CI review | One review comment on the new PR | none |
