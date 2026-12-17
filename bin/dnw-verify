@@ -228,9 +228,9 @@ run_bounded() {
     kill_tree "$RUNNING_PID"
   ) >/dev/null 2>&1 &
   WATCHER_PID=$!
+  disown "$WATCHER_PID"
   { wait "$RUNNING_PID"; } 2>/dev/null || rc=$?
   kill_tree "$WATCHER_PID"
-  { wait "$WATCHER_PID"; } 2>/dev/null || true
   RUNNING_PID=""
   WATCHER_PID=""
   if [ -e "$flag" ]; then return 124; fi
