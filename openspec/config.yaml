@@ -14,8 +14,11 @@ context: |
   Layout:
     install.sh, install.ps1        installers; install.ps1 runs install.sh --copy through Git Bash
     bin/                           CLI scripts, installed to ~/.local/bin (dnw-apply, dnw-doctor,
-                                   ci-wait, fleet, safe-worktree-remove, repo-bootstrap,
+                                   dnw-drive, ci-wait, fleet, safe-worktree-remove, repo-bootstrap,
                                    review-pin-bump, ...)
+    drive/                         the browser-driving engine behind bin/dnw-drive (Node ES modules,
+                                   package.json, package-lock.json, node:test suites), installed to
+                                   ~/.local/share/do-no-work/drive; its node_modules is never in the repo
     claude/hooks/*.sh              Claude Code hooks, installed to ~/.claude/hooks
     claude/commands, agents        installed to ~/.claude/commands and ~/.claude/agents
     claude/skills/<name>/          installed whole (or per file when the overlay touches the skill)
@@ -32,10 +35,17 @@ context: |
     Scripts:  bash with `#!/bin/bash`, jq, gh, git. Must run on bash 3.2 and BSD userland (macOS)
               as well as GNU (tests/portability_test.sh scans for the known breakers).
     Windows:  Windows PowerShell (install.ps1) delegating to Git Bash; files are copied, not linked.
+    Node:     drive/ only, never the bash tools: Node 22.12+ ES modules, Playwright used as a library
+              (not @playwright/test), tests with node:test. Packages are pinned exactly in
+              drive/package-lock.json and installed outside the repo by `dnw-drive setup`
+              (npm ci --ignore-scripts); no package is imported outside drive/src/runtime-deps.mjs.
     CI:       GitHub-hosted runners only, because the repo is public: ubuntu-latest and macos-latest
-              run the tests, windows-latest runs install.ps1 -NoDeps into a throwaway home, plus gitleaks.
+              build the drive runtime (cached by drive/package-lock.json) and run the tests,
+              windows-latest runs install.ps1 -NoDeps into a throwaway home, then dnw-drive setup and
+              doctor, plus gitleaks.
     Tests:    no framework. Each tests/*_test.sh builds a throwaway HOME or repo, stubs gh/curl with
               a fake binary on PATH, prints "ok" / "FAIL" lines and exits non-zero on any FAIL.
+              drive/test/*.test.mjs use node:test and run through a tests/drive_*_test.sh wrapper.
 
   Test commands:
     - ./tests/run-all.sh                 everything CI runs (also --list, --only <glob>)

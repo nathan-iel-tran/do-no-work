@@ -1,0 +1,1 @@
+Add `team-miner`: a zero-token collector plus one tool-less `claude -p --agent miner` pass that turns corrections seen twice (transcripts, review comments, reverts, blocked runs) into draft `correction` issues for `/correct`, public-safe.

@@ -59,6 +59,30 @@ check "installed hook links to repo" "[ \"\$(readlink '$home2/.claude/hooks/auto
 out="$(HOME="$home2" DOTFILES_OVERLAY="$ovm" "$REPO/bin/dnw-doctor" </dev/null || true)"
 check "doctor reports ignored overlay hook" "has '^warn +overlay +ignored: claude/hooks/autonomy-gate.sh \\(not overlayable\\)'"
 
+echo "-- an overlay cannot replace the engine's lockfile"
+home5="$(mktemp -d)"
+ovd="$(mktemp -d)"
+mkdir -p "$ovd/drive/src"
+echo '{"overlay": true}' > "$ovd/drive/package-lock.json"
+echo 'export {}' > "$ovd/drive/src/extra.mjs"
+errf="$(mktemp)"
+out="$(HOME="$home5" DOTFILES_OVERLAY="$ovd" "$REPO/scripts/install-manifest.sh" "$REPO" 2>"$errf")"
+check "manifest warns naming the overlay lockfile" "grep -q 'install-manifest: ignoring overlay/drive/package-lock.json (not overlayable); using the repo file' '$errf'"
+check "manifest warns for every overlay engine file" "grep -q 'ignoring overlay/drive/src/extra.mjs (not overlayable)' '$errf'"
+check "manifest emits the repo engine directory only" "has '^$REPO/drive.$home5/.local/share/do-no-work/drive.repo\$' && ! has 'overlay\$'"
+for mode in "" --copy; do
+  home5="$(mktemp -d)"
+  HOME="$home5" DOTFILES_OVERLAY="$ovd" GIT_NAME=T GIT_EMAIL=t@example.com DOTFILES_SKIP_UPSTREAM=1 \
+    "$REPO/install.sh" --no-deps $mode >/dev/null 2>&1 </dev/null
+  check "installed engine keeps the repo lockfile${mode:+ ($mode)}" "cmp -s '$REPO/drive/package-lock.json' '$home5/.local/share/do-no-work/drive/package-lock.json' && [ ! -e '$home5/.local/share/do-no-work/drive/src/extra.mjs' ]"
+done
+out="$(env -u DNW_DRIVE_HOME -u DNW_DRIVE_ENGINE HOME="$home5" DOTFILES_OVERLAY="$ovd" "$REPO/bin/dnw-doctor" </dev/null || true)"
+check "doctor reports the ignored engine file" "has '^warn +overlay +ignored: drive/package-lock.json \\(not overlayable\\)'"
+echo '# local edit' >> "$home5/.local/share/do-no-work/drive/package.json"
+ovs2="$(mktemp -d)/ov"
+out="$(HOME="$home5" DOTFILES_OVERLAY="$ovs2" "$REPO/install.sh" --seed-overlay 2>&1 </dev/null)"
+check "seeding skips an edited engine file" "has 'skip \\(not overlayable\\): drive/package.json' && [ ! -e '$ovs2/drive/package.json' ]"
+
 echo "-- doctor provenance staleness (temp repo copy)"
 cp_repo="$(mktemp -d)/repo"
 mkdir -p "$cp_repo"
