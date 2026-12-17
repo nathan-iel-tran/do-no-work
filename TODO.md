@@ -34,3 +34,6 @@
 - [ ] feat-46 follow-up: feat-45's `chief-answer` agent calls `team_knowledge_search` from `bin/team-lib.sh` and fences its output with `team_fenced_file`; it must not read the staging file as an answer.
 - [ ] feat-46 follow-up: the owner adds `knowledge` to the private `config.json` (see `docs/team.md#knowledge`), then runs `dnw-apply` so `chief.md`, the two hooks and `team-knowledge` are installed.
 - [ ] feat-46 follow-up: add the chief knowledge flow (search, scoped write guard, staging file, `after_write`) to `docs/diagrams/software-team*` with the diagram-design plugin.
+- [ ] feat-40 follow-up (second check): append the final audit line before the DM (today `dm: sent` is recorded after it, so a crash between them leaves `pending-send`).
+- [ ] feat-40 follow-up (second check): if the comment edit fails again during a rollback, the visible comment keeps the REVIEWED text while the label is gone; add a retry or a second marker comment.
+- [ ] feat-40 follow-up (second check): when the pending comment URL is unparseable and the marker is not found, the original "deciding" comment is orphaned; edit or minimise it.
