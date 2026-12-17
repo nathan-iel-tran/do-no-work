@@ -1,1 +1,1 @@
-Copy-mode install and dnw-doctor ignore __pycache__, so a skill suite writing bytecode into the repo mid-run no longer reads as a stale copy.
+engineer run files (result, PR body, HANDOFF, issue, answer, settings) moved out of the protected `.claude/` path into a per-run directory under the team state dir, so engineer runs no longer end `failed: no result file`; a `no result file` failure now names the tools the run's `permission_denials` list; the reviewer and engineer `claude` launches end option parsing with `--` so the variadic `--add-dir` can no longer swallow the prompt
