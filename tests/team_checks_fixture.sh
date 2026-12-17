@@ -149,6 +149,7 @@ if [ -n "${FAKE_COMMIT_FILE:-}" ]; then
   mv "$FAKE/gh/prs/o__app__34.json.tmp" "$FAKE/gh/prs/o__app__34.json"
 fi
 [ -z "${FAKE_DROP_SANDBOX:-}" ] || rm -f "$TMPDIR/bwrap.on" "$TMPDIR/sbx.on"
+[ -z "${FAKE_BASELINE_COPY:-}" ] || cp "$TEAM_STATE_DIR/gitcfg/o__app" "$FAKE_BASELINE_COPY"
 [ -z "${FAKE_PLANT_CONFIG:-}" ] || git config "${FAKE_PLANT_CONFIG%% *}" "${FAKE_PLANT_CONFIG#* }"
 case "${FAKE_CLAUDE_MODE:-pr}" in
   pr) printf '{"status":"pr","pr":"%s"}\n' "$FAKE_PR_URL" >.claude/team/result.json ;;
@@ -269,7 +270,7 @@ fx_new_env() {
   export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"
   export PATH="$FAKEBIN:$ORIG_PATH"
   export FAKE_PR_URL="https://github.com/o/app/pull/34"
-  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REASON FAKE_EDIT_TEAM_JSON FAKE_CLAUDE_STDOUT TEAM_FENCE FAKE_COMMIT_FILE FAKE_HEAD_OVERRIDE FAKE_DIRTY FAKE_BRANCH FAKE_PR_BRANCH FAKE_PR_CROSS FAKE_PLANT_CONFIG FAKE_DROP_SANDBOX WSL_DISTRO_NAME WSL_INTEROP
+  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REASON FAKE_EDIT_TEAM_JSON FAKE_CLAUDE_STDOUT TEAM_FENCE FAKE_COMMIT_FILE FAKE_HEAD_OVERRIDE FAKE_DIRTY FAKE_BRANCH FAKE_PR_BRANCH FAKE_PR_CROSS FAKE_PLANT_CONFIG FAKE_BASELINE_COPY FAKE_DROP_SANDBOX WSL_DISTRO_NAME WSL_INTEROP
   printf '%s\n' "$BASE" >"$TEAM_CONFIG_DIR/config.json"
   fx_remote o/app
   fx_issue o/app 1

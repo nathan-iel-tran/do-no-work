@@ -38,6 +38,41 @@ tick
 check "the owner accepted the entry: the next run starts" eq "$(rec $KEY2 '.status')" pr
 check "fetch, worktree add and the gate never ran the fsmonitor" bash -c '! [ -s "$1" ]' _ "$MARK"
 
+echo "-- the baseline is taken from the dispatcher's own clone before the engineer runs"
+fx_new_env
+export FAKE_BASELINE_COPY="$T/baseline.at-start" FAKE_PLANT_CONFIG='core.hooksPath /tmp/hooks'
+fx_run
+unset FAKE_BASELINE_COPY FAKE_PLANT_CONFIG
+check "the baseline existed when the engineer started" test -f "$T/baseline.at-start"
+check "and it was empty" eq "$(cat "$T/baseline.at-start")" ""
+check "what the engineer planted is not in the baseline" eq "$(cat "$(baseline)")" ""
+
+echo "-- a clone with no baseline is not trusted on first sight"
+fx_new_env
+fx_run
+mv "$(baseline)" "$T/baseline.moved"
+plant_fsmonitor "$(clone)"
+: >"$MARK"
+fx_issue o/app 2
+tick --once o/app#2
+check "a poisoned clone without a baseline is refused" eq "$(rec $KEY2 '.status')" failed
+check "the reason says there is no baseline" has "$(rec $KEY2 '.reason')" 'no baseline'
+check "the reason names the entry" has "$(rec $KEY2 '.reason')" 'core.fsmonitor'
+check "the entry is not recorded as the baseline" test ! -e "$(baseline)"
+check "no second engineer started" eq "$(nclaude)" 1
+check "the fsmonitor never ran" bash -c '! [ -s "$1" ]' _ "$MARK"
+
+echo "-- a clean clone whose baseline was lost is recorded again"
+fx_new_env
+fx_run
+mv "$(baseline)" "$T/baseline.moved"
+fx_issue o/app 2
+tick --once o/app#2
+wait_run $KEY2
+tick
+check "the second engineer starts" eq "$(nclaude)" 2
+check "the baseline is written again and is empty" eq "$(cat "$(baseline)")" ""
+
 echo "-- a changed clone config is refused before anything runs"
 fx_new_env
 fx_run

@@ -4,5 +4,5 @@
     {"name": "lint", "run": "pnpm lint"},
     {"name": "test", "run": "pnpm test", "timeout": 900}
   ],
-  "allow": ["Bash(pnpm install:*)", "Bash(node:*)"]
+  "allow": ["Bash(pnpm install:*)", "Bash(node scripts/check.js:*)"]
 }
