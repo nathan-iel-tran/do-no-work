@@ -178,6 +178,7 @@ if [ "$agent" = reviewer ]; then
   exit "${FAKE_REVIEWER_EXIT:-0}"
 fi
 mkdir -p "$DNW_TEAM_IO"
+printf '{}\n' >"$DNW_TEAM_IO/settings.json"
 case "${FAKE_CLAUDE_MODE:-pr}" in
   pr) printf '{"status":"pr","pr":"%s"}\n' "$FAKE_PR_URL" >"$DNW_TEAM_IO/result.json" ;;
   handoff)
@@ -846,6 +847,8 @@ check "handoff: first run recorded as handoff then resumed (runs=2)" eq "$(rec o
 check "handoff: resumed run is running" eq "$(rec o__app__1 .status)" running
 check "handoff: two engineer runs in total" wait_for nclaude_is eng 2
 check "handoff: resumed in the same worktree" eq "$(sort -u "$FAKE"/claude/calls/eng.*.cwd | wc -l | tr -d ' ')" 1
+check "handoff resume: argv passes the dispatcher-owned settings file" grep -qxF -- "$TEAM_STATE_DIR/runs/o__app__1.settings.json" "$(ls -t "$FAKE"/claude/calls/eng.*.args | head -n 1)"
+check "handoff resume: deny list is the dispatcher's, not the engineer's" eq "$(jq -c '.permissions.deny | length' "$TEAM_STATE_DIR/runs/o__app__1.settings.json")" 6
 check "handoff: resume prompt points at HANDOFF.md" has "$(cat "$FAKE"/claude/calls/eng.*.prompt)" "read $TEAM_STATE_DIR/runs/o__app__1.io/HANDOFF.md first"
 check "handoff: new issue waits (concurrency 1)" eq "$(labels_of o/app 2)" ready
 check "handoff: resumed issue keeps claimed:eng" eq "$(labels_of o/app 1)" claimed:eng
@@ -1069,7 +1072,7 @@ tick
 wait_for claude_started eng
 args="$(claude_file eng args)"
 prompt="$(cat "$(claude_file eng prompt)")"
-settings="$TEAM_STATE_DIR/runs/o__app__1.io/settings.json"
+settings="$TEAM_STATE_DIR/runs/o__app__1.settings.json"
 check "argv: -p" grep -qx -- '-p' "$args"
 check "argv: --agent eng" grep -qx -- 'eng' "$args"
 check "argv: --permission-mode dontAsk" grep -qx -- 'dontAsk' "$args"
@@ -1107,7 +1110,8 @@ check "prompt: never mentions .claude/" lacks "$prompt" '.claude/'
 check "argv: --add-dir flag present" grep -qx -- '--add-dir' "$args"
 check "argv: --add-dir names the io dir" grep -qxF -- "$IO" "$args"
 check "env: DNW_TEAM_IO is the io dir" grep -qxF "DNW_TEAM_IO=$IO" "$(claude_file eng env)"
-check "settings file lives in the io dir" test -f "$IO/settings.json"
+check "settings file is outside the io dir" test -f "$settings" -a ! -e "$IO/settings.json"
+check "argv: --settings names the dispatcher-owned file" grep -qxF -- "$settings" "$args"
 check "no run file under the worktree .claude" test ! -e "$TEAM_STATE_DIR/worktrees/o__app__1/.claude"
 check "prompt: names the issue" has "$prompt" 'o/app#1'
 fence="$(sed -n 's/.*<<<\(TEAMDATA-[0-9a-f]*\).*/\1/p' <<<"$prompt" | head -1)"

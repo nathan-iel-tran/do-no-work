@@ -1142,7 +1142,7 @@ write_answers() {
 write_settings() {
   jq -n --argjson deny "$DENY_RULES" \
     '{permissions: {deny: $deny}, hooks: {PostToolUse: [{hooks: [{type: "command", command: "bash ~/.claude/hooks/team-context-budget.sh"}]}]}}' \
-    >"$1/settings.json" || {
+    >"$RUNS/$1.settings.json" || {
     FAIL_REASON="cannot write the settings file"
     return 1
   }
@@ -1177,7 +1177,7 @@ spawn_run() {
   printf '== %s start%s\n' "$(now)" "$([ "$mode" = new ] || echo " ($mode resume)")" >>"$RUNS/$key.log"
   env DNW_TEAM_ROLE=eng TEAM_KEY="$key" DNW_TEAM_IO="$io" bash -c "$RUNNER" team-run "$wt" "$RUNS/$key.exit" \
     claude -p --agent eng --permission-mode dontAsk --allowedTools "$tools" \
-    --settings "$io/settings.json" --add-dir "$io" --output-format json \
+    --settings "$RUNS/$key.settings.json" --add-dir "$io" --output-format json \
     "$(eng_prompt "$repo" "$n" "$FENCE" "$mode" "$io")" >>"$RUNS/$key.log" 2>&1 </dev/null &
   pid=$!
   printf '%s\n' "$pid" >"$RUNS/$key.pid" || {
@@ -1199,7 +1199,7 @@ launch() {
     conclude "$key" failed "$mode worktree is missing"
     return 1
   fi
-  if ! { write_issue_file "$io" && write_settings "$io" && write_answers "$io" "$mode" && spawn_run "$key" "$repo" "$n" "$wt" "$mode"; }; then
+  if ! { write_issue_file "$io" && write_settings "$key" && write_answers "$io" "$mode" && spawn_run "$key" "$repo" "$n" "$wt" "$mode"; }; then
     conclude "$key" failed "$FAIL_REASON"
     return 1
   fi
@@ -1423,7 +1423,7 @@ gc_one() {
     err "$key: safe-worktree-remove refused: $(clean "$msg" 300)"
     return 0
   fi
-  rm -f "$RUNS/$key.json" "$RUNS/$key.pid" "$RUNS/$key.exit" "$RUNS/$key.approved"
+  rm -f "$RUNS/$key.json" "$RUNS/$key.pid" "$RUNS/$key.exit" "$RUNS/$key.approved" "$RUNS/$key.settings.json"
   rm -rf "$(io_dir "$key")"
   team_log "$key: worktree removed and record dropped"
 }
