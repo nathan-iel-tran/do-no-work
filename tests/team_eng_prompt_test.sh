@@ -18,8 +18,9 @@ check() {
 }
 eq() { [ "$1" = "$2" ]; }
 body() { awk 'NR==1 { next } !done && $0 == "---" { done = 1; next } done { print }' "$ENG"; }
-mentions() { body | grep -qF -- "$1"; }
-mentions_re() { body | grep -qEi -- "$1"; }
+BODY="$(body)"
+mentions() { grep -qF -- "$1" <<<"$BODY"; }
+mentions_re() { grep -qEi -- "$1" <<<"$BODY"; }
 
 echo "-- eng.md: checks"
 check "the body stays under 120 lines" bash -c '[ "$(awk "NR==1 { next } !done && \$0 == \"---\" { done = 1; next } done { print }" "$1" | wc -l | tr -d " ")" -lt 120 ]' _ "$ENG"
