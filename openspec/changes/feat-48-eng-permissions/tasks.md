@@ -47,6 +47,14 @@ Files: `tests/team_git_guard_test.sh`, `tests/team_checks_fixture.sh`, `bin/team
 - [x] 10.2 Implement `GIT_HARD`, `GIT_HARD_ENV`, `git_danger`, `git_cfg_check` and the two deny rules
 - [x] 10.3 Docs: "Hooks always run" bullet, spec requirement, design section, proposal
 
+## 13. Review fixes: wrappers, deny patterns and baseline (PR 1)
+Files: `tests/team_checks_parse_test.sh`, `tests/team_deny_rules_test.sh`, `tests/team_git_guard_test.sh`, `tests/team_checks_fixture.sh`, `tests/team_env_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`, `examples/team/team-json/node.json`, `docs/team.md`.
+- [x] 13.1 Tests: every interpreter with a flag, every runner as the first word, `find` with an action or a wildcard, and a wildcard before the end are refused as allow rules and as checks; script paths stay valid
+- [x] 13.2 Tests: a model of the documented wildcard matching, with dangerous and ordinary git commands, against the real deny list
+- [x] 13.3 Tests: a clone with no baseline is refused when it holds a dangerous entry and recorded when clean; the baseline exists before the engineer starts
+- [x] 13.4 Implement the validator rules, the mid-pattern deny rules (docs cited in design.md) and the baseline taken at clone creation
+- [x] 13.5 Docs: "Strict" and "Hooks always run" bullets, spec, design, proposal; the node example no longer allows `node:*`
+
 ## 5. Proof gate
 Files: `tests/team_proof_gate_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`.
 - [x] 5.1 Tests: passing checks recorded with results and a kept log; a failing check comments on the PR with its name and tail and ends `blocked` with `needs-human`; timeout; head mismatch; dirty tracked tree; credentials stripped; no declared checks; no commits skipped; a failed PR comment still ends `blocked`; each declared check runs once; the gate runs once per finalisation

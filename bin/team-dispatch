@@ -21,7 +21,7 @@ SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SELF_DIR/team-lib.sh"
 
 DEFAULT_TOOLS='Read Edit Write Glob Grep Bash(git:*) Bash(gh pr create:*) Bash(gh pr view:*) Bash(gh issue view:*) Bash(gh pr checks:*) Bash(npm:*) Bash(npx:*) Bash(go:*) Bash(uv:*) Bash(pytest:*) Bash(make:*) Bash(bash tests/*) Bash(./tests/*) Bash(openspec:*) Bash(dnw-verify:*) Bash(ls:*) Bash(cat:*) Bash(mkdir:*)'
-DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)"]'
+DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git -C *)","Bash(git --git-dir*)","Bash(git --work-tree*)","Bash(git --config-env*)","Bash(git * --no-verify*)","Bash(git commit -n*)","Bash(git commit * -n*)","Bash(git push * main)","Bash(git push * master)","Bash(git push * main *)","Bash(git push * master *)","Bash(git push *:main)","Bash(git push *:master)","Bash(git push *:refs/heads/main)","Bash(git push *:refs/heads/master)","Bash(git push *+main)","Bash(git push *+master)","Bash(git push * --force)","Bash(git push * --force *)","Bash(git push * -f)","Bash(git push * -f *)","Bash(git push *--mirror*)","Bash(git push *--all*)"]'
 ENG_ENV_BASE='CLAUDE_* ANTHROPIC_API_KEY ANTHROPIC_BASE_URL DNW_* XDG_* TEAM_CONFIG_DIR TEAM_STATE_DIR'
 DIFF_LIMIT_BYTES=300000
 GIT_HARD=(-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh)
@@ -154,23 +154,41 @@ git_danger() {
     LC_ALL=C sort
 }
 
-git_cfg_check() {
-  local dir="$1" file now old
-  file="$STATE/gitcfg/$(lc "${2//\//__}")"
-  if ! now="$(git_danger "$dir")"; then
-    FAIL_REASON="cannot read the git config of $dir: $(clean "$(cat "$SCRATCH/git.err")" 200)"
+git_cfg_file() {
+  printf '%s' "$STATE/gitcfg/$(lc "${1//\//__}")"
+}
+git_cfg_record() {
+  local file
+  file="$(git_cfg_file "$2")"
+  if ! mkdir -p "$(dirname "$file")" || ! printf '%s\n' "$1" >"$file"; then
+    FAIL_REASON="cannot record the git config baseline $file"
     return 1
   fi
+}
+git_cfg_read() {
+  if ! GIT_CFG_NOW="$(git_danger "$1")"; then
+    FAIL_REASON="cannot read the git config of $1: $(clean "$(cat "$SCRATCH/git.err")" 200)"
+    return 1
+  fi
+}
+git_cfg_adopt() {
+  git_cfg_read "$1" && git_cfg_record "$GIT_CFG_NOW" "$2"
+}
+git_cfg_check() {
+  local dir="$1" file old
+  file="$(git_cfg_file "$2")"
+  git_cfg_read "$dir" || return 1
   if [ ! -f "$file" ]; then
-    if ! mkdir -p "$(dirname "$file")" || ! printf '%s\n' "$now" >"$file"; then
-      FAIL_REASON="cannot record the git config baseline $file"
+    if [ -n "$GIT_CFG_NOW" ]; then
+      FAIL_REASON="no baseline $file for the clone of $2 and its git config has entries the dispatcher did not put there, review them and create the baseline with the accepted entries to continue: $(clean "$(tr '\n' ' ' <<<"$GIT_CFG_NOW")" 240)"
       return 1
     fi
-    return 0
+    git_cfg_record "" "$2"
+    return
   fi
   old="$(cat "$file")"
-  [ "$now" = "$old" ] && return 0
-  FAIL_REASON="git config of $dir changed since the baseline $file was recorded, review it and edit the baseline to accept: $(clean "$(diff <(printf '%s\n' "$old") <(printf '%s\n' "$now") | grep '^[<>]' | tr '\n' ' ')" 240)"
+  [ "$GIT_CFG_NOW" = "$old" ] && return 0
+  FAIL_REASON="git config of $dir changed since the baseline $file was recorded, review it and edit the baseline to accept: $(clean "$(diff <(printf '%s\n' "$old") <(printf '%s\n' "$GIT_CFG_NOW") | grep '^[<>]' | tr '\n' ' ')" 240)"
   return 1
 }
 
@@ -1007,6 +1025,7 @@ prepare_clone() {
       FAIL_REASON="clone failed: $GH_ERR"
       return 1
     fi
+    git_cfg_adopt "$clone" "$repo" || return 1
   fi
   git_cfg_check "$clone" "$repo" || return 1
   if ! git_run -C "$clone" fetch --prune --quiet origin; then
