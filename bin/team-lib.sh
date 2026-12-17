@@ -746,7 +746,8 @@ def rule_problem($deny):
       ($r | cmdtext) as $c
       | if ($c | contains("*")) then "\($r): a wildcard is only allowed as :* or a space and * at the very end of the rule"
         else
-          ($c | words | seg_problem) as $p
+          ($c | words) as $w
+          | (if $w[0] == "cd" then "cd is a shell builtin and needs no rule" else ($w | seg_problem) end) as $p
           | if $p != null then "\($r): \($p)"
             else ([$deny[] | select(. as $d | overlap($c; $d | denytext))] | first // null) as $hit
               | if $hit != null then "\($r): overlaps the deny rule \($hit)" else null end
