@@ -41,6 +41,12 @@ Files: `tests/team_env_test.sh`, `tests/team_checks_parse_test.sh`, `tests/team_
 - [x] 8.2 Implement `team_env_wanted`, `team_env_collect`, `eng_env_names`, the `env -i` launch, the `env` validation and the six new deny rules
 - [x] 8.3 Docs: "Checks and permissions" environment bullet and its honest limit, `eng_env` row, spec, design and proposal
 
+## 10. Review fixes: git config (PR 1)
+Files: `tests/team_git_guard_test.sh`, `tests/team_checks_fixture.sh`, `bin/team-dispatch`, `docs/team.md`.
+- [x] 10.1 Tests: a planted `core.fsmonitor` is never executed (with and without an accepted baseline), each planted key class is refused, a resume with a planted `core.hooksPath` is refused, `git config` and `git -c` are in the deny list and cannot be allowed by a repo
+- [x] 10.2 Implement `GIT_HARD`, `GIT_HARD_ENV`, `git_danger`, `git_cfg_check` and the two deny rules
+- [x] 10.3 Docs: "Hooks always run" bullet, spec requirement, design section, proposal
+
 ## 5. Proof gate
 Files: `tests/team_proof_gate_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`.
 - [x] 5.1 Tests: passing checks recorded with results and a kept log; a failing check comments on the PR with its name and tail and ends `blocked` with `needs-human`; timeout; head mismatch; dirty tracked tree; credentials stripped; no declared checks; no commits skipped; a failed PR comment still ends `blocked`; each declared check runs once; the gate runs once per finalisation
