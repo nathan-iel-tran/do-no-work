@@ -95,7 +95,11 @@ team_json '{"checks":[{"name":"echo","run":"echo inside"}]}'
 export FAKE_COMMIT_FILE="$OK_FILE" WSL_DISTRO_NAME=Ubuntu
 : >"$TMPDIR/bwrap.on"
 fx_run
-check "wsl: /mnt is an empty tmpfs" has "$(cat "$TMPDIR/bwrap.calls")" '--tmpfs /mnt'
+if [ -d /mnt ]; then
+  check "wsl: /mnt is an empty tmpfs" has "$(cat "$TMPDIR/bwrap.calls")" '--tmpfs /mnt'
+else
+  check "wsl: this host has no /mnt to hide, so none is bound" lacks "$(cat "$TMPDIR/bwrap.calls")" '/mnt'
+fi
 check "wsl: the run passes" eq "$(rec $KEY '.status')" pr
 reset_engineer
 
