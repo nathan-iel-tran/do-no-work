@@ -40,3 +40,14 @@ When the chief session starts, `claude/hooks/team-chief-context.sh` SHALL, for e
 #### Scenario: Prompt content
 - **WHEN** `chief.md` is read
 - **THEN** it contains `## Assumptions`, no instruction to ask the owner one question at a time for an unclear target, and the rules about someone else's issue, epics and dependency order
+
+### Requirement: Chief hook deadline
+`claude/hooks/team-chief-context.sh` SHALL set one hook-wide deadline (default 12 seconds from its start, `TEAM_CHIEF_HOOK_DEADLINE`) that every `gh` call it makes goes through `team_gh_timed`: each call SHALL get the smaller of its own cap and the whole seconds left to the deadline, and a call with less than one second left SHALL not run and SHALL fail with the reason `time budget spent`. A section that runs out SHALL say so and every section already gathered SHALL still be emitted, so the hook finishes inside the 15 second SessionStart timeout. The labels section's own budget SHALL NOT extend past the hook deadline.
+
+#### Scenario: Slow wildcard owners
+- **WHEN** `allow_repos` holds three wildcard owners and each repo listing takes 3 seconds
+- **THEN** the hook finishes in under 14 seconds, emits `chief.md` and the board, and the context says `time budget spent`
+
+#### Scenario: Everything slow
+- **WHEN** every `gh` call takes 3 seconds
+- **THEN** the hook finishes in under 14 seconds and still emits the config section, `chief.md` and the sections that finished

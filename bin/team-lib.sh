@@ -132,6 +132,18 @@ _team_config_repo() {
   printf '%s\n' "$slug" | tr '[:upper:]' '[:lower:]'
 }
 
+_team_deadline_limit() {
+  local limit="$1" left
+  if [ -z "${TEAM_DEADLINE:-}" ]; then
+    printf '%s\n' "$limit"
+    return 0
+  fi
+  left=$((TEAM_DEADLINE - $(date +%s)))
+  [ "$left" -ge 1 ] || return 1
+  if [ "$limit" -eq 0 ] || [ "$left" -lt "$limit" ]; then limit="$left"; fi
+  printf '%s\n' "$limit"
+}
+
 team_gh_timed() {
   local limit="${1:-}" out="${2:-}" pid watcher="" rc=0
   case "$limit" in '' | *[!0-9]*)
@@ -144,6 +156,11 @@ team_gh_timed() {
     return 2
   }
   shift 2
+  limit="$(_team_deadline_limit "$limit")" || {
+    : >"$out"
+    echo "time budget spent" >"$out.err"
+    return 124
+  }
   gh "$@" >"$out" 2>"$out.err" &
   pid=$!
   if [ "$limit" -gt 0 ]; then
@@ -700,22 +717,10 @@ team_label_spec() {
 
 _TEAM_LABELS_TTL_MIN=1440
 
-_team_labels_left() {
-  local left cap="${TEAM_LABELS_GH_TIMEOUT:-30}"
-  left=$((${TEAM_LABELS_DEADLINE:-0} - $(date +%s)))
-  [ "$left" -ge 1 ] || return 1
-  [ "$left" -le "$cap" ] || left="$cap"
-  printf '%s\n' "$left"
-}
-
 _team_labels_call() {
-  local out="$1" left
+  local out="$1"
   shift
-  left="$(_team_labels_left)" || {
-    echo "labels not checked this run: time budget spent" >"$out.err"
-    return 124
-  }
-  team_gh_timed "$left" "$out" "$@"
+  team_gh_timed "${TEAM_LABELS_GH_TIMEOUT:-30}" "$out" "$@"
 }
 
 _team_labels_stamp() {
@@ -795,8 +800,13 @@ _team_labels_run_all() {
   _team_verify_wait "$pids"
 }
 
+_team_labels_deadline() {
+  local own=$(($(date +%s) + ${TEAM_LABELS_BUDGET:-5}))
+  if [ -z "${TEAM_DEADLINE:-}" ] || [ "$own" -lt "$TEAM_DEADLINE" ]; then TEAM_DEADLINE="$own"; fi
+}
+
 team_labels_ensure() {
-  local dir="${1:-}" repos left f
+  local dir="${1:-}" repos f TEAM_DEADLINE="${TEAM_DEADLINE:-}"
   _team_need_cfg || return 2
   if [ -z "$dir" ]; then
     echo "team: labels: usage: team_labels_ensure <scratch-dir>" >&2
@@ -806,9 +816,8 @@ team_labels_ensure() {
   : >"$dir/failed.tsv"
   : >"$dir/problems.tsv"
   : >"$dir/worker.err"
-  TEAM_LABELS_DEADLINE=$(($(date +%s) + ${TEAM_LABELS_BUDGET:-5}))
-  left="$(_team_labels_left)" || left=1
-  repos="$(TEAM_VERIFY_GH_TIMEOUT="$left" _team_verify_scope_repos "$dir")" || return 2
+  _team_labels_deadline
+  repos="$(TEAM_VERIFY_GH_TIMEOUT="${TEAM_LABELS_GH_TIMEOUT:-30}" _team_verify_scope_repos "$dir")" || return 2
   awk -F'\t' '{ print $1 "\t-\t" $3 }' "$dir/failed.tsv" >>"$dir/problems.tsv"
   _team_labels_run_all "$dir" <<<"$repos"
   for f in "$dir"/w/*/problems.tsv; do

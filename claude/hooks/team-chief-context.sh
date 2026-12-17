@@ -5,6 +5,7 @@ CLIP=180
 GH_TIMEOUT=4
 BOARD_MAX=40
 LABELS_LINES_MAX=8
+HOOK_DEADLINE_SECONDS=12
 LESSONS_MAX=30
 LESSONS_BYTES=5000
 LIB="$HOME/.local/bin/team-lib.sh"
@@ -223,6 +224,10 @@ board_fetch() {
     BOARD_ERROR="gh took longer than ${GH_TIMEOUT}s"
     return 1
   fi
+  if [ "$rc" -eq 124 ]; then
+    BOARD_ERROR="time budget spent"
+    return 1
+  fi
   if [ "$rc" -ne 0 ]; then
     BOARD_ERROR="gh exited $rc: $(head -n 1 "$out.err" | clip)"
     return 1
@@ -355,8 +360,11 @@ section_labels() {
     echo "the team labels exist in every in-scope repo (checked at most once a day)"
     return 0
   fi
+  report="$(printf '%s\n' "$report" | awk -F'\t' '$3 == "time budget spent" { if (seen[$1]++) next; $2 = "-" } { print $1 "\t" $2 "\t" $3 }')"
   while IFS=$'\t' read -r repo label reason; do
-    if [ "$label" = - ]; then
+    if [ "$label" = - ] && [ "$reason" = "time budget spent" ]; then
+      echo "labels not checked this run in $repo: time budget spent"
+    elif [ "$label" = - ]; then
       echo "could not ensure labels in $repo: $reason"
     else
       echo "could not ensure label $label in $repo: $reason"
@@ -396,6 +404,7 @@ main() {
     warn "cannot create a scratch directory"
     return 0
   }
+  TEAM_DEADLINE=$(($(date +%s) + ${TEAM_CHIEF_HOOK_DEADLINE:-$HOOK_DEADLINE_SECONDS}))
   emit "$(build_context)"
 }
 

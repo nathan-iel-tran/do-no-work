@@ -709,6 +709,32 @@ C="$(ctx)"
 check "labels: a slow repo enumeration is cut at the budget, not 30s" test "$SECONDS" -lt 14
 check "labels: a slow repo enumeration still emits the board" has "$C" "=== board ==="
 check "labels: a slow repo enumeration is reported" has "$C" "could not ensure labels in o/*"
+CFG3='{"owners":["o"],"allow_repos":["o/*","p/*","q/*"],"deny_repos":["o/secrets"],"label_actors":["o"],"engine_repo":"o/engine","concurrency":2,"memory_index":"~/mem/MEMORY.md","daily_log":"~/kb/daily-log.md"}'
+printf '%s' '[]' >"$GH_DIR/list.p.json"
+printf '%s' '[]' >"$GH_DIR/list.q.json"
+write_cfg "$CFG3"
+reset_labels
+SECONDS=0
+GH_SLEEP_LIST=3 run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "deadline: three slow wildcard owners stay under the 15s SessionStart timeout" test "$SECONDS" -lt 14
+check "deadline: slow wildcard owners still emit session JSON" valid_session_start
+check "deadline: slow wildcard owners keep chief.md" has "$C" "CHIEF-MARKER first line"
+check "deadline: slow wildcard owners keep the board" has "$C" "=== board ==="
+check "deadline: a spent budget is named" has "$C" "time budget spent"
+reset_labels
+SECONDS=0
+GH_SLEEP=3 run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "deadline: every gh call slow stays under the 15s timeout" test "$SECONDS" -lt 14
+check "deadline: every gh call slow still emits session JSON" valid_session_start
+check "deadline: every gh call slow keeps the config section" has "$C" "owners: o"
+check "deadline: every gh call slow keeps chief.md" has "$C" "CHIEF-MARKER first line"
+check "deadline: every gh call slow names the spent budget" has "$C" "time budget spent"
+SECONDS=0
+GH_SLEEP=3 run_hook "$CHIEF" "$(start_input startup chief)" TEAM_CHIEF_HOOK_DEADLINE=4
+check "deadline: TEAM_CHIEF_HOOK_DEADLINE shortens the budget" test "$SECONDS" -lt 8
+write_cfg "$CFG"
 reset_labels
 
 echo "-- settings example wiring"
