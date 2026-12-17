@@ -133,7 +133,8 @@ def age:
     end;
 def asked: (.questions // 0) | if type == "number" then floor else 0 end;
 def denied: (.denials // []) | if type == "array" then length else 0 end;
-def counts: "runs=\(.runs // 0)" + (if asked > 0 then " questions=\(asked)" else "" end) + (if denied > 0 then " denied=\(denied)" else "" end);
+def gate: (.checks // null) | if type == "object" and ((.status // "") | type) == "string" and .status != "" then .status | clean else "" end;
+def counts: "runs=\(.runs // 0)" + (if asked > 0 then " questions=\(asked)" else "" end) + (if denied > 0 then " denied=\(denied)" else "" end) + (if gate != "" then " checks=\(gate)" else "" end);
 def detail:
   (if .status == "failed" or .status == "blocked" then [.reason, .pr]
     elif .status == "question" then [.question, .reason]

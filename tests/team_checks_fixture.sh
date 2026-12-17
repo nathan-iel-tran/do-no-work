@@ -122,6 +122,16 @@ pwd -P >"$C/calls/$tag.cwd"
 env | grep -E '^(DNW_TEAM_ROLE|TEAM_KEY)=' >"$C/calls/$tag.env" || true
 [ -n "${FAKE_EDIT_TEAM_JSON:-}" ] && { mkdir -p .claude; printf '%s\n' "$FAKE_EDIT_TEAM_JSON" >.claude/team.json; }
 mkdir -p .claude/team
+if [ -n "${FAKE_COMMIT_FILE:-}" ]; then
+  cpath="${FAKE_COMMIT_FILE%%=*}"
+  mkdir -p "$(dirname "$cpath")"
+  printf '%s\n' "${FAKE_COMMIT_FILE#*=}" >"$cpath"
+  git add -A -- "$cpath" && git commit -q -m "engineer change"
+  sha="${FAKE_HEAD_OVERRIDE:-$(git rev-parse HEAD)}"
+  [ -z "${FAKE_DIRTY:-}" ] || printf 'dirty\n' >>README.md
+  jq -c --arg h "$sha" '. + {headRefOid: $h}' "$FAKE/gh/prs/o__app__34.json" >"$FAKE/gh/prs/o__app__34.json.tmp"
+  mv "$FAKE/gh/prs/o__app__34.json.tmp" "$FAKE/gh/prs/o__app__34.json"
+fi
 case "${FAKE_CLAUDE_MODE:-pr}" in
   pr) printf '{"status":"pr","pr":"%s"}\n' "$FAKE_PR_URL" >.claude/team/result.json ;;
   blocked) jq -nc --arg r "$FAKE_REASON" '{status: "blocked", reason: $r}' >.claude/team/result.json ;;
@@ -192,12 +202,13 @@ fx_new_env() {
     "$T/fake/gh/issues" "$T/fake/gh/events" "$T/fake/gh/prs" "$T/fake/claude/calls" "$T/fake/checker"
   : >"$T/fake/gh/calls.log"
   : >"$T/fake/gh/comments.log"
+  cp "$REPO/tests/fixtures/fleet-comment-check/"* "$T/fake/checker/"
   cp "$REPO/bin/team-dispatch" "$REPO/bin/team-lib.sh" "$T/bin/"
   cp "$FAKEBIN/swr" "$T/bin/safe-worktree-remove"
   export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"
   export PATH="$FAKEBIN:$ORIG_PATH"
   export FAKE_PR_URL="https://github.com/o/app/pull/34"
-  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REASON FAKE_EDIT_TEAM_JSON FAKE_CLAUDE_STDOUT TEAM_FENCE
+  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REASON FAKE_EDIT_TEAM_JSON FAKE_CLAUDE_STDOUT TEAM_FENCE FAKE_COMMIT_FILE FAKE_HEAD_OVERRIDE FAKE_DIRTY
   printf '%s\n' "$BASE" >"$TEAM_CONFIG_DIR/config.json"
   fx_remote o/app
   fx_issue o/app 1

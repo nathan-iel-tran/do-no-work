@@ -49,7 +49,7 @@ Git hooks: the worktree is created from the default branch, so `.pre-commit-conf
 ## Proof gate
 Runs in `finalize_pr`, after the Lessons check and before `conclude pr`, once per finalisation, zero tokens:
 
-1. Nothing ahead of `origin/HEAD` in the worktree: record `checks.status` `skipped`, run ends `pr`. A real engineer always commits; this keeps the gate out of fixtures that never do, and a skipped gate is visible, not a pass.
+1. Nothing ahead of `origin/HEAD` in the worktree: record `checks.status` `skipped`, run ends `pr`. A real engineer always commits; this keeps the gate out of fixtures that never do, and a skipped gate is visible, not a pass. A worktree that cannot be compared with `origin/HEAD` fails the gate: an error is never read as "nothing ahead".
 2. The worktree must be at the PR head: `gh pr view --json headRefOid` equals `git rev-parse HEAD` and `git status --porcelain --untracked-files=no` is empty. Otherwise the checks would test something else than the PR, so the gate fails and says which commits differ.
 3. Each stored check runs through the existing `run_bounded` as `bash -c "<run>"` in the worktree, with the credential variables unset, stdout and stderr merged. Exit 0 is `pass`, 124 `timeout`, anything else `fail`. Output is kept in full in `runs/<key>.checks.log` (a tail of at most 200 KB per check).
 4. `comments` runs `check-comments.sh origin/HEAD HEAD` from the cache. Exit 0 is `pass`; the checker prints one GitHub `::error` line per hit, which the PR comment quotes.

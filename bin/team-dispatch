@@ -23,6 +23,12 @@ SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEFAULT_TOOLS='Read Edit Write Glob Grep Bash(git:*) Bash(gh pr create:*) Bash(gh pr view:*) Bash(gh issue view:*) Bash(gh pr checks:*) Bash(npm:*) Bash(npx:*) Bash(go:*) Bash(uv:*) Bash(pytest:*) Bash(make:*) Bash(bash tests/*) Bash(./tests/*) Bash(openspec:*) Bash(dnw-verify:*) Bash(ls:*) Bash(cat:*) Bash(mkdir:*)'
 DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
 DIFF_LIMIT_BYTES=300000
+COMMENT_CHECK_REPO='nathan-iel-tran/.github'
+COMMENT_CHECK_REF='31d67eda2898d85b9c94afdd310cb2d1dc2864f8'
+COMMENT_CHECK_FILES='check-comments.sh comment-scan.awk'
+COMMENT_CHECK_SECS=300
+GATE_TAIL_LINES=40
+GATE_TAIL_BYTES=3000
 QUESTION_CAP=2
 QUESTION_MAX_BYTES=4000
 ISSUE_TEXT_QUERY='query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { title body lastEditedAt } } }'
@@ -53,6 +59,9 @@ GH_OUT=""
 GH_ERR=""
 GIT_ERR=""
 LOGF=""
+CHECKER_DIR=""
+GATE_RESULTS="[]"
+GATE_HEAD=""
 
 usage() {
   cat <<'USAGE'
@@ -205,7 +214,7 @@ rec_get() {
 begin_record() {
   local key="$1" repo="$2" n="$3" wt="$4" mode="$5"
   team_record "$key" '. + {repo: $r, issue: $n, status: "running", runs: ((.runs // 0) + 1), started: $s, ended: null, pr: "", reason: "", worktree: $w}
-      | del(.question, .question_comment)
+      | del(.question, .question_comment, .checks)
       | .questions = (if $mode == "new" then 0 else (.questions // 0) end)' \
     --arg r "$repo" --argjson n "$n" --arg s "$(now)" --arg w "$wt" --arg mode "$mode"
 }
@@ -353,8 +362,165 @@ finalize_pr() {
     1) conclude "$key" failed "missing lessons"; return ;;
     *) conclude "$key" failed "$FAIL_REASON"; return ;;
   esac
+  proof_gate "$key" "$wt" "$url" || return 0
   conclude "$key" pr "" "$url"
   review_pr "$key" "$repo" "$url" "$wt" || true
+}
+
+fetch_comment_checker() {
+  local dir="$STATE/comment-check/$COMMENT_CHECK_REF" f
+  CHECKER_DIR="$dir"
+  if [ -s "$dir/check-comments.sh" ] && [ -s "$dir/comment-scan.awk" ]; then return 0; fi
+  mkdir -p "$dir" || { FAIL_REASON="comment check unavailable: cannot create $dir"; return 1; }
+  for f in $COMMENT_CHECK_FILES; do
+    if ! gh_run api -H 'Accept: application/vnd.github.raw+json' "repos/$COMMENT_CHECK_REPO/contents/scripts/$f?ref=$COMMENT_CHECK_REF"; then
+      FAIL_REASON="comment check unavailable: cannot fetch $f at $COMMENT_CHECK_REF: $GH_ERR"
+      return 1
+    fi
+    if [ -z "$GH_OUT" ] || ! printf '%s\n' "$GH_OUT" >"$dir/$f.tmp" || ! mv "$dir/$f.tmp" "$dir/$f"; then
+      FAIL_REASON="comment check unavailable: cannot store $f"
+      return 1
+    fi
+  done
+}
+
+fence_for() {
+  awk '{ while (match($0, /`+/)) { if (RLENGTH > m) m = RLENGTH; $0 = substr($0, RSTART + RLENGTH) } }
+    END { n = m < 3 ? 3 : m + 1; s = ""; for (i = 0; i < n; i++) s = s "`"; print s }' "$1"
+}
+
+gate_section() {
+  local title="$1" body_file="$2" tail_file="$SCRATCH/gate-tail.txt" fence
+  tail -n "$GATE_TAIL_LINES" "$body_file" | tail -c "$GATE_TAIL_BYTES" | tr -d '\000-\010\013\014\016-\037\177' >"$tail_file"
+  fence="$(fence_for "$tail_file")"
+  {
+    printf '### %s\n\n%s\n' "$title" "$fence"
+    cat "$tail_file"
+    printf '\n%s\n\n' "$fence"
+  } >>"$SCRATCH/gate-comment.md"
+}
+
+gate_result() {
+  local name="$1" status="$2" code="$3"
+  GATE_RESULTS="$(jq -c --arg n "$name" --arg s "$status" --arg c "$code" \
+    '. + [{name: $n, status: $s, exit: (if $c == "" then null else ($c | tonumber) end)}]' <<<"$GATE_RESULTS")"
+}
+
+gate_finish_check() {
+  local key="$1" name="$2" status="$3" code="$4" detail="$5" out="$6"
+  gate_result "$name" "$status" "$code"
+  printf '== %s (%s)\n' "$name" "$detail" >>"$RUNS/$key.checks.log"
+  cat "$out" >>"$RUNS/$key.checks.log"
+  [ "$status" = pass ] || gate_section "$name ($detail)" "$out"
+}
+
+run_gate_check() {
+  local key="$1" wt="$2" name="$3" secs="$4" cmd="$5" out="$SCRATCH/check.out" rc=0 started
+  started="$(date +%s)"
+  run_bounded "$secs" "$out" bash -c 'cd "$1" || exit 66; exec env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u GH_TOKEN -u GITHUB_TOKEN bash -c "$2" 2>&1' team-check "$wt" "$cmd" || rc=$?
+  case "$rc" in
+    0) gate_finish_check "$key" "$name" pass 0 "exit 0, $(($(date +%s) - started))s" "$out" ;;
+    124) gate_finish_check "$key" "$name" timeout "" "timeout after ${secs}s" "$out" ;;
+    *) gate_finish_check "$key" "$name" fail "$rc" "exit $rc" "$out" ;;
+  esac
+}
+
+run_declared_checks() {
+  local key="$1" wt="$2" name secs cmd
+  while IFS=$'\t' read -r name secs cmd; do
+    [ -z "$name" ] || run_gate_check "$key" "$wt" "$name" "$secs" "$cmd"
+  done <<<"$(jq -r '.checks[] | [.name, ((.timeout // 900) | tostring), .run] | join("\t")' "$RUNS/$key.declared")"
+}
+
+run_comment_check() {
+  local key="$1" wt="$2" out="$SCRATCH/check.out"
+  if ! fetch_comment_checker; then
+    printf '%s\n' "$FAIL_REASON" >"$out"
+    gate_finish_check "$key" comments error "" "error" "$out"
+    return 0
+  fi
+  run_gate_check "$key" "$wt" comments "$COMMENT_CHECK_SECS" \
+    "bash '$CHECKER_DIR/check-comments.sh' origin/HEAD HEAD"
+}
+
+gate_ahead() {
+  local n
+  if ! n="$(git -C "$1" rev-list --count origin/HEAD..HEAD 2>"$SCRATCH/git.err")"; then
+    FAIL_REASON="cannot compare the worktree with origin/HEAD: $(clean "$(cat "$SCRATCH/git.err")" 200)"
+    return 2
+  fi
+  [ "$n" -gt 0 ] || return 1
+}
+
+gate_at_head() {
+  local wt="$1" url="$2" head want
+  if ! gh_run pr view "$url" --json headRefOid; then
+    FAIL_REASON="cannot read the PR head: $GH_ERR"
+    return 1
+  fi
+  want="$(jq -r '.headRefOid // ""' <<<"$GH_OUT")"
+  head="$(git -C "$wt" rev-parse HEAD)" || { FAIL_REASON="cannot read the worktree commit"; return 1; }
+  if [ "$head" != "$want" ]; then
+    FAIL_REASON="worktree ${head:0:12} is not the PR head ${want:0:12}"
+    return 1
+  fi
+  if [ -n "$(git -C "$wt" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+    FAIL_REASON="worktree has uncommitted changes to tracked files"
+    return 1
+  fi
+  GATE_HEAD="$head"
+}
+
+gate_fail() {
+  local key="$1" url="$2" reason="$3"
+  printf '## team checks\n\nThe proof gate failed: %s.\n\n' "$reason" | cat - "$SCRATCH/gate-comment.md" >"$SCRATCH/gate-post.md"
+  if ! gh_run pr comment "$url" --body-file "$SCRATCH/gate-post.md"; then
+    err "$key: cannot post the checks comment: $GH_ERR"
+  fi
+  conclude "$key" blocked "proof gate failed: $reason" "$url"
+}
+
+gate_record() {
+  local key="$1" status="$2" reason="$3"
+  team_record "$key" '.checks = ({status: $s, head: $h, results: $r} + (if $why == "" then {} else {reason: $why} end))' \
+    --arg s "$status" --arg h "${GATE_HEAD:-}" --arg why "$reason" --argjson r "$GATE_RESULTS" ||
+    err "$key: cannot record the checks result"
+}
+
+proof_gate() {
+  local key="$1" wt="$2" url="$3" names rc=0
+  LOGF="$RUNS/$key.log"
+  GATE_RESULTS='[]'
+  GATE_HEAD=""
+  : >"$RUNS/$key.checks.log"
+  : >"$SCRATCH/gate-comment.md"
+  gate_ahead "$wt" || rc=$?
+  case "$rc" in
+    0) ;;
+    1)
+      gate_record "$key" skipped "no commits ahead of the default branch"
+      return 0
+      ;;
+    *)
+      gate_record "$key" failed "$FAIL_REASON"
+      gate_fail "$key" "$url" "$FAIL_REASON"
+      return 1
+      ;;
+  esac
+  if ! gate_at_head "$wt" "$url"; then
+    gate_record "$key" failed "$FAIL_REASON"
+    gate_fail "$key" "$url" "$FAIL_REASON"
+    return 1
+  fi
+  run_declared_checks "$key" "$wt"
+  run_comment_check "$key" "$wt"
+  names="$(jq -r '[.[] | select(.status != "pass") | .name] | join(", ")' <<<"$GATE_RESULTS")"
+  if [ -n "$names" ]; then
+    gate_record "$key" failed ""
+    gate_fail "$key" "$url" "$names"
+    return 1
+  fi
+  gate_record "$key" passed ""
 }
 
 question_text() {

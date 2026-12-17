@@ -27,4 +27,4 @@
 - [ ] feat-48 follow-up: on a host, run one engineer on a repo with a `.claude/team.json` and a denied command, and confirm that the user-level hooks load next to `--settings` and that `permission_denials` has the documented shape (written from the docs: `claude` could not be started in the sandbox the change was built in).
 - [ ] feat-48 follow-up: bump the comment-check pin in `bin/team-dispatch` together with the one in `.github/workflows/comment-check.yml` (`review-pin-bump` moves only the workflow).
 - [ ] feat-48 follow-up: archive `feat-41-verify-receipts` before `feat-48-eng-permissions`; both add requirements to `software-team`.
-
+- [ ] feat-48 follow-up: redraw `docs/diagrams/software-team` with the diagram-design plugin: a dispatcher proof gate (declared checks, comment check) sits between the engineer's PR and the review; a failing gate ends `blocked` with `needs-human`.

@@ -37,17 +37,17 @@ Files: `tests/team_eng_prompt_test.sh`, `claude/agents/eng.md`, `examples/team/`
 
 ## 5. Proof gate
 Files: `tests/team_proof_gate_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`.
-- [ ] 5.1 Tests: passing checks recorded with results and a kept log; a failing check comments on the PR with its name and tail and ends `blocked` with `needs-human`; timeout; head mismatch; dirty tracked tree; credentials stripped; no declared checks; no commits skipped; a failed PR comment still ends `blocked`; each declared check runs once; the gate runs once per finalisation
-- [ ] 5.2 Implement the gate in `finalize_pr`
+- [x] 5.1 Tests: passing checks recorded with results and a kept log; a failing check comments on the PR with its name and tail and ends `blocked` with `needs-human`; timeout; head mismatch; dirty tracked tree; credentials stripped; no declared checks; no commits skipped; a failed PR comment still ends `blocked`; each declared check runs once; the gate runs once per finalisation
+- [x] 5.2 Implement the gate in `finalize_pr`
 
 ## 6. Comment check and status
 Files: `tests/team_proof_gate_test.sh`, `tests/team_status_checks_test.sh`, `tests/fixtures/fleet-comment-check/`, `bin/team-dispatch`, `bin/team-status`.
-- [ ] 6.1 Tests, comment check: a narration comment fails; a license header and a suppression with a reason pass; the fetch is cached after the first run and uses the pinned commit; a failed fetch fails the gate; the pin equals the one in `.github/workflows/comment-check.yml`
-- [ ] 6.2 Tests, status: `checks=<status>` in the count column, plain run unchanged, `--json` fields, no `gh` call
-- [ ] 6.3 Implement the checker fetch and run, and the status lines
+- [x] 6.1 Tests, comment check: a narration comment fails; a license header and a suppression with a reason pass; the fetch is cached after the first run and uses the pinned commit; a failed fetch fails the gate; the pin equals the one in `.github/workflows/comment-check.yml`
+- [x] 6.2 Tests, status: `checks=<status>` in the count column, plain run unchanged, `--json` fields, no `gh` call
+- [x] 6.3 Implement the checker fetch and run, and the status lines
 
 ## 7. Docs, release notes and checks
 Files: `docs/team.md`, `docs/scripts.md`, `changelog.d/feat-48.md`, `TODO.md`, `PLAN.md`, this `tasks.md`.
 - [x] 7.1 Validate: `openspec validate feat-48-eng-permissions --strict` before code, `openspec validate --all --strict` before each PR
 - [ ] 7.2 `./tests/run-all.sh`, shellcheck on the changed scripts, `./scripts/public-safety-check.sh`, fleet comment-check against `origin/main`, `./scripts/changelog.sh check`
-- [ ] 7.3 PR 2: extend "Checks and permissions" with the gate and the comment check, update the card and the changelog line
+- [x] 7.3 PR 2: extend "Checks and permissions" with the gate and the comment check, update the card and the changelog line
