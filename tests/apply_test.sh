@@ -159,7 +159,7 @@ case_team_guard() {
   setup
   run_apply
   local f
-  for f in bin/team-dispatch bin/team-lib.sh claude/agents/eng.md; do
+  for f in bin/team-dispatch bin/team-lib.sh claude/agents/eng.md claude/agents/chief.md claude/hooks/team-chief-write-guard.sh claude/hooks/team-chief-after-write.sh; do
     rm -rf "$cap/payload" "$home/.local/state/do-no-work/audit.log"
     push_change "$f" '# tweak'
     run_apply

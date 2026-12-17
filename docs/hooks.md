@@ -29,6 +29,8 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 | [`post-pr-create`](#post-pr-create) | PostToolUse: `Bash`, `if: Bash(gh pr create:*)` | Tell the session how the new PR gets reviewed |
 | [`flip-todo-on-merge`](#flip-todo-on-merge) | PostToolUse: `Bash`, `if: Bash(gh pr merge:*)` | Tick the matching TODO.md line after a merge |
 | [`team-chief-context`](#team-chief-context) | SessionStart: `startup\|clear\|compact` | Load the team config, your chief notes and the issue board into a `chief` session |
+| [`team-chief-write-guard`](#team-chief-write-guard) | PreToolUse, wired in `chief.md` | Deny a chief file edit outside `knowledge.write_paths` |
+| [`team-chief-after-write`](#team-chief-after-write) | PostToolUse, wired in `chief.md` | Run `knowledge.after_write` after a chief edit |
 | [`team-context-budget`](#team-context-budget) | PostToolUse, wired per run by `team-dispatch` | Tell an unattended engineer to hand off at the context budget |
 
 ---
@@ -607,11 +609,53 @@ Loads the team's state into a `chief` session at start, `/clear` and compaction.
 <summary>Details and examples</summary>
 
 - Acts only when the input's `agent_type` is `chief` or `DNW_TEAM_ROLE=chief`; any other session gets no output.
-- One `additionalContext` with sections, each clipped (lines to 180 characters): team config summary (with `allow_topic` set: the topic and the repos in scope now), your `chief.md` (first 150 lines), the `memory_index` (80), today's `daily_log` section (60, or "no entry today"), `open questions` (open `question` issues in allowed repos), and the board: open `ready` and `claimed:eng` issues in allowed repos. One line each, 40 at most per section.
+- One `additionalContext` with sections, each clipped (lines to 180 characters): team config summary (with `allow_topic` set: the topic and the repos in scope now), your `chief.md` (first 150 lines), the `memory_index` (80), today's `daily_log` section (60, or "no entry today"), `knowledge`, `lessons`, `open questions` (open `question` issues in allowed repos), and the board: open `ready` and `claimed:eng` issues in allowed repos. One line each, 40 at most per section.
+- `knowledge` lists the read and write paths, the staging file, whether `after_write` is set and whether the search server answers (one `initialize` call, 2 seconds); it says `not reachable` with the reason, and that grep is used, when it does not, and `not configured` when `knowledge` is unset.
+- `lessons` lists `$TEAM_CONFIG_DIR/lessons/*.md` (not `README.md`): current lessons first, newest `last_verified` first, then `[stale]` ones, one line each (`title (repos; verified date): first body line`), at most 30 lines and 5000 bytes with a count of the rest, between fence lines because the librarian writes them from PR text. A missing or empty directory is stated.
 - After the board, `verify coverage` lists the allowed repos with no verify skill (and any it could not check) as candidate issues; the hook files nothing, the chief decides. One `gh api` lookup per repo, run in parallel batches.
 - Each `gh` call, the topic search included, is killed after 4 seconds; both the questions and the board then say `board unavailable`, and `verify coverage` is skipped with a note so a dead `gh` costs one timeout. A failed topic search names the owner and the reason, and no repo of that owner is listed.
 - Missing config: one line naming where to copy `examples/team/` from.
 - Always exits 0. Sources `~/.local/bin/team-lib.sh`. Test: `tests/team_hooks_test.sh`.
+
+</details>
+
+### `team-chief-write-guard`
+
+Lets the chief use `Edit`, `Write`, `MultiEdit` and `NotebookEdit` only inside your `knowledge.write_paths` (and the `staging_file`). A guard hook: it only denies.
+
+| When it runs | PreToolUse for the four file tools, only while the `chief` agent is active |
+|---|---|
+| **Disable** | Remove `Edit`, `Write` and the `hooks:` block from `~/.claude/agents/chief.md` (the guard is then moot); do not delete only the script, a missing script blocks every edit |
+| **Source** | [`team-chief-write-guard.sh`](../claude/hooks/team-chief-write-guard.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Wired in the agent file, not in `settings.json`: a frontmatter hook runs only while that agent is active, including `claude --agent chief` as the main session, and the input carries `agent_type`. The command is `DNW_TEAM_ROLE=chief bash ~/.claude/hooks/team-chief-write-guard.sh || exit 2`, so a missing script or a crash blocks the edit. Checked end to end with Claude Code 2.1.336: an edit inside a write path went through, one outside and one through a symlink were denied, and a missing script blocked.
+- Acts when `agent_type` is `chief` or `DNW_TEAM_ROLE=chief`; any other session, and any other tool (`Bash`, `Read`), gets no output.
+- The target is canonicalised first: `..` is applied and every symlink followed, a dangling final one too. It must be absolute (a relative path is denied), and inside a `write_paths` root or be the `staging_file`. Never allowed: anything under `~/.claude`, `$TEAM_CONFIG_DIR/config.json` (it holds the scope) or a `.git` path.
+- Denies, with a reason, on any failure: unreadable input, no `tool_name` or path, the lib missing, a config that does not load, a path it cannot resolve, an empty `write_paths`. A path inside prints nothing, so your permission mode still decides whether you are asked.
+- Not covered: `Bash`. The chief keeps it for `gh`, `git` and `team-status`, and a shell redirect is not a file-tool call. Keep `after_write` and any script it runs outside `write_paths`.
+- Logs each deny with the shared guard log. Test: `tests/team_knowledge_test.sh`.
+
+</details>
+
+### `team-chief-after-write`
+
+Runs your `knowledge.after_write` command (reindex, commit, push) after the chief edits a note.
+
+| When it runs | PostToolUse for the four file tools, only while the `chief` agent is active |
+|---|---|
+| **Disable** | Leave `after_write` empty, or remove the PostToolUse block from `~/.claude/agents/chief.md` |
+| **Source** | [`team-chief-after-write.sh`](../claude/hooks/team-chief-after-write.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Runs once per successful edit: `bash -c "$after_write" team-knowledge-after-write <path>`, the canonical edited path as `$1` and stdin closed. Make it idempotent.
+- Success: an `additionalContext` line saying it ran. Failure: exit 2 with `after_write failed (exit N)` and the last 10 lines of its output on stderr, which the chief sees and relays to you.
+- A path outside the write scope, a config that does not load or a missing lib is reported the same way and runs nothing. Empty `after_write` prints nothing.
+- Test: `tests/team_knowledge_test.sh`.
 
 </details>
 

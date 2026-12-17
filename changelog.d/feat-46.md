@@ -1,0 +1,1 @@
+The chief looks up your notes (`team-knowledge search`, the search MCP server or a grep fallback) and updates them inside `knowledge.write_paths` only, enforced by a frontmatter write-guard hook, with `after_write` run after each edit, a staging file for facts from untrusted sources, and your lessons and knowledge sources in its session context.

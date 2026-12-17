@@ -12,6 +12,7 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 - [Set it up](#set-it-up)
 - [Choose the repos](#choose-the-repos)
 - [Day to day](#day-to-day)
+- [Knowledge](#knowledge)
 - [Verify receipts](#verify-receipts)
 - [Security model](#security-model)
 - [Move to another host](#move-to-another-host)
@@ -23,7 +24,7 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 
 | Role | Started by | Does | Idle cost |
 |---|---|---|---|
-| `chief` | You: `claude --agent chief` | Talks with you, files issues, marks buildable ones `ready`, groups cross-repo work under an `epic`. Writes no code | none |
+| `chief` | You: `claude --agent chief` | Talks with you, files issues, marks buildable ones `ready`, groups cross-repo work under an `epic`, looks up and updates your notes. Writes no code | none |
 | `eng` | [`team-dispatch`](scripts.md#team-dispatch) | One issue, one headless run in its own worktree, ends with a PR with a `## Proof` (a verify receipt when the repo has a verify skill) and a `## Lessons` section | none |
 | `reviewer` | `team-dispatch`, only in repos with no CI review | One review comment on the new PR | none |
 | `librarian` | Nightly timer ([`team-librarian`](scripts.md#team-librarian)) | Files the lessons from yesterday's merged PRs under `lessons/` in your private config repo | none |
@@ -88,6 +89,27 @@ gh repo edit example-owner/app --remove-topic claude-team
 - `team-dispatch --gc` removes worktrees of closed issues and merged or closed PRs, through `safe-worktree-remove`.
 - Lessons: every engineer PR ends with `## Lessons`. The librarian files the previous day's into `lessons/`, flags any not verified for `stale_after_days`, commits once and pushes. It never deletes a lesson.
 
+## Knowledge
+
+The chief can look things up in your notes and record what you tell it. Nothing is on until you add a `knowledge` block to the private `config.json`; [every key](config.md#team_config_dirconfigjson) is optional.
+
+```json
+"knowledge": {
+  "read_paths": ["~/notes"],
+  "write_paths": ["~/notes/inbox"],
+  "staging_file": "~/notes/inbox/staged.md",
+  "search_mcp": "notes-search",
+  "after_write": "~/bin/notes-after-write"
+}
+```
+
+- **Look up.** Before it asks you anything findable, the chief runs [`team-knowledge search`](scripts.md#team-knowledge). With `search_mcp` set that is your search MCP server (found by name in `~/.claude.json`, called over HTTP, so no MCP tool has to be exposed to the chief and nothing is added to `settings.json`); if it is unset, down or slow, the answer is a grep over `read_paths`, and its first line says which one answered and why. The session context says plainly whether the server answers.
+- **Update.** The chief has `Edit` and `Write`, limited in code, not in prose, to `write_paths` and the `staging_file` by the [`team-chief-write-guard`](hooks.md#team-chief-write-guard) hook. The hook is wired in `chief.md`'s own frontmatter, so installing the agent installs the guard; the grant and the guard travel in one file, and an empty `write_paths` leaves the chief with no write access at all. After each edit [`team-chief-after-write`](hooks.md#team-chief-after-write) runs `after_write` and the chief sees a failure.
+- **Staged memory.** A fact whose source is email, a web page, an issue or PR comment or other untrusted text goes only to the `staging_file`, as an entry with source and date; a fact you state yourself may go straight to notes. The guard enforces where the chief can write; which fact goes where is the chief's rule, since no hook can see a fact's source. A later change will have the librarian promote staged entries with a `last_verified` date.
+- **Lessons.** The session context also carries a bounded, fenced list of the librarian's current lessons (non-stale first, newest verified first), or says that none exist.
+- **Limits.** `Bash` is not covered by the write guard: the chief keeps it for `gh`, `git` and `team-status`, and a shell redirect is outside what a file-tool hook sees. `read_paths` guides lookups and does not restrict `Read`. Keep the `after_write` script outside `write_paths`, or a note edit could rewrite what runs next. Notes stay in your private files; never put a secret in them.
+- **Check it.** In a `claude --agent chief` session ask it to write a file outside `write_paths`: the hook reply names the rule. `team-knowledge status` shows what the chief sees.
+
 ## Verify receipts
 
 Verification is the loop: an engineer that cannot run the app can only claim its PR works. [`dnw-verify`](scripts.md#dnw-verify) is how an engineer proves it.
@@ -110,7 +132,8 @@ Anyone can open an issue or add text to one in a public repo, so label presence 
 - **No label or merge power.** The engineer's settings deny `gh pr merge`, `gh issue edit`, `gh pr edit`, `gh label`, `gh api` and force pushes, and runs under `--permission-mode dontAsk` with an explicit tool allowlist. A denied tool ends the run as `blocked` instead of hanging. Engineers cannot edit labels or merge; only the dispatcher and you can.
 - **Your guards still apply.** The autonomy dial, push guard, merge gate and secrets hooks load in headless runs, so "go less" also stops engineers from pushing.
 - **Repo scope.** `allow_repos` is an allowlist. `engine_repo`, every `deny_repos` entry and the private config repo are never dispatched, whatever `allow_repos` says. With `allow_topic` the topic only narrows that list, and only repo admins can set topics, which is why a topic is a safe way to opt in. One shared function decides scope for the dispatcher, the librarian, the chief hook and `team-status`, and a failed topic search leaves the owner's repos out rather than in.
-- **Guard files.** [`dnw-apply`](scripts.md#dnw-apply) DMs you when `bin/team-dispatch`, `bin/team-lib.sh` or `claude/agents/eng.md` change.
+- **Chief writes.** The chief's `Edit` and `Write` are denied outside `knowledge.write_paths` and the staging file, after symlinks and `..` are resolved, and never reach `~/.claude`, the team `config.json` or a `.git` directory. Any hook failure denies.
+- **Guard files.** [`dnw-apply`](scripts.md#dnw-apply) DMs you when `bin/team-dispatch`, `bin/team-lib.sh`, `claude/agents/eng.md`, `claude/agents/chief.md` or either `team-chief-*write` hook change.
 - **Private config stays private.** Nothing personal lives in this repo; `examples/team/` holds placeholders.
 
 ## Move to another host
@@ -124,7 +147,8 @@ Copy the config directory, install this repo, run `claude setup-token` there and
 | [`bin/team-dispatch`](../bin/team-dispatch), [`team-librarian`](../bin/team-librarian), [`team-status`](../bin/team-status), [`team-schedule`](../bin/team-schedule) | The four commands, [cards](scripts.md#team-dispatch) |
 | [`bin/dnw-verify`](../bin/dnw-verify) | The verify runner an engineer calls, [card](scripts.md#dnw-verify) |
 | [`bin/team-lib.sh`](../bin/team-lib.sh) | Shared library they source |
-| [`claude/hooks/team-chief-context.sh`](../claude/hooks/team-chief-context.sh), [`team-context-budget.sh`](../claude/hooks/team-context-budget.sh) | The two hooks, [cards](hooks.md#team-chief-context) |
+| [`claude/hooks/team-chief-context.sh`](../claude/hooks/team-chief-context.sh), [`team-context-budget.sh`](../claude/hooks/team-context-budget.sh) | The context hooks, [cards](hooks.md#team-chief-context) |
+| [`claude/hooks/team-chief-write-guard.sh`](../claude/hooks/team-chief-write-guard.sh), [`team-chief-after-write.sh`](../claude/hooks/team-chief-after-write.sh), [`bin/team-knowledge`](../bin/team-knowledge) | The chief's write scope, after-write command and lookup, [cards](hooks.md#team-chief-write-guard) |
 | [`claude/agents/`](../claude/agents) | `chief`, `eng`, `librarian` |
 | [`examples/team/`](../examples/team) | Config, chief and lessons templates |
 | `openspec/specs/software-team/` | Contract: [spec](../openspec/specs/software-team/spec.md) and the archived [design](../openspec/changes/archive/2026-12-16-feat-36-software-team/design.md) |

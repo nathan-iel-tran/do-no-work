@@ -24,3 +24,8 @@
 - [ ] feat-39 follow-up: archive `feat-37-team-question` before `feat-39-team-topic-scope`; the feat-39 Zero-token status text carries feat-37's question wording, so the other order drops it.
 - [ ] feat-41 follow-up: after feat-40 lands, add the `claude-review` policy rule that blocks a behaviour-changing engineer PR with no verify receipt in its `## Proof` (and looks twice at a PR that edits a verify skill and carries its receipt). Not in feat-41: it touches `scripts/claude-review-*` and the workflows.
 - [ ] feat-41 follow-up: a verify skill in every deployable repo; the `verify coverage` section of `team-status --coverage` and the chief hook lists the gaps.
+- [ ] feat-46 follow-up (feat-47): the librarian promotes entries from the chief's `knowledge.staging_file` into notes with a `last_verified` date; until then staged facts wait for the owner.
+- [ ] feat-46 follow-up: feat-45's `chief-answer` agent calls `team_knowledge_search` from `bin/team-lib.sh` and fences its output with `team_fenced_file`; it must not read the staging file as an answer.
+- [ ] feat-46 follow-up: the chief's `Bash` is outside the write guard (a shell redirect can still write); scope it with a command allowlist or a Bash PreToolUse check if that gap matters.
+- [ ] feat-46 follow-up: the owner adds `knowledge` to the private `config.json` (see `docs/team.md#knowledge`), then runs `dnw-apply` so `chief.md`, the two hooks and `team-knowledge` are installed.
+- [ ] feat-46 follow-up: add the chief knowledge flow (search, scoped write guard, staging file, `after_write`) to `docs/diagrams/software-team*` with the diagram-design plugin.
