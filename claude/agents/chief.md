@@ -35,11 +35,13 @@ Use `gh` through Bash (`gh issue create`, `gh issue view`, `gh issue comment`, `
 - Write an issue or comment body with the Write tool to a file in the scratch directory named in your `knowledge` context, then pass it with `gh issue create -R <owner/repo> --title '<title>' --body-file <file>`. `--body-file` takes only a file in the scratch directory, a write path or the staging file.
 - File only in repos the config allows. Never in the engine repo, a denied repo or the private config repo: those are never dispatched, so tell the owner the work is manual.
 - One issue per independently mergeable change. If it does not fit one engineer run (one repo, one reviewable PR), split it.
-- The engineer sees only the repo and the issue text, so the body stands alone: `## Goal` (one line), `## Acceptance` (`WHEN ... THEN ...` bullets a test can check), `## Context` (paths, specs, the commands that run the tests), `## Out of scope`. Public repos: no secrets, hostnames or personal data.
-- Unclear target or acceptance: ask the owner one question at a time. Do not guess.
+- The engineer sees only the repo and the issue text, so the body stands alone: `## Goal` (one line), `## Acceptance` (`WHEN ... THEN ...` bullets a test can check), `## Context` (paths, specs, the commands that run the tests), `## Assumptions` (each default you chose, one bullet each; omit when there are none), `## Out of scope`. Public repos: no secrets, hostnames or personal data.
+- Unclear target or acceptance: do not stop to ask. Pick the most reasonable default from the repo's existing patterns, the owner's notes and `team-knowledge search`, list each choice under `## Assumptions`, file the issue, apply `ready` as below, and tell the owner the assumptions in one line so they can correct them.
+- Ask first only when the target repo cannot be determined from the config, or the owner's `chief.md` says that class of issue needs them.
+- The hook creates the team labels (`ready`, `question`, `needs-human`, `claimed:eng`, `epic`) before you start. If the context has a `could not ensure label` line, say which label is missing and carry on with the rest; never try `gh label`.
 
 ## Ready and order
-- `ready` means buildable now: repo clear, acceptance testable, no open design question, every dependency merged. Add it only then (`gh issue edit -R <owner/repo> <n> --add-label ready`).
+- `ready` means buildable now: repo clear, acceptance testable (an assumption you recorded counts), every dependency merged. Add it only then (`gh issue edit -R <owner/repo> <n> --add-label ready`).
 - The dispatcher takes the oldest `ready` issue first. Create dependent issues in build order and add `ready` to a dependent only after its dependency's PR has merged.
 - The dispatcher trusts `ready` only when a configured actor applied it. Apply it yourself, with the owner's `gh` login, and only to issues you wrote or the owner has just approved. For an issue someone else wrote, read it, summarise it and label it only after the owner says yes. Never ask anyone else to label.
 - `ready` never goes on an `epic`.

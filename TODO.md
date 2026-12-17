@@ -39,3 +39,4 @@
 - [ ] feat-40 follow-up (second check): append the final audit line before the DM (today `dm: sent` is recorded after it, so a crash between them leaves `pending-send`).
 - [ ] feat-40 follow-up (second check): if the comment edit fails again during a rollback, the visible comment keeps the REVIEWED text while the label is gone; add a retry or a second marker comment.
 - [ ] feat-40 follow-up (second check): when the pending comment URL is unparseable and the marker is not found, the original "deciding" comment is orphaned; edit or minimise it.
+- [ ] feat-49 follow-up: `team-chief-context` lists the in-scope repos twice per start (`labels` and `verify coverage` each run `gh repo list` per wildcard owner); share one enumeration between the two sections.

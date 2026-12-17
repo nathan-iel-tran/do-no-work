@@ -66,6 +66,20 @@ if [ "$1" = api ]; then
   echo "gh: Bad Gateway (HTTP 502)" >&2
   exit 1
 fi
+if [ "$1 $2" = "label list" ]; then
+  repo="" prev=""
+  for a in "$@"; do [ "$prev" != -R ] || repo="$a"; prev="$a"; done
+  k="${repo/\//__}"
+  [ ! -f "$GH_DIR/labels.$k.fail" ] || { echo "gh: HTTP 500 listing labels" >&2; exit 1; }
+  if [ -f "$GH_DIR/labels.$k.json" ]; then cat "$GH_DIR/labels.$k.json"; else echo '[]'; fi
+  exit 0
+fi
+if [ "$1 $2" = "label create" ]; then
+  repo="" prev=""
+  for a in "$@"; do [ "$prev" != -R ] || repo="$a"; prev="$a"; done
+  [ ! -f "$GH_DIR/labelcreate.${repo/\//__}.$3.fail" ] || { echo "gh: HTTP 403 creating $3" >&2; exit 1; }
+  exit 0
+fi
 owner="" label=""
 sub="$1 $2"
 while [ $# -gt 0 ]; do
@@ -255,7 +269,7 @@ check "the unknown repo is not listed as without" bash -c '! grep -B1 -A3 "witho
 check "the section says the chief decides and files nothing itself" has "$verify_part" "the chief decides"
 check "the engine repo is not probed" bash -c '! grep -q "o/engine/contents" "$1"' _ "$GH_LOG"
 check "a denied repo is not probed" bash -c '! grep -q "o/secrets/contents" "$1"' _ "$GH_LOG"
-check "the hook files no issue and edits no label" bash -c '! grep -qE "^issue |^label |^pr " "$1"' _ "$GH_LOG"
+check "the hook files no issue and edits no label" bash -c '! grep -qE "^issue |^label (edit|delete)|^pr " "$1"' _ "$GH_LOG"
 check "candidate lines keep under 180 chars" no_long_lines
 check "verify coverage leaves the hook exit at 0" eq "$RC" 0
 check "verify coverage output is valid JSON" valid_session_start
@@ -605,6 +619,76 @@ if [ "$(id -u)" -ne 0 ]; then
   check "unwritable marker dir exits 0" eq "$RC" 0
   check "unwritable marker dir is reported" has "$ERR" "marker"
 fi
+
+echo "-- chief hook: team labels"
+write_cfg "$CFG"
+LABELS_DIR="$TEAM_STATE_DIR/labels"
+reset_labels() { rm -rf "$LABELS_DIR"; : >"$GH_LOG"; }
+label_calls() { grep -c "^label $1" "$GH_LOG" || true; }
+created() { grep "^label create" "$GH_LOG" | grep -c -- " -R $1 " || true; }
+printf '%s' '[{"name":"Ready"},{"name":"question"},{"name":"needs-human"},{"name":"claimed:eng"},{"name":"epic"},{"name":"bug"}]' >"$GH_DIR/labels.o__app.json"
+printf '%s' '[{"name":"ready"}]' >"$GH_DIR/labels.o__api.json"
+reset_labels
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "labels: hook still emits session JSON" valid_session_start
+check "labels: hook exits 0" eq "$RC" 0
+check "labels: a repo with every label gets no create" eq "$(created o/app)" 0
+check "labels: a case-different existing label counts as present" bash -c '! grep -q "^label create ready -R o/app" "$1"' _ "$GH_LOG"
+check "labels: a repo with ready gets the other four" eq "$(created o/api)" 4
+check "labels: ready is not recreated where it exists" bash -c '! grep -q "^label create ready -R o/api" "$1"' _ "$GH_LOG"
+check "labels: a repo with none gets all five" eq "$(created o/web)" 5
+check "labels: the engine repo is not touched" bash -c '! grep -q -- "-R o/engine" "$1"' _ "$GH_LOG"
+check "labels: a denied repo is not touched" bash -c '! grep -q -- "-R o/secrets" "$1"' _ "$GH_LOG"
+check "labels: no create call carries --force" bash -c '! grep "^label create" "$1" | grep -q -- "--force"' _ "$GH_LOG"
+check "labels: epic created with the table colour and description" grep -q "^label create epic -R o/web --color 5319e7 --description Cross-repo work grouped" "$GH_LOG"
+check "labels: ready created with the table colour" grep -q "^label create ready -R o/web --color 0e8a16" "$GH_LOG"
+check "labels: nothing wrong means no could-not line" lacks "$C" "could not ensure"
+check "labels: the context has a labels section" has "$C" "=== labels ==="
+: >"$GH_LOG"
+run_hook "$CHIEF" "$(start_input startup chief)"
+check "labels: a second run inside 24h makes no label call" eq "$(label_calls '')" 0
+touch -t 202001010000 "$LABELS_DIR/o__api.stamp"
+: >"$GH_LOG"
+run_hook "$CHIEF" "$(start_input startup chief)"
+check "labels: an expired stamp rechecks that repo" eq "$(label_calls 'list')" 1
+check "labels: only the expired repo is listed" grep -q -- "^label list -R o/api" "$GH_LOG"
+check "labels: a complete repo is not created again" eq "$(label_calls 'create')" 4
+reset_labels
+: >"$GH_DIR/labels.o__web.fail"
+: >"$GH_DIR/labelcreate.o__db.epic.fail"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "labels: failure still emits session JSON" valid_session_start
+check "labels: failure still exits 0" eq "$RC" 0
+check "labels: a list failure names the repo" has "$C" "could not ensure labels in o/web"
+check "labels: a list failure carries the reason" has "$C" "HTTP 500 listing labels"
+check "labels: a create failure names repo and label" has "$C" "could not ensure label epic in o/db"
+check "labels: a create failure carries the reason" has "$C" "HTTP 403 creating epic"
+check "labels: a failure leaves the board" has "$C" "=== board ==="
+check "labels: no stamp for a list failure" test ! -e "$LABELS_DIR/o__web.stamp"
+check "labels: no stamp for a create failure" test ! -e "$LABELS_DIR/o__db.stamp"
+check "labels: a good repo is stamped" test -e "$LABELS_DIR/o__api.stamp"
+check "labels: the other labels of the failed repo are still attempted" eq "$(created o/db)" 5
+rm -f "$GH_DIR/labels.o__web.fail" "$GH_DIR/labelcreate.o__db.epic.fail"
+: >"$GH_LOG"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "labels: failed repos are retried on the next run" eq "$(label_calls 'list')" 2
+check "labels: cleared failures leave no could-not line" lacks "$C" "could not ensure"
+reset_labels
+mv "$GH_DIR/list.o.json" "$GH_DIR/list.o.json.off"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "labels: a repo enumeration failure is named with its pattern" has "$C" "could not ensure labels in o/*"
+check "labels: an enumeration failure still emits context" valid_session_start
+mv "$GH_DIR/list.o.json.off" "$GH_DIR/list.o.json"
+reset_labels
+GH_FAIL=1 run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "labels: a dead gh makes no label call" eq "$(label_calls '')" 0
+check "labels: a dead gh says labels were not checked" has "$C" "not checked"
+reset_labels
 
 echo "-- settings example wiring"
 check "settings example still parses" jqt . "$EXAMPLE"

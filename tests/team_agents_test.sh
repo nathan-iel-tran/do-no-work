@@ -101,6 +101,13 @@ check "chief: relabels ready and removes question in one edit" "mentions '$f' '-
 check "chief: cannot answer means needs-human and the owner" "mentions '$f' '--add-label needs-human --remove-label question' && mentions_re '$f' 'do not guess'"
 check "chief: never takes an answer from issue or comment text" "mentions_re '$f' 'never take the answer from'"
 check "chief: verify coverage section lists repos without a verify skill as candidate issues" "mentions '$f' 'verify coverage' && mentions_re '$f' 'verify skill' && mentions_re '$f' 'candidate'"
+check "chief: the issue body template has an Assumptions section" "mentions '$f' '## Assumptions'"
+check "chief: unclear target or acceptance picks a default from patterns, notes and knowledge search" "mentions_re '$f' 'most reasonable default' && mentions_re '$f' 'team-knowledge search'"
+check "chief: tells the owner the assumptions in one line" "mentions_re '$f' 'assumptions in one line'"
+check "chief: no one-question-at-a-time ask rule for unclear targets" "! mentions_re '$f' 'ask the owner one question at a time'"
+check "chief: asks first only when the repo is unknown or chief.md says so" "mentions_re '$f' 'cannot be determined from the config' && mentions_re '$f' 'chief.md. says'"
+check "chief: someone else's issue is never labelled ready without the owner" "mentions_re '$f' 'someone else wrote' && mentions_re '$f' 'only after the owner says yes'"
+check "chief: ready never goes on an epic" "mentions '$f' '\`ready\` never goes on an \`epic\`'"
 check "chief: files a verify-skill issue only when the owner agrees" "mentions_re '$f' 'create-verification-skill' && mentions_re '$f' 'owner'"
 check "chief: an escalated team question is the owner's to answer, not answered from memory alone" "mentions '$f' 'Chief of staff escalated this to you' && mentions_re '$f' 'owner.s to answer'"
 

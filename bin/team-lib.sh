@@ -683,6 +683,104 @@ team_verify_report() {
   ! awk -F'\t' '$2 == "unknown" { found = 1 } END { exit !found }' "$dir/report.tsv"
 }
 
+team_label_names() {
+  printf '%s\n' ready question needs-human claimed:eng epic
+}
+
+team_label_spec() {
+  case "${1:-}" in
+    ready) printf '0e8a16\tBuildable now: the dispatcher takes the oldest first\n' ;;
+    question) printf 'fbca04\tA team engineer asked a question and waits for an answer\n' ;;
+    needs-human) printf 'd93f0b\tA team run failed or is blocked and needs a person\n' ;;
+    claimed:eng) printf '1d76db\tClaimed by the team dispatcher\n' ;;
+    epic) printf '5319e7\tCross-repo work grouped as a checklist of child issues\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+_TEAM_LABELS_TTL_MIN=1440
+
+_team_labels_call() {
+  local out="$1"
+  shift
+  team_gh_timed "${TEAM_LABELS_GH_TIMEOUT:-30}" "$out" "$@"
+}
+
+_team_labels_stamp() {
+  local dir
+  dir="$(team_state_dir)/labels" || return 1
+  mkdir -p "$dir" || return 1
+  printf '%s/%s.stamp\n' "$dir" "${1//\//__}"
+}
+
+_team_labels_fresh() {
+  [ -f "$1" ] && [ -n "$(find "$1" -mmin "-$_TEAM_LABELS_TTL_MIN" 2>/dev/null)" ]
+}
+
+_team_labels_existing() {
+  local repo="$1" tmp="$2" rc=0
+  _team_labels_call "$tmp/list" label list -R "$repo" --json name --limit 1000 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    printf '%s\t-\t%s\n' "$repo" "$(_team_verify_reason "$tmp/list" "$rc")" >>"$tmp/problems.tsv"
+    return 1
+  fi
+  jq -r 'if type == "array" and length < 1000 and all(.[]; (.name | type) == "string") then .[].name | ascii_downcase else error("unexpected") end' "$tmp/list" >"$tmp/existing" 2>/dev/null || {
+    printf '%s\t-\tunreadable or cut-off label list\n' "$repo" >>"$tmp/problems.tsv"
+    return 1
+  }
+}
+
+_team_labels_create() {
+  local repo="$1" name="$2" tmp="$3" color description rc=0
+  IFS=$'\t' read -r color description < <(team_label_spec "$name") || {
+    printf '%s\t%s\tno colour in the label table\n' "$repo" "$name" >>"$tmp/problems.tsv"
+    return 1
+  }
+  _team_labels_call "$tmp/create" label create "$name" -R "$repo" --color "$color" --description "$description" || rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  printf '%s\t%s\t%s\n' "$repo" "$name" "$(_team_verify_reason "$tmp/create" "$rc")" >>"$tmp/problems.tsv"
+  return 1
+}
+
+_team_labels_repo() {
+  local repo="$1" tmp="$2" stamp name ok=0
+  stamp="$(_team_labels_stamp "$repo")" || {
+    printf '%s\t-\tcannot create the stamp directory\n' "$repo" >>"$tmp/problems.tsv"
+    return 1
+  }
+  _team_labels_fresh "$stamp" && return 0
+  _team_labels_existing "$repo" "$tmp" || return 1
+  for name in $(team_label_names); do
+    grep -qxF -- "$name" "$tmp/existing" && continue
+    _team_labels_create "$repo" "$name" "$tmp" || ok=1
+  done
+  [ "$ok" -eq 0 ] || return 1
+  : >"$stamp" || {
+    printf '%s\t-\tcannot write the stamp\n' "$repo" >>"$tmp/problems.tsv"
+    return 1
+  }
+}
+
+team_labels_ensure() {
+  local dir="${1:-}" repos repo
+  _team_need_cfg || return 2
+  if [ -z "$dir" ]; then
+    echo "team: labels: usage: team_labels_ensure <scratch-dir>" >&2
+    return 2
+  fi
+  mkdir -p "$dir" || return 2
+  : >"$dir/failed.tsv"
+  : >"$dir/problems.tsv"
+  repos="$(_team_verify_scope_repos "$dir")" || return 2
+  awk -F'\t' '{ print $1 "\t-\t" $3 }' "$dir/failed.tsv" >>"$dir/problems.tsv"
+  while IFS= read -r repo; do
+    [ -n "$repo" ] || continue
+    _team_labels_repo "$repo" "$dir" || :
+  done <<<"$repos"
+  cat "$dir/problems.tsv"
+  [ ! -s "$dir/problems.tsv" ]
+}
+
 _TEAM_KNOWLEDGE_HOPS=40
 _TEAM_KNOWLEDGE_MAX_K=50
 _TK_REASON=""

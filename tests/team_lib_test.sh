@@ -625,6 +625,19 @@ run env TEAM_TODAY=16/12/2026 bash -c ". '$LIB'; team_today"
 check "malformed TEAM_TODAY fails" eq "$RC" 1
 check "malformed TEAM_TODAY explains" has "$ERR" "TEAM_TODAY"
 
+echo "-- label table"
+# shellcheck source=../bin/team-lib.sh
+. "$LIB"
+tab="$(printf '\t')"
+check "label table: ready" eq "$(team_label_spec ready)" "0e8a16${tab}Buildable now: the dispatcher takes the oldest first"
+check "label table: epic" eq "$(team_label_spec epic)" "5319e7${tab}Cross-repo work grouped as a checklist of child issues"
+check "label table: claimed:eng" eq "$(team_label_spec claimed:eng)" "1d76db${tab}Claimed by the team dispatcher"
+check "label table: needs-human" eq "$(team_label_spec needs-human)" "d93f0b${tab}A team run failed or is blocked and needs a person"
+check "label table: question" eq "$(team_label_spec question)" "fbca04${tab}A team engineer asked a question and waits for an answer"
+check "label table: unknown prints nothing" eq "$(team_label_spec nothing || true)" ""
+check "label table: unknown exits 1" rc_is 1 team_label_spec nothing
+check "label table: names list covers the five labels" eq "$(team_label_names | tr '\n' ' ')" "ready question needs-human claimed:eng epic "
+
 echo "-- sourcing"
 check "sourcing prints nothing and leaves shell options alone" bash -c "
   set -u

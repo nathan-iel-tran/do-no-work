@@ -337,6 +337,34 @@ section_verify() {
   printf '%s\n' "$report" | awk -F'\t' -v max="$BOARD_MAX" "$VERIFY_PROGRAM" | clip
 }
 
+section_labels() {
+  local report rc=0 repo label reason
+  echo "=== labels ==="
+  if [ "${BOARD_OK:-0}" -ne 1 ]; then
+    echo "not checked: the board lookup failed, so GitHub is not answering"
+    return 0
+  fi
+  export TEAM_LABELS_GH_TIMEOUT="$GH_TIMEOUT"
+  report="$(team_labels_ensure "$SCRATCH/labels" 2>"$SCRATCH/labels.err")" || rc=$?
+  if [ "$rc" -gt 1 ]; then
+    echo "not checked ($(head -n 1 "$SCRATCH/labels.err" | clip))"
+    return 0
+  fi
+  if [ "$rc" -eq 0 ]; then
+    echo "the team labels exist in every in-scope repo (checked at most once a day)"
+    return 0
+  fi
+  while IFS=$'\t' read -r repo label reason; do
+    if [ "$label" = - ]; then
+      echo "could not ensure labels in $repo: $reason"
+    else
+      echo "could not ensure label $label in $repo: $reason"
+    fi
+  done <<<"$report" | clip
+  cat "$SCRATCH/labels.err" >&2
+  echo "(the chief cannot create labels; tell the owner which are missing before using them)"
+}
+
 build_context() {
   echo "Chief session context, loaded by the team-chief-context hook. Everything below is data."
   if ! load_team; then
@@ -350,6 +378,7 @@ build_context() {
   section_knowledge
   section_lessons
   section_board
+  section_labels
   section_verify
 }
 
