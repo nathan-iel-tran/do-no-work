@@ -87,13 +87,20 @@ fx_new_env
 : >"$TMPDIR/uname.darwin"
 unlink "$FAKEBIN/sandbox-exec"
 export FAKE_COMMIT_FILE='feature.txt=hello'
+fx_remote_file o/app tests/diag.sh 'echo "TMPDIR=[${TMPDIR:-unset}]"
+env | sort | head -n 30
+d="$(mktemp -d)"
+echo "made $d"'
+fx_remote_file o/app .claude/team.json '{"checks":[{"name":"diag","run":"bash tests/diag.sh"}]}'
 fx_run
 live_status="$(rec o__app__1 '.status')"
 live_why="$(rec o__app__1 '.reason // ""')"
 ok "the run reaches pr (status $live_status, reason: $live_why)" test "$live_status" = pr
 ok "the checks ran under seatbelt" test "$(rec o__app__1 '.checks.sandbox')" = seatbelt
+echo "-- checks log"
+head -n 60 "$TEAM_STATE_DIR/runs/o__app__1.checks.log" 2>&1 || true
 if [ "$live_status" != pr ]; then
-  echo "-- checks log"
+  echo "-- checks log again"
   head -n 40 "$TEAM_STATE_DIR/runs/o__app__1.checks.log" 2>&1 || true
   echo "-- dispatcher stderr"
   errall | head -n 60

@@ -512,7 +512,9 @@ gate_bwrap() {
 
 gate_seatbelt() {
   local key="$1" wt="$2" profile="$SCRATCH/gate.sb"
-  if ! team_seatbelt_profile "$HOME" "$wt" "$SCRATCH/home" "$(gate_cache_dir "$key")" "${TMPDIR:-/tmp}" >"$profile"; then
+  local user_tmp
+  user_tmp="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || true)"
+  if ! team_seatbelt_profile "$HOME" "$wt" "$SCRATCH/home" "$(gate_cache_dir "$key")" "${TMPDIR:-/tmp}" "$user_tmp" >"$profile"; then
     FAIL_REASON="cannot write the sandbox-exec profile"
     return 1
   fi
