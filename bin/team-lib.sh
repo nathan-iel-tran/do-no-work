@@ -687,12 +687,15 @@ _TEAM_CHECKS_MAX_BYTES=20000
 
 _TEAM_CHECKS_DEFS='
 def barred: ["rm","sudo","su","doas","curl","wget","ssh","scp","nc","ncat","socat"];
-def wrappers: ["bash","sh","zsh","dash","ksh","env","eval","exec","xargs","nohup","timeout","command","builtin"];
+def runners: ["env","xargs","timeout","nice","nohup","eval","exec","command","builtin","time","stdbuf","watch","script","setsid","ionice","flock"];
+def interpreter: test("^(bash|sh|zsh|dash|ash|ksh|csh|tcsh|fish|pwsh|powershell|osascript|awk|gawk|mawk|nawk|tclsh|julia|Rscript|python[0-9.]*|pypy[0-9]*|perl[0-9.]*|ruby[0-9.]*|node(js)?[0-9.]*|php[0-9.]*|lua(jit)?[0-9.]*)$");
+def findaction: ["-exec","-execdir","-ok","-okdir","-delete","-fprint","-fprint0","-fprintf","-fls","-files0-from"];
 def listed($l; $x): any($l[]; . == $x);
 def words: split(" ") | map(select(length > 0));
 def cmdtext: sub("^Bash\\("; "") | sub("\\)$"; "") | sub(":\\*$"; "") | sub(" ?\\*$"; "");
 def dedupe: reduce .[] as $r ([]; if listed(.; $r) then . else . + [$r] end);
 def overlap($c; $d): ($c | startswith($d)) or ($d | startswith($c));
+def lead: if length > 0 and (.[0] | test("^[A-Za-z_][A-Za-z0-9_]*=")) then .[1:] | lead else . end;
 def rule_problem($deny):
   . as $r
   | if type != "string" then "rule \(tojson) is not a string"
@@ -700,15 +703,20 @@ def rule_problem($deny):
     elif ($r | length) > 106 then "\($r): at most 100 characters between the brackets"
     else
       ($r | cmdtext) as $c
-      | ($c | words) as $w
-      | ($w[0] | split("/") | last) as $p
-      | if listed(barred; $p) then "\($r): \($p) is not allowed in a repo rule"
-        elif listed(wrappers; $p) and ($w | length) < 2 then "\($r): \($p) needs a literal argument before any wildcard"
-        else ([$deny[] | select(. as $d | overlap($c; $d | cmdtext))] | first // null) as $hit
-          | if $hit != null then "\($r): overlaps the deny rule \($hit)" else null end
+      | ($c | words | lead) as $w
+      | if ($w | length) == 0 then "\($r): no command after the variable assignments"
+        else
+          ($w[0] | split("/") | last) as $p
+          | if listed(barred; $p) then "\($r): \($p) is not allowed in a repo rule"
+            elif listed(runners; $p) then "\($r): \($p) runs its arguments as a command: write the command it runs, not the wrapper"
+            elif ($p | interpreter) and (($w | length) < 2 or ($w[1] | startswith("-"))) then "\($r): \($p) needs a literal argument (a script path) before any wildcard, never a flag such as -c, -e or -m"
+            elif $p == "find" and (($r | contains("*")) or any($w[]; listed(findaction; .))) then "\($r): find with a wildcard or an action (-exec, -delete, ...) can run commands, write an exact find rule or a script"
+            elif ($c | contains("*")) then "\($r): a wildcard is only allowed at the end of the rule"
+            else ([$deny[] | select(. as $d | overlap($c; $d | cmdtext))] | first // null) as $hit
+              | if $hit != null then "\($r): overlaps the deny rule \($hit)" else null end
+            end
         end
     end;
-def lead: if length > 0 and (.[0] | test("^[A-Za-z_][A-Za-z0-9_]*=")) then .[1:] | lead else . end;
 def takew: if length > 0 and (.[0] | test("^[a-z][a-z0-9_-]*$")) then [.[0]] + (.[1:] | takew) else [] end;
 def derive_seg:
   (words | lead) as $w
@@ -716,7 +724,7 @@ def derive_seg:
     elif ($w[0] | test("^[A-Za-z0-9_./][A-Za-z0-9_./+-]*$") | not) then error("cannot derive a rule from \"\($w[0])\"")
     elif ($w[0] | contains("/")) then "Bash(\($w[0]):*)"
     else
-      (if listed(wrappers; $w[0]) then ($w[1:2] | map(select(test("^[A-Za-z0-9_./][A-Za-z0-9_./-]*$")))) else ($w[1:3] | takew) end) as $s
+      (if (listed(runners; $w[0]) or ($w[0] | interpreter)) then ($w[1:2] | map(select(test("^[A-Za-z0-9_./][A-Za-z0-9_./-]*$")))) else ($w[1:3] | takew) end) as $s
       | "Bash(\(([$w[0]] + $s) | join(" ")):*)"
     end;
 def segments: [splits("&&|\\|\\||;|\\|")];

@@ -94,7 +94,7 @@ check "40 rules" accepts "$(many_rules 40)"
 check "41 rules" rejects "$(many_rules 41)" 'at most 40'
 
 echo "-- allow rules"
-for ok in 'Bash(pnpm:*)' 'Bash(docker compose:*)' 'Bash(bash scripts/check.sh:*)' 'Bash(bash tests/*)' 'Bash(./scripts/x.sh:*)' 'Bash(cargo:*)' 'Bash(golangci-lint run:*)' 'Bash(git diff:*)' 'Bash(gh pr view:*)' 'Bash(node:*)'; do
+for ok in 'Bash(pnpm:*)' 'Bash(docker compose:*)' 'Bash(bash scripts/check.sh:*)' 'Bash(bash tests/*)' 'Bash(./scripts/x.sh:*)' 'Bash(cargo:*)' 'Bash(golangci-lint run:*)' 'Bash(git diff:*)' 'Bash(gh pr view:*)' 'Bash(python scripts/run.py:*)' 'Bash(python3 tests/run.py:*)' 'Bash(node scripts/build.js:*)' 'Bash(perl tools/x.pl:*)' 'Bash(find build -type f)'; do
   check "accepts $ok" accepts "$(rule_json "$ok")"
 done
 for bad in 'Bash' 'Bash()' 'Bash(*)' 'Bash(:*)' 'Bash( *)' 'Bash(*pnpm)' 'Read(./x)' 'bash(pnpm:*)' 'Edit(*)' 'Bash(pnpm:*) ' 'Bash(a;b:*)' 'Bash(a$HOME:*)' 'Bash(a`b`:*)' 'Bash(a|b:*)' 'Bash(a b)c)'; do
@@ -106,8 +106,23 @@ check "a rule that is not a string" rejects '{"allow":[5]}' 'not a string'
 for bad in 'Bash(rm:*)' 'Bash(rm -rf build:*)' 'Bash(sudo:*)' 'Bash(/bin/rm:*)' 'Bash(curl:*)' 'Bash(wget:*)' 'Bash(ssh:*)' 'Bash(nc:*)'; do
   check "rejects the barred command $bad" rejects "$(rule_json "$bad")" 'not allowed'
 done
-for bad in 'Bash(bash:*)' 'Bash(sh:*)' 'Bash(env:*)' 'Bash(xargs:*)' 'Bash(eval:*)' 'Bash(timeout:*)' 'Bash(bash *)'; do
-  check "rejects the wrapper with a wildcard $bad" rejects "$(rule_json "$bad")" 'literal argument'
+for bad in 'Bash(bash:*)' 'Bash(sh:*)' 'Bash(zsh:*)' 'Bash(python:*)' 'Bash(python3:*)' 'Bash(node:*)' 'Bash(perl:*)' 'Bash(ruby:*)' 'Bash(bash *)' 'Bash(python *)'; do
+  check "rejects the interpreter with a wildcard $bad" rejects "$(rule_json "$bad")" 'literal argument'
+done
+for bad in 'Bash(bash -c:*)' 'Bash(sh -c:*)' 'Bash(zsh -c:*)' 'Bash(dash -c:*)' 'Bash(ksh -c:*)' 'Bash(fish -c:*)' 'Bash(bash -c)' 'Bash(bash -x scripts/a.sh:*)' 'Bash(bash -lc:*)' 'Bash(bash --norc:*)' 'Bash(python -c:*)' 'Bash(python3 -c:*)' 'Bash(python3.11 -c:*)' 'Bash(python -m pytest:*)' 'Bash(python -m pytest)' 'Bash(python -u scripts/a.py:*)' 'Bash(node -e:*)' 'Bash(node --eval:*)' 'Bash(node -p:*)' 'Bash(node --print:*)' 'Bash(node --test:*)' 'Bash(perl -e:*)' 'Bash(perl -E:*)' 'Bash(ruby -e:*)' 'Bash(php -r:*)' 'Bash(lua -e:*)' 'Bash(awk -f:*)' 'Bash(/bin/bash -c:*)' 'Bash(./venv/bin/python -c:*)' 'Bash(FOO=1 bash -c:*)' 'Bash(FOO=1 python -m x:*)' 'Bash(python -*)'; do
+  check "rejects a flag after the interpreter $bad" rejects "$(rule_json "$bad")" 'literal argument'
+done
+for bad in 'Bash(env:*)' 'Bash(env FOO=1 make:*)' 'Bash(env python -c:*)' 'Bash(/usr/bin/env:*)' 'Bash(FOO=1 env:*)' 'Bash(xargs:*)' 'Bash(xargs git:*)' 'Bash(timeout:*)' 'Bash(timeout 5 git:*)' 'Bash(nice:*)' 'Bash(nice -n 5 make:*)' 'Bash(nohup:*)' 'Bash(nohup make:*)' 'Bash(eval:*)' 'Bash(eval echo:*)' 'Bash(exec:*)' 'Bash(exec bash:*)' 'Bash(command:*)' 'Bash(command git:*)' 'Bash(builtin:*)' 'Bash(watch:*)' 'Bash(watch -n1 ls:*)' 'Bash(script:*)' 'Bash(script -c:*)' 'Bash(time:*)' 'Bash(stdbuf:*)' 'Bash(setsid:*)' 'Bash(ionice:*)' 'Bash(flock:*)'; do
+  check "rejects the runner $bad" rejects "$(rule_json "$bad")" 'runs its arguments'
+done
+for bad in 'Bash(su:*)' 'Bash(su -c:*)' 'Bash(doas:*)' 'Bash(sudo -u x:*)'; do
+  check "rejects the privilege wrapper $bad" rejects "$(rule_json "$bad")" 'not allowed'
+done
+for bad in 'Bash(find:*)' 'Bash(find .:*)' 'Bash(find . -name foo:*)' 'Bash(find . -exec sh:*)' 'Bash(find . -execdir x)' 'Bash(find . -ok x)' 'Bash(find build -delete)' 'Bash(find build -fprint out)' 'Bash(find build -files0-from x)'; do
+  check "rejects find that can run commands $bad" rejects "$(rule_json "$bad")" 'find'
+done
+for bad in 'Bash(git * main)' 'Bash(npm * build)' 'Bash(go test * -v)' 'Bash(make * all)'; do
+  check "rejects a wildcard before the end $bad" rejects "$(rule_json "$bad")" 'wildcard'
 done
 for bad in 'Bash(gh api:*)' 'Bash(gh api repos:*)' 'Bash(gh:*)' 'Bash(gh pr:*)' 'Bash(gh pr merge:*)' 'Bash(gh pr merge --admin:*)' 'Bash(gh issue edit:*)' 'Bash(gh label:*)' 'Bash(git:*)' 'Bash(git push:*)' 'Bash(git push --force:*)' 'Bash(git push --force-with-lease:*)' 'Bash(git push origin main:*)' 'Bash(git push origin master:*)'; do
   check "rejects the deny overlap $bad" rejects "$(rule_json "$bad")" 'overlaps the deny rule'
@@ -155,7 +170,16 @@ check "rules from all checks are collected" eq "$(parse '{"checks":[{"name":"a",
 for bad in 'go test $(go list ./...)' 'echo `date`' '(cd web && npm test)' '$CMD test' 'go test ./... ;' '&& go test' 'go test &&' '' '   ' 'diff <(a) <(b)'; do
   check "cannot derive from: $bad" rejects "$(jq -nc --arg r "$bad" '{checks: [{name: "t", run: $r}]}')" 'check 1'
 done
-check "bash -c is refused by the wrapper rule" rejects '{"checks":[{"name":"t","run":"bash -c \"make test\""}]}' 'literal argument'
+check "bash -c is refused by the interpreter rule" rejects '{"checks":[{"name":"t","run":"bash -c \"make test\""}]}' 'literal argument'
+for bad in 'python -m pytest' 'python3 -c print(1)' 'node -e 1' 'node --test' 'perl -e 1' 'sh -c ls' 'zsh -c ls'; do
+  check "a check cannot run an interpreter with a flag: $bad" rejects "$(jq -nc --arg r "$bad" '{checks: [{name: "t", run: $r}]}')" 'literal argument'
+done
+for bad in 'env FOO=1 make test' 'timeout 60 go test ./...' 'xargs git status' 'nice make test' 'nohup make test' 'time make test' 'watch make test'; do
+  check "a check cannot start with a runner: $bad" rejects "$(jq -nc --arg r "$bad" '{checks: [{name: "t", run: $r}]}')" 'runs its arguments'
+done
+check "a check cannot use find with a wildcard rule" rejects '{"checks":[{"name":"t","run":"find . -name x -exec echo {} +"}]}' 'find'
+check "python with a script path is derived" eq "$(derived 'python scripts/check.py --fast')" '["Bash(python scripts/check.py:*)"]'
+check "a leading assignment does not hide an interpreter" rejects '{"checks":[{"name":"t","run":"FOO=1 python -m pytest"}]}' 'literal argument'
 check "bash script.sh is derived" eq "$(derived 'bash scripts/check.sh')" '["Bash(bash scripts/check.sh:*)"]'
 check "a check on rm is refused" rejects '{"checks":[{"name":"t","run":"rm -rf dist && go test ./..."}]}' 'not allowed'
 check "a check on gh api is refused" rejects '{"checks":[{"name":"t","run":"gh api repos/x"}]}' 'overlaps the deny rule'
