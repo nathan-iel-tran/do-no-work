@@ -820,11 +820,28 @@ finalize_question() {
   answer_question "$key" "$repo" "$wt" "$asked" || conclude "$key" failed "$FAIL_REASON"
 }
 
+denied_tools() {
+  local log="$RUNS/$1.log"
+  [ -r "$log" ] || return 0
+  jq -rR 'fromjson? | select(type == "object" and has("permission_denials"))' "$log" 2>/dev/null |
+    jq -rs 'last // {} | [.permission_denials[]? | .tool_name + " " + ((.tool_input.file_path // .tool_input.path // (.tool_input.command // "" | .[0:60])) | tostring)] | .[0:5] | join(", ")'
+}
+
+no_result_reason() {
+  local denied
+  denied="$(denied_tools "$1")" || denied=""
+  if [ -n "$denied" ]; then
+    clean "no result file; denied: $denied" 300
+  else
+    printf 'no result file'
+  fi
+}
+
 finalize_result() {
   local key="$1" repo="$2" wt="$3" result status reason
   result="$(io_dir "$key")/result.json"
   if [ ! -f "$result" ]; then
-    conclude "$key" failed "no result file"
+    conclude "$key" failed "$(no_result_reason "$key")"
     return
   fi
   if ! jq -e 'type == "object" and (.status | type == "string")' "$result" >/dev/null 2>&1; then

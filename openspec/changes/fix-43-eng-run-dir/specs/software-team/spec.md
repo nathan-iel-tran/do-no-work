@@ -11,6 +11,10 @@ For each claimed issue `team-dispatch` SHALL run `claude -p --agent eng --permis
 - **WHEN** the engineer is started
 - **THEN** the argv carries `--add-dir` for the io directory, the prompt names `result.json` and the issue file by absolute io path, and neither prompt nor agent file asks for a write under `.claude/`
 
+#### Scenario: Denials named in the failure
+- **WHEN** a run ends with no result file and its log holds `permission_denials`
+- **THEN** the failure reason is `no result file; denied: <tool> <path or command head>, ...` (at most 5, truncated, no file contents)
+
 #### Scenario: Fence collision
 - **WHEN** the issue body contains the generated fence token
 - **THEN** the run is not started, the issue is marked `failed` with reason `fence collision`

@@ -1,1 +1,1 @@
-engineer run files (result, PR body, HANDOFF, issue, answer, settings) moved out of the protected `.claude/` path into a per-run directory under the team state dir, so engineer runs no longer end `failed: no result file`
+engineer run files (result, PR body, HANDOFF, issue, answer, settings) moved out of the protected `.claude/` path into a per-run directory under the team state dir, so engineer runs no longer end `failed: no result file`; a `no result file` failure now names the tools the run's `permission_denials` list

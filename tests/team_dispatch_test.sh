@@ -197,6 +197,9 @@ case "${FAKE_CLAUDE_MODE:-pr}" in
   badjson) printf 'not json\n' >"$DNW_TEAM_IO/result.json" ;;
   badstatus) printf '{"status":"done"}\n' >"$DNW_TEAM_IO/result.json" ;;
   nores) ;;
+  nores_denied)
+    printf '%s\n' '{"type":"result","result":"x","permission_denials":[{"tool_name":"Write","tool_input":{"file_path":"/w/.claude/team/result.json","content":"SECRET-FILE-CONTENT"}},{"tool_name":"Bash","tool_input":{"command":"gh pr create --title t --body-file /w/.claude/team/pr-body.md"}}]}'
+    ;;
   sleep)
     sleep 300 &
     echo $! >"$C/sleep.pid"
@@ -883,7 +886,7 @@ tick
 wait_run o__app__1
 check "approved text is kept for the resume" eq "$(jq -r '.body' "$TEAM_STATE_DIR/runs/o__app__1.approved")" "Original body"
 check "approved text keeps the title" eq "$(jq -r '.title' "$TEAM_STATE_DIR/runs/o__app__1.approved")" "Original title"
-check "approved text is not a run record" eq "$(find "$TEAM_STATE_DIR/runs" -maxdepth 1 -name '*.json' | wc -l | tr -d ' ')" 1
+check "approved text is not a run record" eq "$(find "$TEAM_STATE_DIR/runs" -maxdepth 1 -name '*.json' ! -name '*.settings.json' | wc -l | tr -d ' ')" 1
 unset FAKE_CLAUDE_MODE
 : >"$FAKE/gh/view_body_o__app__1"
 printf '%s' 'BODY FROM A LATER READ' >"$FAKE/gh/view_body_o__app__1"
@@ -1087,7 +1090,7 @@ check "allowlist: no entry names a skill path" lacks "$tools_arg" '.claude/skill
 check "allowlist: no entry names a verify skill" lacks "$tools_arg" 'verify-'
 check "allowlist: no entry runs a launch or drive script" bash -c '! grep -qE "launch|drive|doctor|cleanup" <<<"$1"' _ "$tools_arg"
 check "allowlist: no free shell" bash -c '! grep -qE "Bash\((bash|sh|env|xargs):" <<<"$1"' _ "$tools_arg"
-check "settings deny list is unchanged by the verify grant" eq "$(jq -c '.permissions.deny' "$TEAM_STATE_DIR/runs/o__app__1.io/settings.json")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
+check "settings deny list is unchanged by the verify grant" eq "$(jq -c '.permissions.deny' "$settings")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
 check "argv: --settings points at the generated file" grep -qxF -- "$settings" "$args"
 check "argv: --output-format json" grep -qx -- 'json' "$args"
 check "settings file exists" test -f "$settings"
@@ -1110,7 +1113,8 @@ check "prompt: never mentions .claude/" lacks "$prompt" '.claude/'
 check "argv: --add-dir flag present" grep -qx -- '--add-dir' "$args"
 check "argv: --add-dir names the io dir" grep -qxF -- "$IO" "$args"
 check "env: DNW_TEAM_IO is the io dir" grep -qxF "DNW_TEAM_IO=$IO" "$(claude_file eng env)"
-check "settings file is outside the io dir" test -f "$settings" -a ! -e "$IO/settings.json"
+check "settings file is outside the io dir" test -f "$settings" -a "$(dirname "$settings")" != "$IO"
+check "engineer overwriting io/settings.json leaves the dispatcher deny list intact" eq "$(jq -c '.permissions.deny | length' "$settings")" 6
 check "argv: --settings names the dispatcher-owned file" grep -qxF -- "$settings" "$args"
 check "no run file under the worktree .claude" test ! -e "$TEAM_STATE_DIR/worktrees/o__app__1/.claude"
 check "prompt: names the issue" has "$prompt" 'o/app#1'
@@ -1393,6 +1397,19 @@ wait_run o__app__1
 tick
 check "exit 0 and no result file: failed" eq "$(rec o__app__1 .status)" failed
 check "exit 0 and no result file: reason" has "$(rec o__app__1 .reason)" 'result'
+
+new_env
+export FAKE_CLAUDE_MODE=nores_denied
+trusted_issue o/app 1 ready
+tick
+wait_run o__app__1
+tick
+check "denials: failed" eq "$(rec o__app__1 .status)" failed
+check "denials: reason keeps no result file" has "$(rec o__app__1 .reason)" 'no result file'
+check "denials: reason names the denied Write and its path" has "$(rec o__app__1 .reason)" 'Write /w/.claude/team/result.json'
+check "denials: reason names the denied Bash command" has "$(rec o__app__1 .reason)" 'Bash gh pr create'
+check "denials: reason carries no file content" lacks "$(rec o__app__1 .reason)" 'SECRET-FILE-CONTENT'
+check "denials: the comment names the denied tool" has "$(comments)" 'denied: Write'
 
 new_env
 export FAKE_CLAUDE_MODE=badjson
