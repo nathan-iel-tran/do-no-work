@@ -206,7 +206,11 @@ exec "$@"
 BWRAP
   cat >"$FAKEBIN/uname" <<'UNAME'
 #!/bin/bash
-if [ -f "$TMPDIR/uname.darwin" ]; then echo Darwin; else exec /usr/bin/uname "$@"; fi
+if [ "${1:-}" = -s ]; then
+  if [ -f "$TMPDIR/uname.darwin" ]; then echo Darwin; else echo Linux; fi
+  exit 0
+fi
+PATH=/usr/bin:/bin exec uname "$@"
 UNAME
   cat >"$FAKEBIN/sandbox-exec" <<'SBX'
 #!/bin/bash
