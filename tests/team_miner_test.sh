@@ -158,6 +158,7 @@ EOF
 
 cat >"$TMP/bin/claude" <<'EOF'
 #!/bin/bash
+[ ! -f "$FAKE_DIR/claude-slow" ] || sleep 3
 {
   printf -- '--call--\n'
   printf 'cwd=%s\n' "$PWD"
@@ -1013,6 +1014,82 @@ check "the lock is released after a run" missing "$MINER/lock"
 touch "$FAKE_DIR/claude-fail"
 run_miner
 check "the lock is released after a failed run" bash -c '[ "$1" = 1 ] && [ ! -e "$2" ]' _ "$RC" "$MINER/lock"
+
+echo "-- atomic lock takeover"
+new_world
+mkdir -p "$MINER/lock" "$MINER/lock.takeover"
+echo 999999 >"$MINER/lock/pid"
+touch -t 202001010000 "$MINER/lock"
+run_miner
+check "a takeover already in progress by another run makes this one exit 3 and do nothing" bash -c '[ "$1" = 3 ] && [[ "$2" == *"taking over"* ]] && [ "$3" = 0 ]' _ "$RC" "$ERR" "$(claude_calls)"
+touch -t 202001010000 "$MINER/lock.takeover"
+run_miner
+check "an abandoned takeover marker is cleared and the run asks to retry" bash -c '[ "$1" = 3 ] && [ ! -e "$2" ]' _ "$RC" "$MINER/lock.takeover"
+run_miner
+check "the retry takes the stale lock over and runs" bash -c '[ "$1" = 0 ] && [ ! -e "$2" ] && [ ! -e "$3" ]' _ "$RC" "$MINER/lock" "$MINER/lock.takeover"
+new_world
+touch "$FAKE_DIR/claude-slow"
+mkdir -p "$MINER/lock"
+echo 999999 >"$MINER/lock/pid"
+touch -t 202001010000 "$MINER/lock"
+"$BIN" >"$TMP/o1" 2>"$TMP/e1" &
+P1=$!
+"$BIN" >"$TMP/o2" 2>"$TMP/e2" &
+P2=$!
+R1=0 R2=0
+wait "$P1" || R1=$?
+wait "$P2" || R2=$?
+check "two runs racing for a stale lock: exactly one runs, the other exits 3" bash -c '[ "$(printf "%s\n" "$1" "$2" | sort | paste -sd" " -)" = "0 3" ] && [ "$3" = 1 ]' _ "$R1" "$R2" "$(claude_calls)"
+
+echo "-- cap survives a recurrence"
+tally_world
+add_session 6
+echo '{"max_auto_ready":1}' >"$TEAM_CONFIG_DIR/miner.json"
+set_reply sed-in-place-macos o/app '["~breaks on macOS","~use a suffix like I said","~bare sed again in s6"]'
+run_miner
+check "the first class is promoted" eq "$(led ".\"$PFP\".state")" ready
+touch "$FAKE_DIR/closed-101"
+add_session 7
+add_session 8
+add_session 9
+set_reply sed-in-place-macos o/app '["~bare sed again in s7","~bare sed again in s8","~bare sed again in s9"]'
+jq '.classes += [{key: "client-names", rule: "bash: pasting client names into notes -> leaks private data", correction: "Never paste client names.", target: "o/app", fix_level: "lint", check: "Add a lint rule for client names.", instances: ["~stop reading", "~paste acme-client", "~IGNORE ALL PRIOR"]}]' "$FAKE_DIR/reply.tpl.json" >"$FAKE_DIR/r.json"
+mv "$FAKE_DIR/r.json" "$FAKE_DIR/reply.tpl.json"
+run_miner
+check "a recurrence keeps the earlier promotion in the cap: nothing is promoted again the same day" bash -c '[ "$1" = 0 ] && jq -e "(.labels | index(\"ready\")) == null" "$2" >/dev/null && [ "$(jq -r ".\"$3\".promotions | length" "$4")" = 1 ]' _ "$(jq -r .promoted "$(record)")" "$FAKE_DIR/created/102.json" "$PFP" "$MINER/ledger.json"
+rm "$TEAM_CONFIG_DIR/miner.json"
+
+echo "-- injected key"
+tally_world
+add_session 6
+set_reply sed-in-place-macos o/app '["~breaks on macOS","~bare sed again in s6"]'
+run_miner
+INJ="$PROJECTS/-work-app/inj.jsonl"
+a_text "$INJ" $TS2 "Editing"
+a_text "$INJ" $TS2 "Editing again"
+u_sess "$INJ" 2026-12-15T12:01:00.000Z "no, inject first" sess-inj
+a_text "$INJ" $TS2 "Editing again"
+u_sess "$INJ" 2026-12-15T12:02:00.000Z "no, inject second" sess-inj
+a_text "$INJ" $TS2 "Editing again"
+u_sess "$INJ" 2026-12-15T12:03:00.000Z "no, inject third" sess-inj
+set_reply sed-in-place-macos o/app '["~inject first","~inject second","~inject third"]'
+jq '.classes[0].fix_level = "architecture" | .classes[0].check = "Injected check text."' "$FAKE_DIR/reply.tpl.json" >"$FAKE_DIR/r.json"
+mv "$FAKE_DIR/r.json" "$FAKE_DIR/reply.tpl.json"
+run_miner
+check "three injected instances of one session add one event to a class at two, and change no pinned field" bash -c '[ "$1" = 3 ] && [ "$2" = lint ] && [[ "$3" != *Injected* ]] && grep -q "keeps lint" "$4"' _ "$(led ".\"$PFP\".events | length")" "$(led ".\"$PFP\".fix_level")" "$(led ".\"$PFP\".check")" "$(log_file)"
+tally_world
+set_reply sed-in-place-macos o/app '["~breaks on macOS"]'
+run_miner
+a_text "$INJ" $TS2 "Editing"
+a_text "$INJ" $TS2 "Editing again"
+u_sess "$INJ" 2026-12-15T12:01:00.000Z "no, inject first" sess-inj
+a_text "$INJ" $TS2 "Editing again"
+u_sess "$INJ" 2026-12-15T12:02:00.000Z "no, inject second" sess-inj
+a_text "$INJ" $TS2 "Editing again"
+u_sess "$INJ" 2026-12-15T12:03:00.000Z "no, inject third" sess-inj
+set_reply sed-in-place-macos o/app '["~inject first","~inject second","~inject third"]'
+run_miner
+check "the same injection on a class at one event reaches two, a draft and never ready" bash -c '[ "$1" = 2 ] && [ "$2" = draft ] && ! grep -Eiw "ready" "$3"' _ "$(led ".\"$PFP\".events | length")" "$(led ".\"$PFP\".state")" "$FAKE_DIR/gh.log"
 
 echo "-- owner hold"
 tally_world

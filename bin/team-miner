@@ -319,6 +319,27 @@ self_repo() {
   (cd "$(dirname "$p")/.." && pwd)
 }
 
+miner_lock_takeover() {
+  local lock="$1" max="$2" guard="$1.takeover"
+  if ! mkdir "$guard" 2>/dev/null; then
+    [ -z "$(find "$guard" -maxdepth 0 -mmin +2)" ] || rm -rf "$guard"
+    echo "team-miner: another run is taking over the stale lock ($lock); try again" >&2
+    exit 3
+  fi
+  if [ -d "$lock" ] && { _team_lock_live "$lock" || ! _team_lock_old "$lock" "$max"; }; then
+    rm -rf "$guard"
+    echo "team-miner: another run holds the lock ($lock); the ledger has one writer at a time" >&2
+    exit 3
+  fi
+  rm -rf "$lock"
+  if ! mkdir "$lock" 2>/dev/null; then
+    rm -rf "$guard"
+    echo "team-miner: another run holds the lock (taken just now)" >&2
+    exit 3
+  fi
+  rm -rf "$guard"
+}
+
 miner_lock() {
   local lock="$MINER_DIR/lock" max err
   max="$(team_cfg .max_run_minutes)" || exit 2
@@ -331,11 +352,7 @@ miner_lock() {
       echo "team-miner: another run holds the lock ($lock); the ledger has one writer at a time" >&2
       exit 3
     fi
-    rm -rf "$lock" || exit 1
-    err="$(mkdir "$lock" 2>&1)" || {
-      echo "team-miner: another run holds the lock (taken just now: $err)" >&2
-      exit 3
-    }
+    miner_lock_takeover "$lock" "$max"
   fi
   _team_lock_claim "$lock" || exit 1
   LOCK_DIR="$lock"
@@ -729,7 +746,7 @@ create_issue() {
     fail "gh issue create failed in $DEST: $(gh_err)"
   [ -z "$prev" ] || fresh="$(new_events "$ids" "$seen")" || fail "cannot read the new events"
   ledger_add "$fp" "$DEST" "$url" "$iids"
-  [ -z "$prev" ] || ledger_update "$fp" '.events = $ev | .promoted = false | .promoted_at = "" | .owner_held = false | .closed = false | .blocked = "" | .rule = $c.rule | .fix_level = $c.fix_level | .check = $c.check' --argjson ev "$fresh" --argjson c "$class"
+  [ -z "$prev" ] || ledger_update "$fp" '.events = $ev | .promoted = false | .owner_held = false | .closed = false | .blocked = "" | .rule = $c.rule | .fix_level = $c.fix_level | .check = $c.check' --argjson ev "$fresh" --argjson c "$class"
   FILED=$((FILED + 1))
   note "miner: filed $key as $url"
 }
@@ -859,7 +876,7 @@ promote_edit() {
     set -- "$@" --remove-label "$d"
   done < <(jq -r '.labels[].name | select(ascii_downcase == "draft")' "$SCRATCH/promo.json")
   gh_do issue edit "$url" "$@" >/dev/null || fail "cannot label $url: $(gh_err)"
-  ledger_update "$fp" '.promoted = true | .promoted_at = $day | .owner_held = false' --arg day "$RUN_DAY"
+  ledger_update "$fp" '.promoted = true | .promotions = ((.promotions // []) + [$day]) | .owner_held = false' --arg day "$RUN_DAY"
   PROMOTED=$((PROMOTED + 1))
   note "miner: promoted $key to $ready: $url"
 }
@@ -880,7 +897,7 @@ promote_issue() {
 }
 
 promoted_since() {
-  jq -r --arg since "$1" '[.[] | select((.promoted_at // "") != "" and .promoted_at >= $since)] | length' "$MINER_DIR/ledger.json"
+  jq -r --arg since "$1" '[.[] | (.promotions // [])[] | select(. >= $since)] | length' "$MINER_DIR/ledger.json"
 }
 
 check_held() {

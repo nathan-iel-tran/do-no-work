@@ -50,4 +50,5 @@
 - [x] 9.4 Tests: a second run while the lock is held exits 3 doing nothing, a dry run needs none, a stale lock is taken over, the lock is released after a run and after a failure
 - [x] 9.5 Tests: the cap is rolling over 7 days (same day, day 6, day 8 on a week with no candidates)
 - [x] 9.6 Tests: a promoted issue without `ready` is held by the owner and never re-added, a dispatcher claim is not a hold, the owner putting `ready` back clears it, a closed issue is marked and skipped; `team-status` prints held by owner
+- [x] 9.8 Tests: a recurrence keeps the earlier promotion in the rolling cap; the stale-lock takeover is serialised (a takeover in progress, an abandoned marker, two runs racing); injected instances under a near-threshold key add one event and change no pinned field
 - [x] 9.7 Implement event keys, pinning, the tally in the model input, the lock, the rolling cap, the hold pass and the status row
