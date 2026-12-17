@@ -27,6 +27,25 @@ def coverage:
   + (if .summary.skipped > 0 then ": " + skipped_reasons else "" end)
   + ". Changed lines outside skipped files: \(.summary.lines_changed) of \(.limits.max_changed_lines) allowed.";
 
+def second_check_line:
+  (.second // null) as $s
+  | if $s == null then empty
+    elif $s.mode == "shadow" then
+      "Second check: running in shadow mode on \($s.model | code) for \($s.targets) file(s) in \($s.chunks) chunk(s); it changes no label."
+    elif $s.mode == "enforce" then
+      "Second check: running on \($s.model | code) for \($s.targets) file(s) in \($s.chunks) chunk(s); it decides the label."
+    elif ($s.reasons | length) > 0 then
+      "Second check: not run: " + ([$s.reasons[].text | gsub("[\\r\\n\\t]+"; " ") | cap(600)] | join("; ")) + "."
+    else empty end;
+
+def second_unverified_line:
+  if any(((.second // {}).reasons // [])[]; .code == "enforce_unverified")
+  then "Enforce requested, but the second-check configuration at tools-ref has no passing adversarial record."
+  else empty end;
+
+def second_block:
+  [second_check_line, second_unverified_line] | if length == 0 then [] else [""] + . end;
+
 def reasons_block:
   if .outcome.decision == "REVIEWED" then []
   else ["", "Not auto-approved, a human decides:"] + [.outcome.reasons[] | "- " + .text] end;
@@ -48,6 +67,7 @@ def neutralise_markers: gsub("<!--"; "<! --") | gsub("-->"; "-- >");
   "**Outcome: \(.outcome.decision)**",
   "",
   coverage,
+  (second_block[]),
   (if .review_summary == "" then empty else "", "Reviewer summary (model output, untrusted):", "", "```text", (.review_summary | redact | gsub("`"; "'") | cap(1500)), "```" end)
 ]
 + reasons_block
