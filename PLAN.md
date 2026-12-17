@@ -1,8 +1,8 @@
 # PLAN
 
 ## Current State
-- Phase: software team (feat-36, feat-37, feat-39, feat-41) merged; feat-45 (the chief answers engineer questions, `chief-answer`) in review
-- Next: merge feat-45, archive feat-39, then feat-41, then feat-45, then the review-policy receipt rule after feat-40; `team-schedule install` on the host, topic the first repo `claude-team` and file the first `ready` issue
+- Phase: software team (feat-36, feat-37, feat-39, feat-41) merged; feat-42 correction miner (weekly, drafts for `/correct`) and feat-45 (the chief answers engineer questions, `chief-answer`) in review
+- Next: merge feat-42 and feat-45, archive feat-37, then feat-39, then feat-41, then feat-42, then feat-45, then the review-policy receipt rule after feat-40; `team-schedule install` on the host, topic the first repo `claude-team`, run `team-miner --dry-run` once and file the first `ready` issue
 - Blocked: nothing
 
 ## Outcome

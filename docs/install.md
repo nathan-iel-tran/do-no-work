@@ -29,7 +29,7 @@ cd $HOME\Github\do-no-work; powershell -ExecutionPolicy Bypass -File .\install.p
 
 | Platform note | Detail |
 |---|---|
-| Windows | Runs `install.sh --copy` through Git Bash. Claude Code on Windows runs hooks through Git Bash too, so the bash hooks work unchanged |
+| Windows | Runs `install.sh --copy` through Git Bash. Claude Code on Windows runs hooks through Git Bash too, so the bash hooks work unchanged. Unless `-NoDeps`, it then runs `dnw-drive setup` through Git Bash and only warns if that fails |
 | macOS | Shell config goes in both `~/.zshrc` and `~/.bash_profile` |
 | Reruns | Identical files are left alone. Anything that differs is moved to `~/.dotfiles-backup/<timestamp>/` before it is replaced |
 | Non-interactive | Set `GIT_NAME` and `GIT_EMAIL` |
@@ -44,11 +44,12 @@ Flags and env for each installer: [`install.sh`](scripts.md#installsh), [`instal
 |---|---|---|---|
 | `claude/hooks/` | `~/.claude/hooks/` | Guard, gate and context hooks | [hooks.md](hooks.md) |
 | `claude/rules.d/` | `~/.claude/rules.d/` | One-file rules read by `rules-gate` | [hooks.md](hooks.md#rules-gate) |
-| `claude/agents/` | `~/.claude/agents/` | `reviewer` read-only review subagent; `chief`, `chief-answer`, `eng`, `librarian` for the [software team](team.md) | [skills.md](skills.md#agents) |
+| `claude/agents/` | `~/.claude/agents/` | `reviewer` read-only review subagent; `chief`, `chief-answer`, `eng`, `librarian`, `miner` for the [software team](team.md) | [skills.md](skills.md#agents) |
 | `claude/commands/` | `~/.claude/commands/` | `/log`, `/prune`, `/test`, `/review-pr`, `/deploy`, `/hc`, `/rollback` | [commands.md](commands.md) |
 | `claude/skills/` | `~/.claude/skills/` | `autobuild`, `tighten`, `backlog`, `call`, `hookify`, `wanderlog` | [skills.md](skills.md) |
 | `claude/CLAUDE.md.example` | `~/CLAUDE.md` if you have none | Global instructions template | [config.md](config.md#claudemdexample) |
 | `bin/` | `~/.local/bin/` | CLI scripts, plus the sourced library `team-lib.sh` (mode 644, never executed) | [scripts.md](scripts.md) |
+| `drive/` | `~/.local/share/do-no-work/drive/` | The `dnw-drive` engine's source, `package.json` and lockfile; linked whole, or copied without `node_modules`. Its packages are built into a runtime outside the repo by `dnw-drive setup`. Never overlaid | [scripts.md](scripts.md#dnw-drive) |
 | `home/` | home config | `gitconfig` (identity in `~/.gitconfig.local`), `gitignore_global`, oh-my-posh theme, `bashrc.d/dotfiles.sh` (brew, PATH, prompt, `pass`-backed secrets) | [config.md](config.md#other-files) |
 | `skills-upstream.txt` | `npx skills add -g` | Third-party skills from their own repos, plus a commented list of recommended plugins | [config.md](config.md#skills-upstreamtxt) |
 
@@ -61,6 +62,7 @@ Flags and env for each installer: [`install.sh`](scripts.md#installsh), [`instal
 
 - npm: `chrome-devtools-mcp`, `@fission-ai/openspec`, `@charmland/crush`
 - uv: `mcp-proxy`, `aider-chat`
+- `dnw-drive setup`: the browser-driving runtime. It needs `node` 22.12 or later and `npm`. It installs the engine's pinned packages from `drive/package-lock.json` with `npm ci --ignore-scripts` into `${XDG_DATA_HOME:-~/.local/share}/do-no-work/drive-runtime`, then Chromium's headless shell (a download of roughly 110 to 140 MB). It never runs `sudo`. With `--no-deps` the installer skips it and prints `drive: run dnw-drive setup to drive a browser`; run it yourself when you want to drive a browser. A failure is logged and the install continues. See [`dnw-drive`](scripts.md#dnw-drive).
 
 **Not automated:**
 
@@ -93,6 +95,7 @@ Edit `config.json` (owners, allowed repos, `label_actors`), then follow [Set it 
 - Run `dnw-doctor` after pulling to see drift and missing settings. See [`dnw-doctor`](scripts.md#dnw-doctor).
 - After merges, Claude runs `dnw-apply`. It installs only merged, fast-forwarded main and DMs you when a guard hook changes. See [`dnw-apply`](scripts.md#dnw-apply).
 - `dnw-apply --dry-run` prints the plan and writes nothing.
+- When `drive/package-lock.json` changes and the machine already has a drive runtime, `dnw-apply` rebuilds it (`drive runtime: rebuilt <key>`). A machine that never ran `dnw-drive setup` is left alone. `dnw-doctor` reports a missing or stale runtime and never fails on it.
 
 ---
 
