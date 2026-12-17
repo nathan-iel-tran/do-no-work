@@ -133,7 +133,8 @@ cat >"$MINER/ledger.json" <<'EOF'
  "b2b2b2b2b2b2": {"url": "u2", "repo": "o/r", "instances": [], "rule": "git: push to main -> bypasses review", "events": ["e1", "e2", "e3", "e4"], "state": "needs-owner"},
  "c3c3c3c3c3c3": {"url": "u3", "repo": "o/r", "instances": [], "rule": "jq: unquoted --arg -> splits on spaces", "events": ["e1", "e2"], "state": "draft"},
  "d4d4d4d4d4d4": {"url": "", "repo": "", "instances": [], "rule": "ts: any in a public type -> loses checking", "events": ["e1"], "state": "logged"},
- "e5e5e5e5e5e5": {"url": "u5", "repo": "o/r", "instances": [], "rule": "go: ignored error -> hides failures", "events": ["e1", "e2", "e3"], "state": "needs-owner"}
+ "e5e5e5e5e5e5": {"url": "u5", "repo": "o/r", "instances": [], "rule": "go: ignored error -> hides failures", "events": ["e1", "e2", "e3"], "state": "needs-owner"},
+ "f6f6f6f6f6f6": {"url": "u6", "repo": "o/r", "instances": [], "rule": "sh: unquoted rm target -> deletes the wrong tree", "events": ["e1", "e2", "e3"], "state": "owner-held", "promoted": true, "owner_held": true}
 }
 EOF
 printf '%s\n' '{"id":"c001"}' >"$MINER/candidates.ndjson"
@@ -180,8 +181,9 @@ check "trust line shows revert and fixed-within-14-days rates" \
 check "trust line follows the miner line" eq "$(printf '%s\n' "$OUT" | grep -nE '^(librarian|miner|trust) ' | cut -d: -f2 | cut -d' ' -f1 | paste -sd' ' -)" "librarian miner trust"
 
 echo "-- miner tally"
-check "the tally header counts the classes by state" matches "$OUT" '^tally  5 classes: 2 needs-owner, 1 draft, 1 ready, 1 logged$'
-check "tally rows list needs-owner first, then draft, ready, logged, the larger count first" eq "$(printf '%s\n' "$OUT" | grep -E '^  (needs-owner|draft|ready|logged) ' | sed -E 's/^  ([a-z-]+) +([0-9]+) .*/\1:\2/' | paste -sd' ' -)" "needs-owner:4 needs-owner:3 draft:2 ready:3 logged:1"
+check "the tally header counts the classes by state" matches "$OUT" '^tally  6 classes: 2 needs-owner, 1 held by owner, 1 draft, 1 ready, 1 logged$'
+check "tally rows list needs-owner first, then held by owner, draft, ready, logged, the larger count first" eq "$(printf '%s\n' "$OUT" | grep -E '^  (needs-owner|held by owner|draft|ready|logged) ' | sed -E 's/^  (needs-owner|held by owner|draft|ready|logged) +([0-9]+) .*/\1:\2/' | paste -sd' ' -)" "needs-owner:4 needs-owner:3 held by owner:3 draft:2 ready:3 logged:1"
+check "a held row says held by owner and shows its rule" matches "$OUT" '^  held by owner +3  sh: unquoted rm target -> deletes the wrong tree$'
 check "a tally row shows the rule" matches "$OUT" '^  ready +3  bash: sed -i without a suffix -> breaks on BSD$'
 check "the tally follows the trust line" eq "$(printf '%s\n' "$OUT" | grep -nE '^(trust|tally) ' | cut -d: -f2 | cut -d' ' -f1 | paste -sd' ' -)" "trust tally"
 check "the tally is read only" eq "$(snapshot)" "$BEFORE"

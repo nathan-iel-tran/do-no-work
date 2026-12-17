@@ -44,22 +44,22 @@ foreach inputs as $line ({prior: "", tools: {}, out: null};
       ($o.message.content) as $c
       | ([$c[]? | select(type == "object" and .type == "tool_result" and .is_error == true and rejected)] | first // null) as $r
       | if $r != null then
-          .out = {ts: $o.timestamp, line: $n, prior: "", text: ("rejected " + (.tools[$r.tool_use_id] // "a tool use") + (((($r.content | words | reason) // "") | if . == "" then "" else ": " + . end)))}
+          .out = {ts: $o.timestamp, sid: ($o.sessionId // ""), line: $n, prior: "", text: ("rejected " + (.tools[$r.tool_use_id] // "a tool use") + (((($r.content | words | reason) // "") | if . == "" then "" else ": " + . end)))}
           | .prior = ""
         elif ($c | type) == "array" and ($c | any(.[]; type == "object" and .type == "tool_result")) then .
         else ($c | words) as $t
-          | (if .prior == "" or human($o; $t) then . else .out = {ts: $o.timestamp, line: $n, text: ($t | clip(300)), prior: .prior} end)
+          | (if .prior == "" or human($o; $t) then . else .out = {ts: $o.timestamp, sid: ($o.sessionId // ""), line: $n, text: ($t | clip(300)), prior: .prior} end)
           | .prior = "" | .tools = {}
         end
     else . end;
   .out | select(. != null and .ts >= $since)
-  | {source: "transcript", repo: "", locator: ($base + ":" + (.line | tostring)), path: $path, ts: .ts, text: .text, prior: .prior})
+  | {source: "transcript", repo: "", locator: ($base + ":" + (.line | tostring)), path: $path, ts: .ts, text: .text, prior: .prior, event: (if .sid != "" then "session:" + .sid else "file:" + $base end)})
 '
 
 GH_PULLS_JQ='
 .[] | select(.created_at >= $since)
 | select((.user.login // "" | ascii_downcase) as $u | $actors | index($u) != null)
-| {source: "github", repo: $repo, locator: .html_url, path: "", ts: .created_at, text: (.body // ""), prior: (.path // "")}
+| {source: "github", repo: $repo, locator: .html_url, path: "", ts: .created_at, text: (.body // ""), prior: (.path // ""), event: (if .pull_request_review_id != null then "\($repo)#review-\(.pull_request_review_id)" else (.html_url | sub("#.*$"; "")) end)}
 '
 
 GH_ISSUES_JQ="$CORR_DEF"'
@@ -67,16 +67,16 @@ GH_ISSUES_JQ="$CORR_DEF"'
 | (.user.login // "" | ascii_downcase) as $u
 | if ($actors | index($u)) != null then
     select((.html_url | contains("/pull/")) and ((.body // "") | corr))
-    | {source: "github", repo: $repo, locator: .html_url, path: "", ts: .created_at, text: .body, prior: ""}
+    | {source: "github", repo: $repo, locator: .html_url, path: "", ts: .created_at, text: .body, prior: "", event: (.html_url | sub("#.*$"; ""))}
   elif ($u | endswith("[bot]")) and ((.body // "") | contains("<!-- claude-review ") and contains("outcome=needs-human")) then
     . as $c | (.body | split("\n") | .[] | select(startswith("- important "))) as $l
-    | {source: "github", repo: $repo, locator: $c.html_url, path: "", ts: $c.created_at, text: $l, prior: ""}
+    | {source: "github", repo: $repo, locator: $c.html_url, path: "", ts: $c.created_at, text: $l, prior: "", event: ($c.html_url | sub("#.*$"; ""))}
   else empty end
 '
 
 MINED_JQ='
 . as $c | .defects[]?
-| {source: "mined", repo: $repo, locator: $c.url, path: "", ts: $c.merged_at, text: "\(.kind) of #\($c.pr) \($c.title) (\(.days_to_fix)d): \(.description)", prior: ""}
+| {source: "mined", repo: $repo, locator: $c.url, path: "", ts: $c.merged_at, text: "\(.kind) of #\($c.pr) \($c.title) (\(.days_to_fix)d): \(.description)", prior: "", event: $c.url}
 '
 
 RATES_JQ='
@@ -88,7 +88,7 @@ RATES_JQ='
 RUNS_JQ='
 select(type == "object" and (.status == "blocked" or .status == "failed") and ((.reason // "") != ""))
 | select(((.ended // .started // "") | .[0:10]) >= $since)
-| {source: "run", repo: (.repo // ""), locator: "\(.repo // "")#\(.issue // 0)", path: "", ts: (.ended // .started), text: .reason, prior: ""}
+| {source: "run", repo: (.repo // ""), locator: "\(.repo // "")#\(.issue // 0)", path: "", ts: (.ended // .started), text: .reason, prior: "", event: "\(.repo // "")#\(.issue // 0)"}
 '
 
 OPEN_JQ='
@@ -104,7 +104,8 @@ def redact: gsub("sk-ant-[A-Za-z0-9_-]{8,}"; "[redacted]") | gsub("gh[pousr]_[A-
 def clean($n): redact | gsub("[\\r\\n\\t]+"; " ") | .[0:$n];
 def public: .source != "transcript" and (.repo | ascii_downcase | IN($pub[]));
 map(.text |= clean(300) | .prior |= clean(200) | select(.text != ""))
-| map(. + {private: (public | not), event: (if .source == "transcript" then (.locator | sub(":[0-9]+$"; "")) else .locator end)})
+| (map(select(.source == "transcript")) | sort_by(.locator) | unique_by([.ts, .text])) + map(select(.source != "transcript"))
+| map(. + {private: (public | not)})
 | group_by(.source) | map(sort_by(.ts) | reverse | .[0:$max]) | add // []
 | sort_by([.source, .ts, .locator, .text])
 | to_entries | map(.value + {id: ("c" + (("00" + (.key + 1 | tostring))[-3:])), k: (.value.source + "|" + .value.locator + "|" + .value.text)})
@@ -130,7 +131,7 @@ RULE_RE='^[a-z0-9][a-z0-9+._/-]{0,30}: [^ ].* -> [^ ].*$'
 
 ACCEPT_LINE='add the check plus a test that fails on a real past instance (quoted below)'
 
-STATE_JQ='.state = (if (.promoted // false) then "ready" elif (.url // "") == "" then (if ((.events // []) | length) >= 2 then "needs-owner" else "logged" end) elif ((.blocked // "") != "") then "needs-owner" else "draft" end)'
+STATE_JQ='.state = (if (.promoted // false) then (if (.owner_held // false) then "owner-held" else "ready" end) elif (.url // "") == "" then (if ((.events // []) | length) >= 2 then "needs-owner" else "logged" end) elif ((.blocked // "") != "") then "needs-owner" else "draft" end)'
 
 INSTANCES_JQ="$NEUTRAL_DEF"'
 select((.id as $i | $ids | index($i) != null) and (.iid as $x | $skip | index($x) == null))
@@ -162,6 +163,7 @@ WITHHELD=0
 PROMOTED=0
 AUTO_LEVELS='["lint","test"]'
 MAX_AUTO_READY=3
+LOCK_DIR=""
 LABELS_DONE="|"
 DEST=""
 
@@ -178,7 +180,7 @@ auto_ready_levels and max_auto_ready in miner.json).
   --days N            window in days ending today (default 7, or window_days in miner.json)
   --projects-dir DIR  Claude Code projects directory (default ~/.claude/projects, or projects_dir)
 Needs a do-no-work checkout for review-eval and public-safety-check.sh: a symlinked install, else TEAM_MINER_REPO.
-Exit: 0 done or nothing to do, 1 failure (reported and notified), 2 config or usage error.
+Exit: 0 done or nothing to do, 1 failure (reported and notified), 2 config or usage error, 3 another run holds the lock.
 EOF
 }
 
@@ -297,6 +299,7 @@ fail() {
 # shellcheck disable=SC2329 # invoked by the EXIT trap
 cleanup() {
   [ -z "$SCRATCH" ] || rm -rf "$SCRATCH"
+  [ -z "$LOCK_DIR" ] || rm -rf "$LOCK_DIR"
 }
 
 gh_do() { gh "$@" 2>"$SCRATCH/gh.err"; }
@@ -316,6 +319,28 @@ self_repo() {
   (cd "$(dirname "$p")/.." && pwd)
 }
 
+miner_lock() {
+  local lock="$MINER_DIR/lock" max err
+  max="$(team_cfg .max_run_minutes)" || exit 2
+  if ! err="$(mkdir "$lock" 2>&1)"; then
+    [ -d "$lock" ] || {
+      echo "team-miner: cannot create lock $lock: $err" >&2
+      exit 1
+    }
+    if _team_lock_live "$lock" || ! _team_lock_old "$lock" "$max"; then
+      echo "team-miner: another run holds the lock ($lock); the ledger has one writer at a time" >&2
+      exit 3
+    fi
+    rm -rf "$lock" || exit 1
+    err="$(mkdir "$lock" 2>&1)" || {
+      echo "team-miner: another run holds the lock (taken just now: $err)" >&2
+      exit 3
+    }
+  fi
+  _team_lock_claim "$lock" || exit 1
+  LOCK_DIR="$lock"
+}
+
 setup_run() {
   SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/team-miner.XXXXXX")" || exit 1
   trap cleanup EXIT
@@ -323,6 +348,7 @@ setup_run() {
   [ "$DRY_RUN" -eq 0 ] || return 0
   MINER_DIR="$(team_state_dir)/miner" || exit 1
   mkdir -p "$MINER_DIR" || exit 1
+  miner_lock
   LOGFILE="$MINER_DIR/$RUN_DAY.log"
   : >"$LOGFILE" || exit 1
   RE_HOME="$MINER_DIR/review-eval"
@@ -498,12 +524,22 @@ open_issues() {
   } | tr '[:upper:]' '[:lower:]' | LC_ALL=C sort -u)
 }
 
+tally_lines() {
+  if [ -f "$MINER_DIR/ledger.json" ] && jq -e 'any(.[]; .key != null)' "$MINER_DIR/ledger.json" >/dev/null; then
+    jq -r 'to_entries | map(select(.value.key != null)) | sort_by(.value.key, .value.target) | .[0:200][] | "- key=\(.value.key) target=\(.value.target // "-") events=\((.value.events // []) | length) state=\(.value.state // "logged") rule=\(.value.rule // "")"' "$MINER_DIR/ledger.json"
+  else
+    echo "- none"
+  fi
+}
+
 build_input() {
   {
     printf 'window: %s to %s\n' "$SINCE" "$RUN_DAY"
     printf 'targets: engine %s\n' "$(paste -sd' ' "$SCRATCH/targets.txt")"
     echo "open issues (reuse the key when a class matches):"
     if [ -s "$SCRATCH/open.ndjson" ]; then jq -r '"- key=\(.key) \(.repo)"' "$SCRATCH/open.ndjson" | LC_ALL=C sort -u; else echo "- none"; fi
+    echo "tally (reuse the key, target and rule when a class matches):"
+    tally_lines
     echo "candidates:"
     jq -r '"\(.id) | \(.source) | \(.ts[0:10]) | \(if .repo == "" then "-" else .repo end) | prior: \(.prior) | said: \(.text)"' "$SCRATCH/candidates.ndjson"
   } >"$SCRATCH/input.txt" || fail "cannot write the miner input"
@@ -571,12 +607,21 @@ target_repo() {
   printf '%s\n' "$target"
 }
 
+pin_note() {
+  local fp="$1" class="$2" pinned now
+  [ -f "$MINER_DIR/ledger.json" ] || return 0
+  pinned="$(jq -r --arg fp "$fp" '.[$fp] | select(. != null and (.url // "") != "") | .fix_level // empty' "$MINER_DIR/ledger.json")" || fail "cannot read the ledger"
+  now="$(jq -r .fix_level <<<"$class")"
+  [ -z "$pinned" ] || [ "$pinned" = "$now" ] || note "miner: $(jq -r .key <<<"$class"): the model now says $now, the issue keeps $pinned"
+}
+
 tally_note() {
   local fp="$1" class="$2" cur repo
   repo="$(target_repo "$class")" || fail "cannot read engine_repo from config"
   cur="$(jq -s -c --argjson ids "$(jq -c .instances <<<"$class")" '[.[] | select(.id as $i | $ids | index($i) != null)] | {events: (map(.eid) | unique), private: any(.[]; .private != false)}' "$SCRATCH/candidates.ndjson")" ||
     fail "cannot read the class instances"
-  ledger_update "$fp" '.key = $c.key | .rule = $c.rule | .fix_level = $c.fix_level | .intended = $repo | .url = (.url // "") | .repo = (.repo // "") | .instances = (.instances // []) | .events = ((.events // []) + $cur.events | unique) | .private = ((.private // false) or $cur.private)' \
+  pin_note "$fp" "$class"
+  ledger_update "$fp" '((.url // "") != "") as $pinned | .key = $c.key | .target = $c.target | .rule = (if $pinned then (.rule // $c.rule) else $c.rule end) | .fix_level = (if $pinned then (.fix_level // $c.fix_level) else $c.fix_level end) | .check = (if $pinned then (.check // $c.check) else $c.check end) | .intended = $repo | .url = (.url // "") | .repo = (.repo // "") | .instances = (.instances // []) | .events = ((.events // []) + $cur.events | unique) | .private = ((.private // false) or $cur.private)' \
     --argjson c "$class" --argjson cur "$cur" --arg repo "$repo"
 }
 
@@ -684,7 +729,7 @@ create_issue() {
     fail "gh issue create failed in $DEST: $(gh_err)"
   [ -z "$prev" ] || fresh="$(new_events "$ids" "$seen")" || fail "cannot read the new events"
   ledger_add "$fp" "$DEST" "$url" "$iids"
-  [ -z "$prev" ] || ledger_update "$fp" '.events = $ev | .promoted = false | .blocked = ""' --argjson ev "$fresh"
+  [ -z "$prev" ] || ledger_update "$fp" '.events = $ev | .promoted = false | .promoted_at = "" | .owner_held = false | .closed = false | .blocked = "" | .rule = $c.rule | .fix_level = $c.fix_level | .check = $c.check' --argjson ev "$fresh" --argjson c "$class"
   FILED=$((FILED + 1))
   note "miner: filed $key as $url"
 }
@@ -797,6 +842,11 @@ ledger_field() {
 promote_edit() {
   local fp="$1" url="$2" ready="$3" key="$4" d
   gh_do issue view "$url" --json body,labels >"$SCRATCH/promo.json" || fail "cannot read $url: $(gh_err)"
+  if ! jq -e --arg l "$(ledger_field "$fp" fix_level)" '.body | contains("**Level:** " + $l + " ")' "$SCRATCH/promo.json" >/dev/null; then
+    ledger_update "$fp" '.blocked = "the issue body does not state the ledger level"'
+    note "miner: $key stays draft: the body of $url does not state level $(ledger_field "$fp" fix_level)"
+    return 0
+  fi
   if jq -e --arg r "$ready" '.labels | any(.[]; .name == $r)' "$SCRATCH/promo.json" >/dev/null; then
     ledger_update "$fp" '.promoted = true'
     note "miner: $key is already $ready: $url"
@@ -809,7 +859,7 @@ promote_edit() {
     set -- "$@" --remove-label "$d"
   done < <(jq -r '.labels[].name | select(ascii_downcase == "draft")' "$SCRATCH/promo.json")
   gh_do issue edit "$url" "$@" >/dev/null || fail "cannot label $url: $(gh_err)"
-  ledger_update "$fp" '.promoted = true'
+  ledger_update "$fp" '.promoted = true | .promoted_at = $day | .owner_held = false' --arg day "$RUN_DAY"
   PROMOTED=$((PROMOTED + 1))
   note "miner: promoted $key to $ready: $url"
 }
@@ -829,14 +879,43 @@ promote_issue() {
   promote_edit "$fp" "$url" "$LABEL_NAME" "$key"
 }
 
+promoted_since() {
+  jq -r --arg since "$1" '[.[] | select((.promoted_at // "") != "" and .promoted_at >= $since)] | length' "$MINER_DIR/ledger.json"
+}
+
+check_held() {
+  local fp url state
+  while IFS= read -r fp; do
+    url="$(ledger_field "$fp" url)" || fail "cannot read the ledger"
+    if ! gh_do issue view "$url" --json state,labels >"$SCRATCH/held.json"; then
+      issue_gone || fail "cannot read $url: $(gh_err)"
+      ledger_update "$fp" '.closed = true'
+      continue
+    fi
+    state="$(jq -r '.state // empty' "$SCRATCH/held.json")" || fail "gh issue view returned unreadable JSON for $url"
+    if [ "$state" != OPEN ]; then
+      ledger_update "$fp" '.closed = true'
+    elif jq -e '[.labels[].name | ascii_downcase] | (index("ready") != null)' "$SCRATCH/held.json" >/dev/null; then
+      ledger_update "$fp" '.owner_held = false'
+    elif jq -e '[.labels[].name] | any(. == "claimed:eng" or . == "needs-human" or . == "question")' "$SCRATCH/held.json" >/dev/null; then
+      ledger_update "$fp" '.owner_held = false'
+    else
+      ledger_update "$fp" '.owner_held = true'
+      note "miner: $url lost its ready label; held by the owner, not re-adding it"
+    fi
+  done < <(jq -r 'to_entries | map(select((.value.promoted // false) and ((.value.closed // false) | not) and (.value.url // "") != "")) | .[].key' "$MINER_DIR/ledger.json")
+}
+
 promote_pending() {
-  local fp why
+  local fp why since
   [ -f "$MINER_DIR/ledger.json" ] || return 0
+  check_held
+  since="$(jq -rn --arg d "$RUN_DAY" '(($d + "T00:00:00Z") | fromdate) - 7 * 86400 | strftime("%Y-%m-%d")')" || fail "cannot work out the promotion window"
   while IFS= read -r fp; do
     why="$(promote_block "$fp")" || fail "cannot check $fp for promotion"
     ledger_update "$fp" '.blocked = $why' --arg why "$why"
     [ -z "$why" ] || continue
-    [ "$PROMOTED" -lt "$MAX_AUTO_READY" ] || continue
+    [ "$(promoted_since "$since")" -lt "$MAX_AUTO_READY" ] || continue
     promote_issue "$fp"
   done < <(jq -r 'to_entries | map(select((.value.url // "") != "" and ((.value.promoted // false) | not) and ((.value.events // []) | length) >= 3)) | sort_by([-(.value.events | length), .key]) | .[].key' "$MINER_DIR/ledger.json")
 }
@@ -867,6 +946,8 @@ main() {
   [ "$DRY_RUN" -eq 0 ] || dry_run_report
   if [ "$N_CANDS" -eq 0 ]; then
     note "miner: no candidates in the window"
+    : >"$SCRATCH/open.ndjson"
+    promote_pending
     finish
   fi
   open_issues

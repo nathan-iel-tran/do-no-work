@@ -33,6 +33,7 @@
 ## 7. Docs, release notes and checks
 - [x] 7.1 `docs/team.md`, `docs/scripts.md`, `docs/skills.md`, `docs/config.md`, `docs/REFERENCE.md`, README, `changelog.d/feat-42.md`, `TODO.md`, `PLAN.md`
 - [x] 7.3 Docs for the tally and promotion: `docs/{team,scripts,skills,config,REFERENCE}.md`, README, `examples/team/miner.json`, `changelog.d/feat-42.md`, `TODO.md`, `PLAN.md`, noting that the miner applies `ready` with the owner's `gh` identity on purpose and `auto_ready_levels: []` turns it off
+- [x] 7.4 Docs and spec for the review-round changes (event keys, pinned level, tally in the model input, lock, rolling cap, owner hold)
 - [ ] 7.2 `./tests/run-all.sh`, shellcheck, `./scripts/public-safety-check.sh`, `./scripts/changelog.sh check`, the fleet comment check, `openspec validate feat-42-correction-miner --strict`, `openspec validate --all --strict`
 
 ## 8. Rule naming, tally and promotion
@@ -41,3 +42,12 @@
 - [x] 8.3 Tests, promotion: an architecture class at three events stays a draft and is `needs-owner`; `auto_ready_levels: []` and a level outside the list promote nothing; `max_auto_ready` caps a run and the next run promotes the rest; a repo without a `ready` label is left alone; a class with a private source in a public repo is never promoted; a rerouted draft is never promoted; a failed edit fails the run and a re-run finishes it; the body edit comes before the label edit
 - [x] 8.4 Tests, status: the tally line and rows by state, 20 rows and a count of the rest, control characters stripped, no ledger or an empty one prints nothing, an unreadable ledger exits 1
 - [x] 8.5 Implement the rule schema, the tally in `ledger.json`, the promotion pass, the two config keys and the status tally
+
+## 9. Review round: event keys, pinned level, lock, rolling cap, owner hold
+- [x] 9.1 Tests: three inline comments of one review are one event and two reviews are two; conversation comments are one event per PR; a message replayed into a second transcript file is one candidate; two files of one `sessionId` are one event
+- [x] 9.2 Tests: a later reply with another level keeps the pinned level and check and logs it (both directions, and promotion uses the pinned level); a body that does not state the ledger level is not promoted
+- [x] 9.3 Tests: the model input lists logged classes by key, target and rule without text, and a logged class matched next run files its draft; the agent file says to reuse them
+- [x] 9.4 Tests: a second run while the lock is held exits 3 doing nothing, a dry run needs none, a stale lock is taken over, the lock is released after a run and after a failure
+- [x] 9.5 Tests: the cap is rolling over 7 days (same day, day 6, day 8 on a week with no candidates)
+- [x] 9.6 Tests: a promoted issue without `ready` is held by the owner and never re-added, a dispatcher claim is not a hold, the owner putting `ready` back clears it, a closed issue is marked and skipped; `team-status` prints held by owner
+- [x] 9.7 Implement event keys, pinning, the tally in the model input, the lock, the rolling cap, the hold pass and the status row

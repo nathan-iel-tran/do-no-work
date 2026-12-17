@@ -248,7 +248,7 @@ Optional, next to `config.json`: settings for [`team-miner`](scripts.md#team-min
 | `projects_dir` | `~/.claude/projects` | Claude Code transcripts to mine; `~/` is expanded; `--projects-dir` overrides it |
 | `miner_at` | `03:30` | Local `HH:MM` of the weekly Sunday timer, read by `team-schedule` |
 | `auto_ready_levels` | `["lint","test"]` | Fix levels the miner labels `ready` itself at 3 distinct events, with your gh identity and on purpose. Only `lint` and `test` are valid values; `[]` turns the promotion off |
-| `max_auto_ready` | `3` | Most classes the miner promotes to `ready` in one run; `0` turns it off |
+| `max_auto_ready` | `3` | Most classes the miner promotes to `ready` in any 7 days (counted from the ledger, not per run); `0` turns it off |
 
 Example: [`examples/team/miner.json`](../examples/team/miner.json).
 

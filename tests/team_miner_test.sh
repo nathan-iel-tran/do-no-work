@@ -117,6 +117,11 @@ case "$1 ${2:-}" in
     [ ! -f "$FAKE_DIR/view-denied" ] || { echo "GraphQL: Could not resolve to a Repository with the name 'o/app'. (repository)" >&2; exit 1; }
     case "$*" in
       *"--json body"*) jq '{body: .body, labels: (.labels | map({name: .}))}' "$FAKE_DIR/created/${3##*/}.json" ;;
+      *"--json state,labels"*)
+        st=OPEN
+        [ ! -f "$FAKE_DIR/closed-${3##*/}" ] || st=CLOSED
+        jq --arg st "$st" '{state: $st, labels: (.labels | map({name: .}))}' "$FAKE_DIR/created/${3##*/}.json"
+        ;;
       *) if [ -f "$FAKE_DIR/closed-${3##*/}" ]; then echo '{"state":"CLOSED"}'; else echo '{"state":"OPEN"}'; fi ;;
     esac
     ;;
@@ -250,7 +255,7 @@ write_github() {
 EOF
   cat >"$FAKE_DIR/api-repos_o_app_pulls_comments.json" <<'EOF'
 [
- {"user":{"login":"o"},"body":"use the shared helper instead of a new parser","html_url":"https://github.com/o/app/pull/5#discussion_r1","path":"src/a.sh","created_at":"2026-12-13T09:00:00Z"},
+ {"user":{"login":"o"},"pull_request_review_id":901,"body":"use the shared helper instead of a new parser","html_url":"https://github.com/o/app/pull/5#discussion_r1","path":"src/a.sh","created_at":"2026-12-13T09:00:00Z"},
  {"user":{"login":"mallory"},"body":"never merge this, wrong","html_url":"https://github.com/o/app/pull/5#discussion_r2","path":"src/a.sh","created_at":"2026-12-13T09:05:00Z"}
 ]
 EOF
@@ -851,9 +856,13 @@ jq '.classes += [{key: "client-names", rule: "bash: pasting client names into no
 mv "$FAKE_DIR/r.json" "$FAKE_DIR/reply.tpl.json"
 run_miner
 CFP="$(fpr client-names o/app)"
-check "the per-run cap promotes one class and leaves the other draft" bash -c '[ "$(printf "%s\n" "$1" "$2" | sort | paste -sd" " -)" = "draft ready" ] && jq -e ".promoted == 1" "$3" >/dev/null' _ "$(led ".\"$FP\".state")" "$(led ".\"$CFP\".state")" "$(record)"
+check "the cap promotes one class and leaves the other draft" bash -c '[ "$(printf "%s\n" "$1" "$2" | sort | paste -sd" " -)" = "draft ready" ] && jq -e ".promoted == 1" "$3" >/dev/null' _ "$(led ".\"$FP\".state")" "$(led ".\"$CFP\".state")" "$(record)"
 run_miner
-check "the next run promotes the other one" bash -c '[ "$1 $2" = "ready ready" ] && jq -e ".promoted == 1" "$3" >/dev/null' _ "$(led ".\"$FP\".state")" "$(led ".\"$CFP\".state")" "$(record)"
+check "the cap is rolling: a second run the same day promotes nothing more" bash -c '[ "$(printf "%s\n" "$1" "$2" | sort | paste -sd" " -)" = "draft ready" ] && jq -e ".promoted == 0" "$3" >/dev/null' _ "$(led ".\"$FP\".state")" "$(led ".\"$CFP\".state")" "$(record)"
+TEAM_TODAY=2026-12-22 run_miner
+check "six days later the earlier promotion still counts against the cap" bash -c '[ "$(printf "%s\n" "$1" "$2" | sort | paste -sd" " -)" = "draft ready" ]' _ "$(led ".\"$FP\".state")" "$(led ".\"$CFP\".state")"
+TEAM_TODAY=2026-12-24 run_miner
+check "a quiet week eight days later promotes the waiting class" bash -c '[ "$1 $2" = "ready ready" ] && jq -e ".promoted == 1 and .candidates == 0" "$3" >/dev/null' _ "$(led ".\"$FP\".state")" "$(led ".\"$CFP\".state")" "$MINER/2026-12-24.json"
 tally_world
 add_session 6
 rm "$FAKE_DIR/labels.json"
@@ -891,6 +900,149 @@ set_reply sed-in-place-macos engine '["~PUBLIC-ONE","~use a suffix like I said",
 run_miner
 check "a draft rerouted to the private config repo is not promoted: it is not in its target repo" bash -c '[ "$1" = needs-owner ] && jq -e ".repo == \"o/team-config\" and .labels == [\"correction\",\"draft\"]" "$2" >/dev/null && ! grep -Eiw "ready" "$3"' _ "$(led ".\"$(fpr sed-in-place-macos engine)\".state")" "$FAKE_DIR/created/101.json" "$FAKE_DIR/gh.log"
 
+
+echo "-- event keys"
+u_sess() { jq -nc --arg ts "$2" --arg t "$3" --arg sid "$4" '{type: "user", timestamp: $ts, sessionId: $sid, isSidechain: false, message: {role: "user", content: $t}}' >>"$1"; }
+inline_comment() { jq -nc --argjson rev "$1" --arg body "$2" --arg url "$3" '{user: {login: "o"}, pull_request_review_id: $rev, body: $body, html_url: $url, path: "a.sh", created_at: "2026-12-13T09:00:00Z"}'; }
+new_world
+{
+  inline_comment 77 "review77 first remark" "https://github.com/o/app/pull/5#discussion_r11"
+  inline_comment 77 "review77 second remark" "https://github.com/o/app/pull/5#discussion_r12"
+  inline_comment 77 "review77 third remark" "https://github.com/o/app/pull/5#discussion_r13"
+  inline_comment 78 "review78 remark" "https://github.com/o/app/pull/5#discussion_r14"
+} | jq -s . >"$FAKE_DIR/api-repos_o_app_pulls_comments.json"
+set_reply review-class o/app '["~review77 first remark","~review77 second remark","~review77 third remark"]'
+run_miner
+check "three inline comments of one review are one event: logged, nothing filed" bash -c '[ "$1" = 0 ] && grep -q "dropped review-class" "$2"' _ "$(created)" "$(log_file)"
+set_reply review-class o/app '["~review77 first remark","~review78 remark"]'
+run_miner
+check "comments of two reviews are two events and the draft is filed" eq "$(created)" 1
+new_world
+jq -n '[{user: {login: "o"}, body: "no, plain first", html_url: "https://github.com/o/app/pull/5#issuecomment-31", created_at: "2026-12-13T10:00:00Z"}, {user: {login: "o"}, body: "no, plain second", html_url: "https://github.com/o/app/pull/5#issuecomment-32", created_at: "2026-12-13T10:05:00Z"}, {user: {login: "o"}, body: "no, plain other pr", html_url: "https://github.com/o/app/pull/6#issuecomment-33", created_at: "2026-12-13T10:10:00Z"}]' >"$FAKE_DIR/api-repos_o_app_issues_comments.json"
+set_reply plain-class o/app '["~plain first","~plain second"]'
+run_miner
+check "two conversation comments on one PR are one event" bash -c '[ "$1" = 0 ] && grep -q "dropped plain-class" "$2"' _ "$(created)" "$(log_file)"
+set_reply plain-class o/app '["~plain first","~plain other pr"]'
+run_miner
+check "comments on two PRs are two events" eq "$(created)" 1
+new_world
+D="$PROJECTS/-work-app"
+a_text "$D/r1.jsonl" $TS2 "Editing"
+u_sess "$D/r1.jsonl" $TS2 "no, never replay this correction" sess-r1
+a_text "$D/r2.jsonl" $TS2 "Editing"
+u_sess "$D/r2.jsonl" $TS2 "no, never replay this correction" sess-r2
+run_miner
+check "a message replayed into a resumed session file is one candidate" eq "$(cands 'select(.text | contains("replay this correction"))' | wc -l | tr -d ' ')" 1
+new_world
+a_text "$D/x1.jsonl" $TS2 "Editing"
+u_sess "$D/x1.jsonl" $TS2 "no, stop with the alpha thing" sess-x
+a_text "$D/x2.jsonl" $TS2 "Editing"
+u_sess "$D/x2.jsonl" 2026-12-15T12:00:00.000Z "no, stop with the beta thing" sess-x
+a_text "$D/y1.jsonl" $TS2 "Editing"
+u_sess "$D/y1.jsonl" $TS2 "no, stop with the gamma thing" sess-y
+set_reply session-class o/app '["~alpha thing","~beta thing"]'
+run_miner
+check "two files of one session id are one event: logged, nothing filed" bash -c '[ "$1" = 0 ] && grep -q "dropped session-class" "$2"' _ "$(created)" "$(log_file)"
+set_reply session-class o/app '["~alpha thing","~gamma thing"]'
+run_miner
+check "another session id is a second event and files the draft" eq "$(created)" 1
+
+echo "-- pinned level"
+PFP="$(fpr sed-in-place-macos o/app)"
+tally_world
+add_session 6
+add_session 7
+set_reply sed-in-place-macos o/app '["~breaks on macOS","~bare sed again in s6"]'
+run_miner
+set_reply sed-in-place-macos o/app '["~bare sed again in s7"]'
+jq '.classes[0].fix_level = "architecture" | .classes[0].check = "Redesign the whole thing."' "$FAKE_DIR/reply.tpl.json" >"$FAKE_DIR/r.json"
+mv "$FAKE_DIR/r.json" "$FAKE_DIR/reply.tpl.json"
+run_miner
+check "a later reply with another level keeps the pinned level and check, and the log says so" bash -c '[ "$1" = lint ] && [[ "$2" != *Redesign* ]] && grep -q "keeps lint" "$3"' _ "$(led ".\"$PFP\".fix_level")" "$(led ".\"$PFP\".check")" "$(log_file)"
+check "promotion uses the pinned level" eq "$(led ".\"$PFP\".state")" ready
+tally_world
+add_session 6
+add_session 7
+set_reply sed-in-place-macos o/app '["~breaks on macOS","~bare sed again in s6"]'
+jq '.classes[0].fix_level = "architecture"' "$FAKE_DIR/reply.tpl.json" >"$FAKE_DIR/r.json"
+mv "$FAKE_DIR/r.json" "$FAKE_DIR/reply.tpl.json"
+run_miner
+set_reply sed-in-place-macos o/app '["~bare sed again in s7"]'
+run_miner
+check "an issue filed as architecture is not promoted because a later reply says lint" bash -c '[ "$1" = architecture ] && [ "$2" = needs-owner ] && ! grep -Eiw "ready" "$3"' _ "$(led ".\"$PFP\".fix_level")" "$(led ".\"$PFP\".state")" "$FAKE_DIR/gh.log"
+new_world
+echo "$READY" >"$FAKE_DIR/labels.json"
+add_session 6
+seed_issue o/app "$PFP" sed-in-place-macos o
+mkdir -p "$FAKE_DIR/created"
+jq -n --arg b "$(jq -r '.[0].body' "$FAKE_DIR/issues-o.json")" '{body: $b, labels: ["correction", "draft"]}' >"$FAKE_DIR/created/3.json"
+set_reply sed-in-place-macos o/app '["~breaks on macOS","~use a suffix like I said","~bare sed again in s6"]'
+run_miner
+check "an issue whose body does not state the ledger level is not promoted" bash -c '[ "$1" = needs-owner ] && ! grep -q "^issue edit" "$2"' _ "$(led ".\"$PFP\".state")" "$FAKE_DIR/gh.log"
+
+echo "-- ledger keys in the model input"
+tally_world
+set_reply sed-in-place-macos o/app '["~breaks on macOS"]'
+run_miner
+check "the first input has no tally class" file_has "$FAKE_DIR/agent-input.md" "- none"
+run_miner
+check "the next input lists the logged class by key, target and rule" bash -c 'grep -Fq -- "- key=sed-in-place-macos target=o/app events=1 state=logged rule=bash: sed -i without a suffix -> breaks on BSD" "$1"' _ "$FAKE_DIR/agent-input.md"
+check "the tally lines carry no correction or check text" file_lacks "$FAKE_DIR/agent-input.md" "Use a suffix or a temp file with sed."
+set_reply sed-in-place-macos o/app '["~bare sed again in s6"]'
+add_session 6
+run_miner
+check "a logged class matched on the next run reaches two events and files its draft" bash -c '[ "$1" = 1 ] && [ "$2" = draft ]' _ "$(created)" "$(led ".\"$PFP\".state")"
+
+echo "-- ledger lock"
+new_world
+mkdir -p "$MINER/lock"
+sleep 60 &
+HOLDER=$!
+echo "$HOLDER" >"$MINER/lock/pid"
+run_miner
+check "a run while another holds the lock exits 3 with a clear message and does nothing" bash -c '[ "$1" = 3 ] && [[ "$2" == *"another run holds the lock"* ]] && [ "$3" = 0 ] && [ "$4" = 0 ]' _ "$RC" "$ERR" "$(claude_calls)" "$(wc -c <"$FAKE_DIR/gh.log" | tr -d ' ')"
+run_miner --dry-run
+check "a dry run needs no lock" eq "$RC" 0
+kill "$HOLDER"
+wait "$HOLDER" 2>/dev/null || true
+echo 999999 >"$MINER/lock/pid"
+touch -t 202001010000 "$MINER/lock"
+run_miner
+check "a stale lock (dead pid, older than max_run_minutes) is taken over" eq "$RC" 0
+check "the lock is released after a run" missing "$MINER/lock"
+touch "$FAKE_DIR/claude-fail"
+run_miner
+check "the lock is released after a failed run" bash -c '[ "$1" = 1 ] && [ ! -e "$2" ]' _ "$RC" "$MINER/lock"
+
+echo "-- owner hold"
+tally_world
+add_session 6
+set_reply sed-in-place-macos o/app '["~breaks on macOS","~use a suffix like I said","~bare sed again in s6"]'
+run_miner
+check "a three-event class is promoted first" eq "$(led ".\"$PFP\".state")" ready
+EDITS="$(grep -c '^issue edit' "$FAKE_DIR/gh.log")"
+jq '.labels -= ["ready"]' "$FAKE_DIR/created/101.json" >"$FAKE_DIR/c.json"
+mv "$FAKE_DIR/c.json" "$FAKE_DIR/created/101.json"
+run_miner
+check "an open promoted issue whose ready label is gone is held by the owner" bash -c '[ "$1" = owner-held ] && [ "$2" = true ]' _ "$(led ".\"$PFP\".state")" "$(led ".\"$PFP\".owner_held")"
+run_miner
+check "ready is never added again" eq "$(grep -c '^issue edit' "$FAKE_DIR/gh.log")" "$EDITS"
+jq '.labels = ["correction", "claimed:eng"]' "$FAKE_DIR/created/101.json" >"$FAKE_DIR/c.json"
+mv "$FAKE_DIR/c.json" "$FAKE_DIR/created/101.json"
+run_miner
+check "a dispatcher claim is not an owner hold" eq "$(led ".\"$PFP\".state")" ready
+jq '.labels = ["correction"]' "$FAKE_DIR/created/101.json" >"$FAKE_DIR/c.json"
+mv "$FAKE_DIR/c.json" "$FAKE_DIR/created/101.json"
+run_miner
+jq '.labels = ["correction", "ready"]' "$FAKE_DIR/created/101.json" >"$FAKE_DIR/c.json"
+mv "$FAKE_DIR/c.json" "$FAKE_DIR/created/101.json"
+run_miner
+check "the owner putting ready back clears the hold, still without an edit from the miner" bash -c '[ "$1" = ready ] && [ "$2" = "$3" ]' _ "$(led ".\"$PFP\".state")" "$(grep -c '^issue edit' "$FAKE_DIR/gh.log")" "$EDITS"
+touch "$FAKE_DIR/closed-101"
+run_miner
+VIEWS="$(grep -c '^issue view .*issues/101 --json state,labels' "$FAKE_DIR/gh.log")"
+run_miner
+check "a closed promoted issue is marked closed and not looked at again" bash -c '[ "$(jq -r ".\"$1\".closed" "$2")" = true ] && [ "$(grep -c "^issue view .*issues/101 --json state,labels" "$3")" = "$4" ]' _ "$PFP" "$MINER/ledger.json" "$FAKE_DIR/gh.log" "$VIEWS"
 
 echo "-- text in issues"
 new_world

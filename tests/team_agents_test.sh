@@ -115,6 +115,7 @@ check "miner: the whole reply is one JSON object, no prose and no code fence" "m
 check "miner: names every class key" "for k in key rule correction target fix_level check instances; do mentions '$f' \"\\\`\$k\\\`\" || exit 1; done"
 check "miner: fix levels in ladder order" "mentions '$f' 'architecture, types, lint, test, prose'"
 check "miner: reuses the key of an open issue" "mentions_re '$f' 'reuse the key'"
+check "miner: reuses the key, target and rule of a tally class so counts carry on" "mentions '$f' 'The tally lists' && mentions_re '$f' 'reuse its key, target and rule exactly'"
 check "miner: names each class as a rule: tool or language, pattern, consequence" "mentions '$f' '<tool or language>: <pattern> -> <consequence>' && mentions_re '$f' 'rejects and logs'"
 check "miner: counts by the check that would have caught the mistake" "mentions_re '$f' 'count by the check that would have caught it, not by the wording'"
 check "miner: lists a one-off as a class of one" "mentions_re '$f' 'class of one'"
