@@ -1181,12 +1181,71 @@ _team_bash_gh_flags() {
   done
 }
 
+_team_bash_gh_api_endpoint() {
+  case "$1" in
+    *..* | *[[:space:]]* | -*) ;;
+    repos/*/*)
+      if [ -z "$_TB_API_ENDPOINT" ]; then
+        _TB_API_ENDPOINT="$1"
+        return 0
+      fi
+      ;;
+  esac
+  _team_bash_fail "gh api takes one repos/<owner>/<repo>/... endpoint, got '$1'"
+}
+
+_team_bash_gh_api_header() {
+  case "$1" in
+    [Aa]ccept:*) return 0 ;;
+  esac
+  _team_bash_fail "gh api allows only an Accept header, not '$1'"
+}
+
+_team_bash_gh_api_method() {
+  case "$1" in
+    GET | get) return 0 ;;
+  esac
+  _team_bash_fail "gh api is read-only for the chief: -X/--method must be GET, not '$1'"
+}
+
+_team_bash_gh_api() {
+  local i=2 w
+  _TB_API_ENDPOINT=""
+  while [ "$i" -lt "${#TB_WORDS[@]}" ]; do
+    w="${TB_WORDS[$i]}"
+    i=$((i + 1))
+    case "$w" in
+      --paginate | --slurp | --verbose | -i | --include | --silent) ;;
+      --jq | -q | -t | --template | --cache | -H | --header | -X | --method)
+        [ "$i" -lt "${#TB_WORDS[@]}" ] || _team_bash_fail "$w needs a value" || return 1
+        case "$w" in
+          -H | --header) _team_bash_gh_api_header "${TB_WORDS[$i]}" || return 1 ;;
+          -X | --method) _team_bash_gh_api_method "${TB_WORDS[$i]}" || return 1 ;;
+        esac
+        i=$((i + 1))
+        ;;
+      --jq=* | --template=* | --cache=*) ;;
+      --method=*) _team_bash_gh_api_method "${w#--method=}" || return 1 ;;
+      -*)
+        _team_bash_fail "gh api $w is not allowed: the chief may only GET (no fields, input, other hosts or write methods)"
+        return 1
+        ;;
+      *) _team_bash_gh_api_endpoint "$w" || return 1 ;;
+    esac
+  done
+  [ -n "$_TB_API_ENDPOINT" ] || _team_bash_fail "gh api needs a repos/<owner>/<repo>/... endpoint"
+}
+
 _team_bash_gh() {
   local pair="${TB_WORDS[1]:-} ${TB_WORDS[2]:-}"
   case "$pair" in
-    "issue create" | "issue view" | "issue comment" | "issue edit" | "issue list" | "pr view" | "pr list" | "search issues") ;;
+    "issue create" | "issue view" | "issue comment" | "issue edit" | "issue list" | "pr view" | "pr list" | "search issues" | "search code") ;;
+    "api "*)
+      _team_bash_gh_api
+      return
+      ;;
     *)
-      _team_bash_fail "gh $pair is not allowed: the chief may run gh issue create|view|comment|edit|list, gh search issues and gh pr view|list"
+      _team_bash_fail "gh $pair is not allowed: the chief may run gh issue create|view|comment|edit|list, gh search issues|code, gh pr view|list and gh api GET reads of repos/<owner>/<repo>/..."
       return
       ;;
   esac
