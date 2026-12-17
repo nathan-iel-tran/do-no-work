@@ -70,7 +70,7 @@ fx_issue o/app 2
 tick --once o/app#2
 wait_run $KEY2
 tick
-check "the run starts" eq "$(rec $KEY2 '.status')" pr
+check "the second engineer starts" eq "$(nclaude)" 2
 check "the baseline is written again and is empty" eq "$(cat "$(baseline)")" ""
 
 echo "-- a changed clone config is refused before anything runs"
