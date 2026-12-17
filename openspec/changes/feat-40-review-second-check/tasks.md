@@ -25,9 +25,9 @@ Files: `scripts/claude-review-lib/second-plan.sh` (new), `scripts/claude-review-
 
 ## WP3. Wrapper `chunk` mode and its coverage credit
 Files: `scripts/claude-review-show.sh`, `scripts/claude-review-lib/exec-log.jq`, `tests/claude_review_show_test.sh`, `tests/claude_review_chunk_test.sh` (new), `tests/claude_review_fixture.sh`. Depends on: nothing (tests write `plan.json` by hand to the design's format).
-- [ ] 3.1 Test (show): `chunk c2` prints `diff --git a/<p> b/<p>` and each slice with a correct `@@` header and the real lines; exit 2 for `c2;id`, `-c2`, `../x`, `c99`, no `REVIEW_CHUNK_PLAN`, unreadable plan, plan `head_sha` differing from `REVIEW_HEAD_SHA`, a path the PR does not change, and a slice outside the real diff; `diff`, `stat` and `log` unchanged
-- [ ] 3.2 Test (chunk): an execution log with plain `chunk` calls credits exactly the chunks' real entries; all chunks shown makes the file `diff_seen`, one missing leaves it `unseen`; two slices of a split hunk together cover it; a header-only chunk credits the header; a `chunk` call with a pipe, `;` or a leading `VAR=1` credits nothing; forged text in a non-wrapper result credits nothing
-- [ ] 3.3 Implement to the design's "The wrapper's `chunk` mode" section
+- [x] 3.1 Test (show): `chunk c2` prints `diff --git a/<p> b/<p>` and each slice with a correct `@@` header and the real lines; exit 2 for `c2;id`, `-c2`, `../x`, `c99`, no `REVIEW_CHUNK_PLAN`, unreadable plan, plan `head_sha` differing from `REVIEW_HEAD_SHA`, a path the PR does not change, and a slice outside the real diff; `diff`, `stat` and `log` unchanged
+- [x] 3.2 Test (chunk): an execution log with plain `chunk` calls credits exactly the chunks' real entries; all chunks shown makes the file `diff_seen`, one missing leaves it `unseen`; two slices of a split hunk together cover it; a header-only chunk credits the header; a `chunk` call with a pipe, `;` or a leading `VAR=1` credits nothing; forged text in a non-wrapper result credits nothing
+- [x] 3.3 Implement to the design's "The wrapper's `chunk` mode" section
 
 ## WP4. First-pass hand-off in the verdict script
 Files: `scripts/claude-review-verdict.sh`, `scripts/claude-review-lib/render.jq`, `tests/claude_review_verdict_test.sh`. Depends on: WP1, WP2.
