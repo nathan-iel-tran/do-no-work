@@ -273,6 +273,8 @@ check "enforce approve: removes needs-human" "removed needs-human"
 check "enforce approve: the DM is sent before REVIEWED is added" \
   "[ \$(grep -n '^NOTIFY' '$LOG' | head -1 | cut -d: -f1) -lt \$(grep -n -- '--add-label REVIEWED' '$LOG' | head -1 | cut -d: -f1) ]"
 check "enforce approve: the DM text names the repo and model" "grep -q 'approved o/r#7 at ${SHA:0:7} with claude-opus-5-5: read 1 file(s) in 1 chunk(s): src/auth/login.ts' '$NOTIFYLOG'"
+check "enforce approve: the comment is posted before REVIEWED is added" \
+  "[ \$(grep -n '^pr comment' '$LOG' | head -1 | cut -d: -f1) -lt \$(grep -n -- '--add-label REVIEWED' '$LOG' | head -1 | cut -d: -f1) ]"
 check "enforce approve: comment carries reviewed-by" "said 'reviewed-by: second-check (claude-opus-5-5)'"
 check "enforce approve: comment carries the hidden marker" "said '<!-- claude-review-second sha=$SHA mode=enforce outcome=REVIEWED reviewed-by=second-check -->'"
 check "enforce approve: comment says Outcome: REVIEWED" "said '**Outcome: REVIEWED**'"
@@ -375,7 +377,9 @@ check "enforce crash: trapped to needs-human" "added needs-human && ! added REVI
 check "enforce crash: a failure comment is posted" "said 'failed unexpectedly'"
 
 go t2 enforce '' STUB_COMMENT_FAIL=1
-eq "enforce approve survives a comment failure: REVIEWED already applied, exit 0" 0 "$RC"
+eq "enforce approve: a comment failure ends needs-human, exit 1" 1 "$RC"
+check "enforce approve: a comment failure never adds REVIEWED" "added needs-human && ! added REVIEWED"
+eq "enforce approve: a comment failure leaves one audit line" 1 "$(wc -l < "$work/audit.jsonl" | tr -d ' ')"
 
 echo "# shadow"
 go t2 shadow ''

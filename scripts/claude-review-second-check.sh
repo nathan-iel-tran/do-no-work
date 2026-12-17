@@ -298,11 +298,15 @@ finish_shadow() {
   echo "Second check (shadow) for ${REPO}#${PR} at ${EXPECTED_SHA}: would decide $(decision)"
 }
 
+label_needs_human_and_fail() {
+  mark_needs_human
+  fail "not auto-approved, labelled needs-human: $(printf '%s' "$LEDGER" | jq -r '[.outcome.reasons[].code] | join(", ")')"
+}
+
 finish_needs_human() {
   record
   post_comment || warn "could not post the second-check comment"
-  mark_needs_human
-  fail "not auto-approved, labelled needs-human: $(printf '%s' "$LEDGER" | jq -r '[.outcome.reasons[].code] | join(", ")')"
+  label_needs_human_and_fail
 }
 
 finish_head_moved() {
@@ -318,12 +322,15 @@ approve() {
     finish_needs_human
   fi
   record
+  if ! post_comment; then
+    set_reason error "the approval comment could not be posted"
+    label_needs_human_and_fail
+  fi
   if printf '%s' "$PR_STATE" | jq -e '.labels | map(.name) | index("needs-human")' > /dev/null; then
     gh_call pr edit "$PR" -R "$REPO" --remove-label needs-human
   fi
   gh_call pr edit "$PR" -R "$REPO" --add-label REVIEWED
   FINISHED=1
-  post_comment || warn "could not post the second-check comment"
   echo "Applied REVIEWED to ${REPO}#${PR} at ${EXPECTED_SHA} (second check)"
 }
 
