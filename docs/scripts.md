@@ -541,6 +541,33 @@ Exit: 0 done or nothing to do, 1 failure, 2 config or usage error. Test: `tests/
 
 </details>
 
+### `team-security`
+
+Weekly read-only security audit of the in-scope repos. See [Software team](team.md#security-auditor).
+
+| When it runs | By hand, or from the weekly timer `team-schedule install` adds when `security.enabled` is true |
+|---|---|
+| **Disable** | Set `security.enabled` to false and run `team-schedule install` |
+| **Source** | [`bin/team-security`](../bin/team-security) |
+
+<details>
+<summary>Details and examples</summary>
+
+`team-security [--dry-run] [<owner/repo>]`
+
+- Scope: `allow_repos`, `deny_repos` and `allow_topic` like the other team scripts; archived repos, the engine repo and the private config repo are never audited. A failed topic search fails the run before any clone.
+- Per repo: `gh repo clone` (shallow, default branch, scratch directory), `gitleaks detect --no-git --redact` on the tree and on history bounded by `security.history_commits`, `osv-scanner --recursive` on lockfiles, `semgrep` with the ruleset in `security.semgrep_rules` only, then one `claude -p --agent security` pass with Read, Grep and Glob in the clone.
+- A scanner that is not installed (or semgrep without a ruleset) is reported as `not installed` or `not configured` and never fails the run; an installed scanner that fails, a failed clone or agent run and a malformed model reply are reported errors for that repo, the other repos still run, and the exit is 1.
+- Findings are fingerprinted and reported once. Private repo: one issue per class (repo and CWE), label `security`, never `ready`, text neutralised; an open issue of the class gets a comment with the new findings. Public repo (or one missing from the listing): no issue or comment, a dated report in `<config repo>/<security.report_dir>/` (or `$TEAM_STATE_DIR/security/withheld/` when the config repo is not private) and a one-line DM with counts. High or critical DMs.
+- `<owner/repo>` audits only that repo. It must pass the same scope check or the run exits 2 with the reason. The chief of staff may run `team-security` and `team-security <owner/repo>` through its Bash hook (nothing else). The last stdout line is `summary: ...`.
+- `--dry-run` lists the repos and scanner states; nothing is cloned or written.
+- Writes `$TEAM_STATE_DIR/security/<run date>.json` (findings by severity, new, scanners, missing, errors, repos with head SHA), `<run date>.log`, `ledger.json` and `withheld/`.
+- Needs `gh`, `jq`, `git`, `claude`; scanners optional.
+
+Exit: 0 done, 1 failure or an unaudited repo, 2 config or usage error. Test: `tests/team_security_test.sh`.
+
+</details>
+
 ### `team-miner`
 
 Weekly miner of repeated corrections: mistakes become draft issues. See [Software team](team.md#correction-miner).
@@ -614,6 +641,7 @@ Renders, installs and removes the timers for the dispatcher and the librarian fr
 | `auto` (default) | `launchd` on Darwin, else `systemd` when `systemctl --user` answers, else `cron` |
 
 - `print` writes to stdout and changes nothing. `status` lists the timers.
+- When `security.enabled` is true in `config.json` it also manages the weekly [`team-security`](#team-security) job at `security.weekday` and `security.at`: `dnw-team-security.{service,timer}` (systemd, `OnCalendar` with `Persistent=true`), `dev.do-no-work.team-security` (launchd) or one more crontab line. `install` with it false retires installed security units; `remove` always removes them.
 - Units run `bash -lc` with `TEAM_CONFIG_DIR` set, so `gh`, `claude` and `jq` resolve as in your shell.
 - On systemd it prints the `loginctl enable-linger` hint when linger is off. It never runs privileged commands.
 - Templates are heredocs in the script, so copy-mode installs need no checkout.

@@ -256,6 +256,19 @@ Settings for the [software team](team.md). Lives in your private config director
 - A missing file exits 2 with a pointer to `examples/team/`.
 - `examples/team/` uses `example-owner` placeholders only.
 
+#### `security`
+
+Optional object in `config.json` for [`team-security`](scripts.md#team-security) and its timer. Unknown keys and wrong types exit 2 with `team: config: security.<key> ...`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | `team-schedule` installs the weekly timer only when true |
+| `weekday` | `sun` | `mon` to `sun` |
+| `at` | `03:30` | Local `HH:MM` |
+| `report_dir` | `security` | Directory inside the private config repo for `<date>.md` reports of public repos; relative, no `..` |
+| `semgrep_rules` | `""` | Absolute or `~/` path to a local semgrep ruleset; empty means semgrep is reported `not configured` |
+| `history_commits` | `200` | Commits of history cloned and scanned by gitleaks (1 to 5000) |
+
 #### `miner.json`
 
 Optional, next to `config.json`: settings for [`team-miner`](scripts.md#team-miner). A missing file means the defaults. Unknown keys, wrong types and bad JSON exit 2.

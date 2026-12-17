@@ -338,6 +338,10 @@ team-status
 team-status --json --all
 team-knowledge search "widget runbook" 3
 team-knowledge status
+team-security
+team-security o/app
+team-security Some-Org/my_repo.v2
+team-security 'o/app'
 CMDS
 while IFS= read -r c; do
   [ -n "$c" ] || continue
@@ -448,6 +452,21 @@ gh issue
 gh
 git
 team-status ~/x
+team-security o
+team-security o/app extra
+team-security o/app o/web
+team-security --dry-run
+team-security --dry-run o/app
+team-security o/app/extra
+team-security o/app;ls
+team-security o/app | cat
+team-security o/app > out
+team-security $HOME/x
+team-security "o/$X"
+team-security `id`/x
+team-security o/app&
+team-security -h
+team-security ~/x
 team-knowledge search a b c
 team-knowledge search
 gh issue list "unterminated

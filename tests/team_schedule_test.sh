@@ -38,7 +38,7 @@ export FAKE_INVOKED="$TMP/invoked"
 mkdir -p "$BIN" "$FAKES" "$FAKE_STATE"
 
 cp "$REPO/bin/team-schedule" "$REPO/bin/team-lib.sh" "$BIN/"
-for tool in team-dispatch team-librarian; do
+for tool in team-dispatch team-librarian team-security; do
   printf '#!/bin/bash\nexit 0\n' >"$BIN/$tool"
   chmod +x "$BIN/$tool"
 done
@@ -524,6 +524,50 @@ linux="$("$SCHEDULE" print 2>/dev/null)"
 mac="$(FAKE_UNAME=Darwin "$SCHEDULE" print 2>/dev/null)"
 check "linux gets 20 minute systemd units" has "$linux" "OnUnitActiveSec=20min"
 check "macOS gets the same 20 minutes as a launchd interval" has "$mac" "<integer>1200</integer>"
+
+echo "-- security job"
+fresh
+cfg '. + {scheduler: "systemd"}'
+run "$SCHEDULE" print
+check "security is off by default: no security unit is printed" lacks "$OUT" "security"
+cfg '. + {scheduler: "systemd", security: {enabled: true, weekday: "mon", at: "04:15"}}'
+run "$SCHEDULE" print
+check "enabled security adds a service" has "$OUT" "ExecStart=/usr/bin/env bash -lc '$BIN/team-security'"
+check "enabled security adds a weekly timer" has "$OUT" "OnCalendar=Mon *-*-* 04:15:00"
+check "the security timer is persistent" has "$(printf '%s\n' "$OUT" | awk '/dnw-team-security.timer <==/{p=1;next} /^==>/{p=0} p')" "Persistent=true"
+check "the dispatcher and librarian units are unchanged" has "$OUT" "OnCalendar=*-*-* 02:30:00"
+run "$SCHEDULE" install
+check "install with security enabled exits 0" eq "$RC" 0
+check "install enables the security timer" has "$(calls systemctl)" "dnw-team-security.timer"
+check "install writes the security units" eq "$(files_under "$UNIT_DIR" | grep -c security)" 2
+mv "$BIN/team-security" "$BIN/team-security.off"
+run "$SCHEDULE" install
+check "install refuses when team-security is missing and enabled" eq "$RC" 1
+mv "$BIN/team-security.off" "$BIN/team-security"
+cfg '. + {scheduler: "systemd", security: {enabled: false}}'
+: >"$FAKE_LOG"
+run "$SCHEDULE" install
+check "install with security disabled retires the installed units" eq "$(files_under "$UNIT_DIR" | grep -c security || true)" 0
+check "the retired timer is disabled first" has "$(calls systemctl)" "disable --now dnw-team-security.timer"
+cfg '. + {scheduler: "systemd", security: {enabled: true}}'
+"$SCHEDULE" install >/dev/null 2>&1
+cfg '. + {scheduler: "systemd", security: {enabled: false}}'
+run "$SCHEDULE" remove
+check "remove deletes the security units even when disabled" eq "$(files_under "$UNIT_DIR")" ""
+fresh
+cfg '. + {scheduler: "cron", security: {enabled: true, weekday: "fri", at: "05:07"}}'
+run "$SCHEDULE" print
+check "cron adds a weekly security line" has "$OUT" "7 5 * * 5 TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR /usr/bin/env bash -lc '$BIN/team-security'"
+fresh
+cfg '. + {scheduler: "launchd", security: {enabled: true, weekday: "sun", at: "03:30"}}'
+run "$SCHEDULE" print
+check "launchd adds a weekly security plist" has "$OUT" "dev.do-no-work.team-security"
+check "the security plist has a weekday, hour and minute" has "$OUT" "<key>Weekday</key>
+    <integer>0</integer>
+    <key>Hour</key>
+    <integer>3</integer>
+    <key>Minute</key>
+    <integer>30</integer>"
 
 check "gh and claude were never invoked" test ! -e "$FAKE_INVOKED"
 

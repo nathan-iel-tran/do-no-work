@@ -73,6 +73,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`eng`](skills.md#eng) | Headless engineer: one issue per run, ends with a PR |
 | [`librarian`](skills.md#librarian) | Nightly curator of lessons from merged PRs |
 | [`miner`](skills.md#miner) | Weekly clusterer of repeated corrections into draft issues |
+| [`security`](skills.md#security) | Weekly read-only reviewer of one repo clone, JSON findings |
 
 ## CLI scripts (bin/)
 
@@ -97,8 +98,9 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`team-dispatch`](scripts.md#team-dispatch) | Claim trusted `ready` issues and start headless engineers |
 | [`team-librarian`](scripts.md#team-librarian) | Nightly lessons from merged PRs into the private config repo |
 | [`team-miner`](scripts.md#team-miner) | Weekly repeated corrections into draft `correction` issues |
+| [`team-security`](scripts.md#team-security) | Weekly read-only security audit of the fleet, public-safe reporting |
 | [`team-status`](scripts.md#team-status) | Zero-token view of team runs |
-| [`team-schedule`](scripts.md#team-schedule) | Print, install or remove the dispatcher and librarian timers |
+| [`team-schedule`](scripts.md#team-schedule) | Print, install or remove the dispatcher, librarian and (optional) security timers |
 | [`team-knowledge`](scripts.md#team-knowledge) | Look up the owner's notes for the chief: search MCP, else grep |
 | [`team-lib.sh`](scripts.md#team-libsh) | Shared library the team scripts and hooks source |
 | [`engraph-*` helpers](scripts.md#engraph--helpers) | enqueue, reindex-drain, relink, refresh, nightly-index, mcp-watchdog, mcp-proxy |

@@ -30,8 +30,9 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 | `reviewer` | `team-dispatch`, only in repos with no CI review | One review comment on the new PR | none |
 | `librarian` | Nightly timer ([`team-librarian`](scripts.md#team-librarian)) | Files the lessons from yesterday's merged PRs under `lessons/` in your private config repo | none |
 | `miner` | By hand or a weekly timer you add ([`team-miner`](scripts.md#team-miner)) | Groups the week's corrections into classes. No tools; the script files the draft issues | none |
+| `security` | By hand or the weekly timer `security.enabled` adds ([`team-security`](scripts.md#team-security)) | Reads one repo clone with Read, Grep and Glob and returns findings as JSON. The script reports them | none |
 
-Agent cards: [`chief`, `chief-answer`, `eng`, `librarian`, `miner`](skills.md#agents).
+Agent cards: [`chief`, `chief-answer`, `eng`, `librarian`, `miner`, `security`](skills.md#agents).
 
 ## Labels
 
@@ -136,6 +137,18 @@ A correction that happens twice should become a check that fails on the real pas
 Privacy: issues quote the minimal excerpt only and cite transcripts by file name and line, never by path. A class with any private instance (transcripts, private repos) never goes to a public repo, and a draft bound for one (the engine repo is public) runs through `scripts/public-safety-check.sh` first; on either it goes to the private config repo's issues, or, when that repo is not listed as private, is kept under `$TEAM_STATE_DIR/miner/withheld/` and logged. Nothing personal is filed publicly.
 
 Run `team-miner --dry-run` to see the candidate counts and trust numbers without a model call. Settings live in the optional [`miner.json`](config.md#minerjson).
+
+## Security auditor
+
+Reviews are per PR; nothing looks at a whole repo. [`team-security`](scripts.md#team-security) is a weekly, read-only audit of every in-scope repo (same scope as the dispatcher and miner: allow and deny lists, the `claude-team` topic, never the engine or the private config repo). It is off by default: set `security.enabled` to true in `config.json` and run `team-schedule install`.
+
+1. **Clone, read-only.** A shallow clone of the default branch into a scratch directory; the head SHA is recorded.
+2. **Scanners, no tokens.** `gitleaks` on the tree and on bounded history, `osv-scanner` on lockfiles, `semgrep` only with a local ruleset in `security.semgrep_rules` (never `--config auto`, which fetches rules). A scanner that is not installed is listed as `not installed` in the run report, the record and `team-status`; it never fails the run. An installed scanner that errors does.
+3. **One fenced model pass.** `claude -p --agent security` with only Read, Grep and Glob, no shell, no network, strict MCP, `dontAsk`, cwd at the clone. The repo is untrusted data; its `.claude`, `CLAUDE.md` and `.mcp.json` are renamed first so they are read as data and never loaded. The reply is one JSON object of findings (`id`, `severity`, `cwe`, `file`, `line`, `title`, `evidence`, `fix_level`, `fix`) that the script validates strictly; a malformed reply is a reported error for that repo, never silently dropped.
+4. **Dedupe.** Each finding gets a fingerprint (repo, rule or CWE, file, normalised title) and is reported once, against `$TEAM_STATE_DIR/security/ledger.json` and the open `security` issues.
+5. **Report, by visibility.** A **public** repo never gets an issue, comment or advisory: findings go to `security/<date>.md` in the private config repo (path from `security.report_dir`; you commit it) and you get a one-line DM with counts only. If the config repo is not listed private they stay in `$TEAM_STATE_DIR/security/withheld/` and the DM says so. A **private** repo gets one issue per finding class (repo and CWE) labelled `security`, never `ready`, quoting the evidence and the fix level. High or critical always DMs.
+
+Secret values are never quoted anywhere (gitleaks runs with `--redact`). You decide what to fix and label it `ready` yourself. Install the scanners you want: `gitleaks`, `osv-scanner`, `semgrep`. `team-status` shows the last run, findings by severity and the scanners missing; `team-security --dry-run` lists what would be audited. `team-security <owner/repo>` audits one repo; the chief runs it when you ask for a security check and relays the summary line, never finding details for a public repo.
 
 ## Security model
 

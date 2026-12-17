@@ -1,5 +1,6 @@
 # TODO
 
+- [ ] feat-51 follow-up: create a draft GitHub security advisory for public-repo findings when the API allows (the report and DM cover disclosure today); verify that a model finding's `evidence` appears in the cited file; take `semgrep` rules from a managed local ruleset instead of a configured path.
 - [ ] `tests/review_test.sh`: the fake `gh pr comment --body-file -` never reads stdin, so `bin/repo-bootstrap` (`printf ... | gh pr comment`) can hit "printf: write error: Broken pipe" when the runner ignores SIGPIPE; make the fake drain stdin (not the fix-40 cause: no job control involved).
 - [ ] `tests/apply_test.sh` `copy_repo` (and `drive_install_test.sh`): `tar -cf - | tar -xf -` can print "tar: Write error" because the extracting tar stops at the end-of-archive marker while the creator is still padding the record; use `tar -cf - ... | tar -xf -` with a drain (`cat >/dev/null` after) or `cpio -p`/`rsync` instead (not the fix-40 cause).
 - [ ] Re-merge the `hooks` block of `claude/settings.example.json` into `~/.claude/settings.json` so `edit-accumulator` is wired, the Stop timeout is 240 s and flip-todo-on-merge gets the hook JSON (no `jq` wrapper) (`dnw-doctor` flags the missing hook).
