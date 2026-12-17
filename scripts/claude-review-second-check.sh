@@ -280,14 +280,21 @@ publish() {
   printf '%s' "$LEDGER" | second_render comment | put_comment
 }
 
+find_pending_comment() {
+  local marker="claude-review-second sha=$EXPECTED_SHA mode=$MODE outcome=pending"
+  gh_call api "repos/$REPO/issues/$PR/comments" --paginate \
+    --jq ".[] | select(.body | contains(\"$marker\")) | .id" | tail -n 1
+}
+
 post_pending() {
-  local url
+  local url id
   url=$(printf '%s' "$LEDGER" | second_render pending | gh_call pr comment "$PR" -R "$REPO" --body-file -) || return 1
-  COMMENT_ID="${url##*issuecomment-}"
-  [[ "$COMMENT_ID" =~ ^[0-9]+$ ]] || {
-    COMMENT_ID=""
-    return 1
-  }
+  id="${url##*issuecomment-}"
+  if ! [[ "$id" =~ ^[0-9]+$ ]]; then
+    id=$(find_pending_comment) || return 1
+  fi
+  [[ "$id" =~ ^[0-9]+$ ]] || return 1
+  COMMENT_ID="$id"
 }
 
 send_dm() {
@@ -341,15 +348,39 @@ finish_head_moved() {
   fail "$HEAD_PROBLEM; labels untouched"
 }
 
+set_note() {
+  LEDGER=$(printf '%s' "$LEDGER" | jq -c --arg n "$1" '.second_check.note = $n')
+}
+
+rollback_labels() {
+  local rc=0
+  gh_call pr edit "$PR" -R "$REPO" --remove-label REVIEWED || rc=1
+  { ensure_needs_human_label && gh_call pr edit "$PR" -R "$REPO" --add-label needs-human; } || warn "could not apply needs-human"
+  return "$rc"
+}
+
+notify_rollback_failed() {
+  if [ -z "$DM_BOT" ] || [ -z "$DM_OWNER" ]; then
+    warn "no DM secrets to report the failed rollback"
+    return 0
+  fi
+  second_send_dm "ROLLBACK FAILED on ${REPO}#${PR}: remove REVIEWED by hand" || warn "could not DM the failed rollback"
+}
+
 rollback() {
   set_reason "$1" "$2"
-  if [ "$(printf '%s' "$LEDGER" | jq -r '.second_check.dm')" = pending ]; then
-    set_dm not_needed
-  fi
-  mark_needs_human
+  case "$(printf '%s' "$LEDGER" | jq -r '.second_check.dm')" in
+    pending | pending-send) set_dm not_needed ;;
+  esac
   record
+  if ! rollback_labels; then
+    set_reason error "the rollback failed: REVIEWED may remain on the PR, remove it by hand"
+    set_note "rollback_failed: REVIEWED may remain"
+    record
+    notify_rollback_failed
+  fi
   publish || warn "could not update the second-check comment"
-  label_needs_human_and_fail
+  fail "rolled back to needs-human: $(printf '%s' "$LEDGER" | jq -r '[.outcome.reasons[].code] | join(", ")')"
 }
 
 apply_reviewed() {
@@ -375,8 +406,10 @@ approve() {
   if [ -n "$HEAD_PROBLEM" ]; then
     rollback error "$HEAD_PROBLEM after REVIEWED was applied; the label was rolled back"
   fi
-  send_dm || rollback audit_unavailable "the approval DM could not be sent; the label was rolled back"
   publish || rollback error "the final comment could not be written; the label was rolled back"
+  set_dm pending-send
+  record
+  send_dm || rollback audit_unavailable "the approval DM could not be sent; the label was rolled back"
   record
   FINISHED=1
   echo "Applied REVIEWED to ${REPO}#${PR} at ${EXPECTED_SHA} (second check)"

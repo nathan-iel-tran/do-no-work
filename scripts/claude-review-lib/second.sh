@@ -134,7 +134,8 @@ second_audit_line() {
     .second_check as $s
     | {ts: $ts, repo, pr, head_sha, mode: $s.mode, decision: .outcome.decision, model: $s.model, first_model: $s.first_model,
        files_read: [$s.targets[] | select(.status == "read" or .status == "diff_seen") | .path],
-       chunks: $s.chunks, batches: $s.batches, plan_digest: $s.plan_digest, run_url: $url, dm: $s.dm}'
+       chunks: $s.chunks, batches: $s.batches, plan_digest: $s.plan_digest, run_url: $url, dm: $s.dm}
+    + (if $s.note then {note: $s.note} else {} end)'
 }
 
 second_dm_text() {
