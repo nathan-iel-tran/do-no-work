@@ -21,9 +21,12 @@ SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SELF_DIR/team-lib.sh"
 
 DEFAULT_TOOLS='Read Edit Write Glob Grep Bash(git:*) Bash(gh pr create:*) Bash(gh pr view:*) Bash(gh issue view:*) Bash(gh pr checks:*) Bash(npm:*) Bash(npx:*) Bash(go:*) Bash(uv:*) Bash(pytest:*) Bash(make:*) Bash(bash tests/*) Bash(./tests/*) Bash(openspec:*) Bash(dnw-verify:*) Bash(ls:*) Bash(cat:*) Bash(mkdir:*)'
-DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)"]'
+DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)"]'
 ENG_ENV_BASE='CLAUDE_* ANTHROPIC_API_KEY ANTHROPIC_BASE_URL DNW_* XDG_* TEAM_CONFIG_DIR TEAM_STATE_DIR'
 DIFF_LIMIT_BYTES=300000
+GIT_HARD=(-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh)
+GIT_HARD_ENV=(GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=core.sshCommand GIT_CONFIG_VALUE_2=ssh)
+GIT_DANGER_RE='^(core\.(fsmonitor|hookspath|sshcommand|pager|editor|askpass|gitproxy)|include\.|includeif\.|filter\.|diff\.([^=]*\.)?(textconv|command)|diff\.external|merge\.[^=]*\.driver|alias\.|credential\.|gpg\.|remote\.[^=]*\.(uploadpack|receivepack|proxy|vcs)|url\.|protocol\.|pager\.|sequence\.editor|uploadpack\.|receive\.|hook\.)'
 QUESTION_CAP=2
 QUESTION_MAX_BYTES=4000
 ISSUE_TEXT_QUERY='query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { title body lastEditedAt } } }'
@@ -125,9 +128,35 @@ gh_run() {
 
 git_run() {
   local rc=0
-  git "$@" >/dev/null 2>"$SCRATCH/git.err" || rc=$?
+  git "${GIT_HARD[@]}" "$@" >/dev/null 2>"$SCRATCH/git.err" || rc=$?
   GIT_ERR="$(clean "$(cat "$SCRATCH/git.err")" 400)"
   return "$rc"
+}
+
+git_danger() {
+  git -C "$1" config --list --show-scope 2>"$SCRATCH/git.err" |
+    DANGER_RE="$GIT_DANGER_RE" awk -F'\t' '($1 == "local" || $1 == "worktree") { k = $2; sub(/=.*/, "", k); if (tolower(k) ~ ENVIRON["DANGER_RE"]) print $2 }' |
+    LC_ALL=C sort
+}
+
+git_cfg_check() {
+  local dir="$1" file now old
+  file="$STATE/gitcfg/$(lc "${2//\//__}")"
+  if ! now="$(git_danger "$dir")"; then
+    FAIL_REASON="cannot read the git config of $dir: $(clean "$(cat "$SCRATCH/git.err")" 200)"
+    return 1
+  fi
+  if [ ! -f "$file" ]; then
+    if ! mkdir -p "$(dirname "$file")" || ! printf '%s\n' "$now" >"$file"; then
+      FAIL_REASON="cannot record the git config baseline $file"
+      return 1
+    fi
+    return 0
+  fi
+  old="$(cat "$file")"
+  [ "$now" = "$old" ] && return 0
+  FAIL_REASON="git config of $dir changed since the baseline $file was recorded, review it and edit the baseline to accept: $(clean "$(diff <(printf '%s\n' "$old") <(printf '%s\n' "$now") | grep '^[<>]' | tr '\n' ' ')" 240)"
+  return 1
 }
 
 alive() {
@@ -690,6 +719,7 @@ prepare_clone() {
       return 1
     fi
   fi
+  git_cfg_check "$clone" "$repo" || return 1
   if ! git_run -C "$clone" fetch --prune --quiet origin; then
     FAIL_REASON="fetch failed: $GIT_ERR"
     return 1
@@ -706,7 +736,7 @@ prepare_worktree() {
   local repo="$1" wt="$2" clone="$REPOS/$1" msg
   prepare_clone "$repo" || return 1
   if [ -e "$wt" ]; then
-    if ! msg="$("$SWR" "$wt" 2>&1)"; then
+    if ! msg="$(env "${GIT_HARD_ENV[@]}" "$SWR" "$wt" 2>&1)"; then
       FAIL_REASON="stale worktree cannot be removed: $(clean "$msg" 300)"
       return 1
     fi
@@ -760,7 +790,7 @@ load_team_checks() {
       return 1
       ;;
   esac
-  if git -C "$clone" cat-file -e "origin/HEAD:.pre-commit-config.yaml" 2>/dev/null; then hooks=true; fi
+  if git "${GIT_HARD[@]}" -C "$clone" cat-file -e "origin/HEAD:.pre-commit-config.yaml" 2>/dev/null; then hooks=true; fi
   if ! jq -c --argjson h "$hooks" '. + {precommit: $h}' "$out" >"$out.tmp" || ! mv "$out.tmp" "$out"; then
     FAIL_REASON="cannot store the declared checks"
     return 1
@@ -872,7 +902,7 @@ launch() {
     conclude "$key" failed "$mode worktree is missing"
     return 1
   fi
-  if ! { load_team_checks "$key" "$repo" "$mode" && { [ "$mode" != new ] || install_git_hooks "$key" "$wt"; } &&
+  if ! { load_team_checks "$key" "$repo" "$mode" && { [ "$mode" = new ] || git_cfg_check "$wt" "$repo"; } && { [ "$mode" != new ] || install_git_hooks "$key" "$wt"; } &&
     write_issue_file "$wt" && write_settings "$wt" && write_answers "$wt" "$mode" && spawn_run "$key" "$repo" "$n" "$wt" "$mode"; }; then
     conclude "$key" failed "$FAIL_REASON"
     return 1
@@ -1076,7 +1106,7 @@ gc_one() {
   if alive "$pid"; then return 0; fi
   gc_done "$key" || rc=$?
   [ "$rc" -eq 0 ] || return 0
-  if ! msg="$("$SWR" "$wt" 2>&1)"; then
+  if ! msg="$(env "${GIT_HARD_ENV[@]}" "$SWR" "$wt" 2>&1)"; then
     err "$key: safe-worktree-remove refused: $(clean "$msg" 300)"
     return 0
   fi

@@ -69,6 +69,21 @@ A repo SHALL declare its definition of done in `.claude/team.json`, an object wi
 - **WHEN** the repo's `env` is `["GOFLAGS"]` and the dispatcher holds `GOFLAGS`
 - **THEN** the engineer receives `GOFLAGS`, and no other unlisted variable
 
+### Requirement: Git config cannot be planted
+The per-run deny list SHALL include `Bash(git config:*)` and `Bash(git -c:*)`. Every git command `team-dispatch` runs on a clone cache or an engineer worktree SHALL override `core.fsmonitor` to `false`, `core.hooksPath` to `/dev/null` and `core.sshCommand` to `ssh` on its command line. The first time a clone is prepared the dispatcher SHALL record the sorted local entries of its git config whose key is `core.fsmonitor`, `core.hookspath`, `core.sshcommand`, `core.pager`, `core.editor`, `core.askpass`, `core.gitproxy`, under `include.`, `includeif.`, `filter.`, `credential.`, `gpg.`, `url.`, `protocol.`, `pager.`, `alias.`, `hook.`, `uploadpack.` or `receive.`, a `diff` textconv, command or external, a `merge` driver, or a remote `uploadpack`, `receivepack`, `proxy` or `vcs`. Before every later use of the clone and before every resume of a worktree the recorded set SHALL equal the current set; otherwise the run SHALL end `failed` with the changed entries in the reason and no engineer SHALL start.
+
+#### Scenario: Planted fsmonitor
+- **WHEN** a run leaves `core.fsmonitor` in the clone's config and the next run for the repo starts
+- **THEN** the next run ends `failed`, its reason names `core.fsmonitor`, no engineer starts and the program is never executed
+
+#### Scenario: Accepted entry is still not executed
+- **WHEN** the owner adds the planted entry to the recorded baseline and a run starts
+- **THEN** the run starts and the dispatcher's git commands never execute the program
+
+#### Scenario: Resume
+- **WHEN** a handed-off worktree's config gained `core.hooksPath`
+- **THEN** the resume ends `failed` naming `core.hookspath` and no engineer starts
+
 ### Requirement: Git hooks run for engineers
 When the default branch has `.pre-commit-config.yaml`, `team-dispatch` SHALL run `pre-commit install` in a new worktree before the engineer starts, and a missing `pre-commit` or a failed install SHALL fail the run with a reason that says so. The engineer SHALL never bypass a hook (`--no-verify`). The run SHALL load the owner's user-level hooks next to the per-run settings file, so the argv holds neither `--bare` nor `--setting-sources`.
 
