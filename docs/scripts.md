@@ -622,6 +622,28 @@ Exit: 0 ok, 1 failure, 2 usage or config error. Test: `tests/team_schedule_test.
 
 </details>
 
+### `team-knowledge`
+
+Looks up the owner's notes for the chief: the search MCP server named in `knowledge.search_mcp`, else a grep over `knowledge.read_paths`.
+
+| When it runs | The chief calls it through Bash; you can too |
+|---|---|
+| **Disable** | Leave `knowledge` out of `config.json` |
+| **Source** | [`bin/team-knowledge`](../bin/team-knowledge), over `team_knowledge_*` in [`team-lib.sh`](#team-libsh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `team-knowledge search "<query>" [k]` prints at most `k` snippets (default 8, at most 50, read as decimal) between fence lines, under a note that they are untrusted data from your notes (exit 4 and no data if the text holds the fence token). The query is trimmed and a blank one exits 2. Inside the fence the text is capped at `TEAM_KNOWLEDGE_MAX_BYTES` bytes (default 6000, a `[truncated ...]` line when cut) and the first line is `source: mcp:<name>` or `source: grep`; a grep answer has a `mcp: <reason>` line saying why the server was not used (not configured, no such entry in `~/.claude.json`, unreachable, HTTP error, timed out after `TEAM_KNOWLEDGE_TIMEOUT` seconds, error answer, no text). No hit prints `no results for "<query>"` and exits 0.
+- The server is found by name in `${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json` (`mcpServers.<name>`): an HTTP entry with a `url` and no `headers`. The helper sends `initialize`, `notifications/initialized`, then `tools/call` with `search` and `{query, top_n}` (engraph's contract) and reads a JSON or event-stream answer. The query goes in JSON, never a shell.
+- Grep is a case-insensitive fixed-string match on each word of the query, 3 lines per file, over each `read_paths` entry, `.git` skipped.
+- No search source (no server and no `read_paths`) exits 1 with `team: knowledge: no search source`.
+- `team-knowledge status` prints the sources and whether the server answers (one `initialize`, 2 seconds); the chief hook shows the same lines.
+- A headless caller (feat-45) sources `team-lib.sh`, calls `team_knowledge_search <query> [k]` (unfenced) and fences the output with `team_fenced_file`.
+- Test: `tests/team_knowledge_test.sh` (a local fake server on an ephemeral port).
+
+</details>
+
 ### `team-lib.sh`
 
 Shared library the four team commands and both team hooks source. Not a command.
@@ -638,9 +660,10 @@ Shared library the four team commands and both team hooks source. Not a command.
 - Config: `team_config_load` validates `$TEAM_CONFIG_DIR/config.json` and exits 2 with `team: config: <reason>` on any problem; `team_cfg` reads a value; `team_repo_allowed` applies `allow_repos`, the permanent denials and, when `allow_topic` is set, the topic scope (0 in scope, 1 not, 2 cannot decide).
 - Scope: `team_scope_init <scratch-dir> [gh-timeout]` gives the per-process cache a home; `team_scope_resolve` runs one `gh search repos --owner <o> --topic <t>` per owner, once; `team_scope_repos` lists the in-scope repos and `team_scope_failed` the owners whose search failed. `team_gh_timed <seconds> <out> <gh args>` runs `gh` with a time limit (143 on timeout).
 - Verify coverage: `team_verify_probe <owner/repo>` prints `with`, `without` or `unknown <reason>` from one `gh api` contents lookup; `team_verify_report <scratch-dir>` probes every in-scope repo (the topic set with `allow_topic`, else `allow_repos`) in batches of 10 and prints `repo<TAB>answer<TAB>reason` rows, `without` first, returning 1 when any is `unknown`. `TEAM_VERIFY_GH_TIMEOUT` (default 30) bounds each call.
+- Knowledge: `team_knowledge_canon` resolves `..` and every symlink without `realpath`; `team_knowledge_write_ok <path>` says whether a chief edit is inside `knowledge.write_paths` or is the staging file (0 yes, 1 no, 2 error; never `~/.claude`, the team `config.json` or a `.git` path); `team_knowledge_bash_ok <command>` says whether a chief `Bash` call is on the allowlist; `team_knowledge_after_write`, `team_knowledge_search`, `team_knowledge_probe` and `team_knowledge_status` back the hooks and [`team-knowledge`](#team-knowledge).
 - State: `team_state_dir`, `team_key`, `team_record` (atomic run-record update), `team_lock_acquire` and `team_lock_release` (a `mkdir` lock, so it works on macOS).
 - Fences: `team_fence` makes a random token; `team_fenced_file` writes a file between fence lines and returns `TEAM_EXIT_FENCE_COLLISION` (4) when the text contains the token.
-- Tests: `tests/team_lib_test.sh`, `tests/team_scope_test.sh`, `tests/team_coverage_test.sh`.
+- Tests: `tests/team_lib_test.sh`, `tests/team_scope_test.sh`, `tests/team_coverage_test.sh`, `tests/team_knowledge_test.sh`.
 
 </details>
 
