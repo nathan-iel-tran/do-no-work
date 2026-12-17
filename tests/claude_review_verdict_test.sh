@@ -553,12 +553,26 @@ ok "enforce with a human-floor file leaves mode=skip" out_has mode=skip
 
 cp "$work/tools-record.json" "$tools/scripts/claude-review-lib/second-check-eval.json"
 mkdir -p "$work/badsha"
-printf '#!/bin/bash\nexit 1\n' > "$work/badsha/sha256sum"
+cat > "$work/badsha/sha256sum" <<'SHIM'
+#!/bin/bash
+f=$(mktemp)
+cat > "$f"
+if grep -q '"schema":1' "$f"; then
+  rm -f "$f"
+  exit 1
+fi
+if [ "$(basename "$REAL_SHA")" = shasum ]; then "$REAL_SHA" -a 256 < "$f"; else "$REAL_SHA" < "$f"; fi
+rc=$?
+rm -f "$f"
+exit "$rc"
+SHIM
 cp "$work/badsha/sha256sum" "$work/badsha/shasum"
 chmod +x "$work/badsha/sha256sum" "$work/badsha/shasum"
-go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}" CR_TOOLS_ROOT="$tools" PATH="$work/badsha:$PATH"
-ok "enforce with a broken sha256 tool ends needs-human" refused
-ok "enforce with a broken sha256 tool leaves mode=skip" out_has mode=skip
+REAL_SHA=$(command -v sha256sum || command -v shasum)
+go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}" CR_TOOLS_ROOT="$tools" REAL_SHA="$REAL_SHA" PATH="$work/badsha:$PATH"
+ok "enforce reaches the hand-off before the digest fails" grep -q 'second-check hand-off failed' "$work/out"
+ok "enforce with a plan.json digest failure ends needs-human" refused
+ok "enforce with a plan.json digest failure leaves mode=skip" out_has mode=skip
 go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}" CR_TOOLS_ROOT="$tools" STUB_BLOCK="$work/second/plan.json.tmp"
 ok "enforce with an unwritable plan.json ends needs-human" refused
 ok "enforce with an unwritable plan.json leaves mode=skip" out_has mode=skip
