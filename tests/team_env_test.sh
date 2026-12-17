@@ -82,21 +82,23 @@ echo "-- the engineer cannot skip hooks or push to the default branch"
 fx_new_env
 fx_run
 deny="$(jq -c '.permissions.deny' "$(wt1)/.claude/team/settings.json")"
-for r in 'Bash(gh pr merge:*)' 'Bash(gh issue edit:*)' 'Bash(gh pr edit:*)' 'Bash(gh label:*)' 'Bash(gh api:*)' \
-  'Bash(git push --force:*)' 'Bash(git push -f:*)' 'Bash(git push --no-verify:*)' 'Bash(git push origin main:*)' 'Bash(git push origin master:*)' \
-  'Bash(git commit --no-verify:*)' 'Bash(git commit -n:*)' 'Bash(git config:*)' 'Bash(git -c:*)' \
-  'Bash(git -C *)' 'Bash(git --git-dir*)' 'Bash(git --work-tree*)' 'Bash(git --config-env*)' 'Bash(git * --no-verify*)' 'Bash(git commit -n*)' 'Bash(git commit * -n*)' \
-  'Bash(git push * main)' 'Bash(git push * master)' 'Bash(git push * main *)' 'Bash(git push * master *)' 'Bash(git push *:main)' 'Bash(git push *:master)' \
-  'Bash(git push *:refs/heads/main)' 'Bash(git push *:refs/heads/master)' 'Bash(git push *+main)' 'Bash(git push *+master)' \
-  'Bash(git push * --force)' 'Bash(git push * --force *)' 'Bash(git push * -f)' 'Bash(git push * -f *)' 'Bash(git push *--mirror*)' 'Bash(git push *--all*)'; do
+for r in 'Bash(gh pr merge:*)' 'Bash(gh issue edit:*)' 'Bash(gh pr edit:*)' 'Bash(gh label:*)' \
+  'Bash(gh api:*)' 'Bash(git push --force:*)' 'Bash(git push -f:*)' 'Bash(git push --no-verify:*)' \
+  'Bash(git push origin main:*)' 'Bash(git push origin master:*)' 'Bash(git commit --no-verify:*)' 'Bash(git commit -n:*)' \
+  'Bash(git config:*)' 'Bash(git -c:*)' 'Bash(git -*)' 'Bash(git * --no-v*)' \
+  'Bash(git commit -n*)' 'Bash(git commit * -n*)' 'Bash(git push *refs/heads/*)' 'Bash(git push *:heads/*)' \
+  'Bash(git push * main)' 'Bash(git push * master)' 'Bash(git push * main *)' 'Bash(git push * master *)' \
+  'Bash(git push *:main)' 'Bash(git push *:master)' 'Bash(git push *+main)' 'Bash(git push *+master)' \
+  'Bash(git push * --force)' 'Bash(git push * --force *)' 'Bash(git push * -f)' 'Bash(git push * -f *)' \
+  'Bash(git push *--m*)' 'Bash(git push *--b*)' 'Bash(git push *--al*)'; do
   check "deny: $r" eq "$(jq -r --arg r "$r" 'index($r) != null' <<<"$deny")" true
 done
 check "deny: the first six rules keep their order" eq "$(jq -c '.[0:6]' <<<"$deny")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
-for r in 'Bash(git commit --no-verify:*)' 'Bash(git commit -n:*)' 'Bash(git push --no-verify:*)' 'Bash(git push origin main:*)' 'Bash(git push -f:*)' 'Bash(git config:*)' 'Bash(git -c:*)' 'Bash(git -C:*)' 'Bash(git --config-env:*)' 'Bash(git --git-dir:*)'; do
+for r in 'Bash(git commit --no-verify:*)' 'Bash(git commit -n:*)' 'Bash(git push --no-verify:*)' 'Bash(git push origin main:*)' 'Bash(git push -f:*)' 'Bash(git config:*)' 'Bash(git -c:*)'; do
   fx_new_env
   fx_remote_file o/app .claude/team.json "$(jq -nc --arg r "$r" '{allow: [$r]}')"
   fx_run
-  check "a repo cannot allow $r" has "$(rec $KEY '.reason')" 'overlaps the deny rule'
+  check "a repo cannot allow $r" has "$(rec $KEY '.reason')" 'not a known test or lint runner'
 done
 
 echo

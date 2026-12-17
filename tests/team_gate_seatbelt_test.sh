@@ -10,7 +10,7 @@ KEY=o__app__1
 OK_FILE='feature.txt=hello'
 pr_comment() { cat "$FAKE/gh/prs/o__app__34.comment.txt" 2>/dev/null || true; }
 clog() { cat "$TEAM_STATE_DIR/runs/$KEY.checks.log" 2>/dev/null || true; }
-team_json() { fx_remote_file o/app .claude/team.json "$1"; }
+team_json() { fx_team_json "$1"; }
 cachedir() { printf '%s/cache/%s' "$TEAM_STATE_DIR" "$KEY"; }
 phys() { (cd "$1" && pwd -P); }
 

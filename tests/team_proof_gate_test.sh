@@ -12,7 +12,7 @@ labels_of() { jq -r '[.labels[].name] | sort | join(",")' "$FAKE/gh/issues/$KEY.
 pr_comment() { cat "$FAKE/gh/prs/o__app__34.comment.txt" 2>/dev/null || true; }
 clog() { cat "$TEAM_STATE_DIR/runs/$KEY.checks.log" 2>/dev/null || true; }
 result_of() { rec $KEY ".checks.results[] | select(.name == \"$1\") | .$2"; }
-team_json() { fx_remote_file o/app .claude/team.json "$1"; }
+team_json() { fx_team_json "$1"; }
 engineer_commits() { export FAKE_COMMIT_FILE="$1"; }
 reset_engineer() { unset FAKE_COMMIT_FILE FAKE_DIRTY FAKE_HEAD_OVERRIDE; }
 OK_FILE='feature.txt=hello'

@@ -16,9 +16,8 @@ check() {
   fi
 }
 
-# Model of https://code.claude.com/docs/en/permissions#wildcard-patterns: a * matches any text including spaces and may sit anywhere,
-# a rule without * matches one exact command, :* at the end is the same as a trailing " *", and a trailing " *" that is the only
-# wildcard also matches the bare command.
+# https://code.claude.com/docs/en/permissions#wildcard-patterns: * matches any text including spaces anywhere in a rule, no * is an exact match, :* at the end is a trailing " *", and a trailing " *" that is the only wildcard also matches the bare command
+# https://code.claude.com/docs/en/permissions#compound-commands: a deny rule applies to every subcommand of a compound command
 rule_matches() {
   local cmd="$1" pat="${2#Bash(}" base
   pat="${pat%)}"
@@ -34,11 +33,19 @@ rule_matches() {
   return 1
 }
 DENY="$(sed -n "s/^DENY_RULES='\(.*\)'\$/\1/p" "$REPO/bin/team-dispatch")"
-denied() {
+denied_one() {
   local cmd="$1" r
   while IFS= read -r r; do
     rule_matches "$cmd" "$r" && return 0
   done < <(jq -r '.[]' <<<"$DENY")
+  return 1
+}
+denied() {
+  local part
+  while IFS= read -r part; do
+    part="${part#"${part%%[![:space:]]*}"}"
+    denied_one "$part" && return 0
+  done < <(printf '%s\n' "$1" | sed -e 's/&&/\n/g' -e 's/||/\n/g' -e 's/;/\n/g' -e 's/|/\n/g')
   return 1
 }
 allowed_by() { ! denied "$1"; }
@@ -64,6 +71,23 @@ for c in 'git push origin main' 'git push origin master' 'git push -u origin mai
   'git push --force origin feat' 'git push origin feat --force' 'git push origin feat -f' 'git push -f origin feat' 'git push --mirror' 'git push --all' 'git push origin --all' \
   'git push --no-verify origin feat' 'git push origin feat --no-verify' \
   'git -C . push origin main' 'git -C /tmp/x push origin feat' 'git -c push.default=current push' 'git --git-dir=.git push origin main' 'git --work-tree=. push' 'git --config-env=core.x=Y push'; do
+  check "denied: $c" denied "$c"
+done
+
+echo "-- every git global option is denied as a class, so none can sit before push or commit"
+for c in 'git -P push origin main' 'git --no-pager push origin main' 'git --no-optional-locks push origin HEAD:main' 'git --literal-pathspecs commit -n -m x' \
+  'git -p log' 'git --paginate log' 'git --bare status' 'git --exec-path=/tmp/x status' 'git --namespace=x push origin feat' 'git --super-prefix=x status' \
+  'git --glob-pathspecs add .' 'git --noglob-pathspecs add .' 'git --icase-pathspecs add .' 'git --no-replace-objects log' 'git --html-path' 'git -h' \
+  'cd web && git -P push origin feat'; do
+  check "denied: $c" denied "$c"
+done
+
+echo "-- refs, abbreviations and synonyms git accepts"
+for c in 'git push origin refs/heads/main' 'git push origin +refs/heads/main' 'git push origin refs/heads/*' 'git push origin HEAD:refs/heads/dev' 'git push origin HEAD:heads/main' 'git push origin HEAD:heads/master' \
+  'git push --mirr origin' 'git push --mirro origin' 'git push --mi origin' 'git push --m origin' 'git push origin --mirr' \
+  'git push --branches origin' 'git push --br origin' 'git push --b origin' 'git push origin --branches' 'git push --al origin' 'git push --all' \
+  'git commit --no-verif -m x' 'git commit --no-veri -m x' 'git commit -m x --no-verif' 'git push --no-verif origin feat' 'git push origin feat --no-verif' 'git merge --no-verif topic' 'git merge --no-verify topic' \
+  'git rebase --no-verif main' 'git commit --amend --no-v' 'git cherry-pick --no-verif abc'; do
   check "denied: $c" denied "$c"
 done
 
