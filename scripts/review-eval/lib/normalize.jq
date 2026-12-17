@@ -25,9 +25,10 @@ def valid_shape:
 
 def normalize:
   if valid_shape | not then
-    {valid: false, verdict: null, summary: "", findings: [], blocking: false}
+    {valid: false, verdict: null, decision: null, summary: "", findings: [], blocking: false}
   else
     (.verdict // null) as $v
     | [.findings | to_entries[] | .key as $k | .value | (if type == "string" then from_string($k + 1; $v) else from_object($k + 1) end)] as $f
-    | {valid: true, verdict: $v, summary: .summary, findings: $f, blocking: any($f[]; .severity == "important")}
+    | any($f[]; .severity == "important") as $blocking
+    | {valid: true, verdict: $v, decision: ($v // (if $blocking then "BLOCK" else "PASS" end)), summary: .summary, findings: $f, blocking: $blocking}
   end;

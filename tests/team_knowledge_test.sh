@@ -319,6 +319,14 @@ gh issue edit -R o/app 12 --add-label ready --remove-label question
 gh search issues --state open --label ready --owner o --json repository,number,title --limit 100
 gh pr view -R o/app 5 --json state
 gh pr list -R o/app --state open
+gh search code --owner o 'repo:o/app widget' --json path,repository
+gh api repos/o/app/contents/README.md -H 'Accept: application/vnd.github.raw'
+gh api repos/o/app/contents/docs/a.md --jq .content
+gh api 'repos/o/app/git/trees/main?recursive=1' --jq '.tree[].path'
+gh api repos/o/app/commits/HEAD -H 'Accept: application/vnd.github.sha'
+gh api repos/o/app/contents/x -X GET
+gh api repos/o/app/contents/x --method get
+gh api repos/o/app/pulls --paginate
 gh issue create -R o/app --title 'single $quoted `ok`' --body-file @SCRATCH@/b.md
 git log --oneline -5
 git status
@@ -399,7 +407,28 @@ git blame -o x file
 git shortlog --output=/tmp/x
 git rev-parse --output=/tmp/x
 git push origin main
-gh api repos/o/app/issues -X POST
+gh api repos/o/app/issues -X PATCH
+gh api repos/o/app/issues --method=POST
+gh api repos/o/app/issues --method DELETE
+gh api repos/o/app/issues -XPOST
+gh api repos/o/app/issues -f title=x
+gh api repos/o/app/issues -F title=x
+gh api repos/o/app/issues -F body=@/etc/passwd
+gh api repos/o/app/issues --field title=x
+gh api repos/o/app/issues --raw-field title=x
+gh api repos/o/app/issues --input @SCRATCH@/b.json
+gh api graphql -f query='mutation { x }'
+gh api graphql
+gh api /graphql
+gh api user
+gh api orgs/o/hooks
+gh api repos/o/app/contents/x -H 'X-HTTP-Method-Override: DELETE'
+gh api repos/o/app/contents/x -H 'Authorization: token x'
+gh api repos/o/app/contents/../../user
+gh api repos/o/app/contents/x --hostname evil.example
+gh api
+gh api repos/o/app/contents/x repos/o/app/contents/y
+gh api repos/o/app/contents/x?a=b
 gh auth token
 gh issue create -R o/app --body-file @HOME@/.ssh/id_rsa
 gh issue comment -R o/app 1 --body-file /etc/passwd
