@@ -54,8 +54,8 @@
         "Bash(npm:*)",
         "Bash(npx:*)",
         "Bash(make:*)",
-        "Bash(bash tests/*)",
-        "Bash(./tests/*)",
+        "Bash(bash tests/:*)",
+        "Bash(./tests/:*)",
         "Bash(openspec:*)",
         "Bash(dnw-verify:*)",
         "Bash(ls:*)",
@@ -67,7 +67,7 @@
           "command": "npx",
           "args": [
             "-y",
-            "chrome-devtools-mcp@latest",
+            "chrome-devtools-mcp@1.16.0",
             "--headless",
             "--isolated"
           ]

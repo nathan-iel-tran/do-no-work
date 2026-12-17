@@ -55,12 +55,23 @@ def knowledge_problems:
   ) end
 '
 
-_TEAM_ROLE_DENY='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
+DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
 
 _TEAM_ROLES_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
-def cmd: if type == "string" and test("^Bash\\(.*\\)$") then sub("^Bash\\("; "") | sub("\\)$"; "") | sub(":?\\*$"; "") | sub(" +$"; "") else null end;
-def forbidden($deny): . == "Bash" or (cmd as $c | $c != null and ($c == "" or $c == "gh" or any($deny[] | cmd; . as $f | $f != null and ($c | startswith($f)))));
+def inner: if type == "string" and test("^Bash\\(.*\\)$") then .[5:-1] else null end;
+def stem: if endswith(":*") or endswith(" *") then .[:-2] else . end | sub("\\s+$"; "");
+def dcmd: inner | if . == null then null else stem end;
+def reaches($d; $l): $l == $d or ($l | startswith($d + " ")) or (($d | startswith($l)) and (($d | startswith("gh")) or ($l | contains(" "))));
+def grant_problem($deny):
+  if . == "Bash" then "is bare Bash"
+  elif inner == null then null
+  else (inner | stem) as $l
+    | if $l == "" then "has an empty command"
+      elif ($l | contains("*")) then "has a wildcard other than one trailing :* or a trailing space and *"
+      elif any($deny[] | dcmd | select(. != null); reaches(.; $l)) then "reaches a command the team denies"
+      else null end
+  end;
 def rbad($n; $k; ok; $why): select(has($k) and (.[$k] | ok | not)) | "roles.\($n).\($k) \($why)";
 def role_problems($n):
   if type != "object" then "roles.\($n) must be an object" else (
@@ -70,7 +81,7 @@ def role_problems($n):
     rbad($n; "agent"; type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]*$"); "must be an agent file name without a path or .md"),
     (select(has("label") and .label != "role:\($n)") | "roles.\($n).label must be role:\($n)"),
     rbad($n; "allowed_tools"; strs and all(.[]; length > 0); "must be an array of non-empty strings"),
-    (select(has("allowed_tools") and (.allowed_tools | strs)) | .allowed_tools[] | select(forbidden($deny)) | "roles.\($n).allowed_tools grants \(.), which a role may not hold"),
+    (select(has("allowed_tools") and (.allowed_tools | strs)) | .allowed_tools[] | . as $g | grant_problem($deny) as $w | select($w != null) | "roles.\($n).allowed_tools grants \($g), which \($w)"),
     rbad($n; "mcp_servers"; type == "object" and all(.[]; type == "object"); "must be an object of MCP server objects"),
     rbad($n; "proof"; . == null or . == "screenshots"; "must be \"screenshots\" or null")
   ) end;
@@ -97,7 +108,7 @@ _team_roles_problems() {
 team_roles_check() {
   local problems line
   _team_need_cfg || return 2
-  problems="$(_team_roles_problems "$(jq -c '.roles' <<<"$TEAM_CFG")" "$(jq -c --argjson base "$_TEAM_ROLE_DENY" '$base + $extra' --argjson extra "$1" -n)")" || return 2
+  problems="$(_team_roles_problems "$(jq -c '.roles' <<<"$TEAM_CFG")" "$DENY_RULES")" || return 2
   [ -n "$problems" ] || return 0
   while IFS= read -r line; do
     echo "team: config: $line" >&2
@@ -152,7 +163,7 @@ team_config_load() {
   fi
   TEAM_CFG="$(jq -c --argjson defaults "$_TEAM_CFG_DEFAULTS" '$defaults * .' "$file")" || return 1
   export TEAM_CFG
-  team_roles_check '[]' || { unset TEAM_CFG; return 2; }
+  team_roles_check || { unset TEAM_CFG; return 2; }
 }
 
 team_cfg() {

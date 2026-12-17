@@ -21,7 +21,6 @@ SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SELF_DIR/team-lib.sh"
 
 DEFAULT_TOOLS='Read Edit Write Glob Grep Bash(git:*) Bash(gh pr create:*) Bash(gh pr view:*) Bash(gh issue view:*) Bash(gh pr checks:*) Bash(npm:*) Bash(npx:*) Bash(go:*) Bash(uv:*) Bash(pytest:*) Bash(make:*) Bash(bash tests/*) Bash(./tests/*) Bash(openspec:*) Bash(dnw-verify:*) Bash(ls:*) Bash(cat:*) Bash(mkdir:*)'
-DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
 DIFF_LIMIT_BYTES=300000
 QUESTION_CAP=2
 QUESTION_MAX_BYTES=4000
@@ -232,7 +231,7 @@ run_bounded() {
 }
 
 ensure_label() {
-  local repo="$1" name="$2" color description
+  local repo="$1" name="$2" color description force=(--force)
   case "$LABELS_DONE" in *"|$repo:$name|"*) return 0 ;; esac
   case "$name" in
     claimed:eng) color=1d76db description="Claimed by the team dispatcher" ;;
@@ -241,9 +240,13 @@ ensure_label() {
     role:*) color=c5def5 description="Run this issue with the ${name#role:} role instead of the default engineer" ;;
     *) color=ededed description="" ;;
   esac
-  if ! gh_run label create "$name" -R "$repo" --force --color "$color" --description "$description"; then
-    err "cannot create label $name in $repo: $GH_ERR"
-    return 1
+  case "$name" in role:*) force=() ;; esac
+  if ! gh_run label create "$name" -R "$repo" ${force[@]+"${force[@]}"} --color "$color" --description "$description"; then
+    case "$name:$GH_ERR" in role:*"already exists"*) ;; *)
+      err "cannot create label $name in $repo: $GH_ERR"
+      return 1
+      ;;
+    esac
   fi
   LABELS_DONE="$LABELS_DONE$repo:$name|"
 }
@@ -373,15 +376,56 @@ review_pr() {
   fi
 }
 
+proof_section() {
+  awk '
+/^ ? ? ?(```|~~~)/ { fence = !fence; next }
+fence { next }
+/^## / { p = ($0 ~ /^## Proof[ \t\r]*$/); next }
+!p { next }
+{
+  line = $0
+  if (cm) {
+    j = index(line, "-->")
+    if (j == 0) next
+    line = substr(line, j + 3)
+    cm = 0
+  }
+  while ((i = index(line, "<!--")) > 0) {
+    rest = substr(line, i + 4)
+    j = index(rest, "-->")
+    if (j == 0) { line = substr(line, 1, i - 1); cm = 1; break }
+    line = substr(line, 1, i - 1) substr(rest, j + 3)
+  }
+  print line
+}' "$1"
+}
+
 proof_has_image() {
-  awk '/^## / { p = ($0 ~ /^## Proof[ \t\r]*$/); next } p' "$1" |
-    grep -Eq '!\[[^]]*\]\([^)]+\)|<img[[:space:]][^>]*src='
+  proof_section "$1" | grep -Eq '!\[[^]]*\]\((https?://[^)[:space:]]+|[A-Za-z0-9_.~/-][^):[:space:]]*)([[:space:]]+"[^"]*")?\)|<img[[:space:]][^>]*src=["'\'']?(https?://[^"'\''>[:space:]]+|[A-Za-z0-9_.~/-][^:"'\''>[:space:]]*)'
+}
+
+proof_need() {
+  jq -r --arg r "$1" 'if $r == "eng" then "no"
+    elif (.roles[$r] | type) != "object" then "gone"
+    elif .roles[$r].proof == "screenshots" then "yes" else "no" end' <<<"$TEAM_CFG"
 }
 
 proof_gate() {
-  local key="$1" role
-  role="$(rec_get "$key" '.role // "eng"')" || return 1
-  jq -e --arg r "$role" '.roles[$r].proof == "screenshots"' <<<"$TEAM_CFG" >/dev/null || return 0
+  local key="$1" role need
+  role="$(rec_get "$key" '.role // "eng"')" || {
+    err "$key: cannot read the run role"
+    conclude "$key" blocked "cannot read the run role to check the proof"
+    return 1
+  }
+  need="$(proof_need "$role")" || {
+    err "$key: cannot read the roles config"
+    conclude "$key" blocked "cannot read the role's proof setting"
+    return 1
+  }
+  case "$need" in
+    no) return 0 ;;
+    gone) conclude "$key" blocked "role $role is no longer configured, so its proof was not checked"; return 1 ;;
+  esac
   proof_has_image "$SCRATCH/pr-body.txt" && return 0
   conclude "$key" blocked "proof has no screenshot"
   return 1
@@ -1230,7 +1274,7 @@ route_role() {
 }
 
 role_setup() {
-  local role="$1" wt="$2" cfg
+  local role="$1" key="$2" cfg
   ROLE_AGENT=eng
   ROLE_ARGS=()
   ROLE_TOOLS="$(team_cfg '.eng_allowed_tools | join(" ")')" || { FAIL_REASON="cannot read eng_allowed_tools"; return 1; }
@@ -1239,13 +1283,13 @@ role_setup() {
     [ -n "$cfg" ] || { FAIL_REASON="role $role is no longer configured"; return 1; }
     ROLE_AGENT="$(jq -r '.agent' <<<"$cfg")"
     ROLE_TOOLS="$(jq -r --arg d "$ROLE_TOOLS" '(.allowed_tools // empty | join(" ")) // $d' <<<"$cfg")"
-    role_mcp "$cfg" "$wt" || return 1
+    role_mcp "$cfg" "$key" || return 1
   fi
   [ -n "$ROLE_TOOLS" ] || ROLE_TOOLS="$DEFAULT_TOOLS"
 }
 
 role_mcp() {
-  local cfg="$1" wt="$2" file="$2/.claude/team/mcp.json"
+  local cfg="$1" file="$RUNS/$2.mcp.json"
   jq -e '(.mcp_servers // {}) | length > 0' <<<"$cfg" >/dev/null || return 0
   jq '{mcpServers: .mcp_servers}' <<<"$cfg" >"$file" || { FAIL_REASON="cannot write the MCP config"; return 1; }
   ROLE_ARGS=(--mcp-config "$file" --strict-mcp-config)
@@ -1254,7 +1298,7 @@ role_mcp() {
 spawn_run() {
   local key="$1" repo="$2" n="$3" wt="$4" mode="$5" pid role
   role="$(rec_get "$key" '.role // "eng"')" || { FAIL_REASON="cannot read the run record"; return 1; }
-  role_setup "$role" "$wt" || return 1
+  role_setup "$role" "$key" || return 1
   rm -f "$RUNS/$key.exit" "$wt/.claude/team/result.json" "$wt/.claude/team/budget-warned"
   [ "$mode" = answer ] || rm -f "$wt/.claude/team/answer.md"
   printf '== %s start%s\n' "$(now)" "$([ "$mode" = new ] || echo " ($mode resume)")" >>"$RUNS/$key.log"
@@ -1347,7 +1391,7 @@ launch_new() {
     conclude "$key" failed "cannot keep the approved issue text"
     return 1
   fi
-  route_role "$key" "$repo" "$n" || return 1
+  [ "$mode" != new ] || route_role "$key" "$repo" "$n" || return 1
   launch "$key" "$repo" "$n" "$wt" "$mode"
 }
 
@@ -1505,7 +1549,7 @@ gc_one() {
     err "$key: safe-worktree-remove refused: $(clean "$msg" 300)"
     return 0
   fi
-  rm -f "$RUNS/$key.json" "$RUNS/$key.pid" "$RUNS/$key.exit" "$RUNS/$key.approved"
+  rm -f "$RUNS/$key.json" "$RUNS/$key.pid" "$RUNS/$key.exit" "$RUNS/$key.approved" "$RUNS/$key.mcp.json"
   team_log "$key: worktree removed and record dropped"
 }
 
@@ -1537,7 +1581,6 @@ main() {
   parse_args "$@"
   require_tools
   team_config_load || exit $?
-  team_roles_check "$DENY_RULES" || exit 2
   STATE="$(team_state_path)"
   RUNS="$STATE/runs"
   WORKTREES="$STATE/worktrees"

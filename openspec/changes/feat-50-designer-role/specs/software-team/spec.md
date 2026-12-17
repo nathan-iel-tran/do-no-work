@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Role registry
-The team config SHALL accept a key `roles`, a map from role name to an object with keys `agent` (required, the name of a file in the agents directory without `.md`), `label` (required, exactly `role:<name>`), `allowed_tools` (optional array of non-empty strings, defaulting to `eng_allowed_tools`), `mcp_servers` (optional object of MCP server definitions) and `proof` (optional, `"screenshots"` or null). `eng` SHALL be implicit and SHALL NOT be a key. `team_config_load` SHALL reject unknown keys, a role name that is not lowercase letters, digits and hyphens, a label that is not `role:<name>`, an agent file that does not exist, and any tool grant that is bare `Bash`, `Bash(*)`, `Bash(gh:*)` or is the same as or narrower than `gh pr merge`, `gh issue edit`, `gh label`, `gh api` or an entry of the dispatcher's deny rules. A config without `roles` SHALL behave as before.
+The team config SHALL accept a key `roles`, a map from role name to an object with keys `agent` (required, the name of a file in the agents directory without `.md`), `label` (required, exactly `role:<name>`), `allowed_tools` (optional array of non-empty strings, defaulting to `eng_allowed_tools`), `mcp_servers` (optional object of MCP server definitions) and `proof` (optional, `"screenshots"` or null). `eng` SHALL be implicit and SHALL NOT be a key. `team_config_load` SHALL reject unknown keys, a role name that is not lowercase letters, digits and hyphens, a label that is not `role:<name>`, an agent file that does not exist, and any tool grant that is bare `Bash`, or a Bash rule that is not a literal command optionally followed by exactly one trailing `:*` or ` *`, or whose literal is, starts with, or is a prefix (on a word boundary, or any prefix of a `gh` command) of `gh pr merge`, `gh pr edit`, `gh issue edit`, `gh label`, `gh api`, `git push --force` or any other entry of the one `DENY_RULES` list in `bin/team-lib.sh`. A config without `roles` SHALL behave as before.
 
 #### Scenario: Valid role
 - **WHEN** `roles.design` has an existing agent, label `role:design` and allowed tools without forbidden grants
@@ -11,12 +11,16 @@ The team config SHALL accept a key `roles`, a map from role name to an object wi
 - **WHEN** a role's `allowed_tools` holds `Bash(gh pr merge:*)`, `Bash(gh api repos:*)`, `Bash(gh label create:*)`, `Bash(gh issue edit:*)` or `Bash`
 - **THEN** the config is rejected with a message naming the role and the grant
 
+#### Scenario: Wildcard bypass
+- **WHEN** `allowed_tools` holds `Bash(**)`, `Bash(* *)`, `Bash(*:*)`, `Bash(g*)`, `Bash(gh p*)`, `Bash(gh pr:*)` or `Bash(gh p:*)`
+- **THEN** the config is rejected
+
 #### Scenario: Bad shape
 - **WHEN** a role has an unknown key, a missing agent file, or a label other than `role:<name>`
 - **THEN** the config is rejected with a message naming the role and the problem
 
 ### Requirement: Role routing
-When `team-dispatch` claims an issue it SHALL resolve one role. A `role:<name>` label counts only when the latest event labelling it was by a `label_actors` login. With no counted role label the role is `eng`. With exactly one counted label for a configured role, the run SHALL use that role's agent (`--agent <agent>`), its tools (`--allowedTools`) and, when `mcp_servers` is set, `--mcp-config` and `--strict-mcp-config`. With two or more counted role labels, or one for a role that is not configured, the dispatcher SHALL NOT start a run and SHALL conclude the run `blocked` with a reason, adding `needs-human`. The resolved role SHALL be kept in the run record and reused on every resume of the issue. The `role:design` label SHALL be created through the label helper.
+When `team-dispatch` claims an issue it SHALL resolve one role. A `role:<name>` label counts only when the latest event labelling it was by a `label_actors` login. With no counted role label the role is `eng`. With exactly one counted label for a configured role, the run SHALL use that role's agent (`--agent <agent>`), its tools (`--allowedTools`) and, when `mcp_servers` is set, `--mcp-config` and `--strict-mcp-config`. With two or more counted role labels, or one for a role that is not configured, the dispatcher SHALL NOT start a run and SHALL conclude the run `blocked` with a reason, adding `needs-human`. The role SHALL be resolved only for a fresh run; it SHALL be kept in the run record and reused unchanged on every resume of the issue, including a resume after a question, whatever role labels the issue then carries. The `role:design` label SHALL be created through the label helper.
 
 #### Scenario: Designer routed
 - **WHEN** an issue is `ready` by a trusted actor and `role:design` was applied by a trusted actor, and `design` is configured
@@ -30,6 +34,10 @@ When `team-dispatch` claims an issue it SHALL resolve one role. A `role:<name>` 
 - **WHEN** a trusted actor applied `role:nope` and no such role is configured
 - **THEN** no run starts, the record is `blocked` with a reason naming the role, and `needs-human` is added
 
+#### Scenario: Role labels change while a question is parked
+- **WHEN** a designer run asked a question and `role:design` is removed, or a second trusted role label is added, before the answer resumes the run
+- **THEN** the designer resumes with the designer's tools and proof gate
+
 #### Scenario: Untrusted role label
 - **WHEN** `role:design` was applied by a login not in `label_actors`
 - **THEN** the label is ignored, the run uses `eng`, and the skip is logged
@@ -42,7 +50,7 @@ When `team-dispatch` claims an issue it SHALL resolve one role. A `role:<name>` 
 - **THEN** its line reads `running  o/r#13  role=design runs=1 ...`
 
 ### Requirement: Screenshot proof gate
-For a role with `proof` `"screenshots"`, a finished run whose PR body has no markdown image or `<img>` tag inside its `## Proof` section SHALL be concluded `blocked` with reason `proof has no screenshot` and `needs-human` added.
+For a role with `proof` `"screenshots"`, a finished run whose PR body has no markdown image or `<img>` tag with a non-empty http(s) or relative URL inside its `## Proof` section, outside code fences and HTML comments, SHALL be concluded `blocked` with reason `proof has no screenshot` and `needs-human` added. A role that is no longer configured, or a record or config that cannot be read, SHALL also conclude `blocked`.
 
 #### Scenario: Screenshot present
 - **WHEN** the role requires screenshots and `## Proof` holds `![before](https://example.com/a.png)`

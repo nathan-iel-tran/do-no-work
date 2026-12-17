@@ -647,14 +647,13 @@ reject "role proof other value" "$(rpatch '.proof = "video"')" "roles.design.pro
 reject "role mcp_servers not an object" "$(rpatch '.mcp_servers = []')" "roles.design.mcp_servers"
 reject "role allowed_tools not strings" "$(rpatch '.allowed_tools = [1]')" "roles.design.allowed_tools"
 reject "roles not an object" "$(patch '.roles = []')" "roles"
-for grant in 'Bash(gh pr merge:*)' 'Bash(gh pr merge 5:*)' 'Bash(gh issue edit:*)' 'Bash(gh label create:*)' 'Bash(gh api repos/o/r:*)' 'Bash(gh:*)' 'Bash' 'Bash(*)' 'Bash(git push --force:*)'; do
+for grant in 'Bash(gh pr merge:*)' 'Bash(gh pr merge 5:*)' 'Bash(gh pr merge)' 'Bash(gh pr edit:*)' 'Bash(gh issue edit:*)' 'Bash(gh label create:*)' 'Bash(gh api repos/o/r:*)' 'Bash(gh:*)' 'Bash(gh)' 'Bash' 'Bash(*)' 'Bash(**)' 'Bash(* *)' 'Bash(*:*)' 'Bash(g*)' 'Bash(gh p*)' 'Bash(gh pr:*)' 'Bash(gh pr *)' 'Bash(gh p:*)' 'Bash(gh i:*)' 'Bash(gh issue:*)' 'Bash(gh a *)' 'Bash(git push --force:*)' 'Bash(git push:*)' 'Bash(git push --f:*)' 'Bash()' 'Bash(:*)' 'Bash( *)' 'Bash(npm *:*)' 'Bash(npm run*)' 'Bash(a *b)'; do
   reject "role grant $grant" "$(rpatch ".allowed_tools = [\"$grant\"]")" "roles.design.allowed_tools"
 done
-load_ok "$(rpatch '.allowed_tools = ["Bash(gh pr create:*)", "Bash(gh pr view:*)", "Bash(git:*)", "mcp__chrome-devtools"]')"
-check "role with legal gh and git grants loads" eq "$(team_cfg '.roles.design.allowed_tools | length')" 4
-check "team_roles_check passes a clean config" team_roles_check '["Bash(gh pr merge:*)"]'
-load_ok "$(rpatch '.allowed_tools = ["Bash(npm publish:*)"]')"
-check "dispatcher deny rules are enforced too" rc_is 1 team_roles_check '["Bash(npm publish:*)"]'
+load_ok "$(rpatch '.allowed_tools = ["Bash(gh pr create:*)", "Bash(gh pr view:*)", "Bash(gh issue view:*)", "Bash(gh pr checks:*)", "Bash(git:*)", "Bash(npm run *)", "Bash(ls)", "mcp__chrome-devtools", "Skill"]')"
+check "role with legal gh and git grants loads" eq "$(team_cfg '.roles.design.allowed_tools | length')" 9
+check "team_roles_check passes a clean config" team_roles_check
+check "deny list has a single source with gh pr edit" has "$DENY_RULES" 'Bash(gh pr edit:*)'
 
 echo "-- sourcing"
 check "sourcing prints nothing and leaves shell options alone" bash -c "

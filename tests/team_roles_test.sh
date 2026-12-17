@@ -46,7 +46,8 @@ G="$FAKE/gh"
 fk() { printf '%s__%s' "${1%%/*}" "${1#*/}"; }
 jarr() { printf '%s\n' "$@" | jq -R . | jq -sc 'map(select(length > 0))'; }
 die() { echo "$1" >&2; exit "${2:-1}"; }
-repo="" owner="" body="" pos=() add=() del=() kv=()
+emit() { if [ -n "$pag" ]; then jq -c '.[] | [.]' "$1"; else cat "$1"; fi; }
+repo="" owner="" body="" pos=() add=() del=() kv=() pag="" force=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -R) repo="$2"; shift 2 ;;
@@ -57,7 +58,8 @@ while [ $# -gt 0 ]; do
     --body-file) body="$(cat "$2")"; shift 2 ;;
     -f | -F) kv+=("$2"); shift 2 ;;
     --json | --limit | --state | --sort | --order | --color | --description | --jq | -q | -H | --label | --topic) shift 2 ;;
-    --paginate | --force) shift ;;
+    --paginate) pag=1; shift ;;
+    --force) force=1; shift ;;
     *) pos+=("$1"); shift ;;
   esac
 done
@@ -106,6 +108,7 @@ case "${pos[0]:-}" in
   label)
     [ ! -f "$G/label_fail" ] || die "gh: HTTP 403"
     [ ! -f "$G/label_fail_${pos[2]:-}" ] || die "gh: HTTP 403"
+    [ -n "$force" ] || [ ! -f "$G/label_exists_${pos[2]:-}" ] || die "gh: label with name \"${pos[2]}\" already exists; use --force to update its color and description"
     ;;
   repo)
     git clone -q "$FAKE/remotes/$(fk "${pos[2]}").git" "${pos[3]}" || die "gh: clone failed"
@@ -138,12 +141,12 @@ case "${pos[0]:-}" in
       repos/*/issues/*/events)
         k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/issues/([0-9]+)/events$#\1__\2__\3#')"
         [ ! -f "$G/events_fail_$k" ] || die "gh: HTTP 502"
-        if [ -f "$G/events/$k.json" ]; then cat "$G/events/$k.json"; else echo '[]'; fi
+        if [ -f "$G/events/$k.json" ]; then emit "$G/events/$k.json"; else echo '[]'; fi
         ;;
       repos/*/issues/*/comments)
         k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/issues/([0-9]+)/comments$#\1__\2__\3#')"
         [ ! -f "$G/comments_fail_$k" ] || die "gh: HTTP 502"
-        if [ -f "$G/comments/$k.json" ]; then cat "$G/comments/$k.json"; else echo '[]'; fi
+        if [ -f "$G/comments/$k.json" ]; then emit "$G/comments/$k.json"; else echo '[]'; fi
         ;;
       repos/*/contents/.github/workflows/review.yml)
         k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/.*$#\1__\2#')"
@@ -234,7 +237,7 @@ chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/addcomment"
 
 BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine","chief_answers":false}'
 N=0
-T="" ERR=""
+T="" ERR="" RC=0
 
 write_cfg() { printf '%s\n' "$1" >"$TEAM_CONFIG_DIR/config.json"; }
 cfg() { write_cfg "$(jq -c "$1" <<<"$BASE")"; }
@@ -327,7 +330,8 @@ label_event() { printf '{"event":"labeled","label":{"name":"ready"},"actor":{"lo
 rename_event() { printf '{"event":"renamed","actor":{"login":"mallory"},"rename":{"from":"a","to":"b"},"created_at":"%s"}' "$1"; }
 
 tick() {
-  "$T/bin/team-dispatch" >/dev/null 2>"$T/err" || true
+  RC=0
+  "$T/bin/team-dispatch" >/dev/null 2>"$T/err" || RC=$?
   ERR="$(cat "$T/err")"
 }
 
@@ -401,6 +405,12 @@ role_issue() {
   add_issue o/app 1 "$labels"
   write_events o/app 1 "$(jq -sc . < <(ev ready alice 2026-01-01T00:00:01Z; local pair; for pair in "$@"; do ev "${pair%%=*}" "${pair#*=}" 2026-01-01T00:00:02Z; done))"
 }
+role_events() {
+  local spec
+  add_issue o/app 1 "$1"
+  shift
+  write_events o/app 1 "$(jq -sc . < <(ev ready alice 2026-01-01T00:00:01Z; for spec in "$@"; do IFS='|' read -r kind label actor ts <<<"$spec"; jq -nc --arg k "$kind" --arg l "$label" --arg a "$actor" --arg t "$ts" '{event: $k, label: {name: $l}, actor: {login: $a}, created_at: $t}'; done))"
+}
 args_of() { cat "$(claude_file "$1" args)"; }
 IMG=$'## Summary\nDid it\n\n## Proof\n![after 390px](https://example.com/a.png)\n\n## Lessons\n- one fact'
 
@@ -417,11 +427,14 @@ check "designer: tools from the role" has "$(args_of designer)" 'mcp__chrome-dev
 check "designer: not the default tools" lacks "$(args_of designer)" 'Bash(npm:*)'
 check "designer: mcp-config flag" has "$(args_of designer)" '--mcp-config'
 check "designer: strict mcp flag" has "$(args_of designer)" '--strict-mcp-config'
-check "designer: mcp file lists the server" jq -e '.mcpServers["chrome-devtools"].command == "npx"' "$(wt1)/.claude/team/mcp.json" >/dev/null
+check "designer: mcp file lists the server" jq -e '.mcpServers["chrome-devtools"].command == "npx"' "$TEAM_STATE_DIR/runs/o__app__1.mcp.json" >/dev/null
 check "designer: prompt names the agent" has "$(cat "$(claude_file designer prompt)")" 'You are the designer agent'
 check "designer: DNW_TEAM_ROLE stays eng" grep -qx 'DNW_TEAM_ROLE=eng' "$(claude_file designer env)"
 check "designer: record role" eq "$(rec o__app__1 .role)" design
 check "designer: role:design label ensured once" eq "$(ncalls 'label create role:design')" 1
+check "designer: role label is not force-created" lacks "$(calls | grep 'label create role:design')" '--force'
+check "designer: mcp file lives in the run state area" eq "$(args_of designer | grep -c "^$TEAM_STATE_DIR/runs/o__app__1.mcp.json$")" 1
+check "designer: no mcp file under .claude" test ! -e "$(wt1)/.claude/team/mcp.json"
 tick
 check "designer: screenshot proof passes" eq "$(rec o__app__1 .status)" pr
 
@@ -485,6 +498,72 @@ role_issue ready,role:nope role:nope=mallory
 tick
 check "untrusted unknown role label does not block" eq "$(nclaude eng)" 1
 
+echo "-- routing: trust order and pagination"
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+role_events ready,role:design 'labeled|role:design|mallory|2026-01-01T00:00:02Z' 'unlabeled|role:design|mallory|2026-01-01T00:00:03Z' 'labeled|role:design|alice|2026-01-01T00:00:04Z'
+tick
+check "mallory adds, alice re-adds: designer runs" eq "$(nclaude designer)" 1
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+role_events ready,role:design 'labeled|role:design|alice|2026-01-01T00:00:02Z' 'unlabeled|role:design|mallory|2026-01-01T00:00:03Z' 'labeled|role:design|mallory|2026-01-01T00:00:04Z'
+tick
+check "alice adds, mallory removes and re-adds: ignored" eq "$(nclaude eng)$(nclaude designer)" 10
+check "alice adds, mallory re-adds: skip names mallory" has "$ERR" mallory
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+role_events ready,role:design 'labeled|role:design|mallory|2026-01-01T00:00:02Z' 'labeled|role:other|alice|2026-01-01T00:00:03Z' 'labeled|role:design|alice|2026-01-01T00:00:04Z'
+check "events are served one array per page" eq "$("$FAKEBIN/gh" api repos/o/app/issues/1/events --paginate | wc -l | tr -d ' ')" 4
+tick
+check "paginated events: last labelled actor wins" eq "$(nclaude designer)" 1
+
+echo "-- routing: deny list is the single source"
+new_env
+roles_cfg "{\"design\": $(jq -c '.allowed_tools = ["Read", "Bash(gh pr edit:*)"]' <<<"$DESIGN")}"
+trusted_issue o/app 1 ready
+tick
+check "role granting a DENY_RULES entry: exit 2" eq "$RC" 2
+check "role granting a DENY_RULES entry: message" has "$ERR" 'gh pr edit'
+check "role granting a DENY_RULES entry: nothing ran" eq "$(ncalls gh)" 0
+
+echo "-- labels: existing role label is kept"
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+role_issue ready,role:design role:design=alice
+touch "$FAKE/gh/label_exists_role:design"
+tick
+check "existing role label: designer still runs" eq "$(nclaude designer)" 1
+check "existing role label: no error logged" lacks "$ERR" 'cannot create'
+
+echo "-- resume after a question keeps the role"
+new_env
+roles_cfg "{\"design\": $DESIGN, \"ops\": $OPS}"
+role_issue ready,role:design role:design=alice
+FAKE_CLAUDE_MODE=question
+export FAKE_CLAUDE_MODE
+asked
+check "question: parked as question" eq "$(rec o__app__1 .status)" question
+set_labels o/app 1 ready
+add_events o/app 1 alice
+tick
+check "answer after role label removed: designer resumes" eq "$(nclaude designer)" 2
+check "answer after role label removed: eng never runs" eq "$(nclaude eng)" 0
+check "answer after role label removed: role kept" eq "$(rec o__app__1 .role)" design
+unset FAKE_CLAUDE_MODE
+
+new_env
+roles_cfg "{\"design\": $DESIGN, \"ops\": $OPS}"
+role_issue ready,role:design role:design=alice
+FAKE_CLAUDE_MODE=question
+export FAKE_CLAUDE_MODE
+asked
+role_events ready,role:design,role:ops 'labeled|role:design|alice|2026-01-01T00:00:02Z' 'labeled|role:ops|alice|2026-01-01T00:00:03Z'
+tick
+check "answer with a second trusted role label: not blocked" eq "$(rec o__app__1 .status)" running
+check "answer with a second trusted role label: designer resumes" eq "$(nclaude designer)" 2
+check "answer with a second trusted role label: role kept" eq "$(rec o__app__1 .role)" design
+unset FAKE_CLAUDE_MODE
+
 echo "-- routing: resume keeps the role"
 new_env
 roles_cfg "{\"design\": $DESIGN}"
@@ -517,6 +596,17 @@ proof_case "img tag passes" '"screenshots"' $'## Proof\n<img src="https://exampl
 proof_case "text only blocked" '"screenshots"' $'## Proof\nit works\n\n## Lessons\n- x' blocked
 proof_case "image in another section blocked" '"screenshots"' $'## Summary\n![a](https://example.com/a.png)\n\n## Proof\nit works\n\n## Lessons\n- x' blocked
 proof_case "no Proof section blocked" '"screenshots"' $'## Lessons\n- x\n![a](https://example.com/a.png)' blocked
+proof_case "relative image passes" '"screenshots"' $'## Proof\n![after](docs/after-390.png)\n\n## Lessons\n- x' pr
+proof_case "image with a title passes" '"screenshots"' $'## Proof\n![after](https://example.com/a.png "after")\n\n## Lessons\n- x' pr
+proof_case "image in a code fence blocked" '"screenshots"' $'## Proof\n```\n![a](https://example.com/a.png)\n```\n\n## Lessons\n- x' blocked
+proof_case "image in a tilde fence blocked" '"screenshots"' $'## Proof\n~~~\n![a](https://example.com/a.png)\n~~~\n\n## Lessons\n- x' blocked
+proof_case "image in an html comment blocked" '"screenshots"' $'## Proof\n<!-- ![a](https://example.com/a.png) -->\n\n## Lessons\n- x' blocked
+proof_case "image in a multiline html comment blocked" '"screenshots"' $'## Proof\n<!--\n![a](https://example.com/a.png)\n-->\n\n## Lessons\n- x' blocked
+proof_case "image after a closed fence passes" '"screenshots"' $'## Proof\n```\ncode\n```\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_case "empty image url blocked" '"screenshots"' $'## Proof\n![a]()\n\n## Lessons\n- x' blocked
+proof_case "empty img src blocked" '"screenshots"' $'## Proof\n<img src="">\n\n## Lessons\n- x' blocked
+proof_case "javascript image url blocked" '"screenshots"' $'## Proof\n![a](javascript:alert(1))\n\n## Lessons\n- x' blocked
+proof_case "scheme-only url blocked" '"screenshots"' $'## Proof\n![a](https://)\n\n## Lessons\n- x' blocked
 proof_case "null proof needs no image" null $'## Proof\nit works\n\n## Lessons\n- x' pr
 new_env
 roles_cfg "{\"design\": $DESIGN}"
@@ -527,6 +617,18 @@ wait_run o__app__1
 tick
 check "proof gate: reason" eq "$(rec o__app__1 .reason)" "proof has no screenshot"
 check "proof gate: needs-human" has "$(labels_of o/app 1)" needs-human
+
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+role_issue ready,role:design role:design=alice
+add_pr o/app 34 "$IMG"
+tick
+wait_run o__app__1
+roles_cfg '{}'
+tick
+check "proof gate: role gone from config blocks" eq "$(rec o__app__1 .status)" blocked
+check "proof gate: role gone reason" has "$(rec o__app__1 .reason)" 'no longer configured'
+check "proof gate: role gone needs-human" has "$(labels_of o/app 1)" needs-human
 
 echo
 echo "$pass ok, $fail FAIL"
