@@ -163,6 +163,7 @@ Checks:
 - hooks from `settings.example.json` not wired into `~/.claude/settings.json`
 - missing `statusLine` or deny rules
 - git identity, the shell rc source line, tools on PATH
+- the [`dnw-drive`](#dnw-drive) runtime: `ok tools drive runtime <key>`, or a warning with the fix `dnw-drive setup` when none was ever built (`missing`) or none matches the installed engine (`stale`). It never fails, and never starts a browser or calls `npm`
 - the overlay: ignored non-overlayable files, shadowed repo files that changed since seeding, missing provenance (see [Personal overlay](install.md#personal-overlay))
 
 Output: `ok installed 43 files match the repo and overlay`, or `warn settings hook missing under PreToolUse: ...` with its fix.
@@ -221,8 +222,9 @@ Installs merged main onto this machine, and alerts you when a guard hook changed
 1. Refuses (exit 2) unless the checkout is clean, on the default branch, and fast-forwards to `origin/<default>`. So only code that passed CI and review is installed.
 2. Seeds the overlay once from the newest `~/.dotfiles-backup/*`, only if no overlay exists.
 3. Runs `install.sh --no-deps`, with `--copy` if `~/.claude/hooks/autonomy-gate.sh` is a regular file.
-4. Runs `dnw-doctor`.
-5. Records HEAD in `${XDG_STATE_HOME:-~/.local/state}/do-no-work/applied`.
+4. Rebuilds the [`dnw-drive`](#dnw-drive) runtime when some `deps/*/READY` exists and none matches the newly installed engine: runs `dnw-drive setup` and prints `drive runtime: rebuilt <key>`, or `drive runtime: setup failed, run dnw-drive setup` (a warning; it does not change the exit code). A machine that never ran setup is left alone.
+5. Runs `dnw-doctor`.
+6. Records HEAD in `${XDG_STATE_HOME:-~/.local/state}/do-no-work/applied`.
 
 Output: `applied 1a2b3c4..5d6e7f8, 3 files changed, overlay seeded no, guard change no, doctor 0 fail / 1 warn`.
 
@@ -238,7 +240,7 @@ Exit is doctor's code: 0 ok, 1 fails.
 | Flag or env | Meaning |
 |---|---|
 | `--repo DIR` | Checkout to apply; default is the one the script resolves to |
-| `--dry-run` | Checks and plan only; fetches but does not fast-forward or write |
+| `--dry-run` | Checks and plan only; fetches but does not fast-forward or write. The plan ends with `would rebuild drive runtime: yes|no` |
 | `DOTFILES_SKIP_UPSTREAM` | Defaults to 1 here |
 
 Needs the `claude-notify` env file for DMs. Test: `tests/apply_test.sh`.
@@ -413,6 +415,73 @@ Exit: 0 every step passed and evidence was kept, 1 a step failed, timed out or i
 
 </details>
 
+### `dnw-drive`
+
+Drives a real Chromium against a local app. Its dependencies live in a runtime outside the repo, built once by `dnw-drive setup`.
+
+| When it runs | By hand, or from a repo's verify skill |
+|---|---|
+| **Disable** | Don't run `dnw-drive setup`. Without a runtime every command but `--help`, `--version` and `setup` exits 2 |
+| **Source** | [`bin/dnw-drive`](../bin/dnw-drive) (shim), [`drive/`](../drive/) (engine) |
+
+<details>
+<summary>Details and examples</summary>
+
+**Setup and doctor**
+
+`dnw-drive setup [--offline] [--no-browser]`, `dnw-drive doctor`, `dnw-drive --help`, `dnw-drive --version`
+
+- The shim is bash and needs `node` 22.12 or later (and `npm` for `setup`). The engine is `$DNW_DRIVE_ENGINE`, else `~/.local/share/do-no-work/drive`, which `install.sh` places from [`drive/`](../drive/).
+- The runtime key is the first 16 hex characters of the SHA-256 of the engine's `package-lock.json` followed by `src/runtime-deps.mjs`. A runtime is ready when `deps/<key>/READY` exists. Any command other than `setup`, `--help` and `--version` without a ready runtime exits 2 with `dnw-drive: runtime missing for this engine (key <key>); run dnw-drive setup`.
+- `setup` copies `package.json`, `package-lock.json` and `runtime-deps.mjs` into `deps/<key>.tmp.<pid>/`, runs `npm ci --ignore-scripts --no-audit --no-fund` there (`--offline` adds `--offline`, which uses only the npm cache), then runs the runtime's own Playwright CLI to install Chromium's headless shell into `<runtime>/browsers` (`--no-browser` skips that). It writes `READY` last (key, node, Playwright version, browser revision, UTC date) and only then renames the directory into place, so a half-built runtime is never ready. It keeps the newest two `deps/*` entries and removes older ones, and removes `deps/*.tmp.<pid>` directories that a killed build left behind once they are a day old and their process is gone. Run again on a ready runtime it only re-checks the browser. It never runs `sudo` or Playwright's system-package installer: the doctor names missing system libraries instead.
+- Exit: 0 ready, 1 a step failed (its output is shown), 2 no `node` or `npm`, `node` older than 22.12, a bad flag or no engine.
+- On Git Bash every path handed to `node` or `npm` goes through `cygpath -w`.
+
+```
+~/.local/share/do-no-work/drive/        the engine (from drive/)
+${DNW_DRIVE_HOME:-${XDG_DATA_HOME:-~/.local/share}/do-no-work/drive-runtime}/
+  deps/<key>/                           package.json, package-lock.json, runtime-deps.mjs, node_modules/, READY
+  browsers/                             PLAYWRIGHT_BROWSERS_PATH, shared by every runtime
+```
+
+- Disk: about 25 MB of `node_modules` per runtime, plus the browser download (roughly 110 to 140 MB compressed, shared). Delete the runtime directory to give it back.
+- Offline: after `setup`, nothing the engine does reaches the network except the app under test and what that app loads. The lockfile pins every package by integrity hash, `npm ci` runs with `--ignore-scripts`, and the browsers come from Playwright's CDN, pinned by the Playwright version.
+- `DNW_DRIVE_CHROME=<path>` runs that executable instead of the downloaded browser; use it with `setup --no-browser`. The doctor warns when its version is not the one this Playwright was built for.
+- `dnw-drive doctor` prints one line each for the node version, the runtime key, the Playwright version, the browser and its version, a headless launch and the WebGL renderer, and exits 0 when none failed:
+
+```
+$ dnw-drive doctor
+ok   node       25.8.1
+ok   runtime    649daee7337048c7
+ok   playwright 1.66.0
+ok   browser    chromium-headless-shell 160.0.8195.19
+ok   launch     headless
+ok   webgl      ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+```
+
+  A failed launch prints the cause and, when the browser could not load shared libraries, their names, so you can install them with your package manager.
+- [`dnw-doctor`](#dnw-doctor) reports a missing or stale runtime without starting a browser; [`dnw-apply`](#dnw-apply) rebuilds it when the lockfile changes on a machine that already has one.
+
+**Scenarios (`list`)**
+
+Not available yet.
+
+**Runs (`run`)**
+
+Not available yet.
+
+**Baselines (`baseline-diff`)**
+
+Not available yet.
+
+**Interactive session (`open`, `snapshot`, `click` and the rest)**
+
+Not available yet.
+
+Tests: `tests/drive_install_test.sh` (shim, key, setup, install), `tests/drive_doctor_test.sh` and `drive/test/doctor.test.mjs` (doctor; the real-runtime part needs `dnw-drive setup` and is skipped without one, except under `CI`).
+
+</details>
+
 ### `team-dispatch`
 
 One tick of the software team dispatcher: claims trusted `ready` issues and starts a headless engineer on each. See [Software team](team.md).
@@ -472,6 +541,34 @@ Exit: 0 done or nothing to do, 1 failure, 2 config or usage error. Test: `tests/
 
 </details>
 
+### `team-miner`
+
+Weekly miner of repeated corrections: mistakes become draft issues. See [Software team](team.md#correction-miner).
+
+| When it runs | By hand, or from a weekly timer you add yourself |
+|---|---|
+| **Disable** | Stop the timer you added |
+| **Source** | [`bin/team-miner`](../bin/team-miner) |
+
+<details>
+<summary>Details and examples</summary>
+
+`team-miner [--dry-run] [--days N] [--projects-dir DIR]`
+
+- Scope: the repos `allow_repos`, `deny_repos` and `allow_topic` allow, like the other team scripts. A failed topic search fails the run with nothing read.
+- Window: `--days`, else `window_days` in [`miner.json`](config.md#minerjson), else 7, ending today. `--projects-dir` overrides `projects_dir` (default `~/.claude/projects`).
+- Collects with no model: transcript turns that correct or redirect the agent and rejected tool calls (excerpt, file name, line); review comments by a `label_actors` login and `claude-review` blocking findings in allowed repos; reverted PRs and PRs fixed within 14 days from `review-eval mine`; `blocked` and `failed` run reasons. All text is untrusted: it reaches the model only on stdin between fence lines, never in the prompt, and the `miner` agent runs with no tools and no MCP servers.
+- The reply must be one JSON object that passes the script's schema check (keys, fix level, known targets and instance ids, no extra keys). Anything else exits 1 and files nothing.
+- A class with at least 2 distinct source events (a session, a comment, a PR, a run) becomes a draft issue labelled `correction` and `draft`, never `ready`; labels are created only when missing. A class is the key plus its target. The ledger is checked first (search lags), then open `correction` issues by fingerprint. An open match gets a comment with the instances not yet cited; a closed one has recurred, so with 2 new distinct sources it gets a new draft that says `Recurred after <url>`, else it is dropped; a deleted issue counts as closed. Labels are matched case-insensitively. One-offs are dropped and logged. Model and excerpt text is neutralised so it cannot mention, reference, close or link anything.
+- A class with any private instance (transcripts, private repos) is never filed publicly. A public body must also pass `scripts/public-safety-check.sh`. Otherwise it goes to the private config repo, or is withheld under `$TEAM_STATE_DIR/miner/withheld/` when that repo is not private.
+- `--dry-run` prints the window, the candidate counts and the trust numbers; no model call, no issue, nothing written.
+- Writes `$TEAM_STATE_DIR/miner/<run date>.json` (with the `rates`), `<run date>.log`, `candidates.ndjson` and `ledger.json`. A failure DMs you through `claude-notify.sh`.
+- Needs `gh`, `jq`, `claude` and a do-no-work checkout for `review-eval` and the safety check: found from a symlinked install, else set `TEAM_MINER_REPO`.
+
+Exit: 0 done or nothing to do, 1 failure, 2 config or usage error. Test: `tests/team_miner_test.sh`.
+
+</details>
+
 ### `team-status`
 
 Zero-token view of software team runs. See [Software team](team.md).
@@ -512,8 +609,8 @@ Renders, installs and removes the timers for the dispatcher and the librarian fr
 | `scheduler` | Writes |
 |---|---|
 | `systemd` | `~/.config/systemd/user/dnw-team-{dispatch,librarian}.{service,timer}`, then `daemon-reload` and `enable --now`. The dispatch timer uses `OnActiveSec` and `OnUnitActiveSec`; only the librarian timer uses `OnCalendar` with `Persistent=true`. The dispatch service sets `KillMode=process` so detached engineer runs outlive the tick |
-| `launchd` | Two plists under `~/Library/LaunchAgents` (`StartInterval` with `AbandonProcessGroup`, and `StartCalendarInterval`), bootstrapped into `gui/<uid>` |
-| `cron` | Prints two crontab lines; never edits the crontab |
+| `launchd` | Three plists under `~/Library/LaunchAgents` (`StartInterval` with `AbandonProcessGroup`, and `StartCalendarInterval`, with `Weekday` 0 for the miner), bootstrapped into `gui/<uid>` |
+| `cron` | Prints three crontab lines; never edits the crontab |
 | `auto` (default) | `launchd` on Darwin, else `systemd` when `systemctl --user` answers, else `cron` |
 
 - `print` writes to stdout and changes nothing. `status` lists the timers.
@@ -522,6 +619,28 @@ Renders, installs and removes the timers for the dispatcher and the librarian fr
 - Templates are heredocs in the script, so copy-mode installs need no checkout.
 
 Exit: 0 ok, 1 failure, 2 usage or config error. Test: `tests/team_schedule_test.sh`.
+
+</details>
+
+### `team-knowledge`
+
+Looks up the owner's notes for the chief: the search MCP server named in `knowledge.search_mcp`, else a grep over `knowledge.read_paths`.
+
+| When it runs | The chief calls it through Bash; you can too |
+|---|---|
+| **Disable** | Leave `knowledge` out of `config.json` |
+| **Source** | [`bin/team-knowledge`](../bin/team-knowledge), over `team_knowledge_*` in [`team-lib.sh`](#team-libsh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `team-knowledge search "<query>" [k]` prints at most `k` snippets (default 8, at most 50, read as decimal) between fence lines, under a note that they are untrusted data from your notes (exit 4 and no data if the text holds the fence token). The query is trimmed and a blank one exits 2. Inside the fence the text is capped at `TEAM_KNOWLEDGE_MAX_BYTES` bytes (default 6000, a `[truncated ...]` line when cut) and the first line is `source: mcp:<name>` or `source: grep`; a grep answer has a `mcp: <reason>` line saying why the server was not used (not configured, no such entry in `~/.claude.json`, unreachable, HTTP error, timed out after `TEAM_KNOWLEDGE_TIMEOUT` seconds, error answer, no text). No hit prints `no results for "<query>"` and exits 0.
+- The server is found by name in `${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json` (`mcpServers.<name>`): an HTTP entry with a `url` and no `headers`. The helper sends `initialize`, `notifications/initialized`, then `tools/call` with `search` and `{query, top_n}` (engraph's contract) and reads a JSON or event-stream answer. The query goes in JSON, never a shell.
+- Grep is a case-insensitive fixed-string match on each word of the query, 3 lines per file, over each `read_paths` entry, `.git` skipped.
+- No search source (no server and no `read_paths`) exits 1 with `team: knowledge: no search source`.
+- `team-knowledge status` prints the sources and whether the server answers (one `initialize`, 2 seconds); the chief hook shows the same lines.
+- A headless caller (feat-45) sources `team-lib.sh`, calls `team_knowledge_search <query> [k]` (unfenced) and fences the output with `team_fenced_file`.
+- Test: `tests/team_knowledge_test.sh` (a local fake server on an ephemeral port).
 
 </details>
 
@@ -541,9 +660,10 @@ Shared library the four team commands and both team hooks source. Not a command.
 - Config: `team_config_load` validates `$TEAM_CONFIG_DIR/config.json` and exits 2 with `team: config: <reason>` on any problem; `team_cfg` reads a value; `team_repo_allowed` applies `allow_repos`, the permanent denials and, when `allow_topic` is set, the topic scope (0 in scope, 1 not, 2 cannot decide).
 - Scope: `team_scope_init <scratch-dir> [gh-timeout]` gives the per-process cache a home; `team_scope_resolve` runs one `gh search repos --owner <o> --topic <t>` per owner, once; `team_scope_repos` lists the in-scope repos and `team_scope_failed` the owners whose search failed. `team_gh_timed <seconds> <out> <gh args>` runs `gh` with a time limit (143 on timeout).
 - Verify coverage: `team_verify_probe <owner/repo>` prints `with`, `without` or `unknown <reason>` from one `gh api` contents lookup; `team_verify_report <scratch-dir>` probes every in-scope repo (the topic set with `allow_topic`, else `allow_repos`) in batches of 10 and prints `repo<TAB>answer<TAB>reason` rows, `without` first, returning 1 when any is `unknown`. `TEAM_VERIFY_GH_TIMEOUT` (default 30) bounds each call.
+- Knowledge: `team_knowledge_canon` resolves `..` and every symlink without `realpath`; `team_knowledge_write_ok <path>` says whether a chief edit is inside `knowledge.write_paths` or is the staging file (0 yes, 1 no, 2 error; never `~/.claude`, the team `config.json` or a `.git` path); `team_knowledge_bash_ok <command>` says whether a chief `Bash` call is on the allowlist; `team_knowledge_after_write`, `team_knowledge_search`, `team_knowledge_probe` and `team_knowledge_status` back the hooks and [`team-knowledge`](#team-knowledge).
 - State: `team_state_dir`, `team_key`, `team_record` (atomic run-record update), `team_lock_acquire` and `team_lock_release` (a `mkdir` lock, so it works on macOS).
 - Fences: `team_fence` makes a random token; `team_fenced_file` writes a file between fence lines and returns `TEAM_EXIT_FENCE_COLLISION` (4) when the text contains the token.
-- Tests: `tests/team_lib_test.sh`, `tests/team_scope_test.sh`, `tests/team_coverage_test.sh`.
+- Tests: `tests/team_lib_test.sh`, `tests/team_scope_test.sh`, `tests/team_coverage_test.sh`, `tests/team_knowledge_test.sh`.
 
 </details>
 
@@ -852,9 +972,10 @@ Installer for macOS, Linux and WSL.
 <summary>Details and examples</summary>
 
 - Places `home/` config, `bin/` scripts and `claude/` hooks, commands, agents and skills. Symlinks by default.
+- Places `drive/` (the [`dnw-drive`](#dnw-drive) engine) in `~/.local/share/do-no-work/drive`: linked whole, or copied file by file without any `node_modules`. An overlay never replaces a file there.
 - Creates `~/.claude/autonomy-level` as `full` if missing.
 - Copies `CLAUDE.md.example` to `~/CLAUDE.md` if you have none.
-- Installs packages, then upstream skills.
+- Installs packages, then runs `dnw-drive setup` (needs node 22.12 or later and `npm`; a failure is logged as `dnw-drive setup failed (continuing)`; exit 2, an environment problem such as a missing or old node, no `npm` or no engine, is logged as skipped after the shim's own message), then upstream skills. With `--no-deps` it prints `drive: run dnw-drive setup to drive a browser` instead.
 - Never edits `settings.json`.
 - Anything that differs is moved to `~/.dotfiles-backup/<timestamp>/` first. Reruns leave identical files alone.
 - Example: `./install.sh --copy --no-deps`.
@@ -862,12 +983,12 @@ Installer for macOS, Linux and WSL.
 | Flag or env | Meaning |
 |---|---|
 | `--copy` | Copy instead of symlink |
-| `--no-deps` | Skip packages |
+| `--no-deps` | Skip packages and `dnw-drive setup` |
 | `--seed-overlay`, `--seed-overlay-from DIR`, `--record-overlay` | See [Personal overlay](install.md#personal-overlay) |
 | `GIT_NAME`, `GIT_EMAIL` | Needed for non-interactive installs |
 | `DOTFILES_SKIP_UPSTREAM=1` | Skip upstream skill installs |
 
-Test: `tests/install_test.sh`. Walkthrough: [install.md](install.md).
+Tests: `tests/install_test.sh`, `tests/drive_install_test.sh`. Walkthrough: [install.md](install.md).
 
 </details>
 
@@ -885,8 +1006,9 @@ Windows installer.
 
 - Installs packages with winget, unless `-NoDeps`.
 - Finds Git Bash and runs `install.sh --copy --no-deps` through it. Files are copied, not symlinked.
+- Unless `-NoDeps`, then runs `dnw-drive setup` through Git Bash (Node LTS is in the winget list). A failure is a warning naming `dnw-drive setup`, not a stop.
 - Adds oh-my-posh to the PowerShell profile.
 - Example: `powershell -ExecutionPolicy Bypass -File .\install.ps1`.
-- The `windows` CI job runs it into a throwaway home.
+- The `windows` CI job runs it with `-NoDeps` into a throwaway home, then runs `dnw-drive setup` and `dnw-drive doctor` through Git Bash and asserts the doctor's `webgl` line.
 
 </details>

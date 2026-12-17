@@ -9,6 +9,7 @@ Prints "src<TAB>dst<TAB>origin" for every file install.sh places; origin is "rep
 A file under the overlay root ($DOTFILES_OVERLAY, default ~/.config/do-no-work/overlay) replaces the
 repo file at the same relative path; overlay-only files under known dirs are added.
 A skill dir touched by the overlay is listed per file.
+The drive/ engine directory is listed whole and never overlaid: overlay files under drive/ are ignored with a warning.
 USAGE
     exit 0
     ;;
@@ -76,6 +77,15 @@ emit_skill() {
   done
 }
 
+emit_drive() {
+  local rel
+  [ -d "$REPO/drive" ] || return 0
+  files_in "$OV/drive" | while IFS= read -r rel; do
+    ignore_overlay "drive/$rel" || true
+  done
+  emit "$REPO/drive" "$HOME/.local/share/do-no-work/drive" repo
+}
+
 skill_names() {
   local d
   for d in "$REPO"/claude/skills/*/ "$OV"/claude/skills/*/; do
@@ -93,6 +103,7 @@ main() {
     done < <(files_in "$OV")
   fi
   for name in $(skill_names); do emit_skill "$name"; done
+  emit_drive
 }
 
 main

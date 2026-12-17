@@ -188,7 +188,7 @@ The wiring for every hook, plus permissions, statusline, sandbox and auto mode e
 
 | Section | Holds |
 |---|---|
-| `permissions.deny` | rm, sudo, push to main or master, force push, `--admin` merge, edits to settings and the dial |
+| `permissions.deny` | rm, sudo, push to main or master, force push, `--admin` merge, edits to settings and the dial, sending mail through the claude.ai Gmail connector (`send_message`, `reply`, `forward`; drafts stay allowed) |
 | `permissions.ask` | Edits to hooks |
 | `hooks` | All [hooks](hooks.md), including the SessionStart entry for [`team-chief-context`](hooks.md#team-chief-context).  `autonomy-gate`, `gate-self-merge` and `block-secrets` carry `onFailure: block`, so a crashed guard blocks the call. `go-check` is `async` + `asyncRewake`. `worktree-guard` and `rules-gate` have no `onFailure` |
 | `statusLine` | [`pstack-budget-statusline`](scripts.md#pstack-budget-statusline) |
@@ -197,6 +197,11 @@ The wiring for every hook, plus permissions, statusline, sandbox and auto mode e
 
 - Replace the placeholder registry domain and `homeserver.local`.
 - Keep the deny block if you wire `openspec-autonomy`.
+- Write file rules as `Edit(path)`. Claude Code accepts `Write(path)`, `NotebookEdit(path)`, `MultiEdit(path)`, `Glob(path)` and `Grep(path)` but never matches them (it warns at start), so a deny or ask on one guards nothing; `Edit(path)` covers every file-editing tool and `Read(path)` covers Glob and Grep.
+- Write a `Bash` prefix as `Bash(cmd *)` or `Bash(cmd:*)`, never both: `:*` only counts at the end of the pattern, so `Bash(scp * host:*)` is a literal prefix that never matches.
+- Name a connector tool `mcp__claude_ai_<server>__<tool>` with no parentheses (Claude Code skips an `mcp__` rule that has them).
+- `tests/hooks_test.sh` fails on a rule of those kinds in the example.
+- A rule you add to your own settings is not checked by that test; `claude` lists the ones it ignores in its start-up warnings.
 - For large directories such as `node_modules`, set `worktree.symlinkDirectories` here rather than copying them with `.worktreeinclude`.
 
 </details>
@@ -236,11 +241,33 @@ Settings for the [software team](team.md). Lives in your private config director
 | `eng_sandbox_allow_read` | `[]` | Owner only. Paths (`~/...` or absolute) the engineer's sandbox may read again, on top of `~/.config/gh` and `~/.config/git`. A path under a hidden directory stays hidden unless named exactly. |
 | `memory_index`, `daily_log` | empty | Files the chief hook reads and the librarian appends to; `~/` is expanded |
 | `reindex_command` | empty | Run by the librarian after a push, with `bash -c` |
+| `knowledge` | all empty | The chief's notes: `read_paths`, `write_paths`, `staging_file`, `search_mcp`, `after_write`; see below and [Knowledge](team.md#knowledge) |
 | `stale_after_days` | `90` | Lessons older than this since `last_verified` are flagged `stale: true` |
+
+`knowledge` is an object; every key is optional and a partial object reads with the rest empty:
+
+| Key | Meaning |
+|---|---|
+| `read_paths` | Files and directories where the chief looks things up (listed in its context, searched by the grep fallback). Absolute or `~/`. It does not restrict `Read` |
+| `write_paths` | Directories or files the chief may edit; a [guard hook](hooks.md#team-chief-write-guard) denies every other edit. Empty means the chief edits nothing. Never `/` or `~/` alone |
+| `staging_file` | A `.md` file where the chief puts facts from untrusted sources (email, web pages, issue and PR comments), each with source and date. Always writable by the chief, whatever `write_paths` says |
+| `search_mcp` | Name of an MCP server in `~/.claude.json` that exposes `search(query, top_n)` over HTTP; empty means grep only. See [`team-knowledge`](scripts.md#team-knowledge) |
+| `after_write` | Run with `bash -c` after each chief edit, the edited path as `$1`, for example a reindex then a commit and push script. Failures are shown to the chief. Keep the script outside `write_paths` |
 
 - Unknown keys, wrong types and bad JSON exit 2 with `team: config: <reason>`.
 - A missing file exits 2 with a pointer to `examples/team/`.
 - `examples/team/` uses `example-owner` placeholders only.
+
+#### `miner.json`
+
+Optional, next to `config.json`: settings for [`team-miner`](scripts.md#team-miner). A missing file means the defaults. Unknown keys, wrong types and bad JSON exit 2.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `window_days` | `7` | Days the miner looks back; `--days` overrides it |
+| `projects_dir` | `~/.claude/projects` | Claude Code transcripts to mine; `~/` is expanded; `--projects-dir` overrides it |
+
+Example: [`examples/team/miner.json`](../examples/team/miner.json).
 
 </details>
 

@@ -301,6 +301,39 @@ wired "block-secrets matcher" '[.hooks.PreToolUse[] | select(.hooks[].command | 
 wired "block-secrets onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("block-secrets.sh")) | .onFailure] | first' 'block'
 wired "flip-todo if" '[.hooks.PostToolUse[].hooks[] | select(.command | test("flip-todo-on-merge")) | .if] | first' 'Bash(gh pr merge:*)'
 wired "flip-todo gets the hook JSON" '[.hooks.PostToolUse[].hooks[] | select(.command | test("flip-todo-on-merge")) | .command] | first' 'bash ~/.claude/skills/backlog/flip-todo-on-merge.sh'
+
+echo "-- settings example permission rules"
+unenforced_rules() {
+  jq -r '
+    def dead_path: test("^(Write|NotebookEdit|MultiEdit|Glob|Grep)\\(") and (test("^[A-Za-z]+\\(\\*\\)$") | not);
+    def mixed_wildcard:
+      startswith("Bash(") and (
+        sub("^Bash\\("; "") | sub("\\)$"; "")
+        | test(":\\*") and ((endswith(":*") | not) or (.[0:-2] | contains("*")))
+      );
+    [.permissions[]?[]?] | .[] | select(dead_path or mixed_wildcard)' "$1"
+}
+past="$tmp/past-rules.json"
+cat > "$past" <<'JSON'
+{"permissions":{
+  "allow":["Write(~/Github/**)","Bash(scp * user@host:*)","Bash(git:* push)","Bash(ls *)","Bash(git log:*)"],
+  "ask":["Write(~/.claude/hooks/**)","Edit(~/.claude/hooks/**)"],
+  "deny":["Write(~/.claude/autonomy-level)","Grep(docs/**)","Write(*)"]}}
+JSON
+got="$(unenforced_rules "$past" | paste -sd'|' -)"
+want='Write(~/Github/**)|Bash(scp * user@host:*)|Bash(git:* push)|Write(~/.claude/hooks/**)|Write(~/.claude/autonomy-level)|Grep(docs/**)'
+if [ "$got" = "$want" ]; then echo "ok   unenforced-rule check flags the past Write path rules and mixed Bash wildcards"; else echo "FAIL unenforced-rule check on past rules: got '$got' want '$want'"; fail=1; fi
+got="$(unenforced_rules "$EX" | paste -sd'|' -)"
+if [ -z "$got" ]; then echo "ok   settings example has no rule Claude Code ignores"; else echo "FAIL settings example holds rules Claude Code does not enforce: $got"; fail=1; fi
+has_rule() {
+  if jq -e --arg r "$3" ".permissions.$2 | index(\$r)" "$EX" >/dev/null; then echo "ok   $1"; else echo "FAIL $1: $3 missing from permissions.$2"; fail=1; fi
+}
+has_rule "autonomy-level edit denied" deny 'Edit(~/.claude/autonomy-level)'
+has_rule "installed hooks edit asks" ask 'Edit(~/.claude/hooks/**)'
+has_rule "checkout hooks edit asks" ask 'Edit(~/Github/do-no-work/claude/hooks/**)'
+has_rule "gmail send denied" deny 'mcp__claude_ai_Gmail__send_message'
+has_rule "gmail reply denied" deny 'mcp__claude_ai_Gmail__reply'
+has_rule "gmail forward denied" deny 'mcp__claude_ai_Gmail__forward'
 fakegh="$tmp/fakegh"; mkdir -p "$fakegh"
 cat > "$fakegh/gh" <<'GH'
 #!/bin/bash

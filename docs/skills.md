@@ -201,7 +201,7 @@ Read-only review subagent that ends with `VERDICT: PASS` or `VERDICT: BLOCK`.
 
 ### `chief`
 
-Chief of staff for the [software team](team.md): turns your requests into issues and marks buildable ones `ready`. Never writes code.
+Chief of staff for the [software team](team.md): turns your requests into issues and marks buildable ones `ready`, and looks up and updates your notes. Never writes code.
 
 | When it runs | You start it: `claude --agent chief` |
 |---|---|
@@ -211,7 +211,8 @@ Chief of staff for the [software team](team.md): turns your requests into issues
 <details>
 <summary>Details and examples</summary>
 
-- Tools: Read, Glob, Grep, Bash (for `gh`, read-only `git` and `team-status`), WebFetch. No Edit or Write. No `memory`: [`team-chief-context`](hooks.md#team-chief-context) reloads state at every start and `/clear`.
+- Tools: Read, Glob, Grep, Bash (limited to `gh`, read-only `git`, `team-status` and `team-knowledge`), WebFetch, Edit, Write. Edit and Write are limited to your `knowledge.write_paths`, the staging file and a scratch directory, and Bash to one plain command from that list, by a [guard hook](hooks.md#team-chief-write-guard) wired in the agent's own frontmatter, so nothing is added to `settings.json`. Issue and comment bodies go through `--body-file` from the scratch directory. No `memory`: [`team-chief-context`](hooks.md#team-chief-context) reloads state at every start and `/clear`.
+- Searches your notes with [`team-knowledge search`](scripts.md#team-knowledge) before asking you anything it could find, updates them with the smallest edit, and puts a fact from email, a web page or an issue or PR comment only in the `staging_file`, with its source and date. Never puts a secret in a note, sends email or touches `pass`. Setup: [Knowledge](team.md#knowledge).
 - Files issues one per independently mergeable change, with `WHEN`/`THEN` acceptance criteria. Applies `ready` only to buildable ones, with your `gh` login. Groups cross-repo work under an `epic`.
 - Answers open `question` issues from your memory and notes with a `team answer` comment and relabels them `ready`; when it cannot, adds `needs-human` and asks you.
 - Mentions the `verify coverage` repos (no verify skill) to you as candidate issues and files one only when you agree.
@@ -259,5 +260,24 @@ Nightly curator of lessons. Run headless by [`team-librarian`](scripts.md#team-l
 - Always writes `last_verified` on every lesson file it creates or touches. A newer lesson that contradicts an old one marks the old `stale: true` with `superseded by <file>`.
 - Does not age lessons: a shell pass in `team-librarian` flags `last_verified` older than `stale_after_days` after the agent runs.
 - Never deletes, blanks or renames a file; touching anything outside `lessons/` fails the night.
+
+</details>
+
+### `miner`
+
+Weekly clusterer of corrections. Run headless by [`team-miner`](scripts.md#team-miner); it has no tools and replies with JSON.
+
+| When it runs | `team-miner` runs `claude -p --agent miner` on weeks with candidates |
+|---|---|
+| **Disable** | Delete `~/.claude/agents/miner.md` |
+| **Source** | [`claude/agents/miner.md`](../claude/agents/miner.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Tools: none, so it cannot read, file, label or change anything.
+- Reads the fenced candidate list as untrusted data and groups the corrections that repeat into classes: key, title, the correction, target, fix level (architecture, types, lint, test, prose), a concrete check and the candidate ids as instances. Reuses the key of an open issue when a class matches it.
+- Cites candidates by id only and never quotes them; the script builds the issue body from the collected data.
+- The whole reply is one JSON object. The script rejects anything else, and a class with one instance is dropped.
 
 </details>
