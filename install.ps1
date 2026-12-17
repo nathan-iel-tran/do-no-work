@@ -48,6 +48,14 @@ function Install-PowerShellPrompt {
     }
 }
 
+function Install-DriveRuntime {
+    param([string]$Bash)
+    & $Bash -lc '~/.local/bin/dnw-drive setup'
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "dnw-drive setup exited $LASTEXITCODE (continuing); run dnw-drive setup in Git Bash once Node 22.12 or later and npm are on PATH"
+    }
+}
+
 if (-not $NoDeps) { Install-Deps }
 $bash = Find-GitBash
 $env:DOTFILES_WIN_REPO = $Repo
@@ -56,5 +64,6 @@ if ($LASTEXITCODE -ne 0 -or -not $unixRepo) { throw "cygpath failed for '$Repo' 
 $env:DOTFILES_UNIX_REPO = $unixRepo
 & $bash -lc 'cd "$DOTFILES_UNIX_REPO" && ./install.sh --copy --no-deps'
 if ($LASTEXITCODE -ne 0) { throw "install.sh failed ($LASTEXITCODE)" }
+if (-not $NoDeps) { Install-DriveRuntime $bash }
 Install-PowerShellPrompt
 Write-Host '==> done. Restart your terminal.'

@@ -163,6 +163,7 @@ Checks:
 - hooks from `settings.example.json` not wired into `~/.claude/settings.json`
 - missing `statusLine` or deny rules
 - git identity, the shell rc source line, tools on PATH
+- the [`dnw-drive`](#dnw-drive) runtime: `ok tools drive runtime <key>`, or a warning with the fix `dnw-drive setup` when none was ever built (`missing`) or none matches the installed engine (`stale`). It never fails, and never starts a browser or calls `npm`
 - the overlay: ignored non-overlayable files, shadowed repo files that changed since seeding, missing provenance (see [Personal overlay](install.md#personal-overlay))
 
 Output: `ok installed 43 files match the repo and overlay`, or `warn settings hook missing under PreToolUse: ...` with its fix.
@@ -221,8 +222,9 @@ Installs merged main onto this machine, and alerts you when a guard hook changed
 1. Refuses (exit 2) unless the checkout is clean, on the default branch, and fast-forwards to `origin/<default>`. So only code that passed CI and review is installed.
 2. Seeds the overlay once from the newest `~/.dotfiles-backup/*`, only if no overlay exists.
 3. Runs `install.sh --no-deps`, with `--copy` if `~/.claude/hooks/autonomy-gate.sh` is a regular file.
-4. Runs `dnw-doctor`.
-5. Records HEAD in `${XDG_STATE_HOME:-~/.local/state}/do-no-work/applied`.
+4. Rebuilds the [`dnw-drive`](#dnw-drive) runtime when some `deps/*/READY` exists and none matches the newly installed engine: runs `dnw-drive setup` and prints `drive runtime: rebuilt <key>`, or `drive runtime: setup failed, run dnw-drive setup` (a warning; it does not change the exit code). A machine that never ran setup is left alone.
+5. Runs `dnw-doctor`.
+6. Records HEAD in `${XDG_STATE_HOME:-~/.local/state}/do-no-work/applied`.
 
 Output: `applied 1a2b3c4..5d6e7f8, 3 files changed, overlay seeded no, guard change no, doctor 0 fail / 1 warn`.
 
@@ -238,7 +240,7 @@ Exit is doctor's code: 0 ok, 1 fails.
 | Flag or env | Meaning |
 |---|---|
 | `--repo DIR` | Checkout to apply; default is the one the script resolves to |
-| `--dry-run` | Checks and plan only; fetches but does not fast-forward or write |
+| `--dry-run` | Checks and plan only; fetches but does not fast-forward or write. The plan ends with `would rebuild drive runtime: yes|no` |
 | `DOTFILES_SKIP_UPSTREAM` | Defaults to 1 here |
 
 Needs the `claude-notify` env file for DMs. Test: `tests/apply_test.sh`.
@@ -410,6 +412,73 @@ evidence: 6 files
 ```
 
 Exit: 0 every step passed and evidence was kept, 1 a step failed, timed out or is missing or no evidence was produced (with `--check`: no skill), 2 usage or environment error, 3 no verify skill (stderr `no verify skill`, nothing ran, no receipt). Test: `tests/verify_test.sh`.
+
+</details>
+
+### `dnw-drive`
+
+Drives a real Chromium against a local app. Its dependencies live in a runtime outside the repo, built once by `dnw-drive setup`.
+
+| When it runs | By hand, or from a repo's verify skill |
+|---|---|
+| **Disable** | Don't run `dnw-drive setup`. Without a runtime every command but `--help`, `--version` and `setup` exits 2 |
+| **Source** | [`bin/dnw-drive`](../bin/dnw-drive) (shim), [`drive/`](../drive/) (engine) |
+
+<details>
+<summary>Details and examples</summary>
+
+**Setup and doctor**
+
+`dnw-drive setup [--offline] [--no-browser]`, `dnw-drive doctor`, `dnw-drive --help`, `dnw-drive --version`
+
+- The shim is bash and needs `node` 22.12 or later (and `npm` for `setup`). The engine is `$DNW_DRIVE_ENGINE`, else `~/.local/share/do-no-work/drive`, which `install.sh` places from [`drive/`](../drive/).
+- The runtime key is the first 16 hex characters of the SHA-256 of the engine's `package-lock.json` followed by `src/runtime-deps.mjs`. A runtime is ready when `deps/<key>/READY` exists. Any command other than `setup`, `--help` and `--version` without a ready runtime exits 2 with `dnw-drive: runtime missing for this engine (key <key>); run dnw-drive setup`.
+- `setup` copies `package.json`, `package-lock.json` and `runtime-deps.mjs` into `deps/<key>.tmp.<pid>/`, runs `npm ci --ignore-scripts --no-audit --no-fund` there (`--offline` adds `--offline`, which uses only the npm cache), then runs the runtime's own Playwright CLI to install Chromium's headless shell into `<runtime>/browsers` (`--no-browser` skips that). It writes `READY` last (key, node, Playwright version, browser revision, UTC date) and only then renames the directory into place, so a half-built runtime is never ready. It keeps the newest two `deps/*` entries and removes older ones, and removes `deps/*.tmp.<pid>` directories that a killed build left behind once they are a day old and their process is gone. Run again on a ready runtime it only re-checks the browser. It never runs `sudo` or Playwright's system-package installer: the doctor names missing system libraries instead.
+- Exit: 0 ready, 1 a step failed (its output is shown), 2 no `node` or `npm`, `node` older than 22.12, a bad flag or no engine.
+- On Git Bash every path handed to `node` or `npm` goes through `cygpath -w`.
+
+```
+~/.local/share/do-no-work/drive/        the engine (from drive/)
+${DNW_DRIVE_HOME:-${XDG_DATA_HOME:-~/.local/share}/do-no-work/drive-runtime}/
+  deps/<key>/                           package.json, package-lock.json, runtime-deps.mjs, node_modules/, READY
+  browsers/                             PLAYWRIGHT_BROWSERS_PATH, shared by every runtime
+```
+
+- Disk: about 25 MB of `node_modules` per runtime, plus the browser download (roughly 110 to 140 MB compressed, shared). Delete the runtime directory to give it back.
+- Offline: after `setup`, nothing the engine does reaches the network except the app under test and what that app loads. The lockfile pins every package by integrity hash, `npm ci` runs with `--ignore-scripts`, and the browsers come from Playwright's CDN, pinned by the Playwright version.
+- `DNW_DRIVE_CHROME=<path>` runs that executable instead of the downloaded browser; use it with `setup --no-browser`. The doctor warns when its version is not the one this Playwright was built for.
+- `dnw-drive doctor` prints one line each for the node version, the runtime key, the Playwright version, the browser and its version, a headless launch and the WebGL renderer, and exits 0 when none failed:
+
+```
+$ dnw-drive doctor
+ok   node       25.8.1
+ok   runtime    649daee7337048c7
+ok   playwright 1.66.0
+ok   browser    chromium-headless-shell 160.0.8195.19
+ok   launch     headless
+ok   webgl      ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+```
+
+  A failed launch prints the cause and, when the browser could not load shared libraries, their names, so you can install them with your package manager.
+- [`dnw-doctor`](#dnw-doctor) reports a missing or stale runtime without starting a browser; [`dnw-apply`](#dnw-apply) rebuilds it when the lockfile changes on a machine that already has one.
+
+**Scenarios (`list`)**
+
+Not available yet.
+
+**Runs (`run`)**
+
+Not available yet.
+
+**Baselines (`baseline-diff`)**
+
+Not available yet.
+
+**Interactive session (`open`, `snapshot`, `click` and the rest)**
+
+Not available yet.
+
+Tests: `tests/drive_install_test.sh` (shim, key, setup, install), `tests/drive_doctor_test.sh` and `drive/test/doctor.test.mjs` (doctor; the real-runtime part needs `dnw-drive setup` and is skipped without one, except under `CI`).
 
 </details>
 
@@ -875,9 +944,10 @@ Installer for macOS, Linux and WSL.
 <summary>Details and examples</summary>
 
 - Places `home/` config, `bin/` scripts and `claude/` hooks, commands, agents and skills. Symlinks by default.
+- Places `drive/` (the [`dnw-drive`](#dnw-drive) engine) in `~/.local/share/do-no-work/drive`: linked whole, or copied file by file without any `node_modules`. An overlay never replaces a file there.
 - Creates `~/.claude/autonomy-level` as `full` if missing.
 - Copies `CLAUDE.md.example` to `~/CLAUDE.md` if you have none.
-- Installs packages, then upstream skills.
+- Installs packages, then runs `dnw-drive setup` (needs node 22.12 or later and `npm`; a failure is logged as `dnw-drive setup failed (continuing)`; exit 2, an environment problem such as a missing or old node, no `npm` or no engine, is logged as skipped after the shim's own message), then upstream skills. With `--no-deps` it prints `drive: run dnw-drive setup to drive a browser` instead.
 - Never edits `settings.json`.
 - Anything that differs is moved to `~/.dotfiles-backup/<timestamp>/` first. Reruns leave identical files alone.
 - Example: `./install.sh --copy --no-deps`.
@@ -885,12 +955,12 @@ Installer for macOS, Linux and WSL.
 | Flag or env | Meaning |
 |---|---|
 | `--copy` | Copy instead of symlink |
-| `--no-deps` | Skip packages |
+| `--no-deps` | Skip packages and `dnw-drive setup` |
 | `--seed-overlay`, `--seed-overlay-from DIR`, `--record-overlay` | See [Personal overlay](install.md#personal-overlay) |
 | `GIT_NAME`, `GIT_EMAIL` | Needed for non-interactive installs |
 | `DOTFILES_SKIP_UPSTREAM=1` | Skip upstream skill installs |
 
-Test: `tests/install_test.sh`. Walkthrough: [install.md](install.md).
+Tests: `tests/install_test.sh`, `tests/drive_install_test.sh`. Walkthrough: [install.md](install.md).
 
 </details>
 
@@ -908,8 +978,9 @@ Windows installer.
 
 - Installs packages with winget, unless `-NoDeps`.
 - Finds Git Bash and runs `install.sh --copy --no-deps` through it. Files are copied, not symlinked.
+- Unless `-NoDeps`, then runs `dnw-drive setup` through Git Bash (Node LTS is in the winget list). A failure is a warning naming `dnw-drive setup`, not a stop.
 - Adds oh-my-posh to the PowerShell profile.
 - Example: `powershell -ExecutionPolicy Bypass -File .\install.ps1`.
-- The `windows` CI job runs it into a throwaway home.
+- The `windows` CI job runs it with `-NoDeps` into a throwaway home, then runs `dnw-drive setup` and `dnw-drive doctor` through Git Bash and asserts the doctor's `webgl` line.
 
 </details>
