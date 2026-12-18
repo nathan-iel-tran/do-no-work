@@ -5,7 +5,7 @@ set -uo pipefail
 # shellcheck source=bin/team-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/team-lib.sh"
 
-BUILD_DIRS="claude/agents examples/team docs openspec/changes tests"
+BUILD_DIRS="claude/agents examples/team docs openspec/changes tests changelog.d"
 REPAIR_DIRS="bin claude/agents docs openspec/changes tests changelog.d TODO.md"
 MODE=""
 NAME_OVERRIDE=""
@@ -15,6 +15,9 @@ ROLE=""
 BRANCH=""
 REPO_DIR=""
 WT=""
+SANDBOX_NOTE=""
+PRIVATE_LINES=""
+GUARD_RE='^(bin/team-lib\.sh|bin/team-dispatch|claude/agents/[^/]+\.md|claude/hooks/.*|claude/settings.*)$'
 ENGINE=""
 SCOPE_DIRS=""
 STOPWORDS=" a an the that which who for to of and or bot bots role roles new agent engineer with "
@@ -126,6 +129,76 @@ notify() {
   bash "$hook" --message "$1" || team_log "warning: notify failed: $1"
 }
 
+
+clip() { head -c "$1" | iconv -c -f UTF-8 -t UTF-8; }
+
+redact() {
+  sed -E \
+    -e 's/github_pat_[A-Za-z0-9_]{16,}/[redacted]/g' \
+    -e 's/gh[pousr]_[A-Za-z0-9]{16,}/[redacted]/g' \
+    -e 's/AKIA[0-9A-Z]{16}/[redacted]/g' \
+    -e 's/[Bb]earer[[:space:]]+[A-Za-z0-9._~+\/=-]{16,}/Bearer [redacted]/g' \
+    -e 's/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/[redacted]/g' \
+    -e 's/sk-[A-Za-z0-9_-]{16,}/[redacted]/g' \
+    -e 's/xox[bp]-[A-Za-z0-9-]{10,}/[redacted]/g'
+}
+
+defang() {
+  printf '%s' "$1" | tr '\n\t' '  ' | redact | LC_ALL=C tr -cd 'A-Za-z0-9 .,:;_/()=+-' | clip "$2"
+}
+
+public_safe() {
+  local psc="$REPO_DIR/scripts/public-safety-check.sh"
+  [ -f "$psc" ] || fail "$psc not found, so nothing can be checked for publication"
+  bash "$psc" "$1" >/dev/null 2>&1
+}
+
+sandbox_kind() {
+  case "${TEAM_MECHANIC_SANDBOX:-}" in
+    none) return 1 ;;
+    "") ;;
+    *)
+      printf '%s\n' "$TEAM_MECHANIC_SANDBOX"
+      return 0
+      ;;
+  esac
+  if command -v bwrap >/dev/null 2>&1 && bwrap --unshare-all --ro-bind / / true >/dev/null 2>&1; then
+    echo bwrap
+  elif command -v sandbox-exec >/dev/null 2>&1; then
+    echo sandbox-exec
+  else
+    return 1
+  fi
+}
+
+mac_profile() {
+  printf '(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (subpath "%s") (subpath "/private/tmp") (subpath "/private/var/folders") (literal "/dev/null"))(deny file-read* (subpath "%s/.config") (subpath "%s/.ssh") (subpath "%s/.gnupg") (subpath "%s/.claude") (subpath "%s/.aws"))(allow file-read* (subpath "%s"))' "$1" "$HOME" "$HOME" "$HOME" "$HOME" "$HOME" "$1"
+}
+
+sandboxed() {
+  local dir="$1" kind
+  shift
+  kind="$(sandbox_kind)" || return 126
+  local envp=(env -i "PATH=$PATH" HOME=/tmp TMPDIR=/tmp TERM=dumb LANG=C)
+  case "$kind" in
+    bwrap) bwrap --unshare-all --die-with-parent --new-session --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs "$HOME" --bind "$dir" "$dir" --chdir "$dir" "${envp[@]}" "$@" ;;
+    sandbox-exec) (cd "$dir" && sandbox-exec -p "$(mac_profile "$dir")" "${envp[@]}" "$@") ;;
+    *) (cd "$dir" && $kind "${envp[@]}" "$@") ;;
+  esac
+}
+
+no_sandbox_note() {
+  SANDBOX_NOTE="${SANDBOX_NOTE:-tests not run locally (no sandbox); CI proves them.} $1"
+  echo "team-mechanic: no sandbox available (bwrap or sandbox-exec), so model-written tests are not run locally" >&2
+}
+
+repo_private() {
+  local v
+  v="$(gh repo view "$1" --json isPrivate --jq .isPrivate 2>/dev/null)" || return 0
+  [ "$v" = false ] && return 1
+  return 0
+}
+
 check_description() {
   local flat
   flat="$(printf '%s' "$DESCRIPTION" | tr '[:upper:]\n' '[:lower:] ')"
@@ -186,12 +259,13 @@ fence_input() {
 }
 
 run_mechanic() {
-  local prompt="$1" rc=0 limit runner=""
+  local prompt="$1" rc=0 limit runner="" role=""
   limit="$(team_cfg .max_run_minutes)" || exit 2
   command -v timeout >/dev/null 2>&1 && runner="timeout $((limit * 60))"
+  [ "$MODE" != build ] || role="$ROLE"
   # shellcheck disable=SC2086 # runner is two words or empty
-  (cd "$WT" && DNW_MECHANIC_ROOT="$WT" DNW_MECHANIC_MODE="$MODE" DNW_TEAM_ROLE=mechanic $runner claude -p --agent mechanic --permission-mode dontAsk --strict-mcp-config --disable-slash-commands \
-    --allowedTools "Read Glob Grep Write Edit Bash(bash tests/*) Bash(./tests/*) Bash(openspec validate:*)" -- "$prompt" </dev/null) >"$WT/.claude/team/mechanic.log" 2>&1 || rc=$?
+  (cd "$WT" && DNW_MECHANIC_ROOT="$WT" DNW_MECHANIC_MODE="$MODE" DNW_MECHANIC_ROLE="$role" DNW_TEAM_ROLE=mechanic $runner claude -p --agent mechanic --permission-mode dontAsk --strict-mcp-config --disable-slash-commands \
+    --allowedTools "Read Glob Grep Write Edit Bash(openspec validate:*)" -- "$prompt" </dev/null) >"$WT/.claude/team/mechanic.log" 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || fail "the mechanic run failed (exit $rc), see $WT/.claude/team/mechanic.log"
 }
 
@@ -205,40 +279,90 @@ changed_paths() {
   git -C "$WT" status --porcelain --untracked-files=all | sed -e 's/^...//' -e 's/.* -> //' | grep -v '^\.claude/team/' || true
 }
 
+path_in_scope() {
+  local path="$1" dir
+  case "$path" in *..*) return 1 ;; esac
+  for dir in $SCOPE_DIRS; do
+    case "$path" in "$dir"/* | "$dir") return 0 ;; esac
+  done
+  return 1
+}
+
 check_scope() {
-  local path dir ok
+  local path
   while IFS= read -r path; do
     [ -n "$path" ] || continue
-    ok=0
-    for dir in $SCOPE_DIRS; do
-      case "$path" in "$dir"/* | "$dir") ok=1 ;; esac
-    done
-    case "$path" in *..*) ok=0 ;; esac
-    [ "$ok" -eq 1 ] || fail "the mechanic changed $path, outside $SCOPE_DIRS; no PR"
+    path_in_scope "$path" || fail "the mechanic changed $path, outside $SCOPE_DIRS; no PR"
   done < <(changed_paths)
   [ -n "$(changed_paths)" ] || fail "the mechanic changed nothing"
 }
 
+check_build_adds() {
+  local line status path
+  while IFS= read -r line; do
+    status="${line:0:2}"
+    path="${line:3}"
+    case "$path" in .claude/team/*) continue ;; esac
+    case "$status" in
+      "??" | "A " | " A") ;;
+      *) fail "the mechanic changed the existing file $path; a build may only add files; no PR" ;;
+    esac
+    case "$path" in
+      "claude/agents/$ROLE.md" | "examples/team/roles/$ROLE.json" | "openspec/changes/feat-$ROLE-role/"* | tests/* | docs/*) ;;
+      *) fail "the mechanic added $path, outside the role's own files and new tests and docs; no PR" ;;
+    esac
+  done < <(git -C "$WT" status --porcelain --untracked-files=all)
+}
+
+check_pushable() {
+  local path stray
+  stray="$(changed_paths)"
+  [ -z "$stray" ] || fail "files outside the commits ($(printf '%s' "$stray" | tr '\n' ' ' | clip 200)), so nothing is pushed; no PR"
+  while IFS= read -r path; do
+    path_in_scope "$path" || fail "the branch changes $path, outside $SCOPE_DIRS; nothing is pushed; no PR"
+  done < <(git -C "$WT" diff --name-only origin/HEAD HEAD)
+}
+
 run_suite() {
   local cmd="${TEAM_MECHANIC_TEST_COMMAND:-bash tests/run-all.sh}"
+  if ! sandbox_kind >/dev/null; then
+    no_sandbox_note "The suite was not run."
+    return 0
+  fi
   # shellcheck disable=SC2086 # the command is a word list
-  (cd "$WT" && $cmd) >"$WT/.claude/team/tests.log" 2>&1 || fail "the test suite failed on $BRANCH, no PR; see $WT/.claude/team/tests.log"
+  sandboxed "$WT" $cmd >"$WT/.claude/team/tests.log" 2>&1 || fail "the test suite failed on $BRANCH, no PR; see $WT/.claude/team/tests.log"
+}
+
+guard_section() {
+  local files
+  files="$(git -C "$WT" diff --name-only origin/HEAD HEAD | grep -E "$GUARD_RE" || true)"
+  printf '\n## Guard-relevant files changed\n'
+  if [ -z "$files" ]; then printf 'none\n'; else printf '%s\n' "$files" | sed 's/^/- `/; s/$/`/'; fi
 }
 
 write_body() {
+  local body="$WT/.claude/team/final-body.md" line
   {
     cat "$WT/.claude/team/pr-body.md"
+    guard_section
     printf '\n## Owner merge only\n'
-    printf 'This is a guard-level change from `team-mechanic %s`: **needs-human**, only the owner reviews and merges it. The PR carries no label on purpose and no agent may add one. The mechanic could not write outside %s, and the script checked the diff and ran the suite before opening it.\n' "$MODE" "$SCOPE_DIRS"
-  } >"$WT/.claude/team/final-body.md" || fail "cannot write the PR body"
+    printf 'This is a guard-level change from `team-mechanic %s`: **needs-human**, only the owner reviews and merges it. The PR carries no label on purpose and no agent may add one. The mechanic could not write outside %s, and the script checked the diff before opening it.\n' "$MODE" "$SCOPE_DIRS"
+    [ -z "$SANDBOX_NOTE" ] || printf '\n## Tests not run locally\n%s\n' "$SANDBOX_NOTE"
+  } | redact >"$body" || fail "cannot write the PR body"
+  public_safe "$body" || fail "the PR body fails the public-safety check; no PR"
+  if [ -n "$PRIVATE_LINES" ] && grep -Fq -f "$PRIVATE_LINES" "$body"; then
+    line="$(grep -F -f "$PRIVATE_LINES" "$body" | head -n 1 | clip 80)"
+    fail "the PR body quotes log text from a private repo ($line); quote only run keys, reasons and file paths; no PR"
+  fi
 }
 
 open_pr() {
   local title="$1" err url
+  check_pushable
   write_body
   err="$(git -C "$WT" push -u origin "$BRANCH" 2>&1)" || fail "git push failed: $err"
   url="$(cd "$WT" && gh pr create -R "$ENGINE" --head "$BRANCH" --title "$title" --body-file .claude/team/final-body.md 2>"$WT/.claude/team/gh.err")" ||
-    fail "gh pr create failed: $(head -c 300 "$WT/.claude/team/gh.err" | tr '\n' ' ')"
+    fail "gh pr create failed: $(clip 300 <"$WT/.claude/team/gh.err" | tr '\n' ' ')"
   printf 'team-mechanic: opened %s (owner merge only, no label added); worktree %s\n' "$url" "$WT"
 }
 
@@ -247,7 +371,7 @@ build_check_result() {
   status="$(result_status)" || exit 1
   case "$status" in
     drafted) ;;
-    refused) refuse "the mechanic declined the role: $(jq -r '.reason // "no reason given"' "$WT/.claude/team/result.json" | head -c 300)" ;;
+    refused) refuse "the mechanic declined the role: $(defang "$(jq -r '.reason // "no reason given"' "$WT/.claude/team/result.json")" 300)" ;;
     *) fail "the mechanic result status '$status' is not drafted or refused" ;;
   esac
   [ -s "$WT/.claude/team/pr-body.md" ] || fail "the mechanic wrote no PR body"
@@ -262,7 +386,7 @@ build_check_files() {
     fail "examples/team/roles/$ROLE.json must define exactly the role $ROLE with agent $ROLE.md; no PR"
   team_roles_validate "$example" || fail "the drafted roles entry does not validate; no PR"
   if ! (cd "$WT" && openspec validate "feat-$ROLE-role" --strict >"$WT/.claude/team/openspec.log" 2>&1); then
-    fail "openspec validate failed: $(head -c 300 "$WT/.claude/team/openspec.log" | tr '\n' ' '); no PR"
+    fail "openspec validate failed: $(clip 300 <"$WT/.claude/team/openspec.log" | tr '\n' ' '); no PR"
   fi
 }
 
@@ -294,6 +418,7 @@ run_build() {
   run_mechanic "$prompt"
   build_check_result
   check_scope
+  check_build_adds
   build_check_files
   id="$(changelog_fragment feat "Add the \`$ROLE\` engineer role, drafted by \`team-mechanic build\` for the owner to review and merge.")" || exit 1
   commit_all "$id" feat "add the $ROLE role"
@@ -325,41 +450,53 @@ repair_pick() {
 }
 
 repair_evidence() {
-  local cands="$1" class="$2" out="$3" runs key n=0 log
+  local cands="$1" class="$2" out="$3" runs key n=0 log repo
   runs="$(team_state_path)/runs"
   : >"$out"
+  : >"$TMPD/private-lines.txt"
   while IFS= read -r key; do
     n=$((n + 1))
     [ "$n" -le "$EVIDENCE_RUNS" ] || break
+    log="$runs/$key.log"
     {
       printf '== run %s ==\n' "$key"
       jq -c '{repo, issue, status, reason, runs, ended}' "$runs/$key.json" 2>/dev/null || printf '(record unreadable)\n'
-      log="$runs/$key.log"
       if [ -f "$log" ]; then tail -n "$LOG_TAIL_LINES" "$log" | tail -c "$LOG_TAIL_BYTES"; else printf '(no log)\n'; fi
       if command -v journalctl >/dev/null 2>&1; then
         printf '== journal ==\n'
         journalctl --user -u dnw-team-dispatch --no-pager -q -n 300 2>/dev/null | grep -F -- "$key" | tail -n 20 || :
       fi
-    } >>"$out"
+    } | redact >>"$out"
+    repo="$(jq -r '.repo // ""' "$runs/$key.json" 2>/dev/null)"
+    if [ -f "$log" ] && repo_private "$repo"; then
+      tail -n "$LOG_TAIL_LINES" "$log" | tail -c "$LOG_TAIL_BYTES" | redact | sed -E 's/^[[:space:]]+|[[:space:]]+$//g' | awk 'length($0) >= 12' >>"$TMPD/private-lines.txt"
+    fi
   done < <(awk -F'\t' -v c="$class" '$2 == c { print $1 }' "$cands")
-  sed -E 's/(gh[pousr]_|sk-|xox[bp]-)[A-Za-z0-9_-]{16,}/[redacted]/g' "$out" >"$out.redacted" || fail "cannot redact the evidence"
-  mv "$out.redacted" "$out" || fail "cannot replace the evidence file"
+  PRIVATE_LINES="$TMPD/private-lines.txt"
 }
 
 repair_report() {
-  local hash="$1" note="$2" state report
+  local hash="$1" state report tmp
   state="$(team_state_dir)" || exit 1
   mkdir -p "$state/mechanic/reports" || exit 1
   report="$state/mechanic/reports/$(team_today)-$hash.md"
-  cp "$WT/.claude/team/diagnosis.md" "$report" 2>/dev/null || printf '%s\n' "$note" >"$report" || fail "cannot write $report"
+  tmp="$TMPD/report.md"
+  redact <"$WT/.claude/team/diagnosis.md" >"$tmp" 2>/dev/null || printf 'no diagnosis was written\n' >"$tmp"
+  if ! public_safe "$tmp"; then
+    printf 'The diagnosis failed the public-safety check and is withheld; read %s\n' "$WT/.claude/team/diagnosis.md" >"$tmp"
+  fi
+  cp "$tmp" "$report" || fail "cannot write $report"
   printf '%s\n' "$report"
 }
 
 repair_outside() {
-  local hash="$1" status="$2" reason report
-  reason="$(jq -r '.reason // "no reason given"' "$WT/.claude/team/result.json" | tr '\n' ' ' | head -c 300)"
-  report="$(repair_report "$hash" "$status: $reason")" || exit 1
-  notify "mechanic: failing runs have a cause outside this repo ($reason); no PR. Diagnosis: $report"
+  local hash="$1" status="$2" reason report msg
+  reason="$(defang "$(jq -r '.reason // "no reason given"' "$WT/.claude/team/result.json")" 200)"
+  report="$(repair_report "$hash")" || exit 1
+  msg="mechanic: failing runs have a cause outside this repo ($reason); no PR. Diagnosis: $report"
+  printf '%s\n' "$msg" >"$TMPD/dm.txt"
+  public_safe "$TMPD/dm.txt" || msg="mechanic: failing runs have a cause outside this repo; no PR. Diagnosis: $report"
+  notify "$msg"
   printf 'team-mechanic: no PR (%s): %s; report %s\n' "$status" "$reason" "$report"
 }
 
@@ -377,28 +514,39 @@ repair_check_tests() {
   [ "$n" -gt 0 ] || fail "the mechanic named no test for the fix; a fix needs a failing test first; no PR"
 }
 
-run_tests_named() {
-  local t rc=0
+run_tests_in() {
+  local dir="$1" t rc=0
   while IFS= read -r t; do
-    (cd "$WT" && bash "$t") >>"$WT/.claude/team/fixtests.log" 2>&1 || rc=1
+    sandboxed "$dir" bash "$t" >>"$WT/.claude/team/fixtests.log" 2>&1 || rc=1
   done < <(repair_tests)
   return "$rc"
 }
 
+repair_verify() {
+  local base="$WT-base" err
+  if ! sandbox_kind >/dev/null; then
+    no_sandbox_note "The fail-then-pass check was skipped."
+    return 0
+  fi
+  err="$(git -C "$REPO_DIR" worktree add --detach "$base" "$BRANCH~1" 2>&1)" || fail "cannot create the base worktree: $err"
+  if run_tests_in "$base"; then
+    git -C "$REPO_DIR" worktree remove --force "$base" || team_log "warning: cannot remove $base"
+    fail "the test passes without the fix, so it does not prove it; no PR"
+  fi
+  git -C "$REPO_DIR" worktree remove --force "$base" || fail "cannot remove the base worktree $base"
+  run_tests_in "$WT" || fail "the test still fails with the fix, see $WT/.claude/team/fixtests.log; no PR"
+}
+
 repair_commit_ordered() {
   local id="$1" slug="$2" t
+  check_scope
   while IFS= read -r t; do
     git -C "$WT" add -- "$t" || fail "git add $t failed"
   done < <(repair_tests)
   git -C "$WT" commit -q -m "[$id] test: failing test for $slug" || fail "git commit of the test failed"
-  git -C "$WT" stash push -u -q -- . ':(exclude).claude/team' || fail "there is no fix beyond the test; no PR"
-  if run_tests_named; then
-    git -C "$WT" stash pop -q
-    fail "the test passes without the fix, so it does not prove it; no PR"
-  fi
-  git -C "$WT" stash pop -q || fail "cannot restore the fix after the test run"
+  check_scope
   commit_all "$id" fix "$slug"
-  run_tests_named || fail "the test still fails with the fix, see $WT/.claude/team/fixtests.log; no PR"
+  repair_verify
 }
 
 repair_fix() {
@@ -407,7 +555,8 @@ repair_fix() {
   [ -s "$WT/.claude/team/pr-body.md" ] || fail "the mechanic wrote no PR body"
   check_scope
   repair_check_tests
-  slug="$(jq -r '.summary // "repair a failing team bot"' "$WT/.claude/team/result.json" | tr -d '\n`$' | head -c 80)"
+  slug="$(defang "$(jq -r '.summary // "repair a failing team bot"' "$WT/.claude/team/result.json")" 80)"
+  [ -n "$slug" ] || slug="repair a failing team bot"
   id="$(changelog_fragment fix "Repair a failing team bot (${slug}), diagnosed by \`team-mechanic repair\`.")" || exit 1
   repair_commit_ordered "$id" "$slug"
   run_suite

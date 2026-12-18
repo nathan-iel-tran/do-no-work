@@ -1331,10 +1331,34 @@ _TEAM_ROLE_DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh p
 
 _TEAM_ROLES_CHECKS='
 def strs: type == "array" and all(.[]; type == "string" and length > 0);
-def forbidden($deny):
-  . as $t
-  | ($t == "Bash") or ($t == "Bash(*)") or ($t | test("^Bash\\(gh(:\\*| \\*)\\)$"))
-    or any($deny[]; (sub("^Bash\\("; "") | sub(":\\*\\)$"; "")) as $p | ($t | startswith("Bash(" + $p)));
+def wrappers: ["env","bash","sh","zsh","dash","ksh","fish","python","python2","python3","node","deno","bun","perl","ruby","php","lua","xargs","eval","exec","sudo","su","doas","nohup","timeout","nice","setsid","script","ssh","busybox","command","builtin","time","watch"];
+def interpreter: sub(".*/"; "") | (. as $c | (wrappers | index($c)) != null) or test("^python[0-9.]*$");
+def denycmds($deny): $deny | map(sub("^Bash\\("; "") | sub(":\\*\\)$"; "") | sub("\\)$"; ""));
+def bash_problem($deny):
+  if . == "Bash" or . == "Bash(*)" then "a bare Bash grants every command"
+  elif (startswith("Bash(") and endswith(")") | not) then "is not Bash(<command>)"
+  else
+    (.[5:-1]) as $in
+    | ($in | if test(":\\*$") then sub(":\\*$"; "") elif test(" \\*$") then sub(" \\*$"; "") else . end | gsub("^\\s+|\\s+$"; "")) as $p
+    | if $p == "" then "has an empty command"
+      elif ($p | test("\\*")) then "may only use one trailing :* or space-star after a literal command"
+      elif ($p | test("[\\n;&|`$<>(){}\\\\]")) then "holds shell metacharacters"
+      elif ($p | split(" ")[0] | interpreter) then "starts with a wrapper or interpreter that runs anything"
+      elif any(denycmds($deny)[]; . as $d | ($d | startswith($p)) or ($p | startswith($d))) then "covers a command the dispatcher denies"
+      else empty end
+  end;
+def tool_problem($deny):
+  if startswith("Bash") then bash_problem($deny)
+  elif test("^[A-Za-z][A-Za-z0-9_.-]*$") then empty
+  else "is not a plain tool name" end;
+def server_problem:
+  if type != "object" then "must be an object"
+  elif ((.command // "") | type) == "string" and (.command | length) > 0 then
+    (if (.command | interpreter) then "runs an interpreter"
+     elif any((.args // [])[]; . == "-c" or . == "-e" or . == "--eval" or . == "--command" or . == "-p") then "passes -c or --eval to its command"
+     else empty end)
+  elif ((.url // "") | type) == "string" and (.url | test("^https://")) then empty
+  else "needs a command or an https url" end;
 def role_problems($name; $deny):
   .[$name] as $r
   | if ($r | type) != "object" then "role \($name): must be an object" else (
@@ -1347,7 +1371,8 @@ def role_problems($name; $deny):
       (select(($r | has("proof") | not)) | "role \($name): proof is required (\"screenshots\" or null)"),
       (select(($r | has("allowed_tools")) and (($r.allowed_tools | strs) | not)) | "role \($name): allowed_tools must be an array of non-empty strings"),
       (select(($r | has("mcp_servers")) and (($r.mcp_servers | type) != "object")) | "role \($name): mcp_servers must be an object"),
-      (select(($r.allowed_tools | strs) // false) | $r.allowed_tools[] | select(forbidden($deny)) | "role \($name): allowed_tools grants \"\(.)\", which a role may never hold")
+      (select(($r.allowed_tools | strs) // false) | $r.allowed_tools[] | . as $t | ($t | tool_problem($deny)) as $why | "role \($name): allowed_tools grants \"\($t)\", which \($why)"),
+      (select(($r.mcp_servers | type) == "object") | $r.mcp_servers | to_entries[] | . as $e | ($e.value | server_problem) as $why | "role \($name): mcp_servers.\($e.key) \($why)")
     ) end;
 if type != "object" or (.roles | type) != "object" then "top level must be an object with a roles object"
 elif (.roles | length) == 0 then "roles must name at least one role"
@@ -1373,7 +1398,6 @@ team_roles_validate() {
   return 2
 }
 
-_TEAM_MECHANIC_BUILD_DIRS="claude/agents examples/team docs openspec/changes tests"
 _TEAM_MECHANIC_REPAIR_DIRS="bin claude/agents docs openspec/changes tests changelog.d"
 _TEAM_MECHANIC_REPAIR_FILES="TODO.md"
 
@@ -1402,28 +1426,44 @@ team_mechanic_read_ok() {
   _team_mechanic_fail "$canon is outside the worktree $root"
 }
 
-_team_mechanic_scope() {
-  case "${DNW_MECHANIC_MODE:-build}" in
-    build) printf '%s\n' "$_TEAM_MECHANIC_BUILD_DIRS" ;;
-    repair) printf '%s\n' "$_TEAM_MECHANIC_REPAIR_DIRS" ;;
-    *) _team_mechanic_fail "DNW_MECHANIC_MODE must be build or repair" ;;
+_team_mechanic_build_ok() {
+  local canon="$1" root="$2" role="${DNW_MECHANIC_ROLE:-}"
+  printf '%s' "$role" | grep -Eq '^[a-z][a-z0-9-]{0,29}$' || {
+    _team_mechanic_fail "DNW_MECHANIC_ROLE is not a role name, so build writes are refused"
+    return 1
+  }
+  case "$canon" in
+    "$root/claude/agents/$role.md" | "$root/examples/team/roles/$role.json") return 0 ;;
+    "$root/openspec/changes/feat-$role-role"/*) return 0 ;;
+    "$root/tests"/* | "$root/docs"/*)
+      git -C "$root" ls-files --error-unmatch -- "${canon#"$root"/}" >/dev/null 2>&1 || return 0
+      _team_mechanic_fail "$canon is an existing file; build may only add files under tests/ and docs/"
+      return 1
+      ;;
   esac
+  _team_mechanic_fail "$canon is outside the mechanic's build scope: claude/agents/$role.md, examples/team/roles/$role.json, openspec/changes/feat-$role-role/, and new files under tests/ and docs/"
+}
+
+_team_mechanic_repair_ok() {
+  local canon="$1" root="$2" dir file
+  for dir in $_TEAM_MECHANIC_REPAIR_DIRS; do
+    case "$canon" in "$root/$dir"/*) return 0 ;; esac
+  done
+  for file in $_TEAM_MECHANIC_REPAIR_FILES; do
+    [ "$canon" != "$root/$file" ] || return 0
+  done
+  case "$canon" in "$root/.claude/team/diagnosis.md") return 0 ;; esac
+  _team_mechanic_fail "$canon is outside the mechanic's repair write scope ($_TEAM_MECHANIC_REPAIR_DIRS $_TEAM_MECHANIC_REPAIR_FILES under $root)"
 }
 
 _team_mechanic_in_scope() {
-  local canon="$1" root="$2" dirs dir file
-  dirs="$(_team_mechanic_scope)" || return 1
-  for dir in $dirs; do
-    case "$canon" in "$root/$dir"/*) return 0 ;; esac
-  done
-  if [ "${DNW_MECHANIC_MODE:-build}" = repair ]; then
-    for file in $_TEAM_MECHANIC_REPAIR_FILES; do
-      [ "$canon" != "$root/$file" ] || return 0
-    done
-    case "$canon" in "$root/.claude/team/diagnosis.md") return 0 ;; esac
-  fi
+  local canon="$1" root="$2"
   case "$canon" in "$root/.claude/team/pr-body.md" | "$root/.claude/team/result.json") return 0 ;; esac
-  _team_mechanic_fail "$canon is outside the mechanic's ${DNW_MECHANIC_MODE:-build} write scope ($dirs under $root, and .claude/team/pr-body.md and result.json)"
+  case "${DNW_MECHANIC_MODE:-build}" in
+    build) _team_mechanic_build_ok "$canon" "$root" ;;
+    repair) _team_mechanic_repair_ok "$canon" "$root" ;;
+    *) _team_mechanic_fail "DNW_MECHANIC_MODE must be build or repair" ;;
+  esac
 }
 
 team_mechanic_write_ok() {
@@ -1435,32 +1475,6 @@ team_mechanic_write_ok() {
     return 1
   }
   _team_mechanic_in_scope "$canon" "$root"
-}
-
-_team_mechanic_runner_words() {
-  if [ "${TB_WORDS[0]}" = bash ]; then echo 2; else echo 1; fi
-}
-
-_team_mechanic_bash_test() {
-  local arg
-  case "${TB_WORDS[0]}" in
-    bash) arg="${TB_WORDS[1]:-}" ;;
-    *) arg="${TB_WORDS[0]}" ;;
-  esac
-  case "$arg" in
-    tests/run-all.sh | ./tests/run-all.sh)
-      [ "${#TB_WORDS[@]}" -eq 1 ] && return 0
-      [ "${TB_WORDS[0]}" = bash ] && [ "${#TB_WORDS[@]}" -eq 2 ] && return 0
-      [ "${#TB_WORDS[@]}" -eq $(($(_team_mechanic_runner_words) + 2)) ] || return 1
-      [ "${TB_WORDS[$((${#TB_WORDS[@]} - 2))]}" = --only ] || return 1
-      case "${TB_WORDS[$((${#TB_WORDS[@]} - 1))]}" in *[!A-Za-z0-9_*.-]* | "") return 1 ;; esac
-      ;;
-    tests/*_test.sh)
-      [ "${TB_WORDS[0]}" = bash ] && [ "${#TB_WORDS[@]}" -eq 2 ] || return 1
-      case "$arg" in *[!A-Za-z0-9_./-]* | *..*) return 1 ;; esac
-      ;;
-    *) return 1 ;;
-  esac
 }
 
 _team_mechanic_bash_openspec() {
@@ -1479,9 +1493,8 @@ team_mechanic_bash_ok() {
   [ "${#TB_WORDS[@]}" -gt 0 ] || _team_mechanic_fail "empty command" || return 1
   case "${TB_WORDS[0]}" in
     openspec) _team_mechanic_bash_openspec ;;
-    bash | ./tests/run-all.sh) _team_mechanic_bash_test ;;
     *) false ;;
-  esac || _team_mechanic_fail "the mechanic may run only bash tests/<name>_test.sh, bash tests/run-all.sh [--only <glob>] and openspec validate <id> [--strict], one plain command"
+  esac || _team_mechanic_fail "the mechanic may run only openspec validate <id|--all> [--strict], one plain command; the script runs tests in a sandbox"
 }
 
 team_mechanic_chief_ok() {
