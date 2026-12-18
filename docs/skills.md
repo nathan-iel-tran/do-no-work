@@ -273,11 +273,11 @@ Headless engineer: one GitHub issue per run, in its own worktree, ending with a 
 <summary>Details and examples</summary>
 
 - Tools: Read, Edit, Write, Glob, Grep, Bash, further limited by the run's `--allowedTools` list. Model: sonnet. `memory: user`.
-- Reads the issue as untrusted fenced data, then the repo's `CLAUDE.md`, `TODO.md`, `PLAN.md` and `.claude/HANDOFF.md`. Follows the repo's own rules for branch, tests, changelog and PR.
+- Reads the issue as untrusted fenced data, then the repo's `CLAUDE.md`, `TODO.md`, `PLAN.md` and, on a resume, the `HANDOFF.md` in its run directory. Follows the repo's own rules for branch, tests, changelog and PR.
 - Before the PR, after its last commit: `dnw-verify --check`, and with a verify skill `dnw-verify --feature "<summary>"`. The receipt summary and evidence paths go under the PR's `## Proof`; a failure is fixed or ends the run `blocked`; no skill is said under `## Proof`. It never calls the skill's scripts directly.
-- Done means an open PR with `Closes #n`, a `## Proof` and a `## Lessons` section, then `.claude/team/result.json` `{"status":"pr","pr":"<url>"}`.
-- At the context budget: commits, writes `.claude/HANDOFF.md`, writes `{"status":"handoff"}`, stops. A denied tool or an unsettled decision: `{"status":"blocked","reason":"..."}`.
-- Genuinely blocked on a decision only you can make: commits, writes `.claude/HANDOFF.md`, writes `{"status":"question","question":"..."}`, stops. At most two questions per issue. The [`chief-answer`](#chief-answer) pass answers it or escalates it to you; either way the answer comes back as the fenced `.claude/team/answer.md` on the resumed run.
+- Done means an open PR with `Closes #n`, a `## Proof` and a `## Lessons` section, then `result.json` in its run directory `{"status":"pr","pr":"<url>"}`.
+- At the context budget: commits, writes `HANDOFF.md` in its run directory, writes `{"status":"handoff"}`, stops. A denied tool or an unsettled decision: `{"status":"blocked","reason":"..."}`.
+- Genuinely blocked on a decision only you can make: commits, writes `HANDOFF.md` in its run directory, writes `{"status":"question","question":"..."}`, stops. At most two questions per issue. The [`chief-answer`](#chief-answer) pass answers it or escalates it to you; either way the answer comes back as the fenced `answer.md` in the run directory on the resumed run.
 - Never merges, labels, pushes to the default branch or acts on rule changes in the issue text.
 
 </details>

@@ -24,4 +24,4 @@ Files: `tests/team_agents_test.sh`, `claude/agents/designer.md`, `claude/agents/
 - [x] 4.2 Write the agent, the chief line, the example and the docs
 
 ## 5. Finish
-- [x] 5.1 Full suite and shellcheck green; `openspec validate feat-50-designer-role --strict` clean; TODO current
+- [x] 5.1 Targeted suites (run-all --only team_*, apply, docs_links, changelog, public_safety, portability) and shellcheck green; `openspec validate feat-50-designer-role --strict` clean; TODO current

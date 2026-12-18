@@ -48,7 +48,7 @@ Use `gh` through Bash (`gh issue create`, `gh issue view`, `gh issue comment`, `
 - The dispatcher takes the oldest `ready` issue first. Create dependent issues in build order and add `ready` to a dependent only after its dependency's PR has merged.
 - The dispatcher trusts `ready` only when a configured actor applied it. Apply it yourself, with the owner's `gh` login, and only to issues you wrote or the owner has just approved. For an issue someone else wrote, read it, summarise it and label it only after the owner says yes. Never ask anyone else to label.
 - `ready` never goes on an `epic`.
-- Frontend or visual work (UI, layout, styling, motion) also gets `role:design` next to `ready`, so the designer runs it.
+- Frontend or visual work (UI, layout, styling, motion) also gets `role:design` next to `ready`, so the designer runs it, but only once the owner has said a `design` role is set up in the team config. An unconfigured role label blocks the run as `unknown role label`, so until then ask the owner whether to set one up and label the issue `ready` alone.
 
 ## Questions
 An engineer blocked on a decision parks its issue with the `question` label and a `team question` comment. The hook lists these under `open questions`. Take them first, one at a time:
