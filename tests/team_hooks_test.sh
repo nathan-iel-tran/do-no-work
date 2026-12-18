@@ -355,6 +355,11 @@ GH_SLEEP=10 run_hook "$CHIEF" "$(start_input startup chief)"
 elapsed=$((SECONDS - start))
 C="$(ctx)"
 check "slow gh gives board unavailable" has "$C" "board unavailable"
+check "slow gh: the cap that bound is named" has "$C" "gh took longer than 4s"
+GH_SLEEP=10 run_hook "$CHIEF" "$(start_input startup chief)" TEAM_CHIEF_HOOK_DEADLINE=2
+C="$(ctx)"
+check "deadline-cut board says the time budget, not a gh timeout" has "$C" "time budget spent"
+check "deadline-cut board does not blame the 4s gh cap" lacks "$C" "gh took longer than"
 check "slow gh returns within 6s (took ${elapsed}s)" test "$elapsed" -le 6
 check "slow gh keeps the memory index" has "$C" "mem line 80"
 check "slow gh exits 0" eq "$RC" 0
@@ -726,6 +731,7 @@ check "labels: slow label calls keep the config section" has "$C" "owners: o"
 check "labels: slow label calls keep the board" has "$C" "=== board ==="
 check "labels: slow label calls keep the verify section" has "$C" "=== verify coverage ==="
 check "labels: repos not done in budget say so" has "$C" "labels not checked this run"
+check "labels: a budget cut is never reported as a missing label" lacks "$C" "could not ensure"
 check "labels: the labels section is capped" test "$(printf '%s\n' "$C" | sed -n '/=== labels/,/=== verify/p' | wc -l)" -le 14
 check "labels: unfinished repos are not stamped" test ! -e "$LABELS_DIR/o__web.stamp"
 reset_labels

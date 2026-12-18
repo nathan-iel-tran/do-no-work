@@ -145,7 +145,7 @@ _team_deadline_limit() {
 }
 
 team_gh_timed() {
-  local limit="${1:-}" out="${2:-}" pid watcher="" rc=0
+  local limit="${1:-}" out="${2:-}" pid watcher="" rc=0 cap budget_bound=0
   case "$limit" in '' | *[!0-9]*)
     echo "team: gh_timed: usage: team_gh_timed <seconds> <out-file> <gh args>" >&2
     return 2
@@ -156,11 +156,13 @@ team_gh_timed() {
     return 2
   }
   shift 2
+  cap="$limit"
   limit="$(_team_deadline_limit "$limit")" || {
     : >"$out"
     echo "time budget spent" >"$out.err"
     return 124
   }
+  [ "$limit" -eq "$cap" ] || budget_bound=1
   gh "$@" >"$out" 2>"$out.err" &
   pid=$!
   if [ "$limit" -gt 0 ]; then
@@ -174,6 +176,10 @@ team_gh_timed() {
   if [ -n "$watcher" ]; then
     kill "$watcher" >/dev/null 2>&1 || :
     wait "$watcher" >/dev/null 2>&1 || :
+  fi
+  if [ "$rc" -eq 143 ] && [ "$budget_bound" -eq 1 ]; then
+    echo "time budget spent" >"$out.err"
+    return 124
   fi
   return "$rc"
 }

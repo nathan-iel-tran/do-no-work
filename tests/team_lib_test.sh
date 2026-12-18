@@ -334,6 +334,13 @@ check "team_gh_timed returns at the limit, not when gh finishes" test "$(($(date
 rc=0
 team_gh_timed 0 "$TMP/gt.out" search repos --owner o || rc=$?
 check "team_gh_timed with 0 seconds sets no limit" eq "$rc" 0
+rc=0
+TEAM_DEADLINE=$(($(date +%s) + 1)) team_gh_timed 30 "$TMP/gt.out" search repos --owner o || rc=$?
+check "team_gh_timed: a call cut by the deadline returns 124, not 143" eq "$rc" 124
+check "team_gh_timed: a call cut by the deadline says the budget is spent" grep -q "time budget spent" "$TMP/gt.out.err"
+rc=0
+TEAM_DEADLINE=$(($(date +%s) + 60)) team_gh_timed 1 "$TMP/gt.out" search repos --owner o || rc=$?
+check "team_gh_timed: a call cut by its own cap still returns 143" eq "$rc" 143
 
 echo "-- team_repo_allowed: topic scope"
 TOPIC='"allow_topic":"claude-team"'
