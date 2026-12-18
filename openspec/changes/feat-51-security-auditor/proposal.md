@@ -7,8 +7,7 @@ The fleet has no recurring security review. Reviews are per PR and look only at 
 - **Merge and dedupe**: scanner and model findings get a fingerprint (repo, rule or CWE, file, normalised title) and are deduped against a ledger in the team state directory and against open `security` issues.
 - **Reporting**: a public repo never gets an issue or a comment. Its findings go to a dated report in the private config repo (`security.report_dir`, default `security/<date>.md`) and the owner gets a one-line DM with counts only. A private repo gets one issue per finding class (repo and CWE) labelled `security`, never `ready`, quoting the evidence and the fix level. Severity high or critical also DMs. If the config repo is not private, public findings stay in the state directory and the DM says so.
 - **Status**: `team-status` shows the last security run, findings by severity and the scanners that were missing.
-- **Schedule**: `team-schedule` adds a weekly unit when `security.enabled` is true (default false).
-- **Config**: a strict `security` object in `config.json`: `enabled`, `weekday`, `at`, `report_dir`, `semgrep_rules`, `history_commits`.
+- **Config**: a strict `security` object in `config.json`: `report_dir`, `semgrep_rules`, `history_commits`.
 
 ## Non-goals
 - Not a replacement for per-PR review or for pstack `security-audit` on a chosen repo. No exploitation, no fixes, no PRs.
@@ -18,6 +17,5 @@ The fleet has no recurring security review. Reviews are per PR and look only at 
 
 ## Impact
 - Guard file: `bin/team-lib.sh` gains the `security` defaults and checks (config tables only), so `dnw-apply` alerts on it.
-- Added to spec `software-team`: the weekly security auditor, public-safe reporting, scheduling and status.
-- Hosts install the scanners they want: `gitleaks`, `osv-scanner`, `semgrep`; none is required.
-- Files: `bin/team-security`, `bin/team-lib.sh`, `bin/team-schedule`, `bin/team-status`, `claude/agents/security.md`, `tests/team_security_test.sh`, `tests/team_agents_test.sh`, `tests/team_lib_test.sh`, `tests/team_schedule_test.sh`, `tests/team_status_test.sh`, `tests/help_flags_test.sh`, `docs/{team,scripts,skills,config,REFERENCE,install}.md`, `examples/team/config.json`, `changelog.d/feat-51.md`.
+- Added to spec `software-team`: the weekly security auditor, public-safe reporting and status.
+- Files: `bin/team-security`, `bin/team-lib.sh`, `bin/team-status`, `claude/agents/security.md`, `tests/team_security_test.sh`, `tests/team_agents_test.sh`, `tests/team_lib_test.sh`, `tests/team_status_test.sh`, `tests/help_flags_test.sh`, `docs/{team,scripts,skills,config,REFERENCE,install}.md`, `examples/team/config.json`, `changelog.d/feat-51.md`.

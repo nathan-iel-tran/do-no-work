@@ -25,9 +25,6 @@ Finding fingerprint: first 12 hex of sha256 of `repo|rule|file|normalised title`
 - Public repo: no issue, no comment, no advisory. Findings go to `<TEAM_CONFIG_DIR>/<report_dir>/<date>.md` when the config repo is listed private, else to `$TEAM_STATE_DIR/security/withheld/<date>.md`. The owner is DMed one line with counts and the report location, never titles or evidence.
 - DM through `claude-notify.sh`: one line per run when anything new is public, or severity high or critical exists anywhere (private lines name the issue URL).
 
-## Schedule and status
-`security.enabled` (default false) adds `dnw-team-security.{service,timer}` (systemd), `dev.do-no-work.team-security` (launchd) or a crontab line, weekly at `weekday` and `at`. Disabling retires installed units on the next `install`. `team-status` prints one `security` line from the latest record: date, status, findings by severity, new count, scanners missing, error count.
-
 ## Security notes
 - Untrusted: every byte of the clone and every scanner message. The model has no shell, no network, no MCP; its output is validated data, never executed or put in a shell, and bodies go through `--body-file`.
 - A hostile repo cannot change the labels, target repo or destination: the script decides them from the visibility listing.

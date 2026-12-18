@@ -50,13 +50,9 @@ Every finding SHALL get a fingerprint of repo, rule or CWE, file and normalised 
 - **WHEN** a finding is high or critical in any repo
 - **THEN** a DM line is sent
 
-### Requirement: Security status, schedule and config
-`team-status` SHALL print one `security` line from the latest run record with the date, status, findings by severity, new findings, scanners missing and errors. `team-schedule` SHALL add a weekly security job (`dnw-team-security` systemd units, `dev.do-no-work.team-security` launchd agent or a crontab line) only when `security.enabled` is true, and SHALL retire installed security units on `install` when it is false. `config.json` SHALL accept a `security` object with `enabled`, `weekday`, `at`, `report_dir`, `semgrep_rules` and `history_commits`; an unknown key or a wrong type SHALL exit 2.
-
-#### Scenario: Off by default
-- **WHEN** `security` is absent from the config
-- **THEN** `team-schedule print` renders only the dispatcher and librarian units
+### Requirement: Security status and config
+`team-status` SHALL print one `security` line from the latest run record with the date, status, findings by severity, new findings, scanners missing and errors. `config.json` SHALL accept a `security` object with `report_dir`, `semgrep_rules` and `history_commits`; an unknown key or a wrong type SHALL exit 2.
 
 #### Scenario: Strict config
-- **WHEN** `security.weekday` is `someday` or `security.report_dir` is `../x`
+- **WHEN** `security.report_dir` is `../x`
 - **THEN** config loading exits 2 and names the key

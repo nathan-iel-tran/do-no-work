@@ -545,9 +545,9 @@ Exit: 0 done or nothing to do, 1 failure, 2 config or usage error. Test: `tests/
 
 Weekly read-only security audit of the in-scope repos. See [Software team](team.md#security-auditor).
 
-| When it runs | By hand, or from the weekly timer `team-schedule install` adds when `security.enabled` is true |
+| When it runs | By hand, or from a weekly timer you add yourself |
 |---|---|
-| **Disable** | Set `security.enabled` to false and run `team-schedule install` |
+| **Disable** | Stop the timer you added |
 | **Source** | [`bin/team-security`](../bin/team-security) |
 
 <details>
@@ -646,7 +646,6 @@ Renders, installs and removes the timers for the dispatcher and the librarian fr
 | `auto` (default) | `launchd` on Darwin, else `systemd` when `systemctl --user` answers, else `cron` |
 
 - `print` writes to stdout and changes nothing. `status` lists the timers.
-- When `security.enabled` is true in `config.json` it also manages the weekly [`team-security`](#team-security) job at `security.weekday` and `security.at`: `dnw-team-security.{service,timer}` (systemd, `OnCalendar` with `Persistent=true`), `dev.do-no-work.team-security` (launchd) or one more crontab line. `install` with it false retires installed security units; `remove` always removes them.
 - Units run `bash -lc` with `TEAM_CONFIG_DIR` set, so `gh`, `claude` and `jq` resolve as in your shell.
 - On systemd it prints the `loginctl enable-linger` hint when linger is off. It never runs privileged commands.
 - Templates are heredocs in the script, so copy-mode installs need no checkout.

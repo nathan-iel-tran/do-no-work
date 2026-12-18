@@ -151,22 +151,16 @@ reject "empty file" '' "invalid JSON"
 
 echo "-- team_config_load: security"
 load_ok "$MIN"
-check "security is off by default" eq "$(team_cfg .security.enabled)" false
-check "security weekday defaults to sun" eq "$(team_cfg .security.weekday)" sun
-check "security at defaults to 03:30" eq "$(team_cfg .security.at)" 03:30
 check "security report_dir defaults to security" eq "$(team_cfg .security.report_dir)" security
 check "security semgrep_rules defaults to empty" eq "$(team_cfg .security.semgrep_rules)" ""
 check "security history_commits defaults to 200" eq "$(team_cfg .security.history_commits)" 200
 check "security scan_timeout_seconds defaults to 300" eq "$(team_cfg .security.scan_timeout_seconds)" 300
 check "security model_timeout_seconds defaults to 900" eq "$(team_cfg .security.model_timeout_seconds)" 900
-load_ok "$(patch '.security = {enabled: true, weekday: "mon"}')"
-check "a partial security object keeps the other defaults" eq "$(team_cfg .security.at)" 03:30
-check "security override applies" eq "$(team_cfg .security.weekday)" mon
+load_ok "$(patch '.security = {history_commits: 50}')"
+check "a partial security object keeps the other defaults" eq "$(team_cfg .security.report_dir)" security
+check "security override applies" eq "$(team_cfg .security.history_commits)" 50
 reject "security as string" "$(patch '.security = "on"')" "security must be an object"
 reject "security unknown key" "$(patch '.security = {bogus: 1}')" "security.bogus is not a known key"
-reject "security enabled string" "$(patch '.security = {enabled: "yes"}')" security.enabled
-reject "security weekday name" "$(patch '.security = {weekday: "someday"}')" security.weekday
-reject "security at time" "$(patch '.security = {at: "25:00"}')" security.at
 reject "security report_dir parent" "$(patch '.security = {report_dir: "../x"}')" security.report_dir
 reject "security report_dir absolute" "$(patch '.security = {report_dir: "/x"}')" security.report_dir
 reject "security report_dir empty" "$(patch '.security = {report_dir: ""}')" security.report_dir

@@ -1,7 +1,6 @@
 #!/bin/bash
 # Render, install, remove or show the timers that run the software team's
-# dispatcher (every dispatch_every_minutes), nightly librarian (librarian_at) and, when
-# security.enabled is true in config.json, the weekly security auditor (security.weekday, security.at).
+# dispatcher (every dispatch_every_minutes) and nightly librarian (librarian_at).
 #
 # Usage: team-schedule <print|install|remove|status>
 #
@@ -25,11 +24,6 @@ set -uo pipefail
 SYSTEMD_UNITS=(dnw-team-dispatch.service dnw-team-dispatch.timer dnw-team-librarian.service dnw-team-librarian.timer)
 SYSTEMD_TIMERS=(dnw-team-dispatch.timer dnw-team-librarian.timer)
 LAUNCHD_LABELS=(dev.do-no-work.team-dispatch dev.do-no-work.team-librarian)
-SEC_UNITS=(dnw-team-security.service dnw-team-security.timer)
-SEC_LABEL=dev.do-no-work.team-security
-SEC_ON=false
-SEC_WEEKDAY=sun
-SEC_AT=03:30
 
 CMD=""
 SCHEDULER=""
@@ -124,14 +118,6 @@ safe_path() {
 load_settings() {
   EVERY="$(team_cfg .dispatch_every_minutes)" || return $?
   AT="$(team_cfg .librarian_at)" || return $?
-  SEC_ON="$(team_cfg .security.enabled)" || return $?
-  SEC_WEEKDAY="$(team_cfg .security.weekday)" || return $?
-  SEC_AT="$(team_cfg .security.at)" || return $?
-  if [ "$SEC_ON" = true ]; then
-    SYSTEMD_UNITS+=("${SEC_UNITS[@]}")
-    SYSTEMD_TIMERS+=(dnw-team-security.timer)
-    LAUNCHD_LABELS+=("$SEC_LABEL")
-  fi
   BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || return 1
   CONFIG_DIR="$TEAM_CONFIG_DIR"
   safe_path TEAM_CONFIG_DIR "$CONFIG_DIR" || return 2
@@ -146,9 +132,7 @@ need_cmd() {
 
 need_scripts() {
   local name
-  local names="team-dispatch team-librarian"
-  [ "$SEC_ON" != true ] || names="$names team-security"
-  for name in $names; do
+  for name in team-dispatch team-librarian; do
     [ -x "$BIN_DIR/$name" ] && continue
     say "$BIN_DIR/$name is missing or not executable; install the team scripts first"
     return 1
@@ -201,18 +185,6 @@ print_block() {
 
 hour_of() { printf '%s\n' "$((10#${AT%%:*}))"; }
 minute_of() { printf '%s\n' "$((10#${AT##*:}))"; }
-sec_hour() { printf '%s\n' "$((10#${SEC_AT%%:*}))"; }
-sec_minute() { printf '%s\n' "$((10#${SEC_AT##*:}))"; }
-sec_dow() {
-  case "$SEC_WEEKDAY" in
-    sun) echo 0 ;; mon) echo 1 ;; tue) echo 2 ;; wed) echo 3 ;; thu) echo 4 ;; fri) echo 5 ;; sat) echo 6 ;;
-  esac
-}
-sec_day_name() {
-  case "$SEC_WEEKDAY" in
-    sun) echo Sun ;; mon) echo Mon ;; tue) echo Tue ;; wed) echo Wed ;; thu) echo Thu ;; fri) echo Fri ;; sat) echo Sat ;;
-  esac
-}
 
 systemd_dir() { printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"; }
 
@@ -257,20 +229,6 @@ WantedBy=timers.target
 EOF
 }
 
-unit_security_timer() {
-  cat <<UNIT
-[Unit]
-Description=do-no-work team security auditor timer
-
-[Timer]
-OnCalendar=$(sec_day_name) *-*-* $SEC_AT:00
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-UNIT
-}
-
 render_systemd() {
   case "$1" in
     # KillMode=process lets the detached engineer runs outlive the tick: https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html
@@ -278,8 +236,6 @@ render_systemd() {
     dnw-team-librarian.service) unit_service "team librarian run" team-librarian ;;
     dnw-team-dispatch.timer) unit_dispatch_timer ;;
     dnw-team-librarian.timer) unit_librarian_timer ;;
-    dnw-team-security.service) unit_service "team security audit" team-security ;;
-    dnw-team-security.timer) unit_security_timer ;;
     *)
       say "no template for unit $1"
       return 1
@@ -310,25 +266,11 @@ print_systemd() {
   done
 }
 
-retire_security_systemd() {
-  local dir="$1" unit
-  [ "$SEC_ON" != true ] || return 0
-  [ -e "$dir/dnw-team-security.timer" ] || [ -e "$dir/dnw-team-security.service" ] || return 0
-  if [ -e "$dir/dnw-team-security.timer" ]; then
-    run_checked "systemctl --user disable --now dnw-team-security.timer" systemctl --user disable --now dnw-team-security.timer || return 1
-  fi
-  for unit in "${SEC_UNITS[@]}"; do
-    rm -f "$dir/$unit" || return 1
-    echo "removed $dir/$unit (security.enabled is false)"
-  done
-}
-
 install_systemd() {
   local unit dir
   need_cmd systemctl && need_scripts || return 1
   dir="$(systemd_dir)"
   mkdir -p "$dir" || return 1
-  retire_security_systemd "$dir" || return 1
   for unit in "${SYSTEMD_UNITS[@]}"; do
     write_file "$dir/$unit" systemd "$unit" || return 1
   done
@@ -338,9 +280,9 @@ install_systemd() {
 }
 
 remove_systemd() {
-  local unit dir found=0 timer
+  local unit dir found=0
   dir="$(systemd_dir)"
-  for unit in "${SYSTEMD_UNITS[@]}" "${SEC_UNITS[@]}"; do
+  for unit in "${SYSTEMD_UNITS[@]}"; do
     [ -e "$dir/$unit" ] && found=1
   done
   if [ "$found" -eq 0 ]; then
@@ -348,12 +290,11 @@ remove_systemd() {
     return 0
   fi
   need_cmd systemctl || return 1
-  for timer in "${SYSTEMD_TIMERS[@]}" dnw-team-security.timer; do
-    [ -e "$dir/$timer" ] || continue
-    run_checked "systemctl --user disable --now $timer" systemctl --user disable --now "$timer" || return 1
-  done
-  for unit in "${SYSTEMD_UNITS[@]}" "${SEC_UNITS[@]}"; do
+  for unit in "${SYSTEMD_TIMERS[@]}"; do
     [ -e "$dir/$unit" ] || continue
+    run_checked "systemctl --user disable --now $unit" systemctl --user disable --now "$unit" || return 1
+  done
+  for unit in "${SYSTEMD_UNITS[@]}"; do
     rm -f "$dir/$unit" || return 1
     echo "removed $dir/$unit"
   done
@@ -416,12 +357,6 @@ render_launchd() {
       printf '  <key>AbandonProcessGroup</key>\n  <true/>\n'
       plist_tail dispatch
       ;;
-    dev.do-no-work.team-security)
-      plist_head security
-      printf '  <key>StartCalendarInterval</key>\n  <dict>\n    <key>Weekday</key>\n    <integer>%s</integer>\n    <key>Hour</key>\n    <integer>%s</integer>\n    <key>Minute</key>\n    <integer>%s</integer>\n  </dict>\n' \
-        "$(sec_dow)" "$(sec_hour)" "$(sec_minute)"
-      plist_tail security
-      ;;
     dev.do-no-work.team-librarian)
       plist_head librarian
       printf '  <key>StartCalendarInterval</key>\n  <dict>\n    <key>Hour</key>\n    <integer>%s</integer>\n    <key>Minute</key>\n    <integer>%s</integer>\n  </dict>\n' \
@@ -446,17 +381,6 @@ print_launchd() {
   done
 }
 
-retire_security_launchd() {
-  local dir="$1" uid="$2"
-  [ "$SEC_ON" != true ] || return 0
-  [ -e "$dir/$SEC_LABEL.plist" ] || return 0
-  if launchd_loaded "$SEC_LABEL"; then
-    run_checked "launchctl bootout $SEC_LABEL" launchctl bootout "gui/$uid/$SEC_LABEL" || return 1
-  fi
-  rm -f "$dir/$SEC_LABEL.plist" || return 1
-  echo "removed $dir/$SEC_LABEL.plist (security.enabled is false)"
-}
-
 install_launchd() {
   local label dir uid
   launchd_prepare || return $?
@@ -464,7 +388,6 @@ install_launchd() {
   dir="$(launchd_dir)"
   uid="$(id -u)" || return 1
   mkdir -p "$dir" || return 1
-  retire_security_launchd "$dir" "$uid" || return 1
   team_state_dir >/dev/null || return 1
   for label in "${LAUNCHD_LABELS[@]}"; do
     write_file "$dir/$label.plist" launchd "$label" || return 1
@@ -480,8 +403,7 @@ remove_launchd() {
   need_cmd launchctl || return 1
   dir="$(launchd_dir)"
   uid="$(id -u)" || return 1
-  for label in "${LAUNCHD_LABELS[@]}" "$SEC_LABEL"; do
-    [ "$label" != "$SEC_LABEL" ] || [ "$SEC_ON" = true ] || [ -e "$dir/$label.plist" ] || continue
+  for label in "${LAUNCHD_LABELS[@]}"; do
     if launchd_loaded "$label"; then
       run_checked "launchctl bootout $label" launchctl bootout "gui/$uid/$label" || return 1
     fi
@@ -524,11 +446,6 @@ print_cron() {
 $fields TEAM_CONFIG_DIR=$CONFIG_DIR /usr/bin/env bash -lc '$BIN_DIR/team-dispatch'
 # do-no-work team librarian (daily at $AT)
 $(minute_of) $(hour_of) * * * TEAM_CONFIG_DIR=$CONFIG_DIR /usr/bin/env bash -lc '$BIN_DIR/team-librarian'
-EOF
-  [ "$SEC_ON" = true ] || return 0
-  cat <<EOF
-# do-no-work team security auditor (weekly on $SEC_WEEKDAY at $SEC_AT)
-$(sec_minute) $(sec_hour) * * $(sec_dow) TEAM_CONFIG_DIR=$CONFIG_DIR /usr/bin/env bash -lc '$BIN_DIR/team-security'
 EOF
 }
 

@@ -30,7 +30,7 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 | `reviewer` | `team-dispatch`, only in repos with no CI review | One review comment on the new PR | none |
 | `librarian` | Nightly timer ([`team-librarian`](scripts.md#team-librarian)) | Files the lessons from yesterday's merged PRs under `lessons/` in your private config repo | none |
 | `miner` | By hand or a weekly timer you add ([`team-miner`](scripts.md#team-miner)) | Groups the week's corrections into classes. No tools; the script files the draft issues | none |
-| `security` | By hand or the weekly timer `security.enabled` adds ([`team-security`](scripts.md#team-security)) | Reads one repo clone with Read, Grep and Glob and returns findings as JSON. The script reports them | none |
+| `security` | By hand or a weekly timer you add ([`team-security`](scripts.md#team-security)) | Reads one repo clone with Read, Grep and Glob and returns findings as JSON. The script reports them | none |
 
 Agent cards: [`chief`, `chief-answer`, `eng`, `librarian`, `miner`, `security`](skills.md#agents).
 
@@ -141,7 +141,7 @@ Run `team-miner --dry-run` to see the candidate counts and trust numbers without
 
 ## Security auditor
 
-Reviews are per PR; nothing looks at a whole repo. [`team-security`](scripts.md#team-security) is a weekly, read-only audit of every in-scope repo (same scope as the dispatcher and miner: allow and deny lists, the `claude-team` topic, never the engine or the private config repo). It is off by default: set `security.enabled` to true in `config.json` and run `team-schedule install`.
+Reviews are per PR; nothing looks at a whole repo. [`team-security`](scripts.md#team-security) is a weekly, read-only audit of every in-scope repo (same scope as the dispatcher and miner: allow and deny lists, the `claude-team` topic, never the engine or the private config repo). Run it by hand or from a timer you add.
 
 1. **Clone, read-only.** A shallow clone of the default branch into a scratch directory; the head SHA is recorded.
 2. **Scanners, no tokens.** `gitleaks` on the tree and on bounded history, `osv-scanner` on lockfiles, `semgrep` only with a local ruleset in `security.semgrep_rules` (never `--config auto`, which fetches rules). A scanner that is not installed is listed as `not installed` in the run report, the record and `team-status`; it never fails the run. An installed scanner that errors does.

@@ -6,7 +6,7 @@ _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"enabled":false,"weekday":"sun","at":"03:30","report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -30,10 +30,7 @@ def knowledge_problems:
 def sbad($k; ok; $why): select(has($k) and (.[$k] | ok | not)) | "security.\($k) \($why)";
 def security_problems:
   if type != "object" then "security must be an object" else (
-    (keys_unsorted[] | select(. as $k | ["enabled","weekday","at","report_dir","semgrep_rules","history_commits","scan_timeout_seconds","model_timeout_seconds"] | any(.[]; . == $k) | not) | "security.\(.) is not a known key"),
-    sbad("enabled"; type == "boolean"; "must be true or false"),
-    sbad("weekday"; . as $w | ["mon","tue","wed","thu","fri","sat","sun"] | any(.[]; . == $w); "must be one of mon, tue, wed, thu, fri, sat, sun"),
-    sbad("at"; type == "string" and test("^([01][0-9]|2[0-3]):[0-5][0-9]$"); "must be a HH:MM time"),
+    (keys_unsorted[] | select(. as $k | ["report_dir","semgrep_rules","history_commits","scan_timeout_seconds","model_timeout_seconds"] | any(.[]; . == $k) | not) | "security.\(.) is not a known key"),
     sbad("report_dir"; type == "string" and test("^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$") and (split("/") | all(.[]; . != ".." and . != ".")); "must be a relative directory inside the config repo, without .. segments"),
     sbad("semgrep_rules"; type == "string" and (. == "" or test("\\A(/|~/)[^\\n]*[^/\\n][^\\n]*\\z")); "must be an absolute or ~/ path, or empty"),
     sbad("history_commits"; type == "number" and . == floor and . >= 1 and . <= 5000; "must be an integer from 1 to 5000"),

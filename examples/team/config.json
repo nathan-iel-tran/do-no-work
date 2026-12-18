@@ -27,9 +27,6 @@
   "chief_answers": true,
   "chief_answer_seconds": 300,
   "security": {
-    "enabled": false,
-    "weekday": "sun",
-    "at": "03:30",
     "report_dir": "security",
     "semgrep_rules": "",
     "history_commits": 200,

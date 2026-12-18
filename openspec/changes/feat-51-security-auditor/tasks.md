@@ -19,8 +19,8 @@
 - [x] 3.2 Tests: disclosure (public repo never gets an issue or comment, report in the config repo, withheld when it is not private, DM counts only; private issue has `security` and never `ready`, neutralised text; DM on high)
 - [x] 3.3 Implement the ledger, issue and comment filing, report, DM and run record
 
-## 4. Status and schedule
-- [x] 4.1 Tests: `team-status` security line; `team-schedule` security units when enabled and none when off, retire when disabled
+## 4. Status
+- [x] 4.1 Tests: `team-status` security line
 - [x] 4.2 Implement both
 
 ## 5. Docs and checks
