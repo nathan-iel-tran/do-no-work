@@ -1,8 +1,8 @@
 # PLAN
 
 ## Current State
-- Phase: software team (feat-36, feat-37, feat-39, feat-41) merged; feat-52 mechanic (`team-mechanic build` drafts new engineer roles, `repair` fixes failing bots; always a PR only the owner merges) in review
-- Next: merge feat-50 first, then rebase feat-52 onto it and drop its `team_roles_validate` copy in `bin/team-lib.sh`; then merge feat-52
+- Phase: software team (feat-36, feat-37, feat-39, feat-41, feat-45, feat-49) merged; feat-42 correction miner, feat-46 (chief knowledge) and feat-52 mechanic (`team-mechanic build` drafts new engineer roles, `repair` fixes failing bots; always a PR only the owner merges) in review
+- Next: merge feat-50 first, then rebase feat-52 onto it and drop its `team_roles_validate` copy in `bin/team-lib.sh`; merge feat-46 and feat-42, archive feat-37, then feat-39, then feat-41; `team-schedule install` on the host, run `team-miner --dry-run` once and file the first `ready` issue
 - Blocked: nothing
 
 ## Outcome

@@ -39,8 +39,8 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`stop-gate`](hooks.md#stop-gate) | Refuse to stop while the fast check fails or edited files have new tsc or ruff errors |
 | [`post-pr-create`](hooks.md#post-pr-create) | Tell the session how the new PR gets reviewed |
 | [`flip-todo-on-merge`](hooks.md#flip-todo-on-merge) | Tick the matching TODO.md line after a merge |
-| [`team-chief-context`](hooks.md#team-chief-context) | Load the team config, chief notes and issue board into a `chief` session |
-| [`team-mechanic-write-guard`](hooks.md#team-mechanic-write-guard) | Deny a mechanic write outside `claude/agents/`, `examples/team/`, `docs/`, `openspec/changes/`, `tests/` and any Bash off its test and validate list |
+| [`team-chief-context`](hooks.md#team-chief-context) | Load the team config, chief notes and issue board into a `chief` session, and create any missing team label in scope repos |
+| [`team-mechanic-write-guard`](hooks.md#team-mechanic-write-guard) | Deny a mechanic write outside its role's own files, new tests and docs (build) or `bin/`, agents, docs, tests (repair), and any Bash but `openspec validate` |
 | [`team-chief-write-guard`](hooks.md#team-chief-write-guard) | Deny a chief edit outside `knowledge.write_paths` and any Bash command off its short list |
 | [`team-chief-after-write`](hooks.md#team-chief-after-write) | Run `knowledge.after_write` after a chief edit and surface a failure |
 | [`team-context-budget`](hooks.md#team-context-budget) | Tell an unattended engineer to hand off at the context budget |
