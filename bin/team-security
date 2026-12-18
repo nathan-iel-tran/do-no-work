@@ -239,6 +239,8 @@ setup_run() {
   SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/team-security.XXXXXX")" || exit 1
   trap cleanup EXIT
   : >"$SCRATCH/errors.txt"
+  printf '[extend]\nuseDefault = true\n' >"$SCRATCH/gitleaks.toml"
+  GL_TRUSTED=(--config "$SCRATCH/gitleaks.toml" --gitleaks-ignore-path /dev/null --ignore-gitleaks-allow)
   : >"$SCRATCH/scan.tsv"
   : >"$SCRATCH/findings.ndjson"
   : >"$SCRATCH/audited.tsv"
@@ -409,9 +411,9 @@ run_gitleaks() {
   for kind in tree history; do
     rc=0
     if [ "$kind" = tree ]; then
-      bounded "$SCAN_TIMEOUT" gitleaks detect --no-git --redact --no-banner --exit-code 0 --source "$dir" --report-format json --report-path "$SCRATCH/gl-$kind.json" >/dev/null 2>"$SCRATCH/gl.err" || rc=$?
+      bounded "$SCAN_TIMEOUT" gitleaks detect "${GL_TRUSTED[@]}" --no-git --redact --no-banner --exit-code 0 --source "$dir" --report-format json --report-path "$SCRATCH/gl-$kind.json" >/dev/null 2>"$SCRATCH/gl.err" || rc=$?
     else
-      bounded "$SCAN_TIMEOUT" gitleaks detect --redact --no-banner --exit-code 0 --log-opts="--max-count=$HIST" --source "$dir" --report-format json --report-path "$SCRATCH/gl-$kind.json" >/dev/null 2>"$SCRATCH/gl.err" || rc=$?
+      bounded "$SCAN_TIMEOUT" gitleaks detect "${GL_TRUSTED[@]}" --redact --no-banner --exit-code 0 --log-opts="--max-count=$HIST" --source "$dir" --report-format json --report-path "$SCRATCH/gl-$kind.json" >/dev/null 2>"$SCRATCH/gl.err" || rc=$?
     fi
     if [ "$rc" -ne 0 ]; then
       step_error "$repo" "gitleaks ($kind)" "$rc" "$SCAN_TIMEOUT" "$(head -c 200 "$SCRATCH/gl.err" | tr '\n' ' ')"
@@ -524,7 +526,7 @@ gitleaks_hits() {
     echo '[]'
     return 0
   }
-  bounded "$SCAN_TIMEOUT" gitleaks detect --no-git --redact --no-banner --exit-code 0 --source "$dir" --report-format json --report-path "$SCRATCH/ev.json" >/dev/null 2>"$SCRATCH/gl.err" || rc=$?
+  bounded "$SCAN_TIMEOUT" gitleaks detect "${GL_TRUSTED[@]}" --no-git --redact --no-banner --exit-code 0 --source "$dir" --report-format json --report-path "$SCRATCH/ev.json" >/dev/null 2>"$SCRATCH/gl.err" || rc=$?
   [ "$rc" -eq 0 ] || return 1
   [ -s "$SCRATCH/ev.json" ] || echo '[]' >"$SCRATCH/ev.json"
   jq -c '[.[]? | .File | split("/") | last | sub("[.]txt$"; "") | tonumber]' "$SCRATCH/ev.json"

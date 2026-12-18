@@ -373,6 +373,8 @@ jq -n --arg c "$CANARY" '[{RuleID: "generic-api-key", File: "old.env", StartLine
 run_sec
 check "gitleaks runs on the tree without git" file_has "$FAKE_DIR/gitleaks.log" "--no-git"
 check "gitleaks redacts" file_has "$FAKE_DIR/gitleaks.log" "--redact"
+check "gitleaks never trusts the repo's own config" file_has "$FAKE_DIR/gitleaks.log" "detect --config "
+check "gitleaks ignores the repo's ignore file and allow comments" file_has "$FAKE_DIR/gitleaks.log" "--gitleaks-ignore-path /dev/null --ignore-gitleaks-allow"
 check "the history scan is bounded by history_commits" file_has "$FAKE_DIR/gitleaks.log" "--log-opts=--max-count=200"
 check "tree and history secrets are two high findings" jqt '.findings.high == 2' "$(record)"
 check "they make one issue for the class" eq "$(created)" 1
