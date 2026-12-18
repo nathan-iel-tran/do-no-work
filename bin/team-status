@@ -14,8 +14,7 @@
 #   runs (all with --all), newest first within each group; a run whose chief_log has entries
 #   shows answered=N escalated=M; then a questions line (open and asked) when any run asked,
 #   a chief line (answered and escalated in the last 7 days) when any run has chief_log
-#   entries, then the last librarian night, then the last weekly security run (findings by
-#   severity, new findings, scanners missing, errors)
+#   entries, then the last librarian night
 #   age: time since start for a running run, since the end for the rest
 #   --json  print the records as one array, each with an "alive" boolean
 #
