@@ -662,12 +662,16 @@ run_sec o/app
 check "a hung clone times out" jqt '.errors | any(contains("clone") and contains("timed out after 1s"))' "$SEC/single/2026-12-16-o__app.json"
 new_world
 mkdir "$TMP/timeout.off"
-mv "$TMP"/tools/*timeout "$TMP/timeout.off/"
+for t in timeout gtimeout; do
+  [ ! -e "$TMP/tools/$t" ] || mv "$TMP/tools/$t" "$TMP/timeout.off/"
+done
 touch "$FAKE_DIR/claude-hang"
 cfg '. + {security: {model_timeout_seconds: 1}}'
 run_sec o/app
 check "without a timeout binary the fallback still bounds the pass" jqt '.errors | any(contains("timed out after 1s"))' "$SEC/single/2026-12-16-o__app.json"
-mv "$TMP"/timeout.off/* "$TMP/tools/"
+for t in timeout gtimeout; do
+  [ ! -e "$TMP/timeout.off/$t" ] || mv "$TMP/timeout.off/$t" "$TMP/tools/"
+done
 rm -r "$TMP/timeout.off"
 
 echo "-- records, log and lock"
