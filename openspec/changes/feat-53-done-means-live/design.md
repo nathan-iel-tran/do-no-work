@@ -90,6 +90,8 @@ After a second live failure the record is `blocked` with `ship.hold` true. The h
 ## The verifier
 A pass launched through the same plumbing as the existing reviewer pass (`review_pr`: fresh headless `claude -p`, its own run directory, fenced inputs, one bounded process, no tools beyond its list), with its own agent card, `claude/agents/verifier.md`. It is not a new top-level component, timer or command; the dispatcher runs it as a step of the engineer's record. It cannot be the engineer: different agent, fresh context, it never sees the engineer's transcript or `HANDOFF.md`, and it runs in a checkout the dispatcher made, not the engineer's worktree.
 
+**Decision (owner, 18 Dec 2026): the verifier is its own agent card, not a role.** `claude/agents/verifier.md` is a separate card because the reviewer card has no `Bash` and cannot run anything, and widening the reviewer would give every review pass commands it does not need. It reuses the reviewer's launch path (`review_pr` plumbing) instead of adding a component. It is not in feat-50's `roles` registry and is never routed by a `role:` label: it never builds, it only judges a change someone else built.
+
 ### What it gets
 - A checkout made by the dispatcher from its clone cache: the PR head (pre-merge) or the deployed commit (live), detached, under `$TEAM_STATE_DIR/verifier/<key>/head/`; pre-merge also the parent (the merge base with the default branch) under `.../parent/` when the skill can run twice.
 - As fenced untrusted data in the run directory: the approved issue text, the PR body's `## Proof` (the engineer's claim, labelled as a claim to test, not a result), the diff stat and diff (capped), the verify skill's `SKILL.md`.
@@ -238,3 +240,10 @@ Steps: (1) land this change after feat-48; (2) the owner adds `ship` entries for
 
 ## Tests
 New suites with their own fixture and fake `gh` (run list, run view, release create, pr view, pr merge, update-branch, pr comment, issue close), fake `claude` (verifier envelopes: each verdict, prose, extra key, timeout), fake `dnw-verify` and fake `bwrap`: `tests/team_ship_config_test.sh`, `tests/team_ship_verifier_test.sh`, `tests/team_ship_merge_test.sh`, `tests/team_ship_deploy_test.sh`, `tests/team_ship_live_test.sh`, `tests/team_ship_fix_test.sh`, `tests/team_ship_gc_test.sh`, `tests/dnw_verify_live_test.sh`; extensions to `tests/team_status_test.sh`, `tests/team_agents_test.sh` and `tests/dnw_apply_test.sh`. No suite touches the network or the real home; `tests/team_dispatch_test.sh` is not edited.
+
+## Open questions
+Settled: the verifier is its own agent card (see The verifier). Still open:
+1. The engine repo is never dispatched, so its `dnw-apply` entry is inert. Should the team ever build its own engine?
+2. Pre-merge verifier FAIL resumes the author once (matching the live cap). Should red CI, `claude-review` findings or a proof gate failure also resume the author?
+3. `dnw-drive` refuses non-local URLs, so live checks are plain read-only requests in `live.sh`. Should `dnw-drive` allow exactly the configured target, and how should a live target behind authentication be checked without giving the verifier a credential?
+4. Still manual: merge conflicts, changelog ID collisions between concurrent engineers in one repo, repos without CI review never auto-merging, release bumps limited to patch or minor, and screenshots listed by host path instead of uploaded.
