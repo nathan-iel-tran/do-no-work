@@ -110,9 +110,11 @@ check "json: a drive finding is never fail" 'jq -e "all(.[] | select(.detail | s
 
 echo "-- stale copy"
 install_home --copy
+mkdir -p "$home/.claude/skills/backlog/__pycache__"
+echo bytecode > "$home/.claude/skills/backlog/__pycache__/generate.pyc"
 echo '# local edit' >> "$home/.claude/hooks/autonomy-gate.sh"
 snap
 check "stale copy warns" 'has "^warn +installed +~/.claude/hooks/autonomy-gate.sh differs"'
 check "fix suggests --copy" 'has "install.sh --no-deps --copy"'
-check "only the edited file" '[ "$(grep -Ec "^(warn|fail) +installed" <<<"$out")" -eq 1 ]'
+check "only the edited file (bytecode caches are not drift)" '[ "$(grep -Ec "^(warn|fail) +installed" <<<"$out")" -eq 1 ] || { grep -E "^(warn|fail) +installed" <<<"$out" >&2; false; }'
 exit $fail
