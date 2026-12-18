@@ -687,7 +687,8 @@ _TEAM_CHECKS_MAX_BYTES=20000
 
 _TEAM_CHECKS_DEFS='
 def barred: ["rm","sudo","su","doas","curl","wget","ssh","scp","nc","ncat","socat"];
-def wrappers: ["bash","sh","zsh","dash","ksh","env","eval","exec","xargs","nohup","timeout","command","builtin"];
+def shells: ["bash","sh","zsh","dash","ksh"];
+def wrappers: shells + ["env","eval","exec","xargs","nohup","timeout","command","builtin"];
 def listed($l; $x): any($l[]; . == $x);
 def words: split(" ") | map(select(length > 0));
 def cmdtext: sub("^Bash\\("; "") | sub("\\)$"; "") | sub(":\\*$"; "") | sub(" ?\\*$"; "");
@@ -704,6 +705,8 @@ def rule_problem($deny):
       | ($w[0] | split("/") | last) as $p
       | if listed(barred; $p) then "\($r): \($p) is not allowed in a repo rule"
         elif listed(wrappers; $p) and ($w | length) < 2 then "\($r): \($p) needs a literal argument before any wildcard"
+        elif listed(wrappers; $p) and (listed(shells; $p) | not) then "\($r): \($p) runs another command and is not allowed in a repo rule"
+        elif listed(shells; $p) and ($w[1] | startswith("-")) then "\($r): \($p) with an option such as -c runs a command string and is not allowed in a repo rule"
         else ([$deny[] | select(. as $d | overlap($c; $d | cmdtext))] | first // null) as $hit
           | if $hit != null then "\($r): overlaps the deny rule \($hit)" else null end
         end

@@ -109,6 +109,13 @@ done
 for bad in 'Bash(bash:*)' 'Bash(sh:*)' 'Bash(env:*)' 'Bash(xargs:*)' 'Bash(eval:*)' 'Bash(timeout:*)' 'Bash(bash *)'; do
   check "rejects the wrapper with a wildcard $bad" rejects "$(rule_json "$bad")" 'literal argument'
 done
+for bad in 'Bash(bash -c:*)' 'Bash(sh -c:*)' 'Bash(zsh -lc:*)' 'Bash(bash --norc:*)'; do
+  check "rejects the shell option rule $bad" rejects "$(rule_json "$bad")" 'runs a command string'
+done
+for bad in 'Bash(xargs git:*)' 'Bash(env FOO=1:*)' 'Bash(timeout 5 git:*)' 'Bash(nohup make:*)' 'Bash(eval make:*)' 'Bash(command git:*)' 'Bash(exec git:*)'; do
+  check "rejects the command runner rule $bad" rejects "$(rule_json "$bad")" 'runs another command'
+done
+check "a check that runs through timeout is refused" rejects '{"checks":[{"name":"t","run":"timeout 60 make test"}]}' 'runs another command'
 for bad in 'Bash(gh api:*)' 'Bash(gh api repos:*)' 'Bash(gh:*)' 'Bash(gh pr:*)' 'Bash(gh pr merge:*)' 'Bash(gh pr merge --admin:*)' 'Bash(gh issue edit:*)' 'Bash(gh label:*)' 'Bash(git:*)' 'Bash(git push:*)' 'Bash(git push --force:*)' 'Bash(git push --force-with-lease:*)' 'Bash(git push origin main:*)' 'Bash(git push origin master:*)'; do
   check "rejects the deny overlap $bad" rejects "$(rule_json "$bad")" 'overlaps the deny rule'
 done
