@@ -652,6 +652,7 @@ reject "role agent missing" "$(rpatch '.agent = "nope"')" "roles.design.agent"
 reject "role agent with a path" "$(rpatch '.agent = "../x"')" "roles.design.agent"
 reject "role proof other value" "$(rpatch '.proof = "video"')" "roles.design.proof"
 reject "role mcp_servers not an object" "$(rpatch '.mcp_servers = []')" "roles.design.mcp_servers"
+reject "role allowed_tools empty" "$(rpatch '.allowed_tools = []')" "roles.design.allowed_tools"
 reject "role allowed_tools not strings" "$(rpatch '.allowed_tools = [1]')" "roles.design.allowed_tools"
 reject "roles not an object" "$(patch '.roles = []')" "roles"
 for grant in 'Bash(gh pr merge:*)' 'Bash(gh pr merge 5:*)' 'Bash(gh pr merge)' 'Bash(gh pr edit:*)' 'Bash(gh issue edit:*)' 'Bash(gh label create:*)' 'Bash(gh api repos/o/r:*)' 'Bash(gh:*)' 'Bash(gh)' 'Bash' 'Bash(*)' 'Bash(**)' 'Bash(* *)' 'Bash(*:*)' 'Bash(g*)' 'Bash(gh p*)' 'Bash(gh pr:*)' 'Bash(gh pr *)' 'Bash(gh p:*)' 'Bash(gh i:*)' 'Bash(gh issue:*)' 'Bash(gh a *)' 'Bash(git push --force:*)' 'Bash(git push:*)' 'Bash(git push --f:*)' 'Bash()' 'Bash(:*)' 'Bash( *)' 'Bash(npm *:*)' 'Bash(npm run*)' 'Bash(a *b)'; do

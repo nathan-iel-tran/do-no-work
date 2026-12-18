@@ -80,7 +80,7 @@ def role_problems($n):
     (select(has("label") | not) | "roles.\($n).label is required"),
     rbad($n; "agent"; type == "string" and test("^[A-Za-z0-9][A-Za-z0-9._-]*$"); "must be an agent file name without a path or .md"),
     (select(has("label") and .label != "role:\($n)") | "roles.\($n).label must be role:\($n)"),
-    rbad($n; "allowed_tools"; strs and all(.[]; length > 0); "must be an array of non-empty strings"),
+    rbad($n; "allowed_tools"; strs and length > 0 and all(.[]; length > 0); "must be a non-empty array of non-empty strings; omit it to use eng_allowed_tools"),
     (select(has("allowed_tools") and (.allowed_tools | strs)) | .allowed_tools[] | . as $g | grant_problem($deny) as $w | select($w != null) | "roles.\($n).allowed_tools grants \($g), which \($w)"),
     rbad($n; "mcp_servers"; type == "object" and all(.[]; type == "object"); "must be an object of MCP server objects"),
     rbad($n; "proof"; . == null or . == "screenshots"; "must be \"screenshots\" or null")

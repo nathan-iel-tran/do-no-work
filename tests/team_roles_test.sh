@@ -141,6 +141,7 @@ case "${pos[0]:-}" in
       repos/*/issues/*/events)
         k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/issues/([0-9]+)/events$#\1__\2__\3#')"
         [ ! -f "$G/events_fail_$k" ] || die "gh: HTTP 502"
+        [ ! -f "$G/events_fail_claimed_$k" ] || ! grep -qF 'claimed:eng' "$G/calls.log" || die "gh: HTTP 502"
         if [ -f "$G/events/$k.json" ]; then emit "$G/events/$k.json"; else echo '[]'; fi
         ;;
       repos/*/issues/*/comments)
@@ -346,7 +347,7 @@ rename_event() { printf '{"event":"renamed","actor":{"login":"mallory"},"rename"
 
 tick() {
   RC=0
-  "$T/bin/team-dispatch" >/dev/null 2>"$T/err" || RC=$?
+  "$T/bin/team-dispatch" "$@" >/dev/null 2>"$T/err" || RC=$?
   ERR="$(cat "$T/err")"
 }
 
@@ -462,6 +463,21 @@ wait_run o__app__1
 check "defaults: default tools" has "$(args_of designer)" 'Bash(npm:*)'
 check "defaults: no mcp flag" lacks "$(args_of designer)" '--mcp-config'
 check "defaults: no strict mcp flag" lacks "$(args_of designer)" '--strict-mcp-config'
+
+echo "-- roles: allowed_tools fallback"
+new_env
+write_cfg "$(jq -c --argjson r "{\"design\": $(jq -c 'del(.allowed_tools, .mcp_servers, .proof)' <<<"$DESIGN")}" '. + {roles: $r, eng_allowed_tools: ["Read", "Bash(git:*)"]}' <<<"$BASE")"
+role_issue ready,role:design role:design=alice
+tick
+wait_run o__app__1
+check "omitted allowed_tools: uses eng_allowed_tools" has "$(args_of designer)" 'Read Bash(git:*)'
+check "omitted allowed_tools: not the built-in defaults" lacks "$(args_of designer)" 'Bash(npm:*)'
+
+new_env
+write_cfg "$(jq -c --argjson r "{\"design\": $(jq -c '.allowed_tools = []' <<<"$DESIGN")}" '. + {roles: $r}' <<<"$BASE")"
+role_issue ready,role:design role:design=alice
+tick
+check "empty allowed_tools: config rejected, no run" eq "$(nclaude designer)$(nclaude eng)" 00
 
 echo "-- routing: eng stays the default"
 new_env
@@ -623,6 +639,27 @@ proof_case "empty image url blocked" '"screenshots"' $'## Proof\n![a]()\n\n## Le
 proof_case "empty img src blocked" '"screenshots"' $'## Proof\n<img src="">\n\n## Lessons\n- x' blocked
 proof_case "javascript image url blocked" '"screenshots"' $'## Proof\n![a](javascript:alert(1))\n\n## Lessons\n- x' blocked
 proof_case "scheme-only url blocked" '"screenshots"' $'## Proof\n![a](https://)\n\n## Lessons\n- x' blocked
+proof_case "mixed fences: tilde around a backtick line blocked" '"screenshots"' $'## Proof\n~~~\n```\n![a](https://example.com/a.png)\n~~~\n\n## Lessons\n- x' blocked
+proof_case "mixed fences: backtick around a tilde line blocked" '"screenshots"' $'## Proof\n```\n~~~\n![a](https://example.com/a.png)\n```\n\n## Lessons\n- x' blocked
+proof_case "four-backtick fence around a three-backtick line blocked" '"screenshots"' $'## Proof\n````\n```\n![a](https://example.com/a.png)\n````\n\n## Lessons\n- x' blocked
+proof_case "longer closing fence closes" '"screenshots"' $'## Proof\n```\ncode\n`````\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_case "shorter closing fence does not close" '"screenshots"' $'## Proof\n````\ncode\n```\n![a](https://example.com/a.png)\n````\n\n## Lessons\n- x' blocked
+proof_case "unclosed fence runs to the end" '"screenshots"' $'## Proof\n```\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_case "indented code block blocked" '"screenshots"' $'## Proof\n\n    ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_case "tab indented code block blocked" '"screenshots"' $'## Proof\n\n\t![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_case "indented line continuing a paragraph is an image" '"screenshots"' $'## Proof\nafter:\n    ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_case "inline code span blocked" '"screenshots"' $'## Proof\n`![a](https://example.com/a.png)`\n\n## Lessons\n- x' blocked
+proof_case "double-backtick span blocked" '"screenshots"' $'## Proof\n``a ` ![a](https://example.com/a.png)``\n\n## Lessons\n- x' blocked
+proof_case "multi-line code span blocked" '"screenshots"' $'## Proof\n`text\n![a](https://example.com/a.png)\ntext`\n\n## Lessons\n- x' blocked
+proof_case "unmatched backtick is literal and the image counts" '"screenshots"' $'## Proof\n`oops ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_case "image next to a code span counts" '"screenshots"' $'## Proof\nrun `npm test` ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_case "image in a blockquote fence blocked" '"screenshots"' $'## Proof\n> ```\n> ![a](https://example.com/a.png)\n> ```\n\n## Lessons\n- x' blocked
+proof_case "image in a list fence blocked" '"screenshots"' $'## Proof\n- ```\n  ![a](https://example.com/a.png)\n  ```\n\n## Lessons\n- x' blocked
+proof_case "image in a pre block blocked" '"screenshots"' $'## Proof\n<pre><img src="https://example.com/a.png"></pre>\n\n## Lessons\n- x' blocked
+proof_case "image in a multiline pre block blocked" '"screenshots"' $'## Proof\n<pre>\n<img src="https://example.com/a.png">\n</pre>\n\n## Lessons\n- x' blocked
+proof_case "image in an html code tag blocked" '"screenshots"' $'## Proof\n<code>![a](https://example.com/a.png)</code>\n\n## Lessons\n- x' blocked
+proof_case "image after a closed pre block passes" '"screenshots"' $'## Proof\n<pre>x</pre>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_case "image after a closed tilde fence passes" '"screenshots"' $'## Proof\n~~~\ncode\n~~~\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
 proof_case "null proof needs no image" null $'## Proof\nit works\n\n## Lessons\n- x' pr
 new_env
 roles_cfg "{\"design\": $DESIGN}"
@@ -645,6 +682,63 @@ tick
 check "proof gate: role gone from config blocks" eq "$(rec o__app__1 .status)" blocked
 check "proof gate: role gone reason" has "$(rec o__app__1 .reason)" 'no longer configured'
 check "proof gate: role gone needs-human" has "$(labels_of o/app 1)" needs-human
+
+echo "-- role setup failures and cleanup"
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+role_issue ready,role:design role:design=alice
+: >"$FAKE/gh/events_fail_claimed_o__app__1"
+tick
+check "events failure after the claim: no run" eq "$(nclaude designer)$(nclaude eng)" 00
+check "events failure after the claim: blocked" eq "$(rec o__app__1 .status)" blocked
+check "events failure after the claim: reason" has "$(rec o__app__1 .reason)" 'cannot read the issue events'
+check "events failure after the claim: needs-human" has "$(labels_of o/app 1)" needs-human
+
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+role_issue ready,role:design role:design=alice
+FAKE_CLAUDE_MODE=handoff
+export FAKE_CLAUDE_MODE
+tick
+wait_run o__app__1
+roles_cfg '{}'
+tick
+check "role removed before a handoff resume: no second run" eq "$(nclaude designer)$(nclaude eng)" 10
+check "role removed before a handoff resume: failed" eq "$(rec o__app__1 .status)" failed
+check "role removed before a handoff resume: reason" has "$(rec o__app__1 .reason)" 'no longer configured'
+unset FAKE_CLAUDE_MODE
+
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+role_issue ready,role:design role:design=alice
+FAKE_CLAUDE_MODE=question
+export FAKE_CLAUDE_MODE
+asked
+check "question parked before the role is removed" eq "$(rec o__app__1 .status)" question
+roles_cfg '{}'
+set_labels o/app 1 ready
+add_events o/app 1 alice
+tick
+check "role removed before an answer resume: no second run" eq "$(nclaude designer)$(nclaude eng)" 10
+check "role removed before an answer resume: failed" eq "$(rec o__app__1 .status)" failed
+check "role removed before an answer resume: reason" has "$(rec o__app__1 .reason)" 'no longer configured'
+unset FAKE_CLAUDE_MODE
+
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+role_issue ready,role:design role:design=alice
+add_pr o/app 34 "$IMG"
+tick
+wait_run o__app__1
+tick
+mcp="$TEAM_STATE_DIR/runs/o__app__1.mcp.json"
+check "gc: designer mcp file exists while the issue is open" test -f "$mcp"
+tick --gc
+check "gc: mcp file kept for an open issue" test -f "$mcp"
+set_issue_state o/app 1 CLOSED
+tick --gc
+check "gc: record dropped" test ! -e "$TEAM_STATE_DIR/runs/o__app__1.json"
+check "gc: mcp file removed" test ! -e "$mcp"
 
 echo
 echo "$pass ok, $fail FAIL"

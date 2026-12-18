@@ -377,26 +377,84 @@ review_pr() {
 
 proof_section() {
   awk '
-/^ ? ? ?(```|~~~)/ { fence = !fence; next }
-fence { next }
-/^## / { p = ($0 ~ /^## Proof[ \t\r]*$/); next }
-!p { next }
+function strip_prefix(l) {
+  while (match(l, /^ ? ? ?> ?/)) l = substr(l, RLENGTH + 1)
+  if (match(l, /^ ? ? ?([-*+]|[0-9]+[.)])[ \t]+/)) l = substr(l, RLENGTH + 1)
+  sub(/^ ? ? ?/, "", l)
+  return l
+}
+function strip_spans(t,    out, i, n, c, k, m, ok) {
+  out = ""
+  while (length(t) > 0) {
+    c = substr(t, 1, 1)
+    if (c == "\\") { out = out substr(t, 1, 2); t = substr(t, 3); continue }
+    if (c != "`") { out = out c; t = substr(t, 2); continue }
+    n = 0
+    while (substr(t, n + 1, 1) == "`") n++
+    k = n + 1
+    ok = 0
+    while (k <= length(t)) {
+      if (substr(t, k, 1) != "`") { k++; continue }
+      m = 0
+      while (substr(t, k + m, 1) == "`") m++
+      if (m == n) { ok = 1; break }
+      k += m
+    }
+    if (ok) { t = substr(t, k + n); out = out " " }
+    else { out = out substr(t, 1, n); t = substr(t, n + 1) }
+  }
+  return out
+}
+function flush() {
+  if (para != "") print strip_spans(para)
+  para = ""
+}
+function strip_html(l,    low, i, j, rest, d) {
+  for (d = 1; d <= 3; d++) {
+    low = tolower(l)
+    if (open_[d]) {
+      j = index(low, close_[d])
+      if (j == 0) return ""
+      l = substr(l, j + length(close_[d]))
+      open_[d] = 0
+      return strip_html(l)
+    }
+    i = index(low, start_[d])
+    if (i > 0) {
+      rest = tolower(substr(l, i + length(start_[d])))
+      j = index(rest, close_[d])
+      if (j == 0) { l = substr(l, 1, i - 1); open_[d] = 1; return l }
+      l = substr(l, 1, i - 1) substr(l, i + length(start_[d]) + j - 1 + length(close_[d]))
+      return strip_html(l)
+    }
+  }
+  return l
+}
+BEGIN { start_[1] = "<!--"; close_[1] = "-->"; start_[2] = "<pre"; close_[2] = "</pre>"; start_[3] = "<code"; close_[3] = "</code>" }
 {
   line = $0
-  if (cm) {
-    j = index(line, "-->")
-    if (j == 0) next
-    line = substr(line, j + 3)
-    cm = 0
+  sub(/\r$/, "", line)
+  st = strip_prefix(line)
+  if (fch != "") {
+    run = st
+    sub(/[ \t]+$/, "", run)
+    if (run ~ /^(```+|~~~+)$/ && substr(run, 1, 1) == fch && length(run) >= flen) fch = ""
+    next
   }
-  while ((i = index(line, "<!--")) > 0) {
-    rest = substr(line, i + 4)
-    j = index(rest, "-->")
-    if (j == 0) { line = substr(line, 1, i - 1); cm = 1; break }
-    line = substr(line, 1, i - 1) substr(rest, j + 3)
+  if (match(st, /^(```+|~~~+)/)) {
+    c = substr(st, 1, 1)
+    n = RLENGTH
+    rest = substr(st, n + 1)
+    if (c != "`" || index(rest, "`") == 0) { flush(); fch = c; flen = n; next }
   }
-  print line
-}' "$1"
+  if (line ~ /^[ \t]*$/) { flush(); next }
+  if (para == "" && line ~ /^(    |\t)/) next
+  if (line ~ /^## /) { flush(); p = (line ~ /^## Proof[ \t]*$/); next }
+  if (!p) next
+  line = strip_html(line)
+  para = (para == "" ? line : para " " line)
+}
+END { flush() }' "$1"
 }
 
 proof_has_image() {
@@ -1317,7 +1375,7 @@ role_setup() {
     cfg="$(jq -c --arg r "$role" '.roles[$r] // empty' <<<"$TEAM_CFG")" || { FAIL_REASON="cannot read role $role"; return 1; }
     [ -n "$cfg" ] || { FAIL_REASON="role $role is no longer configured"; return 1; }
     ROLE_AGENT="$(jq -r '.agent' <<<"$cfg")"
-    ROLE_TOOLS="$(jq -r --arg d "$ROLE_TOOLS" '(.allowed_tools // empty | join(" ")) // $d' <<<"$cfg")"
+    ROLE_TOOLS="$(jq -r --arg d "$ROLE_TOOLS" 'if (.allowed_tools // []) | length > 0 then .allowed_tools | join(" ") else $d end' <<<"$cfg")"
     role_mcp "$cfg" "$key" || return 1
   fi
   [ -n "$ROLE_TOOLS" ] || ROLE_TOOLS="$DEFAULT_TOOLS"
