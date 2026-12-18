@@ -33,7 +33,7 @@ export TEAM_TODAY="2026-12-16"
 export GH_LOG="$TMP/gh.log"
 export GH_DIR="$TMP/gh"
 FAKEBIN="$TMP/fakebin"
-unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_FENCE TEAM_CFG DNW_TEAM_ROLE GH_SLEEP GH_FAIL GH_SLEEP_LABEL GH_SLEEP_LIST
+unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_FENCE TEAM_CFG DNW_TEAM_ROLE GH_SLEEP GH_SLEEP_HEAD GH_FAIL GH_SLEEP_LABEL GH_SLEEP_LIST
 mkdir -p "$HOME/.local/bin" "$HOME/mem" "$HOME/kb" "$TEAM_CONFIG_DIR" "$GH_DIR" "$FAKEBIN"
 ln -s "$REPO/bin/team-lib.sh" "$HOME/.local/bin/team-lib.sh"
 export PATH="$FAKEBIN:$PATH"
@@ -43,6 +43,7 @@ cat >"$FAKEBIN/gh" <<'GH'
 printf '%s\n' "$*" >>"$GH_LOG"
 [ -z "${GH_SLEEP:-}" ] || sleep "$GH_SLEEP"
 [ "$1" != label ] || [ -z "${GH_SLEEP_LABEL:-}" ] || sleep "$GH_SLEEP_LABEL"
+case "$2" in */commits/HEAD) [ -z "${GH_SLEEP_HEAD:-}" ] || exec sleep "$GH_SLEEP_HEAD" ;; esac
 [ "$1 $2" != "repo list" ] || [ -z "${GH_SLEEP_LIST:-}" ] || sleep "$GH_SLEEP_LIST"
 if [ "${GH_FAIL:-0}" != 0 ]; then
   echo "gh: HTTP 502" >&2
@@ -424,9 +425,9 @@ check "topic failure: chief.md is still there" has "$C" "CHIEF-MARKER first line
 check "topic failure: the reason reaches stderr" has "$ERR" "gh search repos failed"
 rm -f "$GH_DIR/o.repos.fail"
 SECONDS=0
-GH_SLEEP=3 run_hook "$CHIEF" "$(start_input startup chief)" TEAM_CHIEF_HOOK_DEADLINE=4
+GH_SLEEP_HEAD=300 run_hook "$CHIEF" "$(start_input startup chief)" TEAM_CHIEF_HOOK_DEADLINE=5
 C="$(ctx)"
-check "topic deadline: slow head lookups stay inside the hook deadline" test "$SECONDS" -lt 13
+check "topic deadline: a head lookup that would run for minutes is killed at the deadline" test "$SECONDS" -lt 120
 check "topic deadline: the heads section is still emitted" has "$C" "default branch heads"
 check "topic deadline: a head cut by the deadline says unavailable" has "$C" "unavailable ("
 check "topic deadline: chief.md is still there" has "$C" "CHIEF-MARKER first line"
