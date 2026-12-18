@@ -1,8 +1,8 @@
 # PLAN
 
 ## Current State
-- Phase: software team (feat-36, feat-37, feat-39, feat-41) merged; feat-42 correction miner, feat-45 (chief answers), feat-46 (chief knowledge lookup) and feat-48 (repo-declared checks, allowlist, sandboxes; proof gate stacked) in review
-- Next: merge feat-42 and feat-45, archive feat-37, then feat-39, then feat-41, then the review-policy receipt rule after feat-40; `team-schedule install` on the host, run `team-miner --dry-run` once and file the first `ready` issue
+- Phase: software team (feat-36, feat-37, feat-39, feat-41, feat-45) merged; feat-42 correction miner, feat-46 (chief knowledge), feat-49 (chief creates labels, stops asking) and feat-48 (repo-declared checks, allowlist, sandboxes; proof gate stacked) in review
+- Next: merge feat-49, feat-46 and feat-42, archive feat-37, then feat-39, then feat-41, then the review-policy receipt rule after feat-40; `team-schedule install` on the host, run `team-miner --dry-run` once and file the first `ready` issue
 - Blocked: nothing
 
 ## Outcome

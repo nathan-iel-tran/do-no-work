@@ -59,7 +59,7 @@ check_one_file() {
   elif [ -L "$dst" ]; then
     if [ "$(readlink "$dst")" = "$src" ]; then return 1; fi
     emit warn installed "$TILDE/$short links to $(readlink "$dst"), not the $origin" "$fix"
-  elif diff -rq -x node_modules "$src" "$dst" >/dev/null 2>&1; then
+  elif diff -rq -x node_modules -x __pycache__ "$src" "$dst" >/dev/null 2>&1; then
     return 1
   else
     emit warn installed "$TILDE/$short differs from the $origin (stale copy)" "$fix --copy"
