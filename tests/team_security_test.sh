@@ -336,6 +336,18 @@ run_sec
 check "a failed repo list fails the run" eq "$RC" 1
 check "the failure is recorded" jqt '.status == "failed"' "$(record)"
 check "the failure is notified" file_has "$FAKE_DIR/notify.log" "security:"
+new_world
+mkdir -p "$SEC/lock"
+sleep 30 &
+live=$!
+echo "$live" >"$SEC/lock/pid"
+printf '{"date":"2026-12-16","status":"running","pid":%s}\n' "$live" >"$SEC/2026-12-16.json"
+touch "$FAKE_DIR/fail-repo-list"
+run_sec
+check "a failure before the lock exits 1" eq "$RC" 1
+check "a failure before the lock leaves the live run's record alone" jqt '.status == "running"' "$SEC/2026-12-16.json"
+kill "$live" 2>/dev/null || true
+wait "$live" 2>/dev/null || true
 
 echo "-- missing scanners"
 new_world

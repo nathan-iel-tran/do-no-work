@@ -184,7 +184,9 @@ fail() {
   note "security: $*"
   if [ "$DRY_RUN" -eq 0 ]; then
     notify "security: $*"
-    write_record failed "$*" || team_log "warning: could not write the run record for $RUN_DAY"
+    if [ "$LOCK_HELD" -eq 1 ] || ! lock_live; then
+      write_record failed "$*" || team_log "warning: could not write the run record for $RUN_DAY"
+    fi
   fi
   exit 1
 }
