@@ -3,21 +3,12 @@
 
 LIB="$HOME/.local/bin/team-lib.sh"
 TAIL_LINES=50
-MARKER_REL=".claude/team/budget-warned"
+MARKER_NAME="budget-warned"
 
 warn() { echo "team-context-budget: $*" >&2; }
 
 input_field() {
   jq -r --arg f "$1" 'if type == "object" then (.[$f] // "") else "" end' <<<"$2"
-}
-
-worktree_root() {
-  local out
-  if ! out="$(git -C "$1" rev-parse --show-toplevel 2>&1)"; then
-    warn "cannot find the git worktree for $1: $out"
-    return 1
-  fi
-  printf '%s\n' "$out"
 }
 
 load_config() {
@@ -57,35 +48,37 @@ at_budget() {
 
 handoff_message() {
   local total="$1" window="$2" pct=$(($1 * 100 / $2))
-  printf 'Context budget reached: %s of %s tokens (%s%%). Hand off now. Commit your work in progress, write .claude/HANDOFF.md (first line "commit: <sha>", then done, next, open questions), write .claude/team/result.json as {"status":"handoff"}, then stop. Do not compact and do not start anything new.' \
-    "$total" "$window" "$pct"
+  printf 'Context budget reached: %s of %s tokens (%s%%). Hand off now. Commit your work in progress, write %s/HANDOFF.md (first line "commit: <sha>", then done, next, open questions), write %s/result.json as {"status":"handoff"}, then stop. Do not compact and do not start anything new.' \
+    "$total" "$window" "$pct" "$DNW_TEAM_IO" "$DNW_TEAM_IO"
 }
 
 mark_warned() {
-  local marker="$1/$MARKER_REL" err
-  if ! err="$({ mkdir -p "$1/.claude/team" && printf '%s\n' "$2" >"$marker"; } 2>&1)"; then
+  local marker="$DNW_TEAM_IO/$MARKER_NAME" err
+  if ! err="$({ mkdir -p "$DNW_TEAM_IO" && printf '%s\n' "$1" >"$marker"; } 2>&1)"; then
     warn "cannot write the budget marker $marker: $err"
   fi
 }
 
 already_warned() {
-  [ -r "$1/$MARKER_REL" ] && [ "$(cat "$1/$MARKER_REL")" = "$2" ]
+  [ -r "$DNW_TEAM_IO/$MARKER_NAME" ] && [ "$(cat "$DNW_TEAM_IO/$MARKER_NAME")" = "$1" ]
 }
 
 check_budget() {
-  local input="$1" transcript cwd root total ratio window out rc=0
+  local input="$1" transcript total ratio window out rc=0
   if ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$input"; then
     warn "hook input is not JSON"
     return 0
   fi
   transcript="$(input_field transcript_path "$input")"
-  cwd="$(input_field cwd "$input")"
   if [ -z "$transcript" ]; then
     warn "hook input has no transcript_path"
     return 0
   fi
-  root="$(worktree_root "${cwd:-$PWD}")" || return 0
-  already_warned "$root" "$transcript" && return 0
+  if [ -z "${DNW_TEAM_IO:-}" ]; then
+    warn "DNW_TEAM_IO is not set"
+    return 0
+  fi
+  already_warned "$transcript" && return 0
   load_config || return 0
   if [ ! -r "$transcript" ]; then
     warn "transcript not readable: $transcript"
@@ -108,7 +101,7 @@ check_budget() {
     warn "cannot emit the handoff instruction"
     return 0
   }
-  mark_warned "$root" "$transcript"
+  mark_warned "$transcript"
   printf '%s\n' "$out"
 }
 
