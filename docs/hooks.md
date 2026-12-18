@@ -656,10 +656,10 @@ Confines the headless `mechanic` (run by `team-mechanic`) to its worktree. A gua
 <details>
 <summary>Details and examples</summary>
 
-- Wired in the agent file like the chief's guard, with `DNW_TEAM_ROLE=mechanic` and `|| exit 2`. `team-mechanic` sets `DNW_MECHANIC_ROOT` to the worktree and `DNW_MECHANIC_MODE` to `build` or `repair`; without the root, or with another mode, every call is denied.
-- `Edit`, `Write`, `MultiEdit` and `NotebookEdit`: the canonical path (`..` applied, symlinks followed) must sit, in build mode, under `claude/agents/`, `examples/team/`, `docs/`, `openspec/changes/` or `tests/` of the root, in repair mode under `bin/`, `claude/agents/`, `docs/`, `openspec/changes/`, `tests/` or `changelog.d/` or be `TODO.md`, and in both be `.claude/team/pr-body.md` or `result.json` (repair also `diagnosis.md`). `claude/hooks/`, `.github/`, settings files, `scripts/`, `openspec/specs/` and the private config are outside both.
-- `Read`, `Glob` and `Grep` stay inside the root; a glob with `..` or an absolute pattern outside is denied.
-- `Bash` is one plain command: `bash tests/<name>_test.sh`, `bash tests/run-all.sh` or `./tests/run-all.sh` with an optional `--only <glob>`, or `openspec validate <id|--all> [--strict]`. The parser is the chief guard's.
+- Wired in the agent file like the chief's guard, with `DNW_TEAM_ROLE=mechanic` and `|| exit 2`. `team-mechanic` sets `DNW_MECHANIC_ROOT` to the worktree, `DNW_MECHANIC_IO` to the run directory next to it (`<worktree>.io`, passed to `claude` with `--add-dir`) and `DNW_MECHANIC_MODE` to `build` or `repair`; without the root or the run directory, or with another mode, every call is denied.
+- `Edit`, `Write`, `MultiEdit` and `NotebookEdit`: the canonical path (`..` applied, symlinks followed) must sit, in build mode, be `claude/agents/<role>.md`, `examples/team/roles/<role>.json`, under `openspec/changes/feat-<role>-role/` or a new file under `tests/` or `docs/` (never an existing file), in repair mode under `bin/`, `claude/agents/`, `docs/`, `openspec/changes/`, `tests/` or `changelog.d/` or be `TODO.md`, and in both be `pr-body.md` or `result.json` in the run directory (repair also `diagnosis.md`). `claude/hooks/`, `.github/`, settings files, `scripts/`, `openspec/specs/` and the private config are outside both.
+- `Read`, `Glob` and `Grep` stay inside the root and the run directory; a glob with `..` or an absolute pattern outside is denied.
+- `Bash` is one plain command: `openspec validate <id|--all> [--strict]`. The mechanic cannot run tests, because a test it wrote is code; the script runs them in a sandbox. The parser is the chief guard's.
 - Denies, with a reason, on any failure. Tests: `tests/team_mechanic_test.sh`.
 
 </details>

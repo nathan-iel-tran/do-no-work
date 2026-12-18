@@ -80,11 +80,11 @@ check "an unknown top-level key is rejected" invalid "$(jq -c '. + {extra: 1}' <
 check "invalid JSON is rejected" bash -c '. "$1"; printf "{" >"$2"; ! team_roles_validate "$2" 2>/dev/null' _ "$REPO/bin/team-lib.sh" "$VAL"
 check "a missing file is rejected" bash -c '. "$1"; ! team_roles_validate "$2" 2>/dev/null' _ "$REPO/bin/team-lib.sh" "$TMP/none.json"
 DISPATCH_DENY="$(sed -n "s/^DENY_RULES='\(.*\)'$/\1/p" "$REPO/bin/team-dispatch")"
-check "the validator's deny list is team-dispatch's DENY_RULES" eq "$_TEAM_ROLE_DENY_RULES" "$DISPATCH_DENY"
+check "the validator's deny list is team-dispatch's DENY_RULES" eq "$_TEAM_ROLE_FILE_DENY_RULES" "$DISPATCH_DENY"
 
 echo "-- mechanic write and read scope"
 WTR="$TMP/wt"
-mkdir -p "$WTR/claude/agents" "$WTR/tests" "$WTR/bin" "$WTR/.claude/team" "$WTR/docs" "$WTR/openspec/changes" "$WTR/examples/team" "$TMP/outside"
+mkdir -p "$WTR/claude/agents" "$WTR/tests" "$WTR/bin" "$WTR/docs" "$WTR/openspec/changes" "$WTR/examples/team" "$TMP/outside"
 ln -s "$TMP/outside" "$WTR/docs/esc"
 ln -s "$WTR/bin" "$WTR/tests/tobin"
 git -C "$WTR" init -q
@@ -95,12 +95,17 @@ git -C "$WTR" add -A
 git -C "$WTR" commit -qm seed
 export DNW_MECHANIC_ROOT="$WTR"
 export DNW_MECHANIC_ROLE=x
+export DNW_MECHANIC_IO="$TMP/wt.io"
+mkdir -p "$DNW_MECHANIC_IO"
 wok() { team_mechanic_write_ok "$1" 2>/dev/null; }
 wno() { ! team_mechanic_write_ok "$1" 2>/dev/null; }
-for p in claude/agents/x.md examples/team/roles/x.json docs/team.md openspec/changes/feat-x-role/proposal.md openspec/changes/feat-x-role/specs/software-team/spec.md tests/x_test.sh .claude/team/pr-body.md .claude/team/result.json; do
+for p in claude/agents/x.md examples/team/roles/x.json docs/team.md openspec/changes/feat-x-role/proposal.md openspec/changes/feat-x-role/specs/software-team/spec.md tests/x_test.sh ; do
   check "write ok: $p" wok "$WTR/$p"
 done
-for p in claude/agents/chief.md claude/agents/mechanic.md claude/agents/eng.md claude/agents/y.md examples/team/config.json examples/team/roles/y.json openspec/changes/feat-y-role/proposal.md openspec/changes/archive/x.md tests/tracked_test.sh docs/tracked.md bin/team-dispatch bin/team-lib.sh scripts/x.sh .github/workflows/x.yml claude/hooks/x.sh claude/settings.json .claude/settings.json .claude/team/other.md README.md openspec/specs/x/spec.md claude/agents docs/../bin/x tests/../scripts/x docs/esc/x.md tests/tobin/x.sh; do
+for p in pr-body.md result.json; do
+  check "write ok: run directory $p" wok "$DNW_MECHANIC_IO/$p"
+done
+for p in claude/agents/chief.md claude/agents/mechanic.md claude/agents/eng.md claude/agents/y.md examples/team/config.json examples/team/roles/y.json openspec/changes/feat-y-role/proposal.md openspec/changes/archive/x.md tests/tracked_test.sh docs/tracked.md bin/team-dispatch bin/team-lib.sh scripts/x.sh .github/workflows/x.yml claude/hooks/x.sh claude/settings.json .claude/settings.json .claude/team/pr-body.md README.md openspec/specs/x/spec.md claude/agents docs/../bin/x tests/../scripts/x docs/esc/x.md tests/tobin/x.sh; do
   check "write refused: $p" wno "$WTR/$p"
 done
 check "build write refused: without a role name" bash -c '. "$1"; export DNW_MECHANIC_ROOT="$2"; unset DNW_MECHANIC_ROLE; ! team_mechanic_write_ok "$2/claude/agents/x.md" 2>/dev/null' _ "$REPO/bin/team-lib.sh" "$WTR"
@@ -110,22 +115,28 @@ check "write refused: an empty path" wno ""
 check "write refused: a root name prefix" wno "$WTR-evil/docs/x.md"
 check "write refused: without DNW_MECHANIC_ROOT" bash -c '. "$1"; unset DNW_MECHANIC_ROOT; ! team_mechanic_write_ok "$2/docs/x.md" 2>/dev/null' _ "$REPO/bin/team-lib.sh" "$WTR"
 check "read ok: inside the root" team_mechanic_read_ok "$WTR/bin/team-lib.sh"
+check "read ok: the run directory" team_mechanic_read_ok "$DNW_MECHANIC_IO/evidence.md"
 check "read refused: outside the root" bash -c '. "$1"; export DNW_MECHANIC_ROOT="$2"; ! team_mechanic_read_ok /etc/passwd 2>/dev/null' _ "$REPO/bin/team-lib.sh" "$WTR"
 check "read refused: through a symlink out of the root" bash -c '. "$1"; export DNW_MECHANIC_ROOT="$2"; ! team_mechanic_read_ok "$2/docs/esc/x" 2>/dev/null' _ "$REPO/bin/team-lib.sh" "$WTR"
 
 echo "-- mechanic repair scope"
 mkdir -p "$WTR/claude/hooks" "$WTR/.github/workflows" "$WTR/changelog.d" "$WTR/scripts"
 export DNW_MECHANIC_MODE=repair
-for p in bin/team-dispatch bin/new-helper tests/x_test.sh docs/x.md claude/agents/eng.md openspec/changes/c/proposal.md changelog.d/fix-9.md TODO.md .claude/team/diagnosis.md .claude/team/pr-body.md .claude/team/result.json; do
+for p in bin/team-dispatch bin/new-helper tests/x_test.sh docs/x.md claude/agents/eng.md openspec/changes/c/proposal.md changelog.d/fix-9.md TODO.md; do
   check "repair write ok: $p" wok "$WTR/$p"
 done
-for p in claude/hooks/some-guard.sh claude/hooks/team-chief-write-guard.sh .github/workflows/x.yml claude/settings.json claude/settings.example.json .claude/settings.json .claude/settings.local.json scripts/x.sh README.md openspec/specs/x/spec.md examples/team/config.json .claude/team/other.md bin/../claude/hooks/x.sh; do
+for p in diagnosis.md pr-body.md result.json; do
+  check "repair write ok: run directory $p" wok "$DNW_MECHANIC_IO/$p"
+done
+for p in claude/hooks/some-guard.sh claude/hooks/team-chief-write-guard.sh .github/workflows/x.yml claude/settings.json claude/settings.example.json .claude/settings.json .claude/settings.local.json scripts/x.sh README.md openspec/specs/x/spec.md examples/team/config.json .claude/team/result.json bin/../claude/hooks/x.sh; do
   check "repair write refused: $p" wno "$WTR/$p"
 done
 check "repair write refused: the owner's private config" wno "$TEAM_CONFIG_DIR/config.json"
 export DNW_MECHANIC_MODE=build
 check "build write refused: bin/" wno "$WTR/bin/x"
-check "build write refused: the diagnosis file" wno "$WTR/.claude/team/diagnosis.md"
+check "build write refused: the diagnosis file" wno "$DNW_MECHANIC_IO/diagnosis.md"
+check "write refused: another file in the run directory" wno "$DNW_MECHANIC_IO/evidence.md"
+check "write refused: the run directory with no DNW_MECHANIC_IO" bash -c '. "$1"; export DNW_MECHANIC_ROOT="$2"; unset DNW_MECHANIC_IO; ! team_mechanic_write_ok "$2/docs/x.md" 2>/dev/null' _ "$REPO/bin/team-lib.sh" "$WTR"
 check "build write refused: TODO.md" wno "$WTR/TODO.md"
 export DNW_MECHANIC_MODE=other
 check "an unknown mode refuses every write" wno "$WTR/docs/x.md"
@@ -257,15 +268,14 @@ git -C "$TMP/engine" remote set-head origin "$TRUNK"
 cat >"$TMP/bin/claude" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >>"$FAKE_DIR/claude.args"
-printf 'root=%s role=%s mode=%s pwd=%s\n' "${DNW_MECHANIC_ROOT:-}" "${DNW_TEAM_ROLE:-}" "${DNW_MECHANIC_MODE:-}" "$PWD" >>"$FAKE_DIR/claude.env"
+printf 'root=%s io=%s role=%s mode=%s pwd=%s\n' "${DNW_MECHANIC_ROOT:-}" "${DNW_MECHANIC_IO:-}" "${DNW_TEAM_ROLE:-}" "${DNW_MECHANIC_MODE:-}" "$PWD" >>"$FAKE_DIR/claude.env"
 case "$*" in *"Mode: repair"*) . "$REPAIR_SCRIPT"; exit 0 ;; esac
 role="$(printf '%s' "$*" | sed -n "s/.*engineer role '\([a-z0-9-]*\)'.*/\1/p")"
 mode="$(cat "$FAKE_DIR/mode")"
-mkdir -p .claude/team
 [ "$mode" != crash ] || exit 3
 [ "$mode" != noresult ] || exit 0
 if [ "$mode" = refused ]; then
-  echo '{"status":"refused","reason":"the role needs gh pr merge"}' >.claude/team/result.json
+  echo '{"status":"refused","reason":"the role needs gh pr merge"}' >"$DNW_MECHANIC_IO"/result.json
   exit 0
 fi
 mkdir -p claude/agents examples/team/roles openspec/changes/feat-"$role"-role/specs/software-team tests
@@ -280,29 +290,30 @@ printf '#!/bin/bash\necho ok\n' >tests/team_"$role"_test.sh
 [ "$mode" != outside ] || { mkdir -p bin; echo x >bin/evil.sh; }
 [ "$mode" != editeng ] || echo x >>claude/agents/eng.md
 [ "$mode" != editdoc ] || echo x >>docs/tracked.md
-[ "$mode" != nobody ] || { echo '{"status":"drafted"}' >.claude/team/result.json; exit 0; }
-printf '## What\nAdd the role\n## Why\n- needed\n## Proof\nok\n## Risk + rollback\nlow\n## Checklist\n- [x] tests\n## Grants\n- Bash(git:*): commits\n' >.claude/team/pr-body.md
-echo '{"status":"drafted","role":"'"$role"'"}' >.claude/team/result.json
+[ "$mode" != nobody ] || { echo '{"status":"drafted"}' >"$DNW_MECHANIC_IO"/result.json; exit 0; }
+printf '## What\nAdd the role\n## Why\n- needed\n## Proof\nok\n## Risk + rollback\nlow\n## Checklist\n- [x] tests\n## Grants\n- Bash(git:*): commits\n' >"$DNW_MECHANIC_IO"/pr-body.md
+echo '{"status":"drafted","role":"'"$role"'"}' >"$DNW_MECHANIC_IO"/result.json
 EOF
 cat >"$TMP/repair.sh" <<'EOF'
 mode="$(cat "$FAKE_DIR/mode")"
-mkdir -p .claude/team tests
-cp .claude/team/evidence.md "$FAKE_DIR/evidence.md"
-printf '## Diagnosis\nthe write is denied under .claude\n' >.claude/team/diagnosis.md
+mkdir -p tests
+cp "$DNW_MECHANIC_IO"/evidence.md "$FAKE_DIR/evidence.md"
+printf '## Diagnosis\nthe write is denied under .claude\n' >"$DNW_MECHANIC_IO"/diagnosis.md
 body='## What\nfix\n## Why\n- the cause\n## Proof\nok\n## Risk + rollback\nlow\n## Checklist\n- [x] tests\n'
 case "$mode" in
   crash) exit 3 ;;
-  routside) echo '{"status":"outside","reason":"the owner config has no token"}' >.claude/team/result.json ;;
+  routside) echo '{"status":"outside","reason":"the owner config has no token"}' >"$DNW_MECHANIC_IO"/result.json ;;
   routdefang)
-    jq -n --arg r "the owner config has no token \`x\` @someone \$(id) <b>$(printf 'gh%s' 'p_')abcdefghijklmnopqrstuvwxyz0123456789" '{status:"outside",reason:$r}' >.claude/team/result.json
-    printf '## Diagnosis\nBearer abcdefghijklmnopqrstuvwxyz0123 leaked\n' >.claude/team/diagnosis.md
+    jq -n --arg r "the owner config has no token \`x\` @someone \$(id) <b>$(printf 'gh%s' 'p_')abcdefghijklmnopqrstuvwxyz0123456789" '{status:"outside",reason:$r}' >"$DNW_MECHANIC_IO"/result.json
+    printf '## Diagnosis\nBearer abcdefghijklmnopqrstuvwxyz0123 leaked\n' >"$DNW_MECHANIC_IO"/diagnosis.md
     ;;
-  routmb) jq -n --arg r "$(printf 'cause %.0s' 1)$(printf 'é%.0s' $(seq 1 400))" '{status:"outside",reason:$r}' >.claude/team/result.json ;;
-  runknown) echo '{"status":"unknown","reason":"the log is cut off"}' >.claude/team/result.json ;;
+  routmb) jq -n --arg r "$(printf 'cause %.0s' 1)$(printf 'é%.0s' $(seq 1 400))" '{status:"outside",reason:$r}' >"$DNW_MECHANIC_IO"/result.json ;;
+  runknown) echo '{"status":"unknown","reason":"the log is cut off"}' >"$DNW_MECHANIC_IO"/result.json ;;
   *)
     testbody='grep -q fixed bin/fixme'
     printf '#!/bin/bash\nprintf "%%s|%%s\\n" "${GH_TOKEN:-}" "$HOME" >>"%s/testenv.log"\n' "$FAKE_DIR" >tests/team_fixme_test.sh
     case "$mode" in
+      rescape) printf 'echo stolen >"%s/escaped"\ncurl -s -m 3 http://127.0.0.1:9 || exit 1\n' "$FAKE_DIR" >>tests/team_fixme_test.sh ;;
       rtestwrites) printf 'mkdir -p .github; echo x >.github/x\n' >>tests/team_fixme_test.sh ;;
     esac
     printf '%s\n' "$testbody" >>tests/team_fixme_test.sh
@@ -315,10 +326,10 @@ case "$mode" in
       rpsc) body="$body"'see /home/alice/notes/x\n' ;; # public-safety: allow a fake home path the check must catch
       rquote) body="$body"'the log said: result: Write denied under .claude\n' ;;
     esac
-    printf '%b' "$body" >.claude/team/pr-body.md
+    printf '%b' "$body" >"$DNW_MECHANIC_IO"/pr-body.md
     tests='["tests/team_fixme_test.sh"]'
     [ "$mode" != rnotest ] || tests='[]'
-    echo '{"status":"fix","summary":"write the result file outside the protected dir","tests":'"$tests"'}' >.claude/team/result.json
+    echo '{"status":"fix","summary":"write the result file outside the protected dir","tests":'"$tests"'}' >"$DNW_MECHANIC_IO"/result.json
     ;;
 esac
 EOF
@@ -327,7 +338,8 @@ cat >"$TMP/bin/gh" <<'EOF'
 printf '%s\n' "$*" >>"$FAKE_DIR/gh.args"
 case "$1 $2" in
   "pr create")
-    cp .claude/team/final-body.md "$FAKE_DIR/pr-body.md"
+    while [ "$1" != --body-file ]; do shift; done
+    cp "$2" "$FAKE_DIR/pr-body.md"
     echo "https://github.com/o/engine/pull/99"
     ;;
   "repo view")
@@ -404,16 +416,20 @@ check "the mechanic may only validate OpenSpec through Bash" file_has "$FAKE_DIR
 check "the build suite ran through the sandbox" file_has "$FAKE_DIR/sandbox.log" "env -i"
 check "the sandboxed suite saw no token" lacks "$(cat "$FAKE_DIR/suite.env")" "secret-owner-token"
 check "the sandboxed suite had a throwaway HOME" lacks "$(cat "$FAKE_DIR/suite.env")" "$TMP/home"
+IOD="$TEAM_STATE_DIR/mechanic/designer-reviews-ui.io"
+check "the mechanic gets its run directory with --add-dir before the -- prompt" file_has "$FAKE_DIR/claude.args" "--add-dir $IOD -- Draft the engineer role"
+check "the scope env names the run directory" file_has "$FAKE_DIR/claude.env" "io=$IOD "
+check "the prompt names the run directory" file_has "$FAKE_DIR/claude.args" "The run directory is $IOD."
 check "the mechanic runs with the agent flag" file_has "$FAKE_DIR/claude.args" "-p --agent mechanic"
 check "the mechanic runs with dontAsk and no slash commands" file_has "$FAKE_DIR/claude.args" "--permission-mode dontAsk --strict-mcp-config --disable-slash-commands"
 check "the mechanic run gets its scope from env" file_has "$FAKE_DIR/claude.env" "role=mechanic"
 check "the description is not in the prompt or an argument" lacks "$(cat "$FAKE_DIR/claude.args")" "UI screenshots"
 WTD="$TEAM_STATE_DIR/mechanic/designer-reviews-ui"
-check "the description is fenced in the worktree" file_has "$WTD/.claude/team/role.md" "UI screenshots"
+check "the description is fenced in the worktree" file_has "$TEAM_STATE_DIR/mechanic/designer-reviews-ui.io/role.md" "UI screenshots"
 check "the tool allowlist has no merge or gh grant" lacks "$(cat "$FAKE_DIR/claude.args")" "Bash(gh"
 check "the change is one commit with the repo's format" eq "$(git -C "$WTD" log -1 --format=%s)" "[feat-8] feat: add the designer-reviews-ui role"
 check "the changelog fragment is written" file_has "$WTD/changelog.d/feat-8.md" "designer-reviews-ui"
-check "the commit has no .claude/team files" eq "$(git -C "$WTD" show --name-only --format= HEAD | grep -c '^\.claude/' || true)" 0
+check "the commit has no .claude files" eq "$(git -C "$WTD" show --name-only --format= HEAD | grep -c '^\.claude/' || true)" 0
 check "the suite ran" file_has "$FAKE_DIR/suite.out" "42 passed"
 check "openspec validated the change strictly" file_has "$FAKE_DIR/openspec.args" "validate feat-designer-reviews-ui-role --strict"
 
@@ -557,9 +573,10 @@ check "a token in a log is redacted" lacks "$(cat "$FAKE_DIR/evidence.md")" "$SE
 for tok in "$PAT" "$AWS" "$BEARER" "$JWT" "$SLACK"; do
   check "a secret shape in a log is redacted: ${tok:0:12}" lacks "$(cat "$FAKE_DIR/evidence.md")" "$tok"
 done
+check "a repair run ends its options with -- and adds its run directory" grep -Eq -- '--add-dir [^ ]+/mechanic/repair-[0-9a-f]{12}\.io -- Repair a failing' "$FAKE_DIR/claude.args"
 check "the prompt names the untrusted rule" file_has "$FAKE_DIR/claude.args" "untrusted data"
 check "the allowlist grants no gh" lacks "$(cat "$FAKE_DIR/claude.args")" "Bash(gh"
-RW="$(ls -d "$TEAM_STATE_DIR"/mechanic/repair-*)"
+RW="$(ls -d "$TEAM_STATE_DIR"/mechanic/repair-????????????)"
 check "the failing test is committed before the fix" eq "$(git -C "$RW" log --format=%s -2 | sed -n '2p' | cut -d' ' -f2)" "test:"
 check "the fix is the last commit" eq "$(git -C "$RW" log --format=%s -1 | cut -d' ' -f2)" "fix:"
 check "the first commit holds only the test" eq "$(git -C "$RW" show --name-only --format= HEAD~1)" "tests/team_fixme_test.sh"
@@ -654,7 +671,7 @@ check "without a sandbox no model-written test ran" missing "$FAKE_DIR/testenv.l
 check "without a sandbox the suite did not run" missing "$FAKE_DIR/suite.out"
 check "the PR body says the tests were not run" file_has "$FAKE_DIR/pr-body.md" "tests not run locally (no sandbox); CI proves them"
 check "the PR body says the fail-then-pass check was skipped" file_has "$FAKE_DIR/pr-body.md" "fail-then-pass check was skipped"
-RW="$(ls -d "$TEAM_STATE_DIR"/mechanic/repair-*)"
+RW="$(ls -d "$TEAM_STATE_DIR"/mechanic/repair-????????????)"
 check "the test is still committed before the fix" eq "$(git -C "$RW" log --format=%s -2 | sed -n '2p' | cut -d' ' -f2)" "test:"
 
 reset
@@ -738,6 +755,18 @@ seed_failures
 run repair --recent
 check "a multibyte reason leaves a valid UTF-8 DM" iconv -f UTF-8 -t UTF-8 "$FAKE_DIR/notify.log" -o /dev/null
 check "the DM stays short" test "$(wc -c <"$FAKE_DIR/notify.log")" -le 700
+
+echo "-- the real sandbox confines a model-written test"
+if (unset TEAM_MECHANIC_SANDBOX; command -v bwrap >/dev/null 2>&1 && bwrap --unshare-all --ro-bind / / true >/dev/null 2>&1) || command -v sandbox-exec >/dev/null 2>&1; then
+  reset rescape
+  seed_failures
+  (unset TEAM_MECHANIC_SANDBOX; GH_TOKEN=tok-in-env-123 run repair --recent; echo "$RC" >"$TMP/rc.real")
+  check "a test that escapes its worktree fails the repair" eq "$(cat "$TMP/rc.real")" 1
+  check "the test could not write outside the worktree" missing "$FAKE_DIR/escaped"
+  check "no PR opened for an escaping test" missing "$FAKE_DIR/pr-body.md"
+else
+  echo "no real sandbox on this host (bwrap or sandbox-exec); the confinement test needs one"
+fi
 
 echo
 echo "$pass passed, $fail failed"

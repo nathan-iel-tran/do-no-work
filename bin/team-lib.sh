@@ -1327,9 +1327,9 @@ team_knowledge_bash_ok() {
   esac
 }
 
-_TEAM_ROLE_DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
+_TEAM_ROLE_FILE_DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
 
-_TEAM_ROLES_CHECKS='
+_TEAM_ROLE_FILE_CHECKS='
 def strs: type == "array" and all(.[]; type == "string" and length > 0);
 def wrappers: ["env","bash","sh","zsh","dash","ksh","fish","python","python2","python3","node","deno","bun","perl","ruby","php","lua","xargs","eval","exec","sudo","su","doas","nohup","timeout","nice","setsid","script","ssh","busybox","command","builtin","time","watch"];
 def interpreter: sub(".*/"; "") | (. as $c | (wrappers | index($c)) != null) or test("^python[0-9.]*$");
@@ -1390,7 +1390,7 @@ team_roles_validate() {
     echo "team: roles: invalid JSON in $file" >&2
     return 2
   }
-  problems="$(jq -r --argjson deny "$_TEAM_ROLE_DENY_RULES" "$_TEAM_ROLES_CHECKS" "$file")" || return 1
+  problems="$(jq -r --argjson deny "$_TEAM_ROLE_FILE_DENY_RULES" "$_TEAM_ROLE_FILE_CHECKS" "$file")" || return 1
   [ -z "$problems" ] && return 0
   while IFS= read -r line; do
     echo "team: roles: $line" >&2
@@ -1414,8 +1414,16 @@ _team_mechanic_root() {
   esac
 }
 
+_team_mechanic_io() {
+  local io="${DNW_MECHANIC_IO:-}"
+  case "$io" in
+    /*) team_knowledge_canon "$io" ;;
+    *) _team_mechanic_fail "DNW_MECHANIC_IO is not set to an absolute path, so the run directory cannot be read" ;;
+  esac
+}
+
 team_mechanic_read_ok() {
-  local path="${1:-}" root canon
+  local path="${1:-}" root canon io
   [ -n "$path" ] || _team_mechanic_fail "empty path" || return 1
   root="$(_team_mechanic_root)" || return 1
   canon="$(team_knowledge_canon "$path" 2>&1)" || {
@@ -1423,7 +1431,9 @@ team_mechanic_read_ok() {
     return 1
   }
   case "$canon/" in "$root"/*) return 0 ;; esac
-  _team_mechanic_fail "$canon is outside the worktree $root"
+  io="$(_team_mechanic_io)" || return 1
+  case "$canon/" in "$io"/*) return 0 ;; esac
+  _team_mechanic_fail "$canon is outside the worktree $root and its run directory $io"
 }
 
 _team_mechanic_build_ok() {
@@ -1452,13 +1462,16 @@ _team_mechanic_repair_ok() {
   for file in $_TEAM_MECHANIC_REPAIR_FILES; do
     [ "$canon" != "$root/$file" ] || return 0
   done
-  case "$canon" in "$root/.claude/team/diagnosis.md") return 0 ;; esac
   _team_mechanic_fail "$canon is outside the mechanic's repair write scope ($_TEAM_MECHANIC_REPAIR_DIRS $_TEAM_MECHANIC_REPAIR_FILES under $root)"
 }
 
 _team_mechanic_in_scope() {
-  local canon="$1" root="$2"
-  case "$canon" in "$root/.claude/team/pr-body.md" | "$root/.claude/team/result.json") return 0 ;; esac
+  local canon="$1" root="$2" io name
+  io="$(_team_mechanic_io)" || return 1
+  for name in pr-body.md result.json; do
+    [ "$canon" != "$io/$name" ] || return 0
+  done
+  if [ "$canon" = "$io/diagnosis.md" ] && [ "${DNW_MECHANIC_MODE:-build}" = repair ]; then return 0; fi
   case "${DNW_MECHANIC_MODE:-build}" in
     build) _team_mechanic_build_ok "$canon" "$root" ;;
     repair) _team_mechanic_repair_ok "$canon" "$root" ;;

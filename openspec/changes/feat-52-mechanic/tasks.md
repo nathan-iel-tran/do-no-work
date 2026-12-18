@@ -11,6 +11,7 @@
 - [x] 3.2 `bin/team-mechanic build` with fake `claude` and `gh` tests (refusal, write scope, invalid registry entry, owner-only PR)
 - [x] 3.3 `bin/team-mechanic repair` tests (class of two, fenced untrusted logs, outside cause DM, failing test first, scope denials)
 - [x] 3.4 Chief rule in `claude/agents/chief.md`
+- [x] 3.5 Run directory outside `.claude/`, model-written tests run only in a sandbox (real-sandbox escape test), mechanic cannot run tests itself
 
 ## 4. Docs and release
 - [x] 4.1 README, `docs/team.md`, `docs/scripts.md`, `docs/hooks.md`, `docs/skills.md`, `docs/REFERENCE.md`
