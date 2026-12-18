@@ -38,7 +38,12 @@ cat >"$TMP/fakebin/mv" <<'FAKE'
 [ ! -f "$CTL/fail-mv" ] || { echo "mv: injected failure" >&2; exit 1; }
 exec /bin/mv "$@"
 FAKE
-chmod +x "$TMP/fakebin/cp" "$TMP/fakebin/mv"
+cat >"$TMP/fakebin/sleep" <<'FAKE'
+#!/bin/bash
+[ ! -f "$CTL/instant-timeout" ] || [ "$1" != 99 ] || exit 0
+exec /bin/sleep "$@"
+FAKE
+chmod +x "$TMP/fakebin/cp" "$TMP/fakebin/mv" "$TMP/fakebin/sleep"
 export PATH="$TMP/fakebin:$PATH"
 
 SKILL_REL=.claude/skills/verify-app
@@ -420,7 +425,7 @@ run --feature "hangs" --timeout 1
 elapsed=$((SECONDS - start))
 check "a hanging drive is cut off quickly (took ${elapsed}s)" test "$elapsed" -le 10
 check "timeout exits 1" eq "$RC" 1
-check "a timeout leaves no shell job noise on stderr" eq "$ERR" ""
+check "a timeout leaves no shell job noise on stderr (got: $ERR)" eq "$ERR" ""
 check "drive recorded timeout with exit 124" eq "$(step_field drive-main '.status + " " + (.exit | tostring)')" "timeout 124"
 check "the drive's child process is gone" bash -c '! kill -0 "$(cat "$1/child.pid")" 2>/dev/null' _ "$CTL"
 check "cleanup ran after a timeout" eq "$(count_trace cleanup)" 1
@@ -428,6 +433,27 @@ check "result fail after a timeout" eq "$(rj .result)" fail
 new_repo
 DNW_VERIFY_TIMEOUT=1 run --feature "x"
 check "default timeout is read from DNW_VERIFY_TIMEOUT" eq "$RC" 0
+noisy=0 wrong=0
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  new_repo
+  touch "$CTL/sleep-drive" "$CTL/instant-timeout"
+  run --feature "races" --timeout 99
+  [ -z "$ERR" ] || noisy=$((noisy + 1))
+  [ "$RC" -eq 1 ] || wrong=$((wrong + 1))
+done
+check "a timeout that fires at once never prints job noise (20 runs)" eq "$noisy" 0
+check "a timeout that fires at once always exits 1 (20 runs)" eq "$wrong" 0
+noisy=0 wrong=0 seen=""
+rm -f "$CTL/instant-timeout"
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  new_repo
+  touch "$CTL/sleep-drive"
+  run --feature "drive race" --timeout 1
+  [ -z "$ERR" ] || { noisy=$((noisy + 1)); seen="${seen}<${ERR}>"; }
+  [ "$RC" -eq 1 ] || wrong=$((wrong + 1))
+done
+check "a drive killed by the timeout never prints job noise (10 runs; saw: $seen)" eq "$noisy" 0
+check "a drive killed by the timeout always exits 1 (10 runs)" eq "$wrong" 0
 
 echo "-- dirty tree and feature text"
 new_repo
@@ -479,6 +505,26 @@ check "TERM exits 143" eq "$RC" 143
 check "cleanup ran once on interrupt" eq "$(count_trace cleanup)" 1
 check "no receipt for an interrupted run" no_receipt
 check "the drive's child is gone after an interrupt" bash -c '! kill -0 "$(cat "$1/child.pid")" 2>/dev/null' _ "$CTL"
+
+echo "-- group-directed TERM"
+new_repo
+touch "$CTL/sleep-drive"
+set -m
+(cd "$RD" && exec "$VERIFY" --feature "group term") >"$TMP/grp.out" 2>"$TMP/grp.err" &
+gpid=$!
+set +m
+n=0
+while [ ! -s "$CTL/drive.pid" ] && [ "$n" -lt 100 ]; do
+  sleep 0.1
+  n=$((n + 1))
+done
+kill -TERM -- "-$gpid"
+RC=0
+wait "$gpid" || RC=$?
+check "a group-directed TERM exits 143" eq "$RC" 143
+check "a group-directed TERM runs cleanup once" eq "$(count_trace cleanup)" 1
+check "a group-directed TERM leaves no receipt" no_receipt
+check "a group-directed TERM leaves no drive child" bash -c '! kill -0 "$(cat "$1/child.pid")" 2>/dev/null' _ "$CTL"
 
 echo "-- documentation states the limit"
 TEAM_DOC="$(cat "$REPO/docs/team.md")"
