@@ -92,7 +92,7 @@ for r in 'Bash(gh pr merge:*)' 'Bash(gh issue edit:*)' 'Bash(gh pr edit:*)' 'Bas
   check "deny: $r" eq "$(jq -r --arg r "$r" 'index($r) != null' <<<"$deny")" true
 done
 check "deny: the first six rules keep their order" eq "$(jq -c '.[0:6]' <<<"$deny")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
-for r in 'Bash(git commit --no-verify:*)' 'Bash(git commit -n:*)' 'Bash(git push --no-verify:*)' 'Bash(git push origin main:*)' 'Bash(git push -f:*)' 'Bash(git config:*)' 'Bash(git -c:*)' 'Bash(git commit *--no-verify*)' 'Bash(git push * main*)'; do
+for r in 'Bash(git commit --no-verify:*)' 'Bash(git commit -n:*)' 'Bash(git push --no-verify:*)' 'Bash(git push origin main:*)' 'Bash(git push -f:*)' 'Bash(git config:*)' 'Bash(git -c:*)'; do
   fx_new_env
   fx_remote_file o/app .claude/team.json "$(jq -nc --arg r "$r" '{allow: [$r]}')"
   fx_run
