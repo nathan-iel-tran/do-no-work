@@ -46,7 +46,7 @@ CANARY=CANARYSECRETVALUE
 FAKE_GH="gh""o_0123456789abcdefghijklmnopqrstuvwxyz01"
 FAKE_AWS="AK""IAIOSFODNN7EXAMPLE"
 mkdir -p "$TMP/bin" "$TMP/tools"
-for t in bash env jq git awk sed grep cat head tail tr sort cut paste mktemp rm mv cp mkdir date od find wc id uname sha256sum shasum cksum timeout tar nohup pkill seq basename dirname readlink touch chmod ls cmp xargs tee kill sleep ln uniq diff dd; do
+for t in bash env jq git awk sed grep cat head tail tr sort cut paste mktemp rm mv cp mkdir date od find wc id uname sha256sum shasum cksum timeout gtimeout tar nohup pkill seq basename dirname readlink touch chmod ls cmp xargs tee kill sleep ln uniq diff dd; do
   p="$(command -v "$t" 2>/dev/null || true)"
   case "$p" in /*) ln -sf "$p" "$TMP/tools/$t" ;; esac
 done
@@ -661,12 +661,14 @@ cfg '. + {security: {scan_timeout_seconds: 1}}'
 run_sec o/app
 check "a hung clone times out" jqt '.errors | any(contains("clone") and contains("timed out after 1s"))' "$SEC/single/2026-12-16-o__app.json"
 new_world
-mv "$TMP/tools/timeout" "$TMP/timeout.off"
+mkdir "$TMP/timeout.off"
+mv "$TMP"/tools/*timeout "$TMP/timeout.off/"
 touch "$FAKE_DIR/claude-hang"
 cfg '. + {security: {model_timeout_seconds: 1}}'
 run_sec o/app
 check "without a timeout binary the fallback still bounds the pass" jqt '.errors | any(contains("timed out after 1s"))' "$SEC/single/2026-12-16-o__app.json"
-mv "$TMP/timeout.off" "$TMP/tools/timeout"
+mv "$TMP"/timeout.off/* "$TMP/tools/"
+rm -r "$TMP/timeout.off"
 
 echo "-- records, log and lock"
 new_world
