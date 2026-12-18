@@ -436,7 +436,7 @@ role_issue ready,role:design role:design=alice
 add_pr o/app 34 "$IMG"
 tick
 wait_run o__app__1
-check "designer: designer agent started" eq "$(nclaude designer)" 1
+check "designer: designer agent started" wait_for nclaude_is designer 1
 check "designer: eng not started" eq "$(nclaude eng)" 0
 check "designer: tools from the role" has "$(args_of designer)" 'mcp__chrome-devtools'
 check "designer: not the default tools" lacks "$(args_of designer)" 'Bash(npm:*)'
@@ -469,7 +469,7 @@ roles_cfg "{\"design\": $DESIGN}"
 trusted_issue o/app 1 ready
 tick
 wait_run o__app__1
-check "eng: eng agent started" eq "$(nclaude eng)" 1
+check "eng: eng agent started" wait_for nclaude_is eng 1
 check "eng: no mcp flag" lacks "$(args_of eng)" '--mcp-config'
 check "eng: record role" eq "$(rec o__app__1 .role)" eng
 
@@ -497,7 +497,7 @@ new_env
 roles_cfg "{\"design\": $DESIGN}"
 role_issue ready,role:design role:design=mallory
 tick
-check "untrusted role label: eng runs" eq "$(nclaude eng)" 1
+check "untrusted role label: eng runs" wait_for nclaude_is eng 1
 check "untrusted role label: designer does not" eq "$(nclaude designer)" 0
 check "untrusted role label: skip names the actor" has "$ERR" 'mallory'
 
@@ -505,32 +505,33 @@ new_env
 roles_cfg "{\"design\": $DESIGN}"
 role_issue ready,role:design
 tick
-check "role label without an event: ignored" eq "$(nclaude eng)" 1
+check "role label without an event: ignored" wait_for nclaude_is eng 1
 
 new_env
 roles_cfg "{\"design\": $DESIGN}"
 role_issue ready,role:nope role:nope=mallory
 tick
-check "untrusted unknown role label does not block" eq "$(nclaude eng)" 1
+check "untrusted unknown role label does not block" wait_for nclaude_is eng 1
 
 echo "-- routing: trust order and pagination"
 new_env
 roles_cfg "{\"design\": $DESIGN}"
 role_events ready,role:design 'labeled|role:design|mallory|2026-01-01T00:00:02Z' 'unlabeled|role:design|mallory|2026-01-01T00:00:03Z' 'labeled|role:design|alice|2026-01-01T00:00:04Z'
 tick
-check "mallory adds, alice re-adds: designer runs" eq "$(nclaude designer)" 1
+check "mallory adds, alice re-adds: designer runs" wait_for nclaude_is designer 1
 new_env
 roles_cfg "{\"design\": $DESIGN}"
 role_events ready,role:design 'labeled|role:design|alice|2026-01-01T00:00:02Z' 'unlabeled|role:design|mallory|2026-01-01T00:00:03Z' 'labeled|role:design|mallory|2026-01-01T00:00:04Z'
 tick
-check "alice adds, mallory removes and re-adds: ignored" eq "$(nclaude eng)$(nclaude designer)" 10
+check "alice adds, mallory removes and re-adds: eng runs" wait_for nclaude_is eng 1
+check "alice adds, mallory removes and re-adds: designer ignored" eq "$(nclaude designer)" 0
 check "alice adds, mallory re-adds: skip names mallory" has "$ERR" mallory
 new_env
 roles_cfg "{\"design\": $DESIGN}"
 role_events ready,role:design 'labeled|role:design|mallory|2026-01-01T00:00:02Z' 'labeled|role:other|alice|2026-01-01T00:00:03Z' 'labeled|role:design|alice|2026-01-01T00:00:04Z'
 check "events are served one array per page" eq "$("$FAKEBIN/gh" api repos/o/app/issues/1/events --paginate | wc -l | tr -d ' ')" 4
 tick
-check "paginated events: last labelled actor wins" eq "$(nclaude designer)" 1
+check "paginated events: last labelled actor wins" wait_for nclaude_is designer 1
 
 echo "-- routing: deny list is the single source"
 new_env
@@ -547,7 +548,7 @@ roles_cfg "{\"design\": $DESIGN}"
 role_issue ready,role:design role:design=alice
 touch "$FAKE/gh/label_exists_role:design"
 tick
-check "existing role label: designer still runs" eq "$(nclaude designer)" 1
+check "existing role label: designer still runs" wait_for nclaude_is designer 1
 check "existing role label: no error logged" lacks "$ERR" 'cannot create'
 
 echo "-- resume after a question keeps the role"
@@ -561,7 +562,7 @@ check "question: parked as question" eq "$(rec o__app__1 .status)" question
 set_labels o/app 1 ready
 add_events o/app 1 alice
 tick
-check "answer after role label removed: designer resumes" eq "$(nclaude designer)" 2
+check "answer after role label removed: designer resumes" wait_for nclaude_is designer 2
 check "answer after role label removed: eng never runs" eq "$(nclaude eng)" 0
 check "answer after role label removed: role kept" eq "$(rec o__app__1 .role)" design
 unset FAKE_CLAUDE_MODE
@@ -575,7 +576,7 @@ asked
 role_events ready,role:design,role:ops 'labeled|role:design|alice|2026-01-01T00:00:02Z' 'labeled|role:ops|alice|2026-01-01T00:00:03Z'
 tick
 check "answer with a second trusted role label: not blocked" eq "$(rec o__app__1 .status)" running
-check "answer with a second trusted role label: designer resumes" eq "$(nclaude designer)" 2
+check "answer with a second trusted role label: designer resumes" wait_for nclaude_is designer 2
 check "answer with a second trusted role label: role kept" eq "$(rec o__app__1 .role)" design
 unset FAKE_CLAUDE_MODE
 
@@ -588,7 +589,7 @@ export FAKE_CLAUDE_MODE
 tick
 wait_run o__app__1
 tick
-check "resume: handoff run reaped and resumed by designer" eq "$(nclaude designer)" 2
+check "resume: handoff run reaped and resumed by designer" wait_for nclaude_is designer 2
 check "resume: eng never ran" eq "$(nclaude eng)" 0
 check "resume: role kept" eq "$(rec o__app__1 .role)" design
 unset FAKE_CLAUDE_MODE
