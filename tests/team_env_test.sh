@@ -79,7 +79,7 @@ check "team.json env: no engineer started" eq "$(nclaude)" 0
 echo "-- the engineer cannot skip hooks or push to the default branch"
 fx_new_env
 fx_run
-deny="$(jq -c '.permissions.deny' "$(wt1)/.claude/team/settings.json")"
+deny="$(jq -c '.permissions.deny' "$TEAM_STATE_DIR/runs/o__app__1.settings")"
 for r in 'Bash(gh pr merge:*)' 'Bash(gh issue edit:*)' 'Bash(gh pr edit:*)' 'Bash(gh label:*)' \
   'Bash(gh api:*)' 'Bash(git push --force:*)' 'Bash(git push -f:*)' 'Bash(git push --no-verify:*)' \
   'Bash(git push origin main:*)' 'Bash(git push origin master:*)' 'Bash(git commit --no-verify:*)' 'Bash(git commit -n:*)' \
@@ -92,7 +92,7 @@ for r in 'Bash(gh pr merge:*)' 'Bash(gh issue edit:*)' 'Bash(gh pr edit:*)' 'Bas
   check "deny: $r" eq "$(jq -r --arg r "$r" 'index($r) != null' <<<"$deny")" true
 done
 check "deny: the first six rules keep their order" eq "$(jq -c '.[0:6]' <<<"$deny")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
-for r in 'Bash(git commit --no-verify:*)' 'Bash(git commit -n:*)' 'Bash(git push --no-verify:*)' 'Bash(git push origin main:*)' 'Bash(git push -f:*)' 'Bash(git config:*)' 'Bash(git -c:*)'; do
+for r in 'Bash(git commit --no-verify:*)' 'Bash(git commit -n:*)' 'Bash(git push --no-verify:*)' 'Bash(git push origin main:*)' 'Bash(git push -f:*)' 'Bash(git config:*)' 'Bash(git -c:*)' 'Bash(git commit *--no-verify*)' 'Bash(git push * main*)'; do
   fx_new_env
   fx_remote_file o/app .claude/team.json "$(jq -nc --arg r "$r" '{allow: [$r]}')"
   fx_run

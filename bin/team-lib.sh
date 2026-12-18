@@ -6,7 +6,7 @@ _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":"","knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""}}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""}}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -50,6 +50,8 @@ def knowledge_problems:
     bad("daily_log"; type == "string"; "must be a string"),
     bad("reindex_command"; type == "string"; "must be a string"),
     bad("allow_topic"; type == "string" and test("^[a-z0-9][a-z0-9-]{0,49}$"); "must be a GitHub topic: lowercase letters, digits and hyphens, starting with a letter or digit, at most 50 characters"),
+    bad("chief_answers"; type == "boolean"; "must be true or false"),
+    bad("chief_answer_seconds"; posint; "must be an integer of at least 1"),
     (select(has("knowledge")) | .knowledge | knowledge_problems)
   ) end
 '
@@ -940,11 +942,12 @@ team_protection_missing() {
 }
 
 _TEAM_DENIALS_PROGRAM='
+def redact: gsub("(ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]+|AKIA[A-Z0-9]+|xox[bp]-[A-Za-z0-9-]+"; "[redacted]");
 def entry:
   select(type == "object")
   | {tool: ((.tool_name // "unknown") | tostring | gsub("[[:cntrl:]]"; " ")),
      detail: ((.tool_input | if type == "object" then (.command // .file_path // .path // .pattern // "") else "" end)
-              | tostring | gsub("[[:cntrl:]]"; " ") | .[0:300])};
+              | tostring | gsub("[[:cntrl:]]"; " ") | sub("^(\\s*[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)+"; "") | redact | .[0:300])};
 [inputs | fromjson? | (if type == "array" then .[] else . end)
   | select(type == "object" and .type == "result")
   | ((.permission_denials // []) | if type == "array" then .[] else empty end) | entry]
@@ -1508,12 +1511,71 @@ _team_bash_gh_flags() {
   done
 }
 
+_team_bash_gh_api_endpoint() {
+  case "$1" in
+    *..* | *[[:space:]]* | -*) ;;
+    repos/*/*)
+      if [ -z "$_TB_API_ENDPOINT" ]; then
+        _TB_API_ENDPOINT="$1"
+        return 0
+      fi
+      ;;
+  esac
+  _team_bash_fail "gh api takes one repos/<owner>/<repo>/... endpoint, got '$1'"
+}
+
+_team_bash_gh_api_header() {
+  case "$1" in
+    [Aa]ccept:*) return 0 ;;
+  esac
+  _team_bash_fail "gh api allows only an Accept header, not '$1'"
+}
+
+_team_bash_gh_api_method() {
+  case "$1" in
+    GET | get) return 0 ;;
+  esac
+  _team_bash_fail "gh api is read-only for the chief: -X/--method must be GET, not '$1'"
+}
+
+_team_bash_gh_api() {
+  local i=2 w
+  _TB_API_ENDPOINT=""
+  while [ "$i" -lt "${#TB_WORDS[@]}" ]; do
+    w="${TB_WORDS[$i]}"
+    i=$((i + 1))
+    case "$w" in
+      --paginate | --slurp | --verbose | -i | --include | --silent) ;;
+      --jq | -q | -t | --template | --cache | -H | --header | -X | --method)
+        [ "$i" -lt "${#TB_WORDS[@]}" ] || _team_bash_fail "$w needs a value" || return 1
+        case "$w" in
+          -H | --header) _team_bash_gh_api_header "${TB_WORDS[$i]}" || return 1 ;;
+          -X | --method) _team_bash_gh_api_method "${TB_WORDS[$i]}" || return 1 ;;
+        esac
+        i=$((i + 1))
+        ;;
+      --jq=* | --template=* | --cache=*) ;;
+      --method=*) _team_bash_gh_api_method "${w#--method=}" || return 1 ;;
+      -*)
+        _team_bash_fail "gh api $w is not allowed: the chief may only GET (no fields, input, other hosts or write methods)"
+        return 1
+        ;;
+      *) _team_bash_gh_api_endpoint "$w" || return 1 ;;
+    esac
+  done
+  [ -n "$_TB_API_ENDPOINT" ] || _team_bash_fail "gh api needs a repos/<owner>/<repo>/... endpoint"
+}
+
 _team_bash_gh() {
   local pair="${TB_WORDS[1]:-} ${TB_WORDS[2]:-}"
   case "$pair" in
-    "issue create" | "issue view" | "issue comment" | "issue edit" | "issue list" | "pr view" | "pr list" | "search issues") ;;
+    "issue create" | "issue view" | "issue comment" | "issue edit" | "issue list" | "pr view" | "pr list" | "search issues" | "search code") ;;
+    "api "*)
+      _team_bash_gh_api
+      return
+      ;;
     *)
-      _team_bash_fail "gh $pair is not allowed: the chief may run gh issue create|view|comment|edit|list, gh search issues and gh pr view|list"
+      _team_bash_fail "gh $pair is not allowed: the chief may run gh issue create|view|comment|edit|list, gh search issues|code, gh pr view|list and gh api GET reads of repos/<owner>/<repo>/..."
       return
       ;;
   esac
