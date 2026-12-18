@@ -33,7 +33,7 @@ export TEAM_TODAY="2026-12-16"
 export GH_LOG="$TMP/gh.log"
 export GH_DIR="$TMP/gh"
 FAKEBIN="$TMP/fakebin"
-unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_FENCE TEAM_CFG DNW_TEAM_ROLE GH_SLEEP GH_FAIL
+unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_FENCE TEAM_CFG DNW_TEAM_ROLE GH_SLEEP GH_SLEEP_HEAD GH_FAIL GH_SLEEP_LABEL GH_SLEEP_LIST
 mkdir -p "$HOME/.local/bin" "$HOME/mem" "$HOME/kb" "$TEAM_CONFIG_DIR" "$GH_DIR" "$FAKEBIN"
 ln -s "$REPO/bin/team-lib.sh" "$HOME/.local/bin/team-lib.sh"
 export PATH="$FAKEBIN:$PATH"
@@ -42,6 +42,9 @@ cat >"$FAKEBIN/gh" <<'GH'
 #!/bin/bash
 printf '%s\n' "$*" >>"$GH_LOG"
 [ -z "${GH_SLEEP:-}" ] || sleep "$GH_SLEEP"
+[ "$1" != label ] || [ -z "${GH_SLEEP_LABEL:-}" ] || sleep "$GH_SLEEP_LABEL"
+case "$2" in */commits/HEAD) [ -z "${GH_SLEEP_HEAD:-}" ] || exec sleep "$GH_SLEEP_HEAD" ;; esac
+[ "$1 $2" != "repo list" ] || [ -z "${GH_SLEEP_LIST:-}" ] || sleep "$GH_SLEEP_LIST"
 if [ "${GH_FAIL:-0}" != 0 ]; then
   echo "gh: HTTP 502" >&2
   exit 1
@@ -74,6 +77,20 @@ if [ "$1" = api ]; then
   if [ -f "$GH_DIR/$key.json" ]; then cat "$GH_DIR/$key.json"; exit 0; fi
   echo "gh: Bad Gateway (HTTP 502)" >&2
   exit 1
+fi
+if [ "$1 $2" = "label list" ]; then
+  repo="" prev=""
+  for a in "$@"; do [ "$prev" != -R ] || repo="$a"; prev="$a"; done
+  k="${repo/\//__}"
+  [ ! -f "$GH_DIR/labels.$k.fail" ] || { echo "gh: HTTP 500 listing labels" >&2; exit 1; }
+  if [ -f "$GH_DIR/labels.$k.json" ]; then cat "$GH_DIR/labels.$k.json"; else echo '[]'; fi
+  exit 0
+fi
+if [ "$1 $2" = "label create" ]; then
+  repo="" prev=""
+  for a in "$@"; do [ "$prev" != -R ] || repo="$a"; prev="$a"; done
+  [ ! -f "$GH_DIR/labelcreate.${repo/\//__}.$3.fail" ] || { echo "gh: HTTP 403 creating $3" >&2; exit 1; }
+  exit 0
 fi
 owner="" label=""
 sub="$1 $2"
@@ -264,7 +281,7 @@ check "the unknown repo is not listed as without" bash -c '! grep -B1 -A3 "witho
 check "the section says the chief decides and files nothing itself" has "$verify_part" "the chief decides"
 check "the engine repo is not probed" bash -c '! grep -q "o/engine/contents" "$1"' _ "$GH_LOG"
 check "a denied repo is not probed" bash -c '! grep -q "o/secrets/contents" "$1"' _ "$GH_LOG"
-check "the hook files no issue and edits no label" bash -c '! grep -qE "^issue |^label |^pr " "$1"' _ "$GH_LOG"
+check "the hook files no issue and edits no label" bash -c '! grep -qE "^issue |^label (edit|delete)|^pr " "$1"' _ "$GH_LOG"
 check "candidate lines keep under 180 chars" no_long_lines
 check "verify coverage leaves the hook exit at 0" eq "$RC" 0
 check "verify coverage output is valid JSON" valid_session_start
@@ -338,6 +355,11 @@ GH_SLEEP=10 run_hook "$CHIEF" "$(start_input startup chief)"
 elapsed=$((SECONDS - start))
 C="$(ctx)"
 check "slow gh gives board unavailable" has "$C" "board unavailable"
+check "slow gh: the cap that bound is named" has "$C" "gh took longer than 4s"
+GH_SLEEP=10 run_hook "$CHIEF" "$(start_input startup chief)" TEAM_CHIEF_HOOK_DEADLINE=2
+C="$(ctx)"
+check "deadline-cut board says the time budget, not a gh timeout" has "$C" "time budget spent"
+check "deadline-cut board does not blame the 4s gh cap" lacks "$C" "gh took longer than"
 check "slow gh returns within 6s (took ${elapsed}s)" test "$elapsed" -le 6
 check "slow gh keeps the memory index" has "$C" "mem line 80"
 check "slow gh exits 0" eq "$RC" 0
@@ -407,6 +429,13 @@ check "topic failure: no board line leaks" lacks "$C" "o/app#12"
 check "topic failure: chief.md is still there" has "$C" "CHIEF-MARKER first line"
 check "topic failure: the reason reaches stderr" has "$ERR" "gh search repos failed"
 rm -f "$GH_DIR/o.repos.fail"
+SECONDS=0
+GH_SLEEP_HEAD=300 run_hook "$CHIEF" "$(start_input startup chief)" TEAM_CHIEF_HOOK_DEADLINE=5
+C="$(ctx)"
+check "topic deadline: a head lookup that would run for minutes is killed at the deadline" test "$SECONDS" -lt 120
+check "topic deadline: the heads section is still emitted" has "$C" "default branch heads"
+check "topic deadline: a head cut by the deadline says unavailable" has "$C" "unavailable ("
+check "topic deadline: chief.md is still there" has "$C" "CHIEF-MARKER first line"
 printf '%s' '[{"fullName":"o/app","isArchived":false}]' >"$GH_DIR/o.repos.json"
 start="$(date +%s)"
 GH_SLEEP=10 run_hook "$CHIEF" "$(start_input startup chief)"
@@ -623,6 +652,152 @@ if [ "$(id -u)" -ne 0 ]; then
   check "unwritable marker dir exits 0" eq "$RC" 0
   check "unwritable marker dir is reported" has "$ERR" "marker"
 fi
+
+echo "-- chief hook: team labels"
+write_cfg "$CFG"
+LABELS_DIR="$TEAM_STATE_DIR/labels"
+reset_labels() { rm -rf "$LABELS_DIR"; : >"$GH_LOG"; }
+label_calls() { grep -c "^label $1" "$GH_LOG" || true; }
+created() { grep "^label create" "$GH_LOG" | grep -c -- " -R $1 " || true; }
+printf '%s' '[{"name":"Ready"},{"name":"question"},{"name":"needs-human"},{"name":"claimed:eng"},{"name":"epic"},{"name":"bug"}]' >"$GH_DIR/labels.o__app.json"
+printf '%s' '[{"name":"ready"}]' >"$GH_DIR/labels.o__api.json"
+reset_labels
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "labels: hook still emits session JSON" valid_session_start
+check "labels: hook exits 0" eq "$RC" 0
+check "labels: a repo with every label gets no create" eq "$(created o/app)" 0
+check "labels: a case-different existing label counts as present" bash -c '! grep -q "^label create ready -R o/app" "$1"' _ "$GH_LOG"
+check "labels: a repo with ready gets the other four" eq "$(created o/api)" 4
+check "labels: ready is not recreated where it exists" bash -c '! grep -q "^label create ready -R o/api" "$1"' _ "$GH_LOG"
+check "labels: a repo with none gets all five" eq "$(created o/web)" 5
+check "labels: the engine repo is not touched" bash -c '! grep -q -- "-R o/engine" "$1"' _ "$GH_LOG"
+check "labels: a denied repo is not touched" bash -c '! grep -q -- "-R o/secrets" "$1"' _ "$GH_LOG"
+check "labels: no create call carries --force" bash -c '! grep "^label create" "$1" | grep -q -- "--force"' _ "$GH_LOG"
+check "labels: epic created with the table colour and description" grep -q "^label create epic -R o/web --color 5319e7 --description Cross-repo work grouped" "$GH_LOG"
+check "labels: ready created with the table colour" grep -q "^label create ready -R o/web --color 0e8a16" "$GH_LOG"
+check "labels: nothing wrong means no could-not line" lacks "$C" "could not ensure"
+check "labels: the context has a labels section" has "$C" "=== labels ==="
+: >"$GH_LOG"
+run_hook "$CHIEF" "$(start_input startup chief)"
+check "labels: a second run inside 24h makes no label call" eq "$(label_calls '')" 0
+touch -t 202001010000 "$LABELS_DIR/o__api.stamp"
+: >"$GH_LOG"
+run_hook "$CHIEF" "$(start_input startup chief)"
+check "labels: an expired stamp rechecks that repo" eq "$(label_calls 'list')" 1
+check "labels: only the expired repo is listed" grep -q -- "^label list -R o/api" "$GH_LOG"
+check "labels: a complete repo is not created again" eq "$(label_calls 'create')" 4
+reset_labels
+: >"$GH_DIR/labels.o__web.fail"
+: >"$GH_DIR/labelcreate.o__db.epic.fail"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "labels: failure still emits session JSON" valid_session_start
+check "labels: failure still exits 0" eq "$RC" 0
+check "labels: a list failure names the repo" has "$C" "could not ensure labels in o/web"
+check "labels: a list failure carries the reason" has "$C" "HTTP 500 listing labels"
+check "labels: a create failure names repo and label" has "$C" "could not ensure label epic in o/db"
+check "labels: a create failure carries the reason" has "$C" "HTTP 403 creating epic"
+check "labels: a failure leaves the board" has "$C" "=== board ==="
+check "labels: no stamp for a list failure" test ! -e "$LABELS_DIR/o__web.stamp"
+check "labels: no stamp for a create failure" test ! -e "$LABELS_DIR/o__db.stamp"
+check "labels: a good repo is stamped" test -e "$LABELS_DIR/o__api.stamp"
+check "labels: the other labels of the failed repo are still attempted" eq "$(created o/db)" 5
+rm -f "$GH_DIR/labels.o__web.fail" "$GH_DIR/labelcreate.o__db.epic.fail"
+: >"$GH_LOG"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "labels: failed repos are retried on the next run" eq "$(label_calls 'list')" 2
+check "labels: cleared failures leave no could-not line" lacks "$C" "could not ensure"
+reset_labels
+mv "$GH_DIR/list.o.json" "$GH_DIR/list.o.json.off"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "labels: a repo enumeration failure is named with its pattern" has "$C" "could not ensure labels in o/*"
+check "labels: an enumeration failure still emits context" valid_session_start
+mv "$GH_DIR/list.o.json.off" "$GH_DIR/list.o.json"
+reset_labels
+GH_FAIL=1 run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "labels: a dead gh makes no label call" eq "$(label_calls '')" 0
+check "labels: a dead gh says labels were not checked" has "$C" "not checked"
+reset_labels
+SECONDS=0
+GH_SLEEP_LABEL=3 run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "labels: slow label calls leave the hook under its 15s timeout" test "$SECONDS" -lt 12
+check "labels: slow label calls still emit session JSON" valid_session_start
+check "labels: slow label calls keep the config section" has "$C" "owners: o"
+check "labels: slow label calls keep the board" has "$C" "=== board ==="
+check "labels: slow label calls keep the verify section" has "$C" "=== verify coverage ==="
+check "labels: repos not done in budget say so" has "$C" "labels not checked this run"
+check "labels: a budget cut is never reported as a missing label" lacks "$C" "could not ensure"
+check "labels: the labels section is capped" test "$(printf '%s\n' "$C" | sed -n '/=== labels/,/=== verify/p' | wc -l)" -le 14
+check "labels: unfinished repos are not stamped" test ! -e "$LABELS_DIR/o__web.stamp"
+reset_labels
+SECONDS=0
+GH_SLEEP_LIST=10 run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "labels: a slow repo enumeration is cut at the budget, not 30s" test "$SECONDS" -lt 14
+check "labels: a slow repo enumeration still emits the board" has "$C" "=== board ==="
+check "labels: a slow repo enumeration is reported" has "$C" "could not ensure labels in o/*"
+CFG3='{"owners":["o"],"allow_repos":["o/*","p/*","q/*"],"deny_repos":["o/secrets"],"label_actors":["o"],"engine_repo":"o/engine","concurrency":2,"memory_index":"~/mem/MEMORY.md","daily_log":"~/kb/daily-log.md"}'
+printf '%s' '[]' >"$GH_DIR/list.p.json"
+printf '%s' '[]' >"$GH_DIR/list.q.json"
+write_cfg "$CFG3"
+reset_labels
+SECONDS=0
+GH_SLEEP_LIST=3 run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "deadline: three slow wildcard owners stay under the 15s SessionStart timeout" test "$SECONDS" -lt 14
+check "deadline: slow wildcard owners still emit session JSON" valid_session_start
+check "deadline: slow wildcard owners keep chief.md" has "$C" "CHIEF-MARKER first line"
+check "deadline: slow wildcard owners keep the board" has "$C" "=== board ==="
+check "deadline: a spent budget is named" has "$C" "time budget spent"
+reset_labels
+SECONDS=0
+GH_SLEEP=3 run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "deadline: every gh call slow stays under the 15s timeout" test "$SECONDS" -lt 14
+check "deadline: every gh call slow still emits session JSON" valid_session_start
+check "deadline: every gh call slow keeps the config section" has "$C" "owners: o"
+check "deadline: every gh call slow keeps chief.md" has "$C" "CHIEF-MARKER first line"
+SECONDS=0
+GH_SLEEP=3 run_hook "$CHIEF" "$(start_input startup chief)" TEAM_CHIEF_HOOK_DEADLINE=4
+check "deadline: TEAM_CHIEF_HOOK_DEADLINE shortens the budget" test "$SECONDS" -lt 11
+write_cfg "$CFG"
+reset_labels
+
+echo "-- chief hook: knowledge probe under the deadline"
+python3 - "$TMP/hang.port" <<'PY' &
+import socket, sys, time
+s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(16)
+open(sys.argv[1], "w").write(str(s.getsockname()[1]))
+conns = []
+while True:
+    conns.append(s.accept()[0])
+PY
+HANG_PID=$!
+until [ -s "$TMP/hang.port" ]; do sleep 0.1; done
+write_cfg "$(jq -c --arg n notes-search '. + {knowledge: {search_mcp: $n}}' <<<"$CFG")"
+printf '%s\n' "{\"mcpServers\":{\"notes-search\":{\"type\":\"http\",\"url\":\"http://127.0.0.1:$(cat "$TMP/hang.port")/mcp\"}}}" >"$HOME/.claude.json"
+reset_labels
+SECONDS=0
+GH_SLEEP=3 run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "knowledge deadline: a hung search server with slow gh stays under 14s" test "$SECONDS" -lt 14
+check "knowledge deadline: a hung search server still emits session JSON" valid_session_start
+check "knowledge deadline: a hung search server keeps chief.md" has "$C" "CHIEF-MARKER first line"
+check "knowledge deadline: the search line is present" has "$C" "search: notes-search"
+run_hook "$CHIEF" "$(start_input startup chief)" TEAM_CHIEF_HOOK_DEADLINE=0
+C="$(ctx)"
+check "knowledge deadline: no time left skips the probe" has "$C" "search: notes-search not checked this run (time budget spent)"
+check "knowledge deadline: the skip still emits chief.md" has "$C" "CHIEF-MARKER first line"
+kill "$HANG_PID" 2>/dev/null || :
+wait "$HANG_PID" 2>/dev/null || :
+rm -f "$HOME/.claude.json"
+write_cfg "$CFG"
+reset_labels
 
 echo "-- settings example wiring"
 check "settings example still parses" jqt . "$EXAMPLE"

@@ -297,12 +297,10 @@ run_bounded() {
 ensure_label() {
   local repo="$1" name="$2" color description
   case "$LABELS_DONE" in *"|$repo:$name|"*) return 0 ;; esac
-  case "$name" in
-    claimed:eng) color=1d76db description="Claimed by the team dispatcher" ;;
-    needs-human) color=d93f0b description="A team run failed or is blocked and needs a person" ;;
-    question) color=fbca04 description="A team engineer asked a question and waits for an answer" ;;
-    *) color=ededed description="" ;;
-  esac
+  IFS=$'\t' read -r color description < <(team_label_spec "$name") || {
+    err "no colour for label $name in the team label table"
+    return 1
+  }
   if ! gh_run label create "$name" -R "$repo" --force --color "$color" --description "$description"; then
     err "cannot create label $name in $repo: $GH_ERR"
     return 1
