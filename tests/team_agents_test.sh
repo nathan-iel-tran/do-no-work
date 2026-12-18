@@ -17,7 +17,7 @@ body() {
 
 fm_get() { frontmatter "$1" | sed -n "s/^$2: *//p" | head -1; }
 
-tool_names() { fm_get "$1" tools | tr ',' '\n' | sed 's/^ *//; s/ *$//' | sort | paste -sd' ' -; }
+tool_names() { fm_get "$1" tools | tr ',' '\n' | sed 's/^ *//; s/ *$//' | LC_ALL=C sort | paste -sd' ' -; }
 
 mentions() { local text; text="$(body "$1")"; grep -qF -- "$2" <<<"$text"; }
 mentions_re() { local text; text="$(body "$1")"; grep -qEi -- "$2" <<<"$text"; }
