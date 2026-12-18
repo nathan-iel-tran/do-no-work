@@ -295,7 +295,7 @@ denial_hint() {
   denials="$(rec_get "$key" '(.denials // []) | tojson')" || return 0
   [ "$denials" != '[]' ] || return 0
   hint="$(team_denials_hint "$denials" "$(rec_get "$key" '.allowed_tools // ""')" "$DENY_RULES")" || return 0
-  [ -z "$hint" ] || printf '\n\n%s' "$hint"
+  [ -z "$hint" ] || printf '\n\n%s' "$hint" | neutralise
 }
 
 record_denials() {

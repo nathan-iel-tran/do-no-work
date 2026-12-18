@@ -853,11 +853,12 @@ team_checks_read() {
 }
 
 _TEAM_DENIALS_PROGRAM='
+def redact: gsub("(ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]+|AKIA[A-Z0-9]+|xox[bp]-[A-Za-z0-9-]+"; "[redacted]");
 def entry:
   select(type == "object")
   | {tool: ((.tool_name // "unknown") | tostring | gsub("[[:cntrl:]]"; " ")),
      detail: ((.tool_input | if type == "object" then (.command // .file_path // .path // .pattern // "") else "" end)
-              | tostring | gsub("[[:cntrl:]]"; " ") | .[0:300])};
+              | tostring | gsub("[[:cntrl:]]"; " ") | sub("^(\\s*[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)+"; "") | redact | .[0:300])};
 [inputs | fromjson? | (if type == "array" then .[] else . end)
   | select(type == "object" and .type == "result")
   | ((.permission_denials // []) | if type == "array" then .[] else empty end) | entry]
