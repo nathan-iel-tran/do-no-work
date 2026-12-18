@@ -696,7 +696,7 @@ Warns an unattended engineer once, when its context reaches `handoff_ratio` of `
 <summary>Details and examples</summary>
 
 - Acts only when `DNW_TEAM_ROLE=eng`; otherwise prints nothing.
-- Reads the last assistant message's token usage from the transcript. At or over the ratio it prints a PostToolUse `additionalContext` telling the agent to hand off now, once per run (marker `.claude/team/budget-warned` in the worktree).
+- Reads the last assistant message's token usage from the transcript. At or over the ratio it prints a PostToolUse `additionalContext` telling the agent to hand off now, once per run (marker `budget-warned` in the run directory named by `DNW_TEAM_IO`; without it the hook says so and prints nothing).
 - An unreadable transcript or config prints one stderr line and nothing else. Always exits 0. Sources `~/.local/bin/team-lib.sh`.
 - Test: `tests/team_hooks_test.sh`.
 
