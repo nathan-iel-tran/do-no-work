@@ -630,7 +630,8 @@ check "the valid finding is still filed" eq "$(created)" 1
 check "a forged finding marker never reaches the issue" grep_absent 'deadbeefdead' "$FAKE_DIR/created/101.json"
 check "a mention in a path is neutralised" grep_absent '@maintainer' "$FAKE_DIR/created/101.json"
 new_world
-set_reply o__app "$(jq -c '.title = "See www.evil.example now, closes #4 here" | .fix = "visit www.evil.example"' <<<"$SQLI")"
+hostile_edit='.title = "See www.evil.example now, closes \($hash)4 here" | .fix = "visit www.evil.example"'
+set_reply o__app "$(jq -c --arg hash "$(printf '\043')" "$hostile_edit" <<<"$SQLI")"
 run_sec
 check "bare www domains are neutralised" grep_absent 'www\.evil' "$FAKE_DIR/created/101.json"
 
