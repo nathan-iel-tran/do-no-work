@@ -445,6 +445,7 @@ check "allowed actor: claimed, ready removed" eq "$(labels_of o/app 1)" claimed:
 check "allowed actor: one issue edit" eq "$(ncalls 'issue edit')" 1
 check "allowed actor: claim edit is add claimed:eng and remove ready in one call" has "$(calls | grep 'issue edit')" '--add-label claimed:eng --remove-label ready'
 check "allowed actor: claim label created first" eq "$(ncalls 'label create claimed:eng')" 1
+check "allowed actor: claim label uses the shared table colour" has "$(calls | grep 'label create claimed:eng')" '--color 1d76db --description Claimed by the team dispatcher'
 check "allowed actor: record running" eq "$(rec o__app__1 .status)" running
 check "allowed actor: record counts the run" eq "$(rec o__app__1 .runs)" 1
 check "allowed actor: record names repo and issue" eq "$(rec o__app__1 '[.repo, .issue] | join("#")')" "o/app#1"
@@ -1272,6 +1273,7 @@ check "pr without Lessons: comment names the reason" has "$(comments)" 'missing 
 check "pr without Lessons: comment on issue 1" has "$(comments)" 'ISSUE o/app#1'
 check "pr without Lessons: ready never re-added" never_ready
 check "pr without Lessons: needs-human label created" eq "$(ncalls 'label create needs-human')" 1
+check "pr without Lessons: needs-human uses the shared table colour" has "$(calls | grep 'label create needs-human')" '--color d93f0b --description A team run failed or is blocked and needs a person'
 
 for body in $'### Lessons\n- x' $'see ## Lessons below' $'## lessons\n- x' $'## Lessons learned\n- x'; do
   new_env
@@ -1674,6 +1676,7 @@ check "question: ended set" test "$(rec o__app__1 .ended)" != null
 check "question: claimed:eng swapped for question" eq "$(labels_of o/app 1)" question
 check "question: swapped in one edit" has "$(calls | grep 'issue edit' | tail -1)" '--add-label question --remove-label claimed:eng'
 check "question: label created once" eq "$(ncalls 'label create question')" 1
+check "question: label uses the shared table colour" has "$(calls | grep 'label create question')" '--color fbca04 --description A team engineer asked a question and waits for an answer'
 lbl_line="$(grep -nF 'label create question' "$FAKE/gh/calls.log" | head -1 | cut -d: -f1)"
 edit_line="$(grep -nF -- '--add-label question' "$FAKE/gh/calls.log" | head -1 | cut -d: -f1)"
 check "question: label created before the edit" test "$lbl_line" -lt "$edit_line"

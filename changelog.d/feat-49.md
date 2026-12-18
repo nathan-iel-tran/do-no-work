@@ -1,0 +1,1 @@
+The chief no longer blocks on you: its SessionStart hook creates any missing team label (`ready`, `question`, `needs-human`, `claimed:eng`, `epic`) in each in-scope repo without touching existing ones, and the chief prompt files unclear issues with an `## Assumptions` section and `ready` instead of asking.

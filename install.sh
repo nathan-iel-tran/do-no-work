@@ -51,7 +51,7 @@ place() {
   case $dst in */*) dir=${dst%/*}; dir=${dir:-/} ;; *) dir=. ;; esac
   [ -d "$dir" ] || mkdir -p "$dir"
   if [ -L "$dst" ] && [ "$(readlink "$dst")" = "$src" ] && [ "$MODE" = link ]; then return; fi
-  if [ ! -L "$dst" ] && [ -e "$dst" ] && diff -rq -x node_modules "$src" "$dst" >/dev/null 2>&1 && [ "$MODE" = copy ]; then return; fi
+  if [ ! -L "$dst" ] && [ -e "$dst" ] && diff -rq -x node_modules -x __pycache__ "$src" "$dst" >/dev/null 2>&1 && [ "$MODE" = copy ]; then return; fi
   if [ -e "$dst" ] || [ -L "$dst" ]; then
     mkdir -p "$BACKUP$(dirname "${dst#"$HOME"}")"
     mv "$dst" "$BACKUP${dst#"$HOME"}"
@@ -68,7 +68,7 @@ place() {
 
 copy_tree() {
   mkdir -p "$2"
-  (cd "$1" && tar -cf - --exclude node_modules .) | (cd "$2" && tar -xf -)
+  (cd "$1" && tar -cf - --exclude node_modules --exclude __pycache__ .) | (cd "$2" && tar -xf -)
 }
 
 install_deps() {
