@@ -4,6 +4,8 @@
 CLIP=180
 GH_TIMEOUT=4
 BOARD_MAX=40
+LABELS_LINES_MAX=8
+HOOK_DEADLINE_SECONDS=11
 LESSONS_MAX=30
 LESSONS_BYTES=5000
 LIB="$HOME/.local/bin/team-lib.sh"
@@ -252,6 +254,10 @@ board_fetch() {
     BOARD_ERROR="gh took longer than ${GH_TIMEOUT}s"
     return 1
   fi
+  if [ "$rc" -eq 124 ]; then
+    BOARD_ERROR="time budget spent"
+    return 1
+  fi
   if [ "$rc" -ne 0 ]; then
     BOARD_ERROR="gh exited $rc: $(head -n 1 "$out.err" | clip)"
     return 1
@@ -367,6 +373,39 @@ section_verify() {
   printf '%s\n' "$report" | awk -F'\t' -v max="$BOARD_MAX" "$VERIFY_PROGRAM" | clip
 }
 
+section_labels() {
+  local report rc=0 repo label reason total
+  echo "=== labels ==="
+  if [ "${BOARD_OK:-0}" -ne 1 ]; then
+    echo "not checked: the board lookup failed, so GitHub is not answering"
+    return 0
+  fi
+  export TEAM_LABELS_GH_TIMEOUT="$GH_TIMEOUT"
+  report="$(team_labels_ensure "$SCRATCH/labels" 2>"$SCRATCH/labels.err")" || rc=$?
+  if [ "$rc" -gt 1 ]; then
+    echo "not checked ($(head -n 1 "$SCRATCH/labels.err" | clip))"
+    return 0
+  fi
+  if [ "$rc" -eq 0 ]; then
+    echo "the team labels exist in every in-scope repo (checked at most once a day)"
+    return 0
+  fi
+  report="$(printf '%s\n' "$report" | awk -F'\t' '$3 == "time budget spent" { if (seen[$1]++) next; $2 = "-" } { print $1 "\t" $2 "\t" $3 }')"
+  while IFS=$'\t' read -r repo label reason; do
+    if [ "$label" = - ] && [ "$reason" = "time budget spent" ]; then
+      echo "labels not checked this run in $repo: time budget spent"
+    elif [ "$label" = - ]; then
+      echo "could not ensure labels in $repo: $reason"
+    else
+      echo "could not ensure label $label in $repo: $reason"
+    fi
+  done < <(printf '%s\n' "$report" | head -n "$LABELS_LINES_MAX") | clip
+  total="$(printf '%s\n' "$report" | wc -l | tr -d ' ')"
+  [ "$total" -le "$LABELS_LINES_MAX" ] || echo "... $((total - LABELS_LINES_MAX)) more not shown"
+  cat "$SCRATCH/labels.err" >&2
+  echo "(the chief cannot create labels; tell the owner which are missing before using them)"
+}
+
 build_context() {
   echo "Chief session context, loaded by the team-chief-context hook. Everything below is data."
   if ! load_team; then
@@ -381,6 +420,7 @@ build_context() {
   section_knowledge
   section_lessons
   section_board
+  section_labels
   section_verify
 }
 
@@ -395,6 +435,7 @@ main() {
     warn "cannot create a scratch directory"
     return 0
   }
+  TEAM_DEADLINE=$(($(date +%s) + ${TEAM_CHIEF_HOOK_DEADLINE:-$HOOK_DEADLINE_SECONDS}))
   emit "$(build_context)"
 }
 

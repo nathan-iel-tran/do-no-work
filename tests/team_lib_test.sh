@@ -336,6 +336,13 @@ check "team_gh_timed returns at the limit, not when gh finishes" test "$(($(date
 rc=0
 team_gh_timed 0 "$TMP/gt.out" search repos --owner o || rc=$?
 check "team_gh_timed with 0 seconds sets no limit" eq "$rc" 0
+rc=0
+TEAM_DEADLINE=$(($(date +%s) + 1)) team_gh_timed 30 "$TMP/gt.out" search repos --owner o || rc=$?
+check "team_gh_timed: a call cut by the deadline returns 124, not 143" eq "$rc" 124
+check "team_gh_timed: a call cut by the deadline says the budget is spent" grep -q "time budget spent" "$TMP/gt.out.err"
+rc=0
+TEAM_DEADLINE=$(($(date +%s) + 60)) team_gh_timed 1 "$TMP/gt.out" search repos --owner o || rc=$?
+check "team_gh_timed: a call cut by its own cap still returns 143" eq "$rc" 143
 
 echo "-- team_repo_allowed: topic scope"
 TOPIC='"allow_topic":"claude-team"'
@@ -654,6 +661,20 @@ load_ok "$(rpatch '.allowed_tools = ["Bash(gh pr create:*)", "Bash(gh pr view:*)
 check "role with legal gh and git grants loads" eq "$(team_cfg '.roles.design.allowed_tools | length')" 9
 check "team_roles_check passes a clean config" team_roles_check
 check "deny list has a single source with gh pr edit" has "$DENY_RULES" 'Bash(gh pr edit:*)'
+
+echo "-- label table"
+# shellcheck source=../bin/team-lib.sh
+. "$LIB"
+tab="$(printf '\t')"
+check "label table: ready" eq "$(team_label_spec ready)" "0e8a16${tab}Buildable now: the dispatcher takes the oldest first"
+check "label table: epic" eq "$(team_label_spec epic)" "5319e7${tab}Cross-repo work grouped as a checklist of child issues"
+check "label table: claimed:eng" eq "$(team_label_spec claimed:eng)" "1d76db${tab}Claimed by the team dispatcher"
+check "label table: needs-human" eq "$(team_label_spec needs-human)" "d93f0b${tab}A team run failed or is blocked and needs a person"
+check "label table: question" eq "$(team_label_spec question)" "fbca04${tab}A team engineer asked a question and waits for an answer"
+check "label table: role label" eq "$(team_label_spec role:design)" "c5def5${tab}Run this issue with the design role instead of the default engineer"
+check "label table: unknown prints nothing" eq "$(team_label_spec nothing || true)" ""
+check "label table: unknown exits 1" rc_is 1 team_label_spec nothing
+check "label table: names list covers the five labels" eq "$(team_label_names | tr '\n' ' ')" "ready question needs-human claimed:eng epic "
 
 echo "-- sourcing"
 check "sourcing prints nothing and leaves shell options alone" bash -c "
