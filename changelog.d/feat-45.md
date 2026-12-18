@@ -1,0 +1,1 @@
+The chief of staff now answers engineer questions first through a headless `chief-answer` pass (no tools, JSON-only, fails closed to you) and only escalates what it cannot or must not settle; `team-status` shows answered and escalated counts, and `chief_answers: false` restores the old flow.

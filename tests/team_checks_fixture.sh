@@ -143,10 +143,10 @@ mkdir -p "$C/calls"
 printf '%s\n' "${@:1:$#-1}" >"$C/calls/$tag.args"
 printf '%s' "${!#}" >"$C/calls/$tag.prompt"
 pwd -P >"$C/calls/$tag.cwd"
-env | grep -E '^(DNW_TEAM_ROLE|TEAM_KEY)=' >"$C/calls/$tag.env" || true
+env | grep -E '^(DNW_TEAM_ROLE|TEAM_KEY|DNW_TEAM_IO)=' >"$C/calls/$tag.env" || true
 env | sort >"$C/calls/$tag.fullenv"
 [ -n "${FAKE_EDIT_TEAM_JSON:-}" ] && { mkdir -p .claude; printf '%s\n' "$FAKE_EDIT_TEAM_JSON" >.claude/team.json; }
-mkdir -p .claude/team
+mkdir -p "$DNW_TEAM_IO"
 if [ -n "${FAKE_COMMIT_FILE:-}" ]; then
   cpath="${FAKE_COMMIT_FILE%%=*}"
   [ -z "${FAKE_BRANCH:-}" ] || git switch -q -c "$FAKE_BRANCH"
@@ -164,9 +164,9 @@ fi
 [ -z "${FAKE_BASELINE_COPY:-}" ] || cp "$TEAM_STATE_DIR/gitcfg/o__app" "$FAKE_BASELINE_COPY"
 [ -z "${FAKE_PLANT_CONFIG:-}" ] || git config "${FAKE_PLANT_CONFIG%% *}" "${FAKE_PLANT_CONFIG#* }"
 case "${FAKE_CLAUDE_MODE:-pr}" in
-  pr) printf '{"status":"pr","pr":"%s"}\n' "$FAKE_PR_URL" >.claude/team/result.json ;;
-  handoff) printf '{"status":"handoff"}\n' >.claude/team/result.json; printf 'notes\n' >.claude/HANDOFF.md ;;
-  blocked) jq -nc --arg r "$FAKE_REASON" '{status: "blocked", reason: $r}' >.claude/team/result.json ;;
+  pr) printf '{"status":"pr","pr":"%s"}\n' "$FAKE_PR_URL" >"$DNW_TEAM_IO/result.json" ;;
+  handoff) printf '{"status":"handoff"}\n' >"$DNW_TEAM_IO/result.json"; printf 'commit: abc123\n' >"$DNW_TEAM_IO/HANDOFF.md" ;;
+  blocked) jq -nc --arg r "$FAKE_REASON" '{status: "blocked", reason: $r}' >"$DNW_TEAM_IO/result.json" ;;
   nores) ;;
 esac
 [ -z "${FAKE_CLAUDE_STDOUT:-}" ] || cat "$FAKE_CLAUDE_STDOUT"

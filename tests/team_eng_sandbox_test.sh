@@ -7,9 +7,9 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fx_init
 
 KEY=o__app__1
-sget() { jq -r "$1" "$(wt1)/.claude/team/settings.json"; }
-sjson() { jq -c "$1" "$(wt1)/.claude/team/settings.json"; }
-has_in() { jq -e --arg v "$2" "$1 | index(\$v) != null" "$(wt1)/.claude/team/settings.json" >/dev/null; }
+sget() { jq -r "$1" "$TEAM_STATE_DIR/runs/o__app__1.settings"; }
+sjson() { jq -c "$1" "$TEAM_STATE_DIR/runs/o__app__1.settings"; }
+has_in() { jq -e --arg v "$2" "$1 | index(\$v) != null" "$TEAM_STATE_DIR/runs/o__app__1.settings" >/dev/null; }
 no_in() { ! has_in "$@"; }
 labels_of() { jq -r '[.labels[].name] | sort | join(",")' "$FAKE/gh/issues/$KEY.json"; }
 cachedir() { printf '%s/cache/%s' "$TEAM_STATE_DIR" "$KEY"; }
@@ -43,6 +43,7 @@ check "git's own config stays readable" has_in '.sandbox.filesystem.allowRead' '
 check "the run's cache directory is writable" has_in '.sandbox.filesystem.allowWrite' "$(cachedir)"
 common="$(git -C "$(wt1)" rev-parse --path-format=absolute --git-common-dir)"
 check "the shared .git directory is writable for commits" has_in '.sandbox.filesystem.allowWrite' "$common"
+check "the run directory is writable for the sandboxed shell" has_in '.sandbox.filesystem.allowWrite' "$TEAM_STATE_DIR/runs/o__app__1.io"
 check "its config file is not writable" has_in '.sandbox.filesystem.denyWrite' "$common/config"
 check "its hooks directory is not writable" has_in '.sandbox.filesystem.denyWrite' "$common/hooks"
 check "the per-worktree config is not writable" has_in '.sandbox.filesystem.denyWrite' "$(git -C "$(wt1)" rev-parse --absolute-git-dir)/config.worktree"

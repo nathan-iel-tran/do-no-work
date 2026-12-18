@@ -10,7 +10,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 |---|---|
 | [hooks.md](hooks.md) | 14 hook scripts, plus 1 in a skill |
 | [commands.md](commands.md) | 7 slash commands |
-| [skills.md](skills.md) | 7 skills and 4 agents |
+| [skills.md](skills.md) | 7 skills and 6 agents |
 | [scripts.md](scripts.md) | 19 `bin/` scripts, repo scripts, installers |
 | [config.md](config.md) | CI workflows, settings example, templates |
 | [install.md](install.md) | Install steps and the personal overlay |
@@ -39,7 +39,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`stop-gate`](hooks.md#stop-gate) | Refuse to stop while the fast check fails or edited files have new tsc or ruff errors |
 | [`post-pr-create`](hooks.md#post-pr-create) | Tell the session how the new PR gets reviewed |
 | [`flip-todo-on-merge`](hooks.md#flip-todo-on-merge) | Tick the matching TODO.md line after a merge |
-| [`team-chief-context`](hooks.md#team-chief-context) | Load the team config, chief notes and issue board into a `chief` session |
+| [`team-chief-context`](hooks.md#team-chief-context) | Load the team config, chief notes and issue board into a `chief` session, and create any missing team label in scope repos |
 | [`team-chief-write-guard`](hooks.md#team-chief-write-guard) | Deny a chief edit outside `knowledge.write_paths` and any Bash command off its short list |
 | [`team-chief-after-write`](hooks.md#team-chief-after-write) | Run `knowledge.after_write` after a chief edit and surface a failure |
 | [`team-context-budget`](hooks.md#team-context-budget) | Tell an unattended engineer to hand off at the context budget |
@@ -69,6 +69,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`wanderlog`](skills.md#wanderlog) | Wanderlog trip API CLI |
 | [`reviewer`](skills.md#reviewer) | Read-only review subagent, ends with a verdict |
 | [`chief`](skills.md#chief) | Software team chief of staff: files issues, marks them `ready`, looks up and updates your notes |
+| [`chief-answer`](skills.md#chief-answer) | Headless pass that answers or escalates one engineer question |
 | [`eng`](skills.md#eng) | Headless engineer: one issue per run, ends with a PR |
 | [`librarian`](skills.md#librarian) | Nightly curator of lessons from merged PRs |
 | [`miner`](skills.md#miner) | Weekly clusterer of repeated corrections into draft issues |

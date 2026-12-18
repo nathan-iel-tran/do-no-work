@@ -7,7 +7,7 @@ _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"eng_sandbox_domains":[],"eng_sandbox_allow_read":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":"","knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""}}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"eng_sandbox_domains":[],"eng_sandbox_allow_read":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""}}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -54,6 +54,8 @@ def knowledge_problems:
     bad("daily_log"; type == "string"; "must be a string"),
     bad("reindex_command"; type == "string"; "must be a string"),
     bad("allow_topic"; type == "string" and test("^[a-z0-9][a-z0-9-]{0,49}$"); "must be a GitHub topic: lowercase letters, digits and hyphens, starting with a letter or digit, at most 50 characters"),
+    bad("chief_answers"; type == "boolean"; "must be true or false"),
+    bad("chief_answer_seconds"; posint; "must be an integer of at least 1"),
     (select(has("knowledge")) | .knowledge | knowledge_problems)
   ) end
 '
@@ -135,8 +137,20 @@ _team_config_repo() {
   printf '%s\n' "$slug" | tr '[:upper:]' '[:lower:]'
 }
 
+_team_deadline_limit() {
+  local limit="$1" left
+  if [ -z "${TEAM_DEADLINE:-}" ]; then
+    printf '%s\n' "$limit"
+    return 0
+  fi
+  left=$((TEAM_DEADLINE - $(date +%s)))
+  [ "$left" -ge 1 ] || return 1
+  if [ "$limit" -eq 0 ] || [ "$left" -lt "$limit" ]; then limit="$left"; fi
+  printf '%s\n' "$limit"
+}
+
 team_gh_timed() {
-  local limit="${1:-}" out="${2:-}" pid watcher="" rc=0
+  local limit="${1:-}" out="${2:-}" pid watcher="" rc=0 cap budget_bound=0
   case "$limit" in '' | *[!0-9]*)
     echo "team: gh_timed: usage: team_gh_timed <seconds> <out-file> <gh args>" >&2
     return 2
@@ -147,6 +161,13 @@ team_gh_timed() {
     return 2
   }
   shift 2
+  cap="$limit"
+  limit="$(_team_deadline_limit "$limit")" || {
+    : >"$out"
+    echo "time budget spent" >"$out.err"
+    return 124
+  }
+  [ "$limit" -eq "$cap" ] || budget_bound=1
   gh "$@" >"$out" 2>"$out.err" &
   pid=$!
   if [ "$limit" -gt 0 ]; then
@@ -160,6 +181,10 @@ team_gh_timed() {
   if [ -n "$watcher" ]; then
     kill "$watcher" >/dev/null 2>&1 || :
     wait "$watcher" >/dev/null 2>&1 || :
+  fi
+  if [ "$rc" -eq 143 ] && [ "$budget_bound" -eq 1 ]; then
+    echo "time budget spent" >"$out.err"
+    return 124
   fi
   return "$rc"
 }
@@ -945,11 +970,12 @@ team_protection_missing() {
 }
 
 _TEAM_DENIALS_PROGRAM='
+def redact: gsub("(ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]+|AKIA[A-Z0-9]+|xox[bp]-[A-Za-z0-9-]+"; "[redacted]");
 def entry:
   select(type == "object")
   | {tool: ((.tool_name // "unknown") | tostring | gsub("[[:cntrl:]]"; " ")),
      detail: ((.tool_input | if type == "object" then (.command // .file_path // .path // .pattern // "") else "" end)
-              | tostring | gsub("[[:cntrl:]]"; " ") | .[0:300])};
+              | tostring | gsub("[[:cntrl:]]"; " ") | sub("^(\\s*[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)+"; "") | redact | .[0:300])};
 [inputs | fromjson? | (if type == "array" then .[] else . end)
   | select(type == "object" and .type == "result")
   | ((.permission_denials // []) | if type == "array" then .[] else empty end) | entry]
@@ -1098,6 +1124,135 @@ team_env_collect() {
     TEAM_ENV+=("$name=${!name}")
   done
   TEAM_ENV+=("HOME=$home")
+}
+
+team_label_names() {
+  printf '%s\n' ready question needs-human claimed:eng epic
+}
+
+team_label_spec() {
+  case "${1:-}" in
+    ready) printf '0e8a16\tBuildable now: the dispatcher takes the oldest first\n' ;;
+    question) printf 'fbca04\tA team engineer asked a question and waits for an answer\n' ;;
+    needs-human) printf 'd93f0b\tA team run failed or is blocked and needs a person\n' ;;
+    claimed:eng) printf '1d76db\tClaimed by the team dispatcher\n' ;;
+    epic) printf '5319e7\tCross-repo work grouped as a checklist of child issues\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+_TEAM_LABELS_TTL_MIN=1440
+
+_team_labels_call() {
+  local out="$1"
+  shift
+  team_gh_timed "${TEAM_LABELS_GH_TIMEOUT:-30}" "$out" "$@"
+}
+
+_team_labels_stamp() {
+  local dir
+  dir="$(team_state_dir)/labels" || return 1
+  mkdir -p "$dir" || return 1
+  printf '%s/%s.stamp\n' "$dir" "${1//\//__}"
+}
+
+_team_labels_fresh() {
+  [ -f "$1" ] && [ -n "$(find "$1" -mmin "-$_TEAM_LABELS_TTL_MIN" 2>/dev/null)" ]
+}
+
+_team_labels_existing() {
+  local repo="$1" tmp="$2" rc=0
+  _team_labels_call "$tmp/labels.list" label list -R "$repo" --json name --limit 1000 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    printf '%s\t-\t%s\n' "$repo" "$(_team_verify_reason "$tmp/labels.list" "$rc")" >>"$tmp/problems.tsv"
+    return 1
+  fi
+  jq -r 'if type == "array" and length < 1000 and all(.[]; (.name | type) == "string") then .[].name | ascii_downcase else error("unexpected") end' "$tmp/labels.list" >"$tmp/existing" 2>/dev/null || {
+    printf '%s\t-\tunreadable or cut-off label list\n' "$repo" >>"$tmp/problems.tsv"
+    return 1
+  }
+}
+
+_team_labels_create() {
+  local repo="$1" name="$2" tmp="$3" color description rc=0
+  IFS=$'\t' read -r color description < <(team_label_spec "$name") || {
+    printf '%s\t%s\tno colour in the label table\n' "$repo" "$name" >>"$tmp/problems.tsv"
+    return 1
+  }
+  _team_labels_call "$tmp/create" label create "$name" -R "$repo" --color "$color" --description "$description" || rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  printf '%s\t%s\t%s\n' "$repo" "$name" "$(_team_verify_reason "$tmp/create" "$rc")" >>"$tmp/problems.tsv"
+  return 1
+}
+
+_team_labels_repo() {
+  local repo="$1" tmp="$2" stamp name ok=0
+  stamp="$(_team_labels_stamp "$repo")" || {
+    printf '%s\t-\tcannot create the stamp directory\n' "$repo" >>"$tmp/problems.tsv"
+    return 1
+  }
+  _team_labels_fresh "$stamp" && return 0
+  _team_labels_existing "$repo" "$tmp" || return 1
+  for name in $(team_label_names); do
+    grep -qxF -- "$name" "$tmp/existing" && continue
+    _team_labels_create "$repo" "$name" "$tmp" || ok=1
+  done
+  [ "$ok" -eq 0 ] || return 1
+  : >"$stamp" || {
+    printf '%s\t-\tcannot write the stamp\n' "$repo" >>"$tmp/problems.tsv"
+    return 1
+  }
+}
+
+_team_labels_worker() {
+  local repo="$1" dir="$2" n="$3"
+  mkdir -p "$dir/w/$n" || return 1
+  : >"$dir/w/$n/problems.tsv"
+  _team_labels_repo "$repo" "$dir/w/$n" || :
+}
+
+_team_labels_run_all() {
+  local dir="$1" repo n=0 pids=""
+  while IFS= read -r repo; do
+    [ -n "$repo" ] || continue
+    n=$((n + 1))
+    _team_labels_worker "$repo" "$dir" "$n" 2>>"$dir/worker.err" &
+    pids="$pids $!"
+    if [ $((n % 10)) -eq 0 ]; then
+      _team_verify_wait "$pids"
+      pids=""
+    fi
+  done
+  _team_verify_wait "$pids"
+}
+
+_team_labels_deadline() {
+  local own=$(($(date +%s) + ${TEAM_LABELS_BUDGET:-5}))
+  if [ -z "${TEAM_DEADLINE:-}" ] || [ "$own" -lt "$TEAM_DEADLINE" ]; then TEAM_DEADLINE="$own"; fi
+}
+
+team_labels_ensure() {
+  local dir="${1:-}" repos f TEAM_DEADLINE="${TEAM_DEADLINE:-}"
+  _team_need_cfg || return 2
+  if [ -z "$dir" ]; then
+    echo "team: labels: usage: team_labels_ensure <scratch-dir>" >&2
+    return 2
+  fi
+  mkdir -p "$dir/w" || return 2
+  : >"$dir/failed.tsv"
+  : >"$dir/problems.tsv"
+  : >"$dir/worker.err"
+  _team_labels_deadline
+  repos="$(TEAM_VERIFY_GH_TIMEOUT="${TEAM_LABELS_GH_TIMEOUT:-30}" _team_verify_scope_repos "$dir")" || return 2
+  awk -F'\t' '{ print $1 "\t-\t" $3 }' "$dir/failed.tsv" >>"$dir/problems.tsv"
+  _team_labels_run_all "$dir" <<<"$repos"
+  for f in "$dir"/w/*/problems.tsv; do
+    [ -f "$f" ] || continue
+    cat "$f" >>"$dir/problems.tsv"
+  done
+  cat "$dir/worker.err" >&2
+  cat "$dir/problems.tsv"
+  [ ! -s "$dir/problems.tsv" ]
 }
 
 _TEAM_KNOWLEDGE_HOPS=40
@@ -1346,15 +1501,16 @@ _team_knowledge_mcp() {
 }
 
 team_knowledge_probe() {
-  local name rc=0
+  local name rc=0 limit
   _team_need_cfg || return 2
   name="$(team_cfg .knowledge.search_mcp)" || return 2
   if [ -z "$name" ]; then
     echo "search_mcp is not set" >&2
     return 1
   fi
+  limit="$(_team_deadline_limit "${TEAM_KNOWLEDGE_PROBE_TIMEOUT:-2}")" || return 3
   _TK_DIR="$(mktemp -d)" || return 2
-  { _team_knowledge_endpoint "$name" && _team_knowledge_open "${TEAM_KNOWLEDGE_PROBE_TIMEOUT:-2}"; } || rc=$?
+  { _team_knowledge_endpoint "$name" && _team_knowledge_open "$limit"; } || rc=$?
   [ "$rc" -eq 0 ] || echo "$_TK_REASON" >&2
   rm -rf "$_TK_DIR"
   return "$rc"
@@ -1452,17 +1608,18 @@ team_knowledge_search() {
 }
 
 _team_knowledge_search_state() {
-  local name reason
+  local name reason rc=0
   name="$(team_cfg .knowledge.search_mcp)" || return 2
   if [ -z "$name" ]; then
     echo "search: not configured (team-knowledge search greps read_paths)"
     return 0
   fi
-  if reason="$(team_knowledge_probe 2>&1)"; then
-    echo "search: $name answers"
-    return 0
-  fi
-  echo "search: $name not reachable ($reason); team-knowledge search falls back to grep over read_paths"
+  reason="$(team_knowledge_probe 2>&1)" || rc=$?
+  case "$rc" in
+    0) echo "search: $name answers" ;;
+    3) echo "search: $name not checked this run (time budget spent)" ;;
+    *) echo "search: $name not reachable ($reason); team-knowledge search falls back to grep over read_paths" ;;
+  esac
 }
 
 team_knowledge_status() {
@@ -1598,12 +1755,71 @@ _team_bash_gh_flags() {
   done
 }
 
+_team_bash_gh_api_endpoint() {
+  case "$1" in
+    *..* | *[[:space:]]* | -*) ;;
+    repos/*/*)
+      if [ -z "$_TB_API_ENDPOINT" ]; then
+        _TB_API_ENDPOINT="$1"
+        return 0
+      fi
+      ;;
+  esac
+  _team_bash_fail "gh api takes one repos/<owner>/<repo>/... endpoint, got '$1'"
+}
+
+_team_bash_gh_api_header() {
+  case "$1" in
+    [Aa]ccept:*) return 0 ;;
+  esac
+  _team_bash_fail "gh api allows only an Accept header, not '$1'"
+}
+
+_team_bash_gh_api_method() {
+  case "$1" in
+    GET | get) return 0 ;;
+  esac
+  _team_bash_fail "gh api is read-only for the chief: -X/--method must be GET, not '$1'"
+}
+
+_team_bash_gh_api() {
+  local i=2 w
+  _TB_API_ENDPOINT=""
+  while [ "$i" -lt "${#TB_WORDS[@]}" ]; do
+    w="${TB_WORDS[$i]}"
+    i=$((i + 1))
+    case "$w" in
+      --paginate | --slurp | --verbose | -i | --include | --silent) ;;
+      --jq | -q | -t | --template | --cache | -H | --header | -X | --method)
+        [ "$i" -lt "${#TB_WORDS[@]}" ] || _team_bash_fail "$w needs a value" || return 1
+        case "$w" in
+          -H | --header) _team_bash_gh_api_header "${TB_WORDS[$i]}" || return 1 ;;
+          -X | --method) _team_bash_gh_api_method "${TB_WORDS[$i]}" || return 1 ;;
+        esac
+        i=$((i + 1))
+        ;;
+      --jq=* | --template=* | --cache=*) ;;
+      --method=*) _team_bash_gh_api_method "${w#--method=}" || return 1 ;;
+      -*)
+        _team_bash_fail "gh api $w is not allowed: the chief may only GET (no fields, input, other hosts or write methods)"
+        return 1
+        ;;
+      *) _team_bash_gh_api_endpoint "$w" || return 1 ;;
+    esac
+  done
+  [ -n "$_TB_API_ENDPOINT" ] || _team_bash_fail "gh api needs a repos/<owner>/<repo>/... endpoint"
+}
+
 _team_bash_gh() {
   local pair="${TB_WORDS[1]:-} ${TB_WORDS[2]:-}"
   case "$pair" in
-    "issue create" | "issue view" | "issue comment" | "issue edit" | "issue list" | "pr view" | "pr list" | "search issues") ;;
+    "issue create" | "issue view" | "issue comment" | "issue edit" | "issue list" | "pr view" | "pr list" | "search issues" | "search code") ;;
+    "api "*)
+      _team_bash_gh_api
+      return
+      ;;
     *)
-      _team_bash_fail "gh $pair is not allowed: the chief may run gh issue create|view|comment|edit|list, gh search issues and gh pr view|list"
+      _team_bash_fail "gh $pair is not allowed: the chief may run gh issue create|view|comment|edit|list, gh search issues|code, gh pr view|list and gh api GET reads of repos/<owner>/<repo>/..."
       return
       ;;
   esac

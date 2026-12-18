@@ -47,6 +47,12 @@ Files: `tests/team_git_guard_test.sh`, `tests/team_checks_fixture.sh`, `bin/team
 - [x] 10.2 Implement `GIT_HARD`, `GIT_HARD_ENV`, `git_danger`, `git_cfg_check` and the two deny rules
 - [x] 10.3 Docs: "Hooks always run" bullet, spec requirement, design section, proposal
 
+## 11. Review fixes: wrappers and deny patterns (PR 1)
+Files: `tests/team_checks_parse_test.sh`, `tests/team_env_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`, `docs/team.md`.
+- [x] 11.1 Tests: `bash -c`, `sh -c`, `env`, `xargs`, `timeout`, `eval` rules and checks are refused; flags after other arguments match the deny list; a repo cannot allow the new deny rules
+- [x] 11.2 Implement the shell and command-runner split in `rule_problem` and the wildcard deny rules
+- [x] 11.3 Docs and spec
+
 ## 13. Review fixes: wrappers, deny patterns and baseline (PR 2)
 Files: `tests/team_checks_parse_test.sh`, `tests/team_deny_rules_test.sh`, `tests/team_git_guard_test.sh`, `tests/team_checks_fixture.sh`, `tests/team_env_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`, `examples/team/team-json/node.json`, `docs/team.md`.
 - [x] 13.1 Tests: every interpreter with a flag, every runner as the first word, `find` with an action or a wildcard, and a wildcard before the end are refused as allow rules and as checks; script paths stay valid

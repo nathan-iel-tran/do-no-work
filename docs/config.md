@@ -240,6 +240,8 @@ Settings for the [software team](team.md). Lives in your private config director
 | `eng_sandbox_domains` | `[]` | Owner only. Extra hosts (an optional leading `*.`) the engineer's sandbox may reach, on top of the git host and the npm, PyPI, Go and crates registries. A host outside the list is refused, not asked about. |
 | `eng_sandbox_allow_read` | `[]` | Owner only. Paths (`~/...` or absolute) the engineer's sandbox may read again, on top of `~/.config/gh` and `~/.config/git`. A path under a hidden directory stays hidden unless named exactly. |
 | `memory_index`, `daily_log` | empty | Files the chief hook reads and the librarian appends to; `~/` is expanded |
+| `chief_answers` | `true` | The chief of staff answers engineer questions first and escalates only what it cannot or must not settle. `false` restores the old flow: every question goes to you; see [Questions](team.md#day-to-day) |
+| `chief_answer_seconds` | `300` | Wall-clock cap for one chief answer pass, separate from `max_run_minutes`; a pass that runs over is killed and the question is escalated |
 | `reindex_command` | empty | Run by the librarian after a push, with `bash -c` |
 | `knowledge` | all empty | The chief's notes: `read_paths`, `write_paths`, `staging_file`, `search_mcp`, `after_write`; see below and [Knowledge](team.md#knowledge) |
 | `stale_after_days` | `90` | Lessons older than this since `last_verified` are flagged `stale: true` |

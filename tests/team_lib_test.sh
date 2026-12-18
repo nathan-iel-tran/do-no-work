@@ -73,6 +73,8 @@ check "eng_sandbox_allow_read defaults to empty" eq "$(team_cfg '.eng_sandbox_al
 check "memory_index defaults to empty" eq "$(team_cfg .memory_index)" ""
 check "allow_topic defaults to empty" eq "$(team_cfg .allow_topic)" ""
 check "reindex_command defaults to empty" eq "$(team_cfg .reindex_command)" ""
+check "chief_answers defaults to true" eq "$(team_cfg .chief_answers)" true
+check "chief_answer_seconds defaults to 300" eq "$(team_cfg .chief_answer_seconds)" 300
 check "given value kept" eq "$(team_cfg '.owners[0]')" o
 for topic in claude-team a a1-b2 "$(printf 'a%.0s' $(seq 1 50))"; do
   load_ok "$(patch ".allow_topic = \"$topic\"")"
@@ -81,6 +83,9 @@ done
 load_ok "$(patch '. + {concurrency: 3, handoff_ratio: 0.5}')"
 check "override concurrency" eq "$(team_cfg .concurrency)" 3
 check "override handoff_ratio" eq "$(team_cfg .handoff_ratio)" 0.5
+load_ok "$(patch '. + {chief_answers: false, chief_answer_seconds: 5}')"
+check "override chief_answers false" eq "$(team_cfg .chief_answers)" false
+check "override chief_answer_seconds" eq "$(team_cfg .chief_answer_seconds)" 5
 check "TEAM_CFG is exported" bash -c '[ -n "${TEAM_CFG:-}" ]'
 load_ok "$MIN"
 
@@ -161,6 +166,12 @@ reject "allow_topic with a space" "$(patch '.allow_topic = "claude team"')" allo
 reject "allow_topic with a comma" "$(patch '.allow_topic = "a,b"')" allow_topic
 reject "allow_topic with a leading hyphen" "$(patch '.allow_topic = "-claude"')" allow_topic
 reject "allow_topic with a slash" "$(patch '.allow_topic = "o/claude"')" allow_topic
+reject "chief_answers string" "$(patch '.chief_answers = "yes"')" chief_answers
+reject "chief_answers number" "$(patch '.chief_answers = 1')" chief_answers
+reject "chief_answers null" "$(patch '.chief_answers = null')" chief_answers
+reject "chief_answer_seconds zero" "$(patch '.chief_answer_seconds = 0')" chief_answer_seconds
+reject "chief_answer_seconds fraction" "$(patch '.chief_answer_seconds = 1.5')" chief_answer_seconds
+reject "chief_answer_seconds string" "$(patch '.chief_answer_seconds = "300"')" chief_answer_seconds
 reject "allow_topic of 51 characters" "$(patch ".allow_topic = \"$(printf 'a%.0s' $(seq 1 51))\"")" allow_topic
 reject "allow_topic null" "$(patch '.allow_topic = null')" allow_topic
 reject "invalid JSON" '{"owners": [' "invalid JSON"
@@ -352,6 +363,13 @@ check "team_gh_timed returns at the limit, not when gh finishes" test "$(($(date
 rc=0
 team_gh_timed 0 "$TMP/gt.out" search repos --owner o || rc=$?
 check "team_gh_timed with 0 seconds sets no limit" eq "$rc" 0
+rc=0
+TEAM_DEADLINE=$(($(date +%s) + 1)) team_gh_timed 30 "$TMP/gt.out" search repos --owner o || rc=$?
+check "team_gh_timed: a call cut by the deadline returns 124, not 143" eq "$rc" 124
+check "team_gh_timed: a call cut by the deadline says the budget is spent" grep -q "time budget spent" "$TMP/gt.out.err"
+rc=0
+TEAM_DEADLINE=$(($(date +%s) + 60)) team_gh_timed 1 "$TMP/gt.out" search repos --owner o || rc=$?
+check "team_gh_timed: a call cut by its own cap still returns 143" eq "$rc" 143
 
 echo "-- team_repo_allowed: topic scope"
 TOPIC='"allow_topic":"claude-team"'
@@ -642,6 +660,19 @@ check "today defaults to the local date" eq "$(team_today)" "$(date +%Y-%m-%d)"
 run env TEAM_TODAY=16/12/2026 bash -c ". '$LIB'; team_today"
 check "malformed TEAM_TODAY fails" eq "$RC" 1
 check "malformed TEAM_TODAY explains" has "$ERR" "TEAM_TODAY"
+
+echo "-- label table"
+# shellcheck source=../bin/team-lib.sh
+. "$LIB"
+tab="$(printf '\t')"
+check "label table: ready" eq "$(team_label_spec ready)" "0e8a16${tab}Buildable now: the dispatcher takes the oldest first"
+check "label table: epic" eq "$(team_label_spec epic)" "5319e7${tab}Cross-repo work grouped as a checklist of child issues"
+check "label table: claimed:eng" eq "$(team_label_spec claimed:eng)" "1d76db${tab}Claimed by the team dispatcher"
+check "label table: needs-human" eq "$(team_label_spec needs-human)" "d93f0b${tab}A team run failed or is blocked and needs a person"
+check "label table: question" eq "$(team_label_spec question)" "fbca04${tab}A team engineer asked a question and waits for an answer"
+check "label table: unknown prints nothing" eq "$(team_label_spec nothing || true)" ""
+check "label table: unknown exits 1" rc_is 1 team_label_spec nothing
+check "label table: names list covers the five labels" eq "$(team_label_names | tr '\n' ' ')" "ready question needs-human claimed:eng epic "
 
 echo "-- sourcing"
 check "sourcing prints nothing and leaves shell options alone" bash -c "

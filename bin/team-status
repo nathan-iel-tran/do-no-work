@@ -10,10 +10,12 @@
 #   verify skill, from read-only gh lookups; not with --json
 #   one line per run: status  owner/repo#n  runs=N [questions=M]  age  pr-or-reason
 #   a question run shows its question; questions=M appears once a run has asked
-#   order: running, question, handoff, blocked, failed, other, then the last 10 pr
-#   runs (all with --all), newest first within each group; then a questions line
-#   (open and asked) when any run asked, then up to five lines of denied tool calls
-#   (denied=N on the run line), then the last librarian night
+#   order: running, question, answered, handoff, blocked, failed, other, then the last 10 pr
+#   runs (all with --all), newest first within each group; a run whose chief_log has entries
+#   shows answered=N escalated=M; then a questions line (open and asked) when any run asked,
+#   a chief line (answered and escalated in the last 7 days) when any run has chief_log
+#   entries, then up to five lines of denied tool calls (denied=N on the run line), then the
+#   last librarian night
 #   age: time since start for a running run, since the end for the rest
 #   --json  print the records as one array, each with an "alive" boolean
 #
@@ -111,10 +113,10 @@ collect_records() {
 
 # shellcheck disable=SC2016 # jq program: the dollar variables belong to jq
 SELECT_PROGRAM='
-def rank: {"running":0,"question":1,"handoff":2,"blocked":3,"failed":4,"pr":6}[(.status // "") | tostring] // 5;
+def rank: {"running":0,"question":1,"answered":2,"handoff":3,"blocked":4,"failed":5,"pr":7}[(.status // "") | tostring] // 6;
 def stamp: ((.ended // .started // "") | try fromdateiso8601 catch 0);
 sort_by([rank, -stamp, ._key]) as $all
-| ($all | map(select(rank != 6))) + ($all | map(select(rank == 6)) | if $showall then . else .[0:10] end)
+| ($all | map(select(rank != 7))) + ($all | map(select(rank == 7)) | if $showall then . else .[0:10] end)
 '
 
 # shellcheck disable=SC2016 # jq program: the dollar variables belong to jq
@@ -133,11 +135,16 @@ def age:
     end;
 def asked: (.questions // 0) | if type == "number" then floor else 0 end;
 def denied: (.denials // []) | if type == "array" then length else 0 end;
+def chief_entries: (.chief_log // []) | if type == "array" then [.[] | select(type == "object")] else [] end;
+def chief_counts:
+  chief_entries as $e
+  | if ($e | length) == 0 then ""
+    else " answered=\([$e[] | select(.outcome == "answered")] | length) escalated=\([$e[] | select(.outcome == "escalated")] | length)" end;
 def gate: (.checks // null) | if type == "object" and ((.status // "") | type) == "string" and .status != "" then .status | clean else "" end;
-def counts: "runs=\(.runs // 0)" + (if asked > 0 then " questions=\(asked)" else "" end) + (if denied > 0 then " denied=\(denied)" else "" end) + (if gate != "" then " checks=\(gate)" else "" end);
+def counts: "runs=\(.runs // 0)" + (if asked > 0 then " questions=\(asked)" else "" end) + (if denied > 0 then " denied=\(denied)" else "" end) + (if gate != "" then " checks=\(gate)" else "" end) + chief_counts;
 def detail:
   (if .status == "failed" or .status == "blocked" then [.reason, .pr]
-    elif .status == "question" then [.question, .reason]
+    elif .status == "question" or .status == "answered" then [.question, .reason]
     else [.pr, .reason] end
     | map(select(. != null and . != "") | clean) | join(" ")) as $main
   | if $main != "" then $main
@@ -212,6 +219,25 @@ print_denials() {
     return
   }
   [ -z "$lines" ] || printf '%s\n' "$lines"
+}
+
+CHIEF_PROGRAM='
+[.[] | select(type == "object") | (.chief_log // []) | if type == "array" then .[] else empty end | select(type == "object")] as $e
+| if ($e | length) == 0 then empty
+  else ($now - 604800) as $cut
+    | [$e[] | select((try (.at | fromdateiso8601) catch 0) >= $cut)] as $recent
+    | "chief  \([$recent[] | select(.outcome == "answered")] | length) answered, \([$recent[] | select(.outcome == "escalated")] | length) escalated in the last 7 days"
+  end
+'
+
+print_chief() {
+  local line
+  line="$(jq -rs --argjson now "$(date +%s)" "$CHIEF_PROGRAM" <<<"$RECORDS")" || {
+    echo "team-status: cannot summarise the chief answers" >&2
+    BAD=1
+    return
+  }
+  [ -z "$line" ] || printf '%s\n' "$line"
 }
 
 print_librarian() {
@@ -308,7 +334,7 @@ main() {
   collect_records
   selected="$(jq -sc --argjson showall "$([ "$ALL" -eq 1 ] && echo true || echo false)" "$SELECT_PROGRAM" <<<"$RECORDS")" || exit 1
   print_runs "$selected" || exit 1
-  [ "$JSON" -eq 1 ] || { print_questions; print_denials; print_librarian; print_scope; }
+  [ "$JSON" -eq 1 ] || { print_questions; print_chief; print_denials; print_librarian; print_scope; }
   [ "$COVERAGE" -eq 0 ] || print_coverage
   exit "$BAD"
 }
