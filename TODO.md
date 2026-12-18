@@ -43,3 +43,7 @@
 - [ ] feat-40 follow-up (second check): if the comment edit fails again during a rollback, the visible comment keeps the REVIEWED text while the label is gone; add a retry or a second marker comment.
 - [ ] feat-40 follow-up (second check): when the pending comment URL is unparseable and the marker is not found, the original "deciding" comment is orphaned; edit or minimise it.
 - [ ] feat-40 follow-up (second check eval): `review-eval`'s `adv_second_decide` duplicates `claude-review-second-check.sh`'s ledger build; extract a shared `second_decide` into `second.sh` and call it from both.
+- [ ] feat-48 evidence: on 17 Dec 2026 an engineer ran `brew install rust` on the host (team-watch#3), upgrading shared packages and breaking node. feat-48's sandbox is meant to stop host-level installs; use this as the motivating case.
+- [ ] fix-43 follow-up: `dnw-verify` still writes receipts under `.claude/team/verify/` in the worktree (via Bash, which the protection does not block); move them if a Claude Code release starts blocking that too.
+- [ ] fix-42 follow-up: `kill_tree` KILL escalation after 2s can still print "Killed: 9" on bash 3.2 for a TERM-ignoring drive; the wrapper only covers the TERM path.
+- [ ] fix-43 follow-up: the engineer can pre-write `budget-warned` in its run directory and suppress the context budget warning; move the marker out of the `--add-dir` tree if that matters.

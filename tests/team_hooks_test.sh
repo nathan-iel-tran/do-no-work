@@ -450,7 +450,8 @@ mv "$HOME/.local/bin/team-lib.sh.off" "$HOME/.local/bin/team-lib.sh"
 echo "-- budget hook"
 WT="$TMP/wt"
 git init -q "$WT"
-mkdir -p "$WT/.claude/team" "$WT/sub/dir"
+mkdir -p "$WT/sub/dir"
+IO="$TMP/io"
 TR="$TMP/transcript.jsonl"
 write_cfg "$CFG"
 
@@ -468,7 +469,7 @@ budget_input() {
     '{hook_event_name:"PostToolUse",session_id:"s1",transcript_path:$t,cwd:$d,tool_name:"Bash",tool_input:{command:"ls"}}'
 }
 warned() { jq -e '.hookSpecificOutput.hookEventName == "PostToolUse" and (.hookSpecificOutput.additionalContext | type == "string")' <<<"$OUT" >/dev/null; }
-reset_marker() { rm -f "$WT/.claude/team/budget-warned"; }
+reset_marker() { rm -f "$IO/budget-warned"; }
 
 transcript "$TR" 1000 100000 19000
 reset_marker
@@ -480,49 +481,55 @@ run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=chief
 check "silent for another role" eq "$OUT" ""
 
 transcript "$TR" 1000 90000 9000
-run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "silent at 50% of the window" eq "$OUT" ""
 check "under-budget run exits 0" eq "$RC" 0
-check "under-budget run leaves no marker" test ! -e "$WT/.claude/team/budget-warned"
+check "under-budget run leaves no marker" test ! -e "$IO/budget-warned"
 
 transcript "$TR" 1000 100000 19000
-run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "warns at exactly 60% (input + cache read + cache creation)" warned
 check "warning exits 0" eq "$RC" 0
 W="$(jq -r '.hookSpecificOutput.additionalContext' <<<"$OUT")"
-check "warning says to write HANDOFF.md" has "$W" ".claude/HANDOFF.md"
-check "warning says to write the handoff result" has "$W" ".claude/team/result.json"
+check "warning says to write HANDOFF.md in the io dir" has "$W" "$IO/HANDOFF.md"
+check "warning says to write the handoff result in the io dir" has "$W" "$IO/result.json"
+check "warning never names .claude/" lacks "$W" ".claude/"
 check "warning names the handoff status" has "$W" '"status":"handoff"'
 check "warning says to commit" has "$W" "commit"
 check "warning says to stop" has "$W" "stop"
 check "warning forbids compacting" has "$W" "compact"
 check "warning states the usage" has "$W" "120000"
-check "marker written at the worktree root" test -f "$WT/.claude/team/budget-warned"
-run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "marker written in the io dir" test -f "$IO/budget-warned"
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "second call in the same run is silent" eq "$OUT" ""
 check "second call exits 0" eq "$RC" 0
 transcript "$TR" 1000 150000 19000
-run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "still silent when usage keeps growing" eq "$OUT" ""
 
 TR2="$TMP/transcript-resume.jsonl"
 transcript "$TR2" 1000 100000 19000
-run_hook "$BUDGET" "$(budget_input "$TR2")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR2")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "a resumed run in the same worktree warns again" warned
 
 reset_marker
 transcript "$TR" 1000 100000 18999
-run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "silent one token under the threshold" eq "$OUT" ""
 transcript "$TR" 1000 100000 19001
-run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "warns over the threshold" warned
 
 reset_marker
-run_hook "$BUDGET" "$(budget_input "$TR" "$WT/sub/dir")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR" "$WT/sub/dir")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "warns from a subdirectory of the worktree" warned
-check "marker lands at the worktree root, not the subdirectory" test -f "$WT/.claude/team/budget-warned"
-check "no marker in the subdirectory" test ! -e "$WT/sub/dir/.claude/team/budget-warned"
+check "marker is in the io dir, not the worktree" test ! -e "$WT/.claude"
+
+reset_marker
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+check "no DNW_TEAM_IO prints nothing" eq "$OUT" ""
+check "no DNW_TEAM_IO exits 0" eq "$RC" 0
+check "no DNW_TEAM_IO is reported" has "$ERR" "DNW_TEAM_IO"
 
 reset_marker
 {
@@ -530,92 +537,88 @@ reset_marker
   jq -nc '{type:"assistant",message:{usage:{input_tokens:1000,cache_read_input_tokens:2000,cache_creation_input_tokens:0}}}'
   printf '%s\n' '{"type":"user","message":{"role":"user","content":"tool result"}}'
 } >"$TR"
-run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "only the last assistant message counts" eq "$OUT" ""
 {
   printf '%s\n' '{"partial":'
   jq -nc '{type:"assistant",message:{usage:{input_tokens:1,cache_read_input_tokens:130000,cache_creation_input_tokens:0}}}'
   printf '%s' '{"type":"assistant","message":{"usa'
 } >"$TR"
-run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "a half-written trailing line is skipped" warned
 reset_marker
 {
   jq -nc '{type:"assistant",isSidechain:true,message:{usage:{input_tokens:1,cache_read_input_tokens:190000,cache_creation_input_tokens:0}}}'
   jq -nc '{type:"assistant",message:{usage:{input_tokens:1,cache_read_input_tokens:2000,cache_creation_input_tokens:0}}}'
 } >"$TR"
-run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "sidechain usage is ignored" eq "$OUT" ""
 jq -nc '{type:"assistant",message:{usage:{input_tokens:1,cache_read_input_tokens:130000}}}' >"$TR"
-run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "missing usage fields count as zero" warned
 
 echo "-- budget hook: config drives the threshold"
 reset_marker
 write_cfg "$(jq -c '.handoff_ratio = 0.5 | .context_window_tokens = 100000' <<<"$CFG")"
 transcript "$TR" 1000 40000 9000
-run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "custom ratio and window warn at 50000/100000" warned
 reset_marker
 transcript "$TR" 1000 40000 8999
-run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "custom ratio and window stay silent just under" eq "$OUT" ""
 reset_marker
 write_cfg "$CFG"
 transcript "$TR" 1000 40000 9000
-run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "default ratio and window ignore 25%" eq "$OUT" ""
 
 echo "-- budget hook: failures stay silent and exit 0"
 reset_marker
 transcript "$TR" 1000 100000 19000
-run_hook "$BUDGET" "$(budget_input "$TMP/no-such-transcript.jsonl")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TMP/no-such-transcript.jsonl")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "unreadable transcript prints nothing" eq "$OUT" ""
 check "unreadable transcript exits 0" eq "$RC" 0
 check "unreadable transcript is one stderr line" eq "$(printf '%s\n' "$ERR" | grep -c .)" 1
-run_hook "$BUDGET" "$(jq -nc --arg d "$WT" '{cwd:$d}')" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(jq -nc --arg d "$WT" '{cwd:$d}')" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "no transcript_path prints nothing" eq "$OUT" ""
 check "no transcript_path exits 0" eq "$RC" 0
 check "no transcript_path is reported" has "$ERR" "transcript_path"
 : >"$TR"
-run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "transcript with no usage prints nothing" eq "$OUT" ""
 check "transcript with no usage exits 0" eq "$RC" 0
 check "transcript with no usage is reported" has "$ERR" "usage"
 transcript "$TR" 1000 100000 19000
-run_hook "$BUDGET" "garbage" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "garbage" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "garbage input prints nothing" eq "$OUT" ""
 check "garbage input exits 0" eq "$RC" 0
 check "garbage input is reported" has "$ERR" "not JSON"
 mv "$TEAM_CONFIG_DIR/config.json" "$TEAM_CONFIG_DIR/config.json.off"
-run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "missing config prints nothing" eq "$OUT" ""
 check "missing config exits 0" eq "$RC" 0
 check "missing config is one stderr line" eq "$(printf '%s\n' "$ERR" | grep -c .)" 1
 check "missing config names the config" has "$ERR" "config"
 mv "$TEAM_CONFIG_DIR/config.json.off" "$TEAM_CONFIG_DIR/config.json"
 write_cfg '{"owners":[],"surprise":1}'
-run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "invalid config prints nothing" eq "$OUT" ""
 check "invalid config exits 0" eq "$RC" 0
 check "invalid config is one stderr line" eq "$(printf '%s\n' "$ERR" | grep -c .)" 1
 write_cfg "$CFG"
-NOGIT="$TMP/nogit"
-mkdir -p "$NOGIT"
-run_hook "$BUDGET" "$(budget_input "$TR" "$NOGIT")" DNW_TEAM_ROLE=eng
-check "cwd outside a git worktree prints nothing" eq "$OUT" ""
-check "cwd outside a git worktree exits 0" eq "$RC" 0
-check "cwd outside a git worktree is reported" has "$ERR" "worktree"
+reset_marker
 mv "$HOME/.local/bin/team-lib.sh" "$HOME/.local/bin/team-lib.sh.off"
-run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
+run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
 check "missing lib prints nothing" eq "$OUT" ""
 check "missing lib exits 0" eq "$RC" 0
 check "missing lib is reported" has "$ERR" "team-lib.sh"
 mv "$HOME/.local/bin/team-lib.sh.off" "$HOME/.local/bin/team-lib.sh"
 if [ "$(id -u)" -ne 0 ]; then
-  chmod 0 "$WT/.claude/team"
-  run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng
-  chmod 755 "$WT/.claude/team"
+  reset_marker
+  chmod 0 "$IO"
+  run_hook "$BUDGET" "$(budget_input "$TR")" DNW_TEAM_ROLE=eng DNW_TEAM_IO="$IO"
+  chmod 755 "$IO"
   check "unwritable marker dir still warns" warned
   check "unwritable marker dir exits 0" eq "$RC" 0
   check "unwritable marker dir is reported" has "$ERR" "marker"

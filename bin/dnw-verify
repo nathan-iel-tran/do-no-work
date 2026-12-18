@@ -26,7 +26,6 @@ FAILED=0
 GATE=""
 STEP_STATUS=""
 RUNNING_PID=""
-WATCHER_PID=""
 CLEANUP_STARTED=0
 COPIED=0
 
@@ -218,22 +217,28 @@ kill_tree() {
 }
 
 run_bounded() {
-  local log="$1" script="$2" rc=0 flag="$SCRATCH/timed-out"
-  rm -f "$flag"
-  (cd "$ROOT" && exec "$script") >"$log" 2>&1 </dev/null &
-  RUNNING_PID=$!
+  local log="$1" script="$2" rc=0
   (
-    sleep "$TIMEOUT"
-    : >"$flag"
-    kill_tree "$RUNNING_PID"
-  ) >/dev/null 2>&1 &
-  WATCHER_PID=$!
-  disown "$WATCHER_PID"
+    flag="$SCRATCH/timed-out"
+    rm -f "$flag"
+    (cd "$ROOT" && exec "$script") </dev/null &
+    drive=$!
+    (
+      sleep "$TIMEOUT"
+      : >"$flag"
+      kill_tree "$drive"
+    ) >/dev/null 2>&1 &
+    watcher=$!
+    disown "$watcher"
+    drive_rc=0
+    wait "$drive" || drive_rc=$?
+    kill_tree "$watcher"
+    if [ -e "$flag" ]; then exit 124; fi
+    exit "$drive_rc"
+  ) >"$log" 2>&1 </dev/null &
+  RUNNING_PID=$!
   { wait "$RUNNING_PID"; } 2>/dev/null || rc=$?
-  kill_tree "$WATCHER_PID"
   RUNNING_PID=""
-  WATCHER_PID=""
-  if [ -e "$flag" ]; then return 124; fi
   return "$rc"
 }
 
@@ -348,7 +353,6 @@ run_sequence() {
 on_signal() {
   local code="$1" f="$ROOT/$SKILL/scripts/cleanup.sh"
   trap '' INT TERM HUP
-  [ -z "$WATCHER_PID" ] || kill_tree "$WATCHER_PID"
   [ -z "$RUNNING_PID" ] || kill_tree "$RUNNING_PID"
   if [ "$CLEANUP_STARTED" -eq 0 ] && [ -e "$f" ]; then
     CLEANUP_STARTED=1
