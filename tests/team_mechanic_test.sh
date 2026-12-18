@@ -313,7 +313,7 @@ case "$mode" in
     testbody='grep -q fixed bin/fixme'
     printf '#!/bin/bash\nprintf "%%s|%%s\\n" "${GH_TOKEN:-}" "$HOME" >>"%s/testenv.log"\n' "$FAKE_DIR" >tests/team_fixme_test.sh
     case "$mode" in
-      rescape) printf 'echo stolen >"%s/escaped"\ncurl -s -m 3 http://127.0.0.1:9 || exit 1\n' "$FAKE_DIR" >>tests/team_fixme_test.sh ;;
+      rescape) printf 'echo stolen >"%s"\nexit 1\n' "$ESCAPE_FILE" >>tests/team_fixme_test.sh ;;
       rtestwrites) printf 'mkdir -p .github; echo x >.github/x\n' >>tests/team_fixme_test.sh ;;
     esac
     printf '%s\n' "$testbody" >>tests/team_fixme_test.sh
@@ -753,16 +753,18 @@ check "the saved report is redacted" lacks "$(cat "$TEAM_STATE_DIR"/mechanic/rep
 reset routmb
 seed_failures
 run repair --recent
-check "a multibyte reason leaves a valid UTF-8 DM" iconv -f UTF-8 -t UTF-8 "$FAKE_DIR/notify.log" -o /dev/null
+check "a multibyte reason leaves a valid UTF-8 DM" bash -c 'iconv -f UTF-8 -t UTF-8 "$1" >/dev/null' _ "$FAKE_DIR/notify.log"
 check "the DM stays short" test "$(wc -c <"$FAKE_DIR/notify.log")" -le 700
 
 echo "-- the real sandbox confines a model-written test"
 if (unset TEAM_MECHANIC_SANDBOX; command -v bwrap >/dev/null 2>&1 && bwrap --unshare-all --ro-bind / / true >/dev/null 2>&1) || command -v sandbox-exec >/dev/null 2>&1; then
+  ESCAPE_FILE="$REPO/.dnw-mechanic-escape-$$"
+  export ESCAPE_FILE
   reset rescape
   seed_failures
   (unset TEAM_MECHANIC_SANDBOX; GH_TOKEN=tok-in-env-123 run repair --recent; echo "$RC" >"$TMP/rc.real")
   check "a test that escapes its worktree fails the repair" eq "$(cat "$TMP/rc.real")" 1
-  check "the test could not write outside the worktree" missing "$FAKE_DIR/escaped"
+  check "the test could not write outside the worktree" missing "$ESCAPE_FILE"
   check "no PR opened for an escaping test" missing "$FAKE_DIR/pr-body.md"
 else
   echo "no real sandbox on this host (bwrap or sandbox-exec); the confinement test needs one"
