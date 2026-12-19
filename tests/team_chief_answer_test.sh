@@ -35,6 +35,7 @@ trap cleanup EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com GIT_CONFIG_NOSYSTEM=1
 unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_TODAY TEAM_FENCE TEAM_CFG GH_TOKEN GITHUB_TOKEN
 FAKEBIN="$TMP/fakebin"
+export FAKE_GH_LIB="$REPO/tests/team_fake_gh_repo.sh"
 ORIG_PATH="$PATH"
 mkdir -p "$FAKEBIN"
 
@@ -42,6 +43,7 @@ cat >"$FAKEBIN/gh" <<'EOF'
 #!/bin/bash
 set -uo pipefail
 G="$FAKE/gh"
+. "$FAKE_GH_LIB"
 { printf 'gh'; for a in "$@"; do printf ' %s' "${a//$'\n'/\\n}"; done; printf '\n'; } >>"$G/calls.log"
 fk() { printf '%s__%s' "${1%%/*}" "${1#*/}"; }
 jarr() { printf '%s\n' "$@" | jq -R . | jq -sc 'map(select(length > 0))'; }
@@ -88,6 +90,7 @@ case "${pos[0]:-}" in
   repo)
     case "${pos[1]:-}" in
       view)
+        case "$(tail -n 1 "$G/calls.log")" in *"--json url"*) fake_repo_view "${pos[2]}"; exit 0 ;; esac
         [ ! -f "$G/visibility_fail" ] || die "gh: HTTP 502"
         cat "$G/visibility/$(fk "${pos[2]}")" 2>/dev/null || echo PUBLIC
         ;;
@@ -96,6 +99,7 @@ case "${pos[0]:-}" in
     ;;
   api)
     path="${pos[1]:-}"
+    if fake_repo_api "$path"; then exit 0; fi
     case "$path" in
       graphql)
         gq() { local e; for e in "${kv[@]}"; do case "$e" in "$1="*) printf '%s' "${e#*=}"; return ;; esac; done; }

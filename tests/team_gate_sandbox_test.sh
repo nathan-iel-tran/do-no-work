@@ -212,23 +212,6 @@ check "planted: the reason names the entry" has "$(rec $KEY '.reason')" 'core.fs
 check "planted: no check ran" eq "$(clog)" ""
 check "planted: the program never ran for the dispatcher" bash -c '! [ -s "$1" ]' _ "$MARK"
 reset_engineer
-fx_new_env
-MARK="$T/fsmonitor.marker"
-: >"$MARK"
-printf '#!/bin/bash\n[ -n "${DNW_TEAM_ROLE:-}" ] || echo ran >>"%s"\nprintf "\\0"\n' "$MARK" >"$T/fsmonitor.sh"
-chmod +x "$T/fsmonitor.sh"
-tick --once o/app#1
-wait_run "$KEY"
-git -C "$TEAM_STATE_DIR/repos/o/app" config core.fsmonitor "$T/fsmonitor.sh"
-git -C "$TEAM_STATE_DIR/repos/o/app" config --list --show-scope | awk -F'\t' '$1=="local" && $2 ~ /^(core\.fsmonitor|remote\.origin\.(url|fetch))=/ {print $2}' | LC_ALL=C sort >"$TEAM_STATE_DIR/gitcfg/o__app"
-fx_issue o/app 2
-export FAKE_COMMIT_FILE="$OK_FILE"
-tick --once o/app#2
-wait_run o__app__2
-tick
-check "accepted entry: the gate's own git calls never ran it" bash -c '! [ -s "$1" ]' _ "$MARK"
-check "accepted entry: the second run passed the gate" eq "$(rec o__app__2 '.checks.status')" passed
-reset_engineer
 
 echo
 echo "$pass passed, $fail failed"

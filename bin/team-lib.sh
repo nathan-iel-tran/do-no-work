@@ -711,7 +711,6 @@ team_verify_report() {
 
 _TEAM_HARD_DENY='["Bash(rm:*)","Bash(sudo:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git push --force:*)","Bash(gh pr merge --admin:*)"]'
 _TEAM_CHECKS_MAX_BYTES=20000
-TEAM_DEFAULT_REF=refs/dnw/default
 
 _TEAM_CHECKS_DEFS='
 def pkg: {sub: ["test","ci","install"], run: true};
@@ -904,31 +903,47 @@ team_checks_suggest() {
   jq -nr --arg cmd "$cmd" --argjson deny "$deny" --argjson hard "$_TEAM_HARD_DENY" "$_TEAM_CHECKS_SUGGEST"
 }
 
-team_checks_read() {
-  local clone="${1:-}" deny="${2:-[]}" out="${3:-}" ref="${4:-$TEAM_DEFAULT_REF}" src rc=0
-  rm -f "$out"
-  if ! git -C "$clone" rev-parse --verify --quiet "$ref^{commit}" >/dev/null 2>&1; then
-    echo "cannot read the default branch of the clone cache" >&2
-    return 2
+team_gh_file() {
+  local repo="${1:-}" sha="${2:-}" path="${3:-}" out="${4:-}" rc=0
+  gh api -H 'Accept: application/vnd.github.raw' "repos/$repo/contents/$path?ref=$sha" >"$out" 2>"$out.err" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    rm -f "$out.err"
+    return 0
   fi
-  if ! git -C "$clone" cat-file -e "$ref:.claude/team.json" 2>/dev/null; then
-    printf '{"declared":false,"checks":[],"allow":[],"derived":[],"env":[],"scripts":[]}\n' >"$out" || return 2
+  rm -f "$out"
+  if grep -q 'HTTP 404' "$out.err"; then
+    rm -f "$out.err"
     return 3
   fi
-  if [ "$(git -C "$clone" cat-file -t "$ref:.claude/team.json")" != blob ]; then
-    echo "invalid .claude/team.json: not a file" >&2
-    return 1
-  fi
+  cat "$out.err" >&2
+  rm -f "$out.err"
+  return 2
+}
+
+team_checks_read() {
+  local repo="${1:-}" sha="${2:-}" deny="${3:-[]}" out="${4:-}" src rc=0
+  rm -f "$out"
   src="$out.src"
-  git -C "$clone" show "$ref:.claude/team.json" >"$src" || {
-    rm -f "$src"
-    echo "cannot read .claude/team.json from the default branch" >&2
-    return 2
-  }
+  team_gh_file "$repo" "$sha" .claude/team.json "$src" 2>"$out.err" || rc=$?
+  case "$rc" in
+    0) ;;
+    3)
+      printf '{"declared":false,"checks":[],"allow":[],"derived":[],"env":[],"scripts":[]}\n' >"$out" || return 2
+      rm -f "$out.err"
+      return 3
+      ;;
+    *)
+      echo "cannot read .claude/team.json from GitHub: $(tr '\n' ' ' <"$out.err")" >&2
+      rm -f "$out.err" "$src"
+      return 2
+      ;;
+  esac
+  rm -f "$out.err"
+  rc=0
   team_checks_parse "$src" "$deny" >"$out.tmp" || rc=$?
   rm -f "$src"
   if [ "$rc" -eq 0 ]; then
-    _team_checks_scripts_exist "$clone" "$ref" "$out.tmp" || rc=$?
+    _team_checks_scripts_exist "$repo" "$sha" "$out.tmp" || rc=$?
   fi
   if [ "$rc" -ne 0 ]; then
     rm -f "$out.tmp"
@@ -937,20 +952,36 @@ team_checks_read() {
   mv "$out.tmp" "$out"
 }
 
+_team_script_kind() {
+  local repo="$1" sha="$2" path="$3" dir="${3%/*}" listing err="${4:-/dev/null}"
+  [ "$dir" != "$path" ] || dir=""
+  listing="$(gh api "repos/$repo/contents/$dir?ref=$sha" 2>"$err")" || {
+    if grep -q 'HTTP 404' "$err"; then
+      echo missing
+      return 0
+    fi
+    return 2
+  }
+  jq -r --arg p "$path" 'if type == "array" then (.[0:] | map(select(.path == $p)) | .[0].type // "missing") else "missing" end' <<<"$listing"
+}
+
 _team_checks_scripts_exist() {
-  local clone="$1" ref="$2" parsed="$3" path line paths
+  local repo="$1" sha="$2" parsed="$3" path kind paths errf="$3.err"
   paths="$(jq -r '.scripts[]' "$parsed")" || return 2
   while IFS= read -r path; do
     [ -n "$path" ] || continue
-    line="$(git -C "$clone" ls-tree "$ref" -- "$path" 2>/dev/null)" || line=""
-    case "$line" in
-      "100644 blob "* | "100755 blob "*) ;;
-      *)
-        echo "invalid .claude/team.json: $path is not a regular file on the default branch: a rule or check can only run a script that is already committed there" >&2
-        return 1
-        ;;
-    esac
+    kind="$(_team_script_kind "$repo" "$sha" "$path" "$errf")" || {
+      echo "cannot read $path from GitHub: $(tr '\n' ' ' <"$errf")" >&2
+      rm -f "$errf"
+      return 2
+    }
+    if [ "$kind" != file ]; then
+      echo "invalid .claude/team.json: $path is not a regular file on the default branch: a rule or check can only run a script that is already committed there" >&2
+      rm -f "$errf"
+      return 1
+    fi
   done <<<"$paths"
+  rm -f "$errf"
 }
 
 team_protection_missing() {

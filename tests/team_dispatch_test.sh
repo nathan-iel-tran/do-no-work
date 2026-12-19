@@ -35,6 +35,7 @@ trap cleanup EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com GIT_CONFIG_NOSYSTEM=1
 unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_TODAY TEAM_FENCE TEAM_CFG GH_TOKEN GITHUB_TOKEN
 FAKEBIN="$TMP/fakebin"
+export FAKE_GH_LIB="$REPO/tests/team_fake_gh_repo.sh"
 ORIG_PATH="$PATH"
 mkdir -p "$FAKEBIN"
 
@@ -42,6 +43,7 @@ cat >"$FAKEBIN/gh" <<'EOF'
 #!/bin/bash
 set -uo pipefail
 G="$FAKE/gh"
+. "$FAKE_GH_LIB"
 { printf 'gh'; for a in "$@"; do printf ' %s' "${a//$'\n'/\\n}"; done; printf '\n'; } >>"$G/calls.log"
 fk() { printf '%s__%s' "${1%%/*}" "${1#*/}"; }
 jarr() { printf '%s\n' "$@" | jq -R . | jq -sc 'map(select(length > 0))'; }
@@ -108,6 +110,7 @@ case "${pos[0]:-}" in
     [ ! -f "$G/label_fail_${pos[2]:-}" ] || die "gh: HTTP 403"
     ;;
   repo)
+    case "${pos[1]:-}" in view) fake_repo_view "${pos[2]}"; exit 0 ;; esac
     git clone -q "$FAKE/remotes/$(fk "${pos[2]}").git" "${pos[3]}" || die "gh: clone failed"
     ;;
   pr)
@@ -127,6 +130,7 @@ case "${pos[0]:-}" in
     ;;
   api)
     path="${pos[1]:-}"
+    if fake_repo_api "$path"; then exit 0; fi
     case "$path" in
       graphql)
         gq() { local e; for e in "${kv[@]}"; do case "$e" in "$1="*) printf '%s' "${e#*=}"; return ;; esac; done; }
@@ -874,7 +878,7 @@ check "handoff: resumed run is running" eq "$(rec o__app__1 .status)" running
 check "handoff: two engineer runs in total" wait_for nclaude_is eng 2
 check "handoff: resumed in the same worktree" eq "$(sort -u "$FAKE"/claude/calls/eng.*.cwd | wc -l | tr -d ' ')" 1
 check "handoff resume: argv passes the dispatcher-owned settings file" grep -qxF -- "$TEAM_STATE_DIR/runs/o__app__1.settings" "$(ls -t "$FAKE"/claude/calls/eng.*.args | head -n 1)"
-check "handoff resume: deny list is the dispatcher's, not the engineer's" eq "$(jq -c '.permissions.deny | length' "$TEAM_STATE_DIR/runs/o__app__1.settings")" 35
+check "handoff resume: deny list is the dispatcher's, not the engineer's" eq "$(jq -c '.permissions.deny | length' "$TEAM_STATE_DIR/runs/o__app__1.settings")" 38
 check "handoff: resume prompt points at HANDOFF.md" has "$(cat "$FAKE"/claude/calls/eng.*.prompt)" "read $TEAM_STATE_DIR/runs/o__app__1.io/HANDOFF.md first"
 check "handoff: new issue waits (concurrency 1)" eq "$(labels_of o/app 2)" ready
 check "handoff: resumed issue keeps claimed:eng" eq "$(labels_of o/app 1)" claimed:eng
@@ -1113,7 +1117,7 @@ check "allowlist: no entry names a skill path" lacks "$tools_arg" '.claude/skill
 check "allowlist: no entry names a verify skill" lacks "$tools_arg" 'verify-'
 check "allowlist: no entry runs a launch or drive script" bash -c '! grep -qE "launch|drive|doctor|cleanup" <<<"$1"' _ "$tools_arg"
 check "allowlist: no free shell" bash -c '! grep -qE "Bash\((bash|sh|env|xargs):" <<<"$1"' _ "$tools_arg"
-check "settings deny list is unchanged by the verify grant" eq "$(jq -c '.permissions.deny' "$settings")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git -*)","Bash(git * --no-v*)","Bash(git commit -n*)","Bash(git commit * -n*)","Bash(git push *refs/heads/*)","Bash(git push *:heads/*)","Bash(git push * main)","Bash(git push * master)","Bash(git push * main *)","Bash(git push * master *)","Bash(git push *:main)","Bash(git push *:master)","Bash(git push *+main)","Bash(git push *+master)","Bash(git push * --force)","Bash(git push * --force *)","Bash(git push * -f)","Bash(git push * -f *)","Bash(git push *--m*)","Bash(git push *--b*)","Bash(git push *--al*)"]'
+check "settings deny list is unchanged by the verify grant" eq "$(jq -c '.permissions.deny' "$settings")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git -*)","Bash(git --work-tree:*)","Bash(git --git-dir:*)","Bash(git replace:*)","Bash(git * --no-v*)","Bash(git commit -n*)","Bash(git commit * -n*)","Bash(git push *refs/heads/*)","Bash(git push *:heads/*)","Bash(git push * main)","Bash(git push * master)","Bash(git push * main *)","Bash(git push * master *)","Bash(git push *:main)","Bash(git push *:master)","Bash(git push *+main)","Bash(git push *+master)","Bash(git push * --force)","Bash(git push * --force *)","Bash(git push * -f)","Bash(git push * -f *)","Bash(git push *--m*)","Bash(git push *--b*)","Bash(git push *--al*)"]'
 check "argv: --settings points at the generated file" grep -qxF -- "$settings" "$args"
 check "argv: --output-format json" grep -qx -- 'json' "$args"
 check "settings file exists" test -f "$settings"
@@ -1140,7 +1144,7 @@ check "team-status --json shows exactly one record for the run" eq "$(bash "$REP
 check "team-status text shows exactly one row for the run" eq "$(bash "$REPO/bin/team-status" | grep -c 'o__app__1\|app')" 1
 check "team-status shows no settings row" lacks "$(bash "$REPO/bin/team-status" --json)" 'settings'
 check "settings file is outside the io dir" test -f "$settings" -a "$(dirname "$settings")" != "$IO"
-check "engineer overwriting io/settings.json leaves the dispatcher deny list intact" eq "$(jq -c '.permissions.deny | length' "$settings")" 35
+check "engineer overwriting io/settings.json leaves the dispatcher deny list intact" eq "$(jq -c '.permissions.deny | length' "$settings")" 38
 check "argv: --settings names the dispatcher-owned file" grep -qxF -- "$settings" "$args"
 check "no run file under the worktree .claude" test ! -e "$TEAM_STATE_DIR/worktrees/o__app__1/.claude"
 check "prompt: names the issue" has "$prompt" 'o/app#1'
