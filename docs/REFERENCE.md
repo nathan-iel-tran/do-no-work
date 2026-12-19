@@ -70,6 +70,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`reviewer`](skills.md#reviewer) | Read-only review subagent, ends with a verdict |
 | [`chief`](skills.md#chief) | Software team chief of staff: files issues, marks them `ready`, looks up and updates your notes |
 | [`chief-answer`](skills.md#chief-answer) | Headless pass that answers or escalates one engineer question |
+| [`designer`](skills.md#designer) | Headless frontend engineer for `role:design` issues: design files first, browser-verified, screenshots in the PR |
 | [`eng`](skills.md#eng) | Headless engineer: one issue per run, ends with a PR |
 | [`librarian`](skills.md#librarian) | Nightly curator of lessons from merged PRs |
 | [`miner`](skills.md#miner) | Weekly clusterer of repeated corrections into draft issues |

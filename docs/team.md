@@ -27,12 +27,13 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 | `chief` | You: `claude --agent chief` | Talks with you, reads repos from GitHub's default branch (never a local clone), files issues, marks buildable ones `ready`, groups cross-repo work under an `epic`, looks up and updates your notes. Writes no code | none |
 | `chief-answer` | `team-dispatch`, when an engineer asks a question | One bounded pass with no tools that answers the question from your `chief.md`, the repo's rules and lessons, or escalates it to you | none |
 | `eng` | [`team-dispatch`](scripts.md#team-dispatch) | One issue, one headless run in its own worktree, ends with a PR with a `## Proof` (a verify receipt when the repo has a verify skill) and a `## Lessons` section | none |
+| `designer` | `team-dispatch`, for an issue with a trusted `role:design` label | Like `eng`, for frontend work: reads the repo's design files, uses `impeccable`, verifies in a headless browser at 390px then desktop, and opens a PR whose `## Proof` embeds before and after screenshots | none |
 | `reviewer` | `team-dispatch`, only in repos with no CI review | One review comment on the new PR | none |
 | `librarian` | Nightly timer ([`team-librarian`](scripts.md#team-librarian)) | Files the lessons from yesterday's merged PRs under `lessons/` in your private config repo | none |
 | `miner` | By hand or a weekly timer you add ([`team-miner`](scripts.md#team-miner)) | Groups the week's corrections into classes. No tools; the script files the draft issues | none |
 | `security` | By hand or a weekly timer you add ([`team-security`](scripts.md#team-security)) | Reads one repo clone with Read, Grep and Glob and returns findings as JSON. The script reports them | none |
 
-Agent cards: [`chief`, `chief-answer`, `eng`, `librarian`, `miner`, `security`](skills.md#agents).
+Agent cards: [`chief`, `chief-answer`, `designer`, `eng`, `librarian`, `miner`, `security`](skills.md#agents).
 
 ## Labels
 
@@ -42,11 +43,44 @@ Agent cards: [`chief`, `chief-answer`, `eng`, `librarian`, `miner`, `security`](
 | `claimed:eng` | An engineer owns the issue | The dispatcher |
 | `needs-human` | A run failed or is blocked; the dispatcher commented why | The dispatcher (or the chief, when it cannot answer a question) |
 | `question` | An engineer asked a question the chief of staff escalated to you and is parked; the `team question` comment holds it and the chief's reason | The dispatcher; the chief removes it when you have answered |
+| `role:<name>` | Run this issue with a configured [engineer role](#engineer-roles), for example `role:design`. Counts only when a `label_actors` login applied it | You or the chief, next to `ready` |
 | `epic` | A parent issue with child issues; never dispatched | You or the chief |
 
 The chief's SessionStart hook creates any of these five labels that a repo in scope lacks (once a day per repo, existing labels untouched), so the chief never has to ask you to create one. The colours and descriptions live in `team_label_spec` in `bin/team-lib.sh`; `team-dispatch` uses the same table.
 
 The dispatcher removes `ready` when it claims an issue and never adds it back. To retry a `needs-human` issue, fix the cause, remove `needs-human` and add `ready` again. An issue labelled both `ready` and `question` is not dispatched until `question` is gone.
+
+## Engineer roles
+
+`eng` is the default engineer. A role is another agent file with its own tools and, optionally, its own MCP servers, chosen per issue by a `role:<name>` label. Define roles in `config.json` under `roles`:
+
+```json
+"roles": {
+  "design": {
+    "agent": "designer",
+    "label": "role:design",
+    "allowed_tools": ["Read", "Edit", "Write", "Glob", "Grep", "Skill", "mcp__chrome-devtools", "Bash(git:*)"],
+    "mcp_servers": { "chrome-devtools": { "command": "npx", "args": ["-y", "chrome-devtools-mcp@1.16.0", "--headless", "--isolated"] } },
+    "proof": "screenshots"
+  }
+}
+```
+
+- `agent` is a file in `claude/agents` (installed to `~/.claude/agents`), `label` must be `role:<name>`, `allowed_tools` defaults to `eng_allowed_tools` when omitted (an empty array is rejected), `mcp_servers` becomes `--mcp-config` plus `--strict-mcp-config` (the run sees only those servers), and `proof: "screenshots"` makes the dispatcher refuse a PR whose `## Proof` section holds no image: what counts as proof is an image GitHub renders in the Proof section (the dispatcher asks GitHub's markdown renderer, so images in code, comments or link titles do not count). The run is `blocked` and the issue gets `needs-human`; if the render call fails it is blocked with "could not render the PR body to check proof" and the next tick retries.
+- An MCP server that carries GitHub write tools (merge, label, issue edit) is not covered by the deny list, which only blocks the `gh` commands; whether to give a role such a server is your call.
+- The config is checked on every command. A role cannot grant `gh pr merge`, `gh pr edit`, `gh issue edit`, `gh label`, `gh api`, bare `Bash`, a Bash rule with a wildcard anywhere but one trailing `:*` or ` *`, or anything else the per-run deny list blocks (one list, `DENY_RULES` in `bin/team-lib.sh`), and the deny list still applies to every role.
+- An issue with exactly one trusted role label runs that role. Two role labels or a label for a role you have not configured: no run, `needs-human` with the reason. A role label from anyone outside `label_actors` is ignored. The role is kept in the run record, so a resume uses the same agent, and `team-status` shows `role=<name>` on each run of a non-default role so the chief can report which bot is on what.
+- The chief adds `role:design` beside `ready` on frontend or visual work. The dispatcher creates the label in a repo the first time it routes to it; create it yourself first (`gh label create role:design -R owner/repo`) if the chief should label before any run.
+
+### The designer host setup
+
+A headless `claude -p` run loads the same user-level skills, user plugins and settings as an interactive session, and the dispatcher's `--settings` file adds to them. So the designer gets its skills from the host's user config. Install on the machine that runs the timers:
+
+1. The `impeccable` skill, the Emil Kowalski motion skills and `ui-ux-pro-max`, in `~/.claude/skills` (or as plugins enabled in `~/.claude/settings.json`). Never run `impeccable hooks on`.
+2. Node with `npx`, and Chrome or Chromium. `chrome-devtools-mcp` runs headless from the role's `mcp_servers`; if it cannot find the browser, add `"--executable-path", "/path/to/chrome"` to its `args`.
+3. Run `claude -p --agent designer` once by hand in a throwaway repo to check the skills and the browser load, then `team-dispatch --dry-run`.
+
+`dontAsk` denies any tool not in `allowed_tools`, so a skill or MCP server a role should use must be listed there (`Skill`, `mcp__chrome-devtools`). The designer ends `blocked` when the browser tools are missing.
 
 ## Set it up
 
