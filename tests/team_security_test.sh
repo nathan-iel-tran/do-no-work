@@ -135,11 +135,17 @@ cat >"$TMP/bin/claude" <<'CLEOF'
   printf 'has_symlink=%s\n' "$([ -n "$(find . -type l)" ] && echo yes || echo no)"
   printf 'has_nested=%s\n' "$([ -n "$(find . \( -name CLAUDE.md -o -name .claude -o -name .mcp.json \))" ] && echo yes || echo no)"
   printf 'claudecode=%s\n' "${CLAUDECODE-unset}"
-  prev=""
+  prev="" sources=unset
   for a in "$@"; do
     [ "$prev" != --settings ] || printf 'settings=%s\n' "$(jq -c . "$a")"
+    [ "$prev" != --agents ] || printf 'agents=%s\n' "$(jq -c . "$a")"
+    [ "$prev" != --setting-sources ] || sources="$a"
     prev="$a"
   done
+  printf 'sources=%s\n' "$sources"
+  merged=no
+  case ",$sources," in *,user,*) jq -e '.permissions.allow // [] | index("Read")' "$HOME/.claude/settings.json" >/dev/null 2>&1 && merged=yes ;; esac
+  printf 'effective_bare_read=%s\n' "$merged"
 } >>"$FAKE_DIR/claude.log"
 [ ! -f "$FAKE_DIR/claude-hang" ] || sleep 30
 repo="$(basename "$PWD")"
@@ -167,6 +173,11 @@ EOF
 cat >"$TMP/scanners-osv-scanner" <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >>"$FAKE_DIR/osv.log"
+prev=""
+for a in "$@"; do
+  [ "$prev" != --config ] || printf 'osv_config_size=%s\n' "$(wc -c <"$a" | tr -d ' ')" >>"$FAKE_DIR/osv.log"
+  prev="$a"
+done
 [ ! -f "$FAKE_DIR/osv-rc" ] || { echo "osv: boom" >&2; exit "$(cat "$FAKE_DIR/osv-rc")"; }
 dir="${*: -1}"
 f="$FAKE_DIR/osv-$(basename "$dir").json"
@@ -223,6 +234,8 @@ new_world() {
   "$REAL_GIT" -C "$TEAM_CONFIG_DIR" init -q -b main
   "$REAL_GIT" -C "$TEAM_CONFIG_DIR" remote add origin https://github.com/o/team-config.git
   printf '#!/bin/bash\nprintf "%%s\\n" "$*" >>"$FAKE_DIR/notify.log"\n' >"$HOME/.claude/hooks/claude-notify.sh"
+  mkdir -p "$HOME/.claude/agents"
+  cp "$REPO/claude/agents/security.md" "$HOME/.claude/agents/security.md"
   : >"$FAKE_DIR/gh.log"
   : >"$FAKE_DIR/claude.log"
   : >"$FAKE_DIR/notify.log"
@@ -428,7 +441,7 @@ check "headless print mode" file_has "$FAKE_DIR/claude.log" "arg=-p"
 check "agent name is security" file_has "$FAKE_DIR/claude.log" "arg=security"
 check "permission mode is dontAsk" file_has "$FAKE_DIR/claude.log" "arg=dontAsk"
 check "MCP is strict" file_has "$FAKE_DIR/claude.log" "arg=--strict-mcp-config"
-check "only user settings are loaded" file_has "$FAKE_DIR/claude.log" "arg=user"
+check "no settings source is loaded" file_has "$FAKE_DIR/claude.log" "sources="
 check "tools are exactly Read, Grep, Glob" file_has "$FAKE_DIR/claude.log" "arg=Read,Grep,Glob"
 check "no shell, edit or web tool is named" grep_absent 'arg=(Bash|Edit|Write|WebFetch|WebSearch)' "$FAKE_DIR/claude.log"
 check "the working directory is a copy, not the clone" file_has "$FAKE_DIR/claude.log" "/pass/o__app"
@@ -518,6 +531,41 @@ check "the CWE-89 issue lists both findings" jqt 'select(.title | contains("CWE-
 check "every issue is labelled security only" jqt '.labels == ["security"]' "$FAKE_DIR/created/101.json" "$FAKE_DIR/created/102.json"
 check "ready is in no gh call" no_ready
 check "no public report for private findings" missing "$(REPORT)"
+echo "-- findings of one rule in one file stay distinct"
+new_world
+AWS1='{"RuleID":"aws-access-token","File":"src/app.py","StartLine":2,"Fingerprint":"src/app.py:aws-access-token:2"}'
+AWS2='{"RuleID":"aws-access-token","File":"src/app.py","StartLine":9,"Fingerprint":"src/app.py:aws-access-token:9"}'
+printf '[%s]\n' "$AWS1" >"$FAKE_DIR/gitleaks-tree-o__app.json"
+run_sec
+check "the first key is filed" eq "$(created)" 1
+printf '[%s,%s]\n' "$AWS1" "$AWS2" >"$FAKE_DIR/gitleaks-tree-o__app.json"
+run_sec
+check "a second key of the same rule in the same file is reported" eq "$(comments)" 1
+check "the ledger holds both" jqt '.findings | length == 2' "$SEC/ledger.json"
+run_sec
+check "neither key is reported again" eq "$(comments)" 1
+
+echo "-- a corrupt ledger fails the run before any report"
+new_world
+mkdir -p "$SEC"
+printf '{"findings": [oops\n' >"$SEC/ledger.json"
+set_reply o__app "$SQLI"
+run_sec
+check "the run fails" eq "$RC" 1
+check "no issue is filed" eq "$(created)" 0
+check "no DM about findings" bash -c "! grep -q 'high or critical' '$FAKE_DIR/notify.log'"
+check "the failure names the ledger" file_has "$FAKE_DIR/notify.log" "ledger"
+printf '{"findings": []}\n' >"$SEC/ledger.json"
+run_sec
+check "an array where the findings map belongs fails the run" eq "$RC" 1
+
+echo "-- osv-scanner never reads the audited repo's own config"
+new_world
+run_sec
+check "osv-scanner gets an explicit config" file_has "$FAKE_DIR/osv.log" "--config"
+check "the config is empty" file_has "$FAKE_DIR/osv.log" "osv_config_size=0"
+check "the clone is still the last argument" bash -c "grep -- '--recursive' '$FAKE_DIR/osv.log' | grep -q 'clones/o__app\$'"
+
 echo "-- injection text is neutralised"
 new_world
 set_reply o__app "$(mkfinding sql-injection-run high CWE-89 src/app.py "Ping @maintainer, closes #12 http://x.example")"
@@ -594,9 +642,16 @@ check "no CLAUDE.md, .claude or .mcp.json survives at any depth" file_has "$FAKE
 check "the CLAUDECODE variable is not passed on" file_has "$FAKE_DIR/claude.log" "claudecode=unset"
 check "a settings file is passed" file_has "$FAKE_DIR/claude.log" "arg=--settings"
 check "all hooks are disabled in it" file_has "$FAKE_DIR/claude.log" '"disableAllHooks":true'
-check "Read is scoped to the pass directory" file_has "$FAKE_DIR/claude.log" '"allow":["Read(./**)"]'
+check "the pass loads no user, project or local settings" grep_absent '^sources=.+' "$FAKE_DIR/claude.log"
+check "the pass defines its agent itself" jqt -e 'select(.security.tools == ["Read","Grep","Glob"] and (.security.prompt | contains("untrusted")))' <(sed -n 's/^agents=//p' "$FAKE_DIR/claude.log" | head -n 1)
 check "the home directory and system paths are denied" bash -c "grep -F 'settings=' '$FAKE_DIR/claude.log' | grep -F 'Read(~/**)' | grep -qF 'Read(//etc/**)'"
 check "no broad allowedTools override is passed" file_lacks "$FAKE_DIR/claude.log" "arg=--allowedTools"
+new_world
+printf '{"permissions":{"allow":["Read","Grep","Glob"]}}\n' >"$HOME/.claude/settings.json"
+set_reply o__app "$SQLI"
+run_sec o/app
+check "a user settings file allowing bare Read does not reach the pass" file_has "$FAKE_DIR/claude.log" "effective_bare_read=no"
+check "file tools are refused outside the working directory" file_has "$FAKE_DIR/claude.log" '"blockReadsOutsideWorkingDirectories":true'
 
 echo "-- model and semgrep text never carries a secret"
 new_world
