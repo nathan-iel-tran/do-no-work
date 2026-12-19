@@ -601,6 +601,39 @@ Exit: 0 done or nothing to do, 1 failure, 2 config or usage error. Test: `tests/
 
 </details>
 
+### `team-mechanic`
+
+Build a new engineer role, or repair failing team runs, as a PR only the owner merges. See [Mechanic](team.md#mechanic).
+
+| When it runs | By hand, or by the chief on your yes |
+|---|---|
+| **Disable** | Don't call it |
+| **Source** | [`bin/team-mechanic`](../bin/team-mechanic) |
+
+<details>
+<summary>Details and examples</summary>
+
+`team-mechanic build [--detach] [--name NAME] "<description>"` and `team-mechanic repair [--detach] [--recent | <run key>]`
+
+**--detach** checks the arguments (a refused description exits 2 first), starts the run in the background (`nohup`, own session) and returns "started"; the owner gets a DM with the PR URL or the failure when it ends, and the output goes to `$TEAM_STATE_DIR/mechanic/detached.out`. The chief runs only the detached forms. One run at a time: `$TEAM_STATE_DIR/mechanic/lock/` holds the pid, worktree and branch. A live pid exits 3 "already running"; a lock with a dead pid is the leftover of a killed run, never reused: the run exits 3 naming the worktree and branch and how to clean up (`safe-worktree-remove`, delete the branch, remove the lock directory). The model run is bounded by `max_run_minutes` (`timeout`, `gtimeout`, else a built-in watcher).
+
+**build**
+
+- Refuses (exit 2, nothing created) a description asking for `gh pr merge`, `gh issue edit`, `gh pr edit`, `gh label`, `gh api`, merging, labelling, approving, editing issues or PRs, force-push, pushing to the default branch, guard hooks, settings or review rules.
+- Creates a worktree of the engine repo's default branch under `$TEAM_STATE_DIR/mechanic/<name>` on branch `role-<name>` (`--name`, else the first three non-filler words), and runs `claude -p --agent mechanic` there, with a run directory `<worktree>.io` outside the worktree for its input and result files (Claude Code refuses to write under `.claude/`). The description reaches it only as a fenced file.
+- Then, as code: only the allowed directories changed, `claude/agents/<name>.md`, `examples/team/roles/<name>.json` and the OpenSpec change `feat-<name>-role` exist, the entry passes the team's own role checks (the ones `team_config_load` applies to `roles`), `openspec validate --strict` passes. It adds the `changelog.d` fragment, commits, runs the suite in a sandbox (`TEAM_MECHANIC_TEST_COMMAND`, default `bash tests/run-all.sh`; bubblewrap or `sandbox-exec`: no network, no credentials, writes only inside the worktree and scratch temp space; without one the suite is not run and the PR body says so), pushes and opens the PR with `gh pr create`. The script creates the `needs-human` label if missing and opens the PR with it (a label failure fails the run before the push); the body states that only the owner merges. A drafted role that sets `mcp_servers`, or lists a tool outside `eng`'s own tools (in `allowed_tools` or the agent file's `tools:`), fails with no PR. The sandbox cannot write the worktree's `.git`; before every host `git` call the script checks the gitfile and git config are unchanged and refuses otherwise. Any failed step exits 1 with the reason, opens no PR and leaves the worktree.
+- Needs `git`, `gh`, `jq`, `claude`, `openspec` and a do-no-work checkout: a symlinked install, else `TEAM_MECHANIC_REPO`.
+
+**repair**
+
+- Reads `failed` and `blocked` records of the newest 30 files in `$TEAM_STATE_DIR/runs`, normalises each reason (digits to `N`, lowercase, 120 characters) and takes the largest reason held by at least two runs; `--recent` (the default) with no such class exits 0 having done nothing, a run key is repaired alone. Evidence for up to three runs (record, the last 80 log lines up to 6000 bytes, journal lines that name the run when `journalctl` works) is token-redacted and fenced; it never reaches the prompt.
+- `fix`: needs a `tests` list in the result. The script commits the test alone, then checks out the parent commit in a second worktree and requires the test to fail there and to pass on the fix, both inside the sandbox (no sandbox: the check is skipped and the PR body says so), commits the fix with a `changelog.d` fragment, runs the suite, pushes `mechanic-fix-<class hash>` and opens the PR. A test that passes without the fix, no test or a change outside `bin/`, `claude/agents/`, `docs/`, `openspec/changes/`, `tests/`, `changelog.d/` and `TODO.md` exits 1 with no PR.
+- `outside` or `unknown`: no PR; the diagnosis is saved under `$TEAM_STATE_DIR/mechanic/reports/` and `claude-notify.sh` DMs the owner.
+
+Exit: 0 PR opened or nothing to repair or report sent, 1 failure, 2 refused description, usage or config error. Test: `tests/team_mechanic_test.sh`.
+
+</details>
+
 ### `team-status`
 
 Zero-token view of software team runs. See [Software team](team.md).

@@ -1,5 +1,8 @@
 # TODO
 
+- [ ] feat-52 follow-up: have `team-dispatch` fail a registry entry that has no `claude/agents/<agent>` file (the mechanic already checks this through feat-50's `team_roles_check` checks).
+- [ ] feat-52 follow-up: `team-mechanic` leaves its worktrees under `$TEAM_STATE_DIR/mechanic/`; remove it with `safe-worktree-remove` once the PR merges (a `--clean` flag).
+- [ ] feat-52 follow-up: when the same failure reason hits two or more runs in 24h, have `team-status` (or the dispatcher) note it in the chief's context and suggest `team-mechanic repair --recent`; not done here because feat-48 and fix-43 are editing `bin/team-dispatch`. Nothing runs the mechanic automatically.
 - [ ] feat-51 follow-up (same exposure, not fixed there): headless passes started with user settings loaded run the owner's hooks. `bin/team-dispatch` reviewer pass (`claude -p --agent reviewer`, cwd a PR worktree of an untrusted repo, unscoped Read) and the engineer pass run user hooks (`stop-gate`, `precommit-install`) on untrusted trees; `team-miner` and the `chief-answer` pass run user hooks in a scratch directory and `team-librarian` in the config repo (lower risk: no untrusted tree). Give each a `--settings` file with `disableAllHooks`, scope its Read, and unset `CLAUDECODE`.
 - [ ] feat-51 follow-up: `bin/team-dispatch` has its own `run_bounded` (and `kill_tree`); move one bounded-run helper into `bin/team-lib.sh` and use it in `team-dispatch` and `team-security`.
 - [ ] feat-51 follow-up: create a draft GitHub security advisory for public-repo findings when the API allows (the report and DM cover disclosure today); verify that a model finding's `evidence` appears in the cited file; take `semgrep` rules from a managed local ruleset instead of a configured path.
