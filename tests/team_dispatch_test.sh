@@ -149,6 +149,7 @@ case "${pos[0]:-}" in
         [ ! -f "$G/comments_fail_$k" ] || die "gh: HTTP 502"
         if [ -f "$G/comments/$k.json" ]; then cat "$G/comments/$k.json"; else echo '[]'; fi
         ;;
+      repos/*/rules/branches/*) echo '[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"pull_request"}]' ;;
       repos/*/contents/.github/workflows/review.yml)
         k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/.*$#\1__\2#')"
         [ ! -f "$G/contents_fail" ] || die "gh: HTTP 500"
@@ -867,7 +868,7 @@ check "handoff: resumed run is running" eq "$(rec o__app__1 .status)" running
 check "handoff: two engineer runs in total" wait_for nclaude_is eng 2
 check "handoff: resumed in the same worktree" eq "$(sort -u "$FAKE"/claude/calls/eng.*.cwd | wc -l | tr -d ' ')" 1
 check "handoff resume: argv passes the dispatcher-owned settings file" grep -qxF -- "$TEAM_STATE_DIR/runs/o__app__1.settings" "$(ls -t "$FAKE"/claude/calls/eng.*.args | head -n 1)"
-check "handoff resume: deny list is the dispatcher's, not the engineer's" eq "$(jq -c '.permissions.deny | length' "$TEAM_STATE_DIR/runs/o__app__1.settings")" 26
+check "handoff resume: deny list is the dispatcher's, not the engineer's" eq "$(jq -c '.permissions.deny | length' "$TEAM_STATE_DIR/runs/o__app__1.settings")" 38
 check "handoff: resume prompt points at HANDOFF.md" has "$(cat "$FAKE"/claude/calls/eng.*.prompt)" "read $TEAM_STATE_DIR/runs/o__app__1.io/HANDOFF.md first"
 check "handoff: new issue waits (concurrency 1)" eq "$(labels_of o/app 2)" ready
 check "handoff: resumed issue keeps claimed:eng" eq "$(labels_of o/app 1)" claimed:eng
@@ -1106,7 +1107,7 @@ check "allowlist: no entry names a skill path" lacks "$tools_arg" '.claude/skill
 check "allowlist: no entry names a verify skill" lacks "$tools_arg" 'verify-'
 check "allowlist: no entry runs a launch or drive script" bash -c '! grep -qE "launch|drive|doctor|cleanup" <<<"$1"' _ "$tools_arg"
 check "allowlist: no free shell" bash -c '! grep -qE "Bash\((bash|sh|env|xargs):" <<<"$1"' _ "$tools_arg"
-check "settings deny list is unchanged by the verify grant" eq "$(jq -c '.permissions.deny' "$settings")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git --work-tree:*)","Bash(git --git-dir:*)","Bash(git replace:*)","Bash(git push * -f*)","Bash(git push * --force*)","Bash(git push *--no-verify*)","Bash(git push * main*)","Bash(git push * master*)","Bash(git push *:main*)","Bash(git push *:master*)","Bash(git commit *--no-verify*)","Bash(git commit * -n*)"]'
+check "settings deny list is unchanged by the verify grant" eq "$(jq -c '.permissions.deny' "$settings")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git -*)","Bash(git --work-tree:*)","Bash(git --git-dir:*)","Bash(git replace:*)","Bash(git * --no-v*)","Bash(git commit -n*)","Bash(git commit * -n*)","Bash(git push *refs/heads/*)","Bash(git push *:heads/*)","Bash(git push * main)","Bash(git push * master)","Bash(git push * main *)","Bash(git push * master *)","Bash(git push *:main)","Bash(git push *:master)","Bash(git push *+main)","Bash(git push *+master)","Bash(git push * --force)","Bash(git push * --force *)","Bash(git push * -f)","Bash(git push * -f *)","Bash(git push *--m*)","Bash(git push *--b*)","Bash(git push *--al*)"]'
 check "argv: --settings points at the generated file" grep -qxF -- "$settings" "$args"
 check "argv: --output-format json" grep -qx -- 'json' "$args"
 check "settings file exists" test -f "$settings"
@@ -1133,7 +1134,7 @@ check "team-status --json shows exactly one record for the run" eq "$(bash "$REP
 check "team-status text shows exactly one row for the run" eq "$(bash "$REPO/bin/team-status" | grep -c 'o__app__1\|app')" 1
 check "team-status shows no settings row" lacks "$(bash "$REPO/bin/team-status" --json)" 'settings'
 check "settings file is outside the io dir" test -f "$settings" -a "$(dirname "$settings")" != "$IO"
-check "engineer overwriting io/settings.json leaves the dispatcher deny list intact" eq "$(jq -c '.permissions.deny | length' "$settings")" 26
+check "engineer overwriting io/settings.json leaves the dispatcher deny list intact" eq "$(jq -c '.permissions.deny | length' "$settings")" 38
 check "argv: --settings names the dispatcher-owned file" grep -qxF -- "$settings" "$args"
 check "no run file under the worktree .claude" test ! -e "$TEAM_STATE_DIR/worktrees/o__app__1/.claude"
 check "prompt: names the issue" has "$prompt" 'o/app#1'

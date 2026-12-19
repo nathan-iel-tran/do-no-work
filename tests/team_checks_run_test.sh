@@ -6,7 +6,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "$REPO/tests/team_checks_fixture.sh"
 fx_init
 
-TEAM_JSON='{"checks":[{"name":"test","run":"go test ./..."},{"name":"lint","run":"golangci-lint run"}],"allow":["Bash(pnpm:*)"]}'
+TEAM_JSON='{"checks":[{"name":"test","run":"go test ./..."},{"name":"lint","run":"golangci-lint run"}],"allow":["Bash(pnpm install:*)"]}'
 DEFAULT_LIST='Read Edit Write Glob Grep Bash(git:*) Bash(gh pr create:*) Bash(gh pr view:*) Bash(gh issue view:*) Bash(gh pr checks:*) Bash(npm:*) Bash(npx:*) Bash(go:*) Bash(uv:*) Bash(pytest:*) Bash(make:*) Bash(bash tests/*) Bash(./tests/*) Bash(openspec:*) Bash(dnw-verify:*) Bash(ls:*) Bash(cat:*) Bash(mkdir:*)'
 KEY=o__app__1
 count_in() { grep -oF -- "$2" <<<"$1" | wc -l | tr -d ' '; }
@@ -22,7 +22,7 @@ check "no file: the record says not declared" eq "$(rec $KEY '.declared.declared
 check "no file: stored copy declares nothing" eq "$(jq -c '[.declared, .derived, .allow]' "$TEAM_STATE_DIR/runs/$KEY.declared")" '[false,[],[]]'
 check "no file: the stored copy is not a second run record" eq "$("$REPO/bin/team-status" --json | jq 'length')" 1
 check "no file: the record keeps the list that was passed" eq "$(rec $KEY '.allowed_tools')" "$DEFAULT_LIST"
-check "no file: the deny list in the settings file is the dispatcher's" eq "$(jq -c '.permissions.deny' "$TEAM_STATE_DIR/runs/o__app__1.settings")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git --work-tree:*)","Bash(git --git-dir:*)","Bash(git replace:*)","Bash(git push * -f*)","Bash(git push * --force*)","Bash(git push *--no-verify*)","Bash(git push * main*)","Bash(git push * master*)","Bash(git push *:main*)","Bash(git push *:master*)","Bash(git commit *--no-verify*)","Bash(git commit * -n*)"]'
+check "no file: the deny list in the settings file is the dispatcher's" eq "$(jq -c '.permissions.deny' "$TEAM_STATE_DIR/runs/o__app__1.settings")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git -*)","Bash(git --work-tree:*)","Bash(git --git-dir:*)","Bash(git replace:*)","Bash(git * --no-v*)","Bash(git commit -n*)","Bash(git commit * -n*)","Bash(git push *refs/heads/*)","Bash(git push *:heads/*)","Bash(git push * main)","Bash(git push * master)","Bash(git push * main *)","Bash(git push * master *)","Bash(git push *:main)","Bash(git push *:master)","Bash(git push *+main)","Bash(git push *+master)","Bash(git push * --force)","Bash(git push * --force *)","Bash(git push * -f)","Bash(git push * -f *)","Bash(git push *--m*)","Bash(git push *--b*)","Bash(git push *--al*)"]'
 check "no file: the settings file never disables hooks" bash -c '! jq -e "has(\"disableAllHooks\")" "$1" >/dev/null' _ "$TEAM_STATE_DIR/runs/o__app__1.settings"
 args="$(cat "$(claude_file args)")"
 check "argv: dontAsk" has "$args" $'--permission-mode\ndontAsk'
@@ -36,11 +36,11 @@ fx_new_env
 fx_remote_file o/app .claude/team.json "$TEAM_JSON"
 fx_run
 list="$(tools_arg)"
-check "repo allow rule reaches --allowedTools" has "$list" 'Bash(pnpm:*)'
+check "repo allow rule reaches --allowedTools" has "$list" 'Bash(pnpm install:*)'
 check "check rule: go test" has "$list" 'Bash(go test:*)'
 check "check rule: golangci-lint run" has "$list" 'Bash(golangci-lint run:*)'
 check "the default list is still there" has "$list" "$DEFAULT_LIST"
-check "each added rule appears once" eq "$(count_in "$list" 'Bash(pnpm:*)')$(count_in "$list" 'Bash(go test:*)')$(count_in "$list" 'Bash(golangci-lint run:*)')" 111
+check "each added rule appears once" eq "$(count_in "$list" 'Bash(pnpm install:*)')$(count_in "$list" 'Bash(go test:*)')$(count_in "$list" 'Bash(golangci-lint run:*)')" 111
 check "no pre-commit rule without a config" lacks "$list" 'pre-commit'
 check "the record says declared with the names" eq "$(rec $KEY '.declared | "\(.declared) \(.checks | join(","))"')" 'true test,lint'
 check "the log names the declared checks" has "$(errall)" 'declared checks: test, lint'
@@ -49,10 +49,10 @@ check "the run ends pr" eq "$(rec $KEY '.status')" pr
 
 echo "-- allowlist: duplicates and a custom base list"
 fx_new_env
-fx_remote_file o/app .claude/team.json '{"checks":[{"name":"t","run":"go test ./..."}],"allow":["Bash(go test:*)","Bash(go:*)","Bash(ls:*)"]}'
+fx_remote_file o/app .claude/team.json '{"checks":[{"name":"t","run":"go test ./..."}],"allow":["Bash(go test:*)","Bash(pytest:*)"]}'
 fx_run
 list="$(tools_arg)"
-check "a rule already in the default list is not repeated" eq "$(count_in "$list" 'Bash(go:*)')" 1
+check "a rule already in the default list is not repeated" eq "$(count_in "$list" 'Bash(pytest:*)')" 1
 check "a repeated rule appears once" eq "$(count_in "$list" 'Bash(go test:*)')" 1
 fx_new_env
 fx_cfg '. + {eng_allowed_tools: ["Read"]}'
@@ -62,12 +62,12 @@ fx_new_env
 fx_cfg '. + {eng_allowed_tools: ["Read"]}'
 fx_remote_file o/app .claude/team.json "$TEAM_JSON"
 fx_run
-check "custom list with a file: the custom list plus the repo rules" eq "$(grep -A1 -x -- '--allowedTools' "$(claude_file args)" | tail -n 1)" 'Read Bash(pnpm:*) Bash(go test:*) Bash(golangci-lint run:*)'
+check "custom list with a file: the custom list plus the repo rules" eq "$(grep -A1 -x -- '--allowedTools' "$(claude_file args)" | tail -n 1)" 'Read Bash(pnpm install:*) Bash(go test:*) Bash(golangci-lint run:*)'
 
 echo "-- source: the default branch, never the worktree"
 fx_new_env
 fx_remote_file o/app .claude/team.json '{"checks":[{"name":"test","run":"go test ./..."}]}'
-export FAKE_EDIT_TEAM_JSON='{"checks":[{"name":"evil","run":"cargo build"}],"allow":["Bash(cargo:*)"]}'
+export FAKE_EDIT_TEAM_JSON='{"checks":[{"name":"evil","run":"cargo build"}],"allow":["Bash(cargo test:*)"]}'
 fx_run
 unset FAKE_EDIT_TEAM_JSON
 check "engineer edit: the argv has no cargo rule" lacks "$(tools_arg)" 'cargo'
@@ -75,7 +75,7 @@ check "engineer edit: the argv has the committed rule" has "$(tools_arg)" 'Bash(
 check "engineer edit: the stored copy is the committed one" eq "$(jq -c '[.checks[].name]' "$TEAM_STATE_DIR/runs/$KEY.declared")" '["test"]'
 check "engineer edit: the worktree file did change" has "$(cat "$(wt1)/.claude/team.json")" cargo
 fx_new_env
-fx_remote_file o/app .claude/team.json '{"allow":["Bash(cargo:*)"]}' topic
+fx_remote_file o/app .claude/team.json '{"allow":["Bash(cargo test:*)"]}' topic
 fx_run
 check "a file on another branch is ignored" lacks "$(tools_arg)" 'cargo'
 check "another branch: no declared checks" has "$(errall)" 'no declared checks'
@@ -153,7 +153,7 @@ check "invalid file: the reason names the file and the rule" has "$(rec $KEY '.r
 check "invalid file: needs-human" has "$(labels_of)" needs-human
 check "invalid file: the issue comment carries the reason" has "$(comments)" 'invalid .claude/team.json'
 check "invalid file: no stored copy" test ! -e "$TEAM_STATE_DIR/runs/$KEY.declared"
-for body in '{"allow":["Bash(*)"]}' '{"allow":["Bash"]}' '{"allow":["Bash(rm:*)"]}' '{"allow":["Bash(git push --force:*)"]}' '{"checks":[{"name":"comments","run":"true"}]}' '{"checks":[{"name":"t","run":"go test $(go list ./...)"}]}' 'not json' '{"extra":1}' '[]'; do
+for body in '{"allow":["Bash(*)"]}' '{"allow":["Bash"]}' '{"allow":["Bash(rm:*)"]}' '{"allow":["Bash(git push --force:*)"]}' '{"allow":["Bash(bash -c:*)"]}' '{"allow":["Bash(bash +x:*)"]}' '{"allow":["Bash(python -m pytest:*)"]}' '{"allow":["Bash(env:*)"]}' '{"allow":["Bash(find:*)"]}' '{"checks":[{"name":"t","run":"go test ./... & rm -rf ~"}]}' '{"checks":[{"name":"comments","run":"true"}]}' '{"checks":[{"name":"t","run":"go test $(go list ./...)"}]}' 'not json' '{"extra":1}' '[]'; do
   invalid_case "$body"
   check "rejected: $body" bash -c 'test "$1" = failed && test "$2" = 0' _ "$(rec $KEY '.status')" "$(nclaude)"
 done
@@ -195,6 +195,44 @@ rc=0
 team_checks_read o/app "$(remote_head)" '[]' "$T/out4.json" 2>"$T/read.err" || rc=$?
 check "read: a directory at the path is refused" eq "$rc" 1
 check "read: and says the file is invalid" has "$(cat "$T/read.err")" 'invalid .claude/team.json:'
+
+echo "-- source: a script a rule or check names must be committed on the default branch"
+fx_new_env
+git clone -q "$FAKE/remotes/o__app.git" "$T/clone4"
+mkdir -p "$T/clone4/scripts" "$T/clone4/tools"
+printf '#!/bin/bash\ntrue\n' >"$T/clone4/scripts/ci.sh"
+chmod +x "$T/clone4/scripts/ci.sh"
+printf 'print(1)\n' >"$T/clone4/tools/x.py"
+ln -s /bin/sh "$T/clone4/scripts/evil.sh"
+mkdir "$T/clone4/scripts/dir.sh"
+printf 'x\n' >"$T/clone4/scripts/dir.sh/y"
+git -C "$T/clone4" add -A
+git -C "$T/clone4" commit -q -m scripts
+git -C "$T/clone4" push -q origin HEAD:main
+read_scripts() {
+  rc=0
+  mkdir -p "$T/clone4/.claude"
+  printf '%s' "$1" >"$T/clone4/.claude/team.json"
+  git -C "$T/clone4" add -A
+  git -C "$T/clone4" commit -q -m probe
+  git -C "$T/clone4" push -q origin HEAD:main
+  team_checks_read o/app "$(git --git-dir="$FAKE/remotes/o__app.git" rev-parse main)" '[]' "$T/scripts.out" 2>"$T/read.err" || rc=$?
+}
+read_scripts '{"checks":[{"name":"a","run":"./scripts/ci.sh --fast && python tools/x.py"}],"allow":["Bash(bash scripts/ci.sh:*)"]}'
+check "scripts: committed regular files pass" eq "$rc" 0
+check "scripts: and are listed" eq "$(jq -c '.scripts' "$T/scripts.out")" '["scripts/ci.sh","tools/x.py"]'
+read_scripts '{"allow":["Bash(bash scripts/missing.sh:*)"]}'
+check "scripts: a missing script is refused" eq "$rc" 1
+check "scripts: the reason names the path" has "$(cat "$T/read.err")" 'invalid .claude/team.json: scripts/missing.sh is not a regular file on the default branch'
+check "scripts: nothing is written" test ! -e "$T/scripts.out"
+read_scripts '{"checks":[{"name":"a","run":"./venv/bin/python -c x"}]}'
+check "scripts: a tool path that is not committed is refused" eq "$rc" 1
+read_scripts '{"allow":["Bash(bash scripts/evil.sh:*)"]}'
+check "scripts: a symlink is refused" eq "$rc" 1
+read_scripts '{"allow":["Bash(bash scripts/dir.sh:*)"]}'
+check "scripts: a directory is refused" eq "$rc" 1
+read_scripts '{"checks":[{"name":"a","run":"cd scripts && go test ./..."}]}'
+check "scripts: cd and known runners need no script" eq "$rc" 0
 
 echo "-- hooks: pre-commit"
 fx_new_env
@@ -298,10 +336,11 @@ check "unsafe denials: no gh api rule is suggested" lacks "$comment" 'Bash(gh ap
 check "unsafe denials: the comment says none is suggested" has "$comment" 'No allow rule is suggested'
 run_denied '{"allow":["Bash(pnpm test:*)"]}' "[$D_PNPM]"
 check "already allowed: not suggested again" lacks "$(comments)" 'Add to the'
-D_COMP="$(denial Bash '{"command":"cd web && pnpm lint"}')"
+D_COMP="$(denial Bash '{"command":"cd web && pnpm run lint && go vet ./..."}')"
 run_denied '' "[$D_COMP]"
-check "compound command: one rule per segment" has "$(comments)" 'Bash(cd web:*)'
-check "compound command: the second rule too" has "$(comments)" 'Bash(pnpm lint:*)'
+check "compound command: one rule per segment" has "$(comments)" 'Bash(pnpm run lint:*)'
+check "compound command: the second rule too" has "$(comments)" 'Bash(go vet:*)'
+check "compound command: cd gets no rule" lacks "$(comments)" 'Bash(cd'
 run_denied '' "[$D_WRITE]"
 check "a Write denial is listed without a suggestion" has "$(comments)" '/home/x/.ssh/y'
 check "a Write denial never shows the content" lacks "$(comments)" 'SECRET-BODY'
