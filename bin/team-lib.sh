@@ -1578,7 +1578,7 @@ _team_repo_ok() {
   case "$1" in */*) ;; *) return 1 ;; esac
   case "$owner$name" in '' | *[!A-Za-z0-9._-]*) return 1 ;; esac
   [ -n "$owner" ] && [ -n "$name" ] || return 1
-  case "$owner/$name" in . | .. | ./* | ../* | */. | */..) return 1 ;; esac
+  case "$owner/$name" in ./* | ../* | */. | */..) return 1 ;; esac
 }
 
 _team_trusted_path_ok() {
