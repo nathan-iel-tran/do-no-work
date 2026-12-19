@@ -6,7 +6,7 @@ _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""}}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -26,6 +26,16 @@ def knowledge_problems:
     kbad("staging_file"; type == "string" and (. == "" or test("\\A(/|~/)[^\\n]*[^/\\n][^\\n]*\\.md\\z")); "must be an absolute or ~/ path ending in .md, or empty"),
     kbad("search_mcp"; type == "string" and test("\\A[A-Za-z0-9._-]*\\z"); "must be an MCP server name of letters, digits, dot, underscore and hyphen"),
     kbad("after_write"; type == "string"; "must be a string")
+  ) end;
+def sbad($k; ok; $why): select(has($k) and (.[$k] | ok | not)) | "security.\($k) \($why)";
+def security_problems:
+  if type != "object" then "security must be an object" else (
+    (keys_unsorted[] | select(. as $k | ["report_dir","semgrep_rules","history_commits","scan_timeout_seconds","model_timeout_seconds"] | any(.[]; . == $k) | not) | "security.\(.) is not a known key"),
+    sbad("report_dir"; type == "string" and test("^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$") and (split("/") | all(.[]; . != ".." and . != ".")); "must be a relative directory inside the config repo, without .. segments"),
+    sbad("semgrep_rules"; type == "string" and (. == "" or test("\\A(/|~/)[^\\n]*[^/\\n][^\\n]*\\z")); "must be an absolute or ~/ path, or empty"),
+    sbad("history_commits"; type == "number" and . == floor and . >= 1 and . <= 5000; "must be an integer from 1 to 5000"),
+    sbad("scan_timeout_seconds"; type == "number" and . == floor and . >= 1 and . <= 86400; "must be an integer from 1 to 86400"),
+    sbad("model_timeout_seconds"; type == "number" and . == floor and . >= 1 and . <= 86400; "must be an integer from 1 to 86400")
   ) end;
 (($defaults | keys) + $required) as $known
 | if type != "object" then "top level must be a JSON object" else (
@@ -51,7 +61,8 @@ def knowledge_problems:
     bad("allow_topic"; type == "string" and test("^[a-z0-9][a-z0-9-]{0,49}$"); "must be a GitHub topic: lowercase letters, digits and hyphens, starting with a letter or digit, at most 50 characters"),
     bad("chief_answers"; type == "boolean"; "must be true or false"),
     bad("chief_answer_seconds"; posint; "must be an integer of at least 1"),
-    (select(has("knowledge")) | .knowledge | knowledge_problems)
+    (select(has("knowledge")) | .knowledge | knowledge_problems),
+    (select(has("security")) | .security | security_problems)
   ) end
 '
 
@@ -1455,6 +1466,14 @@ _team_bash_status() {
   done
 }
 
+_team_bash_security() {
+  local n="${#TB_WORDS[@]}"
+  local i=1 repo_re='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+  [ "${TB_WORDS[1]:-}" != --detach ] || i=2
+  { [ "$n" -eq "$i" ] || { [ "$n" -eq "$((i + 1))" ] && printf '%s' "${TB_WORDS[$i]}" | grep -Eq "$repo_re"; }; } ||
+    _team_bash_fail "team-security takes an optional --detach and an optional owner/repo"
+}
+
 _team_bash_knowledge() {
   local n="${#TB_WORDS[@]}"
   case "${TB_WORDS[1]:-}" in
@@ -1476,6 +1495,7 @@ team_knowledge_bash_ok() {
     git) _team_bash_git ;;
     team-status) _team_bash_status ;;
     team-knowledge) _team_bash_knowledge ;;
-    *) _team_bash_fail "'${TB_WORDS[0]}' is not on the chief's command list (gh, git, team-status, team-knowledge)" ;;
+    team-security) _team_bash_security ;;
+    *) _team_bash_fail "'${TB_WORDS[0]}' is not on the chief's command list (gh, git, team-status, team-knowledge, team-security)" ;;
   esac
 }

@@ -284,6 +284,15 @@ Nightly curator of lessons. Run headless by [`team-librarian`](scripts.md#team-l
 
 </details>
 
+### `security`
+
+Weekly read-only reviewer of one repo clone. Run headless by [`team-security`](scripts.md#team-security); it has Read, Grep and Glob only and replies with JSON.
+
+| When it runs | `team-security` runs `claude -p --agent security` once per audited repo |
+|---|---|
+| **Disable** | Delete `~/.claude/agents/security.md` |
+| **Source** | [`claude/agents/security.md`](../claude/agents/security.md) |
+
 ### `miner`
 
 Weekly clusterer of corrections. Run headless by [`team-miner`](scripts.md#team-miner); it has no tools and replies with JSON.
