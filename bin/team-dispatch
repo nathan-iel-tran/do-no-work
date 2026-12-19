@@ -24,9 +24,8 @@ DEFAULT_TOOLS='Read Edit Write Glob Grep Bash(git:*) Bash(gh pr create:*) Bash(g
 ENG_ENV_BASE='CLAUDE_* ANTHROPIC_API_KEY ANTHROPIC_BASE_URL DNW_* XDG_* TEAM_CONFIG_DIR TEAM_STATE_DIR'
 DIFF_LIMIT_BYTES=300000
 export GIT_NO_REPLACE_OBJECTS=1
-GIT_HARD=(-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh)
-GIT_HARD_ENV=(GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=core.sshCommand GIT_CONFIG_VALUE_2=ssh)
-GIT_DANGER_RE='^(core\.(fsmonitor|hookspath|sshcommand|pager|editor|askpass|gitproxy)|include\.|includeif\.|filter\.|diff\.([^=]*\.)?(textconv|command)|diff\.external|merge\.[^=]*\.driver|alias\.|credential\.|gpg\.|remote\.[^=]*\.(url|pushurl|fetch|uploadpack|receivepack|proxy|vcs)|url\.|protocol\.|pager\.|sequence\.editor|uploadpack\.|receive\.|hook\.)'
+GIT_HARD=(-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c core.alternateRefsCommand=)
+GIT_HARD_ENV=(GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_COUNT=4 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=core.sshCommand GIT_CONFIG_VALUE_2=ssh GIT_CONFIG_KEY_3=core.alternateRefsCommand GIT_CONFIG_VALUE_3=)
 QUESTION_CAP=2
 QUESTION_MAX_BYTES=4000
 CHIEF_ANSWER_MAX_BYTES=4000
@@ -177,27 +176,51 @@ gh_run() {
 
 git_run() {
   local rc=0
-  git "${GIT_HARD[@]}" "$@" >/dev/null 2>"$SCRATCH/git.err" || rc=$?
+  GIT_TERMINAL_PROMPT=0 git "${GIT_HARD[@]}" "$@" >/dev/null 2>"$SCRATCH/git.err" || rc=$?
   GIT_ERR="$(clean "$(cat "$SCRATCH/git.err")" 400)"
   return "$rc"
 }
 
-git_danger() {
-  git -C "$1" config --list --show-scope 2>"$SCRATCH/git.err" |
-    DANGER_RE="$GIT_DANGER_RE" awk -F'\t' '($1 == "local" || $1 == "worktree") { k = $2; sub(/=.*/, "", k); if (tolower(k) ~ ENVIRON["DANGER_RE"]) print $2 }' |
+git_cfg_unlisted() {
+  git -C "$1" config --list --no-includes --show-scope 2>"$SCRATCH/git.err" |
+    awk -F'\t' '
+      $1 != "local" && $1 != "worktree" { next }
+      {
+        entry = $2; key = entry; sub(/=.*/, "", key); key = tolower(key)
+        if (key ~ /^core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)$/) next
+        if (key ~ /^branch\..+\.(remote|merge)$/) next
+        if (key == "remote.origin.url") next
+        if (entry == "remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*") next
+        print entry
+      }' |
     LC_ALL=C sort
 }
 
+git_common_dir() {
+  local d
+  d="$(git -C "$1" rev-parse --git-common-dir 2>/dev/null)" || return 1
+  case "$d" in /*) printf '%s\n' "$d" ;; *) printf '%s/%s\n' "$1" "$d" ;; esac
+}
+
 git_cfg_check() {
-  local dir="$1" now bad
-  if ! now="$(git_danger "$dir")"; then
+  local dir="$1" bad common
+  if ! bad="$(git_cfg_unlisted "$dir")"; then
     FAIL_REASON="cannot read the git config of $dir: $(clean "$(cat "$SCRATCH/git.err")" 200)"
     return 1
   fi
-  bad="$(awk '!/^remote\.origin\.url=/ && $0 != "remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*"' <<<"$now")"
-  [ -z "$bad" ] && return 0
-  FAIL_REASON="git config of $dir holds entries the dispatcher does not accept, remove them: $(clean "$(tr '\n' ' ' <<<"$bad")" 240)"
-  return 1
+  if [ -n "$bad" ]; then
+    FAIL_REASON="git config of $dir holds entries the dispatcher does not accept, remove them: $(clean "$(tr '\n' ' ' <<<"$bad")" 240)"
+    return 1
+  fi
+  common="$(git_common_dir "$dir")" || { FAIL_REASON="cannot find the git directory of $dir"; return 1; }
+  if [ -s "$common/objects/info/alternates" ]; then
+    FAIL_REASON="$dir has objects/info/alternates, remove it"
+    return 1
+  fi
+  if [ -e "$common/info/grafts" ]; then
+    FAIL_REASON="$dir has info/grafts, remove it"
+    return 1
+  fi
 }
 
 alive() {
@@ -1217,7 +1240,7 @@ default_branch_of() {
 default_head_of() {
   local repo="$1"
   DEFAULT_SHA=""
-  if ! gh_run api "repos/$repo/commits/$DEFAULT_BRANCH"; then
+  if ! gh_run api "repos/$repo/commits/heads/$DEFAULT_BRANCH"; then
     FAIL_REASON="cannot read the head of the default branch of $repo: $GH_ERR"
     return 1
   fi

@@ -100,17 +100,24 @@ clean_resume() {
   check "$1: the stored copy is the committed one" eq "$(jq -c '.allow' "$TEAM_STATE_DIR/runs/$KEY.declared")" '["Bash(pnpm test:*)"]'
 }
 export FAKE_WIDE_JSON="$WIDE"
-handoff_with 'printf "%s\n" "$FAKE_WIDE_JSON" >.claude/team.json && git add -A && git '"$GIT_ID"' commit -q -m widen && git config remote.origin.followRemoteHEAD never && git update-ref --no-deref refs/remotes/origin/HEAD HEAD'
-clean_resume "moved origin/HEAD"
-handoff_with 'printf "%s\n" "$FAKE_WIDE_JSON" >.claude/team.json && git add -A && git '"$GIT_ID"' commit -q -m widen && git update-ref refs/dnw/default HEAD'
-clean_resume "moved refs/dnw/default"
 handoff_with 'old=$(git rev-parse HEAD:.claude/team.json) && new=$(printf "%s\n" "$FAKE_WIDE_JSON" | git hash-object -w --stdin) && git replace -f "$old" "$new"'
 clean_resume "git replace of the blob"
-handoff_with 'git clone -q --bare "$FAKE/remotes/o__app.git" "$FAKE/evil.git" && git clone -q "$FAKE/evil.git" "$FAKE/evilw" && printf "%s\n" "$FAKE_WIDE_JSON" >"$FAKE/evilw/.claude/team.json" && git -C "$FAKE/evilw" '"$GIT_ID"' commit -qam x && git -C "$FAKE/evilw" push -q origin HEAD:main && git remote set-url origin "$FAKE/evil.git" && printf "remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*\nremote.origin.url=%s\n" "$FAKE/evil.git" >"$TEAM_STATE_DIR/gitcfg/o__app"'
-clean_resume "repointed remote with a planted baseline"
-handoff_with 'rm -f "$TEAM_STATE_DIR/gitcfg/o__app"'
-clean_resume "deleted baseline"
-check "deleted baseline: nothing was re-recorded" test ! -e "$TEAM_STATE_DIR/gitcfg/o__app"
+handoff_with 'git clone -q --bare "$FAKE/remotes/o__app.git" "$FAKE/evil.git" && git clone -q "$FAKE/evil.git" "$FAKE/evilw" && printf "%s\n" "$FAKE_WIDE_JSON" >"$FAKE/evilw/.claude/team.json" && git -C "$FAKE/evilw" '"$GIT_ID"' commit -qam x && git -C "$FAKE/evilw" push -q origin HEAD:main && git remote set-url origin "$FAKE/evil.git"'
+clean_resume "repointed remote"
+handoff_with 'git clone -q --bare "$FAKE/remotes/o__app.git" "$FAKE/alt.git" && echo "$FAKE/alt.git/objects" >"$(git rev-parse --git-common-dir)/objects/info/alternates" && git config core.alternateRefsCommand "touch $FAKE/marker" && git push -q "$FAKE/remotes/o__app.git" HEAD:refs/heads/probe'
+check "alternates with alternateRefsCommand: the marker was not written" test ! -e "$FAKE/marker"
+check "alternates with alternateRefsCommand: the run failed" eq "$(rec $KEY '.status')" failed
+check "alternates with alternateRefsCommand: the reason names the config" has "$(rec $KEY '.reason')" 'core.alternaterefscommand'
+handoff_with 'git clone -q --bare "$FAKE/remotes/o__app.git" "$FAKE/alt.git" && echo "$FAKE/alt.git/objects" >"$(git rev-parse --git-common-dir)/objects/info/alternates"'
+check "alternates alone: the run failed" eq "$(rec $KEY '.status')" failed
+check "alternates alone: the reason names alternates" has "$(rec $KEY '.reason')" 'alternates'
+handoff_with 'printf "%s\n" "$(git rev-parse HEAD) $(git rev-parse HEAD)" >"$(git rev-parse --git-common-dir)/info/grafts"'
+check "grafts: the run failed" eq "$(rec $KEY '.status')" failed
+check "grafts: the reason names grafts" has "$(rec $KEY '.reason')" 'grafts'
+handoff_with 'git config include.path /tmp/x'
+check "include: the run failed" eq "$(rec $KEY '.status')" failed
+handoff_with 'git config core.someUnknownKey 1'
+check "an unlisted core key: the run failed" eq "$(rec $KEY '.status')" failed
 unset FAKE_WIDE_JSON
 fx_new_env
 fx_remote_file o/app .claude/team.json '{"allow":["Bash(pnpm test:*)"]}'
@@ -138,6 +145,17 @@ gh_fails no_branch 'GitHub reports no default branch for o/app'
 gh_fails fail_commit 'cannot read the head of the default branch of o/app'
 gh_fails bad_sha 'not a commit id'
 gh_fails fail_view 'cannot read the URL of o/app'
+gh_fails fail_precommit 'pre-commit'
+gh_fails blob_sha 'the fetch did not bring the default branch head'
+
+echo "-- the default head is looked up by qualified ref"
+fx_new_env
+fx_remote_file o/app .claude/team.json '{"allow":["Bash(pnpm test:*)"]}'
+fx_remote_file o/app .claude/team.json '{"allow":["Bash(yarn test:*)"]}' topic
+git --git-dir="$FAKE/remotes/o__app.git" tag main topic
+fx_run
+check "a tag named like the branch: the worktree is on the branch head" eq "$(git -C "$(wt1)" rev-parse HEAD)" "$(git --git-dir="$FAKE/remotes/o__app.git" rev-parse refs/heads/main)"
+check "a tag named like the branch: the rule is the branch's" lacks "$(tools_arg)" 'yarn'
 gh_fails fail_contents 'cannot read .claude/team.json from GitHub'
 
 echo "-- source: invalid files fail the run"

@@ -189,3 +189,11 @@ The proof gate SHALL always run the fleet comment checker (`scripts/check-commen
 #### Scenario: an engineer rewrites local git state
 - **WHEN** an engineer commits a widened `.claude/team.json`, moves `refs/remotes/origin/HEAD` or `refs/dnw/default`, runs `git replace` on the blob or the commit, repoints `remote.origin.url` and rewrites or deletes any file under the state directory
 - **THEN** the next resume and the next run SHALL still read `.claude/team.json` from GitHub at the default branch head, base new worktrees on that exact commit, and record nothing from local state
+
+#### Scenario: an engineer plants alternates and a ref command
+- **WHEN** an engineer writes `objects/info/alternates`, sets `core.alternateRefsCommand`, adds an include or any other local config key outside the allowlist, or creates `info/grafts`
+- **THEN** the next resume and run SHALL fail with the entries named, before any dispatcher git command that talks to a remote, and the planted command SHALL not run
+
+#### Scenario: a tag is named like the default branch
+- **WHEN** a tag with the name of the default branch exists on the remote
+- **THEN** the dispatcher SHALL still resolve the head of the branch, by the qualified ref `heads/<branch>`

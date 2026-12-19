@@ -44,7 +44,7 @@ Files: `tests/team_env_test.sh`, `tests/team_checks_parse_test.sh`, `tests/team_
 ## 10. Review fixes: git config (PR 1)
 Files: `tests/team_git_guard_test.sh`, `tests/team_checks_fixture.sh`, `bin/team-dispatch`, `docs/team.md`.
 - [x] 10.1 Tests: a planted `core.fsmonitor` is never executed (a planted entry is refused, a leftover baseline file is ignored), each planted key class is refused, a resume with a planted `core.hooksPath` is refused, `git config` and `git -c` are in the deny list and cannot be allowed by a repo
-- [x] 10.2 Implement `GIT_HARD`, `GIT_HARD_ENV`, `git_danger`, `git_cfg_check` and the two deny rules
+- [x] 10.2 Implement `GIT_HARD`, `GIT_HARD_ENV`, `git_cfg_unlisted`, `git_cfg_check` and the two deny rules
 - [x] 10.3 Docs: "Hooks always run" bullet, spec requirement, design section, proposal
 
 ## 11. Review fixes: wrappers and deny patterns (PR 1)
@@ -71,3 +71,9 @@ Files: `docs/team.md`, `docs/scripts.md`, `changelog.d/feat-48.md`, `TODO.md`, `
 - [x] 7.1 Validate: `openspec validate feat-48-eng-permissions --strict` before code, `openspec validate --all --strict` before each PR
 - [ ] 7.2 `./tests/run-all.sh`, shellcheck on the changed scripts, `./scripts/public-safety-check.sh`, fleet comment-check against `origin/main`, `./scripts/changelog.sh check`
 - [ ] 7.3 PR 2: extend "Checks and permissions" with the gate and the comment check, update the card and the changelog line
+
+## 12. Review fixes: local git config allowlist (PR 1)
+
+- [x] 12.1 Tests: planted alternates with `core.alternateRefsCommand` never runs the command, alternates alone, grafts, an include and an unlisted `core` key fail the run, a tag named like the branch, a failing `.pre-commit-config.yaml` read, a fetch that does not bring the sha
+- [x] 12.2 `git_cfg_check` becomes an allowlist plus the alternates and grafts checks; `core.alternateRefsCommand=` in `GIT_HARD`; `GIT_TERMINAL_PROMPT=0`; head lookup by `commits/heads/<branch>`
+- [x] 12.3 Docs: raw media type, `gh auth setup-git`, allowlist
