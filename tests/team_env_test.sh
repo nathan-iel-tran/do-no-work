@@ -98,7 +98,11 @@ for r in 'Bash(git commit --no-verify:*)' 'Bash(git commit -n:*)' 'Bash(git push
   fx_new_env
   fx_remote_file o/app .claude/team.json "$(jq -nc --arg r "$r" '{allow: [$r]}')"
   fx_run
-  check "a repo cannot allow $r" has "$(rec $KEY '.reason')" 'not a known test or lint runner'
+  case "$r" in
+    *' *'*) want='wildcard' ;;
+    *) want='not a known test or lint runner' ;;
+  esac
+  check "a repo cannot allow $r" has "$(rec $KEY '.reason')" "$want"
 done
 
 echo

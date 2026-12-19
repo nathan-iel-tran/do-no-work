@@ -80,6 +80,38 @@ fx_run
 check "a file on another branch is ignored" lacks "$(tools_arg)" 'cargo'
 check "another branch: no declared checks" has "$(errall)" 'no declared checks'
 
+echo "-- source: a moved origin/HEAD or a repointed remote changes nothing"
+all_args() { cat "$FAKE"/claude/calls/eng.*.args; }
+fx_new_env
+fx_remote_file o/app .claude/team.json '{"allow":["Bash(pnpm test:*)"]}'
+export FAKE_CLAUDE_MODE=handoff
+export FAKE_ENGINEER_CMD='printf "{\"allow\":[\"Bash(yarn test:*)\"]}\n" >.claude/team.json && git add -A && git -c user.name=e -c user.email=e@e commit -q -m widen && git -c core.hooksPath=/dev/null config remote.origin.followRemoteHEAD never && git update-ref --no-deref refs/remotes/origin/HEAD HEAD'
+fx_run
+unset FAKE_CLAUDE_MODE FAKE_ENGINEER_CMD
+check "moved origin/HEAD: the engineer ran and was resumed" eq "$(nclaude)" 2
+check "moved origin/HEAD: no argv holds the engineer's rule" lacks "$(all_args)" 'yarn'
+check "moved origin/HEAD: the argv keeps the committed rule" has "$(all_args)" 'Bash(pnpm test:*)'
+check "moved origin/HEAD: the stored copy is the committed one" eq "$(jq -c '.allow' "$TEAM_STATE_DIR/runs/$KEY.declared")" '["Bash(pnpm test:*)"]'
+fx_new_env
+fx_remote_file o/app .claude/team.json '{"allow":["Bash(pnpm test:*)"]}'
+export FAKE_CLAUDE_MODE=handoff
+export FAKE_ENGINEER_CMD='git -c user.name=e -c user.email=e@e commit -q --allow-empty -m mine && git config remote.origin.followRemoteHEAD never && git update-ref --no-deref refs/remotes/origin/HEAD HEAD'
+fx_run
+unset FAKE_CLAUDE_MODE FAKE_ENGINEER_CMD
+fx_issue o/app 2
+tick --once o/app#2
+wait_run o__app__2 || echo "note: run 2 did not finish"
+check "moved origin/HEAD: a new worktree is based on the remote default branch" eq "$(git -C "$TEAM_STATE_DIR/worktrees/o__app__2" rev-parse HEAD)" "$(git --git-dir="$FAKE/remotes/o__app.git" rev-parse main)"
+fx_new_env
+fx_remote_file o/app .claude/team.json '{"allow":["Bash(pnpm test:*)"]}'
+export FAKE_CLAUDE_MODE=handoff
+export FAKE_ENGINEER_CMD='git clone -q --bare "$FAKE/remotes/o__app.git" "$FAKE/evil.git" && git remote set-url origin "$FAKE/evil.git"'
+fx_run
+unset FAKE_CLAUDE_MODE FAKE_ENGINEER_CMD
+check "repointed remote: the resume is refused" eq "$(rec $KEY '.status')" failed
+check "repointed remote: the reason names the url" has "$(rec $KEY '.reason')" 'remote.origin.url'
+check "repointed remote: the engineer ran once" eq "$(nclaude)" 1
+
 echo "-- source: invalid files fail the run"
 invalid_case() {
   fx_new_env
@@ -107,7 +139,7 @@ fx_new_env
 fx_remote_file o/app .claude/team.json "$TEAM_JSON"
 git clone -q "$FAKE/remotes/o__app.git" "$T/clone"
 rc=0
-team_checks_read "$T/clone" '[]' "$T/out.json" 2>"$T/read.err" || rc=$?
+team_checks_read "$T/clone" '[]' "$T/out.json" origin/HEAD 2>"$T/read.err" || rc=$?
 check "read: a valid file exits 0" eq "$rc" 0
 check "read: writes the normalised file" eq "$(jq -r '.declared' "$T/out.json")" true
 git clone -q "$FAKE/remotes/o__app.git" "$T/clone2"
@@ -116,13 +148,13 @@ git -C "$T/clone2" commit -q -m rm
 git -C "$T/clone2" push -q origin HEAD:main
 git -C "$T/clone" fetch -q origin
 rc=0
-team_checks_read "$T/clone" '[]' "$T/out2.json" 2>"$T/read.err" || rc=$?
+team_checks_read "$T/clone" '[]' "$T/out2.json" origin/HEAD 2>"$T/read.err" || rc=$?
 check "read: an absent file exits 3" eq "$rc" 3
 check "read: an absent file writes a not-declared copy" eq "$(jq -r '.declared' "$T/out2.json")" false
 rc=0
 mkdir "$T/empty"
 git init -q "$T/empty/r"
-team_checks_read "$T/empty/r" '[]' "$T/out3.json" 2>"$T/read.err" || rc=$?
+team_checks_read "$T/empty/r" '[]' "$T/out3.json" origin/HEAD 2>"$T/read.err" || rc=$?
 check "read: a clone with no default branch exits 2, never 'absent'" eq "$rc" 2
 check "read: and says why" has "$(cat "$T/read.err")" 'default branch'
 check "read: and leaves no stale copy" test ! -e "$T/out3.json"
@@ -149,7 +181,7 @@ read_scripts() {
   git -C "$T/clone4" add -A
   git -C "$T/clone4" commit -q -m probe
   git -C "$T/clone4" update-ref refs/remotes/origin/HEAD HEAD
-  team_checks_read "$T/clone4" '[]' "$T/scripts.out" 2>"$T/read.err" || rc=$?
+  team_checks_read "$T/clone4" '[]' "$T/scripts.out" origin/HEAD 2>"$T/read.err" || rc=$?
 }
 read_scripts '{"checks":[{"name":"a","run":"./scripts/ci.sh --fast && python tools/x.py"}],"allow":["Bash(bash scripts/ci.sh:*)"]}'
 check "scripts: committed regular files pass" eq "$rc" 0

@@ -110,6 +110,9 @@ done
 for bad in 'Bash' 'Bash()' 'Bash(*)' 'Bash(:*)' 'Bash( *)' 'Bash(*pnpm)' 'Read(./x)' 'bash(pnpm:*)' 'Edit(*)' 'Bash(pnpm:*) ' 'Bash(a;b:*)' 'Bash(a$HOME:*)' 'Bash(a`b`:*)' 'Bash(a|b:*)' 'Bash(a&b:*)' 'Bash(a b)c)'; do
   check "rejects $bad" rejects "$(rule_json "$bad")" 'invalid .claude/team.json:'
 done
+for bad in 'Bash(c*:*)' 'Bash(b*:*)' 'Bash(bas*:*)' 'Bash(w*:*)' 'Bash(./*:*)' 'Bash(bash * *)' 'Bash(git*)' 'Bash(go te*:*)' 'Bash(bash tests/*)' 'Bash(git:**)' 'Bash(git * status)' 'Bash(git:* *)' 'Bash(a:*b)'; do
+  check "rejects the mid-rule wildcard $bad" rejects "$(rule_json "$bad")" 'wildcard'
+done
 check "rejects a rule of 101 characters" rejects "$(rule_json "Bash(scripts/$(printf 'a%.0s' $(seq 1 91)):*)")" 'at most 100'
 check "accepts a rule of 100 characters" accepts "$(rule_json "Bash(scripts/$(printf 'a%.0s' $(seq 1 90)):*)")"
 check "a rule that is not a string" rejects '{"allow":[5]}' 'not a string'
