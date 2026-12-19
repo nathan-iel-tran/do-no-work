@@ -424,11 +424,11 @@ team_state_dir() {
 
 team_key() {
   local repo="${1:-}" n="${2:-}"
-  if ! printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
+  if ! grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' <<<"$repo"; then
     echo "team: key: repo must be owner/repo, got '$repo'" >&2
     return 1
   fi
-  if ! printf '%s' "$n" | grep -Eq '^[0-9]+$'; then
+  if ! grep -Eq '^[0-9]+$' <<<"$n"; then
     echo "team: key: issue number must be digits, got '$n'" >&2
     return 1
   fi
@@ -557,7 +557,7 @@ team_record() {
     echo "team: record: usage: team_record <key> <jq-filter> [jq args]" >&2
     return 1
   }
-  if ! printf '%s' "$key" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._-]*$'; then
+  if ! grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._-]*$' <<<"$key"; then
     echo "team: record: invalid key '$key'" >&2
     return 1
   fi
@@ -654,7 +654,7 @@ _team_verify_lookup() {
 
 team_verify_probe() {
   local repo="${1:-}" tmp
-  if ! printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
+  if ! grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' <<<"$repo"; then
     echo "team: verify: repo must be owner/repo, got '$repo'" >&2
     return 2
   fi
@@ -705,7 +705,7 @@ _team_verify_allowed_only() {
     case "$rc" in
       0) printf '%s\n' "$repo" ;;
       1) ;;
-      *) printf '%s\tunknown\t%s\n' "$repo" "$(printf '%s' "$err" | head -n 1 | cut -c1-160)" >>"$dir/failed.tsv" ;;
+      *) printf '%s\tunknown\t%s\n' "$repo" "$(awk 'NR == 1 { print substr($0, 1, 160) }' <<<"$err")" >>"$dir/failed.tsv" ;;
     esac
   done
 }
@@ -1440,7 +1440,7 @@ _team_knowledge_grep() {
   done < <(team_cfg '.knowledge.read_paths[]')
   [ "${#roots[@]}" -gt 0 ] || return 3
   grep "${args[@]}" -- "${roots[@]}" >"$_TK_DIR/hits" 2>"$_TK_DIR/grep.err" || rc=$?
-  sed -E 's/^([^:]*:[0-9]+:)/\1 /' "$_TK_DIR/hits" | cut -c1-300 | head -n "$k" >"$_TK_DIR/answer"
+  sed -E 's/^([^:]*:[0-9]+:)/\1 /' "$_TK_DIR/hits" | cut -c1-300 | awk -v k="$k" 'NR <= k' >"$_TK_DIR/answer"
   [ "$rc" -lt 2 ] || echo "grep: $(head -n 1 "$_TK_DIR/grep.err" | cut -c1-200)" >>"$_TK_DIR/notes"
   return 0
 }
@@ -1792,7 +1792,7 @@ _team_bash_security() {
   local n="${#TB_WORDS[@]}"
   local i=1 repo_re='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
   [ "${TB_WORDS[1]:-}" != --detach ] || i=2
-  { [ "$n" -eq "$i" ] || { [ "$n" -eq "$((i + 1))" ] && printf '%s' "${TB_WORDS[$i]}" | grep -Eq "$repo_re"; }; } ||
+  { [ "$n" -eq "$i" ] || { [ "$n" -eq "$((i + 1))" ] && grep -Eq "$repo_re" <<<"${TB_WORDS[$i]}"; }; } ||
     _team_bash_fail "team-security takes an optional --detach and an optional owner/repo"
 }
 

@@ -143,7 +143,7 @@ parse_args() {
     shift
   done
   if [ -n "$ONCE" ]; then
-    printf '%s' "$ONCE" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[0-9]+$' || die_usage "--once needs owner/repo#n, got '$ONCE'"
+    grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[0-9]+$' <<<"$ONCE" || die_usage "--once needs owner/repo#n, got '$ONCE'"
     ONCE_REPO="${ONCE%#*}"
     ONCE_N="${ONCE#*#}"
   fi
@@ -565,7 +565,7 @@ chief_owner_topic() {
   while IFS= read -r line; do
     topic="${line%%|*}"
     re="${line#*|}"
-    if printf '%s\n' "$text" | grep -Eiq -- "(^|[^[:alnum:]])($re)([^[:alnum:]]|\$)"; then
+    if grep -Eiq -- "(^|[^[:alnum:]])($re)([^[:alnum:]]|\$)" <<<"$text"; then
       printf '%s\n' "$topic"
       return 0
     fi
@@ -631,7 +631,7 @@ chief_src_lessons() {
   : >"$CHIEF_DIR/lessons.full"
   while IFS=$'\t' read -r _ f; do
     [ -z "$f" ] || { cat "$f"; printf '\n'; } >>"$CHIEF_DIR/lessons.full" || return 1
-  done <<<"$(LC_ALL=C sort -r "$CHIEF_DIR/lessons.list" | head -n "$CHIEF_LESSON_MAX")"
+  done <<<"$(LC_ALL=C sort -r "$CHIEF_DIR/lessons.list" | awk -v n="$CHIEF_LESSON_MAX" 'NR <= n')"
   [ -s "$CHIEF_DIR/lessons.full" ] || echo "(no lessons for this repo)" >"$CHIEF_DIR/lessons.full"
   clip_file "$CHIEF_DIR/lessons.full" "$CHIEF_DIR/lessons.txt" "$CHIEF_CLIP_LESSONS"
 }
