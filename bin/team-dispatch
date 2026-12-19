@@ -523,13 +523,20 @@ chief_src_issue() {
 }
 
 chief_src_rules() {
-  local repo="$1"
-  if git -C "$REPOS/$repo" show origin/HEAD:CLAUDE.md >"$CHIEF_DIR/rules.full" 2>"$CHIEF_DIR/git.err"; then
-    clip_file "$CHIEF_DIR/rules.full" "$CHIEF_DIR/rules.txt" "$CHIEF_CLIP_RULES"
-    return
-  fi
-  team_log "$repo: no CLAUDE.md read from origin/HEAD: $(clean "$(cat "$CHIEF_DIR/git.err")" 200)"
-  echo "(the repo has no CLAUDE.md on its default branch)" >"$CHIEF_DIR/rules.txt"
+  local repo="$1" rc=0
+  team_read_trusted "$repo" CLAUDE.md >"$CHIEF_DIR/rules.full" 2>"$CHIEF_DIR/rules.err" || rc=$?
+  case "$rc" in
+    0)
+      clip_file "$CHIEF_DIR/rules.full" "$CHIEF_DIR/rules.txt" "$CHIEF_CLIP_RULES"
+      return
+      ;;
+    3)
+      echo "(the repo has no CLAUDE.md on its default branch)" >"$CHIEF_DIR/rules.txt"
+      return
+      ;;
+  esac
+  CHIEF_REASON="cannot read CLAUDE.md from GitHub: $(clean "$(cat "$CHIEF_DIR/rules.err")" 200)"
+  return 1
 }
 
 chief_src_lessons() {

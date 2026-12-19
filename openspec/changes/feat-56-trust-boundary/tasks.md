@@ -11,11 +11,11 @@
   - green runs of `./tests/run-all.sh`, `./scripts/public-safety-check.sh` and `openspec validate --all --strict`.
 
 ## 1. Primitives
-- [ ] 1.1 Tests: `team_read_trusted` resolves the default-branch sha and decodes contents through fake `gh`. An API error fails with no local fallback. A missing file is reported distinctly.
+- [x] 1.1 Tests: `team_read_trusted` resolves the default-branch sha and decodes contents through fake `gh`. An API error fails with no local fallback. A missing file is reported distinctly.
 - [ ] 1.2 Tests: `team_git_trusted` sets the env and `-c` flags (asserted through a fake `git`). It refuses a gitfile `.git`, a symlinked `.git` and a target under the run root (real git). A host-owned scratch clone holding a subdirectory laid out as a bare repo with `core.fsmonitor` is never discovered or used (escape case 12).
 - [ ] 1.3 Tests: `team_git_seed` clones from a local cache into an empty dir with `protocol.file.allow` scoped to that command. It refuses a non-empty or mounted target. It sets `team_identity` and `remote.origin.url` to the GitHub HTTPS URL, never the cache path.
 - [ ] 1.4 Tests: `team_out_copy` refuses a symlink, a FIFO (without opening it, within a timeout), a socket, a directory, a hardlink and an oversized file. It copies a regular file within its cap (escape case 9).
-- [ ] 1.5 Escape test: the chief-answer input with a moved `origin/HEAD` and a `refs/replace` object still carries GitHub's `CLAUDE.md` (escape cases 6, 7).
+- [x] 1.5 Escape test: the chief-answer input with a moved `origin/HEAD` and a `refs/replace` object still carries GitHub's `CLAUDE.md` (escape cases 6, 7).
 - [ ] 1.6 Implement the four helpers in `bin/team-lib.sh`. Switch the chief-answer `CLAUDE.md` read.
 
 ## 2. Host-pass settings and reviewer confinement
