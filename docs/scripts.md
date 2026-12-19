@@ -541,6 +541,38 @@ Exit: 0 done or nothing to do, 1 failure, 2 config or usage error. Test: `tests/
 
 </details>
 
+### `team-security`
+
+Weekly read-only security audit of the in-scope repos. See [Software team](team.md#security-auditor).
+
+| When it runs | By hand, or from a weekly timer you add yourself |
+|---|---|
+| **Disable** | Stop the timer you added |
+| **Source** | [`bin/team-security`](../bin/team-security) |
+
+<details>
+<summary>Details and examples</summary>
+
+`team-security [--dry-run] [--detach] [<owner/repo>]`
+
+- Scope: `allow_repos`, `deny_repos` and `allow_topic` like the other team scripts; archived repos, the engine repo and the private config repo are never audited. A failed topic search fails the run before any clone.
+- Per repo: `gh repo clone` (shallow, default branch, scratch directory), `gitleaks detect --no-git --redact` on the tree and on history bounded by `security.history_commits`, `osv-scanner --recursive` on lockfiles, `semgrep` with the ruleset in `security.semgrep_rules` only, then one `claude -p --agent security` pass with Read, Grep and Glob in the clone.
+- A scanner that is not installed (or semgrep without a ruleset) is reported as `not installed` or `not configured` and never fails the run; an installed scanner that fails, a failed clone or agent run and a malformed model reply are reported errors for that repo, the other repos still run, and the exit is 1.
+- Findings are fingerprinted and reported once. Private repo: one issue per class (repo and CWE), label `security`, never `ready`, text neutralised; an open issue of the class gets a comment with the new findings. Public repo (or one missing from the listing): no issue or comment, a dated report in `<config repo>/<security.report_dir>/` (or `$TEAM_STATE_DIR/security/withheld/` when the config repo is not private) and a one-line DM with counts. High or critical DMs.
+- `<owner/repo>` audits only that repo. It must pass the same scope check or the run exits 2 with the reason. Its record and log go under `$TEAM_STATE_DIR/security/single/`, so a single-repo run never replaces the fleet line in `team-status`. The last stdout line is `summary: ...`.
+- `--detach` checks the scope, starts the run in the background (`nohup`, own session) and returns "started; see team-status". The chief of staff runs `team-security --detach <owner/repo>`; its Bash hook allows only `team-security`, with an optional `--detach` and an optional `owner/repo`.
+- One run at a time: a lock in `$TEAM_STATE_DIR/security/lock` (live pid); a second run exits 3 with "already running". It is separate from the dispatcher lock. A `running` record is written at the start and replaced atomically at the end; the log is appended, never truncated.
+- Every step is bounded: clone and each scanner by `security.scan_timeout_seconds`, the model pass by `security.model_timeout_seconds`; a timeout is a reported error for that repo.
+- The model pass runs on a copy of the clone in a scratch directory: no `.git`, no symlinks, every `CLAUDE.md`, `.claude` and `.mcp.json` at any depth renamed, `claude` started without `CLAUDECODE`, with a `--settings` file that sets `disableAllHooks` (so none of your hooks run repo code), `Read(./**)` as the only allowed read and your home and system paths denied. Findings from semgrep and the model are checked for secrets (patterns, plus gitleaks when installed) before anything is written; a hit replaces the evidence with `evidence withheld (secret detected)`. Without gitleaks the run says `secret scan: patterns only`.
+- Every file path is validated (relative, no `..`, no control characters) and findings with a bad path are dropped with a reported error. Rendered text, paths included, is neutralised, and a bad model reply is never echoed.
+- `--dry-run` lists the repos and scanner states; nothing is cloned or written.
+- Writes `$TEAM_STATE_DIR/security/<run date>.json` (findings by severity, new, scanners, missing, errors, repos with head SHA), `<run date>.log`, `ledger.json` and `withheld/`.
+- Needs `gh`, `jq`, `git`, `claude`; scanners optional.
+
+Exit: 0 done, 1 failure or an unaudited repo, 2 config or usage error. Test: `tests/team_security_test.sh`.
+
+</details>
+
 ### `team-miner`
 
 Weekly miner of repeated corrections: mistakes become draft issues. See [Software team](team.md#correction-miner).
@@ -587,7 +619,7 @@ Build a new engineer role, or repair failing team runs, as a PR only the owner m
 
 - Refuses (exit 2, nothing created) a description asking for `gh pr merge`, `gh issue edit`, `gh pr edit`, `gh label`, `gh api`, merging, labelling, approving, editing issues or PRs, force-push, pushing to the default branch, guard hooks, settings or review rules.
 - Creates a worktree of the engine repo's default branch under `$TEAM_STATE_DIR/mechanic/<name>` on branch `role-<name>` (`--name`, else the first three non-filler words), and runs `claude -p --agent mechanic` there, with a run directory `<worktree>.io` outside the worktree for its input and result files (Claude Code refuses to write under `.claude/`). The description reaches it only as a fenced file.
-- Then, as code: only the allowed directories changed, `claude/agents/<name>.md`, `examples/team/roles/<name>.json` and the OpenSpec change `feat-<name>-role` exist, the entry passes `team_roles_validate`, `openspec validate --strict` passes. It adds the `changelog.d` fragment, commits, runs the suite in a sandbox (`TEAM_MECHANIC_TEST_COMMAND`, default `bash tests/run-all.sh`; bubblewrap or `sandbox-exec`: no network, no credentials, writes only inside the worktree and scratch temp space; without one the suite is not run and the PR body says so), pushes and opens the PR with `gh pr create`. No label is ever added; the body states that only the owner merges. Any failed step exits 1 with the reason, opens no PR and leaves the worktree.
+- Then, as code: only the allowed directories changed, `claude/agents/<name>.md`, `examples/team/roles/<name>.json` and the OpenSpec change `feat-<name>-role` exist, the entry passes the team's own role checks (the ones `team_config_load` applies to `roles`), `openspec validate --strict` passes. It adds the `changelog.d` fragment, commits, runs the suite in a sandbox (`TEAM_MECHANIC_TEST_COMMAND`, default `bash tests/run-all.sh`; bubblewrap or `sandbox-exec`: no network, no credentials, writes only inside the worktree and scratch temp space; without one the suite is not run and the PR body says so), pushes and opens the PR with `gh pr create`. No label is ever added; the body states that only the owner merges. Any failed step exits 1 with the reason, opens no PR and leaves the worktree.
 - Needs `git`, `gh`, `jq`, `claude`, `openspec` and a do-no-work checkout: a symlinked install, else `TEAM_MECHANIC_REPO`.
 
 **repair**

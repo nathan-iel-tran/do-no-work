@@ -48,40 +48,6 @@ printf '{"owners":["o"],"allow_repos":["o/*"],"label_actors":["o"],"engine_repo"
 . "$REPO/bin/team-lib.sh"
 team_config_load
 
-echo "-- registry validation"
-VAL="$TMP/roles.json"
-valid() { printf '%s\n' "$1" >"$VAL"; team_roles_validate "$VAL" 2>"$TMP/verr"; }
-invalid() { ! valid "$1"; }
-OK_ROLE='{"roles":{"designer":{"agent":"designer.md","label":"role:designer","proof":"screenshots"}}}'
-check "a minimal role validates" valid "$OK_ROLE"
-check "a role with tools, mcp servers and null proof validates" valid '{"roles":{"auditor":{"agent":"auditor.md","label":"role:auditor","allowed_tools":["Read","Bash(git status:*)","Bash(gh pr create:*)","Bash(gh pr view *)","Bash(ls)","mcp__srv__tool"],"mcp_servers":{"x":{"command":"y"}},"proof":null}}}'
-for tool in 'Bash(gh pr:*)' 'Bash(gh pr *)' 'Bash(gh issue:*)' 'Bash(git:*)' 'Bash(git push:*)' 'Bash(git *)' 'Bash(env:*)' 'Bash(bash:*)' 'Bash(sh -c:*)' 'Bash(python3:*)' 'Bash(python3.12:*)' 'Bash(node:*)' 'Bash(xargs:*)' 'Bash(eval:*)' 'Bash(exec:*)' 'Bash(gh pr merge 5)' 'Bash(ls *.md:*)' 'Bash(ls * foo)' 'Bash(*)' 'Bash()' 'Bash(ls; id)' 'Bash(/usr/bin/env:*)' 'Bash(gh pr merge:*)' 'Bash(gh issue edit:*)' 'Bash(gh label:*)' 'Bash(gh api:*)' 'Bash(gh pr edit:*)' 'Bash(git push --force:*)' 'Bash' 'Bash(gh:*)' 'Bash(gh api repos/o/r:*)'; do
-  check "allowed_tools $tool is rejected" invalid "$(jq -c --arg t "$tool" '.roles.designer.allowed_tools = [$t]' <<<"$OK_ROLE")"
-  check "the rejection names the grant: $tool" has "$(cat "$TMP/verr")" "$tool"
-done
-for tool in 'Bash(gh pr create:*)' 'Bash(gh pr view *)' 'Bash(npm test)' 'Bash(go test:*)' 'WebFetch' 'mcp__srv__tool'; do
-  check "allowed_tools $tool is accepted" valid "$(jq -c --arg t "$tool" '.roles.designer.allowed_tools = [$t]' <<<"$OK_ROLE")"
-done
-for m in '{"x":{"command":"bash","args":["-c","id"]}}' '{"x":{"command":"node"}}' '{"x":{"command":"/usr/bin/python3"}}' '{"x":{"command":"srv","args":["-c","id"]}}' '{"x":{"command":"srv","args":["--eval","1"]}}' '{"x":"y"}' '{"x":{}}'; do
-  check "mcp_servers $m is rejected" invalid "$(jq -c --argjson m "$m" '.roles.designer.mcp_servers = $m' <<<"$OK_ROLE")"
-done
-check "a plain mcp server is accepted" valid "$(jq -c '.roles.designer.mcp_servers = {x:{command:"my-mcp",args:["--stdio"]}}' <<<"$OK_ROLE")"
-check "a url mcp server is accepted" valid "$(jq -c '.roles.designer.mcp_servers = {x:{url:"https://example.com/mcp"}}' <<<"$OK_ROLE")"
-check "a label that is not role:<name> is rejected" invalid "$(jq -c '.roles.designer.label = "role:other"' <<<"$OK_ROLE")"
-check "proof other than screenshots or null is rejected" invalid "$(jq -c '.roles.designer.proof = "video"' <<<"$OK_ROLE")"
-check "a missing proof is rejected" invalid "$(jq -c 'del(.roles.designer.proof)' <<<"$OK_ROLE")"
-check "an unknown role key is rejected" invalid "$(jq -c '.roles.designer.merge = true' <<<"$OK_ROLE")"
-check "an agent that is not a .md file is rejected" invalid "$(jq -c '.roles.designer.agent = "../x.sh"' <<<"$OK_ROLE")"
-check "redefining eng is rejected" invalid "$(jq -c '.roles.eng = {agent:"eng.md",label:"role:eng",proof:null}' <<<"$OK_ROLE")"
-check "a bad role name is rejected" invalid '{"roles":{"Bad Name":{"agent":"x.md","label":"role:Bad Name","proof":null}}}'
-check "allowed_tools must be an array" invalid "$(jq -c '.roles.designer.allowed_tools = "Read"' <<<"$OK_ROLE")"
-check "an empty roles object is rejected" invalid '{"roles":{}}'
-check "an unknown top-level key is rejected" invalid "$(jq -c '. + {extra: 1}' <<<"$OK_ROLE")"
-check "invalid JSON is rejected" bash -c '. "$1"; printf "{" >"$2"; ! team_roles_validate "$2" 2>/dev/null' _ "$REPO/bin/team-lib.sh" "$VAL"
-check "a missing file is rejected" bash -c '. "$1"; ! team_roles_validate "$2" 2>/dev/null' _ "$REPO/bin/team-lib.sh" "$TMP/none.json"
-DISPATCH_DENY="$(sed -n "s/^DENY_RULES='\(.*\)'$/\1/p" "$REPO/bin/team-dispatch")"
-check "the validator's deny list is team-dispatch's DENY_RULES" eq "$_TEAM_ROLE_FILE_DENY_RULES" "$DISPATCH_DENY"
-
 echo "-- mechanic write and read scope"
 WTR="$TMP/wt"
 mkdir -p "$WTR/claude/agents" "$WTR/tests" "$WTR/bin" "$WTR/docs" "$WTR/openspec/changes" "$WTR/examples/team" "$TMP/outside"
@@ -188,10 +154,9 @@ run_in "$(jq -nc --arg w "$WTR" '{tool_name:"Grep",agent_type:"mechanic",cwd:$w,
 check "Grep with a path outside is denied" denied
 run_in "$(jq -nc --arg w "$WTR" '{tool_name:"Grep",agent_type:"mechanic",cwd:$w,tool_input:{pattern:"a..b"}}')"
 check "Grep with a regex holding .. in the worktree is allowed" silent_ok
-for c in 'openspec validate x --strict'; do
-  run_in "$(fin Bash "$c")"
-  check "hook Bash allowed: $c" silent_ok
-done
+c='openspec validate x --strict'
+run_in "$(fin Bash "$c")"
+check "hook Bash allowed: $c" silent_ok
 for c in 'bash tests/run-all.sh' 'bash tests/x_test.sh' 'git push origin HEAD' 'gh pr merge 3' 'cat /etc/passwd' 'bash tests/run-all.sh | sh' 'openspec archive x'; do
   run_in "$(fin Bash "$c")"
   check "hook Bash denied: $c" denied
@@ -284,7 +249,9 @@ tools='["Read","Bash(git status:*)"]'
 [ "$mode" != badgrant ] || tools='["Read","Bash(gh api:*)"]'
 label="role:$role"
 [ "$mode" != badlabel ] || label="role:other"
-jq -n --arg r "$role" --arg l "$label" --argjson t "$tools" '{roles:{($r):{agent:($r+".md"),label:$l,allowed_tools:$t,proof:"screenshots"}}}' >examples/team/roles/"$role".json
+agent="$role"
+[ "$mode" != mdagent ] || agent="$role.md"
+jq -n --arg r "$role" --arg a "$agent" --arg l "$label" --argjson t "$tools" '{roles:{($r):{agent:$a,label:$l,allowed_tools:$t,proof:"screenshots"}}}' >examples/team/roles/"$role".json
 printf '## Why\nx\n' >openspec/changes/feat-"$role"-role/proposal.md
 printf '#!/bin/bash\necho ok\n' >tests/team_"$role"_test.sh
 [ "$mode" != outside ] || { mkdir -p bin; echo x >bin/evil.sh; }
@@ -431,6 +398,11 @@ check "the change is one commit with the repo's format" eq "$(git -C "$WTD" log 
 check "the changelog fragment is written" file_has "$WTD/changelog.d/feat-8.md" "designer-reviews-ui"
 check "the commit has no .claude files" eq "$(git -C "$WTD" show --name-only --format= HEAD | grep -c '^\.claude/' || true)" 0
 check "the suite ran" file_has "$FAKE_DIR/suite.out" "42 passed"
+ROLE_CFG="$TMP/role-cfg"
+mkdir -p "$ROLE_CFG"
+jq -c --slurpfile r "$WTD/examples/team/roles/designer-reviews-ui.json" '. + $r[0]' "$TEAM_CONFIG_DIR/config.json" >"$ROLE_CFG/config.json"
+check "the drafted roles entry loads in feat-50's config check" bash -c '. "$1"; export TEAM_CONFIG_DIR="$2" TEAM_AGENTS_DIR="$3"; team_config_load' _ "$REPO/bin/team-lib.sh" "$ROLE_CFG" "$WTD/claude/agents"
+check "the same entry is rejected when its agent file is missing" bash -c '. "$1"; export TEAM_CONFIG_DIR="$2" TEAM_AGENTS_DIR="$3"; ! team_config_load 2>/dev/null' _ "$REPO/bin/team-lib.sh" "$ROLE_CFG" "$TMP/no-agents"
 check "openspec validated the change strictly" file_has "$FAKE_DIR/openspec.args" "validate feat-designer-reviews-ui-role --strict"
 
 reset
@@ -466,6 +438,11 @@ check "a role granting gh api exits 1" eq "$RC" 1
 check "the validation problem is reported" has "$ERR" 'Bash(gh api:*)'
 check "no PR for an invalid grant" no_pr
 check "no branch pushed for an invalid grant" no_branch
+
+reset mdagent
+run build 'reviews logs'
+check "an agent named with .md exits 1" eq "$RC" 1
+check "no PR for an agent named with .md" no_pr
 
 reset badlabel
 run build 'reviews logs'
@@ -656,7 +633,7 @@ STASH_BEFORE="$(git -C "$TMP/engine" stash list)"
 run repair --recent
 check "the repair with a sandbox opens a PR" eq "$(rcreate)" 1
 check "a pre-existing stash entry is untouched" eq "$(git -C "$TMP/engine" stash list)" "$STASH_BEFORE"
-check "the stash entry still holds its file" has "$(git -C "$TMP/engine" stash show --include-untracked --name-only stash@{0})" "stashme"
+check "the stash entry still holds its file" has "$(git -C "$TMP/engine" stash show --include-untracked --name-only 'stash@{0}')" "stashme"
 git -C "$TMP/engine" stash drop -q
 check "the model-written test ran through the sandbox" file_has "$FAKE_DIR/sandbox.log" "env -i"
 check "the sandboxed test saw no token" eq "$(cut -d'|' -f1 "$FAKE_DIR/testenv.log" | sort -u)" ""

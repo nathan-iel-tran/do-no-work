@@ -34,7 +34,9 @@ export HOME="$TMP/home"
 export TEAM_CONFIG_DIR="$TMP/cfg"
 export TEAM_STATE_DIR="$TMP/state"
 unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_TODAY TEAM_FENCE TEAM_CFG
-mkdir -p "$HOME" "$TEAM_CONFIG_DIR"
+mkdir -p "$HOME" "$TEAM_CONFIG_DIR" "$HOME/.claude/agents"
+: >"$HOME/.claude/agents/designer.md"
+export TEAM_AGENTS_DIR="$HOME/.claude/agents"
 
 OUT="" ERR="" RC=0
 run() {
@@ -148,6 +150,30 @@ reject "allow_topic null" "$(patch '.allow_topic = null')" allow_topic
 reject "invalid JSON" '{"owners": [' "invalid JSON"
 reject "top level array" '[]' "top level must be a JSON object"
 reject "empty file" '' "invalid JSON"
+
+echo "-- team_config_load: security"
+load_ok "$MIN"
+check "security report_dir defaults to security" eq "$(team_cfg .security.report_dir)" security
+check "security semgrep_rules defaults to empty" eq "$(team_cfg .security.semgrep_rules)" ""
+check "security history_commits defaults to 200" eq "$(team_cfg .security.history_commits)" 200
+check "security scan_timeout_seconds defaults to 300" eq "$(team_cfg .security.scan_timeout_seconds)" 300
+check "security model_timeout_seconds defaults to 900" eq "$(team_cfg .security.model_timeout_seconds)" 900
+load_ok "$(patch '.security = {history_commits: 50}')"
+check "a partial security object keeps the other defaults" eq "$(team_cfg .security.report_dir)" security
+check "security override applies" eq "$(team_cfg .security.history_commits)" 50
+reject "security as string" "$(patch '.security = "on"')" "security must be an object"
+reject "security unknown key" "$(patch '.security = {bogus: 1}')" "security.bogus is not a known key"
+reject "security report_dir parent" "$(patch '.security = {report_dir: "../x"}')" security.report_dir
+reject "security report_dir absolute" "$(patch '.security = {report_dir: "/x"}')" security.report_dir
+reject "security report_dir empty" "$(patch '.security = {report_dir: ""}')" security.report_dir
+reject "security semgrep_rules relative" "$(patch '.security = {semgrep_rules: "rules"}')" security.semgrep_rules
+reject "security history_commits zero" "$(patch '.security = {history_commits: 0}')" security.history_commits
+reject "security scan_timeout_seconds zero" "$(patch '.security = {scan_timeout_seconds: 0}')" security.scan_timeout_seconds
+reject "security model_timeout_seconds string" "$(patch '.security = {model_timeout_seconds: "9"}')" security.model_timeout_seconds
+reject "security model_timeout_seconds too large" "$(patch '.security = {model_timeout_seconds: 86401}')" security.model_timeout_seconds
+reject "security history_commits too large" "$(patch '.security = {history_commits: 5001}')" security.history_commits
+load_ok "$(patch '.security = {semgrep_rules: "~/rules/semgrep"}')"
+check "security semgrep_rules accepts a tilde path" jq -e '.security.semgrep_rules | startswith("~/")' <<<"$TEAM_CFG"
 
 echo "-- team_config_load: missing file"
 rm -f "$TEAM_CONFIG_DIR/config.json"
@@ -632,6 +658,35 @@ run env TEAM_TODAY=16/12/2026 bash -c ". '$LIB'; team_today"
 check "malformed TEAM_TODAY fails" eq "$RC" 1
 check "malformed TEAM_TODAY explains" has "$ERR" "TEAM_TODAY"
 
+echo "-- team_config_load: roles"
+ROLE='{"agent":"designer","label":"role:design","allowed_tools":["Read","Bash(git:*)"],"mcp_servers":{"chrome-devtools":{"command":"npx","args":["chrome-devtools-mcp@latest","--headless"]}},"proof":"screenshots"}'
+rpatch() { patch ".roles = {design: ($ROLE | $1)}"; }
+load_ok "$MIN"
+check "roles defaults to empty" eq "$(team_cfg '.roles | length')" 0
+load_ok "$(rpatch .)"
+check "role loads" eq "$(team_cfg '.roles.design.agent')" designer
+load_ok "$(rpatch 'del(.allowed_tools, .mcp_servers, .proof)')"
+check "role with only agent and label loads" eq "$(team_cfg '.roles.design.label')" role:design
+reject "role unknown key" "$(rpatch '. + {model: "x"}')" "roles.design"
+reject "role label wrong" "$(rpatch '.label = "design"')" "roles.design.label"
+reject "role label other name" "$(rpatch '.label = "role:ui"')" "roles.design.label"
+reject "role name with capitals" "$(patch ".roles = {Design: ($ROLE | .label = \"role:Design\")}")" "roles.Design"
+reject "role eng is implicit" "$(patch ".roles = {eng: ($ROLE | .label = \"role:eng\")}")" "roles.eng"
+reject "role agent missing" "$(rpatch '.agent = "nope"')" "roles.design.agent"
+reject "role agent with a path" "$(rpatch '.agent = "../x"')" "roles.design.agent"
+reject "role proof other value" "$(rpatch '.proof = "video"')" "roles.design.proof"
+reject "role mcp_servers not an object" "$(rpatch '.mcp_servers = []')" "roles.design.mcp_servers"
+reject "role allowed_tools empty" "$(rpatch '.allowed_tools = []')" "roles.design.allowed_tools"
+reject "role allowed_tools not strings" "$(rpatch '.allowed_tools = [1]')" "roles.design.allowed_tools"
+reject "roles not an object" "$(patch '.roles = []')" "roles"
+for grant in 'Bash(gh pr merge:*)' 'Bash(gh pr merge 5:*)' 'Bash(gh pr merge)' 'Bash(gh pr edit:*)' 'Bash(gh issue edit:*)' 'Bash(gh label create:*)' 'Bash(gh api repos/o/r:*)' 'Bash(gh:*)' 'Bash(gh)' 'Bash' 'Bash(*)' 'Bash(**)' 'Bash(* *)' 'Bash(*:*)' 'Bash(g*)' 'Bash(gh p*)' 'Bash(gh pr:*)' 'Bash(gh pr *)' 'Bash(gh p:*)' 'Bash(gh i:*)' 'Bash(gh issue:*)' 'Bash(gh a *)' 'Bash(git push --force:*)' 'Bash(git push:*)' 'Bash(git push --f:*)' 'Bash()' 'Bash(:*)' 'Bash( *)' 'Bash(npm *:*)' 'Bash(npm run*)' 'Bash(a *b)'; do
+  reject "role grant $grant" "$(rpatch ".allowed_tools = [\"$grant\"]")" "roles.design.allowed_tools"
+done
+load_ok "$(rpatch '.allowed_tools = ["Bash(gh pr create:*)", "Bash(gh pr view:*)", "Bash(gh issue view:*)", "Bash(gh pr checks:*)", "Bash(git:*)", "Bash(npm run *)", "Bash(ls)", "mcp__chrome-devtools", "Skill"]')"
+check "role with legal gh and git grants loads" eq "$(team_cfg '.roles.design.allowed_tools | length')" 9
+check "team_roles_check passes a clean config" team_roles_check
+check "deny list has a single source with gh pr edit" has "$DENY_RULES" 'Bash(gh pr edit:*)'
+
 echo "-- label table"
 # shellcheck source=../bin/team-lib.sh
 . "$LIB"
@@ -641,6 +696,7 @@ check "label table: epic" eq "$(team_label_spec epic)" "5319e7${tab}Cross-repo w
 check "label table: claimed:eng" eq "$(team_label_spec claimed:eng)" "1d76db${tab}Claimed by the team dispatcher"
 check "label table: needs-human" eq "$(team_label_spec needs-human)" "d93f0b${tab}A team run failed or is blocked and needs a person"
 check "label table: question" eq "$(team_label_spec question)" "fbca04${tab}A team engineer asked a question and waits for an answer"
+check "label table: role label" eq "$(team_label_spec role:design)" "c5def5${tab}Run this issue with the design role instead of the default engineer"
 check "label table: unknown prints nothing" eq "$(team_label_spec nothing || true)" ""
 check "label table: unknown exits 1" rc_is 1 team_label_spec nothing
 check "label table: names list covers the five labels" eq "$(team_label_names | tr '\n' ' ')" "ready question needs-human claimed:eng epic "

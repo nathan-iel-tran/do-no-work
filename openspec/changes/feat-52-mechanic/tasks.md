@@ -2,7 +2,7 @@
 - [x] 1.1 Proposal, design and spec delta, `openspec validate feat-52-mechanic --strict`
 
 ## 2. Registry validator and guards (tests first)
-- [x] 2.1 `team_roles_validate` in `bin/team-lib.sh` with tests
+- [x] 2.1 Check the drafted `roles` entry with feat-50's role checks (no second validator), tested end to end
 - [x] 2.2 `team_mechanic_write_ok` (build and repair modes), `team_mechanic_bash_ok` and `claude/hooks/team-mechanic-write-guard.sh` with tests
 - [x] 2.3 Chief Bash guard allows exactly `team-mechanic build '<text>'` and `team-mechanic repair [--recent|<key>]`, with tests
 

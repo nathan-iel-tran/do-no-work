@@ -99,7 +99,7 @@ rec o__r__12 "$(jq -nc --arg s "$(ago 7200)" '{repo:"o/r",issue:12,status:"runni
 printf '%s\n' "$LIVE_PID" >"$RUNS/o__r__12.pid"
 printf 'first line\nworking on the tests\n' >"$RUNS/o__r__12.log"
 
-rec o__r__13 "$(jq -nc --arg s "$(ago 600)" '{repo:"o/r",issue:13,status:"running",runs:1,started:$s,ended:null,pr:"",reason:"",worktree:"/w/13"}')"
+rec o__r__13 "$(jq -nc --arg s "$(ago 600)" '{repo:"o/r",issue:13,status:"running",role:"design",runs:1,started:$s,ended:null,pr:"",reason:"",worktree:"/w/13"}')"
 printf '%s\n' "$DEAD_PID" >"$RUNS/o__r__13.pid"
 printf 'last words\n' >"$RUNS/o__r__13.log"
 
@@ -138,7 +138,8 @@ echo "-- line format"
 check "running line: status, ref, runs, age, last log line" \
   matches "$(line_of 'o/r#12')" '^running +o/r#12 +runs=2 +2h +working on the tests$'
 check "live running line has no pid warning" lacks "$(line_of 'o/r#12')" "pid gone"
-check "running line with a dead pid says so" matches "$(line_of 'o/r#13')" '^running +o/r#13 +runs=1 +10m +\(pid gone\) last words$'
+check "running line with a dead pid says so" matches "$(line_of 'o/r#13')" '^running +o/r#13 +role=design runs=1 +10m +\(pid gone\) last words$'
+check "eng run shows no role tag" lacks "$(line_of 'o/r#12')" "role="
 check "handoff line" matches "$(line_of 'o/r#14')" '^handoff +o/r#14 +runs=3 +1h$'
 check "blocked line carries the reason" matches "$(line_of 'o/r#15')" '^blocked +o/r#15 +runs=1 +2h +denied: Bash\(docker:\*\)$'
 check "failed line carries reason then PR" \
@@ -187,7 +188,7 @@ check "control characters in a log line are flattened" eq "$(printf '%s' "$OUT" 
   printf '\n'
 } >"$RUNS/o__r__13.log"
 run "$STATUS"
-check "a long log line is clipped" matches "$(line_of 'o/r#13')" '^running +o/r#13 +runs=1 +[0-9]+m +\(pid gone\) z{1,150}$'
+check "a long log line is clipped" matches "$(line_of 'o/r#13')" '^running +o/r#13 +role=design runs=1 +[0-9]+m +\(pid gone\) z{1,150}$'
 
 echo "-- unreadable record"
 printf '{"repo": ' >"$RUNS/o__bad__1.json"

@@ -26,13 +26,13 @@ Hooks enforce this, so another route only gets you denied.
 - In build mode never edit `bin/`, `scripts/`, `.github/`, `claude/hooks/`, `claude/settings*.json`, `openspec/specs/` or `bin/team-lib.sh`.
 
 ## Read first
-`CLAUDE.md`, `README.md`, `docs/team.md`, `claude/agents/eng.md` (the model for every engineer role), `claude/agents/*.md` for what exists, `examples/team/` and `tests/team_agents_test.sh`. The registry format is fixed: the team config key `roles` maps a role name to `{"agent":"<file in claude/agents>","label":"role:<name>","allowed_tools":[...],"mcp_servers":{...},"proof":"screenshots"|null}`. `allowed_tools` and `mcp_servers` are optional; `eng` is the implicit default and is never redefined.
+`CLAUDE.md`, `README.md`, `docs/team.md`, `claude/agents/eng.md` (the model for every engineer role), `claude/agents/*.md` for what exists, `examples/team/` and `tests/team_agents_test.sh`. The registry format is fixed: the team config key `roles` maps a role name to `{"agent":"<name of the file in claude/agents, without .md>","label":"role:<name>","allowed_tools":[...],"mcp_servers":{...},"proof":"screenshots"|null}`. `allowed_tools` and `mcp_servers` are optional; `eng` is the implicit default and is never redefined.
 
 ## Draft
 1. `claude/agents/<role>.md`, modelled on `eng.md`: the same frontmatter keys (`name`, `description`, `tools`, `model`, `memory`; none other), the untrusted-issue rules, the fence check, the result file protocol (`pr`, `handoff`, `question`, `blocked`), the `## Lessons` section in the PR body, the context budget, `## Never` and `## Memory`. Change only what the role needs: its job, what it reads, what `## Proof` must hold. Under 120 lines.
 2. `examples/team/roles/<role>.json`: `{"roles":{"<role>":{...}}}` with `agent` the file above, `label` `role:<role>`, `proof`, and `allowed_tools` and `mcp_servers` only when the role needs more than `eng`.
 3. `openspec/changes/feat-<role>-role/` (the change ID is your prompt's): `proposal.md`, `design.md`, `tasks.md` and a `specs/software-team/spec.md` delta with a requirement and scenarios. `openspec validate <id> --strict` must pass before you finish.
-4. `tests/`: extend `tests/team_agents_test.sh` for the new agent (file exists, name matches, known frontmatter keys, known tool names, untrusted rule) and add a test that `team_roles_validate` accepts the example file. Add new test files only; the script runs them.
+4. `tests/`: extend `tests/team_agents_test.sh` for the new agent (file exists, name matches, known frontmatter keys, known tool names, untrusted rule) and do not write a validator of your own: the script checks the example file with the team config's own role checks (`roles` in `config.json`, `team_roles_check` in `bin/team-lib.sh`). Add new test files only; the script runs them.
 5. `changelog.d/` is outside your scope: the script adds the fragment.
 
 ## Least privilege

@@ -5,7 +5,7 @@ feat-50 adds engineer roles through a `roles` registry in the team config, but e
 - New `bin/team-mechanic build "<description>"`: refuses a description asking for a forbidden grant, drafts a new engineer role (agent file, roles registry example, OpenSpec change, tests) with `claude -p --agent mechanic` in a fresh worktree on branch `role-<name>`, checks the result as code, runs the suite, and opens an owner-merge-only PR.
 - New `bin/team-mechanic repair [--recent | <run key>]`: groups recent failed or blocked runs by reason, has the mechanic diagnose the largest class from fenced run records and logs, and either opens a fix PR with a failing test committed first, or, when the cause is outside the repo, writes a report and DMs the owner. Never labelled, always owner-merge-only.
 - New `claude/agents/mechanic.md` and `claude/hooks/team-mechanic-write-guard.sh`: reads confined to the worktree; writes confined per mode (build: `claude/agents/`, `examples/team/`, `docs/`, `openspec/changes/`, `tests/`; repair: `bin/`, `claude/agents/`, `docs/`, `openspec/changes/`, `tests/`, `changelog.d/`, `TODO.md`); never `claude/hooks/`, `.github/`, settings files or the private config; Bash confined to the test runner and `openspec validate`.
-- New `team_roles_validate` in `bin/team-lib.sh` (feat-50 adds the same check; the merge conflict is expected and feat-50 wins).
+- No role validator of its own: `team-mechanic build` checks the drafted `roles` entry with feat-50's role checks in `bin/team-lib.sh` (`_TEAM_ROLES_CHECKS`, `DENY_RULES`, the agent-file check).
 - The chief may run exactly `team-mechanic build '<text>'` and `team-mechanic repair [--recent|<run key>]` on the owner's yes.
 
 ## Impact

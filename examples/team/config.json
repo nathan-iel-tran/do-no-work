@@ -1,10 +1,18 @@
 {
-  "owners": ["example-owner"],
-  "allow_repos": ["example-owner/*"],
+  "owners": [
+    "example-owner"
+  ],
+  "allow_repos": [
+    "example-owner/*"
+  ],
   "allow_topic": "claude-team",
-  "deny_repos": ["example-owner/secrets"],
+  "deny_repos": [
+    "example-owner/secrets"
+  ],
   "engine_repo": "example-owner/do-no-work",
-  "label_actors": ["example-owner"],
+  "label_actors": [
+    "example-owner"
+  ],
   "concurrency": 1,
   "scheduler": "auto",
   "dispatch_every_minutes": 10,
@@ -25,5 +33,54 @@
   },
   "stale_after_days": 90,
   "chief_answers": true,
-  "chief_answer_seconds": 300
+  "chief_answer_seconds": 300,
+  "roles": {
+    "design": {
+      "agent": "designer",
+      "label": "role:design",
+      "allowed_tools": [
+        "Read",
+        "Edit",
+        "Write",
+        "Glob",
+        "Grep",
+        "Skill",
+        "mcp__chrome-devtools",
+        "Bash(git:*)",
+        "Bash(gh pr create:*)",
+        "Bash(gh pr view:*)",
+        "Bash(gh issue view:*)",
+        "Bash(gh pr checks:*)",
+        "Bash(npm:*)",
+        "Bash(npx:*)",
+        "Bash(make:*)",
+        "Bash(bash tests/:*)",
+        "Bash(./tests/:*)",
+        "Bash(openspec:*)",
+        "Bash(dnw-verify:*)",
+        "Bash(ls:*)",
+        "Bash(cat:*)",
+        "Bash(mkdir:*)"
+      ],
+      "mcp_servers": {
+        "chrome-devtools": {
+          "command": "npx",
+          "args": [
+            "-y",
+            "chrome-devtools-mcp@1.16.0",
+            "--headless",
+            "--isolated"
+          ]
+        }
+      },
+      "proof": "screenshots"
+    }
+  },
+  "security": {
+    "report_dir": "security",
+    "semgrep_rules": "",
+    "history_commits": 200,
+    "scan_timeout_seconds": 300,
+    "model_timeout_seconds": 900
+  }
 }

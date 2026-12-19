@@ -380,13 +380,14 @@ build_check_result() {
 }
 
 build_check_files() {
-  local agent="$WT/claude/agents/$ROLE.md" example="$WT/examples/team/roles/$ROLE.json" change="$WT/openspec/changes/feat-$ROLE-role"
+  local agent="$WT/claude/agents/$ROLE.md" example="$WT/examples/team/roles/$ROLE.json" change="$WT/openspec/changes/feat-$ROLE-role" problems
   [ -f "$agent" ] || fail "claude/agents/$ROLE.md was not written; no PR"
   [ -f "$example" ] || fail "examples/team/roles/$ROLE.json was not written; no PR"
   [ -d "$change" ] || fail "openspec/changes/feat-$ROLE-role was not written; no PR"
-  jq -e --arg r "$ROLE" '(.roles | keys) == [$r] and .roles[$r].agent == ($r + ".md")' "$example" >/dev/null 2>&1 ||
-    fail "examples/team/roles/$ROLE.json must define exactly the role $ROLE with agent $ROLE.md; no PR"
-  team_roles_validate "$example" || fail "the drafted roles entry does not validate; no PR"
+  jq -e --arg r "$ROLE" '(.roles | keys) == [$r]' "$example" >/dev/null 2>&1 ||
+    fail "examples/team/roles/$ROLE.json must define exactly the role $ROLE; no PR"
+  problems="$(TEAM_AGENTS_DIR="$WT/claude/agents" _team_roles_problems "$(jq -c '.roles' "$example")" "$DENY_RULES")" || fail "cannot check the drafted roles entry; no PR"
+  [ -z "$problems" ] || fail "the drafted roles entry fails the team's role checks: $(printf '%s' "$problems" | tr '\n' ' ' | clip 300); no PR"
   if ! (cd "$WT" && openspec validate "feat-$ROLE-role" --strict >"$IO/openspec.log" 2>&1); then
     fail "openspec validate failed: $(clip 300 <"$IO/openspec.log" | tr '\n' ' '); no PR"
   fi
