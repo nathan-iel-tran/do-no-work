@@ -2,6 +2,7 @@
 set -uo pipefail
 
 INPUT=$(cat)
+grep_drain() { local r; grep "$@"; r=$?; cat >/dev/null; return "$r"; }
 FILE=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty')
 [ -n "$FILE" ] || exit 0
 BASE=$(basename "$FILE")
@@ -22,12 +23,17 @@ is_plain_config() {
   return 1
 }
 
+matches_or_errors() {
+  edit_text | grep_drain -q "$@"
+  [ "$?" -ne 1 ]
+}
+
 touches_tool_sections() {
-  grep -qE '\[tool\.(ruff|mypy|pyright)' <<<"$(edit_text)"
+  matches_or_errors -E '\[tool\.(ruff|mypy|pyright)'
 }
 
 touches_strict_keys() {
-  grep -qiE 'strict|noImplicit|noUnchecked|exactOptional|useUnknown|noFallthrough' <<<"$(edit_text)"
+  matches_or_errors -iE 'strict|noImplicit|noUnchecked|exactOptional|useUnknown|noFallthrough'
 }
 
 needs_ask() {

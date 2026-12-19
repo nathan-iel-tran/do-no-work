@@ -266,6 +266,10 @@ ctx_has "other repo cwd, real do-no-work layout: claude-review" "$out" 'CI claud
 mv "$tmp/remote/.github/workflows/claude-review.yml" "$tmp/remote/.github/workflows/not-it.txt.bak"
 out="$(prc_remote "$tmp/plain-none" "$tmp/remote/.github/workflows")"
 ctx_has "caller-only layout (review.yml mentions claude-review) detected" "$out" 'CI claude-review will review'
+mkdir -p "$tmp/remote-big/.github/workflows"
+{ printf 'uses: x/y/.github/workflows/claude-review.yml@v1\n'; head -c 300000 /dev/zero | tr '\0' a; printf '\n'; } > "$tmp/remote-big/.github/workflows/review.yml"
+out="$(prc_remote "$tmp/plain-none" "$tmp/remote-big/.github/workflows")"
+ctx_has "workflow larger than a pipe buffer with claude-review at the top is detected" "$out" 'CI claude-review will review'
 out="$(prc_remote "$tmp/plain-none" "$tmp/remote-bare/.github/workflows")"
 ctx_has "remote without review workflow: no CI review" "$out" 'no CI review'
 out="$(prc_remote "$tmp/plain-none" "$tmp/remote/.github/workflows" 1)"
@@ -360,8 +364,27 @@ merge_case cwd allow o/r2 "$tmp/mr-https" "gh pr merge 29 --squash"
 merge_case explicit-R allow a/b "$tmp/mr-ssh" "cd $tmp/mr-https && gh pr merge 5 -R a/b"
 merge_case cd-after-merge allow o/r "$tmp/mr-ssh" "gh pr merge 5 --squash && cd $tmp/mr-https"
 merge_case git-C allow o/r "$tmp/mr-ssh" "git -C $tmp/mr-https status && gh pr merge 5"
+merge_nodisk() {
+  local name=$1 want=$2 cmd=$3 got
+  export GH_LOG="$tmp/gh-$name.log"; : > "$GH_LOG"
+  got=$(jq -nc --arg c "$cmd" --arg d "$tmp/notrepo" --rawfile p "$tmp/pad" '{tool_input:{command:("echo " + $p + "; " + $c)},cwd:$d}' | PATH="$fakegh:$PATH" bash -c 'ulimit -f 8; exec bash "$0"' "$HOOKS/gate-self-merge.sh" | jq -r '.hookSpecificOutput.permissionDecision // "none"') || got=hook-failed
+  if [ "$got" = "$want" ] && grep -q -- '-R o/r' "$GH_LOG"; then echo "ok   gate-self-merge.sh [$name] -> $want"; else echo "FAIL gate-self-merge.sh [$name] -> $got (want $want, gh: $(cat "$GH_LOG"))"; fail=1; fi
+}
+head -c 200000 /dev/zero | tr '\0' a > "$tmp/pad"
+merge_nodisk big-command-no-temp-disk allow "gh pr merge 5 -R o/r"
 merge_case not-repo ask "" "$tmp" "cd $tmp/notrepo && gh pr merge 5"
 merge_case two-cd ask "" "$tmp" "cd $tmp/mr-ssh && cd $tmp/mr-https && gh pr merge 5"
 merge_case pushd ask "" "$tmp" "pushd $tmp/mr-ssh && gh pr merge 5"
+
+echo "-- protect-lint-config without temp disk"
+lint_nodisk() {
+  local name=$1 want=$2 input=$3 got
+  got=$(printf '%s' "$input" | CLAUDE_GUARD_LOG="$tmp/nodisk-guard.jsonl" bash -c 'ulimit -f 8; exec bash "$0"' "$HOOKS/protect-lint-config.sh" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecision // "none"') || got=hook-failed
+  got=${got:-none}
+  if [ "$got" = "$want" ]; then echo "ok   protect-lint-config.sh [$name] -> $want"; else echo "FAIL protect-lint-config.sh [$name] -> $got (want $want)"; fail=1; fi
+}
+lint_in() { jq -nc --arg k "$1" --rawfile p "$tmp/pad" '{tool_input:{file_path:"/r/tsconfig.json",new_string:($k + " " + $p)}}'; }
+lint_nodisk tsconfig-strict-false ask "$(lint_in '"strict": false')"
+lint_nodisk tsconfig-unrelated none "$(lint_in '"target": 1')"
 
 exit $fail
