@@ -65,7 +65,7 @@
 - [ ] 4d.2 Implement. Add `proof_max_files` and `proof_max_kb` to the config validator and `docs/config.md`.
 
 ## 5a. bwrap runner core
-- [ ] 5a.1 Tests: `runner` defaults to `off` (today's path) and `auto`/`bwrap` are opt-in. While the runner is on, a non-`eng` role run ends `blocked` with `role <name> is not on the runner yet`, and `team-mechanic` exits 3 with `mechanic is not on the runner yet` (once #104 has landed). `auto` needs `bwrap`, `socat`, Node 22.12+, a systemd user scope with `pids` and `memory`, and a passing probe. With the runner on and no backend, the run ends `blocked`, the issue gets `needs-human` with the missing tools named, and nothing is seeded. Each missing piece gives `blocked` with `no isolated runner: <missing>` before seeding. Rootful Docker alone gives `blocked`. On macOS (simulated with `uname`) the result is `no isolated runner: bwrap (Linux only)`. No unsandboxed path remains.
+- [ ] 5a.1 Tests: `runner` defaults to `off` (today's path) and `auto`/`bwrap` are opt-in. While the runner is on, a non-`eng` role run ends `blocked` with `role <name> is not on the runner yet`, and `team-mechanic` exits 3 with `mechanic is not on the runner yet`. This refusal is a merge condition for #104 (design, Open PRs): if #104 lands first it carries the refusal, and this test covers it. `auto` needs `bwrap`, `socat`, Node 22.12+, a systemd user scope with `pids` and `memory`, and a passing probe. With the runner on and no backend, the run ends `blocked`, the issue gets `needs-human` with the missing tools named, and nothing is seeded. Each missing piece gives `blocked` with `no isolated runner: <missing>` before seeding. Rootful Docker alone gives `blocked`. On macOS (simulated with `uname`) the result is `no isolated runner: bwrap (Linux only)`. No unsandboxed path remains.
 - [ ] 5a.2 Tests on bwrap argv:
   - unshare and die flags, `--cap-drop ALL`;
   - read-only system and `claude` binds, no path under `HOME`;
@@ -89,7 +89,7 @@
 - [ ] 5b.3 Add `runner_limits` and `runner_max_disk_mb` to the config validator and `docs/config.md`. `dnw-doctor` names each missing piece and the macOS message. Install `bin/team-run-isolated` from both installers. Docs.
 
 ## 5c. Proxy and forwarder programs (runner still off)
-- [ ] 5c.0 Spike (run by the owner on the host, outside CI): a real `claude -p` with a plan login, under bwrap with a dummy `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_BASE_URL` pointing at this group's real forwarder (its path, header, body and tool checks on), completes one turn, and one request of about 20 MB passes the forwarder. Record both results in the PR, with the paths, query strings, `anthropic-beta` values, body keys and tool types observed (to set `forwarder_betas` and confirm the field allowlist). If it fails, record it; 5d then ships with `claude_credential` defaulting to `token`, and the PR says so.
+- [ ] 5c.0 Spike (run by the owner on the host, outside CI): a real `claude -p` with a plan login, under bwrap with a dummy `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_BASE_URL` pointing at this group's real forwarder (its path, header, body and tool checks on), completes one turn, and one request of about 20 MB passes the forwarder. Run the forwarder in its recording mode first and record, in the PR, the paths, query strings, `anthropic-beta` values, body keys and tool types observed. These set `forwarder_betas` and the field allowlist. Then repeat one turn with recording off and all allowlists on. If it fails, record it; 5d then ships with `claude_credential` defaulting to `token`, and the PR says so.
 - [ ] 5c.1 Tests (`node:test`): the proxy allows CONNECT 443 to a configured registry only. It refuses other ports and everything in the hard-deny set (`github.com`, `githubusercontent.com`, `ghcr.io` and subdomains; `api.anthropic.com` outside token mode). A private repo, and a repo whose visibility cannot be read, get registries only (escape case 15).
 - [ ] 5c.2a Tests (`node:test`), proxy:
   - 405 for non-CONNECT methods;
@@ -101,7 +101,9 @@
 - [ ] 5c.2b Tests (`node:test`), forwarder:
   - exact-path matching: `?beta=true` accepted; any other query, `//`, dot segments and percent-encoding refused;
   - a private-repo run's request with a `web_fetch` tool aimed at an attacker URL is refused (403 `server tool refused`), and so are `web_search`, `code_execution`, any non-custom tool `type`, a top-level `mcp_servers` or `container`, and unknown top-level keys;
+  - an `image` or `document` block with `source.type: "url"` in a user message, in `system`, and nested inside a `tool_result` each get 403 `url source refused`; base64 and text sources pass;
   - `anthropic-beta` values outside `forwarder_betas` are dropped;
+  - recording mode logs beta values, body keys and tool types but no body or token, still applies the path, header and URL-source checks, and refuses to start when `claude_credential` is set or the runner is on;
   - body cap;
   - duplicate-key body refused;
   - the re-serialised body carries the checked model;
@@ -128,7 +130,7 @@
 - [ ] 5e.2 Implement.
 
 ## 6. Librarian on a copy (lands before 5c and 5d)
-- [ ] 6.1 Tests: the librarian runs confined in a scratch copy of `lessons/` with no `.git`. Its settings allow only `Write(./**)` and `Edit(./**)` and deny home, config-dir, state-dir and system paths. A fake `claude` that tries a Write to `$TEAM_CONFIG_DIR/config.json` sees it refused, and the file is unchanged. The config repo is accepted with either an HTTPS or an ssh `remote.origin.url` for the configured repo. A planted `.git/config`, a symlink and a file outside `lessons/` are not copied back.
+- [ ] 6.1 Tests: the librarian runs confined in a scratch copy of `lessons/` with no `.git`. Its settings allow only `Write(./**)` and `Edit(./**)` and deny home, config-dir, state-dir and system paths. A fake `claude` that tries a Write to `$TEAM_CONFIG_DIR/config.json` sees it refused, and the file is unchanged. The config repo is accepted with either an HTTPS or an ssh `remote.origin.url` for the configured repo. With an ssh origin, the librarian's `pull --rebase` and `push` (asserted through a fake `git`) still name `https://github.com/<config repo>.git` on the command line, with only the command-line `gh` credential helper. A planted `.git/config`, a symlink and a file outside `lessons/` are not copied back.
 - [ ] 6.2 Implement in `bin/team-librarian`.
 
 ## 7. Roles and the mechanic on the runner
