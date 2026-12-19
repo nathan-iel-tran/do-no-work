@@ -365,13 +365,17 @@ merge_case explicit-R allow a/b "$tmp/mr-ssh" "cd $tmp/mr-https && gh pr merge 5
 merge_case cd-after-merge allow o/r "$tmp/mr-ssh" "gh pr merge 5 --squash && cd $tmp/mr-https"
 merge_case git-C allow o/r "$tmp/mr-ssh" "git -C $tmp/mr-https status && gh pr merge 5"
 merge_nodisk() {
-  local name=$1 want=$2 cmd=$3 got
+  local name=$1 want=$2 cwd=$3 cmd=$4 wantrepo=${5:-} got
   export GH_LOG="$tmp/gh-$name.log"; : > "$GH_LOG"
-  got=$(jq -nc --arg c "$cmd" --arg d "$tmp/notrepo" --rawfile p "$tmp/pad" '{tool_input:{command:("echo " + $p + "; " + $c)},cwd:$d}' | PATH="$fakegh:$PATH" bash -c 'ulimit -f 8; exec bash "$0"' "$HOOKS/gate-self-merge.sh" | jq -r '.hookSpecificOutput.permissionDecision // "none"') || got=hook-failed
-  if [ "$got" = "$want" ] && grep -q -- '-R o/r' "$GH_LOG"; then echo "ok   gate-self-merge.sh [$name] -> $want"; else echo "FAIL gate-self-merge.sh [$name] -> $got (want $want, gh: $(cat "$GH_LOG"))"; fail=1; fi
+  got=$(jq -nc --arg c "$cmd" --arg d "$cwd" --rawfile p "$tmp/pad" '{tool_input:{command:("echo " + $p + "; " + $c)},cwd:$d}' | CLAUDE_GUARD_LOG=/dev/null PATH="$fakegh:$PATH" bash -c 'ulimit -f 8; exec bash "$0"' "$HOOKS/gate-self-merge.sh" | jq -r '.hookSpecificOutput.permissionDecision // "none"') || got=hook-failed
+  if [ "$got" != "$want" ]; then echo "FAIL gate-self-merge.sh [$name] -> $got (want $want, gh: $(cat "$GH_LOG"))"; fail=1; return; fi
+  if [ -n "$wantrepo" ] && ! grep -q -- "-R $wantrepo" "$GH_LOG"; then echo "FAIL gate-self-merge.sh [$name] gh not called with -R $wantrepo: $(cat "$GH_LOG")"; fail=1; return; fi
+  if [ -z "$wantrepo" ] && [ -s "$GH_LOG" ]; then echo "FAIL gate-self-merge.sh [$name] gh called: $(cat "$GH_LOG")"; fail=1; return; fi
+  echo "ok   gate-self-merge.sh [$name] -> $want"
 }
 head -c 200000 /dev/zero | tr '\0' a > "$tmp/pad"
-merge_nodisk big-command-no-temp-disk allow "gh pr merge 5 -R o/r"
+merge_nodisk big-command-no-temp-disk allow "$tmp/notrepo" "gh pr merge 5 -R o/r" o/r
+merge_nodisk big-command-pushd-no-temp-disk ask "$tmp/mr-ssh" "pushd $tmp/mr-https && gh pr merge 5" ""
 merge_case not-repo ask "" "$tmp" "cd $tmp/notrepo && gh pr merge 5"
 merge_case two-cd ask "" "$tmp" "cd $tmp/mr-ssh && cd $tmp/mr-https && gh pr merge 5"
 merge_case pushd ask "" "$tmp" "pushd $tmp/mr-ssh && gh pr merge 5"
@@ -386,5 +390,27 @@ lint_nodisk() {
 lint_in() { jq -nc --arg k "$1" --rawfile p "$tmp/pad" '{tool_input:{file_path:"/r/tsconfig.json",new_string:($k + " " + $p)}}'; }
 lint_nodisk tsconfig-strict-false ask "$(lint_in '"strict": false')"
 lint_nodisk tsconfig-unrelated none "$(lint_in '"target": 1')"
+
+echo "-- grep errors fail closed"
+real_grep="$(command -v grep)"
+grep_stub() {
+  local dir="$tmp/grepstub-$1"
+  mkdir -p "$dir"
+  printf '#!/bin/bash\ncase "$1" in %s) exit 2 ;; esac\nexec %s "$@"\n' "$2" "$real_grep" > "$dir/grep"
+  chmod +x "$dir/grep"
+  echo "$dir"
+}
+secret_in() { jq -nc --arg c "k=AK""IAQRSTUVWXYZ234567" '{tool_name:"Write",tool_input:{file_path:"/tmp/f",content:$c}}'; }
+grep_err() {
+  local name=$1 hook=$2 want=$3 input=$4 stubdir=$5 got
+  got=$(printf '%s' "$input" | CLAUDE_GUARD_LOG="$tmp/grep-err-guard.jsonl" PATH="$stubdir:$fakegh:$PATH" bash "$HOOKS/$hook" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecision // "none"') || got=hook-failed
+  got=${got:-none}
+  if [ "$got" = "$want" ]; then echo "ok   $hook [$name] -> $want"; else echo "FAIL $hook [$name] -> $got (want $want)"; fail=1; fi
+}
+grep_err grep-error-on-presence-scan block-secrets.sh deny "$(secret_in)" "$(grep_stub qE '-qE')"
+grep_err grep-error-on-placeholder-filter block-secrets.sh deny "$(secret_in)" "$(grep_stub vqE '-vqE')"
+grep_err grep-error-is-not-a-pass protect-lint-config.sh ask "$(jq -nc '{tool_input:{file_path:"/r/tsconfig.json",new_string:"\"target\": 1"}}')" "$(grep_stub q '-q')"
+export GH_LOG="$tmp/gh-grep-err.log"; : > "$GH_LOG"
+grep_err grep-error-on-pushd-scan gate-self-merge.sh ask "$(jq -nc --arg d "$tmp/mr-ssh" '{tool_input:{command:"gh pr merge 5"},cwd:$d}')" "$(grep_stub Eq '-Eq')"
 
 exit $fail
