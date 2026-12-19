@@ -122,6 +122,10 @@ case "${pos[0]:-}" in
         k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/issues/([0-9]+)/comments$#\1__\2__\3#')"
         if [ -f "$G/comments/$k.json" ]; then cat "$G/comments/$k.json"; else echo '[]'; fi
         ;;
+      repos/*/*)
+        [ ! -f "$G/api_fail" ] || die "gh: HTTP 502"
+        echo main
+        ;;
       *) die "fake gh: unhandled: $*" 99 ;;
     esac
     ;;

@@ -6,7 +6,7 @@ _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"team_identity":null,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -26,6 +26,14 @@ def knowledge_problems:
     kbad("staging_file"; type == "string" and (. == "" or test("\\A(/|~/)[^\\n]*[^/\\n][^\\n]*\\.md\\z")); "must be an absolute or ~/ path ending in .md, or empty"),
     kbad("search_mcp"; type == "string" and test("\\A[A-Za-z0-9._-]*\\z"); "must be an MCP server name of letters, digits, dot, underscore and hyphen"),
     kbad("after_write"; type == "string"; "must be a string")
+  ) end;
+def identity_ok: type == "string" and length > 0 and (test("[\\x00-\\x1f\\x7f<>]") | not) and (test("^\\s|\\s$") | not);
+def identity_problems:
+  if type != "object" then "team_identity must be an object" else (
+    (keys_unsorted[] | select(. != "name" and . != "email") | "team_identity.\(.) is not a known key"),
+    (["name","email"][] as $k | select(has($k) | not) | "team_identity.\($k) is required"),
+    (select(has("name") and (.name | identity_ok | not)) | "team_identity.name must be a non-empty string without control characters, angle brackets or surrounding whitespace"),
+    (select(has("email") and (.email | (identity_ok and test("^[^@]+@[^@]+$")) | not)) | "team_identity.email must be an address with one @ and no control characters, angle brackets or surrounding whitespace")
   ) end;
 def sbad($k; ok; $why): select(has($k) and (.[$k] | ok | not)) | "security.\($k) \($why)";
 def security_problems:
@@ -62,7 +70,8 @@ def security_problems:
     bad("chief_answers"; type == "boolean"; "must be true or false"),
     bad("chief_answer_seconds"; posint; "must be an integer of at least 1"),
     (select(has("knowledge")) | .knowledge | knowledge_problems),
-    (select(has("security")) | .security | security_problems)
+    (select(has("security")) | .security | security_problems),
+    (select(has("team_identity")) | .team_identity | identity_problems)
   ) end
 '
 
@@ -1586,11 +1595,29 @@ _team_trusted_path_ok() {
   case "/$1/" in */./* | */../* | *//*) return 1 ;; esac
 }
 
+_team_branch_ok() {
+  case "$1" in
+    "" | -* | */ | /* | *..* | *//* | *.lock) return 1 ;;
+  esac
+  case "$1" in
+    *[!A-Za-z0-9._/-]*) return 1 ;;
+  esac
+}
+
 _team_default_sha() {
-  local out rc=0
-  out="$(gh api "repos/$1/commits/HEAD" --jq .sha 2>&1)" || rc=$?
+  local branch out rc=0
+  branch="$(gh api "repos/$1" --jq .default_branch 2>&1)" || rc=$?
   if [ "$rc" -ne 0 ]; then
-    echo "team: trusted read: cannot resolve the default branch of $1: $out" >&2
+    echo "team: trusted read: cannot resolve the default branch of $1: $branch" >&2
+    return 1
+  fi
+  if ! _team_branch_ok "$branch"; then
+    echo "team: trusted read: the default branch of $1 is not a usable name" >&2
+    return 1
+  fi
+  out="$(gh api "repos/$1/commits/$branch" --jq .sha 2>&1)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "team: trusted read: cannot resolve $branch of $1: $out" >&2
     return 1
   fi
   if ! _team_is_sha "$out"; then
@@ -1612,8 +1639,20 @@ _team_sha_visible() {
   }
 }
 
+_TEAM_READ_MAX=1048576
+
+_team_read_print() {
+  local size
+  size="$(wc -c <"$1")" || return 1
+  if [ "$size" -gt "$_TEAM_READ_MAX" ]; then
+    echo "team: trusted read: $2 is larger than $_TEAM_READ_MAX bytes" >&2
+    return 1
+  fi
+  cat "$1"
+}
+
 team_read_trusted() {
-  local repo="${1:-}" path="${2:-}" sha="${3:-}" out errf rc=0
+  local repo="${1:-}" path="${2:-}" sha="${3:-}" out outf errf rc=0
   _team_repo_ok "$repo" || { _team_usage "trusted read: bad repo '$repo'"; return; }
   _team_trusted_path_ok "$path" || { _team_usage "trusted read: bad path '$path'"; return; }
   if [ -z "$sha" ]; then
@@ -1622,24 +1661,32 @@ team_read_trusted() {
     _team_usage "trusted read: '$sha' is not a full sha"
     return
   fi
-  errf="$(mktemp)" || {
+  outf="$(mktemp)" || {
     echo "team: trusted read: cannot create a scratch file" >&2
     return 1
   }
-  gh api -H 'Accept: application/vnd.github.raw+json' "repos/$repo/contents/$path?ref=$sha" 2>"$errf" || rc=$?
-  out="$(cat "$errf")"
-  rm -f "$errf"
-  if [ "$rc" -ne 0 ]; then
-    case "$out" in
-      *"Not Found (HTTP 404)"*)
-        _team_sha_visible "$repo" "$sha" || return 1
-        echo "team: trusted read: $repo:$path is missing at $sha" >&2
-        return 3
-        ;;
-    esac
-    echo "team: trusted read: $repo:$path at $sha: $out" >&2
+  errf="$(mktemp)" || {
+    rm -f "$outf"
+    echo "team: trusted read: cannot create a scratch file" >&2
     return 1
+  }
+  gh api -H 'Accept: application/vnd.github.raw+json' "repos/$repo/contents/$path?ref=$sha" >"$outf" 2>"$errf" || rc=$?
+  out="$(cat "$errf")"
+  if [ "$rc" -eq 0 ]; then
+    _team_read_print "$outf" "$repo:$path at $sha" || rc=1
+    rm -f "$outf" "$errf"
+    return "$rc"
   fi
+  rm -f "$outf" "$errf"
+  case "$out" in
+    *"Not Found (HTTP 404)"*)
+      _team_sha_visible "$repo" "$sha" || return 1
+      echo "team: trusted read: $repo:$path is missing at $sha" >&2
+      return 3
+      ;;
+  esac
+  echo "team: trusted read: $repo:$path at $sha: $out" >&2
+  return 1
 }
 
 _TEAM_GIT_ENV_KEEP="LANG LC_ALL LC_CTYPE TERM TMPDIR GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN GH_HOST XDG_CONFIG_HOME"
@@ -1878,4 +1925,97 @@ team_git_trusted() {
   esac
   _team_git_local_ok "$@" || return 1
   _team_git_run never --git-dir="$canon/.git" --work-tree="$canon" "$@"
+}
+
+_team_mounts() {
+  mount
+}
+
+_team_identity_ok() {
+  local v
+  for v in "$1" "$2"; do
+    case "$v" in '' | *[[:cntrl:]]* | *'<'* | *'>'* | [[:space:]]* | *[[:space:]]) return 1 ;; esac
+  done
+  case "$2" in ?*@?*) ;; *) return 1 ;; esac
+  case "${2#*@}" in *@*) return 1 ;; esac
+}
+
+_team_seed_parents_ok() {
+  local p="$1" state
+  state="$(team_state_path)" || return 1
+  while case "$p" in */) true ;; *) false ;; esac; do p="${p%/}"; done
+  case "$p/" in
+    "$state/"*) ;;
+    *) echo "team: seed: $1 is outside the state dir ($state)" >&2; return 1 ;;
+  esac
+  case "$p/" in
+    */./* | */../* | *//*) echo "team: seed: $1 is outside the state dir ($state)" >&2; return 1 ;;
+  esac
+  while [ "$p" != "$state" ]; do
+    if [ -L "$p" ]; then
+      echo "team: seed: $p is a symlink or has a symlinked parent" >&2
+      return 1
+    fi
+    p="$(dirname "$p")"
+  done
+}
+
+_team_seed_dest_ok() {
+  local dest="$1" listing mounts canon
+  _team_seed_parents_ok "$dest" || return 1
+  if [ -e "$dest" ]; then
+    [ -d "$dest" ] || { echo "team: seed: $dest is not a directory" >&2; return 1; }
+    listing="$(ls -A "$dest")" || { echo "team: seed: cannot list $dest" >&2; return 1; }
+    [ -z "$listing" ] || { echo "team: seed: $dest is not empty" >&2; return 1; }
+  fi
+  mkdir -p "$dest" || { echo "team: seed: cannot create $dest" >&2; return 1; }
+  canon="$(_team_canon "$dest")" || return 1
+  mounts="$(_team_mounts)" || { echo "team: seed: cannot list mounts" >&2; return 1; }
+  case "$mounts" in
+    *" on $canon "*)
+      echo "team: seed: $dest is mounted" >&2
+      return 1
+      ;;
+  esac
+}
+
+_team_seed_cache_ok() {
+  local cache="$1" rc=0
+  [ -d "$cache" ] || { echo "team: seed: no cache at $cache" >&2; return 1; }
+  _team_in_run_root "$cache" && rc=0 || rc=$?
+  [ "$rc" -eq 1 ] || { echo "team: seed: the cache is inside a run directory" >&2; return 1; }
+  _team_git_dotgit_ok "$cache" && _team_git_config_ok "$cache"
+}
+
+_team_seed_clone() {
+  local repo="$1" cache="$2" sha="$3" dest="$4" name="$5" email="$6" seen
+  mkdir -p "$dest" && _team_git_run never init --quiet --template= -- "$dest" || {
+    echo "team: seed: cannot create a repository in $dest" >&2
+    return 1
+  }
+  _team_git_run never -C "$dest" config core.logAllRefUpdates false || return 1
+  _team_git_run always -C "$dest" fetch --quiet --no-tags --no-write-fetch-head -- "$cache" '+refs/remotes/origin/*:refs/remotes/cache/*' || {
+    echo "team: seed: fetch from $cache failed" >&2
+    return 1
+  }
+  seen="$(_team_git_run never -C "$dest" for-each-ref --contains "$sha" --format='%(refname)' refs/remotes/cache)" && [ -n "$seen" ] || {
+    echo "team: seed: $sha is not reachable from the cache's remote refs" >&2
+    return 1
+  }
+  _team_git_run never -C "$dest" checkout --quiet --detach "$sha" -- || return 1
+  _team_git_run never -C "$dest" config user.name "$name" || return 1
+  _team_git_run never -C "$dest" config user.email "$email" || return 1
+  _team_git_run never -C "$dest" remote add origin "https://github.com/$repo.git" || return 1
+  _team_git_dotgit_ok "$dest" && _team_git_config_ok "$dest"
+}
+
+team_git_seed() {
+  local repo="${1:-}" sha="${2:-}" dest="${3:-}" name="${4:-}" email="${5:-}" cache
+  _team_repo_ok "$repo" && [ -n "$dest" ] || { _team_usage "seed: usage: team_git_seed <owner/repo> <sha> <dest> <name> <email>"; return; }
+  _team_is_sha "$sha" || { _team_usage "seed: '$sha' is not a full sha"; return; }
+  _team_identity_ok "$name" "$email" || { _team_usage "seed: bad identity"; return; }
+  cache="$(team_state_path)/repos/$repo"
+  _team_seed_cache_ok "$cache" || return 1
+  _team_seed_dest_ok "$dest" || return 1
+  _team_seed_clone "$repo" "$cache" "$sha" "$dest" "$name" "$email"
 }
