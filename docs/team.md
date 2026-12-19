@@ -28,11 +28,13 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 | `chief` | You: `claude --agent chief` | Talks with you, reads repos from GitHub's default branch (never a local clone), files issues, marks buildable ones `ready`, groups cross-repo work under an `epic`, looks up and updates your notes. Writes no code | none |
 | `chief-answer` | `team-dispatch`, when an engineer asks a question | One bounded pass with no tools that answers the question from your `chief.md`, the repo's rules and lessons, or escalates it to you | none |
 | `eng` | [`team-dispatch`](scripts.md#team-dispatch) | One issue, one headless run in its own worktree, ends with a PR with a `## Proof` (a verify receipt when the repo has a verify skill) and a `## Lessons` section | none |
+| `designer` | `team-dispatch`, for an issue with a trusted `role:design` label | Like `eng`, for frontend work: reads the repo's design files, uses `impeccable`, verifies in a headless browser at 390px then desktop, and opens a PR whose `## Proof` embeds before and after screenshots | none |
 | `reviewer` | `team-dispatch`, only in repos with no CI review | One review comment on the new PR | none |
 | `librarian` | Nightly timer ([`team-librarian`](scripts.md#team-librarian)) | Files the lessons from yesterday's merged PRs under `lessons/` in your private config repo | none |
 | `miner` | By hand or a weekly timer you add ([`team-miner`](scripts.md#team-miner)) | Groups the week's corrections into classes. No tools; the script files the draft issues | none |
+| `security` | By hand or a weekly timer you add ([`team-security`](scripts.md#team-security)) | Reads one repo clone with Read, Grep and Glob and returns findings as JSON. The script reports them | none |
 
-Agent cards: [`chief`, `chief-answer`, `eng`, `librarian`, `miner`](skills.md#agents).
+Agent cards: [`chief`, `chief-answer`, `designer`, `eng`, `librarian`, `miner`, `security`](skills.md#agents).
 
 ## Labels
 
@@ -42,11 +44,44 @@ Agent cards: [`chief`, `chief-answer`, `eng`, `librarian`, `miner`](skills.md#ag
 | `claimed:eng` | An engineer owns the issue | The dispatcher |
 | `needs-human` | A run failed or is blocked; the dispatcher commented why | The dispatcher (or the chief, when it cannot answer a question) |
 | `question` | An engineer asked a question the chief of staff escalated to you and is parked; the `team question` comment holds it and the chief's reason | The dispatcher; the chief removes it when you have answered |
+| `role:<name>` | Run this issue with a configured [engineer role](#engineer-roles), for example `role:design`. Counts only when a `label_actors` login applied it | You or the chief, next to `ready` |
 | `epic` | A parent issue with child issues; never dispatched | You or the chief |
 
 The chief's SessionStart hook creates any of these five labels that a repo in scope lacks (once a day per repo, existing labels untouched), so the chief never has to ask you to create one. The colours and descriptions live in `team_label_spec` in `bin/team-lib.sh`; `team-dispatch` uses the same table.
 
 The dispatcher removes `ready` when it claims an issue and never adds it back. To retry a `needs-human` issue, fix the cause, remove `needs-human` and add `ready` again. An issue labelled both `ready` and `question` is not dispatched until `question` is gone.
+
+## Engineer roles
+
+`eng` is the default engineer. A role is another agent file with its own tools and, optionally, its own MCP servers, chosen per issue by a `role:<name>` label. Define roles in `config.json` under `roles`:
+
+```json
+"roles": {
+  "design": {
+    "agent": "designer",
+    "label": "role:design",
+    "allowed_tools": ["Read", "Edit", "Write", "Glob", "Grep", "Skill", "mcp__chrome-devtools", "Bash(git:*)"],
+    "mcp_servers": { "chrome-devtools": { "command": "npx", "args": ["-y", "chrome-devtools-mcp@1.16.0", "--headless", "--isolated"] } },
+    "proof": "screenshots"
+  }
+}
+```
+
+- `agent` is a file in `claude/agents` (installed to `~/.claude/agents`), `label` must be `role:<name>`, `allowed_tools` defaults to `eng_allowed_tools` when omitted (an empty array is rejected), `mcp_servers` becomes `--mcp-config` plus `--strict-mcp-config` (the run sees only those servers), and `proof: "screenshots"` makes the dispatcher refuse a PR whose `## Proof` section holds no image: what counts as proof is an image GitHub renders in the Proof section (the dispatcher asks GitHub's markdown renderer, so images in code, comments or link titles do not count). The run is `blocked` and the issue gets `needs-human`; if the render call fails it is blocked with "could not render the PR body to check proof" and the next tick retries.
+- An MCP server that carries GitHub write tools (merge, label, issue edit) is not covered by the deny list, which only blocks the `gh` commands; whether to give a role such a server is your call.
+- The config is checked on every command. A role cannot grant `gh pr merge`, `gh pr edit`, `gh issue edit`, `gh label`, `gh api`, bare `Bash`, a Bash rule with a wildcard anywhere but one trailing `:*` or ` *`, or anything else the per-run deny list blocks (one list, `DENY_RULES` in `bin/team-lib.sh`), and the deny list still applies to every role.
+- An issue with exactly one trusted role label runs that role. Two role labels or a label for a role you have not configured: no run, `needs-human` with the reason. A role label from anyone outside `label_actors` is ignored. The role is kept in the run record, so a resume uses the same agent, and `team-status` shows `role=<name>` on each run of a non-default role so the chief can report which bot is on what.
+- The chief adds `role:design` beside `ready` on frontend or visual work. The dispatcher creates the label in a repo the first time it routes to it; create it yourself first (`gh label create role:design -R owner/repo`) if the chief should label before any run.
+
+### The designer host setup
+
+A headless `claude -p` run loads the same user-level skills, user plugins and settings as an interactive session, and the dispatcher's `--settings` file adds to them. So the designer gets its skills from the host's user config. Install on the machine that runs the timers:
+
+1. The `impeccable` skill, the Emil Kowalski motion skills and `ui-ux-pro-max`, in `~/.claude/skills` (or as plugins enabled in `~/.claude/settings.json`). Never run `impeccable hooks on`.
+2. Node with `npx`, and Chrome or Chromium. `chrome-devtools-mcp` runs headless from the role's `mcp_servers`; if it cannot find the browser, add `"--executable-path", "/path/to/chrome"` to its `args`.
+3. Run `claude -p --agent designer` once by hand in a throwaway repo to check the skills and the browser load, then `team-dispatch --dry-run`.
+
+`dontAsk` denies any tool not in `allowed_tools`, so a skill or MCP server a role should use must be listed there (`Skill`, `mcp__chrome-devtools`). The designer ends `blocked` when the browser tools are missing.
 
 ## Set it up
 
@@ -179,6 +214,18 @@ A correction that happens twice should become a check that fails on the real pas
 Privacy: issues quote the minimal excerpt only and cite transcripts by file name and line, never by path. A class with any private instance (transcripts, private repos) never goes to a public repo, and a draft bound for one (the engine repo is public) runs through `scripts/public-safety-check.sh` first; on either it goes to the private config repo's issues, or, when that repo is not listed as private, is kept under `$TEAM_STATE_DIR/miner/withheld/` and logged. Nothing personal is filed publicly.
 
 Run `team-miner --dry-run` to see the candidate counts and trust numbers without a model call. Settings live in the optional [`miner.json`](config.md#minerjson).
+
+## Security auditor
+
+Reviews are per PR; nothing looks at a whole repo. [`team-security`](scripts.md#team-security) is a weekly, read-only audit of every in-scope repo (same scope as the dispatcher and miner: allow and deny lists, the `claude-team` topic, never the engine or the private config repo). Run it by hand or from a timer you add.
+
+1. **Clone, read-only.** A shallow clone of the default branch into a scratch directory; the head SHA is recorded.
+2. **Scanners, no tokens.** `gitleaks` on the tree and on bounded history, `osv-scanner` on lockfiles, `semgrep` only with a local ruleset in `security.semgrep_rules` (never `--config auto`, which fetches rules). A scanner that is not installed is listed as `not installed` in the run report, the record and `team-status`; it never fails the run. An installed scanner that errors does.
+3. **One fenced model pass.** `claude -p --agent security` with only Read, Grep and Glob, no shell, no network, strict MCP, `dontAsk`, cwd at the clone. The repo is untrusted data; its `.claude`, `CLAUDE.md` and `.mcp.json` are renamed first so they are read as data and never loaded. The pass runs on a scratch copy with no `.git` or symlinks, loading no settings source at all (`--setting-sources ""`: the owner's user settings, which allow bare Read, never merge in; the agent comes from `--agents`, built from the installed `security.md`), with only the settings file the script writes (hooks disabled, `blockReadsOutsideWorkingDirectories`, a deny list for the home directory and system paths) and `dontAsk` refusing anything not allowed, so a scanned repo cannot run code or make the model read host files outside the copy. The scanners run on the clone after its `.gitleaksignore` and `.semgrepignore` files are deleted (semgrep also runs with `--disable-nosem --no-git-ignore`, osv-scanner and gitleaks with trusted configs), so a repo cannot mute them. The reply is one JSON object of findings (`id`, `severity`, `cwe`, `file`, `line`, `title`, `evidence`, `fix_level`, `fix`) that the script validates strictly; a malformed reply is a reported error for that repo, never silently dropped.
+4. **Dedupe.** Each finding gets a fingerprint (repo, rule or CWE, file, normalised title) and is reported once, against `$TEAM_STATE_DIR/security/ledger.json` and the open `security` issues.
+5. **Report, by visibility.** A **public** repo never gets an issue, comment or advisory: findings go to `security/<date>.md` in the private config repo (path from `security.report_dir`; you commit it) and you get a one-line DM with counts only. If the config repo is not listed private they stay in `$TEAM_STATE_DIR/security/withheld/` and the DM says so. A **private** repo gets one issue per finding class (repo and CWE) labelled `security`, never `ready`, quoting the evidence and the fix level. High or critical always DMs.
+
+Secret values are never quoted anywhere (gitleaks runs with `--redact`). You decide what to fix and label it `ready` yourself. Install the scanners you want: `gitleaks`, `osv-scanner`, `semgrep`. `team-status` shows the last run, findings by severity and the scanners missing; `team-security --dry-run` lists what would be audited. `team-security [--detach] <owner/repo>` audits one repo; the chief runs `team-security --detach <owner/repo>` when you ask for a security check, tells you it started and later reads the `security` line of `team-status`, never relaying finding details for a public repo.
 
 ## Security model
 

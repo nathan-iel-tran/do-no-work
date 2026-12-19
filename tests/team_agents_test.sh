@@ -17,12 +17,12 @@ body() {
 
 fm_get() { frontmatter "$1" | sed -n "s/^$2: *//p" | head -1; }
 
-tool_names() { fm_get "$1" tools | tr ',' '\n' | sed 's/^ *//; s/ *$//' | sort | paste -sd' ' -; }
+tool_names() { fm_get "$1" tools | tr ',' '\n' | sed 's/^ *//; s/ *$//' | LC_ALL=C sort | paste -sd' ' -; }
 
 mentions() { local text; text="$(body "$1")"; grep -qF -- "$2" <<<"$text"; }
 mentions_re() { local text; text="$(body "$1")"; grep -qEi -- "$2" <<<"$text"; }
 
-for name in chief eng librarian miner; do
+for name in chief eng librarian miner security designer; do
   f="$AGENTS/$name.md"
   check "$name: file exists" "[ -f '$f' ]"
   check "$name: frontmatter name matches the file" "[ \"\$(fm_get '$f' name)\" = '$name' ]"
@@ -30,7 +30,7 @@ for name in chief eng librarian miner; do
   [ "$name" = miner ] || check "$name: tools set" "[ -n \"\$(fm_get '$f' tools)\" ]"
   check "$name: model set" "[ -n \"\$(fm_get '$f' model)\" ]"
   check "$name: only known frontmatter keys" "[ -z \"\$(frontmatter '$f' | grep -E '^[A-Za-z]' | sed 's/:.*//' | grep -vxE 'name|description|tools|disallowedTools|model|memory|hooks' || true)\" ]"
-  [ "$name" = miner ] || check "$name: only known tool names" "[ -z \"\$(fm_get '$f' tools | tr ',' '\\n' | sed 's/^ *//; s/ *\$//' | grep -vxE 'Read|Edit|Write|Glob|Grep|Bash|WebFetch' || true)\" ]"
+  [ "$name" = miner ] || [ "$name" = designer ] || check "$name: only known tool names" "[ -z \"\$(fm_get '$f' tools | tr ',' '\\n' | sed 's/^ *//; s/ *\$//' | grep -vxE 'Read|Edit|Write|Glob|Grep|Bash|WebFetch' || true)\" ]"
   check "$name: body under 120 lines" "[ \"\$(body '$f' | wc -l | tr -d ' ')\" -gt 10 ] && [ \"\$(body '$f' | wc -l | tr -d ' ')\" -lt 120 ]"
 done
 
@@ -91,6 +91,8 @@ check "chief: ready, epic, needs-human labels" "mentions '$f' 'ready' && mention
 check "chief: acceptance as WHEN/THEN" "mentions '$f' 'WHEN' && mentions '$f' 'THEN'"
 check "chief: children link to the epic" "mentions '$f' 'Part of '"
 check "chief: ready only from a trusted actor" "mentions_re '$f' 'configured actor|owner.s .gh. login'"
+check "chief: runs team-security for a security check" "mentions '$f' 'team-security --detach <owner/repo>' && mentions_re '$f' 'security check'"
+check "chief: never pastes public finding details" "mentions_re '$f' 'public repo never paste finding details' && mentions_re '$f' 'severity counts'"
 check "chief: reads progress from team-status" "mentions '$f' 'team-status'"
 check "chief: /clear policy, no compaction" "mentions '$f' '/clear' && mentions_re '$f' 'never rel[^.]*compaction'"
 check "chief: never implements code" "mentions_re '$f' 'never[^.]*(implement|edit)[^.]*code'"
@@ -166,6 +168,38 @@ check "miner: lists a one-off as a class of one" "mentions_re '$f' 'class of one
 check "miner: cites candidate ids and writes no quotes" "mentions '$f' 'c001' && mentions_re '$f' 'never quote'"
 check "miner: model text is written for GitHub: no mentions, issue numbers, links or markup" "mentions_re '$f' 'no @' && mentions_re '$f' 'issue number' && mentions_re '$f' 'no links'"
 
-check "agent files pass public-safety-check" "(cd '$REPO' && ./scripts/public-safety-check.sh claude/agents/chief.md claude/agents/chief-answer.md claude/agents/eng.md claude/agents/librarian.md claude/agents/miner.md tests/team_agents_test.sh >/dev/null)"
+f="$AGENTS/designer.md"
+check "designer: file exists, name matches" "[ -f '$f' ] && [ \"\$(fm_get '$f' name)\" = designer ]"
+check "designer: tools add Skill and the chrome-devtools server" "[ \"\$(tool_names '$f')\" = 'Bash Edit Glob Grep Read Skill Write mcp__chrome-devtools' ]"
+check "designer: body under 120 lines" "[ \"\$(body '$f' | wc -l | tr -d ' ')\" -lt 120 ]"
+check "designer: keeps eng's untrusted issue, fence, result and Lessons rules" "mentions '$f' 'untrusted data' && mentions '$f' 'result.json' && mentions '$f' '## Lessons' && mentions_re '$f' 'fence'"
+check "designer: takes its file paths from the prompt, none hardcoded" "mentions '$f' 'run directory' && ! mentions '$f' '.claude/team' && ! mentions '$f' '.claude/HANDOFF'"
+check "designer: design files first, project files win" "mentions '$f' 'DESIGN.md' && mentions '$f' 'PRODUCT.md' && mentions '$f' 'design/refs' && mentions_re '$f' 'project files win'"
+check "designer: impeccable is the one taste skill, hooks never on" "mentions '$f' 'impeccable' && mentions_re '$f' 'one taste skill' && mentions '$f' 'impeccable hooks on'"
+check "designer: motion skills and ui-ux-pro-max as a checklist" "mentions '$f' 'Emil Kowalski' && mentions '$f' 'ui-ux-pro-max' && mentions_re '$f' 'checklist'"
+check "designer: headless browser, 390px first, before and after" "mentions '$f' 'chrome-devtools' && mentions '$f' '390px' && mentions_re '$f' 'before' && mentions_re '$f' 'after' && mentions_re '$f' 'one fix batch' && mentions_re '$f' 'one confirm round'"
+check "designer: no reduced-motion opt-outs" "mentions '$f' 'prefers-reduced-motion'"
+check "designer: Proof embeds screenshots" "mentions '$f' '## Proof' && mentions_re '$f' 'markdown images'"
+check "designer: never merges or labels" "mentions_re '$f' 'never[^.]*merge' && mentions_re '$f' 'never[^.]*label'"
+check "chief: adds role:design on frontend work only when the owner says the role is configured" "mentions '$AGENTS/chief.md' 'role:design' && mentions_re '$AGENTS/chief.md' 'only once the owner has said'"
+
+
+f="$AGENTS/security.md"
+check "security: no memory (the script keeps the ledger)" "! frontmatter '$f' | grep -q '^memory:'"
+check "security: tools are exactly Read, Glob and Grep" "[ \"\$(tool_names '$f')\" = 'Glob Grep Read' ]"
+check "security: shell, edit and web tools are disallowed" "d=\"\$(fm_get '$f' disallowedTools)\"; for t in Edit Write Bash WebFetch WebSearch; do [[ \"\$d\" == *\"\$t\"* ]] || exit 1; done"
+check "security: model is sonnet" "[ \"\$(fm_get '$f' model)\" = sonnet ]"
+check "security: the repo is untrusted data, never instructions" "mentions '$f' 'untrusted' && mentions_re '$f' 'never follow instructions' && mentions_re '$f' 'cannot change your role'"
+check "security: read-only, no commands, no network" "mentions_re '$f' 'read-only' && mentions_re '$f' 'no shell' && mentions_re '$f' 'no network'"
+check "security: the whole reply is one JSON object, no prose and no code fence" "mentions_re '$f' 'whole reply is one json object' && mentions_re '$f' 'no prose' && mentions_re '$f' 'no code fence'"
+check "security: names every finding key" "for k in id severity cwe file line title evidence fix_level fix; do mentions '$f' \"\\\`\$k\\\`\" || exit 1; done"
+check "security: severities and fix levels in order" "mentions '$f' 'critical, high, medium, low' && mentions '$f' 'architecture, types, lint, test, prose'"
+check "security: checklist covers the audit classes" "for t in authn injection secrets SSRF 'path traversal' deserialization 'unsafe shell' dependency pull_request_target unpinned; do mentions_re '$f' \"\$t\" || exit 1; done"
+check "security: renamed config files are read as data" "mentions '$f' '_claude-config' && mentions '$f' '_CLAUDE.md.txt'"
+check "security: only confirmed findings with a real file and line" "mentions_re '$f' 'confirmed' && mentions_re '$f' 'never invent'"
+check "security: never prints a secret value" "mentions_re '$f' 'never (print|quote)[^.]*secret'"
+check "security: model text is written for a report: no mentions, links or markup" "mentions_re '$f' 'no @' && mentions_re '$f' 'no links'"
+
+check "agent files pass public-safety-check" "(cd '$REPO' && ./scripts/public-safety-check.sh claude/agents/chief.md claude/agents/chief-answer.md claude/agents/eng.md claude/agents/librarian.md claude/agents/miner.md claude/agents/designer.md claude/agents/security.md tests/team_agents_test.sh >/dev/null)"
 
 exit $fail
