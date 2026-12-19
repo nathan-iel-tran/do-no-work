@@ -259,7 +259,7 @@ run_sec() {
   ERR="$(cat "$TMP/err")"
 }
 
-issues_have() { cat "$FAKE_DIR"/created/*.json 2>/dev/null | grep -Fq -- "$1"; }
+issues_have() { grep -Fq -- "$1" "$FAKE_DIR"/created/*.json 2>/dev/null; }
 record() { printf '%s\n' "$SEC/2026-12-16.json"; }
 REPORT() { printf '%s\n' "$TEAM_CONFIG_DIR/security/2026-12-16.md"; }
 claude_calls() { grep -c '^--call--$' "$FAKE_DIR/claude.log" || true; }
