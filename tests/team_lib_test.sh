@@ -807,6 +807,261 @@ check "read: a short sha is refused" rc_is 2 team_read_trusted o/r CLAUDE.md abc
 check "read: a branch name is refused" rc_is 2 team_read_trusted o/r CLAUDE.md main
 check "read: refusals made no gh call" eq "$(fgh_calls)" ""
 
+echo "-- team_git_trusted"
+REAL_GIT="$(command -v git)"
+cat >"$FB/git" <<EOF
+#!/bin/bash
+{
+  printf 'env'
+  env | grep -E '^(GIT_|HTTPS?_PROXY|ALL_PROXY|FAKE_LEAK)' | sort | tr '\n' ' '
+  printf '\n'
+  printf 'argv'
+  for a in "\$@"; do printf ' [%s]' "\$a"; done
+  printf '\n'
+} >>"$FGH/git.calls"
+case " \$* " in *" fetch "* | *" push "* | *" clone "*) [ ! -e "$FGH/noexec" ] || exit 0 ;; esac
+exec "$REAL_GIT" "\$@"
+EOF
+chmod +x "$FB/git"
+gcalls() { cat "$FGH/git.calls" 2>/dev/null || true; }
+greset() { rm -f "$FGH/git.calls" "$FGH/noexec"; }
+RR="$TEAM_STATE_DIR/runs"
+GH_URL=https://github.com/o/r.git
+mk_repo() {
+  "$REAL_GIT" init -q -b main "$1"
+  "$REAL_GIT" -C "$1" remote add origin "$GH_URL"
+  "$REAL_GIT" -C "$1" config user.name t
+  "$REAL_GIT" -C "$1" config user.email t@example.com
+  "$REAL_GIT" -C "$1" config branch.main.remote origin
+  "$REAL_GIT" -C "$1" config branch.main.merge refs/heads/main
+}
+mkdir -p "$RR/k1" "$TEAM_STATE_DIR/runs-x" "$TEAM_STATE_DIR/quarantine/d" "$TMP/host"
+HG="$TMP/host/repo"
+mk_repo "$HG"
+printf '#!/bin/bash\ntouch "%s/canary"\n' "$TMP" >"$TMP/canary.sh"
+chmod +x "$TMP/canary.sh"
+printf '[core]\n\tfsmonitor = %s/canary.sh\n' "$TMP" >"$TMP/inc.cfg"
+greset
+export GIT_DIR=/nonexistent GIT_SSH_COMMAND=x HTTPS_PROXY=http://p FAKE_LEAK=1 GIT_ASKPASS=x
+run team_git_trusted -C "$HG" status
+unset GIT_DIR GIT_SSH_COMMAND HTTPS_PROXY FAKE_LEAK GIT_ASKPASS
+GC="$(gcalls)"
+check "git: a clean host repo runs" eq "$RC" 0
+check "git: GIT_CONFIG_NOSYSTEM is set" has "$GC" "GIT_CONFIG_NOSYSTEM=1"
+check "git: GIT_CONFIG_GLOBAL is /dev/null" has "$GC" "GIT_CONFIG_GLOBAL=/dev/null"
+check "git: GIT_NO_REPLACE_OBJECTS is set" has "$GC" "GIT_NO_REPLACE_OBJECTS=1"
+check "git: GIT_TERMINAL_PROMPT is 0" has "$GC" "GIT_TERMINAL_PROMPT=0"
+check "git: an inherited GIT_DIR is dropped" lacks "$GC" "GIT_DIR=/nonexistent"
+check "git: an inherited GIT_SSH_COMMAND is dropped" lacks "$GC" "GIT_SSH_COMMAND"
+check "git: an inherited GIT_ASKPASS is dropped" lacks "$GC" "GIT_ASKPASS"
+check "git: an inherited proxy is dropped" lacks "$GC" "HTTPS_PROXY"
+check "git: an unrelated variable is dropped" lacks "$GC" "FAKE_LEAK"
+for f in core.hooksPath=/dev/null core.fsmonitor=false protocol.file.allow=never protocol.ext.allow=never credential.helper= core.askPass= safe.bareRepository=explicit core.commitGraph=false; do
+  check "git: -c $f is passed" has "$GC" "[-c] [$f]"
+done
+check "git: the git dir is pinned" has "$GC" "[--git-dir=$HG/.git]"
+check "git: no credential helper on a local command" lacks "$GC" "!gh auth git-credential"
+unsafe() {
+  local key="$1" value="$2" d="$TMP/host/u"
+  rm -rf "$d" "$TMP/canary"
+  mk_repo "$d"
+  "$REAL_GIT" -C "$d" config "$key" "$value"
+  greset
+  run team_git_trusted -C "$d" status
+  check "unsafe: $key is refused" eq "$RC" 1
+  check "unsafe: $key names the key" has "$ERR" "refusing git: unsafe local config"
+  check "unsafe: $key did not reach status" lacks "$(gcalls)" "[status]"
+  check "unsafe: $key ran no canary" test ! -e "$TMP/canary"
+}
+unsafe include.path "$TMP/inc.cfg"
+unsafe 'includeIf.gitdir:/x/.path' "$TMP/inc.cfg"
+unsafe credential.helper '!x'
+unsafe core.askPass x
+unsafe 'url.https://evil/.insteadOf' https://github.com/
+unsafe http.proxy http://p
+unsafe core.sshCommand "$TMP/canary.sh"
+unsafe core.worktree /
+unsafe extensions.worktreeconfig true
+unsafe remote.upstream.url "$GH_URL"
+unsafe remote.origin.pushurl "$GH_URL"
+unsafe remote.origin.uploadpack "$TMP/canary.sh"
+unsafe remote.origin.proxy http://p
+unsafe remote.origin.fetch '+refs/*:refs/*'
+unsafe branch.main.remote evil
+for u in https://example.com/o/r.git https://github.com.evil/o/r.git https://u@github.com/o/r.git https://github.com/o/r git@github.com:o/r.git "$TMP/host/repo" https://github.com/../r.git; do
+  unsafe remote.origin.url "$u"
+done
+d="$TMP/host/u"
+rm -rf "$d"
+mk_repo "$d"
+"$REAL_GIT" -C "$d" remote set-url origin "$TMP/host/repo"
+"$REAL_GIT" -C "$d" config include.path "$TMP/inc.cfg"
+rm -f "$TMP/canary"
+run team_git_trusted -C "$d" log
+check "unsafe: a refusal never runs a canary through log either" test ! -e "$TMP/canary"
+greset
+printf 'x' >"$HG/f"
+run team_git_trusted -C "$HG" status --short
+check "git: exit status 0 passes through" eq "$RC" 0
+run team_git_trusted -C "$HG" rev-parse --verify nosuchref
+check "git: a git failure passes its status through" eq "$RC" 128
+refuse() {
+  local name="$1" want="$2"
+  shift 2
+  greset
+  run "$@"
+  check "refuse: $name exits 1" eq "$RC" 1
+  check "refuse: $name says $want" has "$ERR" "$want"
+  check "refuse: $name started no git" eq "$(gcalls)" ""
+}
+mk_repo "$RR/k1/work"
+refuse "a run directory" "refusing git in a run directory" team_git_trusted -C "$RR/k1/work" status
+refuse "a dotted path into a run directory" "refusing git in a run directory" team_git_trusted -C "$RR/k1/work/../work" status
+ln -s "$RR/k1/work" "$TMP/linkwork"
+refuse "a symlink into a run directory" "refusing git in a run directory" team_git_trusted -C "$TMP/linkwork" status
+refuse "the run root itself" "refusing git in a run directory" team_git_trusted -C "$RR" status
+ln -s "$TEAM_STATE_DIR" "$TMP/statelink"
+TEAM_STATE_DIR="$TMP/statelink" refuse "a run directory through a symlinked state dir" "refusing git in a run directory" team_git_trusted -C "$RR/k1/work" status
+refuse "a quarantined directory" "refusing git in a run directory" team_git_trusted -C "$TEAM_STATE_DIR/quarantine/d" status
+refuse "a missing directory" "is not a directory" team_git_trusted -C "$TMP/host/none" status
+mkdir -p "$TMP/host/gf" "$TMP/host/sl" "$TMP/host/nogit" "$TMP/host/cd" "$TMP/host/wt" "$TMP/host/alt"
+printf 'gitdir: %s\n' "$HG/.git" >"$TMP/host/gf/.git"
+ln -s "$HG/.git" "$TMP/host/sl/.git"
+refuse "a gitfile .git" "refusing a gitfile or symlinked .git" team_git_trusted -C "$TMP/host/gf" status
+refuse "a symlinked .git" "refusing a gitfile or symlinked .git" team_git_trusted -C "$TMP/host/sl" status
+refuse "a directory with no .git" "not the root of a work tree" team_git_trusted -C "$TMP/host/nogit" status
+for extra in commondir gitdir worktrees objects/info/alternates info/grafts shallow; do
+  d="$TMP/host/x-$(printf '%s' "$extra" | tr / _)"
+  mk_repo "$d"
+  mkdir -p "$d/.git/$(dirname "$extra")"
+  printf '%s\n' "$HG/.git" >"$d/.git/$extra"
+  refuse ".git/$extra" "refusing git: .git holds $extra" team_git_trusted -C "$d" status
+done
+d="$TMP/host/cfglink"
+mk_repo "$d"
+mv "$d/.git/config" "$TMP/host/realcfg"
+ln -s "$TMP/host/realcfg" "$d/.git/config"
+refuse "a symlinked .git/config" "not a regular file" team_git_trusted -C "$d" status
+d="$TMP/host/gl"
+mk_repo "$d"
+"$REAL_GIT" init -q -b main "$d/sub"
+printf '#!/bin/bash\ntouch "%s/canary"\n' "$TMP" >"$TMP/clean.sh"
+chmod +x "$TMP/clean.sh"
+"$REAL_GIT" -C "$d/sub" config filter.x.clean "$TMP/clean.sh"
+printf '* filter=x\n' >"$d/sub/.gitattributes"
+printf 'f\n' >"$d/sub/f"
+"$REAL_GIT" -C "$d/sub" -c user.name=t -c user.email=t@example.com add -A
+"$REAL_GIT" -C "$d/sub" -c user.name=t -c user.email=t@example.com commit -q -m s
+"$REAL_GIT" -C "$d" add sub
+printf 'g\n' >"$d/sub/f"
+rm -f "$TMP/canary"
+greset
+run team_git_trusted -C "$d" status
+check "refuse: an index holding a gitlink exits 1" eq "$RC" 1
+check "refuse: the gitlink refusal says why" has "$ERR" "the index holds a gitlink"
+check "refuse: a gitlink never reached status" lacks "$(gcalls)" "[status]"
+check "refuse: the nested repo's filter never ran" test ! -e "$TMP/canary"
+printf 'x' >"$TMP/afile"
+TEAM_STATE_DIR="$TMP/afile" refuse "a state dir that cannot be canonicalised" "refusing git in a run directory" team_git_trusted -C "$HG" status
+d="$TMP/host/cfgfifo"
+mk_repo "$d"
+rm -f "$d/.git/config"
+mkfifo "$d/.git/config"
+refuse "a FIFO as .git/config" "not a regular file" team_git_trusted -C "$d" status
+refuse "a global option as the first word" "no global options" team_git_trusted -C "$HG" -c core.sshCommand=x status
+run team_git_trusted
+check "refuse: no arguments is a usage error" eq "$RC" 2
+greset
+run bash -c ". '$LIB'; cd '$RR/k1/work' && team_git_trusted status"
+check "refuse: a cwd-only call in a run directory is refused" has "$ERR" "refusing git in a run directory"
+refuse "a unset-state-dir run directory" "refusing git in a run directory" env -u TEAM_STATE_DIR HOME="$TMP/hm" bash -c "mkdir -p '$TMP/hm/.local/state/do-no-work/team/runs/k'; . '$LIB'; team_git_trusted -C '$TMP/hm/.local/state/do-no-work/team/runs/k' status"
+d="$TEAM_STATE_DIR/runs-x/w"
+mk_repo "$d"
+greset
+run team_git_trusted -C "$d" status
+check "git: a sibling directory named runs-x is not a run directory" eq "$RC" 0
+
+echo "-- team_git_trusted: hidden bare repo"
+HB="$TMP/host/scratch"
+"$REAL_GIT" init -q -b main "$HB"
+"$REAL_GIT" init -q --bare "$HB/sub"
+"$REAL_GIT" -C "$HB/sub" config core.fsmonitor "$TMP/canary.sh"
+"$REAL_GIT" -C "$HB/sub" config core.sshCommand "$TMP/canary.sh"
+rm -f "$TMP/canary"
+refuse "a bare repo in a subdirectory" "not the root of a work tree" team_git_trusted -C "$HB/sub" log
+check "bare: its fsmonitor never ran" test ! -e "$TMP/canary"
+greset
+run team_git_trusted -C "$HB" status
+check "bare: the clone's own root still works" eq "$RC" 0
+
+echo "-- team_git_trusted: network commands"
+net_ok() {
+  local name="$1"
+  shift
+  greset
+  : >"$FGH/noexec"
+  run team_git_trusted "$@"
+  check "net: $name succeeds" eq "$RC" 0
+  check "net: $name clears helpers first" has "$(gcalls)" "[credential.helper=]"
+  check "net: $name carries the command-line gh helper" has "$(gcalls)" "[credential.https://github.com.helper=!gh auth git-credential]"
+}
+net_bad() {
+  local name="$1" sub="$2"
+  shift 2
+  greset
+  : >"$FGH/noexec"
+  run team_git_trusted "$@"
+  check "net: $name is refused" eq "$RC" 1
+  check "net: $name never started $sub" lacks "$(gcalls)" "[$sub]"
+}
+net_ok "fetch" -C "$HG" fetch --prune "$GH_URL" '+refs/heads/*:refs/remotes/origin/*'
+net_ok "push" -C "$HG" push "$GH_URL" refs/heads/team/k
+mkdir -p "$TMP/host/clonedir"
+net_ok "clone" -C "$TMP/host/clonedir" clone --no-checkout "$GH_URL" dest
+net_bad "fetch of another owner's repo" fetch -C "$HG" fetch https://github.com/x/y.git
+net_bad "fetch with no URL" fetch -C "$HG" fetch origin
+for bad in https://github.com.evil/o/r.git https://u@github.com/o/r.git git@github.com:o/r.git 'ext::sh -c x' file:///etc ssh://evil/o/r.git evil:repo https://github.com/o/r; do
+  net_bad "fetch of $bad" fetch -C "$HG" fetch "$bad"
+done
+for opt in --upload-pack=x --upload-p=x --upl=x -u --receive-pack=x --exec=x --config=core.sshCommand=x --conf=x -c --template=x --reference=x --force; do
+  net_bad "fetch $opt" fetch -C "$HG" fetch "$opt" "$GH_URL"
+done
+net_bad "push --force" push -C "$HG" push --force "$GH_URL" refs/heads/x
+net_bad "clone --conf" clone -C "$TMP/host/clonedir" clone --conf=core.sshCommand=x "$GH_URL" dest
+net_bad "clone -u" clone -C "$TMP/host/clonedir" clone -u x "$GH_URL" dest
+net_bad "clone into a repository" clone -C "$HG" clone "$GH_URL" dest
+net_bad "a refspec with a host" fetch -C "$HG" fetch "$GH_URL" evil:repo
+for sub in pull ls-remote submodule remote fetch-pack send-pack archive; do
+  net_bad "$sub" "$sub" -C "$HG" "$sub" "$GH_URL"
+done
+"$REAL_GIT" -C "$HG" remote set-url origin https://github.com/o/other.git
+net_bad "fetch of a URL that is not origin's" fetch -C "$HG" fetch "$GH_URL"
+"$REAL_GIT" -C "$HG" remote set-url origin "$GH_URL"
+greset
+run team_git_trusted -C "$HG" log --all
+check "git: a plain option on a local command passes" eq "$RC" 0
+net_bad "log --upload-p" log -C "$HG" log --upload-p=x
+net_bad "log --output" log -C "$HG" log --output="$TMP/out.txt"
+for sub in rebase filter-branch bundle bisect difftool maintenance send-email init config; do
+  net_bad "subcommand $sub" "$sub" -C "$HG" "$sub" -x "$TMP/canary.sh"
+done
+mkdir -p "$HG/sub"
+net_bad "clone from a subdirectory of a repository" clone -C "$HG/sub" clone "$GH_URL" dest
+net_bad "push of a forced refspec" push -C "$HG" push "$GH_URL" +refs/heads/team/k:refs/heads/team/k
+net_bad "push of a team ref to main" push -C "$HG" push "$GH_URL" refs/heads/team/k:refs/heads/main
+net_bad "push with no refspec" push -C "$HG" push "$GH_URL"
+net_bad "push with only --atomic" push -C "$HG" push --atomic "$GH_URL"
+net_bad "clone to an absolute destination" clone -C "$TMP/host/clonedir" clone "$GH_URL" /tmp/x
+net_bad "clone to a dotdot destination" clone -C "$TMP/host/clonedir" clone "$GH_URL" ../x
+net_bad "a two-word subcommand" "status log" -C "$HG" "status log"
+d="$TMP/host/noorigin"
+mk_repo "$d"
+"$REAL_GIT" -C "$d" remote remove origin
+net_bad "fetch where origin is unset" fetch -C "$d" fetch "$GH_URL"
+net_bad "push of main"  push -C "$HG" push "$GH_URL" refs/heads/main
+net_bad "push of a dotdot ref" push -C "$HG" push "$GH_URL" refs/heads/team/../main
+net_ok "push of a team ref with the same name on both sides" -C "$HG" push "$GH_URL" refs/heads/team/k:refs/heads/team/k
+net_ok "push of a proof ref" -C "$HG" push "$GH_URL" refs/heads/team-proof/k
 export PATH="$OLDPATH"
 
 echo "-- sourcing"
