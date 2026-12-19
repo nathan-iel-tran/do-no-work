@@ -77,3 +77,9 @@ Files: `docs/team.md`, `docs/scripts.md`, `changelog.d/feat-48.md`, `TODO.md`, `
 - [x] 12.1 Tests: planted alternates with `core.alternateRefsCommand` never runs the command, alternates alone, grafts, an include and an unlisted `core` key fail the run, a tag named like the branch, a failing `.pre-commit-config.yaml` read, a fetch that does not bring the sha
 - [x] 12.2 `git_cfg_check` becomes an allowlist plus the alternates and grafts checks; `core.alternateRefsCommand=` in `GIT_HARD`; `GIT_TERMINAL_PROMPT=0`; head lookup by `commits/heads/<branch>`
 - [x] 12.3 Docs: raw media type, `gh auth setup-git`, allowlist
+
+## 13. Review fixes: gc and the fetch window (PR 1)
+
+- [x] 13.1 Tests: gc with a planted clean filter runs nothing and leaves the worktree, a config planted between the check and the fetch fails the run
+- [x] 13.2 `git_cfg_check` before gc, before the fetch and before `worktree add`; askpass programs that fail; `protocol.file.allow=never` on the fetch
+- [x] 13.3 Docs and spec state the remaining race, closed by `feat-56` group 3

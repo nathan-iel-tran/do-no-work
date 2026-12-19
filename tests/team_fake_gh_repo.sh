@@ -4,6 +4,7 @@ fake_repo_dir() { printf '%s/remotes/o__%s.git' "$FAKE" "$1"; }
 
 fake_repo_view() {
   [ ! -f "$G/fail_view" ] || die "gh: HTTP 502"
+  [ ! -f "$G/plant_on_view" ] || eval "$(cat "$G/plant_on_view")"
   jq -nc --arg u "$(fake_repo_dir "${1#o/}")" '{url: $u}'
 }
 

@@ -96,3 +96,7 @@ Records gain `checks` (`status`, `results`, `head`, `at`) and `denials`. `team-s
 - A live run to confirm the user-level hooks and a real `permission_denials` entry on a host.
 - Bump the comment-check pin in the dispatcher with the workflow pin.
 - A fleet-wide `allow` for network tools stays in the private `eng_allowed_tools`.
+
+### What the config checks do not close
+
+The checks narrow planting and run before every use of a shared clone, immediately before the fetch and `git worktree add`, and before gc removes a worktree (whose `git status` could otherwise run a planted clean filter). Between a check and the next git command a second live engineer on the same clone cache can still write config, so this is a race that the checks make smaller and do not remove. The own-clone-per-run design in `feat-56` group 3 (PR 109) closes it. `credential.helper` is not overridden on the command line, because the fetch needs the helper `gh auth setup-git` installs in the global config; a local `credential.*` entry is refused by the allowlist. Forks (`remote.upstream.*`) and `extensions.relativeWorktrees` are refused as unlisted keys.

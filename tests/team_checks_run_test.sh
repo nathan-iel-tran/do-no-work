@@ -130,6 +130,31 @@ check "git replace of the commit: a new worktree holds the real commit" eq "$(gi
 check "git replace of the commit: and none of the replacement's files" test ! -e "$TEAM_STATE_DIR/worktrees/o__app__2/evil.txt"
 wait_run o__app__2 || true
 
+echo "-- trust: gc runs no planted filter"
+fx_new_env
+fx_remote_file o/app .claude/team.json '{"allow":["Bash(pnpm test:*)"]}'
+export FAKE_CLAUDE_MODE=pr
+fx_run
+unset FAKE_CLAUDE_MODE
+cp "$REPO/bin/safe-worktree-remove" "$T/bin/safe-worktree-remove"
+git -C "$TEAM_STATE_DIR/repos/o/app" config filter.x.clean "touch $FAKE/marker"
+printf '* filter=x\n' >>"$TEAM_STATE_DIR/repos/o/app/.git/info/attributes"
+printf 'x\n' >>"$(wt1)/README.md"
+jq -c '.state = "CLOSED"' "$FAKE/gh/issues/o__app__1.json" >"$FAKE/gh/issues/o__app__1.json.tmp" && mv "$FAKE/gh/issues/o__app__1.json.tmp" "$FAKE/gh/issues/o__app__1.json"
+tick --gc
+check "gc with a planted filter: the filter did not run" test ! -e "$FAKE/marker"
+check "gc with a planted filter: the worktree is left alone" test -d "$(wt1)"
+check "gc with a planted filter: the reason is logged" has "$(errall)" 'filter.x.clean'
+
+echo "-- trust: a config planted between the check and the fetch is caught"
+fx_new_env
+fx_remote_file o/app .claude/team.json '{"allow":["Bash(pnpm test:*)"]}'
+printf 'git -C "$TEAM_STATE_DIR/repos/o/app" config url.evil.insteadOf "$FAKE/remotes/"\n' >"$FAKE/gh/plant_on_view"
+fx_run
+check "planted between check and fetch: the run failed" eq "$(rec $KEY '.status')" failed
+check "planted between check and fetch: the reason names the key" has "$(rec $KEY '.reason')" 'url.evil.insteadof'
+check "planted between check and fetch: no engineer started" eq "$(nclaude)" 0
+
 echo "-- trust: a GitHub error fails closed with a reason"
 gh_fails() {
   fx_new_env
