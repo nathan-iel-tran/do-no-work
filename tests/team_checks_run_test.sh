@@ -126,6 +126,13 @@ check "a branch subsection holding an equals sign: the run failed" eq "$(rec $KE
 handoff_with 'printf "[core \"bare=1\"]\n\tfsmonitor = touch %s\n" "$FAKE/marker2" >>"$(git rev-parse --git-common-dir)/config"'
 check "a core subsection holding an equals sign: the run failed" eq "$(rec $KEY '.status')" failed
 check "no planted subsection command ran" test ! -e "$FAKE/marker2"
+handoff_with 'printf "[remote \"origin\"]\n\turl = a\001b\n[core]\n\tfsmonitor = touch %s\n" "$FAKE/marker3" >>"$(git rev-parse --git-common-dir)/config"'
+check "a raw 0x01 in a value: the run failed" eq "$(rec $KEY '.status')" failed
+check "a raw 0x01 in a value: the reason names fsmonitor" has "$(rec $KEY '.reason')" 'core.fsmonitor'
+check "a raw 0x01 in a value: the command did not run" test ! -e "$FAKE/marker3"
+handoff_with 'printf "[remote \"ORIGIN\"]\n\turl = x\n" >>"$(git rev-parse --git-common-dir)/config"'
+check "an upper-case remote name: the run failed" eq "$(rec $KEY '.status')" failed
+check "an upper-case remote name: the reason names it" has "$(rec $KEY '.reason')" 'remote.ORIGIN.url'
 unset FAKE_WIDE_JSON
 fx_new_env
 fx_remote_file o/app .claude/team.json '{"allow":["Bash(pnpm test:*)"]}'

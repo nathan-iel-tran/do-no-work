@@ -181,24 +181,44 @@ git_run() {
   return "$rc"
 }
 
+git_cfg_entry_listed() {
+  local key="$1" value="$2" section var sub rest
+  section="${key%%.*}"
+  rest="${key#*.}"
+  [ "$rest" != "$key" ] || return 1
+  var="${rest##*.}"
+  sub=""
+  case "$rest" in *.*) sub="${rest%.*}" ;; esac
+  section="$(printf '%s' "$section" | tr '[:upper:]' '[:lower:]')"
+  var="$(printf '%s' "$var" | tr '[:upper:]' '[:lower:]')"
+  case "$section.$var" in
+    core.repositoryformatversion | core.filemode | core.bare | core.logallrefupdates | core.ignorecase | core.precomposeunicode | core.symlinks)
+      [ -z "$sub" ] && return 0
+      ;;
+    branch.remote | branch.merge)
+      [ -n "$sub" ] && return 0
+      ;;
+    remote.url)
+      [ "$sub" = origin ] && return 0
+      ;;
+    remote.fetch)
+      [ "$sub" = origin ] && [ "$value" = "+refs/heads/*:refs/remotes/origin/*" ] && return 0
+      ;;
+  esac
+  return 1
+}
+
 git_cfg_unlisted() {
-  git -C "$1" config --list --no-includes --show-scope -z 2>"$SCRATCH/git.err" | tr '\0' '\001' |
-    awk 'BEGIN { RS = "\001" }
-      NR % 2 == 1 { scope = $0; next }
-      scope != "local" && scope != "worktree" { next }
-      {
-        i = index($0, "\n")
-        key = i ? substr($0, 1, i - 1) : $0
-        value = i ? substr($0, i + 1) : ""
-        lk = tolower(key)
-        if (lk ~ /^core\.(repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks)$/) next
-        if (lk ~ /^branch\..+\.(remote|merge)$/) next
-        if (lk == "remote.origin.url") next
-        if (lk == "remote.origin.fetch" && value == "+refs/heads/*:refs/remotes/origin/*") next
-        gsub(/\n/, " ", value)
-        print key "=" value
-      }' |
-    LC_ALL=C sort
+  local dump="$SCRATCH/gitcfg.z" scope entry key value
+  git -C "$1" config --list --no-includes --show-scope -z >"$dump" 2>"$SCRATCH/git.err" || return 1
+  while IFS= read -r -d '' scope && IFS= read -r -d '' entry; do
+    case "$scope" in local | worktree) ;; *) continue ;; esac
+    key="${entry%%$'\n'*}"
+    value=""
+    case "$entry" in *$'\n'*) value="${entry#*$'\n'}" ;; esac
+    git_cfg_entry_listed "$key" "$value" || printf '%s=%s\n' "$key" "${value//$'\n'/ }"
+  done <"$dump" | LC_ALL=C sort
+  return "${PIPESTATUS[0]}"
 }
 
 git_common_dir() {
