@@ -67,6 +67,22 @@ rec o__app__9 '{"repo":"o/app","issue":9,"status":"failed","runs":1,"denials":"n
 run
 check "a denials field that is not a list shows nothing" lacks "$(line_of 'o/app#9')" 'denied='
 
+echo "-- checks"
+rec o__app__10 "{\"repo\":\"o/app\",\"issue\":10,\"status\":\"pr\",\"runs\":1,\"started\":\"$NOW\",\"ended\":\"$NOW\",\"pr\":\"https://github.com/o/app/pull/10\",\"checks\":{\"status\":\"passed\",\"results\":[{\"name\":\"test\",\"status\":\"pass\",\"exit\":0}]}}"
+rec o__app__11 "{\"repo\":\"o/app\",\"issue\":11,\"status\":\"blocked\",\"runs\":1,\"started\":\"$NOW\",\"ended\":\"$NOW\",\"reason\":\"proof gate failed: test\",\"pr\":\"https://github.com/o/app/pull/11\",\"checks\":{\"status\":\"failed\",\"results\":[{\"name\":\"test\",\"status\":\"fail\",\"exit\":1}]}}"
+rec o__app__12 "{\"repo\":\"o/app\",\"issue\":12,\"status\":\"pr\",\"runs\":1,\"started\":\"$NOW\",\"ended\":\"$NOW\",\"pr\":\"https://github.com/o/app/pull/12\",\"checks\":{\"status\":\"skipped\",\"reason\":\"no commits ahead of the default branch\"}}"
+rec o__app__13 "{\"repo\":\"o/app\",\"issue\":13,\"status\":\"pr\",\"runs\":1,\"started\":\"$NOW\",\"ended\":\"$NOW\",\"pr\":\"https://github.com/o/app/pull/13\",\"checks\":\"junk\"}"
+run --all
+check "a passed gate shows checks=passed" has "$(line_of 'o/app#10')" 'runs=1 checks=passed'
+check "a failed gate shows checks=failed with the reason" has "$(line_of 'o/app#11')" 'runs=1 checks=failed'
+check "the failed line keeps the gate reason" has "$(line_of 'o/app#11')" 'proof gate failed: test'
+check "a skipped gate shows checks=skipped" has "$(line_of 'o/app#12')" 'checks=skipped'
+check "a checks field that is not an object shows nothing" lacks "$(line_of 'o/app#13')" 'checks='
+check "a run with no gate record has no checks column" lacks "$(line_of 'o/app#2')" 'checks='
+run --json
+check "--json carries the checks" eq "$(jq -c '[.[] | select(.issue == 11) | .checks.status]' <<<"$OUT")" '["failed"]'
+check "no gh or claude call for checks" test ! -e "$FAKE_INVOKED"
+
 echo
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

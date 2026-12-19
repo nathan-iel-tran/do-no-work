@@ -169,7 +169,7 @@ When a run ends, `team-dispatch` SHALL read the `permission_denials` of the clau
 - **THEN** the prompt holds a `test:` and a `lint:` line with their commands
 
 ### Requirement: Proof gate on engineer PRs
-After a run ends with result `pr` and the Lessons check passes, `team-dispatch` SHALL, with no model call, run in the worktree at the PR head: every check stored for the run, with its timeout (default 900 seconds) and the credential variables `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GH_TOKEN` and `GITHUB_TOKEN` removed from the environment, and the comment check. A worktree with no commit ahead of the default branch ref SHALL be recorded `skipped` with that reason. Otherwise the worktree HEAD SHALL equal the PR's `headRefOid` and have no uncommitted change to a tracked file; if not, the gate fails. All output SHALL go to `runs/<key>.checks.log`. When any check fails, times out or cannot run, the dispatcher SHALL post one PR comment naming each failing check with a fenced tail of at most 40 lines and 3000 bytes, SHALL end the run `blocked` with reason `proof gate failed: <names>` (so the issue gets `needs-human` and a comment) and SHALL never record `pr`. When all pass, the run record SHALL hold `checks` with status `passed` and each result. The gate SHALL run once per finalisation and SHALL NOT resume the engineer. A failed PR comment is logged and does not turn a failure into a pass.
+After a run ends with result `pr` and the Lessons check passes, `team-dispatch` SHALL, with no model call, first resolve the default branch head from GitHub and fetch it (a failure fails the gate) and then run in the worktree at the PR head: every check stored for the run, with its timeout (default 900 seconds), then `pre-commit run -c <copy of .pre-commit-config.yaml read from GitHub at the default branch head> --from-ref <merge-base with the default branch head> --to-ref HEAD` as the check `pre-commit` when the default branch has that file, then the comment check. Each check SHALL start under `env -i` with only `PATH`, the locale variables, `TERM`, `TMPDIR`, `TZ`, `USER`, `LOGNAME`, `SHELL`, the repo's `env` names the dispatcher holds, a scratch `HOME` that is not the owner's, per-run cache locations (`GOMODCACHE`, `GOCACHE`, `npm_config_cache`, `UV_CACHE_DIR`, `PIP_CACHE_DIR`, `PRE_COMMIT_HOME`, `CARGO_HOME`, `XDG_CACHE_HOME`) under `<state>/cache/<run>`, `RUSTUP_HOME` when the owner has one, and `GIT_CONFIG_*` entries that set `core.fsmonitor` to `false`, `core.hooksPath` to `/dev/null` and `core.sshCommand` to `ssh`. No other variable, and in particular none of `CLAUDE_*`, `ANTHROPIC_*`, `GH_TOKEN`, `GITHUB_TOKEN`, `AWS_*`, `NPM_TOKEN` and `SSH_AUTH_SOCK`, SHALL reach a check. The gate SHALL fail closed on the sandbox: when `bwrap` is installed and a probe run succeeds, each check SHALL run under it with the root read-only, the worktree, the scratch home, the run's cache directory and the temporary directories writable, each existing file of `~/.netrc`, `~/.git-credentials`, `~/.npmrc` and `~/.pypirc` replaced by `/dev/null`, each existing directory of `~/.docker`, `~/.kube`, `~/.aws`, `~/.ssh`, `~/.gnupg`, `~/.password-store`, `~/.config`, `~/.claude` and `~/.local/share/keyrings` replaced by an empty directory, and `/mnt` replaced by an empty directory on WSL; otherwise no check SHALL run and the run SHALL end `blocked` with a reason that starts `no sandbox`, unless the owner's config sets `allow_unsandboxed_checks` to `true`, in which case the checks run without a sandbox and the run record says `sandbox` `none`. `allow_unsandboxed_checks` SHALL be read from the owner's config only; `.claude/team.json` SHALL reject it as an unknown key. A result `pr` with no commit ahead of the default branch head SHALL fail the gate, as SHALL a worktree that cannot be compared with `refs/dnw/default`, and one whose local git config holds an entry the dispatcher recorded as absent. The worktree HEAD SHALL equal the PR's `headRefOid`, the PR SHALL not come from another repository, the PR's `headRefName` SHALL equal the worktree's branch when the worktree is on a branch, and the worktree SHALL have no uncommitted change to a tracked file; if not, the gate fails and no check runs. The same comparison, and the git config comparison, SHALL be repeated after the last check, and a head that moved SHALL fail the gate. Every git command the gate runs SHALL override the three keys above. Output SHALL go to `runs/<key>.checks.log`, at most the last 262144 bytes of each check, with a note when the start was dropped, and the result SHALL say `truncated`. When any check fails, times out or cannot run, the dispatcher SHALL post one PR comment naming each failing check with a fenced tail of at most 40 lines and 3000 bytes, SHALL end the run `blocked` with reason `proof gate failed: <names>` (so the issue gets `needs-human` and a comment) and SHALL never record `pr`. When all pass, the run record SHALL hold `checks` with status `passed` and each result. The gate SHALL run once per finalisation and SHALL NOT resume the engineer. A failed PR comment is logged and does not turn a failure into a pass. A check named `pre-commit` in `.claude/team.json` SHALL be rejected like one named `comments`. `--gc` SHALL remove the run's cache directory with its worktree.
 
 #### Scenario: Failing check
 - **WHEN** the run ends `pr`, the declared `test` check exits 1 and the other passes
@@ -187,17 +187,58 @@ After a run ends with result `pr` and the Lessons check passes, `team-dispatch` 
 - **WHEN** the worktree HEAD differs from the PR's `headRefOid`
 - **THEN** no check runs, the gate fails with a reason that names both commits
 
-#### Scenario: Credentials stripped
-- **WHEN** the dispatcher environment holds `CLAUDE_CODE_OAUTH_TOKEN`
-- **THEN** a check that prints its environment does not show it
+#### Scenario: Claimed PR is not the run's
+- **WHEN** the engineer's result names a PR but the worktree has no commit ahead of the default branch, or the PR's head branch is another branch than the worktree's, or the PR comes from a fork
+- **THEN** no check runs and the gate fails with a reason that says which
+
+#### Scenario: Secrets absent from a check
+- **WHEN** the dispatcher environment holds `AWS_SECRET_ACCESS_KEY`, `NPM_TOKEN`, `SSH_AUTH_SOCK`, `GH_TOKEN`, `GITHUB_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_API_KEY`
+- **THEN** a check that prints its environment shows none of them, and its `HOME` is a scratch directory without the owner's `~/.npmrc`
+
+#### Scenario: Repo env names
+- **WHEN** the repo's `env` is `["MYREPO_FLAG"]` and the dispatcher holds `MYREPO_FLAG`
+- **THEN** a check sees `MYREPO_FLAG` and no other unlisted variable
+
+#### Scenario: Output cap
+- **WHEN** a check prints 600000 bytes and exits 1, or prints 80 megabytes
+- **THEN** `runs/<key>.checks.log` holds at most the last 262144 bytes of it with a truncation note, its result says `truncated`, and the PR comment holds at most 3000 bytes of it
+
+#### Scenario: Skipped hook caught
+- **WHEN** the repo has `.pre-commit-config.yaml` and a hook fails when run over the PR's commits
+- **THEN** the gate fails on `pre-commit` and the PR comment holds the hook output, whatever the commit did to skip it
+
+#### Scenario: Sandbox
+- **WHEN** `bwrap` works on the host
+- **THEN** the checks run under it, each existing credential file is empty and each credential directory empty inside, the record says `sandbox` `bwrap`, and on WSL `/mnt` is empty too
+
+#### Scenario: No sandbox fails closed
+- **WHEN** no sandbox works and `allow_unsandboxed_checks` is not set
+- **THEN** no check runs and the PR code never executes, the run ends `blocked` with a reason that starts `no sandbox`, the issue has `needs-human`, and the PR comment names `allow_unsandboxed_checks`
+
+#### Scenario: Owner opt-in
+- **WHEN** no sandbox works and the owner config sets `allow_unsandboxed_checks`
+- **THEN** the checks run with the scrubbed environment only and the record says `sandbox` `none`, and a repo's `.claude/team.json` that sets the key is refused as an unknown key
+
+#### Scenario: Per-run caches
+- **WHEN** the owner has Go and npm caches and a check prints its environment
+- **THEN** `GOMODCACHE` and `npm_config_cache` point under `<state>/cache/<run>`, the owner's caches are not named and not bound writable, and `--gc` removes the directory even when its files are read-only
+
+#### Scenario: Weakened pre-commit config
+- **WHEN** the PR removes a hook from `.pre-commit-config.yaml` and that hook fails on its commits
+- **THEN** `pre-commit` receives a copy of the default branch's file with `-c`, the hook runs and the gate fails
+
+#### Scenario: Head moves during the checks
+- **WHEN** the PR head, or the worktree HEAD after a check committed, differs from the commit the checks started at
+- **THEN** the gate fails, no `pr` is recorded and the comment names the commits
+
+#### Scenario: Planted git config
+- **WHEN** the engineer leaves `core.fsmonitor` in the clone's config
+- **THEN** the gate fails before any check, naming the entry, and no program of the entry ever ran for the dispatcher
 
 #### Scenario: No declared checks
 - **WHEN** the run has no declared checks
 - **THEN** only the comment check runs and the record says `no declared checks`
 
-#### Scenario: No commits
-- **WHEN** the worktree has no commit ahead of the default branch ref
-- **THEN** the record's `checks.status` is `skipped` with reason `no commits ahead of the default branch`, and the run still ends `pr`
 
 ### Requirement: Built-in comment check
 The proof gate SHALL always run the fleet comment checker (`scripts/check-comments.sh` and `scripts/comment-scan.awk` of `nathan-iel-tran/.github`) at the commit this repo's `.github/workflows/comment-check.yml` pins, against the default branch ref and the worktree HEAD, as the check named `comments`. The files SHALL be fetched with `gh api` at that commit, cached under `$TEAM_STATE_DIR/comment-check/<commit>/` and reused. A repo's `.claude/team.json` SHALL NOT be able to disable it or give it patterns, and a check named `comments` in `team.json` SHALL be rejected. A fetch failure SHALL fail the gate with the error and never pass it.
