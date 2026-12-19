@@ -91,7 +91,9 @@ handoff_with() {
   fx_run
   unset FAKE_CLAUDE_MODE FAKE_ENGINEER_CMD
 }
+two_engineer_runs() { [ "$(nclaude)" = 2 ]; }
 clean_resume() {
+  wait_for two_engineer_runs || true
   check "$1: the engineer ran and was resumed" eq "$(nclaude)" 2
   check "$1: no argv holds the engineer's rule" lacks "$(all_args)" 'yarn'
   check "$1: the argv keeps the committed rule" has "$(all_args)" 'Bash(pnpm test:*)'
