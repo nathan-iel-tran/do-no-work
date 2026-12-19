@@ -12,8 +12,11 @@ def cwe_of($c): ($c | strings | capture("^(?<c>CWE-[0-9]{1,5})([^0-9]|$)")? | .c
 
 GITLEAKS_JQ="$CLIP_DEF"'
 def rel: if startswith($dir + "/") then .[($dir | length) + 1:] else . end;
-[.[]? | select((.File // "") != "") | {source: "gitleaks", rule: (.RuleID // "secret"), severity: "high", cwe: "CWE-798",
-  file: (.File | rel), line: (.StartLine // 0), inst: ((.Fingerprint // "") | gsub($dir + "/"; "")),
+($shallow | split("\n")) as $boundary
+| [.[]? | select((.File // "") != "")
+  | select((.Commit // "") as $c | $c == "" or ($boundary | any(. == $c) | not))
+  | {source: "gitleaks", rule: (.RuleID // "secret"), severity: "high", cwe: "CWE-798",
+  file: (.File | rel), line: (.StartLine // 0), inst: ((.Fingerprint // "") | split($dir + "/") | join("")),
   title: (if $kind == "history" then "Hardcoded secret in git history: " else "Hardcoded secret: " end + (.RuleID // "secret") | one(120)),
   evidence: ("secret value redacted" + (if (.Commit // "") != "" then ", commit " + (.Commit | one(12)) else "" end)),
   fix_level: "lint", fix: "Rotate the credential, remove it from the tree and history, and run gitleaks in pre-commit and CI."}][]
@@ -390,6 +393,10 @@ clone_repo() {
     step_error "$repo" "clone" "$rc" "$SCAN_TIMEOUT" "$(gh_err)"
     return 1
   fi
+  find "$dir" -not -path "$dir/.git/*" \( -name .gitleaksignore -o -name .semgrepignore \) -delete || {
+    repo_error "$repo: cannot remove the repo's own scanner ignore files"
+    return 1
+  }
   SHA="$(git -C "$dir" rev-parse HEAD 2>&1)" || {
     repo_error "$repo: cannot read the head SHA: $SHA"
     return 1
@@ -398,7 +405,9 @@ clone_repo() {
 
 emit_scanner() {
   local scanner="$1" repo="$2" dir="$3" in="$4" kind="${5:-tree}" jqprog="$6"
-  jq -c --arg dir "$dir" --arg kind "$kind" "$jqprog" "$in" >>"$SCRATCH/f-raw.ndjson" || {
+  local shallow=""
+  [ ! -f "$dir/.git/shallow" ] || shallow="$(cat "$dir/.git/shallow")" || return 1
+  jq -c --arg dir "$dir" --arg kind "$kind" --arg shallow "$shallow" "$jqprog" "$in" >>"$SCRATCH/f-raw.ndjson" || {
     repo_error "$repo: $scanner returned unreadable output"
     scan_mark "$scanner" failed
     return 1
@@ -450,7 +459,7 @@ run_semgrep() {
     scan_mark semgrep failed
     return 1
   fi
-  (cd "$dir" && bounded "$SCAN_TIMEOUT" semgrep scan --config "$SEMGREP_RULES" --metrics=off --disable-version-check --quiet --json .) >"$SCRATCH/semgrep.json" 2>"$SCRATCH/semgrep.err" || rc=$?
+  (cd "$dir" && bounded "$SCAN_TIMEOUT" semgrep scan --config "$SEMGREP_RULES" --disable-nosem --no-git-ignore --metrics=off --disable-version-check --quiet --json .) >"$SCRATCH/semgrep.json" 2>"$SCRATCH/semgrep.err" || rc=$?
   if [ "$rc" -ne 0 ]; then
     step_error "$repo" "semgrep" "$rc" "$SCAN_TIMEOUT" "$(head -c 200 "$SCRATCH/semgrep.err" | tr '\n' ' ')"
     scan_mark semgrep failed
@@ -460,7 +469,7 @@ run_semgrep() {
 }
 
 quarantine_config() {
-  local dst="$1" f b n
+  local dst="$1" f b n t
   find "$dst" \( -name .claude -o -name CLAUDE.md -o -name CLAUDE.local.md -o -name .mcp.json \) -prune -print0 >"$SCRATCH/cfg.list" || return 1
   while IFS= read -r -d '' f; do
     b="$(basename "$f")"
@@ -470,7 +479,9 @@ quarantine_config() {
       CLAUDE.local.md) n=_CLAUDE.local.md.txt ;;
       *) n=_mcp.json.txt ;;
     esac
-    mv "$f" "$(dirname "$f")/$n" || return 1
+    t="$(dirname "$f")/$n"
+    while [ -e "$t" ] || [ -L "$t" ]; do t="${t}_"; done
+    mv "$f" "$t" || return 1
   done <"$SCRATCH/cfg.list"
 }
 
@@ -620,8 +631,15 @@ ledger_add() {
   mv "$SEC_DIR/ledger.json.new" "$SEC_DIR/ledger.json" || fail "cannot update the ledger"
 }
 
+check_ledger() {
+  [ -f "$SEC_DIR/ledger.json" ] || return 0
+  jq -e '(.findings | type) == "object"' "$SEC_DIR/ledger.json" >/dev/null 2>&1 ||
+    fail "the ledger $SEC_DIR/ledger.json is not a JSON object with a findings map"
+}
+
 mark_new() {
   local fp line
+  check_ledger
   : >"$SCRATCH/new.ndjson"
   while IFS= read -r line; do
     fp="$(jq -r .fp <<<"$line")"

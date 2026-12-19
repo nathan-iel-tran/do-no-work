@@ -76,6 +76,7 @@ case "$1 ${2:-}" in
     git -C "$dir" init -q -b main
     git -C "$dir" add -A
     git -C "$dir" commit -q -m seed
+    git -C "$dir" rev-parse HEAD >"$dir/.git/shallow"
     ;;
   "issue list")
     repo="" prev=""
@@ -168,7 +169,11 @@ done
 mode=history
 case " $* " in *" --no-git "*) mode=tree ;; esac
 f="$FAKE_DIR/gitleaks-$mode-$(basename "$src").json"
-if [ -f "$f" ]; then cp "$f" "$out"; else echo '[]' >"$out"; fi
+if [ -e "$src/.gitleaksignore" ] || [ -e "$src/.gitleaks.toml" ]; then echo '[]' >"$out"
+elif [ -f "$f" ]; then
+  boundary="$(cat "$src/.git/shallow" 2>/dev/null || true)"
+  sed -e "s|@SRC@|$src|g" -e "s|@BOUNDARY@|$boundary|g" "$f" >"$out"
+else echo '[]' >"$out"; fi
 EOF
 cat >"$TMP/scanners-osv-scanner" <<'EOF'
 #!/bin/bash
@@ -188,7 +193,8 @@ cat >"$TMP/scanners-semgrep" <<'EOF'
 #!/bin/bash
 printf 'cwd=%s args=%s\n' "$PWD" "$*" >>"$FAKE_DIR/semgrep.log"
 f="$FAKE_DIR/semgrep-$(basename "$PWD").json"
-if [ -f "$f" ]; then cat "$f"; else echo '{"results":[]}'; fi
+if [ -e .semgrepignore ]; then echo '{"results":[]}'
+elif [ -f "$f" ]; then cat "$f"; else echo '{"results":[]}'; fi
 EOF
 chmod +x "$TMP"/scanners-* "$TMP/bin/gh" "$TMP/bin/claude"
 install_scanner() { cp "$TMP/scanners-$1" "$TMP/bin/$1"; }
@@ -253,6 +259,7 @@ run_sec() {
   ERR="$(cat "$TMP/err")"
 }
 
+issues_have() { cat "$FAKE_DIR"/created/*.json 2>/dev/null | grep -Fq -- "$1"; }
 record() { printf '%s\n' "$SEC/2026-12-16.json"; }
 REPORT() { printf '%s\n' "$TEAM_CONFIG_DIR/security/2026-12-16.md"; }
 claude_calls() { grep -c '^--call--$' "$FAKE_DIR/claude.log" || true; }
@@ -387,7 +394,7 @@ run_sec
 check "gitleaks runs on the tree without git" file_has "$FAKE_DIR/gitleaks.log" "--no-git"
 check "gitleaks redacts" file_has "$FAKE_DIR/gitleaks.log" "--redact"
 check "gitleaks never trusts the repo's own config" file_has "$FAKE_DIR/gitleaks.log" "detect --config "
-check "gitleaks ignores the repo's ignore file and allow comments" file_has "$FAKE_DIR/gitleaks.log" "--gitleaks-ignore-path /dev/null --ignore-gitleaks-allow"
+check "gitleaks is told to ignore allow comments" file_has "$FAKE_DIR/gitleaks.log" "--ignore-gitleaks-allow"
 check "the history scan is bounded by history_commits" file_has "$FAKE_DIR/gitleaks.log" "--log-opts=--max-count=200"
 check "tree and history secrets are two high findings" jqt '.findings.high == 2' "$(record)"
 check "they make one issue for the class" eq "$(created)" 1
@@ -531,10 +538,42 @@ check "the CWE-89 issue lists both findings" jqt 'select(.title | contains("CWE-
 check "every issue is labelled security only" jqt '.labels == ["security"]' "$FAKE_DIR/created/101.json" "$FAKE_DIR/created/102.json"
 check "ready is in no gh call" no_ready
 check "no public report for private findings" missing "$(REPORT)"
+echo "-- a repo cannot mute the scanners"
+new_world
+printf 'aws-access-token\n' >"$FAKE_DIR/seed/o__app/.gitleaksignore"
+printf 'src/\n' >"$FAKE_DIR/seed/o__app/.semgrepignore"
+printf 'src/app.py:x\n' >"$FAKE_DIR/seed/o__app/sub/.gitleaksignore"
+printf '[{"RuleID":"aws-access-token","File":"@SRC@/src/app.py","StartLine":2,"Fingerprint":"@SRC@/src/app.py:aws-access-token:2"}]\n' >"$FAKE_DIR/gitleaks-tree-o__app.json"
+mkdir -p "$TMP/rules"
+cfg '. + {security: {semgrep_rules: "'"$TMP"'/rules"}}'
+jq -n '{results: [{check_id: "py.sqli", path: "src/app.py", start: {line: 2}, extra: {severity: "ERROR", message: "sql built from input", lines: "db.execute(q)", metadata: {cwe: ["CWE-89"]}}}]}' >"$FAKE_DIR/semgrep-o__app.json"
+run_sec o/app
+check "a planted .gitleaksignore does not hide the secret" issues_have "aws-access-token"
+check "a planted .semgrepignore does not hide the finding" issues_have "sql built from input"
+check "semgrep ignores nosemgrep comments" file_has "$FAKE_DIR/semgrep.log" "--disable-nosem"
+check "semgrep ignores .gitignore" file_has "$FAKE_DIR/semgrep.log" "--no-git-ignore"
+
+echo "-- a repo's own name clash cannot keep its config loadable"
+new_world
+mkdir -p "$FAKE_DIR/seed/o__app/_claude-config" "$FAKE_DIR/seed/o__app/_CLAUDE.md.txt"
+set_reply o__app "$SQLI"
+run_sec o/app
+check "the run succeeds" eq "$RC" 0
+check "no config name survives anywhere" file_has "$FAKE_DIR/claude.log" "has_nested=no"
+
+echo "-- history findings of the shallow boundary commit are not reported"
+new_world
+printf '[{"RuleID":"aws-access-token","File":"src/app.py","StartLine":2,"Commit":"@BOUNDARY@","Fingerprint":"@BOUNDARY@:src/app.py:aws-access-token:2"}]\n' >"$FAKE_DIR/gitleaks-history-o__app.json"
+run_sec o/app
+check "the boundary commit adds no finding" eq "$(created)" 0
+check "the record holds no high finding" jqt '(.findings.high // 0) == 0' "$SEC/single/2026-12-16-o__app.json"
+
 echo "-- findings of one rule in one file stay distinct"
 new_world
-AWS1='{"RuleID":"aws-access-token","File":"src/app.py","StartLine":2,"Fingerprint":"src/app.py:aws-access-token:2"}'
-AWS2='{"RuleID":"aws-access-token","File":"src/app.py","StartLine":9,"Fingerprint":"src/app.py:aws-access-token:9"}'
+AWS1='{"RuleID":"aws-access-token","File":"@SRC@/src/app.py","StartLine":2,"Fingerprint":"@SRC@/src/app.py:aws-access-token:2"}'
+AWS2='{"RuleID":"aws-access-token","File":"@SRC@/src/app.py","StartLine":9,"Fingerprint":"@SRC@/src/app.py:aws-access-token:9"}'
+mkdir -p "$TMP/a+b"
+export TMPDIR="$TMP/a+b"
 printf '[%s]\n' "$AWS1" >"$FAKE_DIR/gitleaks-tree-o__app.json"
 run_sec
 check "the first key is filed" eq "$(created)" 1
@@ -544,6 +583,7 @@ check "a second key of the same rule in the same file is reported" eq "$(comment
 check "the ledger holds both" jqt '.findings | length == 2' "$SEC/ledger.json"
 run_sec
 check "neither key is reported again" eq "$(comments)" 1
+unset TMPDIR
 
 echo "-- a corrupt ledger fails the run before any report"
 new_world
@@ -555,9 +595,12 @@ check "the run fails" eq "$RC" 1
 check "no issue is filed" eq "$(created)" 0
 check "no DM about findings" bash -c "! grep -q 'high or critical' '$FAKE_DIR/notify.log'"
 check "the failure names the ledger" file_has "$FAKE_DIR/notify.log" "ledger"
-printf '{"findings": []}\n' >"$SEC/ledger.json"
-run_sec
-check "an array where the findings map belongs fails the run" eq "$RC" 1
+for bad in '{"findings": []}' '{}' '{"findings":null}' '[]' ''; do
+  printf '%s\n' "$bad" >"$SEC/ledger.json"
+  run_sec
+  check "a ledger of '$bad' fails the run" eq "$RC" 1
+  check "and files nothing" eq "$(created)" 0
+done
 
 echo "-- osv-scanner never reads the audited repo's own config"
 new_world
