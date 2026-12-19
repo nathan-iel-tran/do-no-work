@@ -3,11 +3,11 @@
   - Before writing code, the builder writes a short plan in the PR's draft description or a scratch file: files, functions, test cases and a line estimate.
   - A reviewer subagent checks the plan against this change's spec deltas and the design's threat model and declared crossings.
   - Coding starts only after a PASS. A FAIL means revise the plan and re-check.
-  - For 5c the plan is checked against design D1's "Proxy and forwarder detail".
+  - For 5c and 5d the plan is checked against design D1's "Proxy and forwarder detail".
 - **Test first** in every group: add the failing escape or unit case, watch it fail on the current code, then change the code.
 - **Code style:** Bash 3.2 and BSD tools, `#!/bin/bash`, no comments, small functions.
 - **Test setup:** a throwaway `HOME`, `TEAM_CONFIG_DIR` and `TEAM_STATE_DIR`, with fake `gh` and `claude`. A canary is a file that a planted command would create.
-- **Size and order:** each numbered group (or lettered part) is one PR of about 500 changed lines or fewer, tests and docs included. Landing order: 1, 2, 3, 4a, 4b, 4c, 4d, 5a, 5b, 6, 5c, 5d, 7, 8. Groups 4a to 5d land back to back, with 6 between 5b and 5c. `runner` stays `off` by default until 5c. Nothing is a boundary until 5c.
+- **Size and order:** each numbered group (or lettered part) is one PR of about 500 changed lines or fewer, tests and docs included. Landing order: 1, 2, 3, 4a, 4b, 4c, 4d, 5a, 5b, 6, 5c, 5d, 5e, 7, 8. Groups 4a to 5e land back to back, with 6 between 5b and 5c. `runner` stays `off` by default until 5d. Nothing is a boundary until 5d.
 - **Every group:**
   - a changelog fragment (`scripts/changelog.sh next feat`);
   - `docs/team.md` Security model kept current;
@@ -58,14 +58,14 @@
 - [ ] 4c.2 Tests: the dial file at the push-blocking level, and an unreadable dial file, each block the push and keep the bundle.
 - [ ] 4c.3 Tests: a gitleaks-detected string or the active Claude token (a fake value) in the title, the body, `summary`, `reason`, `question` or the chief-answer comment built from `HANDOFF.md` refuses the post with `secret in run text`. The match is never quoted, and the owner gets the revoke-and-reissue DM (escape case 26).
 - [ ] 4c.4 Tests: the engineer's script-written settings carry the guard hooks and the push denies read from `claude/settings.example.json`. A drift test fails when the two lists differ.
-- [ ] 4c.5 Implement push, PR and the posted-text check. Update `eng.md` and the role cards (no push, no `gh` writes, bundle via `$TEAM_OUT`). `DEFAULT_TOOLS` drops the `gh` entries. Remove the legacy `pr` URL from the schema.
+- [ ] 4c.5 Implement push, PR and the posted-text check. Add the revoke-and-reissue steps (`claude setup-token`) to `docs/team.md`; the `secret in run text` DM links them. Update `eng.md` and the role cards (no push, no `gh` writes, bundle via `$TEAM_OUT`). `DEFAULT_TOOLS` drops the `gh` entries. Remove the legacy `pr` URL from the schema.
 
 ## 4d. Screenshot proof upload
 - [ ] 4d.1 Tests: PNGs from `out/proof/` are committed to `refs/heads/team-proof/<key>`, which is pushed alongside `team/<key>` (these two refs only), and appear in the host-built Proof. A non-PNG, an oversized file, too many files, a PNG carrying a gitleaks-detected string, and a PNG containing the active Claude token literally are refused (escape cases 25, 26).
 - [ ] 4d.2 Implement. Add `proof_max_files` and `proof_max_kb` to the config validator and `docs/config.md`.
 
 ## 5a. bwrap runner core
-- [ ] 5a.1 Tests: `runner` defaults to `off` (today's path) and `auto`/`bwrap` are opt-in. While the runner is on, a non-`eng` role run ends `blocked` with `role <name> is not on the runner yet`, and `team-mechanic` exits 3 with `mechanic is not on the runner yet` (once #104 has landed). `auto` needs `bwrap`, `socat`, Node 22.12+, a systemd user scope with `pids` and `memory`, and a passing probe. Each missing piece gives `blocked` with `no isolated runner: <missing>` before seeding. Rootful Docker alone gives `blocked`. On macOS (simulated with `uname`) the result is `no isolated runner: bwrap (Linux only)`. No unsandboxed path remains.
+- [ ] 5a.1 Tests: `runner` defaults to `off` (today's path) and `auto`/`bwrap` are opt-in. While the runner is on, a non-`eng` role run ends `blocked` with `role <name> is not on the runner yet`, and `team-mechanic` exits 3 with `mechanic is not on the runner yet` (once #104 has landed). `auto` needs `bwrap`, `socat`, Node 22.12+, a systemd user scope with `pids` and `memory`, and a passing probe. With the runner on and no backend, the run ends `blocked`, the issue gets `needs-human` with the missing tools named, and nothing is seeded. Each missing piece gives `blocked` with `no isolated runner: <missing>` before seeding. Rootful Docker alone gives `blocked`. On macOS (simulated with `uname`) the result is `no isolated runner: bwrap (Linux only)`. No unsandboxed path remains.
 - [ ] 5a.2 Tests on bwrap argv:
   - unshare and die flags, `--cap-drop ALL`;
   - read-only system and `claude` binds, no path under `HOME`;
@@ -74,6 +74,7 @@
   - `TEAM_IN`, `TEAM_OUT` and `TEAM_WORK` set to the mapped paths.
 
   The env is exactly the allowlist. The engineer argv holds `--setting-sources ""`, and the settings hold `sandbox.enabled: false`.
+- [ ] 5a.2b Tests (bash, `team_config_load`): a role `env` name or an `mcp_servers` `env` name matching `TOKEN`, `KEY`, `SECRET`, `PASSWORD` or `_PAT` (any case) exits 2 with `team: config: roles.<name>: credential-like env name <NAME>`, and a plain name such as `NODE_ENV` loads.
 - [ ] 5a.3 Implement `bin/team-run-isolated` (core) and the keys `runner` (default `off`) and `claude_credential`. Add the credential-name refusal for role `env` and `mcp_servers` `env` names; the `mcp_servers` command check waits for group 7. Add the keys to the config validator and `docs/config.md`.
 - [ ] 5a.4 Test (fake `claude` records the settings it would load): a run writes `.claude/settings.local.json` with a `Stop` hook and a `.mcp.json`, then is resumed through the runner. The resumed run loads neither, and no canary runs (escape case 18, resume half).
 
@@ -87,23 +88,20 @@
   - the memory, file-size and tmpfs limits hold.
 - [ ] 5b.3 Add `runner_limits` and `runner_max_disk_mb` to the config validator and `docs/config.md`. `dnw-doctor` names each missing piece and the macOS message. Install `bin/team-run-isolated` from both installers. Docs.
 
-## 5c. Proxy and Claude forwarder
-- [ ] 5c.0 Spike (run by the owner on the host, outside CI): a real `claude -p` with a plan login, under bwrap with a dummy `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_BASE_URL` pointing at a minimal forwarder that swaps in the plan token, completes one turn, and one request of about 20 MB passes the forwarder. Record both results in the PR. If it fails, set the default `claude_credential` to `token` in this group and say so in the PR.
+## 5c. Proxy and forwarder programs (runner still off)
+- [ ] 5c.0 Spike (run by the owner on the host, outside CI): a real `claude -p` with a plan login, under bwrap with a dummy `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_BASE_URL` pointing at this group's real forwarder (its path, header, body and tool checks on), completes one turn, and one request of about 20 MB passes the forwarder. Record both results in the PR, with the paths, query strings, `anthropic-beta` values, body keys and tool types observed (to set `forwarder_betas` and confirm the field allowlist). If it fails, record it; 5d then ships with `claude_credential` defaulting to `token`, and the PR says so.
 - [ ] 5c.1 Tests (`node:test`): the proxy allows CONNECT 443 to a configured registry only. It refuses other ports and everything in the hard-deny set (`github.com`, `githubusercontent.com`, `ghcr.io` and subdomains; `api.anthropic.com` outside token mode). A private repo, and a repo whose visibility cannot be read, get registries only (escape case 15).
-- [ ] 5c.2 Tests (`node:test` plus bash):
-  - In forwarder mode the forwarder accepts only the Messages paths, replaces the dummy `Authorization` with the plan token, refuses models outside `forwarder_models`, and answers 429 past `forwarder_max_requests`.
-  - The run env holds only the dummy token.
-  - Sockets are per run and close with the scope. Either socket down gives `runner proxy unavailable`.
-  - In token mode the run env holds the plan token, the proxy allows `api.anthropic.com` and nothing more, the owner gets one DM on the mode change and a daily DM while it lasts, and `team-status` shows the mode.
 - [ ] 5c.2a Tests (`node:test`), proxy:
   - 405 for non-CONNECT methods;
   - IP literals refused;
   - host normalisation (case, trailing dot, IDNA);
   - hard denies beat a matching allowlist entry, including `codeload.github.com` and `ghcr.io`;
-  - a name with any unspecified, loopback, private, link-local, CGNAT, unique-local, mapped or host-address record refused, with the checked IP dialled (fake resolver);
-  - idle timeout and connection cap enforced;
+  - a name with any `0.0.0.0/8`, unspecified, NAT64, 6to4, loopback, private, link-local, CGNAT, unique-local, mapped or host-address record refused, with the checked IP dialled (fake resolver);
+  - idle timeout and connection cap enforced.
 - [ ] 5c.2b Tests (`node:test`), forwarder:
-  - exact-path matching (query, `//`, dot segments and percent-encoding refused);
+  - exact-path matching: `?beta=true` accepted; any other query, `//`, dot segments and percent-encoding refused;
+  - a private-repo run's request with a `web_fetch` tool aimed at an attacker URL is refused (403 `server tool refused`), and so are `web_search`, `code_execution`, any non-custom tool `type`, a top-level `mcp_servers` or `container`, and unknown top-level keys;
+  - `anthropic-beta` values outside `forwarder_betas` are dropped;
   - body cap;
   - duplicate-key body refused;
   - the re-serialised body carries the checked model;
@@ -112,17 +110,25 @@
   - a body over `forwarder_max_body_mb` gets 413;
   - both programs exit non-zero before listening on a bad config or a missing token;
   - log lines hold no body, header or token.
-- [ ] 5c.2c Tests (bash, `team_config_load`): an `eng_sandbox_domains` entry matching the hard-deny set (`*.github.com`, `ghcr.io`, `githubusercontent.com`) exits 2 with `team: config: eng_sandbox_domains: <entry> matches a hard deny`.
-- [ ] 5c.3 Tests: a denied host name with a fence token, mentions and control characters is cleaned, neutralised and fenced in a blocked comment (escape case 24).
-- [ ] 5c.4 Tests: with 5c in place, `runner` defaults to `auto` and `off` is rejected by config load. The first tick re-runs the quarantine and re-seed once (marker version 2), with no git in quarantined dirs.
-- [ ] 5c.5 Implement `runner/` (Node 22.12+ standard library only) and its install path, the default flip and the second quarantine. Add the mode DM. Update `openspec/config.yaml`'s Node stack line to "Node: drive/ and the runner's proxy and forwarder only". Add `forwarder_models`, `forwarder_max_requests`, `forwarder_max_body_mb` and `eng_sandbox_domains` (with the hard-deny rejection) to the config validator and `docs/config.md`. Add the revoke-and-reissue steps (`claude setup-token`) to `docs/team.md`.
+- [ ] 5c.4 Implement `runner/proxy.mjs` and `runner/forwarder.mjs` (Node 22.12+ standard library only), their `node:test` suites and a `tests/runner_node_test.sh` wrapper. Nothing starts them yet. Each program takes one argument, the path of a JSON run-config file (socket path, allowlist, hard denies, `forwarder_models`, `forwarder_max_requests`, `forwarder_max_body_mb`, `forwarder_betas`, count-file path). It validates that file itself and exits non-zero on a bad one. The plan token arrives only in the forwarder's environment. The tests write these files directly; 5d generates them from the validated team config. Update `openspec/config.yaml`'s Node stack line to "Node: drive/ and the runner's proxy and forwarder only".
 
-## 5d. Prefetch for fix rounds
-- [ ] 5d.1 Tests: on a resume after a PR exists, the host writes the PR's check results and review comments (from `gh`, by PR number) into `/in/checks.md` and `/in/comments.md`, fenced, capped and cleaned. Comments from outside `label_actors` are marked untrusted. A `gh` error leaves the run `blocked` rather than resuming without them.
-- [ ] 5d.2 Implement.
+## 5d. Runner wiring, default flip, re-quarantine
+- [ ] 5d.1 Tests (bash):
+  - `team-run-isolated` starts both programs before bwrap with the run's config, binds only their two sockets, and stops them when the scope ends.
+  - The run env holds only the dummy token.
+  - Sockets are per run and close with the scope. Either socket down gives `runner proxy unavailable`.
+  - In token mode the run env holds the plan token, the proxy allows `api.anthropic.com` and nothing more, the owner gets one DM on the mode change and a daily DM while it lasts, each saying the forwarder checks do not apply and linking the revoke-and-reissue steps, and `team-status` shows the mode.
+- [ ] 5d.2 Tests (bash, `team_config_load`): an `eng_sandbox_domains` entry matching the hard-deny set (`*.github.com`, `ghcr.io`, `githubusercontent.com`) exits 2 with `team: config: eng_sandbox_domains: <entry> matches a hard deny`.
+- [ ] 5d.2a Tests: a denied host name with a fence token, mentions and control characters is cleaned, neutralised and fenced in a blocked comment (escape case 24).
+- [ ] 5d.3 Tests: `runner` defaults to `auto`. `runner: off` loads with a deprecation line, host passes (librarian, miner, chief-answer, reviewer, status) run as before, and engineer runs end `blocked` with `runner off is no longer supported`. The first tick re-runs the quarantine and re-seed once (marker version 2), with no git in quarantined dirs.
+- [ ] 5d.4 Implement the wiring, the socket lifecycle, the default flip, the second quarantine and the mode DMs. Add `forwarder_models`, `forwarder_max_requests`, `forwarder_max_body_mb`, `forwarder_betas` and `eng_sandbox_domains` (with the hard-deny rejection) to the config validator and `docs/config.md`. Link the token-mode DM to the revoke-and-reissue steps in `docs/team.md` (added in 4c).
 
-## 6. Librarian on a copy (lands before 5c)
-- [ ] 6.1 Tests: the librarian runs confined in a scratch copy of `lessons/` with no `.git`. A planted `.git/config`, a symlink and a file outside `lessons/` are not copied back.
+## 5e. Prefetch for fix rounds
+- [ ] 5e.1 Tests: on a resume after a PR exists, the host writes the PR's check results and review comments (from `gh`, by PR number) into `/in/checks.md` and `/in/comments.md`, fenced, capped and cleaned. Comments from outside `label_actors` are marked untrusted. A `gh` error leaves the run `blocked` rather than resuming without them.
+- [ ] 5e.2 Implement.
+
+## 6. Librarian on a copy (lands before 5c and 5d)
+- [ ] 6.1 Tests: the librarian runs confined in a scratch copy of `lessons/` with no `.git`. Its settings allow only `Write(./**)` and `Edit(./**)` and deny home, config-dir, state-dir and system paths. A fake `claude` that tries a Write to `$TEAM_CONFIG_DIR/config.json` sees it refused, and the file is unchanged. The config repo is accepted with either an HTTPS or an ssh `remote.origin.url` for the configured repo. A planted `.git/config`, a symlink and a file outside `lessons/` are not copied back.
 - [ ] 6.2 Implement in `bin/team-librarian`.
 
 ## 7. Roles and the mechanic on the runner
