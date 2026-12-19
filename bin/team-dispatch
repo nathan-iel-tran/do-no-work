@@ -379,7 +379,8 @@ proof_html_has_image() {
   awk 'BEGIN { RS = "<" }
     pending { in_proof = ($0 ~ /^\/h2>/); pending = 0 }
     /^h[12]([[:space:]>]|$)/ { in_proof = 0; pending = ($0 ~ /^h2>Proof[[:space:]]*$/); next }
-    in_proof && /^img[[:space:]]/ && $0 ~ /[[:space:]]src="(https?:\/\/[^"]+|[A-Za-z0-9_.~\/-][^:"]*)"/ { found = 1 }
+    in_proof && /^img[[:space:]]/ { tag = substr($0, 1, index($0, ">") - 1) }
+    in_proof && /^img[[:space:]]/ && tag ~ /[[:space:]]src="https?:\/\/[^"]+"/ { found = 1 }
     END { exit !found }'
 }
 

@@ -645,7 +645,7 @@ proof_case "img tag passes" '"screenshots"' $'## Proof\n<img src="https://exampl
 proof_case "text only blocked" '"screenshots"' $'## Proof\nit works\n\n## Lessons\n- x' blocked
 proof_case "image in another section blocked" '"screenshots"' $'## Summary\n![a](https://example.com/a.png)\n\n## Proof\nit works\n\n## Lessons\n- x' blocked
 proof_case "no Proof section blocked" '"screenshots"' $'## Lessons\n- x\n![a](https://example.com/a.png)' blocked
-proof_case "relative image passes" '"screenshots"' $'## Proof\n![after](docs/after-390.png)\n\n## Lessons\n- x' pr
+proof_case "relative image blocked" '"screenshots"' $'## Proof\n![after](docs/after-390.png)\n\n## Lessons\n- x' blocked
 proof_case "image with a title passes" '"screenshots"' $'## Proof\n![after](https://example.com/a.png "after")\n\n## Lessons\n- x' pr
 proof_case "image in a code fence blocked" '"screenshots"' $'## Proof\n```\n![a](https://example.com/a.png)\n```\n\n## Lessons\n- x' blocked
 proof_case "image in a tilde fence blocked" '"screenshots"' $'## Proof\n~~~\n![a](https://example.com/a.png)\n~~~\n\n## Lessons\n- x' blocked
@@ -697,6 +697,14 @@ proof_case "pre opened before the heading blocked" '"screenshots"' $'## Summary\
 proof_case "html block opened before the heading blocked" '"screenshots"' $'## Summary\n<div>\n## Proof\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
 proof_case "comment closed before the heading passes" '"screenshots"' $'## Summary\n<!-- note -->\n## Proof\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
 proof_case "list continuation paragraph passes" '"screenshots"' $'## Proof\n- Mobile:\n\n    ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_case "bare relative image blocked" '"screenshots"' $'## Proof\n![a](a)\n\n## Lessons\n- x' blocked
+proof_case "protocol-relative image blocked" '"screenshots"' $'## Proof\n![a](//example.com/x.png)\n\n## Lessons\n- x' blocked
+proof_case "src after a src-less img tag blocked" '"screenshots"' $'## Proof\n<a href="https://example.com"><img alt="x"> src="https://example.com/a.png"</a>\n\n## Lessons\n- x' blocked
+proof_case "code span img tag blocked" '"screenshots"' $'## Proof\n`<img src="https://example.com/a.png">`\n\n## Lessons\n- x' blocked
+proof_case "escaped img tag blocked" '"screenshots"' $'## Proof\n\\<img src="https://example.com/a.png">\n\n## Lessons\n- x' blocked
+proof_case "heading Proof notes is not the section" '"screenshots"' $'## Proof notes\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_case "heading Proof with emphasis is not the section" '"screenshots"' $'## Proof *x*\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_case "h1 ends the section" '"screenshots"' $'## Proof\nit works\n\n# Next\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
 proof_case "text after an html closer on the same line blocked" '"screenshots"' $'## Proof\n<pre>x</pre> ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
 proof_case "comment closer then text on the same line blocked" '"screenshots"' $'## Proof\n<!-- x --> ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
 proof_case "type 4 declaration is stripped and the image passes" '"screenshots"' $'## Proof\n<!DOCTYPE x>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
