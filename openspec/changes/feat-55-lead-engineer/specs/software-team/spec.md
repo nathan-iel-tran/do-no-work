@@ -194,6 +194,21 @@ The epic record SHALL count every model run for the epic (planning and check pas
 - **WHEN** `tests/team_agents_test.sh` reads the agents directory
 - **THEN** `lead-engineer.md` and `chief-plan-check.md` exist with those names, `chief-answer.md` does not, and `chief-plan-check.md` declares no tools
 
+### Requirement: Security engineer role
+`claude/agents/security-eng.md` SHALL set `name: security-eng`, follow `eng.md`'s result file, untrusted-issue, question, handoff and Lessons rules, and add: fix the cause a finding or security acceptance names, commit a test that fails on it before the fix, use the repo's existing security helpers, and in a repo that is not private never write exploit detail, secrets or audit evidence into a commit, PR body or Lessons line. `examples/team/config.json` SHALL register it as the feat-50 role `security-eng` with label `role:security-eng`. `team_config_load` SHALL exit 2 when the `security-eng` role sets `mcp_servers` or lists an `allowed_tools` entry that is not in `eng_allowed_tools`. The lead engineer SHALL be able to assign `security-eng` per issue like any configured role. The feat-51 auditor card `security` and its script SHALL be unchanged, and the dispatcher SHALL never label or edit an auditor `security` issue.
+
+#### Scenario: Wider tools rejected
+- **WHEN** the `security-eng` role lists `Bash(curl:*)` and `eng_allowed_tools` does not
+- **THEN** the config load exits 2 naming the tool
+
+#### Scenario: Assigned by the lead
+- **WHEN** a passed plan has an issue with role `security-eng`
+- **THEN** the created issue carries `role:security-eng` and its run uses `--agent security-eng`
+
+#### Scenario: Auditor unchanged
+- **WHEN** an auditor `security` issue is linked from an epic's fix issue
+- **THEN** the auditor issue gets no label or edit from the dispatcher
+
 ### Requirement: Planned epic status
 `team-status` SHALL show a `planned epics` section with one line per epic record: repo and number, phase of total, state, the last check result and round, and runs and tokens used against the budget keys. `team-status --json` SHALL carry the epic records without the approved epic text, and SHALL keep the `chief_answered` and `chief_escalated` counts beside new `lead_answered` and `lead_escalated` counts.
 
@@ -202,7 +217,7 @@ The epic record SHALL count every model run for the epic (planning and check pas
 - **THEN** its line reads `phase 2/3 building check=pass r1 runs=12/40`
 
 ### Requirement: Lead files alert the owner
-`dnw-apply` SHALL include `claude/agents/lead-engineer.md` and `claude/agents/chief-plan-check.md` in the files whose change it reports to the owner, alongside the existing team guard files.
+`dnw-apply` SHALL include `claude/agents/lead-engineer.md`, `claude/agents/chief-plan-check.md` and `claude/agents/security-eng.md` in the files whose change it reports to the owner, alongside the existing team guard files.
 
 #### Scenario: Card change alerts
 - **WHEN** a merged commit changes `claude/agents/chief-plan-check.md`

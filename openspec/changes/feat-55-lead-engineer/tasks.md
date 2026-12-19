@@ -50,13 +50,20 @@ Blocked by: 5, feat-53 merged. Files: `bin/team-dispatch`, `tests/team_epic_test
 - [ ] 6.4 Implement the re-plan triggers
 
 ## 7. Epic budget
-Blocked by: 5. Files: `bin/team-dispatch`, `bin/team-status`, `tests/team_epic_test.sh`, `tests/team_status_test.sh`.
+Blocked by: 6. Files: `bin/team-dispatch`, `bin/team-status`, `tests/team_epic_test.sh`, `tests/team_status_test.sh`.
 - [ ] 7.1 Tests: each run kind increments `runs` and tokens from its envelope; a run without usage counts with a log line; reaching either key launches nothing, sets `paused`, adds `needs-human` with counts and sends one DM; running work is not stopped; removing `needs-human` with raised keys resumes the previous state
 - [ ] 7.2 Implement the counters and the pre-launch check
 - [ ] 7.3 Tests and implementation: `team-status` `planned epics` lines and `--json` epic records without the approved text
 
-## 8. Chief card, docs and diagram
-Blocked by: 6, 7. Files: `claude/agents/chief.md`, `docs/team.md`, `docs/config.md`, `docs/skills.md`, `docs/REFERENCE.md`, `docs/diagrams/software-team*.html` and SVGs, `README.md`, `TODO.md`, `PLAN.md`.
-- [ ] 8.1 Tests (`team_agents_test.sh`): `chief.md` tells the chief to file big work as an epic with `## Requirements` and apply `plan`, keeps `ready` off epics, and says plans need no owner sign-off
-- [ ] 8.2 Update `chief.md`; `docs/team.md` gets "Planned epics" (flow, labels, phases, budget, security model additions); `docs/config.md` the `lead` keys; redraw the software-team diagram with the lead between chief and engineers
-- [ ] 8.3 Changelog fragment, TODO and PLAN current state
+## 8. Security engineer role
+Blocked by: 4, feat-50 merged. Files: `claude/agents/security-eng.md`, `bin/team-lib.sh`, `bin/dnw-apply`, `examples/team/config.json`, `tests/team_lib_test.sh`, `tests/team_agents_test.sh`, `tests/team_roles_test.sh`, `tests/apply_test.sh`, `docs/skills.md`, `docs/config.md`.
+- [ ] 8.1 Tests: `security-eng` with `allowed_tools` outside `eng_allowed_tools` or with `mcp_servers` exits 2; a subset passes; the example config loads with the role
+- [ ] 8.2 Implement the subset check (reuse feat-54's helper if it has landed)
+- [ ] 8.3 Tests: card exists with `name: security-eng`, holds the failing-test-first and no-exploit-detail rules; an issue labelled `role:security-eng` runs `--agent security-eng`; `dnw-apply` alerts on the card; the feat-51 `security` card is unchanged
+- [ ] 8.4 Write the card, the example registry entry, the alert-list line and its doc cards
+
+## 9. Chief card, docs and diagram
+Blocked by: 6, 7, 8. Files: `claude/agents/chief.md`, `docs/team.md`, `docs/config.md`, `docs/skills.md`, `docs/REFERENCE.md`, `docs/diagrams/software-team*.html` and SVGs, `README.md`, `TODO.md`, `PLAN.md`.
+- [ ] 9.1 Tests (`team_agents_test.sh`): `chief.md` tells the chief to file big work as an epic with `## Requirements` and apply `plan`, keeps `ready` off epics, and says plans need no owner sign-off
+- [ ] 9.2 Update `chief.md` (auditor findings go to the lead as an epic, without evidence for public repos); `docs/team.md` gets "Planned epics" (flow, labels, phases, budget, security model additions); `docs/config.md` the `lead` keys; redraw the software-team diagram with the lead between chief and engineers
+- [ ] 9.3 Changelog fragment, TODO and PLAN current state
