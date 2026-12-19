@@ -94,11 +94,14 @@ check "40 rules" accepts "$(many_rules 40)"
 check "41 rules" rejects "$(many_rules 41)" 'at most 40'
 
 echo "-- allow rules"
-for ok in 'Bash(pnpm:*)' 'Bash(docker compose:*)' 'Bash(bash scripts/check.sh:*)' 'Bash(bash tests/*)' 'Bash(./scripts/x.sh:*)' 'Bash(cargo:*)' 'Bash(golangci-lint run:*)' 'Bash(git diff:*)' 'Bash(gh pr view:*)' 'Bash(node:*)'; do
+for ok in 'Bash(pnpm:*)' 'Bash(docker compose:*)' 'Bash(bash scripts/check.sh:*)' 'Bash(bash tests/run.sh:*)' 'Bash(./scripts/x.sh:*)' 'Bash(npm run *)' 'Bash(make test *)' 'Bash(cargo:*)' 'Bash(golangci-lint run:*)' 'Bash(git diff:*)' 'Bash(gh pr view:*)' 'Bash(node:*)'; do
   check "accepts $ok" accepts "$(rule_json "$ok")"
 done
 for bad in 'Bash' 'Bash()' 'Bash(*)' 'Bash(:*)' 'Bash( *)' 'Bash(*pnpm)' 'Read(./x)' 'bash(pnpm:*)' 'Edit(*)' 'Bash(pnpm:*) ' 'Bash(a;b:*)' 'Bash(a$HOME:*)' 'Bash(a`b`:*)' 'Bash(a|b:*)' 'Bash(a b)c)'; do
   check "rejects $bad" rejects "$(rule_json "$bad")" 'invalid .claude/team.json:'
+done
+for bad in 'Bash(c*:*)' 'Bash(b*:*)' 'Bash(bas*:*)' 'Bash(w*:*)' 'Bash(./*:*)' 'Bash(bash * *)' 'Bash(git*)' 'Bash(go te*:*)' 'Bash(bash tests/*)' 'Bash(git:**)' 'Bash(git * status)' 'Bash(git:* *)' 'Bash(a:*b)'; do
+  check "rejects the mid-rule wildcard $bad" rejects "$(rule_json "$bad")" 'wildcard'
 done
 check "rejects a rule of 101 characters" rejects "$(rule_json "Bash($(printf 'a%.0s' $(seq 1 99)):*)")" 'at most 100'
 check "accepts a rule of 100 characters" accepts "$(rule_json "Bash($(printf 'a%.0s' $(seq 1 98)):*)")"

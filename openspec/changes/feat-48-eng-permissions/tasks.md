@@ -51,6 +51,8 @@ Files: `tests/team_git_guard_test.sh`, `tests/team_checks_fixture.sh`, `bin/team
 Files: `tests/team_checks_parse_test.sh`, `tests/team_env_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`, `docs/team.md`.
 - [x] 11.1 Tests: `bash -c`, `sh -c`, `env`, `xargs`, `timeout`, `eval` rules and checks are refused; flags after other arguments match the deny list; a repo cannot allow the new deny rules
 - [x] 11.2 Implement the shell and command-runner split in `rule_problem` and the wildcard deny rules
+- [x] 11.3 Refuse a wildcard anywhere but one trailing `:*` or ` *` in an allow rule
+- [x] 11.4 Read the default branch into the private ref `refs/dnw/default` by the baseline url; add remote `url`, `pushurl` and `fetch` to the git config baseline
 - [x] 11.3 Docs and spec
 
 ## 5. Proof gate

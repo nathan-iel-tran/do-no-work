@@ -14,7 +14,7 @@ Read by the dispatcher, only from the default branch of its clone cache:
 }
 ```
 
-The source is `git show origin/HEAD:.claude/team.json` after the fetch that already runs for every new run, and again at each resume. The worktree copy is never read, so an engineer that edits the file in its worktree changes nothing for this run: the stored copy `runs/<key>.declared` is what the prompt, the allowlist and the gate use. A change reaches the engineer only after a person merges it. An unreadable `origin/HEAD` or a file over 20000 bytes fails the run; only "the path does not exist at a readable commit" counts as absent (`git cat-file -e` after `git rev-parse --verify origin/HEAD^{commit}`), so an error is never read as "no file".
+The source is `git show refs/dnw/default:.claude/team.json`. At every run and resume the dispatcher resolves the default branch with `git ls-remote --symref <url> HEAD`, where `<url>` is the `remote.origin.url` line of its own git config baseline (`gitcfg/<owner>__<repo>`, which fails the run when the clone's config differs), and fetches that branch by URL into the private ref `refs/dnw/default`. `refs/remotes/origin/HEAD` and the clone's remote config are shared with the engineer's worktree, so neither is trusted; `remote.*.url`, `pushurl` and `fetch` join the baseline. The worktree copy is never read, so an engineer that edits the file in its worktree changes nothing for this run: the stored copy `runs/<key>.declared` is what the prompt, the allowlist and the gate use. A change reaches the engineer only after a person merges it. An unreadable `refs/dnw/default` or a file over 20000 bytes fails the run; only "the path does not exist at a readable commit" counts as absent (`git cat-file -e` after `git rev-parse --verify refs/dnw/default^{commit}`), so an error is never read as "no file".
 
 Validation is one jq program in `bin/team-lib.sh` (`team_checks_parse`), strict: unknown keys fail, every limit in the spec is a failure with the first problem named, nothing is clipped or defaulted past `timeout`. An invalid file fails the run with `invalid .claude/team.json: <problem>` and the `needs-human` comment carries it.
 
@@ -23,7 +23,8 @@ Validation is one jq program in `bin/team-lib.sh` (`team_checks_parse`), strict:
 | `Bash`, `Bash(*)`, `Bash(:*)`, wildcard-first | arbitrary command, defeats the list |
 | `rm`, `sudo`, `su`, `doas` | the global hard denies, and their siblings |
 | `curl`, `wget`, `ssh`, `scp`, `nc`, `ncat`, `socat` | network and remote shells: a definition of done does not need them, and the owner can still grant one fleet-wide through `eng_allowed_tools` |
-| `bash:*`, `sh:*`, `env:*`, `xargs:*`, ... | a wrapper with a wildcard runs anything; `bash tests/*` style rules with a literal argument stay valid |
+| `bash:*`, `sh:*`, `env:*`, `xargs:*`, ... | a wrapper with a wildcard runs anything; `bash tests/run.sh:*` style rules with a literal argument stay valid |
+| a `*` anywhere but one trailing `:*` or ` *` | Claude Code globs it: `c*:*` is curl, `bas*:*` is bash -c, `bash tests/*` reaches `tests/../x`. Deny rules keep their mid-pattern globs; they are written by the dispatcher, never read from a repo |
 | overlap with `DENY_RULES` or the hard-deny list | `gh:*`, `gh pr:*`, `git:*`, `git push:*` would widen past a deny; the deny still wins in `--settings`, but the file shows an intent the owner has to look at |
 | a check named `comments` | the built-in comment check cannot be shadowed |
 
@@ -61,10 +62,10 @@ Git hooks: the worktree is created from the default branch, so `.pre-commit-conf
 ## Proof gate
 Runs in `finalize_pr`, after the Lessons check and before `conclude pr`, once per finalisation, zero tokens:
 
-1. Nothing ahead of `origin/HEAD` in the worktree: record `checks.status` `skipped`, run ends `pr`. A real engineer always commits; this keeps the gate out of fixtures that never do, and a skipped gate is visible, not a pass.
+1. Nothing ahead of `refs/dnw/default` in the worktree: record `checks.status` `skipped`, run ends `pr`. A real engineer always commits; this keeps the gate out of fixtures that never do, and a skipped gate is visible, not a pass.
 2. The worktree must be at the PR head: `gh pr view --json headRefOid` equals `git rev-parse HEAD` and `git status --porcelain --untracked-files=no` is empty. Otherwise the checks would test something else than the PR, so the gate fails and says which commits differ.
 3. Each stored check runs through the existing `run_bounded` as `bash -c "<run>"` in the worktree, with the credential variables unset, stdout and stderr merged. Exit 0 is `pass`, 124 `timeout`, anything else `fail`. Output is kept in full in `runs/<key>.checks.log` (a tail of at most 200 KB per check).
-4. `comments` runs `check-comments.sh origin/HEAD HEAD` from the cache. Exit 0 is `pass`; the checker prints one GitHub `::error` line per hit, which the PR comment quotes.
+4. `comments` runs `check-comments.sh refs/dnw/default HEAD` from the cache. Exit 0 is `pass`; the checker prints one GitHub `::error` line per hit, which the PR comment quotes.
 5. Any non-pass: one `gh pr comment` (fenced tails, 40 lines and 3000 bytes per failing check, marked `## team checks`), then `conclude blocked "proof gate failed: <names>" <pr-url>`, which labels the issue `needs-human` and comments. The record keeps `pr` so `team-status` links it.
 
 Why not resume the engineer once with the failure as input: the resume flow keys on a `handoff` status and a `HANDOFF.md` the engineer wrote, and the question flow (feat-45) is changing the modes around it. A third entry would couple this change to code that is moving, and a gate that fails after the engineer already believed it was done is the case where a person should look. The failure comment and the kept log are the input for the next run if the owner relabels `ready`.

@@ -709,6 +709,7 @@ team_verify_report() {
 
 _TEAM_HARD_DENY='["Bash(rm:*)","Bash(sudo:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git push --force:*)","Bash(gh pr merge --admin:*)"]'
 _TEAM_CHECKS_MAX_BYTES=20000
+TEAM_DEFAULT_REF=refs/dnw/default
 
 _TEAM_CHECKS_DEFS='
 def barred: ["rm","sudo","su","doas","curl","wget","ssh","scp","nc","ncat","socat"];
@@ -717,6 +718,7 @@ def wrappers: shells + ["env","eval","exec","xargs","nohup","timeout","command",
 def listed($l; $x): any($l[]; . == $x);
 def words: split(" ") | map(select(length > 0));
 def cmdtext: sub("^Bash\\("; "") | sub("\\)$"; "") | sub(":\\*$"; "") | sub(" ?\\*$"; "");
+def stem: sub("^Bash\\("; "") | sub("\\)$"; "") | if endswith(":*") or endswith(" *") then .[:-2] else . end;
 def dedupe: reduce .[] as $r ([]; if listed(.; $r) then . else . + [$r] end);
 def overlap($c; $d): ($c | startswith($d)) or ($d | startswith($c));
 def rule_problem($deny):
@@ -724,6 +726,7 @@ def rule_problem($deny):
   | if type != "string" then "rule \(tojson) is not a string"
     elif ($r | test("^Bash\\([A-Za-z0-9_./][A-Za-z0-9_./:*=@+ -]*\\)$") | not) then "\($r): must be Bash(<command>) with a command word first and only letters, digits, _ . / : * = @ + - and space"
     elif ($r | length) > 106 then "\($r): at most 100 characters between the brackets"
+    elif ($r | stem | contains("*")) then "\($r): a wildcard is only allowed as one trailing :* or a space and *, after a whole command word"
     else
       ($r | cmdtext) as $c
       | ($c | words) as $w
@@ -846,7 +849,7 @@ team_checks_suggest() {
 }
 
 team_checks_read() {
-  local clone="${1:-}" deny="${2:-[]}" out="${3:-}" ref=origin/HEAD src rc=0
+  local clone="${1:-}" deny="${2:-[]}" out="${3:-}" ref="${4:-$TEAM_DEFAULT_REF}" src rc=0
   rm -f "$out"
   if ! git -C "$clone" rev-parse --verify --quiet "$ref^{commit}" >/dev/null 2>&1; then
     echo "cannot read the default branch of the clone cache" >&2
