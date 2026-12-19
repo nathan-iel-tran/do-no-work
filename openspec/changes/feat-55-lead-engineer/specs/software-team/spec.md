@@ -69,7 +69,7 @@ For an epic in state `planning` or `revising` the dispatcher SHALL run one plann
 - **THEN** it is killed and recorded as a failed check round with reason `plan reply invalid: timeout`
 
 ### Requirement: Plan reply validation
-`team_plan_validate` SHALL accept the planning pass's `structured_output` only when it is one object of at most 200 KB with exactly the keys `phases`, `phase`, `change`, `issues` and `notes`; each phase has `n`, `goal` and `requirements`; each issue has `ref`, `title`, `goal`, `requirements`, `acceptance`, `proof`, `role`, `blockers`, `files`, `contract`, `context` and `out_of_scope` of the right types; `change` is `null` or holds an `id` and `files` whose every `path` is `openspec/changes/<id>/proposal.md`, `design.md`, `tasks.md` or `specs/<capability>/spec.md`; and no string holds the pass's fence token. A `change` SHALL be `null` for a repo without `openspec/config.yaml`. Any other reply, an error envelope, an empty reply or a crash SHALL be a failed check round with reason starting `plan reply invalid`. The envelope's `result` text SHALL never be read.
+`team_plan_validate` SHALL accept the planning pass's `structured_output` only when it is one object of at most 200 KB with exactly the keys `phases`, `phase`, `change`, `issues` and `notes`; each phase has `n`, `goal` and `requirements`; each issue has `ref`, `title`, `goal`, `requirements`, `acceptance`, `proof`, `role`, `blockers`, `files`, `est_lines`, `contract`, `context` and `out_of_scope` of the right types; `change` is `null` or holds an `id` and `files` whose every `path` is `openspec/changes/<id>/proposal.md`, `design.md`, `tasks.md` or `specs/<capability>/spec.md`; and no string holds the pass's fence token. A `change` SHALL be `null` for a repo without `openspec/config.yaml`. Any other reply, an error envelope, an empty reply or a crash SHALL be a failed check round with reason starting `plan reply invalid`. The envelope's `result` text SHALL never be read.
 
 #### Scenario: Change file outside the change
 - **WHEN** the reply's change holds a file at `.github/workflows/ci.yml`
@@ -80,7 +80,7 @@ For an epic in state `planning` or `revising` the dispatcher SHALL run one plann
 - **THEN** it is rejected as invalid
 
 ### Requirement: Plan checklist
-Before any model check, `team_plan_check` SHALL fail a valid plan, with one finding per failure, when: a requirement id of the approved epic appears in no outline phase; a requirement assigned to the current phase maps to no current issue; an issue has no acceptance bullet starting `WHEN` and containing `THEN`; an issue's `proof` is empty; an issue declares more files than `lead.max_files_per_issue` or more acceptance bullets than `lead.max_acceptance_per_issue`; the phase holds more issues than `lead.phase_issues`; an issue's role is not `eng` or a configured role; a blocker names an unknown ref or the blockers form a cycle; in phase 1 of a repo with `openspec/config.yaml` there is not exactly one `contract: true` issue that every other phase-1 issue is blocked by (directly or through others) and that the change files go with; or two issues with no blocker path between them declare a common file. A checklist failure SHALL be a failed check round and SHALL cost no model call.
+Before any model check, `team_plan_check` SHALL fail a valid plan, with one finding per failure, when: a requirement id of the approved epic appears in no outline phase; a requirement assigned to the current phase maps to no current issue; an issue has no acceptance bullet starting `WHEN` and containing `THEN`; an issue's `proof` is empty; an issue declares more files than `lead.max_files_per_issue` or more acceptance bullets than `lead.max_acceptance_per_issue`; an issue's `est_lines` exceeds `pr_max_lines`; the phase holds more issues than `lead.phase_issues`; an issue's role is not `eng` or a configured role; a blocker names an unknown ref or the blockers form a cycle; in phase 1 of a repo with `openspec/config.yaml` there is not exactly one `contract: true` issue that every other phase-1 issue is blocked by (directly or through others) and that the change files go with; or two issues with no blocker path between them declare a common file. A checklist failure SHALL be a failed check round and SHALL cost no model call.
 
 #### Scenario: Requirement not covered
 - **WHEN** the epic lists `R1` to `R3` and no outline phase names `R3`
@@ -144,11 +144,15 @@ Each tick, for each epic in state `building`, the dispatcher SHALL add `ready` t
 - **THEN** the dispatcher never labels it
 
 ### Requirement: No parallel runs on overlapping files
-When considering a `ready` issue listed in an epic record, the dispatcher SHALL skip it with a log line while any running or handed-off record of an issue in the same epic declares a file the candidate also declares, using the files in the epic record. Issues not in an epic record SHALL be unaffected.
+When considering a `ready` issue listed in an epic record, the dispatcher SHALL skip it with a log line while any record of another issue in the same repo that is running, handed off, waiting on a pre-push review, or holding an open unmerged PR declares a file the candidate also declares, using the files in the epic records and never the issue bodies. Two issues that declare overlapping files SHALL never run at once. Issues that declare no files SHALL be unaffected.
 
 #### Scenario: Overlap waits
 - **WHEN** issue `c` is `ready`, declares `src/api.ts`, and issue `d` of the same epic declaring `src/api.ts` is running
 - **THEN** `c` is not claimed this tick and the log says why
+
+#### Scenario: Overlap across epics until merge
+- **WHEN** issue `c` of one epic declares `bin/team-lib.sh` and issue `f` of another epic in the same repo, declaring `bin/team-lib.sh`, has an open unmerged PR
+- **THEN** `c` is not claimed until `f`'s PR merges or closes
 
 ### Requirement: Phase end-to-end check and progress DM
 When every issue of the current phase is at the finish line (feat-53 `verified` in a repo whose ship entry deploys, merged otherwise), the dispatcher SHALL set the epic to `phase-verify` and run one feat-53 verifier pass (pending rename to `tester`) on a checkout of the default branch head, live mode when the repo has a live target, with the approved epic's requirements for the phases done so far and the phase issues' acceptance as fenced data, under that verifier's receipt rule and verdict schema. `PASS` or `PASS+NOTES` SHALL be recorded, send one DM naming the repo, epic, phase number of total and the summary, as progress needing no reply, and start the planning pass for the next phase with the merged Lessons and the verifier notes as input; after the last phase the epic SHALL get a closing comment, be closed and set `done`. `FAIL` SHALL be a re-plan trigger with the report as input. `NO-WAY-TO-RUN` SHALL set the epic `blocked` with `phase verify unavailable: <why>`, add `needs-human` and DM the owner.
@@ -208,6 +212,55 @@ The epic record SHALL count every model run for the epic (planning and check pas
 #### Scenario: Auditor unchanged
 - **WHEN** an auditor `security` issue is linked from an epic's fix issue
 - **THEN** the auditor issue gets no label or edit from the dispatcher
+
+### Requirement: PR size cap
+`team_config_load` SHALL accept `pr_max_lines` (integer of at least 1, default 500) and `pr_size_exclude` (array of glob strings, default empty). When a run is finalised as `pr`, after the Lessons check and before any proof gate, verifier or merge step, the dispatcher SHALL read the PR's files with `gh pr view --json files` and sum `additions` and `deletions` over the files whose path matches no `pr_size_exclude` glob. A sum over `pr_max_lines` SHALL be a failure with reason `pr too large: <n> lines, split it`: in a repo whose feat-53 ship entry has `merge` `true` it SHALL be a fix-attempt trigger whose failure output tells the engineer to keep a self-contained part within the cap and list the rest under `## Remaining` in the PR body; elsewhere it SHALL conclude `blocked` with `needs-human`. For an issue in an epic, a `## Remaining` section in the fixed PR SHALL be a re-plan trigger for the lead. The dispatcher SHALL never merge a PR over the cap, and SHALL treat a `gh` failure reading the files as a hold, never a pass.
+
+#### Scenario: Oversize PR
+- **WHEN** an engineer PR changes 1,240 lines outside the excluded globs and `pr_max_lines` is 500
+- **THEN** the PR is not merged and the failure `pr too large: 1240 lines, split it` goes to a fix attempt in a ship repo
+
+#### Scenario: Excluded fixtures
+- **WHEN** a PR changes 300 lines of code and 900 lines under `tests/fixtures/` and `pr_size_exclude` holds `tests/fixtures/*`
+- **THEN** the PR counts 300 lines and passes the cap
+
+#### Scenario: Remaining work re-planned
+- **WHEN** the fix attempt for an epic issue cuts the PR and lists work under `## Remaining`
+- **THEN** the lead re-plans the phase with that list as the trigger
+
+### Requirement: Boundary design review
+`team_config_load` SHALL accept `boundary_globs` (array of glob strings, default `bin/team-*`, `claude/hooks/**`, `claude/agents/**`, `install.sh`, `install.ps1`) and `review_seconds` (default 600). After a plan passes the chief check, each current-phase issue whose declared files match a `boundary_globs` entry SHALL get one reviewer pass in design mode, with `--tools ""`, bounded by `review_seconds`, whose input is the approved epic, the built issue body and the phase's change files, fenced as untrusted data, and no code. The dispatcher SHALL accept only a `structured_output` of exactly `verdict` (`PASS` or `FAIL`), `findings` and `summary`; anything else SHALL be `FAIL`. The issue SHALL NOT get `ready` until its design review is `PASS` for the current plan. A `FAIL` SHALL be a failed check round for the plan, with the findings sent to the lead. The design review SHALL run after any checklist finding for a missing threat model and SHALL NOT replace it.
+
+#### Scenario: Boundary issue reviewed first
+- **WHEN** a passed plan holds an issue declaring `claude/hooks/new-guard.sh`
+- **THEN** a design-mode reviewer pass runs on its body and the change files, and the issue gets `ready` only after `PASS`
+
+#### Scenario: Design fails
+- **WHEN** the design review returns `FAIL` with a finding
+- **THEN** the issue stays not `ready` and the lead gets a revision pass with the finding
+
+#### Scenario: Non-boundary issue
+- **WHEN** an issue declares only `src/ui/button.tsx`
+- **THEN** no design review runs for it
+
+### Requirement: Review before push
+`claude/agents/eng.md` and every role card built from it SHALL tell the engineer to commit and write `result.json` as `{"status":"review","commit":"<sha>"}` before pushing, and to push and open the PR only in a run resumed after a passed review. On a `review` result the dispatcher SHALL start, in parallel and counted against `concurrency`, an independent reviewer pass on that commit's diff against the merge base (read from the worktree, or from the run's verified bundle once feat-56 provides one), fenced, with `--tools ""` and bounded by `review_seconds`, and the feat-48 gate checks on that commit. When both pass it SHALL record `prepush.commit` and resume the engineer to push and open the PR (or push and open it itself once feat-56 moves pushing to the host); a branch head other than `prepush.commit` at that point SHALL be refused with `head changed after review`. A review `FAIL` or a failing check SHALL resume the engineer with the findings in `failure.md` as fenced data and SHALL count as a fix attempt (feat-53's counter in a ship repo, the same counter capped at 3 elsewhere, then `needs-human`). The pre-push pass SHALL never apply or stand in for the review label; the final-head review after CI SHALL remain the merge gate.
+
+#### Scenario: Review passes before CI
+- **WHEN** an engineer writes a `review` result and both the reviewer pass and the gate checks pass
+- **THEN** the engineer is resumed to push, and CI first runs on a commit that already passed review
+
+#### Scenario: Review fails before push
+- **WHEN** the pre-push reviewer returns `FAIL`
+- **THEN** nothing is pushed, the engineer is resumed with the findings, and the attempt is counted
+
+#### Scenario: Head moved after review
+- **WHEN** the branch head at push time is not `prepush.commit`
+- **THEN** the push is refused with `head changed after review`
+
+#### Scenario: Merge gate unchanged
+- **WHEN** a PR passed the pre-push review but has no review label from a review actor on its final head
+- **THEN** the merge gate does not merge it
 
 ### Requirement: Planned epic status
 `team-status` SHALL show a `planned epics` section with one line per epic record: repo and number, phase of total, state, the last check result and round, and runs and tokens used against the budget keys. `team-status --json` SHALL carry the epic records without the approved epic text, and SHALL keep the `chief_answered` and `chief_escalated` counts beside new `lead_answered` and `lead_escalated` counts.

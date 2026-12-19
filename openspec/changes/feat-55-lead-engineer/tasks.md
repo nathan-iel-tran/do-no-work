@@ -62,8 +62,23 @@ Blocked by: 4, feat-50 merged. Files: `claude/agents/security-eng.md`, `bin/team
 - [ ] 8.3 Tests: card exists with `name: security-eng`, holds the failing-test-first and no-exploit-detail rules; an issue labelled `role:security-eng` runs `--agent security-eng`; `dnw-apply` alerts on the card; the feat-51 `security` card is unchanged
 - [ ] 8.4 Write the card, the example registry entry, the alert-list line and its doc cards
 
-## 9. Chief card, docs and diagram
-Blocked by: 6, 7, 8. Files: `claude/agents/chief.md`, `docs/team.md`, `docs/config.md`, `docs/skills.md`, `docs/REFERENCE.md`, `docs/diagrams/software-team*.html` and SVGs, `README.md`, `TODO.md`, `PLAN.md`.
-- [ ] 9.1 Tests (`team_agents_test.sh`): `chief.md` tells the chief to file big work as an epic with `## Requirements` and apply `plan`, keeps `ready` off epics, and says plans need no owner sign-off
-- [ ] 9.2 Update `chief.md` (auditor findings go to the lead as an epic, without evidence for public repos); `docs/team.md` gets "Planned epics" (flow, labels, phases, budget, security model additions); `docs/config.md` the `lead` keys; redraw the software-team diagram with the lead between chief and engineers
-- [ ] 9.3 Changelog fragment, TODO and PLAN current state
+## 9. PR size cap
+Blocked by: 7, 8. Files: `bin/team-dispatch`, `bin/team-lib.sh`, `claude/agents/lead-engineer.md`, `tests/team_pr_size_test.sh`, `tests/team_lib_test.sh`, `examples/team/config.json`.
+- [ ] 9.1 Tests: `pr_max_lines` and `pr_size_exclude` defaults and validation; a 1,240-line PR fails with `pr too large: 1240 lines, split it`; excluded globs leave fixtures out; a ship repo gets a fix attempt with the split instruction, a non-ship repo `needs-human`; a `gh` failure holds; `## Remaining` in an epic issue's fixed PR triggers a re-plan; the checklist fails `est_lines` over the cap
+- [ ] 9.2 Implement the size gate in finalisation, the `est_lines` field and check, and the split rule in the lead card
+
+## 10. Boundary design review
+Blocked by: 9. Files: `bin/team-dispatch`, `bin/team-lib.sh`, `tests/team_epic_test.sh`, `tests/team_lib_test.sh`.
+- [ ] 10.1 Tests: `boundary_globs` and `review_seconds` defaults; a boundary issue gets a design-mode reviewer pass with `--tools ""` and the fenced epic, body and change files; `ready` only after `PASS`; `FAIL` is a revision round; an invalid reply is `FAIL`; a non-boundary issue is not reviewed; the threat-model finding still fires first when feat-56 is present
+- [ ] 10.2 Implement the design-mode pass and the readiness hold
+
+## 11. Review before push
+Blocked by: 10. Files: `bin/team-dispatch`, `claude/agents/eng.md`, `claude/agents/designer.md`, `claude/agents/security-eng.md`, `tests/team_prepush_test.sh`, `tests/team_agents_test.sh`.
+- [ ] 11.1 Tests: a `review` result starts the reviewer pass and the gate checks in parallel; both pass resumes the engineer to push; a `FAIL` or failing check resumes with `failure.md` and counts an attempt; a third failure outside a ship repo gives `needs-human`; a moved head is refused; the merge gate still needs the final-head review label; cards tell the engineer to stop at `review` before pushing
+- [ ] 11.2 Implement the `review` status, the parallel launch, `prepush.commit` and the resume; update the cards (feat-56's host push replaces the resume-to-push step when it lands)
+
+## 12. Chief card, docs and diagram
+Blocked by: 6, 7, 8, 11. Files: `claude/agents/chief.md`, `docs/team.md`, `docs/config.md`, `docs/skills.md`, `docs/REFERENCE.md`, `docs/diagrams/software-team*.html` and SVGs, `README.md`, `TODO.md`, `PLAN.md`.
+- [ ] 12.1 Tests (`team_agents_test.sh`): `chief.md` tells the chief to file big work as an epic with `## Requirements` and apply `plan`, keeps `ready` off epics, and says plans need no owner sign-off
+- [ ] 12.2 Update `chief.md` (auditor findings go to the lead as an epic, without evidence for public repos); `docs/team.md` gets "Planned epics" (flow, labels, phases, budget, security model additions); `docs/config.md` the `lead`, size, boundary and review keys; `docs/team.md` the overlap rule with the #101, #103, #104 reason; redraw the software-team diagram with the lead between chief and engineers
+- [ ] 12.3 Changelog fragment, TODO and PLAN current state

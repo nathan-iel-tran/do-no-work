@@ -33,6 +33,12 @@ One new strict object in the private `config.json`, every key optional:
 | `lead.epic_max_runs` | `40` | Model runs per epic, every kind |
 | `lead.epic_max_tokens` | `20000000` | Input plus output tokens per epic, every kind |
 | `lead.web_on_private` | `false` | Allow `WebFetch` and `WebSearch` in planning passes on private repos |
+| `pr_max_lines` | `500` | Most changed lines (additions plus deletions, tests and docs included) in one engineer PR |
+| `pr_size_exclude` | `[]` | Globs left out of the count, for generated fixtures and lockfiles |
+| `boundary_globs` | `["bin/team-*","claude/hooks/**","claude/agents/**","install.sh","install.ps1"]` | Declared files that need a design review before code |
+| `review_seconds` | `600` | Wall clock for one design or pre-push reviewer pass |
+
+The size, boundary and review keys are top level, not under `lead`, because they apply to every engineer PR, planned or not.
 
 The revision cap is fixed at 2 (owner decision 4d), not a key. Unknown keys and wrong types exit 2 like every other team key. A config without `lead` behaves as today plus the planning path, which does nothing until an epic is labelled `plan`.
 
@@ -56,7 +62,7 @@ The revision cap is fixed at 2 (owner decision 4d), not a key. Unknown keys and 
   "issues": [{
     "ref": "a", "title": "...", "goal": "...", "requirements": ["R1"],
     "acceptance": ["WHEN ... THEN ..."], "proof": "test | verify-skill | screenshot | command: <cmd>",
-    "role": "eng", "blockers": [], "files": ["src/types.ts"], "contract": true,
+    "role": "eng", "blockers": [], "files": ["src/types.ts"], "est_lines": 180, "contract": true,
     "context": "...", "out_of_scope": "..."
   }],
   "notes": "..."
@@ -78,13 +84,34 @@ A repo without `openspec/config.yaml` gets no change; the plan lives in the epic
 - The lead assigns `security-eng` when an issue fixes an auditor finding or builds something security-sensitive (auth, sessions, permissions, secrets handling, input parsing at a trust boundary, crypto). The checklist treats it like any configured role; an unconfigured `security-eng` fails the checklist like any unknown role.
 - The auditor's own `security` issues stay never-`ready` and are not touched by the dispatcher; the lead's fix issues are new issues that link them.
 
+## PR size cap
+Why: the team PRs of the last days ran 2,000 to 2,900 changed lines and took 3 to 4 review rounds each; a reviewer finds less per pass in a big diff and each round re-reads all of it.
+- **At plan time**: each issue carries `est_lines`, the lead's estimate of changed lines including tests and docs. The checklist fails an issue whose `est_lines` exceeds `pr_max_lines`. The card tells the lead to split by contract, then by layer, then by test group, never into an issue that leaves the build red.
+- **At the gate**: when a run is finalised as `pr` (after the Lessons check, before the feat-48 proof gate and the verifier), the dispatcher reads `gh pr view --json files` (per-file `additions` and `deletions`) and sums the files that match no `pr_size_exclude` glob (bash `case` patterns, so `**` is treated as `*`). Over `pr_max_lines`: reason `pr too large: <n> lines, split it`. A PR is never merged over the cap, whoever labels it.
+- **What the failure does**: in a repo with a feat-53 ship entry that merges it is a fix-attempt trigger. The `failure.md` says: keep the first self-contained part on this branch within the cap, revert the rest from the branch, list it under `## Remaining` in `pr-body.md`, and the dispatcher passes `## Remaining` to the lead as a re-plan trigger when the issue is in an epic (outside an epic, the chief sees it in the needs-human comment if the attempt fails). Elsewhere, `needs-human` with the reason.
+- The count uses GitHub's numbers, never a diff the run produced.
+
+## Boundary design review
+- After a plan passes the chief check, every current-phase issue whose declared files match `boundary_globs` gets one reviewer pass in design mode before it can become `ready`. Input, fenced: the approved epic, the issue body the dispatcher built, and the phase's change files (proposal, design, spec deltas, tasks). No checkout and no code.
+- The pass reuses the reviewer launch plumbing with `--tools ""` and a design-mode prompt and schema: `{"verdict":"PASS"|"FAIL","findings":[{"issue":"<ref>","problem":"..."}],"summary":"..."}`. It judges whether the design is safe and sound for a boundary change: what the agent can write, what the host trusts afterwards, failure modes, rollback. feat-56's checklist finding (`threat model missing for boundary files`) runs first and costs no model call; this pass reads the threat model the finding demanded.
+- `PASS` is recorded per issue. `FAIL` is a failed check round for the plan (findings to the lead, same cap of 2 revisions, then `needs-human` and a DM). Non-boundary issues of the same phase are not held back by a boundary issue's review unless they are blocked by it.
+- An issue outside an epic whose body declares no files is never design-reviewed; boundary work is expected to come through the lead. Open question 9.
+
+## Review before push
+- Today an engineer pushes and opens the PR, then CI and `claude-review` run, and every review round costs a CI run and a push. Now an engineer that has finished its change and its own tests commits and writes `result.json` `{"status":"review","commit":"<sha>"}`, without pushing.
+- The dispatcher then starts, in parallel and both counted against `concurrency`: the independent reviewer pass on that commit (diff against the merge base, read from the worktree today and from the verified bundle once feat-56 lands, fenced, `--tools ""`, the reviewer's existing verdict schema), and the feat-48 gate checks on that commit in its sandbox. Both bounded by `review_seconds` and the gate's own limit.
+- Both pass: the record notes `prepush.commit` and the engineer is resumed with the instruction to push and open the PR (after feat-56, the host pushes the bundle and opens the PR from `pr-body.md`). A commit other than `prepush.commit` at push time is refused as `head changed after review`.
+- A review `FAIL` or a failing check: the engineer is resumed with the findings in `failure.md` as fenced data. In a ship repo this is a feat-53 fix attempt and uses its cap; elsewhere it uses the same counter in the run record, capped at 3, then `needs-human`.
+- The final-head review after CI is unchanged and remains what the merge gate requires. The pre-push pass never applies `REVIEWED` and never stands in for it.
+- A repo with no reviewer configured (CI review only) still gets the pre-push pass: it uses the dispatcher's reviewer card, which is what runs in repos without CI review today.
+
 ## Plan state
 - Authoritative: `<state>/epics/<owner>__<repo>#<n>.json`, written atomically like run records. Holds the approved epic text, `state` (`planning`, `checking`, `revising`, `building`, `phase-verify`, `paused`, `done`, `blocked`), the phase number, the outline, the current phase's issues with their numbers, blockers, files and role, every check result (checklist and model verdict, with round and time), the revision count for the current plan, and the budget counters.
 - Public mirror: one epic comment per plan or re-plan, headed `## team plan (phase <k>, round <r>)`, with the issue list, the requirement map and the check result, redacted and neutralised like chief answers. The dispatcher never reads it back; it is for the owner and the chief.
 - Engineers find their epic as today (`Part of #N`) and read the plan comment as untrusted data.
 
 ## Plan check
-1. **Checklist in bash** (`team_plan_check`): every `Rn` of the approved epic appears in at least one outline phase, and every requirement assigned to the current phase maps to at least one current issue; every issue has at least one `WHEN ... THEN ...` acceptance bullet and a non-empty proof method; files and acceptance within the size keys; at most `lead.phase_issues` issues; roles configured; blockers acyclic and resolvable; in phase 1 of an OpenSpec repo, exactly one `contract: true` issue that carries the change files and blocks every other phase-1 issue; no two issues without a blocker path between them declare the same file (they could run together, so the plan must order them). A failure here costs no model call.
+1. **Checklist in bash** (`team_plan_check`): every `Rn` of the approved epic appears in at least one outline phase, and every requirement assigned to the current phase maps to at least one current issue; every issue has at least one `WHEN ... THEN ...` acceptance bullet and a non-empty proof method; files and acceptance within the size keys; `est_lines` at most `pr_max_lines`; at most `lead.phase_issues` issues; roles configured; blockers acyclic and resolvable; in phase 1 of an OpenSpec repo, exactly one `contract: true` issue that carries the change files and blocks every other phase-1 issue; no two issues without a blocker path between them declare the same file (they could run together, so the plan must order them). A failure here costs no model call.
 2. **Chief check pass**: `claude -p --agent chief-plan-check --tools "" --strict-mcp-config ...` with the approved epic and the plan fenced, bounded by `lead.check_seconds`. It answers `{"verdict":"pass"|"fail","findings":[{"requirement":"R2","issue":"b","problem":"..."}],"summary":"..."}`, judging what the checklist cannot: does each mapped issue actually deliver its requirement, does anything contradict the epic's out-of-scope or assumptions, is the proof method able to show the acceptance. Anything but that exact object is a `fail` with reason `chief check reply invalid`.
 3. Both results are recorded and posted in the plan comment. Pass: issues are created. Fail: the findings go to the lead as the trigger of a revision pass. A third failed check of one plan (2 revisions) sets `blocked`, adds `needs-human` to the epic with the last findings, and DMs the owner. Every re-plan restarts the count and is checked again in full.
 The check is a separate card, not the interactive `chief.md`, because that card is written for a live session with hooks and tools; the plan-check card holds only the checklist rules and the owner-intent judgement.
@@ -93,7 +120,7 @@ The check is a separate card, not the interactive `chief.md`, because that card 
 - On a passed check the dispatcher creates each current-phase issue with `gh issue create --body-file` from a body it builds from the JSON (never free text from the lead in the title beyond the `title` field, clipped): `Part of #<epic>`, `## Goal`, `## Acceptance`, `## Proof`, `## Context`, `## Blocked by` (issue numbers), `## Files`, `## Out of scope`, and for the contracts issue `## Change files`. It applies the role label (feat-50) when the role is not `eng`. It records each number and ticks nothing in the epic body (the epic text stays bound to the `plan` approval); progress is in the plan comment and `team-status`.
 - Creation is idempotent: the record holds the refs already created, and a tick that crashed half way creates only the missing ones.
 - Each tick, for each `building` epic: an issue gets `ready` when every blocker's PR has merged (read from GitHub; a blocker closed without a merged PR is a re-plan trigger) and the epic is not `paused` or `blocked`. The `ready` is applied with the dispatcher's `gh` login, which is the owner's (`label_actors`), and its event time binds the issue text exactly as an owner's `ready` does.
-- File overlap: `consider` skips, with a log line, a `ready` issue of an epic whose declared files intersect those of a running or handed-off record of the same epic. The files come from the epic record, never from the issue body. Issues outside an epic are unaffected.
+- File overlap (owner decision 10, reaffirmed): `consider` skips, with a log line, a `ready` issue whose declared files intersect those of any running, handed-off, in-review or unmerged-PR record in the same repo, epic or not. Declared files come from the epic record, never from the issue body; an issue outside an epic declares none and is unaffected. Why: #101, #103 and #104 each had to be re-merged after parallel team PRs touched the same files. A record counts until its PR merges or closes, not only while the engineer runs, because the conflict appears at merge time.
 
 ## Phases and re-plans
 - A phase is done when every issue of it is at the finish line: feat-53 `verified` in a repo with a ship entry that deploys, merged otherwise.
@@ -119,6 +146,7 @@ The check is a separate card, not the interactive `chief.md`, because that card 
 - **feat-53** (done means live, unarchived): reused unchanged for merge, deploy, verifier and fix attempts. Phase-end uses its verifier with a different input (epic requirements instead of one issue). Pending rename `verifier` -> `tester`: the requirement here says "the feat-53 verifier"; whichever lands second updates the name. `fix attempts exhausted` is the reason prefix this change keys on, so a rename of that prefix breaks the trigger and must update both.
 - **feat-50** (roles, PR #101): the lead assigns `role` per issue from the configured registry; the dispatcher applies the label as a label actor so feat-50's routing trusts it.
 - **feat-51** (security auditor): settled by the owner (decision 6). The weekly auditor stays as feat-51 builds it: read-only, card `security`, script `team-security`, findings never `ready`. This change adds a separate writing role `security-eng`. Naming: feat-51's card already takes `security`, and the owner's preferred split (auditor card renamed `security-auditor`, role `security`) would rename a file feat-51 owns, which is out of scope here; so the role is `security-eng`, label `role:security-eng`. If feat-51 later renames its card, this role keeps its name. Conflict note: decision 5 called the auditor a role the lead assigns; it is not routable, and only `security-eng` is. Auditor findings reach the lead only through an epic the chief writes; for a public repo the findings are in the private report, so the chief must describe the fix in the epic without the finding's evidence, and the lead never reads the report.
+- **feat-56** (trust boundary, spec in flight): its threat-model checklist finding runs before the boundary design review; its bundle is what the pre-push review reads once it lands, and after it the host, not the engineer, pushes once the pre-push round passes. Its boundary list and this change's `boundary_globs` should become one list; until then both apply.
 - **feat-52** (mechanic, PR #104): failure reasons here use fixed prefixes (`plan check failed`, `plan reply invalid`, `epic over budget`, `phase verify failed`, `phase verify unavailable`) so `team-mechanic repair` can group them. A role the mechanic adds becomes assignable once it is in the registry.
 - **feat-54** (miner skills, in progress): its drafted roles join the registry and become assignable the same way. It has the dispatcher apply `REVIEWED` to miner draft PRs; this change applies only `ready`, role labels and `needs-human`, never `REVIEWED`. Lead and chief check passes write run usage the miner may read; no other contact.
 - **feat-49** (chief no-ask): the epic's `## Assumptions` follow its rule; the chief applies `plan` without asking under the same rule, which is decision 2.
@@ -132,6 +160,9 @@ The check is a separate card, not the interactive `chief.md`, because that card 
 | Blocker closed unmerged | Re-plan trigger |
 | Dispatcher host moves | Epic records move with the state directory, like runs; claims stay per host |
 | Budget exceeded mid-phase | Running work finishes; nothing new starts |
+| PR over `pr_max_lines` | Fix attempt "split it" in a ship repo, `needs-human` elsewhere; never merged |
+| Design review `FAIL` | Revision round for the plan; the boundary issue stays not `ready` |
+| Pre-push review or check fails | Engineer resumed with findings; counts as a fix attempt |
 
 ## Tests
 Plain bash suites with a fake `gh` and a fake `claude` that prints canned envelopes: `tests/team_lead_answer_test.sh` (renamed), `tests/team_plan_test.sh` (config, validator, checklist), `tests/team_epic_test.sh` (hand-off, passes, creation, readiness, overlap, phases, re-plan, budget), plus cases in `team_lib_test.sh`, `team_agents_test.sh`, `team_status_test.sh`, `apply_test.sh`.
@@ -144,3 +175,6 @@ Plain bash suites with a fake `gh` and a fake `claude` that prints canned envelo
 5. **Phase-end verifier input.** feat-53's verifier takes one PR head and a diff; the phase check runs on the default branch with no single diff. Proposed: the diff from the phase's start commit to the head. Needs a check against feat-53's final input contract.
 6. **Lessons in the planning pass.** Excluded because they live in the private config repo and the pass has web tools. Repo-scoped lessons that passed the public-safety check could be safe to include; not decided.
 7. **Who decides epic versus single issue.** Left to the chief's judgement (more than about 2 issues, or a new contract). A size rule could be added later.
+8. **Boundary globs per repo.** `boundary_globs` is one list for the fleet, and its default fits this repo's layout. Other repos may need their own boundaries (auth modules, migrations); a per-repo map, or reading them from the target repo's `.claude/team.json` by sha (feat-56's trusted read), is not decided.
+9. **Boundary work outside an epic.** A single issue the chief files straight to `ready` declares no files, so it gets no design review. Either the chief must route boundary work through the lead, or the dispatcher must infer touched files; not decided.
+10. **Fix commits after a failed pre-push review.** Proposed: every fix round asks for a full review of the new commit. A cheaper option reviews only the fix diff when the earlier findings were all minor; not decided.
