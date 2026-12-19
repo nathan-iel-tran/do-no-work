@@ -709,7 +709,6 @@ team_verify_report() {
 
 _TEAM_HARD_DENY='["Bash(rm:*)","Bash(sudo:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git push --force:*)","Bash(gh pr merge --admin:*)"]'
 _TEAM_CHECKS_MAX_BYTES=20000
-TEAM_DEFAULT_REF=refs/dnw/default
 
 _TEAM_CHECKS_DEFS='
 def barred: ["rm","sudo","su","doas","curl","wget","ssh","scp","nc","ncat","socat"];
@@ -734,7 +733,7 @@ def rule_problem($deny):
       | if listed(barred; $p) then "\($r): \($p) is not allowed in a repo rule"
         elif listed(wrappers; $p) and ($w | length) < 2 then "\($r): \($p) needs a literal argument before any wildcard"
         elif listed(wrappers; $p) and (listed(shells; $p) | not) then "\($r): \($p) runs another command and is not allowed in a repo rule"
-        elif listed(shells; $p) and ($w[1] | startswith("-")) then "\($r): \($p) with an option such as -c runs a command string and is not allowed in a repo rule"
+        elif listed(shells; $p) and ($w[1] | test("^[-+]")) then "\($r): \($p) with an option such as -c or +x runs a command string and is not allowed in a repo rule"
         else ([$deny[] | select(. as $d | overlap($c; $d | cmdtext))] | first // null) as $hit
           | if $hit != null then "\($r): overlaps the deny rule \($hit)" else null end
         end
@@ -848,27 +847,43 @@ team_checks_suggest() {
   jq -nr --arg cmd "$cmd" --argjson deny "$deny" --argjson hard "$_TEAM_HARD_DENY" "$_TEAM_CHECKS_SUGGEST"
 }
 
-team_checks_read() {
-  local clone="${1:-}" deny="${2:-[]}" out="${3:-}" ref="${4:-$TEAM_DEFAULT_REF}" src rc=0
-  rm -f "$out"
-  if ! git -C "$clone" rev-parse --verify --quiet "$ref^{commit}" >/dev/null 2>&1; then
-    echo "cannot read the default branch of the clone cache" >&2
-    return 2
+team_gh_file() {
+  local repo="${1:-}" sha="${2:-}" path="${3:-}" out="${4:-}" rc=0
+  gh api -H 'Accept: application/vnd.github.raw' "repos/$repo/contents/$path?ref=$sha" >"$out" 2>"$out.err" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    rm -f "$out.err"
+    return 0
   fi
-  if ! git -C "$clone" cat-file -e "$ref:.claude/team.json" 2>/dev/null; then
-    printf '{"declared":false,"checks":[],"allow":[],"derived":[],"env":[]}\n' >"$out" || return 2
+  rm -f "$out"
+  if grep -q 'HTTP 404' "$out.err"; then
+    rm -f "$out.err"
     return 3
   fi
-  if [ "$(git -C "$clone" cat-file -t "$ref:.claude/team.json")" != blob ]; then
-    echo "invalid .claude/team.json: not a file" >&2
-    return 1
-  fi
+  cat "$out.err" >&2
+  rm -f "$out.err"
+  return 2
+}
+
+team_checks_read() {
+  local repo="${1:-}" sha="${2:-}" deny="${3:-[]}" out="${4:-}" src rc=0
+  rm -f "$out"
   src="$out.src"
-  git -C "$clone" show "$ref:.claude/team.json" >"$src" || {
-    rm -f "$src"
-    echo "cannot read .claude/team.json from the default branch" >&2
-    return 2
-  }
+  team_gh_file "$repo" "$sha" .claude/team.json "$src" 2>"$out.err" || rc=$?
+  case "$rc" in
+    0) ;;
+    3)
+      printf '{"declared":false,"checks":[],"allow":[],"derived":[],"env":[]}\n' >"$out" || return 2
+      rm -f "$out.err"
+      return 3
+      ;;
+    *)
+      echo "cannot read .claude/team.json from GitHub: $(tr '\n' ' ' <"$out.err")" >&2
+      rm -f "$out.err" "$src"
+      return 2
+      ;;
+  esac
+  rm -f "$out.err"
+  rc=0
   team_checks_parse "$src" "$deny" >"$out.tmp" || rc=$?
   rm -f "$src"
   if [ "$rc" -ne 0 ]; then

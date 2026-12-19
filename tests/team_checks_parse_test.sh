@@ -112,7 +112,7 @@ done
 for bad in 'Bash(bash:*)' 'Bash(sh:*)' 'Bash(env:*)' 'Bash(xargs:*)' 'Bash(eval:*)' 'Bash(timeout:*)' 'Bash(bash *)'; do
   check "rejects the wrapper with a wildcard $bad" rejects "$(rule_json "$bad")" 'literal argument'
 done
-for bad in 'Bash(bash -c:*)' 'Bash(sh -c:*)' 'Bash(zsh -lc:*)' 'Bash(bash --norc:*)'; do
+for bad in 'Bash(bash -c:*)' 'Bash(sh -c:*)' 'Bash(zsh -lc:*)' 'Bash(bash --norc:*)' 'Bash(bash +x:*)' 'Bash(bash +x *)' 'Bash(sh +e:*)' 'Bash(bash +O extglob *)'; do
   check "rejects the shell option rule $bad" rejects "$(rule_json "$bad")" 'runs a command string'
 done
 for bad in 'Bash(xargs git:*)' 'Bash(env FOO=1:*)' 'Bash(timeout 5 git:*)' 'Bash(nohup make:*)' 'Bash(eval make:*)' 'Bash(command git:*)' 'Bash(exec git:*)'; do

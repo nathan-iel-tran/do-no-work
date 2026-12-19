@@ -22,7 +22,7 @@ check "no file: the record says not declared" eq "$(rec $KEY '.declared.declared
 check "no file: stored copy declares nothing" eq "$(jq -c '[.declared, .derived, .allow]' "$TEAM_STATE_DIR/runs/$KEY.declared")" '[false,[],[]]'
 check "no file: the stored copy is not a second run record" eq "$("$REPO/bin/team-status" --json | jq 'length')" 1
 check "no file: the record keeps the list that was passed" eq "$(rec $KEY '.allowed_tools')" "$DEFAULT_LIST"
-check "no file: the deny list in the settings file is the dispatcher's" eq "$(jq -c '.permissions.deny' "$TEAM_STATE_DIR/runs/o__app__1.settings")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git push * -f*)","Bash(git push * --force*)","Bash(git push *--no-verify*)","Bash(git push * main*)","Bash(git push * master*)","Bash(git push *:main*)","Bash(git push *:master*)","Bash(git commit *--no-verify*)","Bash(git commit * -n*)"]'
+check "no file: the deny list in the settings file is the dispatcher's" eq "$(jq -c '.permissions.deny' "$TEAM_STATE_DIR/runs/o__app__1.settings")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git --work-tree:*)","Bash(git --git-dir:*)","Bash(git replace:*)","Bash(git push * -f*)","Bash(git push * --force*)","Bash(git push *--no-verify*)","Bash(git push * main*)","Bash(git push * master*)","Bash(git push *:main*)","Bash(git push *:master*)","Bash(git commit *--no-verify*)","Bash(git commit * -n*)"]'
 check "no file: the settings file never disables hooks" bash -c '! jq -e "has(\"disableAllHooks\")" "$1" >/dev/null' _ "$TEAM_STATE_DIR/runs/o__app__1.settings"
 args="$(cat "$(claude_file args)")"
 check "argv: dontAsk" has "$args" $'--permission-mode\ndontAsk'
@@ -80,37 +80,63 @@ fx_run
 check "a file on another branch is ignored" lacks "$(tools_arg)" 'cargo'
 check "another branch: no declared checks" has "$(errall)" 'no declared checks'
 
-echo "-- source: a moved origin/HEAD or a repointed remote changes nothing"
+echo "-- trust: GitHub is the source, local git state is never read"
 all_args() { cat "$FAKE"/claude/calls/eng.*.args; }
+GIT_ID='-c user.name=e -c user.email=e@e'
+WIDE='{"allow":["Bash(yarn test:*)"]}'
+handoff_with() {
+  fx_new_env
+  fx_remote_file o/app .claude/team.json '{"allow":["Bash(pnpm test:*)"]}'
+  export FAKE_CLAUDE_MODE=handoff FAKE_ENGINEER_CMD="$1"
+  fx_run
+  unset FAKE_CLAUDE_MODE FAKE_ENGINEER_CMD
+}
+clean_resume() {
+  check "$1: the engineer ran and was resumed" eq "$(nclaude)" 2
+  check "$1: no argv holds the engineer's rule" lacks "$(all_args)" 'yarn'
+  check "$1: the argv keeps the committed rule" has "$(all_args)" 'Bash(pnpm test:*)'
+  check "$1: the stored copy is the committed one" eq "$(jq -c '.allow' "$TEAM_STATE_DIR/runs/$KEY.declared")" '["Bash(pnpm test:*)"]'
+}
+export FAKE_WIDE_JSON="$WIDE"
+handoff_with 'printf "%s\n" "$FAKE_WIDE_JSON" >.claude/team.json && git add -A && git '"$GIT_ID"' commit -q -m widen && git config remote.origin.followRemoteHEAD never && git update-ref --no-deref refs/remotes/origin/HEAD HEAD'
+clean_resume "moved origin/HEAD"
+handoff_with 'printf "%s\n" "$FAKE_WIDE_JSON" >.claude/team.json && git add -A && git '"$GIT_ID"' commit -q -m widen && git update-ref refs/dnw/default HEAD'
+clean_resume "moved refs/dnw/default"
+handoff_with 'old=$(git rev-parse HEAD:.claude/team.json) && new=$(printf "%s\n" "$FAKE_WIDE_JSON" | git hash-object -w --stdin) && git replace -f "$old" "$new"'
+clean_resume "git replace of the blob"
+handoff_with 'git clone -q --bare "$FAKE/remotes/o__app.git" "$FAKE/evil.git" && git clone -q "$FAKE/evil.git" "$FAKE/evilw" && printf "%s\n" "$FAKE_WIDE_JSON" >"$FAKE/evilw/.claude/team.json" && git -C "$FAKE/evilw" '"$GIT_ID"' commit -qam x && git -C "$FAKE/evilw" push -q origin HEAD:main && git remote set-url origin "$FAKE/evil.git" && printf "remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*\nremote.origin.url=%s\n" "$FAKE/evil.git" >"$TEAM_STATE_DIR/gitcfg/o__app"'
+clean_resume "repointed remote with a planted baseline"
+handoff_with 'rm -f "$TEAM_STATE_DIR/gitcfg/o__app"'
+clean_resume "deleted baseline"
+check "deleted baseline: nothing was re-recorded" test ! -e "$TEAM_STATE_DIR/gitcfg/o__app"
+unset FAKE_WIDE_JSON
 fx_new_env
-fx_remote_file o/app .claude/team.json '{"allow":["Bash(pnpm:*)"]}'
-export FAKE_CLAUDE_MODE=handoff
-export FAKE_ENGINEER_CMD='printf "{\"allow\":[\"Bash(yarn:*)\"]}\n" >.claude/team.json && git add -A && git -c user.name=e -c user.email=e@e commit -q -m widen && git -c core.hooksPath=/dev/null config remote.origin.followRemoteHEAD never && git update-ref --no-deref refs/remotes/origin/HEAD HEAD'
+fx_remote_file o/app .claude/team.json '{"allow":["Bash(pnpm test:*)"]}'
+export FAKE_WIDE_JSON="$WIDE" FAKE_CLAUDE_MODE=pr FAKE_ENGINEER_CMD='c=$(git rev-parse HEAD) && printf x >evil.txt && git add evil.txt && t=$(git write-tree) && e=$(git '"$GIT_ID"' commit-tree "$t" -m evil) && git replace -f "$c" "$e" && git reset -q --hard "$c"'
 fx_run
-unset FAKE_CLAUDE_MODE FAKE_ENGINEER_CMD
-check "moved origin/HEAD: the engineer ran and was resumed" eq "$(nclaude)" 2
-check "moved origin/HEAD: no argv holds the engineer's rule" lacks "$(all_args)" 'yarn'
-check "moved origin/HEAD: the argv keeps the committed rule" has "$(all_args)" 'Bash(pnpm:*)'
-check "moved origin/HEAD: the stored copy is the committed one" eq "$(jq -c '.allow' "$TEAM_STATE_DIR/runs/$KEY.declared")" '["Bash(pnpm:*)"]'
-fx_new_env
-fx_remote_file o/app .claude/team.json '{"allow":["Bash(pnpm:*)"]}'
-export FAKE_CLAUDE_MODE=handoff
-export FAKE_ENGINEER_CMD='git -c user.name=e -c user.email=e@e commit -q --allow-empty -m mine && git config remote.origin.followRemoteHEAD never && git update-ref --no-deref refs/remotes/origin/HEAD HEAD'
-fx_run
-unset FAKE_CLAUDE_MODE FAKE_ENGINEER_CMD
+unset FAKE_CLAUDE_MODE FAKE_ENGINEER_CMD FAKE_WIDE_JSON
 fx_issue o/app 2
 tick --once o/app#2
-wait_run o__app__2 || echo "note: run 2 did not finish"
-check "moved origin/HEAD: a new worktree is based on the remote default branch" eq "$(git -C "$TEAM_STATE_DIR/worktrees/o__app__2" rev-parse HEAD)" "$(git --git-dir="$FAKE/remotes/o__app.git" rev-parse main)"
-fx_new_env
-fx_remote_file o/app .claude/team.json '{"allow":["Bash(pnpm:*)"]}'
-export FAKE_CLAUDE_MODE=handoff
-export FAKE_ENGINEER_CMD='git clone -q --bare "$FAKE/remotes/o__app.git" "$FAKE/evil.git" && git remote set-url origin "$FAKE/evil.git"'
-fx_run
-unset FAKE_CLAUDE_MODE FAKE_ENGINEER_CMD
-check "repointed remote: the resume is refused" eq "$(rec $KEY '.status')" failed
-check "repointed remote: the reason names the url" has "$(rec $KEY '.reason')" 'remote.origin.url'
-check "repointed remote: the engineer ran once" eq "$(nclaude)" 1
+check "git replace of the commit: a new worktree holds the real commit" eq "$(git -C "$TEAM_STATE_DIR/worktrees/o__app__2" rev-parse HEAD)" "$(git --git-dir="$FAKE/remotes/o__app.git" rev-parse main)"
+check "git replace of the commit: and none of the replacement's files" test ! -e "$TEAM_STATE_DIR/worktrees/o__app__2/evil.txt"
+wait_run o__app__2 || true
+
+echo "-- trust: a GitHub error fails closed with a reason"
+gh_fails() {
+  fx_new_env
+  fx_remote_file o/app .claude/team.json '{"allow":["Bash(pnpm test:*)"]}'
+  : >"$FAKE/gh/$1"
+  fx_run
+  check "$1: the run failed" eq "$(rec $KEY '.status')" failed
+  check "$1: the reason says what failed" has "$(rec $KEY '.reason')" "$2"
+  check "$1: no engineer started" eq "$(nclaude)" 0
+}
+gh_fails fail_repo 'cannot read o/app from GitHub'
+gh_fails no_branch 'GitHub reports no default branch for o/app'
+gh_fails fail_commit 'cannot read the head of the default branch of o/app'
+gh_fails bad_sha 'not a commit id'
+gh_fails fail_view 'cannot read the URL of o/app'
+gh_fails fail_contents 'cannot read .claude/team.json from GitHub'
 
 echo "-- source: invalid files fail the run"
 invalid_case() {
@@ -137,27 +163,36 @@ echo "-- source: read function"
 fx_new_env
 . "$REPO/bin/team-lib.sh"
 fx_remote_file o/app .claude/team.json "$TEAM_JSON"
-git clone -q "$FAKE/remotes/o__app.git" "$T/clone"
+remote_head() { git --git-dir="$FAKE/remotes/o__app.git" rev-parse main; }
 rc=0
-team_checks_read "$T/clone" '[]' "$T/out.json" origin/HEAD 2>"$T/read.err" || rc=$?
+team_checks_read o/app "$(remote_head)" '[]' "$T/out.json" 2>"$T/read.err" || rc=$?
 check "read: a valid file exits 0" eq "$rc" 0
 check "read: writes the normalised file" eq "$(jq -r '.declared' "$T/out.json")" true
 git clone -q "$FAKE/remotes/o__app.git" "$T/clone2"
 git -C "$T/clone2" rm -q .claude/team.json
 git -C "$T/clone2" commit -q -m rm
 git -C "$T/clone2" push -q origin HEAD:main
-git -C "$T/clone" fetch -q origin
 rc=0
-team_checks_read "$T/clone" '[]' "$T/out2.json" origin/HEAD 2>"$T/read.err" || rc=$?
+team_checks_read o/app "$(remote_head)" '[]' "$T/out2.json" 2>"$T/read.err" || rc=$?
 check "read: an absent file exits 3" eq "$rc" 3
 check "read: an absent file writes a not-declared copy" eq "$(jq -r '.declared' "$T/out2.json")" false
+: >"$FAKE/gh/fail_contents"
 rc=0
-mkdir "$T/empty"
-git init -q "$T/empty/r"
-team_checks_read "$T/empty/r" '[]' "$T/out3.json" origin/HEAD 2>"$T/read.err" || rc=$?
-check "read: a clone with no default branch exits 2, never 'absent'" eq "$rc" 2
-check "read: and says why" has "$(cat "$T/read.err")" 'default branch'
+team_checks_read o/app "$(remote_head)" '[]' "$T/out3.json" 2>"$T/read.err" || rc=$?
+check "read: a GitHub error exits 2, never 'absent'" eq "$rc" 2
+check "read: and says why" has "$(cat "$T/read.err")" 'cannot read .claude/team.json from GitHub'
 check "read: and leaves no stale copy" test ! -e "$T/out3.json"
+mv "$FAKE/gh/fail_contents" "$FAKE/gh/fail_contents.off"
+git clone -q "$FAKE/remotes/o__app.git" "$T/clone3"
+mkdir -p "$T/clone3/.claude/team.json"
+printf x >"$T/clone3/.claude/team.json/y"
+git -C "$T/clone3" add -A
+git -C "$T/clone3" commit -q -m dir
+git -C "$T/clone3" push -q origin HEAD:main
+rc=0
+team_checks_read o/app "$(remote_head)" '[]' "$T/out4.json" 2>"$T/read.err" || rc=$?
+check "read: a directory at the path is refused" eq "$rc" 1
+check "read: and says the file is invalid" has "$(cat "$T/read.err")" 'invalid .claude/team.json:'
 
 echo "-- hooks: pre-commit"
 fx_new_env
