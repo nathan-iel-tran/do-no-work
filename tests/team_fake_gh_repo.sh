@@ -1,5 +1,4 @@
 #!/bin/bash
-# Sourced by the fake gh scripts of the team suites. Needs $FAKE, $G (the fake gh state dir) and die().
 
 fake_repo_dir() { printf '%s/remotes/o__%s.git' "$FAKE" "$1"; }
 
