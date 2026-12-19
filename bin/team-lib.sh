@@ -1725,7 +1725,8 @@ _team_git_run() {
   done
   env -i "${e[@]}" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1 GIT_TERMINAL_PROMPT=0 \
     git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c "protocol.file.allow=$proto" -c protocol.ext.allow=never \
-    -c credential.helper= -c core.askPass= -c safe.bareRepository=explicit -c core.commitGraph=false "$@"
+    -c credential.helper= -c core.askPass= -c safe.bareRepository=explicit -c core.commitGraph=false \
+    -c diff.ignoreSubmodules=all -c submodule.recurse=false "$@"
 }
 
 _team_github_url_ok() {
@@ -1789,6 +1790,18 @@ _team_git_dotgit_ok() {
   done
   if [ -L "$dir/.git/config" ] || [ ! -f "$dir/.git/config" ] || [ -L "$dir/.git/HEAD" ] || [ ! -f "$dir/.git/HEAD" ]; then
     echo "team: git: refusing git: .git/config or .git/HEAD is not a regular file" >&2
+    return 1
+  fi
+}
+
+_team_git_nested_ok() {
+  local found
+  found="$(find "$1" -path "$1/.git" -prune -o -name .git -print)" || {
+    echo "team: git: refusing git: cannot scan $1 for nested repositories" >&2
+    return 1
+  }
+  if [ -n "$found" ]; then
+    echo "team: git: refusing git: nested repository under the work tree: $(printf '%s\n' "$found" | head -n 1)" >&2
     return 1
   fi
 }
@@ -1886,6 +1899,7 @@ _team_git_local_ok() {
   shift
   for word in "$@"; do
     case "$word" in
+      --conflict | --conflict=* | --reflog) ;;
       -c | -x | --conf* | --upl* | --rec* | --exe* | --ext* | --tem* | --ref* | --out* | --tex* | --git-dir* | --work-tree* | --super* | --no-index) echo "team: git: refusing git: option $word is not allowed" >&2; return 1 ;;
     esac
   done
@@ -1915,7 +1929,7 @@ team_git_trusted() {
     (cd "$canon" && _team_git_run never -c "$_TEAM_GIT_HELPER" "$@")
     return
   fi
-  _team_git_dotgit_ok "$canon" && _team_git_config_ok "$canon" && _team_git_gitlink_ok "$canon" || return 1
+  _team_git_dotgit_ok "$canon" && _team_git_config_ok "$canon" && _team_git_gitlink_ok "$canon" && _team_git_nested_ok "$canon" || return 1
   case "$_TEAM_GIT_NET_CMDS" in
     *" $sub "*)
       _team_git_net_ok "$canon" "$sub" "${@:2}" || return 1
