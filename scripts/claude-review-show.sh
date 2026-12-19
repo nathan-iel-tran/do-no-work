@@ -49,7 +49,7 @@ changed=$(cr_git_isolated diff --name-only --no-renames "$base...$head") || die 
 require_changed_path() {
   [ "${1#-}" = "$1" ] || die "options are not accepted: $1"
   case "$1" in *$'\n'*) die "not a file this pull request changes: a path with a newline" ;; esac
-  printf '%s\n' "$changed" | grep -Fxq -- "$1" || die "not a file this pull request changes: $1"
+  grep -Fxq -- "$1" <<<"$changed" || die "not a file this pull request changes: $1"
 }
 
 CHUNK_JQ=$(

@@ -124,8 +124,8 @@ report() {
 tsc_run() {
   local dir="$1" tsc="$2" info="$3" out="$4" raw rc=0
   raw=$(cd "$dir" && "$tsc" --noEmit --incremental --tsBuildInfoFile "$info" -p . --pretty false 2>&1) || rc=$?
-  if [ "$rc" -gt 2 ] || { [ "$rc" -ne 0 ] && ! printf '%s\n' "$raw" | grep -q 'error TS[0-9]'; }; then
-    TSC_CRASH="exit $rc: $(printf '%s\n' "$raw" | head -n 1)"
+  if [ "$rc" -gt 2 ] || { [ "$rc" -ne 0 ] && ! grep -q 'error TS[0-9]' <<<"$raw"; }; then
+    TSC_CRASH="exit $rc: $(awk 'NR == 1' <<<"$raw")"
     : > "$out"
     return 1
   fi

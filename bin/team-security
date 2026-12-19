@@ -127,7 +127,7 @@ parse_args() {
       -*) die_usage "unknown flag: $1" ;;
       *)
         [ -z "$ONLY_REPO" ] || die_usage "unexpected argument: $1"
-        printf '%s' "$1" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || die_usage "not an owner/repo: $1"
+        grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' <<<"$1" || die_usage "not an owner/repo: $1"
         ONLY_REPO="$1"
         ;;
     esac
