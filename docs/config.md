@@ -239,6 +239,7 @@ Settings for the [software team](team.md). Lives in your private config director
 | `memory_index`, `daily_log` | empty | Files the chief hook reads and the librarian appends to; `~/` is expanded |
 | `chief_answers` | `true` | The chief of staff answers engineer questions first and escalates only what it cannot or must not settle. `false` restores the old flow: every question goes to you; see [Questions](team.md#day-to-day) |
 | `chief_answer_seconds` | `300` | Wall-clock cap for one chief answer pass, separate from `max_run_minutes`; a pass that runs over is killed and the question is escalated |
+| `roles` | `{}` | Extra engineer roles chosen by an `role:<name>` issue label: `{agent, label, allowed_tools?, mcp_servers?, proof?}` per role; `eng` is implicit. See [Engineer roles](team.md#engineer-roles) |
 | `reindex_command` | empty | Run by the librarian after a push, with `bash -c` |
 | `knowledge` | all empty | The chief's notes: `read_paths`, `write_paths`, `staging_file`, `search_mcp`, `after_write`; see below and [Knowledge](team.md#knowledge) |
 | `stale_after_days` | `90` | Lessons older than this since `last_verified` are flagged `stale: true` |
@@ -256,6 +257,18 @@ Settings for the [software team](team.md). Lives in your private config director
 - Unknown keys, wrong types and bad JSON exit 2 with `team: config: <reason>`.
 - A missing file exits 2 with a pointer to `examples/team/`.
 - `examples/team/` uses `example-owner` placeholders only.
+
+#### `security`
+
+Optional object in `config.json` for [`team-security`](scripts.md#team-security). Unknown keys and wrong types exit 2 with `team: config: security.<key> ...`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `report_dir` | `security` | Directory inside the private config repo for `<date>.md` reports of public repos; relative, no `..` |
+| `semgrep_rules` | `""` | Absolute or `~/` path to a local semgrep ruleset; empty means semgrep is reported `not configured` |
+| `history_commits` | `200` | Commits of history cloned and scanned by gitleaks (1 to 5000) |
+| `scan_timeout_seconds` | `300` | Limit for the clone and for each scanner run (1 to 86400) |
+| `model_timeout_seconds` | `900` | Limit for the model pass of one repo (1 to 86400) |
 
 #### `miner.json`
 
