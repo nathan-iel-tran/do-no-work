@@ -102,9 +102,9 @@ case "${pos[0]:-}" in
         k="$(gq owner)__$(gq name)__$(gq number)"
         jq -c '{data: {repository: {issue: {title, body, lastEditedAt: (.lastEditedAt // null)}}}}' "$G/issues/$k.json" || die "gh: Could not resolve to an issue"
         ;;
-      repos/*/commits/HEAD)
+      repos/*/commits/*)
         [ ! -f "$G/api_fail" ] || die "gh: HTTP 502"
-        git --git-dir="$FAKE/remotes/$(fk "$(printf '%s' "$path" | cut -d/ -f2-3)").git" rev-parse HEAD
+        git --git-dir="$FAKE/remotes/$(fk "$(printf '%s' "$path" | cut -d/ -f2-3)").git" rev-parse --verify "${path##*/}^{commit}" || die "gh: Not Found (HTTP 404)"
         ;;
       repos/*/contents/*)
         [ ! -f "$G/api_fail" ] || die "gh: HTTP 502"
@@ -556,6 +556,18 @@ check "sha: the cache's origin/main was moved by the engineer" file_has POISONED
 check "sha: a moved origin/HEAD and a replace object do not reach the pass" lacks "$(chief_stdin)" 'POISONED-RULES-MARKER'
 check "sha: the pass holds GitHub's CLAUDE.md" fenced_has 'REPO-RULES-MARKER'
 check "sha: the rules came through the contents API" has "$(calls)" 'api repos/o/app/contents/CLAUDE.md?ref='
+
+echo "-- chief answers: repo without CLAUDE.md"
+new_env
+export FAKE_CLAUDE_MODE=ask-then-hold FAKE_QUESTION='Keep the old column order?'
+git clone -q "$FAKE/remotes/o__app.git" "$T/nomd"
+git -C "$T/nomd" rm -q CLAUDE.md
+git -C "$T/nomd" commit -q -m "drop rules"
+git -C "$T/nomd" push -q origin HEAD
+trusted_issue o/app 1 ready "Export" "ISSUE-BODY-MARKER add an export"
+ask_round
+check "missing: the pass still runs" eq "$(nclaude chief-answer)" 1
+check "missing: the pass is told there is no CLAUDE.md" fenced_has 'the repo has no CLAUDE.md on its default branch'
 
 echo "-- chief answers: rules API error"
 new_env

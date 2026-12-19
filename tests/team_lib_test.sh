@@ -714,11 +714,19 @@ if [ -f "$FGH/fail" ]; then
 fi
 case "$2" in
   repos/*/commits/HEAD) cat "$FGH/sha" ;;
+  repos/*/commits/*)
+    c="${2##*/}"
+    if [ -d "$FGH/contents/$c" ]; then echo "$c"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
+    ;;
   repos/*/contents/*)
     p="${2#*/contents/}"
     ref="${p##*ref=}"
     p="${p%%\?*}"
     f="$FGH/contents/$ref/$(printf '%s' "$p" | tr / _)"
+    if [ -f "$f.raw" ]; then
+      cat "$f.raw"
+      exit 0
+    fi
     if [ ! -f "$f" ]; then
       echo "gh: Not Found (HTTP 404)" >&2
       exit 1
@@ -777,6 +785,17 @@ check "read: a missing file prints nothing" eq "$OUT" ""
 check "read: a missing file says missing" has "$ERR" "missing"
 printf 'rules one\nsecond line\n' >"$FGH/contents/$SHA1/CLAUDE.md"
 fgh_reset
+run team_read_trusted o/r CLAUDE.md cccccccccccccccccccccccccccccccccccccccc
+check "read: a 404 for an unknown sha is an error, not a missing file" eq "$RC" 1
+check "read: the unknown sha is reported" has "$ERR" "cannot confirm"
+printf '[{"type":"file","name":"x"}]\n' >"$FGH/contents/$SHA1/dirx.raw"
+run team_read_trusted o/r dirx "$SHA1"
+check "read: a directory listing is not a file" eq "$RC" 1
+check "read: a directory listing says unreadable" has "$ERR" "not a readable file"
+printf '{"type":"file","encoding":"none","content":""}\n' >"$FGH/contents/$SHA1/big.raw"
+run team_read_trusted o/r big "$SHA1"
+check "read: an unencoded large file is not a file" eq "$RC" 1
+fgh_reset
 echo "not-a-sha" >"$FGH/sha"
 run team_read_trusted o/r CLAUDE.md
 check "read: a garbage resolved sha fails" eq "$RC" 1
@@ -790,6 +809,8 @@ check "read: a path with .. is refused" rc_is 2 team_read_trusted o/r ../etc/pas
 check "read: an absolute path is refused" rc_is 2 team_read_trusted o/r /CLAUDE.md "$SHA1"
 check "read: a query in the path is refused" rc_is 2 team_read_trusted o/r 'CLAUDE.md?ref=x' "$SHA1"
 check "read: a bad repo is refused" rc_is 2 team_read_trusted "o/r/x" CLAUDE.md "$SHA1"
+check "read: a dotdot repo is refused" rc_is 2 team_read_trusted "o/.." CLAUDE.md "$SHA1"
+check "read: a dot owner is refused" rc_is 2 team_read_trusted "./r" CLAUDE.md "$SHA1"
 check "read: a short sha is refused" rc_is 2 team_read_trusted o/r CLAUDE.md abc123
 check "read: a branch name is refused" rc_is 2 team_read_trusted o/r CLAUDE.md main
 check "read: refusals made no gh call" eq "$(fgh_calls)" ""

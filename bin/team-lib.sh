@@ -1577,7 +1577,8 @@ _team_repo_ok() {
   local owner="${1%%/*}" name="${1#*/}"
   case "$1" in */*) ;; *) return 1 ;; esac
   case "$owner$name" in '' | *[!A-Za-z0-9._-]*) return 1 ;; esac
-  [ -n "$owner" ] && [ -n "$name" ]
+  [ -n "$owner" ] && [ -n "$name" ] || return 1
+  case "$owner/$name" in . | .. | ./* | ../* | */. | */..) return 1 ;; esac
 }
 
 _team_trusted_path_ok() {
@@ -1599,6 +1600,18 @@ _team_default_sha() {
   printf '%s\n' "$out"
 }
 
+_team_sha_visible() {
+  local out
+  out="$(gh api "repos/$1/commits/$2" --jq .sha 2>&1)" || {
+    echo "team: trusted read: cannot confirm $2 exists in $1: $out" >&2
+    return 1
+  }
+  [ "$out" = "$2" ] || {
+    echo "team: trusted read: $2 did not resolve in $1" >&2
+    return 1
+  }
+}
+
 team_read_trusted() {
   local repo="${1:-}" path="${2:-}" sha="${3:-}" out rc=0
   _team_repo_ok "$repo" || { _team_usage "trusted read: bad repo '$repo'"; return; }
@@ -1613,6 +1626,7 @@ team_read_trusted() {
   if [ "$rc" -ne 0 ]; then
     case "$out" in
       *"Not Found (HTTP 404)"*)
+        _team_sha_visible "$repo" "$sha" || return 1
         echo "team: trusted read: $repo:$path is missing at $sha" >&2
         return 3
         ;;
