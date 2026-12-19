@@ -70,6 +70,8 @@ check "deny_repos defaults to empty" eq "$(team_cfg '.deny_repos | length')" 0
 check "eng_allowed_tools defaults to empty" eq "$(team_cfg '.eng_allowed_tools | length')" 0
 check "eng_env defaults to empty" eq "$(team_cfg '.eng_env | length')" 0
 check "allow_unsandboxed_checks defaults to false" eq "$(team_cfg '.allow_unsandboxed_checks')" false
+check "eng_sandbox_domains defaults to empty" eq "$(team_cfg '.eng_sandbox_domains | length')" 0
+check "eng_sandbox_allow_read defaults to empty" eq "$(team_cfg '.eng_sandbox_allow_read | length')" 0
 check "memory_index defaults to empty" eq "$(team_cfg .memory_index)" ""
 check "allow_topic defaults to empty" eq "$(team_cfg .allow_topic)" ""
 check "reindex_command defaults to empty" eq "$(team_cfg .reindex_command)" ""
@@ -140,6 +142,18 @@ reject "eng_env star in the middle" "$(patch '.eng_env = ["A*B"]')" eng_env
 reject "eng_env empty string" "$(patch '.eng_env = [""]')" eng_env
 reject "allow_unsandboxed_checks string" "$(patch '.allow_unsandboxed_checks = "yes"')" allow_unsandboxed_checks
 reject "allow_unsandboxed_checks number" "$(patch '.allow_unsandboxed_checks = 1')" allow_unsandboxed_checks
+reject "eng_sandbox_domains string" "$(patch '.eng_sandbox_domains = "a.com"')" eng_sandbox_domains
+reject "eng_sandbox_domains with a scheme" "$(patch '.eng_sandbox_domains = ["https://a.com"]')" eng_sandbox_domains
+reject "eng_sandbox_domains with a path" "$(patch '.eng_sandbox_domains = ["a.com/x"]')" eng_sandbox_domains
+reject "eng_sandbox_domains lone star" "$(patch '.eng_sandbox_domains = ["*"]')" eng_sandbox_domains
+reject "eng_sandbox_domains with a space" "$(patch '.eng_sandbox_domains = ["a b.com"]')" eng_sandbox_domains
+reject "eng_sandbox_allow_read relative" "$(patch '.eng_sandbox_allow_read = ["foo/bar"]')" eng_sandbox_allow_read
+reject "eng_sandbox_allow_read number" "$(patch '.eng_sandbox_allow_read = [1]')" eng_sandbox_allow_read
+reject "eng_sandbox_allow_read with a space" "$(patch '.eng_sandbox_allow_read = ["~/a b"]')" eng_sandbox_allow_read
+load_ok "$(patch '.eng_sandbox_domains = ["registry.example.com", "*.corp.example"] | .eng_sandbox_allow_read = ["~/.npmrc", "/opt/creds"]')"
+check "eng_sandbox_domains accepts hosts and wildcard hosts" eq "$(team_cfg '.eng_sandbox_domains | join(" ")')" 'registry.example.com *.corp.example'
+# shellcheck disable=SC2088 # the config holds the literal ~/ prefix
+check "eng_sandbox_allow_read accepts home and absolute paths" eq "$(team_cfg '.eng_sandbox_allow_read | join(" ")')" '~/.npmrc /opt/creds'
 load_ok "$(patch '.allow_unsandboxed_checks = true')"
 check "allow_unsandboxed_checks accepts true" eq "$(team_cfg '.allow_unsandboxed_checks')" true
 load_ok "$(patch '.eng_env = ["GH_TOKEN","FAKE*","HTTPS_PROXY"]')"

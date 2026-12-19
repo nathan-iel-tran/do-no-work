@@ -211,6 +211,10 @@ After a run ends with result `pr` and the Lessons check passes, `team-dispatch` 
 - **WHEN** `bwrap` works on the host
 - **THEN** the checks run under it, each existing credential file is empty and each credential directory empty inside, the record says `sandbox` `bwrap`, and on WSL `/mnt` is empty too
 
+#### Scenario: Seatbelt on macOS
+- **WHEN** the host is macOS and `sandbox-exec` works
+- **THEN** the checks run under `sandbox-exec -f <profile>`, the profile denies writes outside the worktree, the scratch home, the run's cache and the temporary directories, denies reads and writes of each existing credential path, and the record says `sandbox` `seatbelt`
+
 #### Scenario: No sandbox fails closed
 - **WHEN** no sandbox works and `allow_unsandboxed_checks` is not set
 - **THEN** no check runs and the PR code never executes, the run ends `blocked` with a reason that starts `no sandbox`, the issue has `needs-human`, and the PR comment names `allow_unsandboxed_checks`
@@ -239,6 +243,33 @@ After a run ends with result `pr` and the Lessons check passes, `team-dispatch` 
 - **WHEN** the run has no declared checks
 - **THEN** only the comment check runs and the record says `no declared checks`
 
+
+### Requirement: Engineer runs in a sandbox
+The engineer SHALL run with Claude Code's Bash sandbox turned on and shall not start when no sandbox works, unless the owner config sets `allow_unsandboxed_checks`.
+
+#### Scenario: Sandbox settings
+- **WHEN** a sandbox works and an engineer starts
+- **THEN** the per-run settings set `sandbox.enabled` and `sandbox.failIfUnavailable` to true and `sandbox.allowUnsandboxedCommands` and `sandbox.autoAllowBashIfSandboxed` to false, `denyRead` lists each credential file and directory (and `/mnt` on WSL2), `allowRead` holds `~/.config/gh` and `~/.config/git`, the network allows the git host and the package registries, `Read` deny rules cover the same paths, and the record says `sandbox.engineer` is `claude`
+
+#### Scenario: Owner extends the sandbox
+- **WHEN** the owner config sets `eng_sandbox_domains` and `eng_sandbox_allow_read`
+- **THEN** the domains join the network allowlist, an exact read grant leaves `denyRead` and the `Read` deny rules, and a grant under a hidden directory keeps the directory hidden
+
+#### Scenario: Git files the sandbox protects
+- **WHEN** an engineer starts in a worktree
+- **THEN** the shared `.git/config`, `.git/hooks` and the worktree's `config.worktree` are in `denyWrite` while the shared git directory is in `allowWrite`
+
+#### Scenario: Per-run caches for the engineer
+- **WHEN** the engineer starts sandboxed
+- **THEN** its Go, npm, uv, pip, cargo, pre-commit and XDG cache variables point under `<state>/cache/<run>`, the owner's caches are not named, and `HOME` is the owner's
+
+#### Scenario: Engineer without a sandbox
+- **WHEN** no sandbox works for the engineer (no `bwrap` or no `socat` on Linux, no working `sandbox-exec` on macOS) and `allow_unsandboxed_checks` is not set
+- **THEN** no worktree is created and no engineer starts, the run ends `blocked` with a reason that starts `no sandbox for the engineer`, and the issue has `needs-human`
+
+#### Scenario: Engineer opt-in
+- **WHEN** no sandbox works and the owner config sets `allow_unsandboxed_checks`
+- **THEN** the engineer starts, its settings have no `sandbox` block, the record says `sandbox.engineer` is `none`, the `Read` deny rules stay, and the log says why
 
 ### Requirement: Built-in comment check
 The proof gate SHALL always run the fleet comment checker (`scripts/check-comments.sh` and `scripts/comment-scan.awk` of `nathan-iel-tran/.github`) at the commit this repo's `.github/workflows/comment-check.yml` pins, against the default branch ref and the worktree HEAD, as the check named `comments`. The files SHALL be fetched with `gh api` at that commit, cached under `$TEAM_STATE_DIR/comment-check/<commit>/` and reused. A repo's `.claude/team.json` SHALL NOT be able to disable it or give it patterns, and a check named `comments` in `team.json` SHALL be rejected. A fetch failure SHALL fail the gate with the error and never pass it.

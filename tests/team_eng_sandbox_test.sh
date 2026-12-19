@@ -1,0 +1,143 @@
+#!/bin/bash
+# shellcheck disable=SC2016,SC2088 # bash -c scripts hold literal dollar signs; the settings hold literal ~/ paths
+set -euo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=tests/team_checks_fixture.sh
+. "$REPO/tests/team_checks_fixture.sh"
+fx_init
+
+KEY=o__app__1
+sget() { jq -r "$1" "$TEAM_STATE_DIR/runs/o__app__1.settings"; }
+sjson() { jq -c "$1" "$TEAM_STATE_DIR/runs/o__app__1.settings"; }
+has_in() { jq -e --arg v "$2" "$1 | index(\$v) != null" "$TEAM_STATE_DIR/runs/o__app__1.settings" >/dev/null; }
+no_in() { ! has_in "$@"; }
+labels_of() { jq -r '[.labels[].name] | sort | join(",")' "$FAKE/gh/issues/$KEY.json"; }
+cachedir() { printf '%s/cache/%s' "$TEAM_STATE_DIR" "$KEY"; }
+strict_env() {
+  fx_new_env
+  fx_cfg 'del(.allow_unsandboxed_checks)'
+}
+HIDDEN_DIRS='.docker .kube .aws .ssh .gnupg .password-store .config .claude .local/share/keyrings'
+HIDDEN_FILES='.netrc .git-credentials .npmrc .pypirc'
+
+echo "-- Linux: the engineer runs under Claude Code's Bash sandbox"
+strict_env
+: >"$TMPDIR/bwrap.on"
+export GOMODCACHE="$T/owner-gomod"
+fx_run
+unset GOMODCACHE
+check "the engineer started" eq "$(nclaude)" 1
+check "sandbox on" eq "$(sget '.sandbox.enabled')" true
+check "the run refuses to start without a working sandbox" eq "$(sget '.sandbox.failIfUnavailable')" true
+check "no unsandboxed retry" eq "$(sget '.sandbox.allowUnsandboxedCommands')" false
+check "regular permissions: the allowlist still decides" eq "$(sget '.sandbox.autoAllowBashIfSandboxed')" false
+check "no excluded commands" eq "$(sget '.sandbox | has("excludedCommands")')" false
+check "the filesystem layer is not disabled" eq "$(sget '.sandbox.filesystem | has("disabled")')" false
+check "the credentials preset is not turned off" eq "$(sget '.sandbox | has("credentials")')" false
+for d in $HIDDEN_DIRS $HIDDEN_FILES; do
+  check "denyRead has ~/$d" has_in '.sandbox.filesystem.denyRead' "~/$d"
+done
+check "no /mnt outside WSL" no_in '.sandbox.filesystem.denyRead' /mnt
+check "gh's own config stays readable" has_in '.sandbox.filesystem.allowRead' '~/.config/gh'
+check "git's own config stays readable" has_in '.sandbox.filesystem.allowRead' '~/.config/git'
+check "the run's cache directory is writable" has_in '.sandbox.filesystem.allowWrite' "$(cachedir)"
+common="$(git -C "$(wt1)" rev-parse --path-format=absolute --git-common-dir)"
+check "the shared .git directory is writable for commits" has_in '.sandbox.filesystem.allowWrite' "$common"
+check "the run directory is writable for the sandboxed shell" has_in '.sandbox.filesystem.allowWrite' "$TEAM_STATE_DIR/runs/o__app__1.io"
+check "its config file is not writable" has_in '.sandbox.filesystem.denyWrite' "$common/config"
+check "its hooks directory is not writable" has_in '.sandbox.filesystem.denyWrite' "$common/hooks"
+check "the per-worktree config is not writable" has_in '.sandbox.filesystem.denyWrite' "$(git -C "$(wt1)" rev-parse --absolute-git-dir)/config.worktree"
+for dom in github.com api.github.com registry.npmjs.org proxy.golang.org pypi.org; do
+  check "the network allows $dom" has_in '.sandbox.network.allowedDomains' "$dom"
+done
+check "no wildcard host for everything" no_in '.sandbox.network.allowedDomains' '*'
+check "the Read tool is denied the credential directories" has_in '.permissions.deny' 'Read(~/.ssh/**)'
+check "the Read tool is denied the credential files" has_in '.permissions.deny' 'Read(~/.netrc)'
+check "the Read tool is denied Claude's own login file" has_in '.permissions.deny' 'Read(~/.claude/.credentials.json)'
+check "the Bash deny rules are kept" has_in '.permissions.deny' 'Bash(git push --force:*)'
+check "gh's config is not blocked for the Read tool by a deny rule" no_in '.permissions.deny' 'Read(~/.config/**)'
+check "the context hook is kept" eq "$(sget '.hooks.PostToolUse | length')" 1
+check "the record says the engineer is sandboxed" eq "$(rec $KEY '.sandbox.engineer')" claude
+env_file="$(claude_file fullenv)"
+check "caches are per run: Go modules" has "$(cat "$env_file")" "GOMODCACHE=$(cachedir)/gomod"
+check "caches are per run: npm" has "$(cat "$env_file")" "npm_config_cache=$(cachedir)/npm"
+check "the owner's Go cache is not passed" lacks "$(cat "$env_file")" "$T/owner-gomod"
+check "the engineer keeps the real HOME" has "$(cat "$env_file")" "HOME=$T/home"
+check "the cache directory exists" test -d "$(cachedir)"
+
+echo "-- the owner extends the sandbox"
+strict_env
+fx_cfg 'del(.allow_unsandboxed_checks) | . + {eng_sandbox_domains: ["registry.example.com", "*.corp.example"], eng_sandbox_allow_read: ["~/.npmrc", "~/.config/corp"]}'
+: >"$TMPDIR/bwrap.on"
+fx_run
+check "an owner domain is allowed" has_in '.sandbox.network.allowedDomains' registry.example.com
+check "an owner wildcard domain is allowed" has_in '.sandbox.network.allowedDomains' '*.corp.example'
+check "the built-in domains stay" has_in '.sandbox.network.allowedDomains' github.com
+check "an owner read grant is added" has_in '.sandbox.filesystem.allowRead' '~/.npmrc'
+check "an exact owner grant leaves the denyRead list" no_in '.sandbox.filesystem.denyRead' '~/.npmrc'
+check "and the Read deny rule" no_in '.permissions.deny' 'Read(~/.npmrc)'
+check "other credential files stay hidden" has_in '.sandbox.filesystem.denyRead' '~/.netrc'
+check "a sub-path grant keeps its parent hidden" has_in '.sandbox.filesystem.denyRead' '~/.config'
+
+echo "-- WSL: /mnt is hidden from the engineer too"
+strict_env
+: >"$TMPDIR/bwrap.on"
+WSL_DISTRO_NAME=Ubuntu fx_run
+check "wsl: /mnt is in denyRead" has_in '.sandbox.filesystem.denyRead' /mnt
+
+echo "-- no sandbox: the engineer does not start"
+strict_env
+fx_run
+check "closed: no engineer" eq "$(nclaude)" 0
+check "closed: blocked" eq "$(rec $KEY '.status')" blocked
+check "closed: the reason says no sandbox" has "$(rec $KEY '.reason')" 'no sandbox'
+check "closed: the reason names the opt-in" has "$(rec $KEY '.reason')" 'allow_unsandboxed_checks'
+check "closed: needs-human" has "$(labels_of)" needs-human
+check "closed: claimed:eng is released" lacks "$(labels_of)" claimed:eng
+check "closed: no worktree was created" test ! -e "$(wt1)"
+
+echo "-- the owner opt-in runs the engineer unsandboxed"
+fx_new_env
+fx_run
+check "opt-in: the engineer started" eq "$(nclaude)" 1
+check "opt-in: the settings have no sandbox block" eq "$(sget 'has("sandbox")')" false
+check "opt-in: the record says none" eq "$(rec $KEY '.sandbox.engineer')" none
+check "opt-in: the owner's caches are left alone" lacks "$(cat "$(claude_file fullenv)")" "GOMODCACHE=$(cachedir)"
+check "opt-in: the deny rules and the Read denies are still there" has_in '.permissions.deny' 'Read(~/.ssh/**)'
+check "opt-in: the log says why" has "$(errall)" 'allow_unsandboxed_checks'
+
+echo "-- macOS: sandbox-exec"
+strict_env
+: >"$TMPDIR/uname.darwin"
+: >"$TMPDIR/sbx.on"
+fx_run
+check "macos: the engineer started" eq "$(nclaude)" 1
+check "macos: sandbox on" eq "$(sget '.sandbox.enabled')" true
+check "macos: no socat needed" eq "$(rec $KEY '.sandbox.engineer')" claude
+strict_env
+: >"$TMPDIR/uname.darwin"
+fx_run
+check "macos without a working sandbox-exec: closed" has "$(rec $KEY '.reason')" 'sandbox-exec'
+check "macos without sandbox-exec: no engineer" eq "$(nclaude)" 0
+
+echo "-- the probe"
+# shellcheck source=bin/team-lib.sh
+. "$REPO/bin/team-lib.sh"
+bare="$TMP/bare"
+mkdir -p "$bare"
+for tool in uname tr cut true; do ln -sf "$(type -P "$tool")" "$bare/$tool"; done
+cp "$FAKEBIN/bwrap" "$bare/bwrap"
+export TMPDIR="$TMP"
+: >"$TMP/bwrap.on"
+TEAM_SANDBOX_KIND=""
+PATH="$bare" team_claude_sandbox_probe || true
+check "bwrap without socat: not usable for the engineer" eq "$TEAM_SANDBOX_KIND" bwrap
+check "bwrap without socat: the reason names socat" has "$TEAM_CLAUDE_SANDBOX_WHY" socat
+cp "$FAKEBIN/socat" "$bare/socat"
+TEAM_SANDBOX_KIND=""
+PATH="$bare" team_claude_sandbox_probe
+check "bwrap with socat: usable" eq "$TEAM_SANDBOX_KIND" bwrap
+
+echo
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]
