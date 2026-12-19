@@ -961,6 +961,36 @@ check "refuse: an index holding a gitlink exits 1" eq "$RC" 1
 check "refuse: the gitlink refusal says why" has "$ERR" "the index holds a gitlink"
 check "refuse: a gitlink never reached status" lacks "$(gcalls)" "[status]"
 check "refuse: the nested repo's filter never ran" test ! -e "$TMP/canary"
+d="$TMP/host/nested"
+mk_repo "$d"
+"$REAL_GIT" -C "$d" commit -q --allow-empty -m init
+"$REAL_GIT" -C "$d" checkout -q -b team/k
+"$REAL_GIT" init -q -b main "$d/sub"
+"$REAL_GIT" -C "$d/sub" config filter.x.clean "$TMP/clean.sh"
+printf '* filter=x\n' >"$d/sub/.gitattributes"
+printf 'f\n' >"$d/sub/f"
+"$REAL_GIT" -C "$d/sub" -c user.name=t -c user.email=t@example.com add -A
+"$REAL_GIT" -C "$d/sub" -c user.name=t -c user.email=t@example.com commit -q -m s
+"$REAL_GIT" -C "$d" add sub
+"$REAL_GIT" -C "$d" -c user.name=t -c user.email=t@example.com commit -q -m gitlink
+"$REAL_GIT" -C "$d" checkout -q -
+printf 'g\n' >"$d/sub/f"
+rm -f "$TMP/canary"
+greset
+run team_git_trusted -C "$d" checkout team/k
+check "refuse: a nested repo under the work tree exits 1" eq "$RC" 1
+check "refuse: a nested repo says nested" has "$ERR" "nested repository"
+check "refuse: the nested repo's filter never ran through checkout" test ! -e "$TMP/canary"
+check "refuse: the nested repo never reached checkout" lacks "$(gcalls)" "[checkout]"
+d="$TMP/host/headlink"
+mk_repo "$d"
+mv "$d/.git/HEAD" "$TMP/host/realhead"
+ln -s "$TMP/host/realhead" "$d/.git/HEAD"
+refuse "a symlinked .git/HEAD" "not a regular file" team_git_trusted -C "$d" status
+run team_git_trusted -C "$HG" checkout --conflict=merge HEAD
+check "local flags: --conflict= is not mistaken for --config" lacks "$ERR" "is not allowed"
+run team_git_trusted -C "$HG" log --reflog
+check "local flags: --reflog is not mistaken for --ref*" lacks "$ERR" "is not allowed"
 printf 'x' >"$TMP/afile"
 TEAM_STATE_DIR="$TMP/afile" refuse "a state dir that cannot be canonicalised" "refusing git in a run directory" team_git_trusted -C "$HG" status
 d="$TMP/host/cfgfifo"
