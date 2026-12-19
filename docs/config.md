@@ -234,7 +234,8 @@ Settings for the [software team](team.md). Lives in your private config director
 | `librarian_at` | `02:30` | Librarian time, local `HH:MM` |
 | `context_window_tokens`, `handoff_ratio` | `200000`, `0.6` | An engineer hands off at ratio times window |
 | `max_run_minutes` | `90` | A run past this is killed and recorded `failed` |
-| `eng_allowed_tools` | `[]` | Replaces the default `--allowedTools` list when non-empty. Keep `Bash(dnw-verify:*)` in a custom list or the engineer cannot make a [verify receipt](team.md#verify-receipts) |
+| `eng_allowed_tools` | `[]` | Replaces the default `--allowedTools` list when non-empty. Keep `Bash(dnw-verify:*)` in a custom list or the engineer cannot make a [verify receipt](team.md#verify-receipts). A repo's [`allow` rules and declared checks](team.md#checks-and-permissions) are added to whichever list is used |
+| `eng_env` | `[]` | Environment variable names the engineer receives from the dispatcher's environment, besides the built-in [allowlist](team.md#checks-and-permissions). Exact names, or a prefix with a trailing `*` (`CLAUDE_*`). Trusted: use it for `GH_TOKEN` or `SSH_AUTH_SOCK` when the host authenticates that way |
 | `memory_index`, `daily_log` | empty | Files the chief hook reads and the librarian appends to; `~/` is expanded |
 | `chief_answers` | `true` | The chief of staff answers engineer questions first and escalates only what it cannot or must not settle. `false` restores the old flow: every question goes to you; see [Questions](team.md#day-to-day) |
 | `chief_answer_seconds` | `300` | Wall-clock cap for one chief answer pass, separate from `max_run_minutes`; a pass that runs over is killed and the question is escalated |
