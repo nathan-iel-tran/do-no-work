@@ -118,6 +118,14 @@ handoff_with 'git config include.path /tmp/x'
 check "include: the run failed" eq "$(rec $KEY '.status')" failed
 handoff_with 'git config core.someUnknownKey 1'
 check "an unlisted core key: the run failed" eq "$(rec $KEY '.status')" failed
+handoff_with 'printf "[remote \"origin.url=x\"]\n\tuploadpack = touch %s\n" "$FAKE/marker2" >>"$(git rev-parse --git-common-dir)/config"'
+check "a subsection named like a key: the run failed" eq "$(rec $KEY '.status')" failed
+check "a subsection named like a key: the reason names it" has "$(rec $KEY '.reason')" 'origin.url=x.uploadpack'
+handoff_with 'printf "[branch \"a.remote=b\"]\n\tpushRemote = x\n" >>"$(git rev-parse --git-common-dir)/config"'
+check "a branch subsection holding an equals sign: the run failed" eq "$(rec $KEY '.status')" failed
+handoff_with 'printf "[core \"bare=1\"]\n\tfsmonitor = touch %s\n" "$FAKE/marker2" >>"$(git rev-parse --git-common-dir)/config"'
+check "a core subsection holding an equals sign: the run failed" eq "$(rec $KEY '.status')" failed
+check "no planted subsection command ran" test ! -e "$FAKE/marker2"
 unset FAKE_WIDE_JSON
 fx_new_env
 fx_remote_file o/app .claude/team.json '{"allow":["Bash(pnpm test:*)"]}'
@@ -145,6 +153,17 @@ tick --gc
 check "gc with a planted filter: the filter did not run" test ! -e "$FAKE/marker"
 check "gc with a planted filter: the worktree is left alone" test -d "$(wt1)"
 check "gc with a planted filter: the reason is logged" has "$(errall)" 'filter.x.clean'
+
+echo "-- trust: the fetch refuses the file protocol"
+fx_new_env
+fx_remote_file o/app .claude/team.json '{"allow":["Bash(pnpm test:*)"]}'
+saved_protocol="$GIT_ALLOW_PROTOCOL"
+unset GIT_ALLOW_PROTOCOL
+fx_run
+export GIT_ALLOW_PROTOCOL="$saved_protocol"
+check "file protocol: the run failed" eq "$(rec $KEY '.status')" failed
+check "file protocol: the fetch is what failed" has "$(rec $KEY '.reason')" 'fetch failed'
+check "file protocol: no engineer started" eq "$(nclaude)" 0
 
 echo "-- trust: a config planted between the check and the fetch is caught"
 fx_new_env
