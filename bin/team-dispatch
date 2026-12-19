@@ -1294,7 +1294,7 @@ prepare_worktree() {
   local repo="$1" wt="$2" clone="$REPOS/$1" msg
   prepare_clone "$repo" || return 1
   if [ -e "$wt" ]; then
-    git_cfg_check "$wt" || return 1
+    git_cfg_check "$clone" || return 1
     if ! msg="$(env "${GIT_HARD_ENV[@]}" "$SWR" "$wt" 2>&1)"; then
       FAIL_REASON="stale worktree cannot be removed: $(clean "$msg" 300)"
       return 1
