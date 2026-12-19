@@ -32,7 +32,7 @@ rule_matches() {
   esac
   return 1
 }
-DENY="$(sed -n "s/^DENY_RULES='\(.*\)'\$/\1/p" "$REPO/bin/team-dispatch")"
+DENY="$(sed -n "s/^DENY_RULES='\(.*\)'\$/\1/p" "$REPO/bin/team-lib.sh")"
 denied_one() {
   local cmd="$1" r
   while IFS= read -r r; do
