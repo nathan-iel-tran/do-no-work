@@ -553,7 +553,7 @@ ask_round
 check "sha: the cache's origin/main was moved by the engineer" file_has POISONED-RULES-MARKER <(git -C "$TEAM_STATE_DIR/repos/o/app" show refs/remotes/origin/main:CLAUDE.md)
 check "sha: a moved origin/HEAD and a replace object do not reach the pass" lacks "$(chief_stdin)" 'POISONED-RULES-MARKER'
 check "sha: the pass holds GitHub's CLAUDE.md" fenced_has 'REPO-RULES-MARKER'
-check "sha: the rules came through the contents API" has "$(calls)" 'repos/o/app/contents/CLAUDE.md?ref='
+check "sha: the rules came through the contents API" has "$(calls)" 'api -H Accept: application/vnd.github.raw+json repos/o/app/contents/CLAUDE.md?ref='
 
 echo "-- chief answers: repo without CLAUDE.md"
 new_env

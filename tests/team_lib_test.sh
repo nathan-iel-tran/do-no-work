@@ -756,6 +756,7 @@ run team_read_trusted o/r CLAUDE.md
 check "read: decodes the default-branch file" eq "$OUT" $'rules one\nsecond line'
 check "read: exits 0" eq "$RC" 0
 check "read: resolves the sha through gh api" has "$(fgh_calls)" "api repos/o/r/commits/HEAD"
+check "read: asks for the raw media type" has "$(fgh_calls)" "Accept: application/vnd.github.raw+json"
 check "read: reads contents at that sha" has "$(fgh_calls)" "repos/o/r/contents/CLAUDE.md?ref=$SHA1"
 fgh_reset
 run team_read_trusted o/r CLAUDE.md "$SHA2"
