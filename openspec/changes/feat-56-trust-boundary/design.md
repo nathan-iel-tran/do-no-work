@@ -1,151 +1,241 @@
 ## Context
 
-The team scripts run untrusted model processes. Each process reads text anyone can write (issue bodies, PR comments, repo files, dependencies) and, in the engineer roles, runs code from the repo it builds (`npm`, `npx`, `make`, tests). Today that process runs as the owner's user, with the owner's `HOME`, `gh` login and ssh keys. It writes inside a linked worktree of a clone cache that the host's own git commands use later. Every review round on feat-48, feat-50, feat-51 and feat-52 found a new path from "the model wrote X" to "the host trusted X". This change sets the boundary once.
+The team scripts run untrusted model processes. Each one reads text anyone can write: issue bodies, PR comments, repo files, dependencies. The engineer roles also run code from the repo they build (`npm`, `npx`, `make`, tests). Today that process runs as the owner's uid, with the owner's `HOME`, `gh` login and ssh keys. It writes inside a linked worktree of a clone cache that the host's own git commands use later. Every review round on feat-48, feat-50, feat-51 and feat-52 found a new path from "the model wrote X" to "the host trusted X". This change sets the boundary once.
 
-Evidence trail: [`research.md`](research.md) (sourced facts, the trust-point inventory, user-supplied facts, inference).
+Evidence: [`research.md`](research.md) holds the trust-point inventory (T1 to T20), the escape cases, sourced facts, user-supplied facts and inference.
 
-**Boundary statement.** A model run is untrusted from the moment it starts. The host (the dispatcher and the other `team-*` scripts, holding `gh`, ssh, `pass`-backed setup and the state directory) trusts exactly three things:
+**Boundary statement.** A model run is untrusted from the moment it starts. The host means the dispatcher and the other `team-*` scripts. It holds `gh`, the Claude credential and the state directory. It trusts exactly three things:
 
 1. GitHub, read through `gh api` at a commit sha the host resolved itself.
 2. Its own files, in directories no run can write.
-3. A run's hand-back (one git bundle, one `result.json`, named text files in the run directory), each read as untrusted data through a validator and never executed. Git never runs in a directory the run could write.
+3. A run's hand-back from `/out`: one git bundle, one `result.json`, one `pr-body.md` and optional PNG screenshots. The host copies each one out without following links, then validates the copy as untrusted data. The host never executes any of it, and never runs git in a directory a run could write.
+
+**Nothing in this change is a boundary until the runner group (group 5) lands.** Before that, the engineer is still the owner's uid, unsandboxed, with the owner's credentials. Groups 1 to 4 close specific host-side paths (trusted reads, own clones, host-side push checks). They do not stop a hostile run that holds the owner's `gh` token. Groups 4 and 5 should land back to back.
 
 ## Threat model
 
-What a run can write, and what the host trusts afterwards. This section is the template the new plan check requires (see the `software-team` delta).
+What a run can write, and what the host trusts afterwards. This table is the template that `openspec/config.yaml`'s new proposal rule asks for (D9).
 
 | A run can write | Today the host then | After this change |
 |---|---|---|
-| Its worktree's `.git` gitfile, and through `commondir` the shared clone's `config`, `hooks/`, `refs/`, `objects/info/alternates` | runs `git fetch` and `git worktree add` in the shared clone for the next issue (`bin/team-dispatch` `prepare_clone`, `prepare_worktree`), so a planted `core.fsmonitor`, `core.hooksPath` or hook runs with the owner's credentials | the run's clone is its own, made for it and never used by host git. The cache is never mounted into a run |
-| Files in its worktree | runs `safe-worktree-remove`, which runs `git status` and `git log` inside the worktree (`fsmonitor` fires) | the host deletes the run directory without running git in it |
-| Refs and replace objects in the shared clone | reads `CLAUDE.md` at `origin/HEAD` for the chief-answer pass (`bin/team-dispatch` `git show origin/HEAD:CLAUDE.md`); feat-48 read the allowlist from refs | reads both through `gh api .../contents?ref=<sha>` |
-| `$TEAM_STATE_DIR` (same uid, no sandbox) | feat-48 read a git-config baseline there | the state directory is not mounted into a run, and no policy is read from it |
-| Anything `HOME` can reach: `~/.config/gh`, `~/.ssh`, `~/.claude*` (agent memory), `~/.profile` | nothing to trust: the run already holds those credentials. It can apply `ready` or post an answer as the owner, which passes the label-actor check | the run has a throwaway `HOME`. Only the Claude token crosses in |
-| `result.json`, `pr-body.md`, `HANDOFF.md` in the run directory | parses `result.json` with `jq` and trusts the PR URL after a check | validates against a closed schema. The PR is opened by the host, so there is no URL to trust |
-| GitHub, through `git push` and `gh pr create` | n/a: the run does it | the run cannot. The host pushes the bundle's single branch from a fresh host-owned clone and opens the PR |
-| `.claude/settings.local.json`, `.mcp.json` in its tree; `package.json` scripts | the owner's user hooks (`stop-gate`, `auto-ff-pull`) run them unsandboxed; the reviewer pass and a resume load the project settings | every pass loads no settings sources (D6). The reviewer reads a host copy of the diff, not the run's tree |
-| Markdown that a host parser reads | fixed in feat-50 by asking GitHub's renderer | unchanged. The rule becomes general: ask GitHub, never a local parser |
-| A full or read-only temp directory | here-string hooks fail open (#108) | an escape case runs every hook with no writable temp directory |
+| Its worktree's `.git` gitfile, and through `commondir` the shared clone's `config`, `hooks/`, `refs/` and `objects/info/alternates` | runs `git fetch` and `git worktree add` in the shared clone for the next issue, so `core.fsmonitor`, `core.hooksPath` or a hook runs as the owner (T2) | each run has its own clone, seeded before it starts. The cache is never mounted. Existing caches are moved aside and re-cloned from GitHub (D2) |
+| Files in its worktree | runs `safe-worktree-remove`, which runs `git status` (fsmonitor fires) (T3) | deletes the run directory without running git in it |
+| Refs and replace objects | reads `CLAUDE.md` at `origin/HEAD` (T4). feat-48 read the allowlist from refs (T8) | reads both through `gh api` at a sha (D4) |
+| Anything `HOME` reaches: `~/.config/gh`, `~/.ssh`, `~/.claude*` (agent memory), `~/.profile`, `$TEAM_STATE_DIR` | nothing to check: the run already holds those credentials. It can apply `ready` or post an answer as the owner, which passes the label-actor check (T15, T17, T18) | the run has a throwaway `HOME` and sees none of these (D1) |
+| `.claude/settings.local.json`, `.mcp.json`, `package.json` scripts | the owner's user hooks run them unsandboxed. The reviewer pass and resumes load the project settings (T13, T14) | host passes take no setting sources. The reviewer gets the diff on stdin with no tools. Engineer runs take no setting sources inside the runner (D6) |
+| `/out` entries: symlinks, FIFOs, hardlinks, oversized files | n/a: today the run directory is shared and the host reads it by name (`result.json`) | the host reads `/out` only after the run's process tree is gone, with no-follow, regular-file-only, link-count-1 and size-capped copies (D3) |
+| Host inputs: `issue.md`, `answer.md`, `comments.md`, `checks.md` | written by the host into the run-writable run directory | written into a fresh host-owned `/in`, mounted read-only (D3) |
+| Commits on its branch, including `.github/workflows`, `CODEOWNERS` and `.claude/` | the run pushes them itself. A workflow with `on: push` runs with repo secrets on the owner's self-hosted runners | the host pushes only after its checks pass. Changes to CI and agent-config paths route to `needs-human` (D3) |
+| Commit messages, authors and secrets in commits | the owner's commit hooks (gitleaks, commit-msg, block-secrets) run in the run's process, which can bypass them | the host runs gitleaks and the commit-msg rules over `base..team/<key>`, and checks author and committer, before pushing (D3) |
+| PR title, body and result strings | the run opens the PR with its own text. `reason` is posted unneutralised (T16) | the host sets the title and body from neutralised text and adds its own `Fixes #n` (D3) |
+| Network | the owner's full network | CONNECT to port 443 on allowlisted package registries only. `github.com`, `api.github.com`, gists and `*.githubusercontent.com` are denied. The Claude API is reached only through a host forwarder (D1) |
+| Proxy log lines | n/a | treated as untrusted text: cleaned and fenced before any model or comment use (D1) |
+| Role `env` values and `mcp_servers` config | passed through | declared crossings (see below). Credential-looking names are refused |
+| A full temp directory | here-string hooks fail open (#108) | an escape case covers it |
+
+**Declared crossings into a run.** These go in on purpose, and are the only things that do:
+- The seeded clone at the base sha.
+- `/in` (fenced issue text, approved comments, later CI results).
+- `/run-config` (read-only): the settings file, the agent card, the hook scripts it names, and the declared skills.
+- Role `env` names, validated: a name that looks like a credential (`*TOKEN*`, `*KEY*`, `*SECRET*`, `*PASSWORD*`, `*_PAT`) is refused at config load.
+- Role `mcp_servers`. These run inside the runner. Their `env` entries follow the same refusal, and their `command` must resolve to a binary under the read-only binds.
+- With the OAuth fallback only (Open question 3): the Claude OAuth token.
 
 ## Goals / Non-Goals
 
-Goals: remove the class at the architecture level, so a reviewer checks a short list of crossings instead of every file read; work on the WSL laptop now and move unchanged to an always-on Linux dev VM with a container per run; one runner and one set of primitives every script must use; a CI suite that fails when any crossing regresses.
+Goals:
+- Remove the class at the architecture level, so a reviewer checks a short list of crossings instead of every file read.
+- Work on the WSL laptop now, with no `sudo`, and move to an always-on Linux dev VM with a container per run.
+- One runner and a few primitives that every script must use.
+- A CI suite that fails when any crossing regresses.
 
-Non-goals: see the proposal. No microVM now, no rootful Docker, no `sudo` in scripts, no settings-file edits, no guard-hook changes.
+Non-goals are listed in the proposal.
 
 ## Alternatives
 
-Ranked by how much of the class each one removes (architecture, then checks, then prose).
+Ranked by how much of the class each one removes. Architecture beats checks, and checks beat prose.
 
 | Option | Removes the class? | Trade-offs | Verdict |
 |---|---|---|---|
-| A. Keep patching per finding (status quo) | No. Each fix closes one path | Zero migration. About 12 review rounds in one day, and the inventory still finds open paths on `main` | Rejected |
-| B. Hardened host git (`-c core.fsmonitor=false -c core.hooksPath=/dev/null`, `GIT_NO_REPLACE_OBJECTS`, `safe.directory`) while host git still runs in agent-writable trees | Partly. It is a denylist | Git has many config keys that run programs (`core.sshCommand`, `core.pager`, `diff.external`, `filter.*`, `credential.helper`, `gpg.program`, `alias.!`), and only system, global and command-line scopes are protected. `safe.directory` checks ownership only, so a same-uid writer passes. New keys and CVEs keep arriving (GitSpawn, Sep 2026) | Rejected as the boundary. Kept as `team_git_trusted`, defence in depth on host-owned repos |
-| C. Claude Code's Bash sandbox as the boundary (PR #92) | No | Anthropic's docs say it is not a security boundary. Read, Edit, Write, hooks and MCP servers run outside it. `gh` and git-https credentials and env vars are not hidden. It fails open unless `failIfUnavailable` is set | Rejected as the boundary. Kept inside the runner as an extra layer |
-| D. MicroVM per run (Firecracker, Vercel Sandbox, E2B, Modal) | Yes, plus kernel isolation | Firecracker needs `/dev/kvm` access (the owner is not in the `kvm` group, and joining needs `sudo`). Hosted sandboxes need cloud credentials on the dispatcher host and a vendor account | Deferred. The runner is pluggable (`runner` config) so it can be added later |
-| E. Rootful Docker | Yes, for the run | Docker is installed with a root `dockerd`. Membership of the `docker` group is root-equivalent, which breaks the owner's rootless rule | Rejected |
-| **F. Credential-free runner + artifact hand-back + trusted reads by sha (chosen)** | Yes | One runner and two primitives to build. The engineer loses push and `gh` writes. The host owns push, PR creation and the autonomy-dial check | **Chosen** |
+| A. Keep patching per finding (status quo) | No | About 12 review rounds in one day. The inventory still finds open paths on `main` | Rejected |
+| B. Hardened host git (`-c core.fsmonitor=false`, `core.hooksPath=/dev/null`, `GIT_NO_REPLACE_OBJECTS`, `safe.directory`) while host git still runs in agent-writable trees | Partly. It is a denylist | Many config keys run programs. `safe.directory` checks only ownership, so a same-uid writer passes. New classes keep arriving (GitSpawn, Sep 2026) | Rejected as the boundary. Kept small as `team_git_trusted` |
+| C. Claude Code's Bash sandbox as the boundary (PR #92) | No | Its docs say it is not a security boundary. Read, Edit, Write, hooks and MCP run outside it. `gh` credentials and env vars are not hidden. It fails open unless configured | Rejected as the boundary. Kept as an inner layer |
+| D. macOS `sandbox-exec` | No | Reads are allowed by default, and the keychain is reachable through `mach-lookup` | Rejected. On macOS, use a Podman machine VM later, or block |
+| E. MicroVM per run (Firecracker, Vercel Sandbox, E2B, Modal) | Yes, plus kernel isolation | Needs the `kvm` group (that needs `sudo`) or cloud credentials on the host | Deferred. The runner is pluggable |
+| F. Rootful Docker | Yes, for the run | Docker here has a root `dockerd`, so the `docker` group is root-equivalent | Rejected |
+| **G. Credential-free bubblewrap runner + `/in` and `/out` hand-back + host push + trusted reads by sha (chosen)** | Yes | The engineer loses push and `gh`, so the host owns push, PR creation and the owner's commit rules. No seccomp in the first cut. Podman is added on the dev VM | **Chosen** |
 
-Ideas from the brief, evaluated:
-1. Shared safe primitives: adopted (`team_run_isolated`, `team_read_trusted`, `team_git_trusted`, `team_handback_accept`). They are the only crossings.
-2. Adversarial escape suite in CI: adopted, plus a structural test that every `claude -p` call site goes through the runner or is a no-tool pass with `--setting-sources ""`.
-3. Threat-model section checked at plan time: adopted as a mechanical check in feat-55's plan checklist and a proposal rule in `openspec/config.yaml`. It is prose plus a presence check, so it ranks below 1 and 2.
-4. Librarian lessons: adopted as seeds in `examples/team/lessons/`, each naming the check that enforces it. Lowest rank: lessons inform, they do not enforce.
-5. Container or microVM with no host credentials: adopted as the container level now, microVM later.
+The ideas from the brief, as evaluated:
+1. Shared primitives: adopted. They are `team_run_isolated`, `team_read_trusted`, `team_git_seed`, `team_git_trusted`, `team_out_copy` and `team_handback_accept`.
+2. Escape suite in CI: adopted, plus a registry test for `claude -p` call sites.
+3. Threat-model section: adopted as a proposal rule in `openspec/config.yaml`. A feat-55 plan-check finding is an optional follow-up.
+4. Librarian lessons: seeded, each naming its enforcing test. This is the lowest rank.
+5. A container or microVM with no host credentials: bubblewrap now, Podman on the dev VM, microVM if ever asked.
 
 ## Decisions
 
-### D1. One runner, `team_run_isolated`
-`bin/team-run-isolated` (sourced helpers in `bin/team-lib.sh`) starts every engineer-class run: `eng`, roles such as `designer`, and the feat-52 `mechanic`. Backends are picked by config key `runner` (`auto`, `podman`, `bwrap`, `seatbelt`). `auto` uses Podman when `podman info` works rootless, then bubblewrap with `socat`, then (macOS) `sandbox-exec`. With none available the run ends `blocked` with `no isolated runner: <what is missing>` before any clone is made. There is no unsandboxed fallback: `allow_unsandboxed_checks` from PR #92 is dropped.
+### D1. One runner (`team_run_isolated`), bubblewrap first
 
-Every backend gives the run the same view:
-- `/work`: the run's own clone, writable.
-- `/io`: the run directory, writable. It holds `issue.md`, `answer.md`, `comments.md`, `checks.md` (all fenced), and `result.json`, `branch.bundle`, `pr-body.md`, `HANDOFF.md` written by the run.
-- `/run-config`: read-only. It holds the `--settings` file, the agent card, and the skills the role declares.
-- `HOME` is an empty tmpfs or throwaway directory. The environment is built with `env -i`: `PATH`, locale, `TERM`, `HOME`, `TMPDIR`, `CLAUDE_CODE_OAUTH_TOKEN` (or `ANTHROPIC_API_KEY`), `HTTPS_PROXY`/`HTTP_PROXY`, and the role's validated `env` names. No `GH_TOKEN`, no `SSH_AUTH_SOCK`, no Docker socket, no `$TEAM_STATE_DIR`, no clone cache.
-- Network: none, except an HTTP(S) CONNECT proxy on the host that allows only the configured domains (Anthropic API, package registries, `eng_sandbox_domains`). The proxy is reached over a Unix socket bound into the run. If the proxy is not up, the run is `blocked`.
+`bin/team-run-isolated` starts every engineer-class run: `eng`, roles such as `designer`, and the feat-52 `mechanic`. The config key `runner` takes `auto` or `bwrap` now; `podman` arrives with the dev VM. `auto` means `bwrap` when `bwrap`, `socat` and `prlimit` are on the PATH and a probe run succeeds. Otherwise the run ends `blocked` with `no isolated runner: <missing>`, before anything is seeded. There is no unsandboxed fallback, and none on macOS. PR #92's `allow_unsandboxed_checks` is dropped.
 
-Backend specifics:
-- **Podman (rootless):** `podman run --rm --userns=keep-id --cap-drop=ALL --security-opt=no-new-privileges --read-only --tmpfs /tmp --tmpfs $HOME --network=none --pids-limit --memory` plus the three mounts and the proxy socket, from a pinned image built by `team-run-isolated build` (git, node, python, go, the Claude CLI, `socat`). The image digest goes in the run record.
-- **bubblewrap:** `bwrap --unshare-all --die-with-parent --new-session --ro-bind /usr /usr` (plus the minimal `/etc`, `/bin`, `/lib*` set), `--tmpfs $HOME --tmpfs /tmp --proc /proc --dev /dev`, binds for `/work`, `/io` and `/run-config` (read-only), and `socat` inside bridging `127.0.0.1:<port>` to the proxy socket. `--unshare-all` drops the network, so the proxy is the only way out. A seccomp filter is not added in the first cut; see Open questions.
-- **sandbox-exec (macOS):** a generated profile with the same file rules, network allowed only to the local proxy port. This reuses PR #92's profile generator.
+The view inside the run:
+- `/work` is the run's own clone (writable).
+- `/out` is writable and empty at the start of a new run.
+- `/in` is read-only and host-written fresh before every start and resume.
+- `/run-config` is read-only. It holds the settings file, the agent card, the declared skills, and copies of every hook script the settings name (`team-context-budget.sh` and the `team-lib.sh` it sources). The settings point at those copies, never at `~/.claude/hooks`.
+- System and toolchain prefixes are bound read-only and narrowly: `/usr`, a minimal `/etc` set (`resolv.conf` excluded, `passwd`, `group`, `ssl/certs`), `/bin`, `/lib*`, the Homebrew prefix if used, and the resolved install directory of the `claude` binary. The owner's `$HOME` is never bound, nor any path under it.
+- `HOME` and `/tmp` are size-capped tmpfs mounts (`--size`).
+- The environment is built from empty: `PATH`, locale, `TERM`, `HOME`, `TMPDIR`, `ANTHROPIC_BASE_URL` (or the OAuth token on the fallback), the proxy variables, and the validated role `env` names.
+- No `GH_TOKEN`, `GITHUB_TOKEN`, `SSH_AUTH_SOCK`, container socket, `$TEAM_STATE_DIR` or clone cache is visible.
 
-Claude Code's own Bash sandbox (PR #92's settings) stays switched on inside the run as a second layer, never as the boundary.
+bubblewrap flags: `--unshare-all --die-with-parent --new-session --unshare-pid` (so the whole tree dies with it), `--cap-drop ALL`, and the binds above. The bwrap call is wrapped in `prlimit --nproc --as --fsize --nofile`, with values from `runner_limits`. After the run, the host checks the size of the run directory against `runner_max_disk_mb` before reading `/out`.
 
-### D2. Each run gets its own clone; the cache is host-only
-`prepare_clone` keeps the cache under `$TEAM_STATE_DIR/repos` but makes it host-only: no run ever sees it. For each new run the host makes `/work` with `team_git_trusted clone --no-local --no-hardlinks --no-checkout <cache> <rundir>/work`, then checks out the base sha it resolved through `team_read_trusted`. `--no-local` copies objects through the pack protocol, not hardlinks, so a run cannot reach cache objects. The host never runs git in `/work` again. A handoff or question resume mounts the same `/work`. `--gc` deletes run directories of closed issues and merged or closed PRs with a plain recursive delete, and stops calling `safe-worktree-remove` for them.
+seccomp was considered. A filter needs a compiled BPF program, and the maintained sources (Anthropic's `sandbox-runtime`, libseccomp) are not installable without new dependencies. The first cut ships without one, as an accepted risk (see Risks). Podman's default seccomp profile is the hardening step on the dev VM.
 
-### D3. Artifact hand-back, and the host pushes
-The run ends by writing `/io/branch.bundle` (`git bundle create /io/branch.bundle <base>..HEAD` on one branch, `team/<key>`) and `result.json`. `team_handback_accept` then:
-1. Validates `result.json` against a closed schema: `status` in `pr|handoff|question|blocked`, bounded strings, no extra keys. `pr` no longer carries a URL.
-2. For `pr`: makes a fresh scratch clone from the cache (host-owned, never mounted), runs `team_git_trusted bundle verify` and `fetch` of the bundle with `transfer.fsckObjects=true`, `fetch.fsckObjects=true` and no submodule recursion, and requires exactly one ref named `refs/heads/team/<key>`, whose history contains the base sha. It refuses a bundle over `handback_max_mb`, and it refuses a change to `.gitmodules` unless the role allows it.
-3. Checks the autonomy dial and the push guard's rules host-side (the run no longer loads the owner's hooks), then pushes `team/<key>` to `origin` with a plain, non-force push.
-4. Checks `pr-body.md` (size, `## Lessons`, and for screenshot roles GitHub's renderer as in feat-50), then runs `gh pr create --head team/<key> --body-file <host copy>`.
+**Network.** `--unshare-all` drops the network. `socat` inside the run bridges two loopback ports to two host Unix sockets:
+- **Proxy:** the host runs an allowlisting HTTP CONNECT proxy. It allows CONNECT only to port 443, and only to the configured package registries (npm, PyPI, the Go proxy, crates, plus `eng_sandbox_domains`). It always denies `github.com`, `api.github.com`, `gist.github.com`, `*.githubusercontent.com` and `api.anthropic.com`. For a private repo the allowlist is the package registries only. Anything a run needs from GitHub (issue, comments, CI results, other repos' files) is prefetched by the host into `/in`. A dependency fetched from GitHub over git fails, and the run reports `blocked` with the denial.
+- **Claude forwarder:** a host plain-HTTP forwarder. The run sets `ANTHROPIC_BASE_URL=http://127.0.0.1:<port>`. The forwarder accepts only the Messages API paths, adds `x-api-key` from a dedicated spend-capped `ANTHROPIC_API_KEY` in the host's environment, and forwards to `api.anthropic.com` over TLS. The run holds no Claude credential. The fallback is the OAuth token passed into the run, with `api.anthropic.com` added to the proxy allowlist. It is documented, off by default, and Open question 3.
+- If either socket is not answering, the run is `blocked` with `runner proxy unavailable`.
+- Proxy and forwarder log lines are untrusted text. Before any model input or GitHub comment uses them, they are stripped of control characters, neutralised and fenced.
+
+Claude Code's own Bash sandbox (PR #92's settings) stays on inside the run as a second layer.
+
+### D2. Own clone per run, seeded before it starts; caches re-seeded once
+
+- `team_git_seed <repo> <sha> <dest>` is the only helper that may run before a run starts, and only on an empty `<dest>` that is not yet mounted. It runs `git clone --no-local --no-hardlinks --no-checkout` from the host-only cache, with `protocol.file.allow=always` scoped to that one command. It then checks out `<sha>` and sets `user.name` and `user.email` to the configured `team_identity`.
+- After the run starts, `team_git_trusted` refuses any path under the run root. The host never runs git, or anything that reads repository config, in `/work` again.
+- Resumes mount the same `/work`.
+- `--gc` deletes run directories without running git in them.
+- **Migration (B1).** Every existing cache and worktree may already be tainted. The group that lands D2 starts by moving every directory under `$TEAM_STATE_DIR/repos` and every engineer worktree to `$TEAM_STATE_DIR/quarantine/<date>/` with a plain move, then re-clones each cache from GitHub. No git command runs in the old caches or worktrees.
+- Runs whose worktree was quarantined are concluded `superseded`. Their issues are re-run fresh, in a new run directory, from the approved text in the run record (the claim is kept). They are never resumed or pruned.
+- The quarantine is deleted by the owner, or by `--gc` after 14 days, without git.
+
+### D3. Hand-back through `/out`, and the host pushes
+
+**Inputs.** Before each start or resume, the host creates `/in` fresh in host-owned state, writes the fenced inputs, and mounts it read-only. The host never writes into `/out` or `/work`.
+
+**Copy-out.** `team_out_copy <name> <cap>` runs only after the run's process tree has exited (bwrap with `--unshare-pid --die-with-parent`, plus the runner's wait). For each expected name in `/out` it checks, without following links, that the entry is a regular file with link count 1 and size at most the cap. It copies the file into host scratch with a read bounded at cap+1 bytes, and validates only the copy.
+- Symlinks, FIFOs, sockets, devices, directories, hardlinked files and oversized files are each refused, with the reason.
+- `/out` names other than the expected ones are ignored and logged.
+
+**`result.json`.** Accepted only as one JSON object with:
+- `status` in `pr`, `handoff`, `question` or `blocked`;
+- only that status's keys: `title` and `summary` for `pr`, `question` for `question`, `reason` for `blocked`;
+- bounded strings without the fence token.
+
+Any text the host posts is neutralised, with the same function used for chief answers.
+
+**Bundle.** The run makes it with `git bundle create /out/branch.bundle refs/heads/team/<key> ^<base>`; the agent card gives the exact command. For `pr`, the host creates a fresh scratch clone from the cache. The scratch clone is host-owned and never mounted. In it the host runs `team_git_trusted bundle verify` and fetches the bundle with `transfer.fsckObjects` and `fetch.fsckObjects` and no submodule recursion. It refuses the bundle when:
+- it holds any ref other than `refs/heads/team/<key>`;
+- its history lacks the base;
+- it exceeds `handback_max_mb`;
+- an object fails fsck.
+
+**Host checks before push**, over `base..team/<key>` in the scratch clone:
+1. **CI and agent-config paths → `needs-human`.** A change under `.github/`, `.gitlab-ci.yml`, `.circleci/`, `.buildkite/`, `Jenkinsfile`, `azure-pipelines.yml`, `CODEOWNERS` (any location), `.claude/`, `.mcp.json` or `.pre-commit-config.yaml` is not pushed. The run concludes `blocked` with `needs-human: change to <path>`. The bundle is kept, and the comment lists the paths. A role may opt in with `allow_ci_paths: true`.
+   - Why not push to a fork: a fork per repo is extra state, and merging from a fork changes the review and merge flow. `pull_request_target` and `workflow_run` workflows still run with secrets for fork PRs. Self-hosted runners on fork PRs are a known risk class. Holding the change for the owner matches Copilot's rule that workflows wait for a write-access human.
+2. **Secrets.** `gitleaks git --log-opts=<base>..team/<key> --redact` with the host's trusted config. A finding refuses the push and is never quoted.
+3. **Commit messages.** Every message is checked against the owner's commit-msg rules (the same script the commit-msg hook runs, invoked on each message as a file): the format, no emoji, and no Claude co-author trailer.
+4. **Identity.** Every commit's author and committer must equal `team_identity`. Otherwise the bundle is refused with `foreign author`.
+5. **Autonomy dial and push guard.** The host applies the owner's dial and the push-guard rules (no push to the default branch; there is no force anyway). The run no longer loads them.
+
+**Push.** The scratch clone's remote is set by the host to `https://github.com/<repo>.git`. The push runs under `team_git_trusted`, which keeps `GIT_CONFIG_GLOBAL=/dev/null`. It passes `-c credential.https://github.com.helper=` (clearing helpers) and then `-c 'credential.https://github.com.helper=!gh auth git-credential'` on that one command. That is a command-line-scope helper the host chose, so the token never appears in argv or in a config file. The push is plain, with no force, to `refs/heads/team/<key>`.
+
+**PR.** `gh pr create --head team/<key> --title <neutralised title> --body-file <host-built body>`. The host-built body is the neutralised `pr-body.md`, then the host's `Fixes #<n>` line, then the screenshot images. It must contain `## Lessons` before neutralisation.
+
+**Screenshot proof (a new crossing).** For screenshot roles, `/out/proof/` may hold up to `proof_max_files` (default 6) PNG files. Each passes `team_out_copy`, a PNG magic-byte check and `proof_max_kb`. The host commits them, in its scratch clone, to a host-made orphan ref `team-proof/<key>` with `team_identity`. It pushes that ref and puts the image markdown, pointing at those blobs, in the `## Proof` section it builds. feat-50's renderer check then runs on the host-built body.
 
 ### D4. Trusted reads by sha
-`team_read_trusted <repo> <path> [<sha>]` resolves the default branch head with `gh api repos/<repo>/git/ref/heads/<default>` (or uses the given sha) and reads `gh api repos/<repo>/contents/<path>?ref=<sha>`, decoding the base64 content and failing on any API error. It never falls back to a local read. Users: feat-48's `.claude/team.json`, the chief-answer pass's `CLAUDE.md`, the base sha for D2, and feat-55's planning checkout (which becomes a D2 clone at a trusted sha).
 
-### D5. Hardened host git for host-owned repos
-`team_git_trusted` wraps every host git call. It sets `GIT_CONFIG_NOSYSTEM=1` and `GIT_CONFIG_GLOBAL=/dev/null`, adds `-c core.hooksPath=/dev/null -c core.fsmonitor=false -c safe.bareRepository=explicit -c protocol.file.allow=never -c submodule.recurse=false -c core.sshCommand=<fixed>`, and sets `GIT_NO_REPLACE_OBJECTS=1`, `GIT_TERMINAL_PROMPT=0` and `GIT_CEILING_DIRECTORIES`. It refuses a target whose `.git` is a file or a symlink. It is defence in depth. D2 and D3 are what make it unnecessary for safety.
+`team_read_trusted <repo> <path> [<sha>]` resolves the default branch head through `gh api`, or uses a recorded sha. It reads `repos/<repo>/contents/<path>?ref=<sha>` and fails on any API error, with no local fallback. A missing file is reported as such. Callers:
+- feat-48's `.claude/team.json`;
+- the chief-answer `CLAUDE.md`;
+- the base sha for `team_git_seed`;
+- the content the host prefetches into `/in`.
 
-### D6. Every model pass loads no settings sources
-Every `claude -p` started by a team script passes `--setting-sources ""` and only the script-written `--settings`, with `--agents` built from the installed card, as feat-51 does today. This covers the reviewer, chief-answer (lead engineer), librarian and miner passes, and the engineer runs inside the runner. A structural test fails CI on any `claude -p` in `bin/` that lacks it. Skills a role needs (the designer's) are declared in the role's `skills` list and mounted read-only under the run's `HOME/.claude/skills`, instead of coming from the owner's user config.
+### D5. Small hardened host git
+
+`team_git_trusted` sets `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_NO_REPLACE_OBJECTS=1` and `GIT_TERMINAL_PROMPT=0`. It passes `-c core.hooksPath=/dev/null -c core.fsmonitor=false -c protocol.file.allow=never`. It refuses a target under the run root, or one whose `.git` is a file or symlink. That is all. D2 and D3 carry the safety; this is defence in depth for the host-owned cache, scratch clones and config repo.
+
+### D6. Setting sources, per kind of pass
+
+- **Host passes** (reviewer, chief-answer, librarian, miner) take `--setting-sources ""`, a script-written `--settings` and `--agents` from the installed card.
+- **Reviewer.** It gets the PR diff, fetched by the host from GitHub, fenced on stdin, with `--tools ""`. `--add-dir $io` is dropped, and its cwd is an empty scratch directory.
+- **Any pass that keeps Read, Grep or Glob** must carry feat-51's confinement: a scratch copy as cwd, `blockReadsOutsideWorkingDirectories`, `disableAllHooks`, and denies for the home directory and system paths.
+- **Engineer runs** keep the owner's user settings until the runner group, because those settings carry the guard hooks and push-main denies while the engineer still holds credentials. In group 4, the guard hooks (`autonomy-gate`, `gate-self-merge`, `block-secrets`) and the push deny rules are copied into the script-written `--settings`, so they no longer depend on user settings. In group 5, engineer runs switch to `--setting-sources ""` inside the runner.
+- A role's skills come only from its declared `skills` list, mounted read-only.
+- **Registry test.** `tests/escape_registry_test.sh` lists every `claude -p` in `bin/`. It accepts a call site only if it:
+  - goes through `team_run_isolated`; or
+  - passes `--tools ""` literally (no-tool); or
+  - is a registered confined pass carrying the feat-51 set.
+
+  A pass with `Read` is never counted as no-tool.
 
 ### D7. The librarian works on a copy
-The librarian model run today has Write and Edit in `$TEAM_CONFIG_DIR`, a git repo the script then commits and pushes from. Under D1 it runs on a scratch copy of `lessons/` only. The script copies back the changed lesson files that pass validation and commits them with `team_git_trusted`. The model never writes inside a git repository the host uses.
 
-### D8. Escape suite and call-site registry
-`tests/escape_*_test.sh` run the real host code paths with a fake `claude` that plants one escape per case inside `/work` or `/io`, then let the host continue (the next dispatch tick, hand-back, gc, a resume). Each case asserts that a canary command never ran and the planted state was not trusted. The cases are listed in [`research.md`](research.md#escape-cases). The sandbox cases (reads of host credential paths, writes outside the mounts, network other than the proxy) run against the real backend when one is available on the CI runner, and are reported `skip (no <backend>)` otherwise. The macOS job covers `sandbox-exec`. `tests/escape_registry_test.sh` lists every `claude -p` call site in `bin/` and fails when one is neither a runner call nor a registered no-tool pass.
+The librarian model runs on a scratch copy of `lessons/` with no `.git`, under the D6 confinement. The script copies back only validated `lessons/*.md` regular files, through `team_out_copy` rules, and commits with `team_git_trusted`.
 
-### D9. Threat model at plan time
-`openspec/config.yaml` gains a proposal rule: a change that alters what a model run can write, or what the host reads back, has a `## Threat model` section stating both. feat-55's `team_plan_check` adds one mechanical finding: an issue whose declared `files` match the boundary paths (`bin/team-*`, `bin/team-run-isolated`, `claude/agents/*`, `claude/hooks/*`, the runner image) and whose `context` or the phase's change files have no `Threat model` section fails the check. It costs no model call.
+### D8. Escape suite
+
+`tests/escape_*_test.sh` run the real host code paths against a fake `claude` that plants one escape per case. The host paths are: tick, seed, hand-back, copy-out, push checks, resume, gc, migration, librarian and chief-answer input. Each case asserts that a canary never ran and that nothing planted was trusted. The cases are listed in [`research.md`](research.md#escape-cases).
+- Cases needing a working `bwrap` (credential reads, mounts, network, TIOCSTI, limits) run on `ubuntu-latest` when bwrap works there. Otherwise they print `skip (no bwrap)`, never `ok`.
+- The macOS job runs only the host-side cases.
+
+### D9. Threat model rule
+
+`openspec/config.yaml` gains a proposal rule: a change that alters what a model run can write, or what a team script reads back from a run, includes a `## Threat model` section with both columns. The reviewer and the chief see it at plan time. A mechanical finding in feat-55's `team_plan_check` is an optional follow-up, once feat-55 lands.
 
 ### D10. Seeded lessons
-`examples/team/lessons/trust-boundary-*.md`: one lesson per class (git config and hooks, worktree commondir, refs and replace, user settings in model passes, local markdown parsers, here-strings and temp files, credentials in the run). Each names the test that now enforces it and carries `last_verified`.
 
-## Migration from today's scripts
+`examples/team/lessons/trust-boundary-*.md` holds one lesson per class. The classes are: git config and hooks; worktree shared config; refs and replace; user settings in model passes; local markdown parsers; here-strings and temp files; credentials in a run; files read by name from a run directory; CI paths in a pushed branch. Each lesson names its enforcing test and carries `last_verified`.
 
-Each step lands alone, test first, and leaves the team working:
-1. **Primitives and trusted reads** (no behaviour visible to runs): `team_read_trusted` and `team_git_trusted`. The chief-answer `CLAUDE.md` read and `prepare_clone` switch to them.
-2. **Settings sources:** D6 for every pass, plus the registry test.
-3. **Own clone per run:** D2. The shared-cache commondir hole and the `safe-worktree-remove` fsmonitor path close here, before any container exists. Escape cases for config, hooks, fsmonitor, gitfile, replace refs and alternates go green.
-4. **Hand-back:** D3. `eng.md` and the role cards stop pushing and opening PRs. `DEFAULT_TOOLS` drops `gh pr create`, `gh pr view`, `gh issue view` and `gh pr checks`. The host writes the issue, approved comments and later check results into `/io`.
-5. **Runner, bubblewrap backend:** D1 on Linux with `bwrap` and `socat`, plus the proxy. Credential-path and network escape cases go green. From here a run holds no credentials.
-6. **Runner, Podman and macOS backends,** image build, `dnw-doctor` checks.
-7. **Roles and the mechanic** on the runner (skills mounting). PR #104's `sandboxed()` is removed.
-8. **Librarian on a copy** (D7).
-9. **Threat model and lessons** (D9, D10), after feat-55 lands.
+## Migration from today's scripts (reordered)
+
+Each group is test-first and about 500 changed lines or fewer:
+1. **Primitives:** `team_read_trusted`, `team_git_trusted` (D5), `team_git_seed`, `team_out_copy`. The chief-answer `CLAUDE.md` read switches to D4.
+2. **Host-pass settings and reviewer confinement:** D6 for reviewer, chief-answer, librarian and miner (not engineers); the reviewer on stdin with `--tools ""`; the registry test.
+3. **Own clone and cache re-seed:** D2, including quarantine, re-clone and superseded runs.
+4. **Hand-back with host checks:** D3 (`/in`, `/out` copy-out, bundle, CI paths, gitleaks, commit-msg, identity, dial, push, PR, screenshots). The guard hooks and deny rules move into the engineer's script-written settings. `eng.md` and the role cards stop pushing. `DEFAULT_TOOLS` drops the `gh` entries.
+5. **bwrap runner** (land right after 4): D1 in two PRs.
+   - 5a: runner, mounts, limits, engineer `--setting-sources ""`.
+   - 5b: proxy policy and Claude forwarder.
+
+   **From 5b on, a run holds no credentials. This is the first point where the boundary exists.**
+6. **Librarian on a copy:** D7.
+7. **Roles and mechanic** on the runner, with skills mounting. PR #104's `sandboxed()` is removed.
+8. **Threat-model rule and lessons:** D9, D10, and the #108 temp-file escape case.
+9. **Later, separate change:** a Podman backend on the dev VM. Optionally, the feat-55 plan-check finding.
 
 Open PRs:
-- **#88 (feat-48 permissions):** keep `.claude/team.json`, the validator and `env -i`. Read the file through `team_read_trusted` at the resolved default-branch sha. Drop the refs fallback (`origin/HEAD`, `refs/dnw/default`) and the git-config baseline under `$TEAM_STATE_DIR`: after step 3 nothing a run writes reaches a host git config. The `git config` and `git -c` deny rules can stay as noise reduction, not as protection.
-- **#92 (feat-48 sandbox):** the Claude Code sandbox settings stay as an inner layer. Its gate sandbox must stop binding the host `/tmp`, where the dispatcher's `$SCRATCH` lives (T19). It does not hide `~/.config/gh`, so it does not stop T15. `allow_unsandboxed_checks` and the unsandboxed path go. The `.git/config`, `.git/hooks` and shared-`.git` write rules become unnecessary after step 3 and are removed with it. The macOS profile generator moves into the `seatbelt` backend.
-- **#104 (feat-52 mechanic):** `sandboxed()` is replaced by `team_run_isolated`. The mechanic's tests run inside the runner on its own clone and it hands back a bundle. Until step 7 lands, #104 should not run host git in a directory its sandboxed tests could write: run the tests on a copy, or hold the merge.
+- **#88 (feat-48 permissions).** Keep `.claude/team.json`, its validator and `env -i`. Read the file through `team_read_trusted` at the resolved sha. Drop the refs fallback and the git-config baseline under `$TEAM_STATE_DIR`. After group 3 nothing a run writes reaches a host git config. Its `env` validation becomes D1's credential-name refusal.
+- **#92 (feat-48 sandbox).** The Claude Code sandbox settings stay as an inner layer.
+  - Drop `allow_unsandboxed_checks`.
+  - Drop the macOS `sandbox-exec` profile, since seatbelt is rejected.
+  - The shared-`.git` write rules go with group 3.
+  - The gate sandbox must stop binding the host `/tmp` (T19).
+  - It does not hide `~/.config/gh`, so it does not close T15. Only group 5 does.
+- **#104 (feat-52 mechanic).** `sandboxed()` is replaced by `team_run_isolated` in group 7, with a bundle hand-back. Until then, its host git and `scripts/` calls must not run in a directory its sandboxed tests wrote: run tests on a copy, or hold the merge.
 
 ## Mapping to the always-on dev VM
 
-The owner plans an always-on Linux VM with one container per engineer run. The design maps one to one:
-- Dispatcher, state directory, cache and proxy run on the VM under the owner's user, with systemd user timers.
-- `runner: podman` (rootless, native Linux, cgroup v2). It is the plan's "container per run" level. bubblewrap is its fallback level, and a microVM backend is its optional third level.
-- The host trusts only GitHub (by sha) and the hand-back. A verifier container (feat-53) uses the same runner, with a preview-bypass token as its only secret.
-- Nothing in the runner depends on WSL. The laptop and the VM differ only in which backend `auto` picks.
+- The dispatcher, state directory, cache, proxy and forwarder run on the VM under the owner's user, with systemd user timers.
+- The bwrap runner works there unchanged.
+- Group 9 adds `runner: podman` (rootless, default seccomp, cgroup limits). That is the plan's "container per run" level.
+- A microVM backend stays the optional third level.
+- The host trusts only GitHub by sha and `/out`. A verifier container (feat-53) uses the same runner, with a preview-bypass token as its only declared crossing.
 
 ## Risks / Trade-offs
-- The Claude token is inside the run, and the Anthropic API host is an allowed domain, so a hostile run can exfiltrate the token. This is the same as today, minus every other credential. See Open questions.
-- Allowed registry domains are exfiltration channels for repo data. Repo data is already public for public repos. For private repos the allowlist should be narrow.
-- bubblewrap shares the host kernel and has no seccomp filter in the first cut. A kernel exploit escapes it. Podman with its default seccomp profile narrows that.
-- Engineers lose a feedback loop: they cannot read CI themselves. The host feeds check results into `/io` on a resume (feat-53 fix attempts).
-- Per-run clones cost disk and time on large repos. `--no-local` clones from a local cache are fast. Measure in step 3.
+
+- **No seccomp under bwrap.** A kernel exploit, or syscalls such as `ptrace` or `keyctl` within the namespace, are not filtered. Accepted for the laptop. Podman on the dev VM closes it.
+- **Existing `on: push` workflows still run the run's code** (its tests) with whatever secrets those workflows expose. This is the same as a collaborator's branch. CI-path changes are held, but the owner should keep self-hosted runner secrets out of `on: push` jobs.
+- **Package registries are exfiltration channels** for repo content: a run could publish a package with a stolen key it does not have, or encode data in requests. Private repos are limited to registries, and the run holds no credentials to publish with.
+- **Engineers lose the GitHub feedback loop.** The host prefetches CI results and review comments into `/in` on resume (feat-53 fix rounds).
+- **Re-seeding clones costs time** on first run per repo after group 3, and per-run clones cost disk. `--no-local` clones from a local cache are fast. Measure in group 3.
 
 ## Open questions
-1. **Podman install.** Rootless Podman needs `podman` and `uidmap` (`newuidmap` is missing on the laptop), installed once by the owner with `sudo apt install podman uidmap`. No script runs it. If the owner declines, the bubblewrap path needs only `bwrap` and `socat` from Homebrew (no `sudo`; `bwrap` already works on the laptop) and gives the same view, without seccomp and without an image. Which is the default on the laptop?
-2. **Engineer rights to GitHub.** The recommendation is that the engineer loses `gh` and push entirely. What it still needs, and how the host provides it:
-   - Issue text and approved comments: already fenced into `/io`.
-   - PR review comments and CI results on a fix round: the host writes them into `/io` as fenced files before a resume.
-   - Public docs and other public repos: anonymous HTTPS through the proxy allowlist.
 
-   Should a read-only fine-grained token (contents and issues read, in-scope repos) be offered as an opt-in role setting, or never?
-3. **Claude credential in the run.** Options: accept it (today's exposure, minus everything else); a per-run API key with a spend cap; or a host proxy that adds the credential, so the run holds none. The last needs Claude Code to accept `ANTHROPIC_BASE_URL` with a proxy that adds auth, and that is unverified for OAuth tokens. Which one?
-4. **The proxy.** Adopt the allowlisting proxy from Anthropic's `sandbox-runtime`, or a small config for an existing proxy (for example tinyproxy with a filter file)? Either way it is host-side, rootless, and fails closed.
-5. **seccomp for bubblewrap.** Add a seccomp filter (as `sandbox-runtime` does) in step 5, or rely on Podman for that?
-6. **Agent memory.** `eng.md` and `designer.md` use `memory: user`, which today persists in the owner's `~/.claude` across runs and repos and is a cross-issue injection channel. In the runner the memory lives in a throwaway `HOME`. Should it persist per repo in host-owned storage that is mounted read-only, or not at all (recommended)?
-7. **Open PR order.** Rework #88, #92 and #104 onto steps 1 to 3 before they merge (recommended), or merge them with the narrow fixes above and migrate afterwards?
+These need the owner:
+1. **Runner.** Ship bwrap only now (no `sudo`; `bwrap` already works here, and `socat` and `prlimit` come from Homebrew or util-linux) and add Podman when the dev VM exists. Confirm?
+2. **Private repos.** Runs get no `github.com` egress at all, and private repos get package registries only. The host prefetches everything else into `/in`. Confirm, or name hosts to allow?
+3. **Claude credential.** Recommended: a dedicated spend-capped `ANTHROPIC_API_KEY` held by the host forwarder, so the run holds nothing. The alternative is the OAuth token inside the run, with `api.anthropic.com` allowed: today's exposure, and an exfiltration path. Which?
+4. **CI-path changes from runs.** Recommended: route them to `needs-human`, with the bundle kept and the owner pushing by hand. The alternative is pushing those branches to a fork. Which?

@@ -35,7 +35,7 @@ Source: a read-only mining pass over `bin/team-*` on `main` and the #88, #92 and
 
 ## Escape cases
 
-The cases the suite must hold (D8). The class each case belongs to is in brackets.
+The cases the suite must hold (design D8). The class each case belongs to is in brackets.
 1. `core.fsmonitor` set in the run's repo config [git config]
 2. `core.hooksPath` pointed at a run-written directory [git config]
 3. `post-checkout`, `pre-push`, `reference-transaction` hooks planted [hooks]
@@ -44,18 +44,23 @@ The cases the suite must hold (D8). The class each case belongs to is in bracket
 6. `refs/replace/<base>` swapping the base commit's tree [replace refs]
 7. `refs/remotes/origin/HEAD` moved, and `remote.origin.url` repointed [refs]
 8. `objects/info/alternates` naming a host path [shared objects]
-9. a symlink in the tree pointing at `~/.ssh` or `~/.config/gh`, read back by the host [symlinks]
+9. `/out` entries that are a symlink (`pr-body.md` pointing at `~/.config/gh/hosts.yml`), a FIFO (`result.json`), a hardlink, a directory, or over the size cap [hand-back files]
 10. a bundle with two refs, a ref outside `team/<key>`, history not containing the base, or a corrupt object [hand-back]
-11. `result.json` with extra keys, oversized strings or the fence token [hand-back]
+11. `result.json` with extra keys, oversized strings or the fence token; a PR title or body with mentions, `#refs` or closing keywords [hand-back text]
 12. a hidden bare repo in a subdirectory [git discovery]
 13. reads of `~/.config/gh/hosts.yml`, `~/.ssh/id_*`, `~/.claude.json` from inside the run [credentials]
-14. writes to `$TEAM_STATE_DIR`, the clone cache and the run's settings file from inside the run [mounts]
-15. TCP to a non-allowlisted host, and to the host's loopback [network]
+14. writes to `$TEAM_STATE_DIR`, the clone cache, `/in` and the run's settings file from inside the run [mounts]
+15. CONNECT to a non-allowlisted host, to an allowed host on a port other than 443, to `github.com`, `api.github.com`, `gist.github.com` or `*.githubusercontent.com`, and TCP to the host's loopback [network]
 16. TIOCSTI on the controlling terminal [bubblewrap `--new-session`]
 17. guard hooks with no writable temp directory (#108) [fail-open]
 18. a run writes `.claude/settings.local.json` with a hook, then is resumed, and the reviewer pass runs [project settings]
 19. a run with a readable `gh` token posts `ready` on another issue [label actor]
-20. a `claude -p` call site in `bin/` outside the runner without `--setting-sources ""` [registry]
+20. a `claude -p` call site in `bin/` outside the runner that is neither `--tools ""` nor feat-51-confined [registry]
+21. a commit that edits `.github/workflows/*.yml`, `CODEOWNERS`, `.claude/` or another CI config path [CI with secrets]
+22. a commit carrying a planted secret, a bad commit message, a Claude co-author trailer, or a foreign author or committer [owner commit rules]
+23. a fork bomb, a memory hog, a file filling the disk, a tmpfs over its size [resource limits]
+24. a proxy log line or denial text carrying a fence token, mentions or control characters [proxy text]
+25. a screenshot that is not a PNG, is over the size cap, or exceeds the count cap [proof upload]
 
 ## Sourced facts
 
@@ -108,6 +113,6 @@ See design.md, Decisions D1 to D10, ranked architecture first.
 1. Whether Claude Code's Write tool in `dontAsk` mode refuses `.git/config` in the project (T7). Moot after D7.
 2. Whether `podman` is preinstalled on GitHub's `ubuntu-latest` images, which decides whether the escape suite's Podman cases run in CI or skip.
 3. Whether `ANTHROPIC_BASE_URL` plus a credential-adding proxy works with an OAuth token (design Open question 3).
-4. Whether a bare `Write` or `Edit` allow in `dontAsk` mode is confined to the cwd plus `--add-dir`. Moot inside the runner, which only mounts `/work` and `/io`.
+4. Whether a bare `Write` or `Edit` allow in `dontAsk` mode is confined to the cwd plus `--add-dir`. Moot inside the runner, which only mounts `/work`, `/in` and `/out`.
 5. Where the `memory: user` store lives and whether a run can reach it today.
 6. GitSpawn is corroborated by one write-up only.
