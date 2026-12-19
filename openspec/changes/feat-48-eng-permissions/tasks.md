@@ -43,7 +43,7 @@ Files: `tests/team_env_test.sh`, `tests/team_checks_parse_test.sh`, `tests/team_
 
 ## 10. Review fixes: git config (PR 1)
 Files: `tests/team_git_guard_test.sh`, `tests/team_checks_fixture.sh`, `bin/team-dispatch`, `docs/team.md`.
-- [x] 10.1 Tests: a planted `core.fsmonitor` is never executed (with and without an accepted baseline), each planted key class is refused, a resume with a planted `core.hooksPath` is refused, `git config` and `git -c` are in the deny list and cannot be allowed by a repo
+- [x] 10.1 Tests: a planted `core.fsmonitor` is never executed (a planted entry is refused, a leftover baseline file is ignored), each planted key class is refused, a resume with a planted `core.hooksPath` is refused, `git config` and `git -c` are in the deny list and cannot be allowed by a repo
 - [x] 10.2 Implement `GIT_HARD`, `GIT_HARD_ENV`, `git_danger`, `git_cfg_check` and the two deny rules
 - [x] 10.3 Docs: "Hooks always run" bullet, spec requirement, design section, proposal
 
@@ -52,7 +52,7 @@ Files: `tests/team_checks_parse_test.sh`, `tests/team_env_test.sh`, `bin/team-li
 - [x] 11.1 Tests: `bash -c`, `sh -c`, `env`, `xargs`, `timeout`, `eval` rules and checks are refused; flags after other arguments match the deny list; a repo cannot allow the new deny rules
 - [x] 11.2 Implement the shell and command-runner split in `rule_problem` and the wildcard deny rules
 - [x] 11.3 Refuse a wildcard anywhere but one trailing `:*` or ` *` in an allow rule
-- [x] 11.4 Read the default branch into the private ref `refs/dnw/default` by the baseline url; add remote `url`, `pushurl` and `fetch` to the git config baseline
+- [x] 11.4 Read `.claude/team.json` and `.pre-commit-config.yaml` from GitHub at the default branch head sha, fetch that sha by the URL `gh repo view` reports, base worktrees on it, set `GIT_NO_REPLACE_OBJECTS=1`; replace the stored git config baseline with a stateless check; refuse `+` and `-` options after a shell
 - [x] 11.3 Docs and spec
 
 ## 13. Review fixes: wrappers, deny patterns and baseline (PR 2)

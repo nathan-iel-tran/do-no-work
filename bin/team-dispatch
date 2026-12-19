@@ -21,11 +21,12 @@ SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SELF_DIR/team-lib.sh"
 
 DEFAULT_TOOLS='Read Edit Write Glob Grep Bash(git:*) Bash(gh pr create:*) Bash(gh pr view:*) Bash(gh issue view:*) Bash(gh pr checks:*) Bash(npm:*) Bash(npx:*) Bash(go:*) Bash(uv:*) Bash(pytest:*) Bash(make:*) Bash(bash tests/*) Bash(./tests/*) Bash(openspec:*) Bash(dnw-verify:*) Bash(ls:*) Bash(cat:*) Bash(mkdir:*)'
-DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git -*)","Bash(git * --no-v*)","Bash(git commit -n*)","Bash(git commit * -n*)","Bash(git push *refs/heads/*)","Bash(git push *:heads/*)","Bash(git push * main)","Bash(git push * master)","Bash(git push * main *)","Bash(git push * master *)","Bash(git push *:main)","Bash(git push *:master)","Bash(git push *+main)","Bash(git push *+master)","Bash(git push * --force)","Bash(git push * --force *)","Bash(git push * -f)","Bash(git push * -f *)","Bash(git push *--m*)","Bash(git push *--b*)","Bash(git push *--al*)"]'
+DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git -*)","Bash(git --work-tree:*)","Bash(git --git-dir:*)","Bash(git replace:*)","Bash(git * --no-v*)","Bash(git commit -n*)","Bash(git commit * -n*)","Bash(git push *refs/heads/*)","Bash(git push *:heads/*)","Bash(git push * main)","Bash(git push * master)","Bash(git push * main *)","Bash(git push * master *)","Bash(git push *:main)","Bash(git push *:master)","Bash(git push *+main)","Bash(git push *+master)","Bash(git push * --force)","Bash(git push * --force *)","Bash(git push * -f)","Bash(git push * -f *)","Bash(git push *--m*)","Bash(git push *--b*)","Bash(git push *--al*)"]'
 ENG_ENV_BASE='CLAUDE_* ANTHROPIC_API_KEY ANTHROPIC_BASE_URL DNW_* XDG_* TEAM_CONFIG_DIR TEAM_STATE_DIR'
 DIFF_LIMIT_BYTES=300000
+export GIT_NO_REPLACE_OBJECTS=1
 GIT_HARD=(-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh)
-GIT_HARD_ENV=(GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=core.sshCommand GIT_CONFIG_VALUE_2=ssh)
+GIT_HARD_ENV=(GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=core.sshCommand GIT_CONFIG_VALUE_2=ssh)
 GIT_DANGER_RE='^(core\.(fsmonitor|hookspath|sshcommand|pager|editor|askpass|gitproxy)|include\.|includeif\.|filter\.|diff\.([^=]*\.)?(textconv|command)|diff\.external|merge\.[^=]*\.driver|alias\.|credential\.|gpg\.|remote\.[^=]*\.(url|pushurl|fetch|uploadpack|receivepack|proxy|vcs)|url\.|protocol\.|pager\.|sequence\.editor|uploadpack\.|receive\.|hook\.)'
 QUESTION_CAP=2
 QUESTION_MAX_BYTES=4000
@@ -188,44 +189,15 @@ git_danger() {
     LC_ALL=C sort
 }
 
-git_cfg_file() {
-  printf '%s' "$STATE/gitcfg/$(lc "${1//\//__}")"
-}
-recorded_origin_url() {
-  awk 'index($0, "remote.origin.url=") == 1 { print substr($0, 19); n++ } END { exit n != 1 }' "$(git_cfg_file "$1")"
-}
-git_cfg_record() {
-  local file
-  file="$(git_cfg_file "$2")"
-  if ! mkdir -p "$(dirname "$file")" || ! printf '%s\n' "$1" >"$file"; then
-    FAIL_REASON="cannot record the git config baseline $file"
-    return 1
-  fi
-}
-git_cfg_read() {
-  if ! GIT_CFG_NOW="$(git_danger "$1")"; then
-    FAIL_REASON="cannot read the git config of $1: $(clean "$(cat "$SCRATCH/git.err")" 200)"
-    return 1
-  fi
-}
-git_cfg_adopt() {
-  git_cfg_read "$1" && git_cfg_record "$GIT_CFG_NOW" "$2"
-}
 git_cfg_check() {
-  local dir="$1" file old
-  file="$(git_cfg_file "$2")"
-  git_cfg_read "$dir" || return 1
-  if [ ! -f "$file" ]; then
-    if [ -n "$GIT_CFG_NOW" ]; then
-      FAIL_REASON="no baseline $file for the clone of $2 and its git config has entries the dispatcher did not put there, review them and create the baseline with the accepted entries to continue: $(clean "$(tr '\n' ' ' <<<"$GIT_CFG_NOW")" 240)"
-      return 1
-    fi
-    git_cfg_record "" "$2"
-    return
+  local dir="$1" now bad
+  if ! now="$(git_danger "$dir")"; then
+    FAIL_REASON="cannot read the git config of $dir: $(clean "$(cat "$SCRATCH/git.err")" 200)"
+    return 1
   fi
-  old="$(cat "$file")"
-  [ "$GIT_CFG_NOW" = "$old" ] && return 0
-  FAIL_REASON="git config of $dir changed since the baseline $file was recorded, review it and edit the baseline to accept: $(clean "$(diff <(printf '%s\n' "$old") <(printf '%s\n' "$GIT_CFG_NOW") | grep '^[<>]' | tr '\n' ' ')" 240)"
+  bad="$(awk '!/^remote\.origin\.url=/ && $0 != "remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*"' <<<"$now")"
+  [ -z "$bad" ] && return 0
+  FAIL_REASON="git config of $dir holds entries the dispatcher does not accept, remove them: $(clean "$(tr '\n' ' ' <<<"$bad")" 240)"
   return 1
 }
 
@@ -1202,27 +1174,52 @@ check_default_branch_protected() {
 }
 io_dir() { printf '%s/%s.io\n' "$RUNS" "$1"; }
 
-fetch_default() {
-  local repo="$1" clone="$2" url head branch
+default_branch_of() {
+  local repo="$1"
   DEFAULT_BRANCH=""
-  if ! url="$(recorded_origin_url "$repo")"; then
-    FAIL_REASON="the git config baseline of $repo does not hold exactly one remote.origin.url"
+  if ! gh_run api "repos/$repo"; then
+    FAIL_REASON="cannot read $repo from GitHub: $GH_ERR"
     return 1
   fi
-  if ! head="$(git "${GIT_HARD[@]}" -C "$clone" ls-remote --symref "$url" HEAD 2>"$SCRATCH/git.err")"; then
-    FAIL_REASON="cannot read the default branch of $repo: $(clean "$(cat "$SCRATCH/git.err")" 300)"
+  if ! DEFAULT_BRANCH="$(jq -er '.default_branch | select(type == "string" and length > 0)' <<<"$GH_OUT" 2>/dev/null)"; then
+    DEFAULT_BRANCH=""
+    FAIL_REASON="GitHub reports no default branch for $repo"
     return 1
   fi
-  branch="$(awk '$1 == "ref:" { sub("^refs/heads/", "", $2); print $2; exit }' <<<"$head")"
-  if [ -z "$branch" ] || ! git check-ref-format "refs/heads/$branch"; then
-    FAIL_REASON="the remote of $repo reports no usable default branch"
+  git check-ref-format "refs/heads/$DEFAULT_BRANCH" || { FAIL_REASON="GitHub reports an unusable default branch name for $repo"; return 1; }
+}
+
+default_head_of() {
+  local repo="$1"
+  DEFAULT_SHA=""
+  if ! gh_run api "repos/$repo/commits/$DEFAULT_BRANCH"; then
+    FAIL_REASON="cannot read the head of the default branch of $repo: $GH_ERR"
     return 1
   fi
-  if ! git_run -C "$clone" fetch --quiet --no-tags "$url" "+refs/heads/$branch:$TEAM_DEFAULT_REF"; then
-    FAIL_REASON="default branch fetch failed: $GIT_ERR"
+  DEFAULT_SHA="$(jq -r '.sha // ""' <<<"$GH_OUT" 2>/dev/null || true)"
+  if ! [[ "$DEFAULT_SHA" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+    FAIL_REASON="GitHub answered $(clean "$DEFAULT_SHA" 80), not a commit id, for the head of the default branch of $repo"
+    DEFAULT_SHA=""
     return 1
   fi
-  DEFAULT_BRANCH="$branch"
+}
+
+fetch_default() {
+  local repo="$1" clone="$2" url got
+  default_branch_of "$repo" && default_head_of "$repo" || return 1
+  if ! gh_run repo view "$repo" --json url || ! url="$(jq -er '.url' <<<"$GH_OUT" 2>/dev/null)"; then
+    FAIL_REASON="cannot read the URL of $repo from GitHub: $GH_ERR"
+    return 1
+  fi
+  if ! git_run -C "$clone" fetch --quiet --no-tags --prune "$url" "+refs/heads/*:refs/remotes/origin/*" "$DEFAULT_SHA"; then
+    FAIL_REASON="fetch failed: $GIT_ERR"
+    return 1
+  fi
+  got="$(git "${GIT_HARD[@]}" -C "$clone" rev-parse --verify --quiet "$DEFAULT_SHA^{commit}" 2>/dev/null || true)"
+  if [ "$got" != "$DEFAULT_SHA" ]; then
+    FAIL_REASON="the fetch did not bring the default branch head $DEFAULT_SHA of $repo"
+    return 1
+  fi
 }
 
 prepare_clone() {
@@ -1233,13 +1230,8 @@ prepare_clone() {
       FAIL_REASON="clone failed: $GH_ERR"
       return 1
     fi
-    git_cfg_adopt "$clone" "$repo" || return 1
   fi
   git_cfg_check "$clone" "$repo" || return 1
-  if ! git_run -C "$clone" fetch --prune --quiet origin; then
-    FAIL_REASON="fetch failed: $GIT_ERR"
-    return 1
-  fi
   fetch_default "$repo" "$clone" || return 1
   exclude="$clone/.git/info/exclude"
   mkdir -p "$clone/.git/info"
@@ -1260,7 +1252,7 @@ prepare_worktree() {
     fi
   fi
   git_run -C "$clone" worktree prune || { FAIL_REASON="worktree prune failed: $GIT_ERR"; return 1; }
-  if ! git_run -C "$clone" worktree add --detach "$wt" "$TEAM_DEFAULT_REF"; then
+  if ! git_run -C "$clone" worktree add --detach "$wt" "$DEFAULT_SHA"; then
     FAIL_REASON="worktree add failed: $GIT_ERR"
     return 1
   fi
@@ -1297,10 +1289,23 @@ write_answers() {
   fence_into "$SCRATCH/answer.txt" "$io/answer.md" answer
 }
 
+repo_has_file() {
+  local repo="$1" path="$2" rc=0
+  team_gh_file "$repo" "$DEFAULT_SHA" "$path" "$SCRATCH/probe.out" 2>"$SCRATCH/probe.err" || rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    3 | 1) return 1 ;;
+    *)
+      FAIL_REASON="cannot read $path from GitHub: $(clean "$(cat "$SCRATCH/probe.err")" 200)"
+      return 2
+      ;;
+  esac
+}
+
 load_team_checks() {
-  local key="$1" repo="$2" mode="$3" clone="$REPOS/$2" out="$RUNS/$1.declared" rc=0 hooks=false
+  local key="$1" repo="$2" mode="$3" out="$RUNS/$1.declared" rc=0 hrc hooks=false
   if [ "$mode" != new ]; then prepare_clone "$repo" || return 1; fi
-  team_checks_read "$clone" "$DENY_RULES" "$out" 2>"$SCRATCH/checks.err" || rc=$?
+  team_checks_read "$repo" "$DEFAULT_SHA" "$DENY_RULES" "$out" 2>"$SCRATCH/checks.err" || rc=$?
   case "$rc" in
     0 | 3) ;;
     *)
@@ -1308,7 +1313,13 @@ load_team_checks() {
       return 1
       ;;
   esac
-  if git "${GIT_HARD[@]}" -C "$clone" cat-file -e "$TEAM_DEFAULT_REF:.pre-commit-config.yaml" 2>/dev/null; then hooks=true; fi
+  hrc=0
+  repo_has_file "$repo" .pre-commit-config.yaml || hrc=$?
+  case "$hrc" in
+    0) hooks=true ;;
+    1) ;;
+    *) return 1 ;;
+  esac
   if ! jq -c --argjson h "$hooks" '. + {precommit: $h}' "$out" >"$out.tmp" || ! mv "$out.tmp" "$out"; then
     FAIL_REASON="cannot store the declared checks"
     return 1
