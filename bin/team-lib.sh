@@ -1796,7 +1796,7 @@ _team_git_dotgit_ok() {
 
 _team_git_nested_ok() {
   local found
-  found="$(find "$1" -path "$1/.git" -prune -o -name .git -print)" || {
+  found="$(find "$1" -mindepth 2 -iname .git -print)" || {
     echo "team: git: refusing git: cannot scan $1 for nested repositories" >&2
     return 1
   }
