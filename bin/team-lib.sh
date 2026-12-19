@@ -1613,7 +1613,7 @@ _team_sha_visible() {
 }
 
 team_read_trusted() {
-  local repo="${1:-}" path="${2:-}" sha="${3:-}" out rc=0
+  local repo="${1:-}" path="${2:-}" sha="${3:-}" out errf rc=0
   _team_repo_ok "$repo" || { _team_usage "trusted read: bad repo '$repo'"; return; }
   _team_trusted_path_ok "$path" || { _team_usage "trusted read: bad path '$path'"; return; }
   if [ -z "$sha" ]; then
@@ -1622,7 +1622,13 @@ team_read_trusted() {
     _team_usage "trusted read: '$sha' is not a full sha"
     return
   fi
-  out="$(gh api "repos/$repo/contents/$path?ref=$sha" 2>&1)" || rc=$?
+  errf="$(mktemp)" || {
+    echo "team: trusted read: cannot create a scratch file" >&2
+    return 1
+  }
+  gh api -H 'Accept: application/vnd.github.raw+json' "repos/$repo/contents/$path?ref=$sha" 2>"$errf" || rc=$?
+  out="$(cat "$errf")"
+  rm -f "$errf"
   if [ "$rc" -ne 0 ]; then
     case "$out" in
       *"Not Found (HTTP 404)"*)
@@ -1634,8 +1640,4 @@ team_read_trusted() {
     echo "team: trusted read: $repo:$path at $sha: $out" >&2
     return 1
   fi
-  printf '%s' "$out" | jq -j 'if .type == "file" and .encoding == "base64" then (.content | gsub("\n"; "") | @base64d) else error("not a base64 file") end' || {
-    echo "team: trusted read: $repo:$path at $sha is not a readable file" >&2
-    return 1
-  }
 }

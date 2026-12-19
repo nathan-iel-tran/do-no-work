@@ -712,26 +712,24 @@ if [ -f "$FGH/fail" ]; then
   cat "$FGH/fail" >&2
   exit 1
 fi
-case "$2" in
+a=""
+for x in "$@"; do case "$x" in repos/*) a="$x" ;; esac; done
+case "$a" in
   repos/*/commits/HEAD) cat "$FGH/sha" ;;
   repos/*/commits/*)
-    c="${2##*/}"
+    c="${a##*/}"
     if [ -d "$FGH/contents/$c" ]; then echo "$c"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
     ;;
   repos/*/contents/*)
-    p="${2#*/contents/}"
+    p="${a#*/contents/}"
     ref="${p##*ref=}"
     p="${p%%\?*}"
     f="$FGH/contents/$ref/$(printf '%s' "$p" | tr / _)"
-    if [ -f "$f.raw" ]; then
-      cat "$f.raw"
-      exit 0
-    fi
     if [ ! -f "$f" ]; then
       echo "gh: Not Found (HTTP 404)" >&2
       exit 1
     fi
-    jq -nc --arg c "$(base64 <"$f")" '{type: "file", encoding: "base64", content: $c}'
+    cat "$f"
     ;;
   *) echo "fake gh: unhandled: $*" >&2; exit 99 ;;
 esac
@@ -788,13 +786,6 @@ fgh_reset
 run team_read_trusted o/r CLAUDE.md cccccccccccccccccccccccccccccccccccccccc
 check "read: a 404 for an unknown sha is an error, not a missing file" eq "$RC" 1
 check "read: the unknown sha is reported" has "$ERR" "cannot confirm"
-printf '[{"type":"file","name":"x"}]\n' >"$FGH/contents/$SHA1/dirx.raw"
-run team_read_trusted o/r dirx "$SHA1"
-check "read: a directory listing is not a file" eq "$RC" 1
-check "read: a directory listing says unreadable" has "$ERR" "not a readable file"
-printf '{"type":"file","encoding":"none","content":""}\n' >"$FGH/contents/$SHA1/big.raw"
-run team_read_trusted o/r big "$SHA1"
-check "read: an unencoded large file is not a file" eq "$RC" 1
 fgh_reset
 echo "not-a-sha" >"$FGH/sha"
 run team_read_trusted o/r CLAUDE.md

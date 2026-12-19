@@ -112,9 +112,7 @@ case "${pos[0]:-}" in
         cp="${path#repos/*/*/contents/}"
         gref="${cp##*ref=}"
         cp="${cp%%\?*}"
-        blob="$(git --git-dir="$FAKE/remotes/$(fk "$rp").git" show "$gref:$cp" 2>/dev/null | base64)" || die "gh: Not Found (HTTP 404)" 1
-        [ -n "$blob" ] || die "gh: Not Found (HTTP 404)" 1
-        jq -nc --arg c "$blob" '{type: "file", encoding: "base64", content: $c}'
+        git --git-dir="$FAKE/remotes/$(fk "$rp").git" show "$gref:$cp" 2>/dev/null || die "gh: Not Found (HTTP 404)" 1
         ;;
       repos/*/issues/*/events)
         k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/issues/([0-9]+)/events$#\1__\2__\3#')"
@@ -555,7 +553,7 @@ ask_round
 check "sha: the cache's origin/main was moved by the engineer" file_has POISONED-RULES-MARKER <(git -C "$TEAM_STATE_DIR/repos/o/app" show refs/remotes/origin/main:CLAUDE.md)
 check "sha: a moved origin/HEAD and a replace object do not reach the pass" lacks "$(chief_stdin)" 'POISONED-RULES-MARKER'
 check "sha: the pass holds GitHub's CLAUDE.md" fenced_has 'REPO-RULES-MARKER'
-check "sha: the rules came through the contents API" has "$(calls)" 'api repos/o/app/contents/CLAUDE.md?ref='
+check "sha: the rules came through the contents API" has "$(calls)" 'repos/o/app/contents/CLAUDE.md?ref='
 
 echo "-- chief answers: repo without CLAUDE.md"
 new_env
