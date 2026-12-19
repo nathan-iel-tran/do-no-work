@@ -26,7 +26,7 @@ ENG_ENV_BASE='CLAUDE_* ANTHROPIC_API_KEY ANTHROPIC_BASE_URL DNW_* XDG_* TEAM_CON
 DIFF_LIMIT_BYTES=300000
 GIT_HARD=(-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh)
 GIT_HARD_ENV=(GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=core.sshCommand GIT_CONFIG_VALUE_2=ssh)
-GIT_DANGER_RE='^(core\.(fsmonitor|hookspath|sshcommand|pager|editor|askpass|gitproxy)|include\.|includeif\.|filter\.|diff\.([^=]*\.)?(textconv|command)|diff\.external|merge\.[^=]*\.driver|alias\.|credential\.|gpg\.|remote\.[^=]*\.(uploadpack|receivepack|proxy|vcs)|url\.|protocol\.|pager\.|sequence\.editor|uploadpack\.|receive\.|hook\.)'
+GIT_DANGER_RE='^(core\.(fsmonitor|hookspath|sshcommand|pager|editor|askpass|gitproxy)|include\.|includeif\.|filter\.|diff\.([^=]*\.)?(textconv|command)|diff\.external|merge\.[^=]*\.driver|alias\.|credential\.|gpg\.|remote\.[^=]*\.(url|pushurl|fetch|uploadpack|receivepack|proxy|vcs)|url\.|protocol\.|pager\.|sequence\.editor|uploadpack\.|receive\.|hook\.)'
 COMMENT_CHECK_REPO='nathan-iel-tran/.github'
 COMMENT_CHECK_REF='31d67eda2898d85b9c94afdd310cb2d1dc2864f8'
 COMMENT_CHECK_FILES='check-comments.sh comment-scan.awk'
@@ -205,6 +205,9 @@ git_danger() {
 
 git_cfg_file() {
   printf '%s' "$STATE/gitcfg/$(lc "${1//\//__}")"
+}
+recorded_origin_url() {
+  awk 'index($0, "remote.origin.url=") == 1 { print substr($0, 19); n++ } END { exit n != 1 }' "$(git_cfg_file "$1")"
 }
 git_cfg_record() {
   local file
@@ -607,8 +610,8 @@ run_declared_checks() {
 run_precommit_check() {
   local key="$1" wt="$2" base cfg="$RUNS/$1.pre-commit-config.yaml" out="$SCRATCH/check.out"
   [ "$(jq -r '.precommit' "$RUNS/$key.declared")" = true ] || return 0
-  if ! base="$(git "${GIT_HARD[@]}" -C "$wt" merge-base origin/HEAD HEAD 2>"$SCRATCH/git.err")" ||
-    ! git "${GIT_HARD[@]}" -C "$wt" show origin/HEAD:.pre-commit-config.yaml >"$cfg" 2>>"$SCRATCH/git.err"; then
+  if ! base="$(git "${GIT_HARD[@]}" -C "$wt" merge-base "$TEAM_DEFAULT_REF" HEAD 2>"$SCRATCH/git.err")" ||
+    ! git "${GIT_HARD[@]}" -C "$wt" show "$TEAM_DEFAULT_REF:.pre-commit-config.yaml" >"$cfg" 2>>"$SCRATCH/git.err"; then
     printf 'cannot read the merge base or the default branch pre-commit config: %s\n' "$(clean "$(cat "$SCRATCH/git.err")" 200)" >"$out"
     gate_finish_check "$key" pre-commit error "" error "$out"
     return 0
@@ -624,13 +627,13 @@ run_comment_check() {
     return 0
   fi
   run_gate_check "$key" "$wt" comments "$COMMENT_CHECK_SECS" \
-    "bash '$CHECKER_DIR/check-comments.sh' origin/HEAD HEAD"
+    "bash '$CHECKER_DIR/check-comments.sh' $TEAM_DEFAULT_REF HEAD"
 }
 
 gate_ahead() {
   local n
-  if ! n="$(git "${GIT_HARD[@]}" -C "$1" rev-list --count origin/HEAD..HEAD 2>"$SCRATCH/git.err")"; then
-    FAIL_REASON="cannot compare the worktree with origin/HEAD: $(clean "$(cat "$SCRATCH/git.err")" 200)"
+  if ! n="$(git "${GIT_HARD[@]}" -C "$1" rev-list --count "$TEAM_DEFAULT_REF..HEAD" 2>"$SCRATCH/git.err")"; then
+    FAIL_REASON="cannot compare the worktree with the default branch: $(clean "$(cat "$SCRATCH/git.err")" 200)"
     return 2
   fi
   [ "$n" -gt 0 ] || return 1
@@ -667,8 +670,10 @@ gate_at_head() {
 }
 
 gate_precheck() {
-  local key="$1" wt="$2" url="$3" rc=0
-  git_cfg_check "$wt" "$(rec_get "$key" '.repo')" || return 1
+  local key="$1" wt="$2" url="$3" repo rc=0
+  repo="$(rec_get "$key" '.repo')"
+  git_cfg_check "$wt" "$repo" || return 1
+  fetch_default "$repo" "$REPOS/$repo" || return 1
   gate_ahead "$wt" || rc=$?
   case "$rc" in
     0) ;;
@@ -1480,18 +1485,36 @@ protection_read() {
 }
 
 check_default_branch_protected() {
-  local repo="$1" clone="$2" branch
-  if ! branch="$(git "${GIT_HARD[@]}" -C "$clone" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)"; then
-    FAIL_REASON="cannot read the default branch of $repo from the clone cache"
-    return 1
-  fi
-  branch="${branch#origin/}"
+  local repo="$1" branch="$DEFAULT_BRANCH"
   protection_read "$repo" "$branch" || return 1
   [ -z "$PROTECTION_MISSING" ] && return 0
   FAIL_REASON="the default branch $branch of $repo is not protected, missing $PROTECTION_MISSING: add a ruleset or branch protection that requires a pull request, blocks force pushes and deletion and applies to administrators, then put the issue back to ready"
   return 1
 }
 io_dir() { printf '%s/%s.io\n' "$RUNS" "$1"; }
+
+fetch_default() {
+  local repo="$1" clone="$2" url head branch
+  DEFAULT_BRANCH=""
+  if ! url="$(recorded_origin_url "$repo")"; then
+    FAIL_REASON="the git config baseline of $repo does not hold exactly one remote.origin.url"
+    return 1
+  fi
+  if ! head="$(git "${GIT_HARD[@]}" -C "$clone" ls-remote --symref "$url" HEAD 2>"$SCRATCH/git.err")"; then
+    FAIL_REASON="cannot read the default branch of $repo: $(clean "$(cat "$SCRATCH/git.err")" 300)"
+    return 1
+  fi
+  branch="$(awk '$1 == "ref:" { sub("^refs/heads/", "", $2); print $2; exit }' <<<"$head")"
+  if [ -z "$branch" ] || ! git check-ref-format "refs/heads/$branch"; then
+    FAIL_REASON="the remote of $repo reports no usable default branch"
+    return 1
+  fi
+  if ! git_run -C "$clone" fetch --quiet --no-tags "$url" "+refs/heads/$branch:$TEAM_DEFAULT_REF"; then
+    FAIL_REASON="default branch fetch failed: $GIT_ERR"
+    return 1
+  fi
+  DEFAULT_BRANCH="$branch"
+}
 
 prepare_clone() {
   local repo="$1" clone="$REPOS/$1" exclude
@@ -1508,13 +1531,14 @@ prepare_clone() {
     FAIL_REASON="fetch failed: $GIT_ERR"
     return 1
   fi
+  fetch_default "$repo" "$clone" || return 1
   exclude="$clone/.git/info/exclude"
   mkdir -p "$clone/.git/info"
   grep -qxF '.claude/team/' "$exclude" 2>/dev/null || printf '.claude/team/\n' >>"$exclude" || {
     FAIL_REASON="cannot write $exclude"
     return 1
   }
-  check_default_branch_protected "$repo" "$clone"
+  check_default_branch_protected "$repo"
 }
 
 prepare_worktree() {
@@ -1527,7 +1551,7 @@ prepare_worktree() {
     fi
   fi
   git_run -C "$clone" worktree prune || { FAIL_REASON="worktree prune failed: $GIT_ERR"; return 1; }
-  if ! git_run -C "$clone" worktree add --detach "$wt" origin/HEAD; then
+  if ! git_run -C "$clone" worktree add --detach "$wt" "$TEAM_DEFAULT_REF"; then
     FAIL_REASON="worktree add failed: $GIT_ERR"
     return 1
   fi
@@ -1575,7 +1599,7 @@ load_team_checks() {
       return 1
       ;;
   esac
-  if git "${GIT_HARD[@]}" -C "$clone" cat-file -e "origin/HEAD:.pre-commit-config.yaml" 2>/dev/null; then hooks=true; fi
+  if git "${GIT_HARD[@]}" -C "$clone" cat-file -e "$TEAM_DEFAULT_REF:.pre-commit-config.yaml" 2>/dev/null; then hooks=true; fi
   if ! jq -c --argjson h "$hooks" '. + {precommit: $h}' "$out" >"$out.tmp" || ! mv "$out.tmp" "$out"; then
     FAIL_REASON="cannot store the declared checks"
     return 1

@@ -220,7 +220,7 @@ chmod +x "$T/fsmonitor.sh"
 tick --once o/app#1
 wait_run "$KEY"
 git -C "$TEAM_STATE_DIR/repos/o/app" config core.fsmonitor "$T/fsmonitor.sh"
-git -C "$TEAM_STATE_DIR/repos/o/app" config --list --show-scope | awk -F'\t' '$1=="local" && $2 ~ /^core\.fsmonitor=/ {print $2}' >"$TEAM_STATE_DIR/gitcfg/o__app"
+git -C "$TEAM_STATE_DIR/repos/o/app" config --list --show-scope | awk -F'\t' '$1=="local" && $2 ~ /^(core\.fsmonitor|remote\.origin\.(url|fetch))=/ {print $2}' | LC_ALL=C sort >"$TEAM_STATE_DIR/gitcfg/o__app"
 fx_issue o/app 2
 export FAKE_COMMIT_FILE="$OK_FILE"
 tick --once o/app#2
