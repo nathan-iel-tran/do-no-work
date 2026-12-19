@@ -8,7 +8,7 @@
 #   --json, no config.json and an unset allow_topic never call gh
 #   --coverage adds a verify coverage section: each in-scope repo with, without or unknown
 #   verify skill, from read-only gh lookups; not with --json
-#   one line per run: status  owner/repo#n  runs=N [questions=M]  age  pr-or-reason
+#   one line per run: status  owner/repo#n  [role=name] runs=N [questions=M]  age  pr-or-reason
 #   a question run shows its question; questions=M appears once a run has asked
 #   order: running, question, answered, handoff, blocked, failed, other, then the last 10 pr
 #   runs (all with --all), newest first within each group; a run whose chief_log has entries
@@ -140,7 +140,8 @@ def chief_counts:
   chief_entries as $e
   | if ($e | length) == 0 then ""
     else " answered=\([$e[] | select(.outcome == "answered")] | length) escalated=\([$e[] | select(.outcome == "escalated")] | length)" end;
-def counts: "runs=\(.runs // 0)" + (if asked > 0 then " questions=\(asked)" else "" end) + (if denied > 0 then " denied=\(denied)" else "" end) + chief_counts;
+def role_tag: if (.role // "eng") == "eng" then "" else "role=\(.role | tostring | clean) " end;
+def counts: role_tag + "runs=\(.runs // 0)" + (if asked > 0 then " questions=\(asked)" else "" end) + (if denied > 0 then " denied=\(denied)" else "" end) + chief_counts;
 def detail:
   (if .status == "failed" or .status == "blocked" then [.reason, .pr]
     elif .status == "question" or .status == "answered" then [.question, .reason]
@@ -260,6 +261,29 @@ print_librarian() {
   printf 'librarian  %s  %s\n' "$(basename "$last" .json)" "$line"
 }
 
+print_security() {
+  local file last="" line
+  for file in "$STATE"/security/[0-9]*.json; do
+    [ -e "$file" ] || continue
+    last="$file"
+  done
+  if [ -z "$last" ]; then
+    echo "security  none yet"
+    return
+  fi
+  line="$(jq -r 'if type != "object" then error("not a JSON object") else
+      "security  \(.date // "?")  \(.status // "?")  findings critical=\(.findings.critical // 0) high=\(.findings.high // 0) medium=\(.findings.medium // 0) low=\(.findings.low // 0)  new=\([.new[]?] | add // 0)"
+      + (if (.missing // []) | length > 0 then "  missing: \(.missing | join(" "))" else "" end)
+      + (if (.errors // []) | length > 0 then "  errors=\(.errors | length)" else "" end)
+      + (if (.only // "") != "" then "  only=\(.only)" else "" end)
+      | gsub("[[:cntrl:]]"; " ") end' "$last")" || {
+    echo "team-status: unreadable record $last" >&2
+    BAD=1
+    return
+  }
+  printf '%s\n' "$line"
+}
+
 print_scope() {
   local topic tmp repos rc=0 failed count
   [ "$JSON" -eq 0 ] || return 0
@@ -333,7 +357,7 @@ main() {
   collect_records
   selected="$(jq -sc --argjson showall "$([ "$ALL" -eq 1 ] && echo true || echo false)" "$SELECT_PROGRAM" <<<"$RECORDS")" || exit 1
   print_runs "$selected" || exit 1
-  [ "$JSON" -eq 1 ] || { print_questions; print_chief; print_denials; print_librarian; print_scope; }
+  [ "$JSON" -eq 1 ] || { print_questions; print_chief; print_denials; print_librarian; print_security; print_scope; }
   [ "$COVERAGE" -eq 0 ] || print_coverage
   exit "$BAD"
 }
