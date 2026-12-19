@@ -1796,7 +1796,7 @@ _team_git_dotgit_ok() {
 
 _team_git_nested_ok() {
   local found
-  found="$(find "$1" -path "$1/.git" -prune -o -name .git -print)" || {
+  found="$(find "$1" -mindepth 2 -iname .git -print)" || {
     echo "team: git: refusing git: cannot scan $1 for nested repositories" >&2
     return 1
   }
@@ -2100,7 +2100,7 @@ _team_out_bounded_copy() {
 team_out_copy() {
   local dir="${1:-}" name="${2:-}" cap="${3:-}" dest="${4:-}" rc=0
   _team_out_args_ok "$dir" "$name" "$cap" "$dest" || return 2
-  if [ -L "$dir" ] || [ ! -d "$dir" ]; then
+  if [ -L "${dir%/}" ] || [ ! -d "$dir" ]; then
     echo "team: out: $dir is not a plain directory" >&2
     return 1
   fi

@@ -1028,6 +1028,18 @@ check "refuse: a nested repo under the work tree exits 1" eq "$RC" 1
 check "refuse: a nested repo says nested" has "$ERR" "nested repository"
 check "refuse: the nested repo's filter never ran through checkout" test ! -e "$TMP/canary"
 check "refuse: the nested repo never reached checkout" lacks "$(gcalls)" "[checkout]"
+d="$TMP/host/upper"
+mk_repo "$d"
+mkdir -p "$d/sub/.GIT"
+run team_git_trusted -C "$d" status
+check "refuse: a nested .GIT is refused as a nested repository" has "$ERR" "nested repository"
+d="$TMP/host/we[ir]d*dir"
+mk_repo "$d"
+greset
+run team_git_trusted -C "$d" status
+check "a repo under a path with glob characters is not refused" eq "$RC" 0
+check "the submodule-ignoring layer is on every call" has "$(gcalls)" "diff.ignoreSubmodules=all"
+check "recursion into submodules is off on every call" has "$(gcalls)" "submodule.recurse=false"
 d="$TMP/host/headlink"
 mk_repo "$d"
 mv "$d/.git/HEAD" "$TMP/host/realhead"
@@ -1330,6 +1342,8 @@ check "out: a non-numeric cap is a usage error" rc_is 2 team_out_copy "$OC" resu
 check "out: a zero cap is a usage error" rc_is 2 team_out_copy "$OC" result.json 0 "$OD/x"
 check "out: a relative out dir is a usage error" rc_is 2 team_out_copy out result.json 100 "$OD/x"
 check "out: a missing out dir fails" rc_is 1 team_out_copy "$TMP/no-such-out" result.json 100 "$OD/x"
+check "out: a symlinked out dir with a trailing slash is refused" rc_is 1 team_out_copy "$TMP/statelink2/" result.json 100 "$OD/x"
+check "out: a device is refused" rc_is 1 team_out_copy /dev null 100 "$OD/dev"
 check "out: a symlinked out dir is refused" rc_is 1 team_out_copy "$TMP/statelink2" result.json 100 "$OD/x"
 
 echo "-- sourcing"
