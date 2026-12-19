@@ -17,7 +17,7 @@ A trust point is a place where a host script, holding the owner's `gh` login, ss
 | T7 | `bin/team-librarian`: model with Write and Edit runs in `$TEAM_CONFIG_DIR`, then the script runs `git status`, `commit` and `push` there | any file in that repo, possibly `.git/config` (whether Claude Code's protected paths stop a Write there in `dontAsk` mode is unverified) | git runs in it with push credentials | unclear, so treat it as unsafe | D7 |
 | T8 | PR #88 (`feat-48-eng-permissions`): allowlist read from `origin/HEAD`, then `refs/dnw/default`, and a git-config baseline in `$TEAM_STATE_DIR` | refs, replace objects, remotes, the state directory | the engineer's allowlist | unsafe (review finding) | D4, D2 |
 | T9 | PR #104 (`feat-52-role-architect`): `sandboxed()` binds the worktree read-write, then host git runs in it | `$WT/.git`, the gitfile, `core.fsmonitor`, `core.hooksPath` | host `git status` and `push` with the owner's credentials | unsafe (review finding) | D1, D2, D3 |
-| T10 | PR #92 (`feat-48-sandbox`): the boundary is Claude Code's Bash sandbox | Read-tool reads of `~/.config/*` and `~/.claude` (review nit); anything Read, Edit or Write can reach | n/a | partial | D1 (#92 becomes an inner layer) |
+| T10 | PR #92 (`feat-48-sandbox`): the boundary is Claude Code's Bash sandbox | Read-tool reads of `~/.config/*` and `~/.claude` (review nit); anything Read, Edit or Write can reach | n/a | partial | D1 (#92 settings off inside the runner) |
 | T11 | Guard hooks with here-strings (#108) | a full or read-only temp directory | hook exits 1 with no decision, so the call is allowed | unsafe (fails open) | its own fix, plus an escape case |
 | T13 | User-level hooks from the owner's `~/.claude/settings.json` (`stop-gate.sh` runs `npm test`, `go test` or pytest; `auto-ff-pull.sh` and `session-context.sh` run `git fetch` and `status`) fire in every model run, unsandboxed, in the run's cwd | `package.json` scripts, tests, the `.git` pointer | runs them as the owner outside any sandbox; none checks `DNW_TEAM_ROLE` | unsafe (a sandbox bypass even under #92) | D6, D1 |
 | T14 | Reviewer pass runs with cwd at the engineer worktree; engineer resumes run in the same worktree; neither passes `--setting-sources` | `.claude/settings.local.json` (hooks, allow rules), `.mcp.json`, `CLAUDE.md` | project settings, hooks and MCP servers load in the next process | unsafe | D6, D2 (reviewer reads a host copy) |
@@ -111,8 +111,9 @@ See design.md, Decisions D1 to D10, ranked architecture first.
 
 ## Uncertainties
 1. Whether Claude Code's Write tool in `dontAsk` mode refuses `.git/config` in the project (T7). Moot after D7.
-2. Whether `podman` is preinstalled on GitHub's `ubuntu-latest` images, which decides whether the escape suite's Podman cases run in CI or skip.
-3. Whether `ANTHROPIC_BASE_URL` plus a credential-adding proxy works with an OAuth token (design Open question 3).
+2. Whether `bwrap` can create user namespaces on GitHub's `ubuntu-latest` images. This decides whether the live escape cases run in CI or print `skip (no bwrap)`.
+3. Whether `ANTHROPIC_BASE_URL` plus a credential-adding proxy works with an OAuth token (settled by the group 5c spike; token mode is the fallback).
 4. Whether a bare `Write` or `Edit` allow in `dontAsk` mode is confined to the cwd plus `--add-dir`. Moot inside the runner, which only mounts `/work`, `/in` and `/out`.
 5. Where the `memory: user` store lives and whether a run can reach it today.
-6. GitSpawn is corroborated by one write-up only.
+6. Whether the plan OAuth token works through a header-swapping forwarder with a dummy token in the run (the group 5c spike).
+7. GitSpawn is corroborated by one write-up only.
