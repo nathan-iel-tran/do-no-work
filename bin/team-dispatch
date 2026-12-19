@@ -375,19 +375,44 @@ review_pr() {
   fi
 }
 
-proof_section() {
-  awk '
-function strip_prefix(l) {
+proof_awk_prefix() {
+  cat <<'AWK'
+function strip_prefix(l,    m, rest) {
   while (match(l, /^ ? ? ?> ?/)) l = substr(l, RLENGTH + 1)
-  if (match(l, /^ ? ? ?([-*+]|[0-9]+[.)])[ \t]+/)) l = substr(l, RLENGTH + 1)
+  if (match(l, /^ ? ? ?([-*+]|[0-9]+[.)])[ \t]/)) {
+    rest = substr(l, RLENGTH)
+    if (rest ~ /^     /) l = substr(rest, 2)
+    else { match(rest, /^[ \t]+/); l = substr(rest, RLENGTH + 1) }
+  }
+  is_code = (l ~ /^(    |\t)/)
   sub(/^ ? ? ?/, "", l)
   return l
 }
-function strip_spans(t,    out, i, n, c, k, m, ok) {
+function hidden(    d) {
+  for (d = 1; d <= 8; d++) if (d != 3 && open_[d]) return 1
+  return 0
+}
+function html_open(s,    t) {
+  t = tolower(s)
+  if (t ~ blk6) { flush(); return 1 }
+  if (para != "") return 0
+  if (t !~ /^<\/?[a-z][a-z0-9-]*([ \t][^<>]*)?\/?>[ \t]*$/) return 0
+  return (t !~ /^<\/?(script|style|pre|textarea)([ \t>]|\/>)/)
+}
+AWK
+}
+
+proof_awk_text() {
+  cat <<'AWK'
+function strip_spans(t,    out, n, c, k, m, ok) {
   out = ""
   while (length(t) > 0) {
     c = substr(t, 1, 1)
-    if (c == "\\") { out = out substr(t, 1, 2); t = substr(t, 3); continue }
+    if (c == "\\") {
+      out = out (substr(t, 2, 1) == "!" ? "~" : substr(t, 1, 2))
+      t = substr(t, 3)
+      continue
+    }
     if (c != "`") { out = out c; t = substr(t, 2); continue }
     n = 0
     while (substr(t, n + 1, 1) == "`") n++
@@ -406,11 +431,11 @@ function strip_spans(t,    out, i, n, c, k, m, ok) {
   return out
 }
 function flush() {
-  if (para != "") print strip_spans(para)
+  if (p && para != "") print strip_spans(para)
   para = ""
 }
 function strip_html(l,    low, i, j, rest, d) {
-  for (d = 1; d <= 3; d++) {
+  for (d = 1; d <= 8; d++) {
     low = tolower(l)
     if (open_[d]) {
       j = index(low, close_[d])
@@ -430,7 +455,18 @@ function strip_html(l,    low, i, j, rest, d) {
   }
   return l
 }
-BEGIN { start_[1] = "<!--"; close_[1] = "-->"; start_[2] = "<pre"; close_[2] = "</pre>"; start_[3] = "<code"; close_[3] = "</code>" }
+AWK
+}
+
+proof_awk_main() {
+  cat <<'AWK'
+BEGIN {
+  start_[1] = "<!--"; close_[1] = "-->"; start_[2] = "<pre"; close_[2] = "</pre>"
+  start_[3] = "<code"; close_[3] = "</code>"; start_[4] = "<script"; close_[4] = "</script>"
+  start_[5] = "<style"; close_[5] = "</style>"; start_[6] = "<textarea"; close_[6] = "</textarea>"
+  start_[7] = "<?"; close_[7] = "?>"; start_[8] = "<![cdata["; close_[8] = "]]>"
+  blk6 = "^</?(address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h1|h2|h3|h4|h5|h6|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)([ \t]|/?>|$)"
+}
 {
   line = $0
   sub(/\r$/, "", line)
@@ -441,20 +477,29 @@ BEGIN { start_[1] = "<!--"; close_[1] = "-->"; start_[2] = "<pre"; close_[2] = "
     if (run ~ /^(```+|~~~+)$/ && substr(run, 1, 1) == fch && length(run) >= flen) fch = ""
     next
   }
-  if (match(st, /^(```+|~~~+)/)) {
-    c = substr(st, 1, 1)
-    n = RLENGTH
-    rest = substr(st, n + 1)
-    if (c != "`" || index(rest, "`") == 0) { flush(); fch = c; flen = n; next }
+  if (st ~ /^[ \t]*$/) { flush(); hb = 0; next }
+  if (!hb && !hidden()) {
+    if (para == "" && is_code) next
+    if (match(st, /^(```+|~~~+)/)) {
+      c = substr(st, 1, 1)
+      n = RLENGTH
+      if (c != "`" || index(substr(st, n + 1), "`") == 0) { flush(); fch = c; flen = n; next }
+    }
+    if (line ~ /^## /) { flush(); p = (line ~ /^## Proof[ \t]*$/); next }
+    hb = html_open(st)
   }
-  if (line ~ /^[ \t]*$/) { flush(); next }
-  if (para == "" && line ~ /^(    |\t)/) next
-  if (line ~ /^## /) { flush(); p = (line ~ /^## Proof[ \t]*$/); next }
-  if (!p) next
+  if (hb) gsub(/!\[/, "[", line)
   line = strip_html(line)
   para = (para == "" ? line : para " " line)
 }
-END { flush() }' "$1"
+END { flush() }
+AWK
+}
+
+proof_section() {
+  awk "$(proof_awk_text)
+$(proof_awk_prefix)
+$(proof_awk_main)" "$1"
 }
 
 proof_has_image() {

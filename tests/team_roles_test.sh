@@ -660,6 +660,26 @@ proof_case "image in a multiline pre block blocked" '"screenshots"' $'## Proof\n
 proof_case "image in an html code tag blocked" '"screenshots"' $'## Proof\n<code>![a](https://example.com/a.png)</code>\n\n## Lessons\n- x' blocked
 proof_case "image after a closed pre block passes" '"screenshots"' $'## Proof\n<pre>x</pre>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
 proof_case "image after a closed tilde fence passes" '"screenshots"' $'## Proof\n~~~\ncode\n~~~\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_case "details wrapper without a blank line blocked" '"screenshots"' $'## Proof\n<details><summary>Screenshots</summary>\n![after 390px](https://example.com/a.png)\n</details>\n\n## Lessons\n- x' blocked
+proof_case "details wrapper then blank line then image passes" '"screenshots"' $'## Proof\n<details><summary>Screenshots</summary>\n\n![after 390px](https://example.com/a.png)\n\n</details>\n\n## Lessons\n- x' pr
+proof_case "div wrapper without a blank line blocked" '"screenshots"' $'## Proof\n<div>\n![a](https://example.com/a.png)\n</div>\n\n## Lessons\n- x' blocked
+proof_case "table wrapper without a blank line blocked" '"screenshots"' $'## Proof\n<table>\n<tr><td>\n![a](https://example.com/a.png)\n</td></tr></table>\n\n## Lessons\n- x' blocked
+proof_case "p wrapper on one line blocked" '"screenshots"' $'## Proof\n<p>![a](https://example.com/a.png)</p>\n\n## Lessons\n- x' blocked
+proof_case "closing tag opens an html block blocked" '"screenshots"' $'## Proof\n</div>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_case "lone inline tag line opens an html block blocked" '"screenshots"' $'## Proof\n<span>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_case "img tag inside an html block passes" '"screenshots"' $'## Proof\n<div>\n<img src="https://example.com/a.png">\n</div>\n\n## Lessons\n- x' pr
+proof_case "inline tag in a paragraph does not open an html block" '"screenshots"' $'## Proof\nsee <span>x</span>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_case "html block in a blockquote ends at the quote blank line" '"screenshots"' $'## Proof\n> <div>\n>\n> ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_case "escaped bang is not an image" '"screenshots"' $'## Proof\n\![after](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_case "escaped backslash then bang is an image" '"screenshots"' $'## Proof\n\\\\![after](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_case "indented code in a blockquote blocked" '"screenshots"' $'## Proof\n>     ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_case "indented code in a list item blocked" '"screenshots"' $'## Proof\n-     ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_case "list item with four spaces is a paragraph and passes" '"screenshots"' $'## Proof\n-    ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_case "html comment opened before the heading blocked" '"screenshots"' $'## Summary\n<!--\n## Proof\n![a](https://example.com/a.png)\n-->\n\n## Lessons\n- x' blocked
+proof_case "pre opened before the heading blocked" '"screenshots"' $'## Summary\n<pre>\n## Proof\n![a](https://example.com/a.png)\n</pre>\n\n## Lessons\n- x' blocked
+proof_case "html block opened before the heading blocked" '"screenshots"' $'## Summary\n<div>\n## Proof\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_case "comment closed before the heading passes" '"screenshots"' $'## Summary\n<!-- note -->\n## Proof\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_case "list continuation paragraph is blocked (fail-safe)" '"screenshots"' $'## Proof\n- Mobile:\n\n    ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
 proof_case "null proof needs no image" null $'## Proof\nit works\n\n## Lessons\n- x' pr
 new_env
 roles_cfg "{\"design\": $DESIGN}"

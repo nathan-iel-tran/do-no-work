@@ -50,7 +50,7 @@ When `team-dispatch` claims an issue it SHALL resolve one role. A `role:<name>` 
 - **THEN** its line reads `running  o/r#13  role=design runs=1 ...`
 
 ### Requirement: Screenshot proof gate
-For a role with `proof` `"screenshots"`, a finished run whose PR body has no markdown image or `<img>` tag with a non-empty http(s) or relative URL inside its `## Proof` section, outside code fences and HTML comments, SHALL be concluded `blocked` with reason `proof has no screenshot` and `needs-human` added. A role that is no longer configured, or a record or config that cannot be read, SHALL also conclude `blocked`.
+For a role with `proof` `"screenshots"`, a finished run whose PR body has no markdown image or `<img>` tag with a non-empty http(s) or relative URL inside its `## Proof` section, that GitHub renders as an image, SHALL be concluded `blocked` with reason `proof has no screenshot` and `needs-human` added. A role that is no longer configured, or a record or config that cannot be read, SHALL also conclude `blocked`. An image does not count inside a code fence, an indented code block (including one inside a blockquote or list item), a code span, an HTML comment, `<pre>`, `<code>` or `<script>`, inside an HTML block (a line opening with a block tag such as `<details>`, `<div>`, `<table>` or `<p>` is raw HTML up to the next blank line, so only an `<img>` tag counts there), or when the bang is escaped (`\![a](u)`); comment, `<pre>` and HTML block state is tracked from the start of the body, so a `## Proof` heading inside one is not a heading.
 
 #### Scenario: Screenshot present
 - **WHEN** the role requires screenshots and `## Proof` holds `![before](https://example.com/a.png)`
