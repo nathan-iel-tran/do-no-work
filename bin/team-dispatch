@@ -375,135 +375,21 @@ review_pr() {
   fi
 }
 
-proof_awk_prefix() {
-  cat <<'AWK'
-function strip_prefix(l,    m, rest) {
-  while (match(l, /^ ? ? ?> ?/)) l = substr(l, RLENGTH + 1)
-  if (match(l, /^ ? ? ?([-*+]|[0-9]+[.)])[ \t]/)) {
-    rest = substr(l, RLENGTH)
-    if (rest ~ /^     /) l = substr(rest, 2)
-    else { match(rest, /^[ \t]+/); l = substr(rest, RLENGTH + 1) }
-  }
-  is_code = (l ~ /^(    |\t)/)
-  sub(/^ ? ? ?/, "", l)
-  return l
-}
-function hidden(    d) {
-  for (d = 1; d <= 8; d++) if (d != 3 && open_[d]) return 1
-  return 0
-}
-function html_open(s,    t) {
-  t = tolower(s)
-  if (t ~ blk6) { flush(); return 1 }
-  if (para != "") return 0
-  if (t !~ /^<\/?[a-z][a-z0-9-]*([ \t][^<>]*)?\/?>[ \t]*$/) return 0
-  return (t !~ /^<\/?(script|style|pre|textarea)([ \t>]|\/>)/)
-}
-AWK
-}
-
-proof_awk_text() {
-  cat <<'AWK'
-function strip_spans(t,    out, n, c, k, m, ok) {
-  out = ""
-  while (length(t) > 0) {
-    c = substr(t, 1, 1)
-    if (c == "\\") {
-      out = out (substr(t, 2, 1) == "!" ? "~" : substr(t, 1, 2))
-      t = substr(t, 3)
-      continue
-    }
-    if (c != "`") { out = out c; t = substr(t, 2); continue }
-    n = 0
-    while (substr(t, n + 1, 1) == "`") n++
-    k = n + 1
-    ok = 0
-    while (k <= length(t)) {
-      if (substr(t, k, 1) != "`") { k++; continue }
-      m = 0
-      while (substr(t, k + m, 1) == "`") m++
-      if (m == n) { ok = 1; break }
-      k += m
-    }
-    if (ok) { t = substr(t, k + n); out = out " " }
-    else { out = out substr(t, 1, n); t = substr(t, n + 1) }
-  }
-  return out
-}
-function flush() {
-  if (p && para != "") print strip_spans(para)
-  para = ""
-}
-function strip_html(l,    low, i, j, rest, d) {
-  for (d = 1; d <= 8; d++) {
-    low = tolower(l)
-    if (open_[d]) {
-      j = index(low, close_[d])
-      if (j == 0) return ""
-      l = substr(l, j + length(close_[d]))
-      open_[d] = 0
-      return strip_html(l)
-    }
-    i = index(low, start_[d])
-    if (i > 0) {
-      rest = tolower(substr(l, i + length(start_[d])))
-      j = index(rest, close_[d])
-      if (j == 0) { l = substr(l, 1, i - 1); open_[d] = 1; return l }
-      l = substr(l, 1, i - 1) substr(l, i + length(start_[d]) + j - 1 + length(close_[d]))
-      return strip_html(l)
-    }
-  }
-  return l
-}
-AWK
-}
-
-proof_awk_main() {
-  cat <<'AWK'
-BEGIN {
-  start_[1] = "<!--"; close_[1] = "-->"; start_[2] = "<pre"; close_[2] = "</pre>"
-  start_[3] = "<code"; close_[3] = "</code>"; start_[4] = "<script"; close_[4] = "</script>"
-  start_[5] = "<style"; close_[5] = "</style>"; start_[6] = "<textarea"; close_[6] = "</textarea>"
-  start_[7] = "<?"; close_[7] = "?>"; start_[8] = "<![cdata["; close_[8] = "]]>"
-  blk6 = "^</?(address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h1|h2|h3|h4|h5|h6|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)([ \t]|/?>|$)"
-}
-{
-  line = $0
-  sub(/\r$/, "", line)
-  st = strip_prefix(line)
-  if (fch != "") {
-    run = st
-    sub(/[ \t]+$/, "", run)
-    if (run ~ /^(```+|~~~+)$/ && substr(run, 1, 1) == fch && length(run) >= flen) fch = ""
-    next
-  }
-  if (st ~ /^[ \t]*$/) { flush(); hb = 0; next }
-  if (!hb && !hidden()) {
-    if (para == "" && is_code) next
-    if (match(st, /^(```+|~~~+)/)) {
-      c = substr(st, 1, 1)
-      n = RLENGTH
-      if (c != "`" || index(substr(st, n + 1), "`") == 0) { flush(); fch = c; flen = n; next }
-    }
-    if (line ~ /^## /) { flush(); p = (line ~ /^## Proof[ \t]*$/); next }
-    hb = html_open(st)
-  }
-  if (hb) gsub(/!\[/, "[", line)
-  line = strip_html(line)
-  para = (para == "" ? line : para " " line)
-}
-END { flush() }
-AWK
-}
-
-proof_section() {
-  awk "$(proof_awk_text)
-$(proof_awk_prefix)
-$(proof_awk_main)" "$1"
+proof_html_has_image() {
+  awk 'BEGIN { RS = "<" }
+    pending { in_proof = ($0 ~ /^\/h2>/); pending = 0 }
+    /^h[12]([[:space:]>]|$)/ { in_proof = 0; pending = ($0 ~ /^h2>Proof[[:space:]]*$/); next }
+    in_proof && /^img[[:space:]]/ && $0 ~ /[[:space:]]src="(https?:\/\/[^"]+|[A-Za-z0-9_.~\/-][^:"]*)"/ { found = 1 }
+    END { exit !found }'
 }
 
 proof_has_image() {
-  proof_section "$1" | grep -Eq '!\[[^]]*\]\((https?://[^)[:space:]]+|[A-Za-z0-9_.~/-][^):[:space:]]*)([[:space:]]+"[^"]*")?\)|<img[[:space:]][^>]*src=["'\'']?(https?://[^"'\''>[:space:]]+|[A-Za-z0-9_.~/-][^:"'\''>[:space:]]*)'
+  local repo="$1" body="$2"
+  if ! gh_run api markdown -f mode=gfm -f "context=$repo" -F "text=@$body"; then
+    FAIL_REASON="could not render the PR body to check proof: $GH_ERR"
+    return 2
+  fi
+  printf '%s\n' "$GH_OUT" | proof_html_has_image
 }
 
 proof_need() {
@@ -513,7 +399,7 @@ proof_need() {
 }
 
 proof_gate() {
-  local key="$1" role need
+  local key="$1" repo="$2" role need rc
   role="$(rec_get "$key" '.role // "eng"')" || {
     err "$key: cannot read the run role"
     conclude "$key" blocked "cannot read the run role to check the proof"
@@ -528,8 +414,13 @@ proof_gate() {
     no) return 0 ;;
     gone) conclude "$key" blocked "role $role is no longer configured, so its proof was not checked"; return 1 ;;
   esac
-  proof_has_image "$SCRATCH/pr-body.txt" && return 0
-  conclude "$key" blocked "proof has no screenshot"
+  rc=0
+  proof_has_image "$repo" "$SCRATCH/pr-body.txt" || rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    1) conclude "$key" blocked "proof has no screenshot" ;;
+    *) err "$key: $FAIL_REASON"; conclude "$key" blocked "could not render the PR body to check proof" ;;
+  esac
   return 1
 }
 
@@ -546,7 +437,7 @@ finalize_pr() {
     1) conclude "$key" failed "missing lessons"; return ;;
     *) conclude "$key" failed "$FAIL_REASON"; return ;;
   esac
-  proof_gate "$key" || return 0
+  proof_gate "$key" "$repo" || return 0
   conclude "$key" pr "" "$url"
   review_pr "$key" "$repo" "$url" "$wt" || true
 }

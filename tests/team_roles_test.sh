@@ -36,6 +36,12 @@ export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT
 unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_TODAY TEAM_FENCE TEAM_CFG GH_TOKEN GITHUB_TOKEN
 FAKEBIN="$TMP/fakebin"
 ORIG_PATH="$PATH"
+export PROOF_FIXTURES="$REPO/tests/fixtures/proof-render"
+if [ -n "${PROOF_REGEN:-}" ]; then
+  REAL_GH="$(command -v gh)"
+  export REAL_GH REAL_GH_CONFIG="${GH_CONFIG_DIR:-$HOME/.config/gh}"
+  mkdir -p "$PROOF_FIXTURES"
+fi
 mkdir -p "$FAKEBIN"
 
 cat >"$FAKEBIN/gh" <<'EOF'
@@ -153,6 +159,17 @@ case "${pos[0]:-}" in
         k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/.*$#\1__\2#')"
         [ ! -f "$G/contents_fail" ] || die "gh: HTTP 500"
         cat "$G/contents/$k.review.yml" 2>/dev/null || die "gh: Not Found (HTTP 404)"
+        ;;
+      markdown)
+        [ ! -f "$G/markdown_fail" ] || die "gh: HTTP 403: API rate limit exceeded"
+        src=""
+        for e in "${kv[@]}"; do case "$e" in text=@*) src="${e#text=@}" ;; esac; done
+        [ -n "$src" ] || die "fake gh: api markdown without text=@file" 99
+        fx="$PROOF_FIXTURES/$(cksum <"$src" | cut -d' ' -f1).html"
+        if [ -n "${PROOF_REGEN:-}" ] && [ ! -f "$fx" ]; then
+          GH_CONFIG_DIR="$REAL_GH_CONFIG" "$REAL_GH" api markdown -f mode=gfm -f context=o/app -F "text=@$src" >"$fx" || { rm -f "$fx"; die "gh: render failed" 98; }
+        fi
+        cat "$fx" || die "fake gh: no render fixture for $src (run with PROOF_REGEN=1)" 99
         ;;
       *) die "fake gh: unhandled: $*" 99 ;;
     esac
@@ -655,9 +672,9 @@ proof_case "unmatched backtick is literal and the image counts" '"screenshots"' 
 proof_case "image next to a code span counts" '"screenshots"' $'## Proof\nrun `npm test` ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
 proof_case "image in a blockquote fence blocked" '"screenshots"' $'## Proof\n> ```\n> ![a](https://example.com/a.png)\n> ```\n\n## Lessons\n- x' blocked
 proof_case "image in a list fence blocked" '"screenshots"' $'## Proof\n- ```\n  ![a](https://example.com/a.png)\n  ```\n\n## Lessons\n- x' blocked
-proof_case "image in a pre block blocked" '"screenshots"' $'## Proof\n<pre><img src="https://example.com/a.png"></pre>\n\n## Lessons\n- x' blocked
-proof_case "image in a multiline pre block blocked" '"screenshots"' $'## Proof\n<pre>\n<img src="https://example.com/a.png">\n</pre>\n\n## Lessons\n- x' blocked
-proof_case "image in an html code tag blocked" '"screenshots"' $'## Proof\n<code>![a](https://example.com/a.png)</code>\n\n## Lessons\n- x' blocked
+proof_case "image in a pre block is rendered and passes" '"screenshots"' $'## Proof\n<pre><img src="https://example.com/a.png"></pre>\n\n## Lessons\n- x' pr
+proof_case "image in a multiline pre block is rendered and passes" '"screenshots"' $'## Proof\n<pre>\n<img src="https://example.com/a.png">\n</pre>\n\n## Lessons\n- x' pr
+proof_case "image in an html code tag is rendered and passes" '"screenshots"' $'## Proof\n<code>![a](https://example.com/a.png)</code>\n\n## Lessons\n- x' pr
 proof_case "image after a closed pre block passes" '"screenshots"' $'## Proof\n<pre>x</pre>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
 proof_case "image after a closed tilde fence passes" '"screenshots"' $'## Proof\n~~~\ncode\n~~~\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
 proof_case "details wrapper without a blank line blocked" '"screenshots"' $'## Proof\n<details><summary>Screenshots</summary>\n![after 390px](https://example.com/a.png)\n</details>\n\n## Lessons\n- x' blocked
@@ -679,7 +696,22 @@ proof_case "html comment opened before the heading blocked" '"screenshots"' $'##
 proof_case "pre opened before the heading blocked" '"screenshots"' $'## Summary\n<pre>\n## Proof\n![a](https://example.com/a.png)\n</pre>\n\n## Lessons\n- x' blocked
 proof_case "html block opened before the heading blocked" '"screenshots"' $'## Summary\n<div>\n## Proof\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
 proof_case "comment closed before the heading passes" '"screenshots"' $'## Summary\n<!-- note -->\n## Proof\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
-proof_case "list continuation paragraph is blocked (fail-safe)" '"screenshots"' $'## Proof\n- Mobile:\n\n    ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_case "list continuation paragraph passes" '"screenshots"' $'## Proof\n- Mobile:\n\n    ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_case "text after an html closer on the same line blocked" '"screenshots"' $'## Proof\n<pre>x</pre> ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_case "comment closer then text on the same line blocked" '"screenshots"' $'## Proof\n<!-- x --> ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_case "type 4 declaration is stripped and the image passes" '"screenshots"' $'## Proof\n<!DOCTYPE x>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_case "quote marker inside a fence is content blocked" '"screenshots"' $'## Proof\n```\n> ```\n![a](https://example.com/a.png)\n```\n\n## Lessons\n- x' blocked
+proof_case "list marker inside a fence is content blocked" '"screenshots"' $'## Proof\n```\n- ```\n![a](https://example.com/a.png)\n```\n\n## Lessons\n- x' blocked
+proof_case "quote marker inside an html block is content blocked" '"screenshots"' $'## Proof\n<div>\n> ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_case "code span closing inside a comment blocked" '"screenshots"' $'## Proof\n<!-- `\n![a](https://example.com/a.png)\n--> `\n\n## Lessons\n- x' blocked
+proof_case "pre block interrupts a paragraph blocked" '"screenshots"' $'## Proof\ntext\n<pre>\n![a](https://example.com/a.png)\n</pre>\n\n## Lessons\n- x' blocked
+proof_case "comment block interrupts a paragraph blocked" '"screenshots"' $'## Proof\ntext\n<!--\n![a](https://example.com/a.png)\n-->\n\n## Lessons\n- x' blocked
+proof_case "link reference definition title blocked" '"screenshots"' $'## Proof\n[foo]: /url "title\n![a](https://example.com/a.png)\n"\n\n## Lessons\n- x' blocked
+proof_case "image text in a link title blocked" '"screenshots"' $'## Proof\n[x](https://example.com "![a](https://example.com/a.png)")\n\n## Lessons\n- x' blocked
+proof_case "image text in an autolink blocked" '"screenshots"' $'## Proof\n<https://example.com/?q=![a](https://example.com/a.png)>\n\n## Lessons\n- x' blocked
+proof_case "image text in an html attribute blocked" '"screenshots"' $'## Proof\n<a title="![a](https://example.com/a.png)">x</a>\n\n## Lessons\n- x' blocked
+proof_case "img data-src is not a src blocked" '"screenshots"' $'## Proof\n<img data-src="https://example.com/a.png">\n\n## Lessons\n- x' blocked
+proof_case "img alt containing src= is not a src blocked" '"screenshots"' $'## Proof\n<img alt="src=https://example.com/a.png">\n\n## Lessons\n- x' blocked
 proof_case "null proof needs no image" null $'## Proof\nit works\n\n## Lessons\n- x' pr
 new_env
 roles_cfg "{\"design\": $DESIGN}"
@@ -690,6 +722,18 @@ wait_run o__app__1
 tick
 check "proof gate: reason" eq "$(rec o__app__1 .reason)" "proof has no screenshot"
 check "proof gate: needs-human" has "$(labels_of o/app 1)" needs-human
+
+new_env
+roles_cfg "{\"design\": $DESIGN}"
+role_issue ready,role:design role:design=alice
+add_pr o/app 34 "$IMG"
+: >"$FAKE/gh/markdown_fail"
+tick
+wait_run o__app__1
+tick
+check "proof gate: failed render blocks" eq "$(rec o__app__1 .status)" blocked
+check "proof gate: failed render reason" eq "$(rec o__app__1 .reason)" "could not render the PR body to check proof"
+check "proof gate: failed render needs-human" has "$(labels_of o/app 1)" needs-human
 
 new_env
 roles_cfg "{\"design\": $DESIGN}"
