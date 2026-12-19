@@ -34,14 +34,14 @@ placeholder='x{6,}|X{6,}|\.\.\.|EXAMPLE|example|placeholder|your[_-]|<[a-z_-]+>|
 
 all_re=""
 for entry in "${patterns[@]}"; do all_re+="${all_re:+|}(${entry#*|})"; done
-if ! printf '%s' "$text" | grep -qE -- "$all_re"; then finished=1; exit 0; fi
+if ! grep -qE -- "$all_re" <<<"$text"; then finished=1; exit 0; fi
 
 for entry in "${patterns[@]}"; do
   name=${entry%%|*}; re=${entry#*|}
   hits=$(printf '%s' "$text" | grep -oE -- "$re") ; rc=$?
   [ "$rc" -le 1 ] || deny "block-secrets: grep error (fail closed)" grep-failed
   [ -n "$hits" ] || continue
-  if printf '%s\n' "$hits" | grep -vqE -- "$placeholder"; then
+  if grep -vqE -- "$placeholder" <<<"$hits"; then
     deny "Blocked: $name detected in tool input (value not shown). Use \$(pass personal/<name>) or an env var instead of a literal secret." secret-detected
   fi
 done

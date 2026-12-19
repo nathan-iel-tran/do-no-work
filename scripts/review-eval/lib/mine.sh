@@ -159,7 +159,7 @@ mine_reason_from() {
 
 mine_resolve_revert() {
   local clone=$1 slug=$2 body=$3 msg=$4 title=$5 shas=$6 ref n sha full
-  ref=$(printf '%s\n' "$body" | grep -oE 'Reverts +([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)?#[0-9]+' | head -1 || true)
+  ref=$(grep -oE 'Reverts +([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)?#[0-9]+' <<<"$body" | awk 'NR == 1' || true)
   if [ -n "$ref" ]; then
     case "$ref" in
       *"/"*) [ "$(printf '%s' "${ref#Reverts }" | sed -E 's/ *#.*//' | tr '[:upper:]' '[:lower:]')" = "$(printf '%s' "$slug" | tr '[:upper:]' '[:lower:]')" ] || ref="" ;;
@@ -167,7 +167,7 @@ mine_resolve_revert() {
     n=$(printf '%s' "$ref" | grep -oE '#[0-9]+' | tr -d '#')
     [ -n "$n" ] && { echo "$n"; return 0; }
   fi
-  sha=$(printf '%s\n' "$msg" | grep -oE 'This reverts commit [0-9a-f]{7,40}' | head -1 | awk '{print $4}' || true)
+  sha=$(grep -oE 'This reverts commit [0-9a-f]{7,40}' <<<"$msg" | awk 'NR == 1 { print $4 }' || true)
   if [ -n "$sha" ]; then
     full=$(git -C "$clone" rev-parse -q --verify "$sha^{commit}" 2> /dev/null || true)
     if [ -n "$full" ]; then
@@ -267,7 +267,7 @@ mine_change() {
   top=$(awk -F'\t' -v shas="$w/shas.tsv" 'BEGIN { while ((getline l < shas) > 0) { split(l, a, "\t"); m[a[1]] = a[2] } } $4 in m { c[m[$4]]++ } END { for (p in c) print p "\t" c[p] }' "$rows" | sort -t$'\t' -k2,2nr -k1,1nr)
   [ -n "$top" ] || { mine_note "$w" blamed_to_no_pr "$num"; return 0; }
   local max
-  max=$(printf '%s\n' "$top" | head -1 | cut -f2)
+  max=$(awk 'NR == 1 { print $0 }' <<<"$top" | cut -f2)
   while IFS=$'\t' read -r p cnt; do
     [ "$p" = "$num" ] && continue
     mep_p=$(awk -F'\t' -v n="$p" '$1 == n { print $3; exit }' "$w/prs.tsv")
@@ -311,7 +311,7 @@ mine_record() {
       stated=false
     fi
   else
-    frag=$(git -C "$clone" diff --name-only --diff-filter=A "$msha^" "$msha" -- changelog.d | grep -E 'fix-[0-9]+\.md$' | head -1 || true)
+    frag=$(git -C "$clone" diff --name-only --diff-filter=A "$msha^" "$msha" -- changelog.d | grep -E 'fix-[0-9]+\.md$' | awk 'NR == 1' || true)
     desc=""
     [ -n "$frag" ] && desc=$(git -C "$clone" show "$msha:$frag" | awk 'NF && !done { print; done = 1 }' | cut -c1-300)
     [ -n "$desc" ] || desc=$(mine_strip_title "$title")

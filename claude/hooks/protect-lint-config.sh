@@ -23,11 +23,11 @@ is_plain_config() {
 }
 
 touches_tool_sections() {
-  edit_text | grep -qE '\[tool\.(ruff|mypy|pyright)'
+  grep -qE '\[tool\.(ruff|mypy|pyright)' <<<"$(edit_text)"
 }
 
 touches_strict_keys() {
-  edit_text | grep -qiE 'strict|noImplicit|noUnchecked|exactOptional|useUnknown|noFallthrough'
+  grep -qiE 'strict|noImplicit|noUnchecked|exactOptional|useUnknown|noFallthrough' <<<"$(edit_text)"
 }
 
 needs_ask() {
