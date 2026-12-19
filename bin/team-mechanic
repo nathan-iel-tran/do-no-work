@@ -5,6 +5,9 @@ set -uo pipefail
 # shellcheck source=bin/team-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/team-lib.sh"
 
+export GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null GIT_CONFIG_KEY_1=core.fsmonitor GIT_CONFIG_VALUE_1=
+SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+
 BUILD_DIRS="claude/agents examples/team docs openspec/changes tests changelog.d"
 REPAIR_DIRS="bin claude/agents docs openspec/changes tests changelog.d TODO.md"
 MODE=""
@@ -17,6 +20,11 @@ REPO_DIR=""
 WT=""
 IO=""
 SANDBOX_NOTE=""
+DETACH=0
+TMPD=""
+LOCK_DIR=""
+LOCK_HELD=0
+LAST_MSG="done"
 PRIVATE_LINES=""
 GUARD_RE='^(bin/team-lib\.sh|bin/team-dispatch|claude/agents/[^/]+\.md|claude/hooks/.*|claude/settings.*)$'
 ENGINE=""
@@ -35,32 +43,38 @@ FORBIDDEN_RE="$FORBIDDEN_RE"'|push(es|ing)?[^.]{0,30}(main|master|default branch
 
 usage() {
   cat <<'USAGE'
-Usage: team-mechanic build [--name NAME] "<what the new role should do>"
-       team-mechanic repair [--recent | <run key>]
+Usage: team-mechanic build [--detach] [--name NAME] "<what the new role should do>"
+       team-mechanic repair [--detach] [--recent | <run key>]
 The mechanic builds new engineer roles and repairs failing team bots, always as a pull request only the
-owner merges (no label is ever added), or a report and a DM when the cause is outside this repo.
+owner merges (the script labels it needs-human itself), or a report and a DM when the cause is outside
+this repo. --detach checks the arguments, starts the run in the background and returns at once; the owner
+gets a DM when it ends. One run at a time: a second one, or one that finds the leftovers of a killed run,
+exits 3 and says how to clean up.
   build   refuses a description asking for a forbidden grant (merge, label, edit issues or PRs, gh api,
           force-push, guard hooks, settings); drafts agent file, roles example, OpenSpec change and tests
   repair  groups recent failed or blocked runs by reason, picks the largest class (two or more runs, or
           the named run) and has the mechanic diagnose it; a fix needs a failing test first
 Runs `claude -p --agent mechanic` in a fresh worktree of the engine repo and checks the result as code.
 Needs a do-no-work checkout: a symlinked install, else TEAM_MECHANIC_REPO.
-Exit: 0 done or nothing to repair, 1 failure (no PR), 2 refused description or usage or config error.
+Exit: 0 done or nothing to repair, 1 failure (no PR), 2 refused description or usage or config error,
+3 another run is live or a killed run left state behind.
 USAGE
 }
 
 die_usage() {
   echo "team-mechanic: $*" >&2
-  echo "Usage: team-mechanic build [--name NAME] \"<description>\" | team-mechanic repair [--recent|<run key>]" >&2
+  echo "Usage: team-mechanic build [--detach] [--name NAME] \"<description>\" | team-mechanic repair [--detach] [--recent|<run key>]" >&2
   exit 2
 }
 
 fail() {
+  LAST_MSG="$*"
   echo "team-mechanic: $*" >&2
   exit 1
 }
 
 refuse() {
+  LAST_MSG="refused: $*"
   echo "team-mechanic: refused: $*" >&2
   exit 2
 }
@@ -68,6 +82,10 @@ refuse() {
 parse_build() {
   while [ $# -gt 0 ]; do
     case "$1" in
+      --detach)
+        DETACH=1
+        shift
+        ;;
       --name)
         [ $# -ge 2 ] || die_usage "--name needs a value"
         NAME_OVERRIDE="$2"
@@ -86,6 +104,10 @@ parse_build() {
 }
 
 parse_repair() {
+  if [ "${1:-}" = --detach ]; then
+    DETACH=1
+    shift
+  fi
   [ $# -le 1 ] || die_usage "repair takes --recent or one run key"
   TARGET="${1:---recent}"
   case "$TARGET" in
@@ -173,19 +195,63 @@ sandbox_kind() {
 }
 
 mac_profile() {
-  printf '(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (subpath "%s") (subpath "/private/tmp") (subpath "/private/var/folders") (literal "/dev/null"))(deny file-read* (subpath "%s/.config") (subpath "%s/.ssh") (subpath "%s/.gnupg") (subpath "%s/.claude") (subpath "%s/.aws"))(allow file-read* (subpath "%s"))' "$1" "$HOME" "$HOME" "$HOME" "$HOME" "$HOME" "$1"
+  printf '(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (subpath "%s") (subpath "/private/tmp") (subpath "/private/var/folders") (literal "/dev/null"))(deny file-write* (literal "%s/.git") (subpath "%s/.git"))(deny file-read* (subpath "%s/.config") (subpath "%s/.ssh") (subpath "%s/.gnupg") (subpath "%s/.claude") (subpath "%s/.aws"))(allow file-read* (subpath "%s"))' "$1" "$1" "$1" "$HOME" "$HOME" "$HOME" "$HOME" "$HOME" "$1"
 }
 
 sandboxed() {
   local dir="$1" kind
   shift
   kind="$(sandbox_kind)" || return 126
-  local envp=(env -i "PATH=$PATH" HOME=/tmp TMPDIR=/tmp TERM=dumb LANG=C)
+  local envp=(env -i "PATH=$PATH" HOME=/tmp TMPDIR=/tmp TERM=dumb LANG=C) gitro=()
+  [ ! -e "$dir/.git" ] || gitro=(--ro-bind "$dir/.git" "$dir/.git")
   case "$kind" in
-    bwrap) bwrap --unshare-all --die-with-parent --new-session --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs "$HOME" --bind "$dir" "$dir" --chdir "$dir" "${envp[@]}" "$@" ;;
+    bwrap) bwrap --unshare-all --die-with-parent --new-session --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs "$HOME" --bind "$dir" "$dir" ${gitro[@]+"${gitro[@]}"} --chdir "$dir" "${envp[@]}" "$@" ;;
     sandbox-exec) (cd "$dir" && sandbox-exec -p "$(mac_profile "$dir")" "${envp[@]}" "$@") ;;
     *) (cd "$dir" && $kind "${envp[@]}" "$@") ;;
   esac
+}
+
+hgit() { git -c core.hooksPath=/dev/null -c core.fsmonitor= "$@"; }
+
+git_dir_of() {
+  local dir="$1" gd
+  gd="$(sed -n 's/^gitdir: //p' "$dir/.git" 2>/dev/null)"
+  case "$gd" in /*) ;; *) gd="$dir/$gd" ;; esac
+  printf '%s\n' "$gd"
+}
+
+git_static() {
+  local dir="$1" gd common
+  { [ -f "$dir/.git" ] && [ ! -L "$dir/.git" ]; } || return 1
+  gd="$(git_dir_of "$dir")"
+  common="$(cat "$gd/commondir" 2>/dev/null || echo .)"
+  case "$common" in /*) ;; *) common="$gd/$common" ;; esac
+  printf 'gitfile %s\nconfig %s\n' "$(cat "$dir/.git")" "$(cat "$common/config" "$gd/config.worktree" 2>/dev/null | cksum)"
+}
+
+git_arm() {
+  git_static "$1" >"$IO/gitstate.$(sha12 "$1")" || fail "$1/.git is not a worktree gitfile; no PR"
+}
+
+git_verify() {
+  [ "$(git_static "$1" 2>/dev/null)" = "$(cat "$IO/gitstate.$(sha12 "$1")" 2>/dev/null)" ] ||
+    fail "the git state of $1 (its .git file or git config) changed while model-written code could write there; no host git ran on it; no PR"
+}
+
+wgit() {
+  git_verify "$WT" || exit 1
+  hgit -C "$WT" "$@"
+}
+
+sandboxed_checked() {
+  local dir="$1" out="$2" head rc=0
+  shift 2
+  git_verify "$dir"
+  head="$(cat "$(git_dir_of "$dir")/HEAD" 2>/dev/null)"
+  sandboxed "$dir" "$@" >>"$out" 2>&1 || rc=$?
+  git_verify "$dir"
+  [ "$(cat "$(git_dir_of "$dir")/HEAD" 2>/dev/null)" = "$head" ] || fail "HEAD of $dir moved during a sandboxed run; no PR"
+  return "$rc"
 }
 
 no_sandbox_note() {
@@ -233,7 +299,7 @@ find_repo() {
   REPO_DIR="${TEAM_MECHANIC_REPO:-$(self_repo)}"
   [ -f "$REPO_DIR/claude/agents/eng.md" ] || fail "$REPO_DIR is not a do-no-work checkout; use a symlinked install or set TEAM_MECHANIC_REPO"
   ENGINE="$(team_cfg .engine_repo)" || exit 2
-  err="$(git -C "$REPO_DIR" fetch origin 2>&1)" || fail "git fetch origin failed: $err"
+  err="$(hgit -C "$REPO_DIR" fetch origin 2>&1)" || fail "git fetch origin failed: $err"
 }
 
 prepare_worktree() {
@@ -241,14 +307,16 @@ prepare_worktree() {
   state="$(team_state_dir)" || exit 1
   WT="$state/mechanic/$dirname"
   [ ! -e "$WT" ] || fail "$WT exists: remove that worktree first with safe-worktree-remove"
-  if git -C "$REPO_DIR" show-ref --verify --quiet "refs/heads/$BRANCH" || git -C "$REPO_DIR" show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
+  if hgit -C "$REPO_DIR" show-ref --verify --quiet "refs/heads/$BRANCH" || hgit -C "$REPO_DIR" show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
     fail "branch $BRANCH already exists"
   fi
   mkdir -p "$state/mechanic" || exit 1
-  err="$(git -C "$REPO_DIR" worktree add -b "$BRANCH" "$WT" origin/HEAD 2>&1)" || fail "git worktree add failed: $err"
+  err="$(hgit -C "$REPO_DIR" worktree add -b "$BRANCH" "$WT" origin/HEAD 2>&1)" || fail "git worktree add failed: $err"
   IO="$state/mechanic/$dirname.io"
   rm -rf "$IO" || fail "cannot clear $IO"
   mkdir -p "$IO" || fail "cannot create $IO"
+  git_arm "$WT"
+  [ -z "$LOCK_DIR" ] || { printf '%s\n' "$WT" >"$LOCK_DIR/worktree" && printf '%s\n' "$BRANCH" >"$LOCK_DIR/branch"; } || fail "cannot write the lock"
 }
 
 fence_input() {
@@ -261,14 +329,35 @@ fence_input() {
   esac
 }
 
+bounded() {
+  local secs="$1" tool pid watcher rc=0
+  shift
+  tool="$(command -v timeout || command -v gtimeout || true)"
+  if [ -n "$tool" ]; then
+    "$tool" -k 5 "$secs" "$@"
+    return
+  fi
+  "$@" &
+  pid=$!
+  (
+    sleep "$secs"
+    kill "$pid"
+  ) >/dev/null 2>&1 &
+  watcher=$!
+  wait "$pid" || rc=$?
+  pkill -P "$watcher" >/dev/null 2>&1 || :
+  kill "$watcher" >/dev/null 2>&1 || :
+  [ "$rc" -ne 143 ] || rc=124
+  return "$rc"
+}
+
 run_mechanic() {
-  local prompt="$1" rc=0 limit runner="" role=""
+  local prompt="$1" rc=0 limit role=""
   limit="$(team_cfg .max_run_minutes)" || exit 2
-  command -v timeout >/dev/null 2>&1 && runner="timeout $((limit * 60))"
   [ "$MODE" != build ] || role="$ROLE"
-  # shellcheck disable=SC2086 # runner is two words or empty
-  (cd "$WT" && DNW_MECHANIC_ROOT="$WT" DNW_MECHANIC_IO="$IO" DNW_MECHANIC_MODE="$MODE" DNW_MECHANIC_ROLE="$role" DNW_TEAM_ROLE=mechanic $runner claude -p --agent mechanic --permission-mode dontAsk --strict-mcp-config --disable-slash-commands \
+  (cd "$WT" && DNW_MECHANIC_ROOT="$WT" DNW_MECHANIC_IO="$IO" DNW_MECHANIC_MODE="$MODE" DNW_MECHANIC_ROLE="$role" DNW_TEAM_ROLE=mechanic bounded "$((limit * 60))" claude -p --agent mechanic --permission-mode dontAsk --strict-mcp-config --disable-slash-commands \
     --allowedTools "Read Glob Grep Write Edit Bash(openspec validate:*)" --add-dir "$IO" -- "$prompt" </dev/null) >"$IO/mechanic.log" 2>&1 || rc=$?
+  git_verify "$WT"
   [ "$rc" -eq 0 ] || fail "the mechanic run failed (exit $rc), see $IO/mechanic.log"
 }
 
@@ -279,7 +368,7 @@ result_status() {
 }
 
 changed_paths() {
-  git -C "$WT" status --porcelain --untracked-files=all | sed -e 's/^...//' -e 's/.* -> //'
+  wgit status --porcelain --untracked-files=all | sed -e 's/^...//' -e 's/.* -> //'
 }
 
 path_in_scope() {
@@ -313,7 +402,7 @@ check_build_adds() {
       "claude/agents/$ROLE.md" | "examples/team/roles/$ROLE.json" | "openspec/changes/feat-$ROLE-role/"* | tests/* | docs/*) ;;
       *) fail "the mechanic added $path, outside the role's own files and new tests and docs; no PR" ;;
     esac
-  done < <(git -C "$WT" status --porcelain --untracked-files=all)
+  done < <(wgit status --porcelain --untracked-files=all)
 }
 
 check_pushable() {
@@ -322,7 +411,7 @@ check_pushable() {
   [ -z "$stray" ] || fail "files outside the commits ($(printf '%s' "$stray" | tr '\n' ' ' | clip 200)), so nothing is pushed; no PR"
   while IFS= read -r path; do
     path_in_scope "$path" || fail "the branch changes $path, outside $SCOPE_DIRS; nothing is pushed; no PR"
-  done < <(git -C "$WT" diff --name-only origin/HEAD HEAD)
+  done < <(wgit diff --name-only origin/HEAD HEAD)
 }
 
 run_suite() {
@@ -332,12 +421,12 @@ run_suite() {
     return 0
   fi
   # shellcheck disable=SC2086 # the command is a word list
-  sandboxed "$WT" $cmd >"$IO/tests.log" 2>&1 || fail "the test suite failed on $BRANCH, no PR; see $IO/tests.log"
+  sandboxed_checked "$WT" "$IO/tests.log" $cmd || fail "the test suite failed on $BRANCH, no PR; see $IO/tests.log"
 }
 
 guard_section() {
   local files
-  files="$(git -C "$WT" diff --name-only origin/HEAD HEAD | grep -E "$GUARD_RE" || true)"
+  files="$(wgit diff --name-only origin/HEAD HEAD | grep -E "$GUARD_RE" || true)"
   printf '\n## Guard-relevant files changed\n'
   if [ -z "$files" ]; then printf 'none\n'; else printf '%s\n' "$files" | sed 's/^/- `/; s/$/`/'; fi
 }
@@ -348,7 +437,7 @@ write_body() {
     cat "$IO/pr-body.md"
     guard_section
     printf '\n## Owner merge only\n'
-    printf 'This is a guard-level change from `team-mechanic %s`: **needs-human**, only the owner reviews and merges it. The PR carries no label on purpose and no agent may add one. The mechanic could not write outside %s, and the script checked the diff before opening it.\n' "$MODE" "$SCOPE_DIRS"
+    printf 'This is a guard-level change from `team-mechanic %s`: **needs-human**, only the owner reviews and merges it. The script labelled it `needs-human` when it opened the PR, so the review and merge automation skips it, and no agent may remove the label. The mechanic could not write outside %s, and the script checked the diff before opening it.\n' "$MODE" "$SCOPE_DIRS"
     [ -z "$SANDBOX_NOTE" ] || printf '\n## Tests not run locally\n%s\n' "$SANDBOX_NOTE"
   } | redact >"$body" || fail "cannot write the PR body"
   public_safe "$body" || fail "the PR body fails the public-safety check; no PR"
@@ -359,13 +448,18 @@ write_body() {
 }
 
 open_pr() {
-  local title="$1" err url
+  local title="$1" err url color description
+  git_verify "$WT"
   check_pushable
   write_body
-  err="$(git -C "$WT" push -u origin "$BRANCH" 2>&1)" || fail "git push failed: $err"
-  url="$(cd "$WT" && gh pr create -R "$ENGINE" --head "$BRANCH" --title "$title" --body-file "$IO/final-body.md" 2>"$IO/gh.err")" ||
+  IFS=$'\t' read -r color description < <(team_label_spec needs-human) || fail "no colour for the needs-human label"
+  err="$(gh label create needs-human -R "$ENGINE" --force --color "$color" --description "$description" 2>&1)" ||
+    fail "cannot create the needs-human label in $ENGINE, so the PR could not be kept owner-merge-only; no PR: $(printf '%s' "$err" | clip 200 | tr '\n' ' ')"
+  err="$(wgit push -u origin "$BRANCH" 2>&1)" || fail "git push failed: $err"
+  url="$(cd "$IO" && gh pr create -R "$ENGINE" --head "$BRANCH" --label needs-human --title "$title" --body-file "$IO/final-body.md" 2>"$IO/gh.err")" ||
     fail "gh pr create failed: $(clip 300 <"$IO/gh.err" | tr '\n' ' ')"
-  printf 'team-mechanic: opened %s (owner merge only, no label added); worktree %s\n' "$url" "$WT"
+  LAST_MSG="opened $url"
+  printf 'team-mechanic: opened %s (labelled needs-human, owner merge only); worktree %s\n' "$url" "$WT"
 }
 
 build_check_result() {
@@ -386,6 +480,7 @@ build_check_files() {
   [ -d "$change" ] || fail "openspec/changes/feat-$ROLE-role was not written; no PR"
   jq -e --arg r "$ROLE" '(.roles | keys) == [$r]' "$example" >/dev/null 2>&1 ||
     fail "examples/team/roles/$ROLE.json must define exactly the role $ROLE; no PR"
+  build_check_grants "$example" "$agent"
   problems="$(TEAM_AGENTS_DIR="$WT/claude/agents" _team_roles_problems "$(jq -c '.roles' "$example")" "$DENY_RULES")" || fail "cannot check the drafted roles entry; no PR"
   [ -z "$problems" ] || fail "the drafted roles entry fails the team's role checks: $(printf '%s' "$problems" | tr '\n' ' ' | clip 300); no PR"
   if ! (cd "$WT" && openspec validate "feat-$ROLE-role" --strict >"$IO/openspec.log" 2>&1); then
@@ -393,14 +488,35 @@ build_check_files() {
   fi
 }
 
+eng_tools() {
+  awk 'NR == 1 && /^---$/ { f = 1; next } f && /^---$/ { exit } f && /^tools:/ { sub(/^tools: */, ""); print }' "$1" | tr ',' '\n' | sed 's/^ *//; s/ *$//' | grep -v '^$' || :
+}
+
+build_check_grants() {
+  local example="$1" agent="$2" eng t bad allowed=""
+  eng="$(eng_tools "$WT/claude/agents/eng.md")"
+  [ -n "$eng" ] || fail "cannot read the tools of claude/agents/eng.md, so the drafted grants cannot be compared; no PR"
+  jq -e '.roles | all(.[]; has("mcp_servers") | not)' "$example" >/dev/null 2>&1 ||
+    fail "the drafted role sets mcp_servers; a drafted role may not bring MCP servers, add them by hand after review; no PR"
+  bad="$(jq -r --argjson eng "$(printf '%s\n' "$eng" | jq -R . | jq -sc .)" '.roles[] | (.allowed_tools // [])[] | select(startswith("Bash") | not) | select((sub("\\(.*$"; "")) as $n | ($eng | index($n)) == null)' "$example")" ||
+    fail "cannot read allowed_tools from $example; no PR"
+  [ -z "$bad" ] || fail "the drafted role grants $(printf '%s' "$bad" | tr '\n' ' ' | clip 200), which eng does not have; a drafted role may only use eng's tools and Bash rules; no PR"
+  while IFS= read -r t; do
+    printf '%s\n' "$eng" | grep -Fxq -- "$t" || allowed="$allowed $t"
+  done < <(eng_tools "$agent")
+  [ -z "$allowed" ] || fail "the drafted agent file lists tools eng does not have:$allowed; no PR"
+  ! grep -qi '^mcpServers:' "$agent" || fail "the drafted agent file sets mcpServers; no PR"
+}
+
 commit_all() {
   local id="$1" type="$2" subject="$3" err
-  git -C "$WT" add -A || fail "git add failed"
-  err="$(git -C "$WT" commit -q -m "[$id] $type: $subject" 2>&1)" || fail "git commit failed: $err"
+  wgit add -A || fail "git add failed"
+  err="$(wgit commit -q -m "[$id] $type: $subject" 2>&1)" || fail "git commit failed: $err"
 }
 
 changelog_fragment() {
   local type="$1" line="$2" id
+  git_verify "$WT"
   id="$(cd "$WT" && scripts/changelog.sh next "$type")" || fail "cannot get a changelog ID"
   printf '%s\n' "$line" >"$WT/changelog.d/$id.md" || fail "cannot write the changelog fragment"
   printf '%s\n' "$id"
@@ -411,7 +527,7 @@ run_build() {
   check_description
   resolve_name
   find_repo
-  git -C "$REPO_DIR" cat-file -e "origin/HEAD:claude/agents/$ROLE.md" 2>/dev/null && fail "claude/agents/$ROLE.md already exists on the default branch"
+  hgit -C "$REPO_DIR" cat-file -e "origin/HEAD:claude/agents/$ROLE.md" 2>/dev/null && fail "claude/agents/$ROLE.md already exists on the default branch"
   SCOPE_DIRS="$BUILD_DIRS"
   prepare_worktree "$ROLE"
   fence="$(team_fence)" || fail "cannot generate a fence token"
@@ -500,6 +616,7 @@ repair_outside() {
   printf '%s\n' "$msg" >"$TMPD/dm.txt"
   public_safe "$TMPD/dm.txt" || msg="mechanic: failing runs have a cause outside this repo; no PR. Diagnosis: $report"
   notify "$msg"
+  LAST_MSG="no PR ($status): $reason; report $report"
   printf 'team-mechanic: no PR (%s): %s; report %s\n' "$status" "$reason" "$report"
 }
 
@@ -520,7 +637,7 @@ repair_check_tests() {
 run_tests_in() {
   local dir="$1" t rc=0
   while IFS= read -r t; do
-    sandboxed "$dir" bash "$t" >>"$IO/fixtests.log" 2>&1 || rc=1
+    sandboxed_checked "$dir" "$IO/fixtests.log" bash "$t" || rc=1
   done < <(repair_tests)
   return "$rc"
 }
@@ -531,12 +648,14 @@ repair_verify() {
     no_sandbox_note "The fail-then-pass check was skipped."
     return 0
   fi
-  err="$(git -C "$REPO_DIR" worktree add --detach "$base" "$BRANCH~1" 2>&1)" || fail "cannot create the base worktree: $err"
+  git_verify "$WT"
+  err="$(hgit -C "$REPO_DIR" worktree add --detach "$base" "$BRANCH~1" 2>&1)" || fail "cannot create the base worktree: $err"
+  git_arm "$base"
   if run_tests_in "$base"; then
-    git -C "$REPO_DIR" worktree remove --force "$base" || team_log "warning: cannot remove $base"
+    hgit -C "$REPO_DIR" worktree remove --force "$base" || team_log "warning: cannot remove $base"
     fail "the test passes without the fix, so it does not prove it; no PR"
   fi
-  git -C "$REPO_DIR" worktree remove --force "$base" || fail "cannot remove the base worktree $base"
+  hgit -C "$REPO_DIR" worktree remove --force "$base" || fail "cannot remove the base worktree $base"
   run_tests_in "$WT" || fail "the test still fails with the fix, see $IO/fixtests.log; no PR"
 }
 
@@ -544,9 +663,9 @@ repair_commit_ordered() {
   local id="$1" slug="$2" t
   check_scope
   while IFS= read -r t; do
-    git -C "$WT" add -- "$t" || fail "git add $t failed"
+    wgit add -- "$t" || fail "git add $t failed"
   done < <(repair_tests)
-  git -C "$WT" commit -q -m "[$id] test: failing test for $slug" || fail "git commit of the test failed"
+  wgit commit -q -m "[$id] test: failing test for $slug" || fail "git commit of the test failed"
   check_scope
   commit_all "$id" fix "$slug"
   repair_verify
@@ -571,14 +690,14 @@ run_repair() {
   find_repo
   SCOPE_DIRS="$REPAIR_DIRS"
   TMPD="$(mktemp -d "${TMPDIR:-/tmp}/team-mechanic.XXXXXX")" || fail "cannot create a scratch directory"
-  trap 'rm -rf "$TMPD"' EXIT
   cands="$TMPD/cands.tsv"
   repair_candidates "$(team_state_path)/runs" "$cands"
   class="$(repair_pick "$cands")" || rc=$?
   case "$rc" in
     0) ;;
     1)
-      echo "team-mechanic: nothing to repair: no failure reason has hit two recent runs"
+      LAST_MSG="nothing to repair: no failure reason has hit two recent runs"
+      echo "team-mechanic: $LAST_MSG"
       exit 0
       ;;
     *) fail "run $TARGET is not a failed or blocked run in $(team_state_path)/runs" ;;
@@ -599,14 +718,83 @@ run_repair() {
   esac
 }
 
+lock_pid_live() {
+  local pid
+  pid="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
+  case "$pid" in '' | *[!0-9]*) return 1 ;; esac
+  kill -0 "$pid" 2>/dev/null
+}
+
+lock_check() {
+  local wt br
+  LOCK_DIR="$(team_state_path)/mechanic/lock"
+  [ -d "$LOCK_DIR" ] || return 0
+  if lock_pid_live; then
+    echo "team-mechanic: already running (pid $(cat "$LOCK_DIR/pid"))" >&2
+    exit 3
+  fi
+  wt="$(cat "$LOCK_DIR/worktree" 2>/dev/null || echo none)"
+  br="$(cat "$LOCK_DIR/branch" 2>/dev/null || echo none)"
+  echo "team-mechanic: a previous run did not finish (killed or crashed) and left state behind; it is not reused. Worktree: $wt. Branch: $br. Clean up: safe-worktree-remove $wt, delete the branch $br from the engine checkout if it was never pushed, then remove the lock directory $LOCK_DIR and retry." >&2
+  exit 3
+}
+
+acquire_lock() {
+  lock_check
+  mkdir -p "$(dirname "$LOCK_DIR")" || exit 1
+  mkdir "$LOCK_DIR" 2>/dev/null || {
+    echo "team-mechanic: already running (lock taken by another run)" >&2
+    exit 3
+  }
+  echo "$$" >"$LOCK_DIR/pid"
+  LOCK_HELD=1
+}
+
+cleanup() {
+  local rc=$?
+  [ -z "$TMPD" ] || rm -rf "$TMPD"
+  [ "$LOCK_HELD" -ne 1 ] || rm -rf "$LOCK_DIR"
+  if [ "${TEAM_MECHANIC_NOTIFY:-}" = 1 ]; then notify "team-mechanic $MODE ended (exit $rc): $(defang "$LAST_MSG" 300)"; fi
+  return "$rc"
+}
+
+spawn_detached() {
+  local out starter="" args
+  lock_check
+  out="$(team_state_dir)/mechanic/detached.out"
+  mkdir -p "$(dirname "$out")" || exit 1
+  case "$MODE" in
+    build) args=(build --name "$ROLE" "$DESCRIPTION") ;;
+    *) args=(repair "$TARGET") ;;
+  esac
+  command -v setsid >/dev/null 2>&1 && starter=setsid
+  (
+    cd / || exit 1
+    # shellcheck disable=SC2086 # the starter is empty or one word
+    TEAM_MECHANIC_NOTIFY=1 nohup $starter env -u CLAUDECODE "$SELF" "${args[@]}" >>"$out" 2>&1 </dev/null &
+  )
+  echo "team-mechanic: started $MODE in the background; the owner gets a DM when it ends (log $out)"
+  exit 0
+}
+
 main() {
   umask 077
   parse_args "$@"
   team_config_load || exit 2
+  if [ "$DETACH" -eq 1 ]; then
+    if [ "$MODE" = build ]; then
+      check_description
+      resolve_name
+    fi
+    spawn_detached
+  fi
+  trap cleanup EXIT
+  trap 'LOCK_HELD=2; exit 143' TERM INT HUP
+  acquire_lock
   case "$MODE" in
     build) run_build ;;
     repair) run_repair ;;
   esac
 }
 
-main "$@"
+[ "${BASH_SOURCE[0]}" != "$0" ] || main "$@"

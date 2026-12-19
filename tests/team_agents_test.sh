@@ -219,7 +219,7 @@ check "mechanic: repair never edits hooks, .github, settings or private config" 
 check "mechanic: pushes and merges nothing" "mentions_re '$f' 'never merge' && mentions_re '$f' 'push'"
 
 f="$AGENTS/chief.md"
-check "chief: proposes a new role and runs team-mechanic build only after a yes" "mentions '$f' \"team-mechanic build '<description>'\" && mentions_re '$f' 'owner says yes|owner.s yes|after the owner'"
+check "chief: proposes a new role and runs team-mechanic build --detach only after a yes" "mentions '$f' \"team-mechanic build --detach '<description>'\" && mentions_re '$f' 'owner says yes|owner.s yes|after the owner'"
 
 check "agent files pass public-safety-check" "(cd '$REPO' && ./scripts/public-safety-check.sh claude/agents/chief.md claude/agents/chief-answer.md claude/agents/eng.md claude/agents/librarian.md claude/agents/miner.md claude/agents/designer.md claude/agents/security.md claude/agents/mechanic.md tests/team_agents_test.sh >/dev/null)"
 

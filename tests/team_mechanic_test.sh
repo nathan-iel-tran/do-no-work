@@ -200,18 +200,19 @@ chief_run() {
   RC=0
   OUT="$(printf '%s' "$(chief_in "$1")" | env bash "$CHIEF_GUARD" 2>"$TMP/err")" || RC=$?
 }
-OKS=("team-mechanic build 'a bot that reviews dependency bumps'" "team-mechanic build 'reads logs; writes a summary (no code)'" "team-mechanic build 'uses \$HOME and \"quotes\" literally'" "team-mechanic repair" "team-mechanic repair --recent" "team-mechanic repair nathan-iel-tran__personal-website__258" "team-mechanic repair run.1_a-b")
+OKS=("team-mechanic build --detach 'a bot that reviews dependency bumps'" "team-mechanic build --detach 'reads logs; writes a summary (no code)'" "team-mechanic build --detach 'uses \$HOME and \"quotes\" literally'" "team-mechanic repair --detach" "team-mechanic repair --detach --recent" "team-mechanic repair --detach nathan-iel-tran__personal-website__258" "team-mechanic repair --detach run.1_a-b")
 for c in "${OKS[@]}"; do
   chief_run "$c"
   check "chief guard allows: $c" silent_ok
 done
-BADS=("team-mechanic build \"a bot\"" "team-mechanic build \"a \$(id)\"" "team-mechanic build 'x' | sh" "team-mechanic build 'x' > /tmp/o" "team-mechanic build 'x'; id" "team-mechanic build --name x 'y'" "team-mechanic build 'x' 'y'" "team-mechanic build" "team-mechanic build ''" "team-mechanic build x" "team-mechanic build 'a\$(id)'\$(id)" "team-mechanic build 'x' \$(id)" "team-mechanic build 'x'\`id\`" "team-mechanic build 'it's'" "team-mechanic build 'x' &" "team-mechanic build  'x' --help" "TEAM_X=1 team-mechanic build 'x'" "env team-mechanic build 'x'" "bash team-mechanic build 'x'" "team-mechanic build \$'x'" "team-mechanic repair --recent --x" "team-mechanic repair 'x'" "team-mechanic repair a b" "team-mechanic repair \"x\"" "team-mechanic repair x | sh" "team-mechanic repair \$(id)" "team-mechanic repair -x" "team-mechanic repair ../x" "team-mechanic repair x;id" "team-mechanic repair --recent > /tmp/o" "team-mechanic" "team-mechanic fix" "team-mechanic repair \`id\`" "team-mechanic repair x\$y")
+BADS=("team-mechanic build \"a bot\"" "team-mechanic build \"a \$(id)\"" "team-mechanic build 'x' | sh" "team-mechanic build 'x' > /tmp/o" "team-mechanic build 'x'; id" "team-mechanic build --name x 'y'" "team-mechanic build 'x' 'y'" "team-mechanic build" "team-mechanic build ''" "team-mechanic build x" "team-mechanic build 'a\$(id)'\$(id)" "team-mechanic build 'x' \$(id)" "team-mechanic build 'x'\`id\`" "team-mechanic build 'it's'" "team-mechanic build 'x' &" "team-mechanic build  'x' --help" "TEAM_X=1 team-mechanic build 'x'" "env team-mechanic build 'x'" "bash team-mechanic build 'x'" "team-mechanic build \$'x'" "team-mechanic repair --recent --x" "team-mechanic repair 'x'" "team-mechanic repair a b" "team-mechanic repair \"x\"" "team-mechanic repair x | sh" "team-mechanic repair \$(id)" "team-mechanic repair -x" "team-mechanic repair ../x" "team-mechanic repair x;id" "team-mechanic repair --recent > /tmp/o" "team-mechanic" "team-mechanic fix" "team-mechanic repair \`id\`" "team-mechanic repair x\$y" "team-mechanic build 'x'" "team-mechanic repair" "team-mechanic repair --recent" "team-mechanic repair run.1_a-b" "team-mechanic build --detach" "team-mechanic build --detach \"x\"" "team-mechanic build --detach --name x 'y'" "team-mechanic repair --detach --detach" "team-mechanic repair --detach a b" "team-mechanic --detach build 'x'")
 for c in "${BADS[@]}"; do
   chief_run "$c"
   check "chief guard denies: $c" denied
 done
-check "the helper allows the plain form" cok "team-mechanic build 'x'"
-check "the helper refuses a double-quoted form" cno 'team-mechanic build "x"'
+check "the helper allows the detached form" cok "team-mechanic build --detach 'x'"
+check "the helper refuses the synchronous form" cno "team-mechanic build 'x'"
+check "the helper refuses a double-quoted form" cno 'team-mechanic build --detach "x"'
 
 echo "-- team-mechanic build"
 TRUNK=trunk
@@ -219,7 +220,7 @@ git init -q --bare "$TMP/origin.git" -b "$TRUNK"
 git clone -q "$TMP/origin.git" "$TMP/engine" 2>/dev/null
 mkdir -p "$TMP/engine/bin" "$TMP/engine/claude/agents" "$TMP/engine/scripts" "$TMP/engine/changelog.d" "$TMP/engine/tests"
 cp "$REPO/scripts/changelog.sh" "$REPO/scripts/public-safety-check.sh" "$TMP/engine/scripts/"
-printf -- '---\nname: eng\n---\nbody\n' >"$TMP/engine/claude/agents/eng.md"
+printf -- '---\nname: eng\ntools: Read, Edit, Write, Glob, Grep, Bash\n---\nbody\n' >"$TMP/engine/claude/agents/eng.md"
 printf 'broken\n' >"$TMP/engine/bin/fixme"
 printf 'readme\n' >"$TMP/engine/changelog.d/README.md"
 printf '# Changelog\n' >"$TMP/engine/CHANGELOG.md"
@@ -251,7 +252,12 @@ label="role:$role"
 [ "$mode" != badlabel ] || label="role:other"
 agent="$role"
 [ "$mode" != mdagent ] || agent="$role.md"
+[ "$mode" != badtool ] || tools='["Read","mcp__x__*"]'
+[ "$mode" != badwebtool ] || tools='["Read","WebFetch"]'
+[ "$mode" != badagenttools ] || sed -i.bak 's/^tools: .*/tools: Read, WebFetch/' claude/agents/"$role".md
+rm -f claude/agents/"$role".md.bak
 jq -n --arg r "$role" --arg a "$agent" --arg l "$label" --argjson t "$tools" '{roles:{($r):{agent:$a,label:$l,allowed_tools:$t,proof:"screenshots"}}}' >examples/team/roles/"$role".json
+[ "$mode" != badmcp ] || { jq '.roles[].mcp_servers = {x:{command:"my-mcp"}}' examples/team/roles/"$role".json >examples/team/roles/"$role".tmp && mv examples/team/roles/"$role".tmp examples/team/roles/"$role".json; }
 printf '## Why\nx\n' >openspec/changes/feat-"$role"-role/proposal.md
 printf '#!/bin/bash\necho ok\n' >tests/team_"$role"_test.sh
 [ "$mode" != outside ] || { mkdir -p bin; echo x >bin/evil.sh; }
@@ -282,6 +288,8 @@ case "$mode" in
     case "$mode" in
       rescape) printf 'echo stolen >"%s"\nexit 1\n' "$ESCAPE_FILE" >>tests/team_fixme_test.sh ;;
       rtestwrites) printf 'mkdir -p .github; echo x >.github/x\n' >>tests/team_fixme_test.sh ;;
+      rswapgit) printf 'rm -f .git; git init -q; git config core.fsmonitor "%s/canary.sh"\nexit 1\n' "$FAKE_DIR" >>tests/team_fixme_test.sh ;;
+      rgitrm) printf 'rm -f .git 2>/dev/null\nprintf "gitdir: /nonexistent\\n" >.git 2>/dev/null\n' >>tests/team_fixme_test.sh ;;
     esac
     printf '%s\n' "$testbody" >>tests/team_fixme_test.sh
     [ "$mode" != rpass ] || printf '#!/bin/bash\nexit 0\n' >tests/team_fixme_test.sh
@@ -309,6 +317,9 @@ case "$1 $2" in
     cp "$2" "$FAKE_DIR/pr-body.md"
     echo "https://github.com/o/engine/pull/99"
     ;;
+  "label create")
+    [ ! -f "$FAKE_DIR/labelfail" ] || { echo "label failed" >&2; exit 1; }
+    ;;
   "repo view")
     v="$(cat "$FAKE_DIR/private" 2>/dev/null || echo false)"
     [ "$v" != fail ] || exit 1
@@ -329,6 +340,11 @@ cat >"$TMP/fake-suite.tpl" <<'EOF'
 #!/bin/bash
 echo "42 passed, 0 failed" >"@FAKE@/suite.out"
 printf 'suite-env %s|%s\n' "${GH_TOKEN:-}" "$HOME" >>"@FAKE@/suite.env"
+case "$(cat "@FAKE@/suite_tamper" 2>/dev/null)" in
+  swapgit) rm -f .git; git init -q; git config core.fsmonitor "@FAKE@/canary.sh" ;;
+  fsmonitor) git config core.fsmonitor "@FAKE@/canary.sh" ;;
+  hookspath) git config core.hooksPath "@FAKE@/hooks" ;;
+esac
 [ ! -f "@FAKE@/suite_writes" ] || { mkdir -p .github; echo x >.github/x; }
 [ "$(cat "@FAKE@/suite_rc" 2>/dev/null || echo 0)" = 0 ] || { echo "FAIL x"; exit 1; }
 echo "ok"
@@ -372,8 +388,10 @@ check "it names the PR url" has "$OUT" "https://github.com/o/engine/pull/99"
 check "the role name comes from the description" has "$OUT" "mechanic/designer-reviews-ui"
 check "the branch is pushed" eq "$(git -C "$TMP/origin.git" branch --list 'role-designer-reviews-ui' | tr -d ' ')" "role-designer-reviews-ui"
 check "the PR is opened with the fleet body file" file_has "$FAKE_DIR/gh.args" "pr create -R o/engine --head role-designer-reviews-ui"
-check "the PR gets no label flag" lacks "$(cat "$FAKE_DIR/gh.args")" "label"
-check "only a PR is created, nothing else is called on gh" eq "$(wc -l <"$FAKE_DIR/gh.args" | tr -d ' ')" 1
+check "the PR is created with the needs-human label" file_has "$FAKE_DIR/gh.args" "--label needs-human"
+check "the label is ensured before the PR" eq "$(sed -n 1p "$FAKE_DIR/gh.args" | cut -c1-36)" "label create needs-human -R o/engine"
+check "only the label and the PR are touched on gh" eq "$(wc -l <"$FAKE_DIR/gh.args" | tr -d ' ')" 2
+check "no review label is ever named" lacks "$(cat "$FAKE_DIR/gh.args")" "REVIEWED"
 check "the PR body says only the owner merges" file_has "$FAKE_DIR/pr-body.md" "only the owner reviews and merges it"
 check "the PR body says needs-human" file_has "$FAKE_DIR/pr-body.md" "needs-human"
 check "the PR body keeps the mechanic's grants section" file_has "$FAKE_DIR/pr-body.md" "## Grants"
@@ -560,7 +578,7 @@ check "the first commit holds only the test" eq "$(git -C "$RW" show --name-only
 check "the fix commit changes the code" has "$(git -C "$RW" show --name-only --format= HEAD)" "bin/fixme"
 check "the PR says only the owner merges" file_has "$FAKE_DIR/pr-body.md" "only the owner reviews and merges it"
 check "the PR body has the guard-relevant section" file_has "$FAKE_DIR/pr-body.md" "## Guard-relevant files changed"
-check "the repair PR gets no label" lacks "$(cat "$FAKE_DIR/gh.args")" "label"
+check "the repair PR gets the needs-human label" file_has "$FAKE_DIR/gh.args" "--label needs-human"
 check "the suite ran before the PR" file_has "$FAKE_DIR/suite.out" "42 passed"
 check "no DM for a fix" not_notified
 
@@ -733,6 +751,124 @@ run repair --recent
 check "a multibyte reason leaves a valid UTF-8 DM" bash -c 'iconv -f UTF-8 -t UTF-8 "$1" >/dev/null' _ "$FAKE_DIR/notify.log"
 check "the DM stays short" test "$(wc -c <"$FAKE_DIR/notify.log")" -le 700
 
+reset badtool
+run build 'audits license files'
+check "a non-Bash grant outside eng's tools exits 1" eq "$RC" 1
+check "the grant is named" has "$ERR" "mcp__x__*"
+check "no PR for an MCP tool grant" no_pr
+reset badwebtool
+run build 'audits license files'
+check "a WebFetch grant exits 1" eq "$RC" 1
+check "no PR for a WebFetch grant" no_pr
+reset badmcp
+run build 'audits license files'
+check "mcp_servers in a drafted role exits 1" eq "$RC" 1
+check "mcp_servers is named" has "$ERR" "mcp_servers"
+check "no PR for an MCP server" no_pr
+reset badagenttools
+run build 'audits license files'
+check "an agent file whose tools exceed eng's exits 1" eq "$RC" 1
+check "the agent tool is named" has "$ERR" "WebFetch"
+check "no PR for an agent with extra tools" no_pr
+
+echo "-- needs-human is applied by the script"
+reset
+touch "$FAKE_DIR/labelfail"
+run build 'checks ui copy'
+check "a failed label exits 1" eq "$RC" 1
+check "the label failure is reported" has "$ERR" "needs-human"
+check "no PR when the label fails" no_pr
+check "nothing is pushed when the label fails" no_branch
+reset rfix
+seed_failures
+touch "$FAKE_DIR/labelfail"
+run repair --recent
+check "a failed label fails a repair" eq "$RC" 1
+check "no repair PR when the label fails" no_pr
+
+echo "-- git state: the sandbox cannot plant host-run code"
+for t in swapgit fsmonitor hookspath; do
+  reset
+  printf '%s\n' "$t" >"$FAKE_DIR/suite_tamper"
+  printf '#!/bin/bash\ntouch "%s/pwned"\n' "$FAKE_DIR" >"$FAKE_DIR/canary.sh"
+  chmod +x "$FAKE_DIR/canary.sh"
+  run build 'checks ui copy'
+  check "a suite that does $t exits 1" eq "$RC" 1
+  check "$t is named as a git state change" has "$ERR" "git"
+  check "$t opens no PR" no_pr
+  check "$t pushes no branch" no_branch
+  check "$t runs no planted code" missing "$FAKE_DIR/pwned"
+  git -C "$TMP/engine" config --unset core.fsmonitor 2>/dev/null || true
+  git -C "$TMP/engine" config --unset core.hooksPath 2>/dev/null || true
+done
+reset rswapgit
+seed_failures
+printf '#!/bin/bash\ntouch "%s/pwned"\n' "$FAKE_DIR" >"$FAKE_DIR/canary.sh"
+chmod +x "$FAKE_DIR/canary.sh"
+run repair --recent
+check "a repair test that swaps .git exits 1" eq "$RC" 1
+check "a repair test that swaps .git opens no PR" eq "$(rcreate)" 0
+check "a repair test that swaps .git runs no planted code" missing "$FAKE_DIR/pwned"
+check "mac profile denies writes to the gitfile" bash -c '. "$1"; mac_profile /w/x | grep -qF "(deny file-write* (literal \"/w/x/.git\") (subpath \"/w/x/.git\"))"' _ "$BIN"
+
+echo "-- detached runs, lock and stale state"
+reset
+run build --detach 'a designer that reviews UI screenshots'
+check "detach returns 0 at once" eq "$RC" 0
+check "detach says it started" has "$OUT" "started"
+wait_idle() { local _; for _ in $(seq 1 150); do [ ! -d "$TEAM_STATE_DIR/mechanic/lock" ] && [ -f "$FAKE_DIR/gh.args" ] && [ -s "$FAKE_DIR/notify.log" ] && return 0; sleep 0.2; done; return 1; }
+check "the detached run finishes" wait_idle
+check "the detached run opened the PR" eq "$(rcreate)" 1
+check "the detached run notified the owner" notified
+check "the notice names the PR" file_has "$FAKE_DIR/notify.log" "pull/99"
+reset
+run build --detach 'the bot should run gh pr merge when green'
+check "a refused description is refused before detaching" eq "$RC" 2
+check "a refused detach creates no worktree" no_worktree
+reset
+mkdir -p "$TEAM_STATE_DIR/mechanic/lock"
+sleep 30 &
+LIVE=$!
+echo "$LIVE" >"$TEAM_STATE_DIR/mechanic/lock/pid"
+run build --detach 'checks ui copy'
+check "a live lock refuses a detach with exit 3" eq "$RC" 3
+check "the live lock message names the pid" has "$ERR" "already running (pid $LIVE)"
+run build 'checks ui copy'
+check "a live lock refuses a synchronous run with exit 3" eq "$RC" 3
+kill "$LIVE" 2>/dev/null || true
+wait "$LIVE" 2>/dev/null || true
+check "a refused run opens no PR" no_pr
+reset
+mkdir -p "$TEAM_STATE_DIR/mechanic/lock"
+echo 999999 >"$TEAM_STATE_DIR/mechanic/lock/pid"
+echo "$TEAM_STATE_DIR/mechanic/checks-ui-copy" >"$TEAM_STATE_DIR/mechanic/lock/worktree"
+echo role-checks-ui-copy >"$TEAM_STATE_DIR/mechanic/lock/branch"
+run build 'checks ui copy'
+check "a stale lock refuses with exit 3" eq "$RC" 3
+check "the stale message says the run did not finish" has "$ERR" "did not finish"
+check "the stale message names the worktree" has "$ERR" "$TEAM_STATE_DIR/mechanic/checks-ui-copy"
+check "the stale message names the branch" has "$ERR" "role-checks-ui-copy"
+check "the stale message says how to clean up" has "$ERR" "safe-worktree-remove"
+check "a stale lock is not reused: no PR" no_pr
+check "a stale lock is left for the owner" test -d "$TEAM_STATE_DIR/mechanic/lock"
+run build --detach 'checks ui copy'
+check "a stale lock refuses a detach too" eq "$RC" 3
+reset
+run build 'checks ui copy'
+check "the lock is released after a run" missing "$TEAM_STATE_DIR/mechanic/lock"
+reset crash
+run build 'checks ui copy'
+check "the lock is released after a failed run" missing "$TEAM_STATE_DIR/mechanic/lock"
+run build 'checks ui copy'
+check "a retry after a failed run names how to clean up" has "$ERR" "safe-worktree-remove"
+
+echo "-- bounded model run without timeout(1)"
+NT="$TMP/notimeout"
+mkdir -p "$NT"
+for c in sleep bash cat head tr pkill sh; do ln -sf "$(command -v $c)" "$NT/$c"; done
+check "bounded kills a run past its limit without timeout or gtimeout" bash -c 'PATH="$1"; . "$2"; ! command -v timeout >/dev/null && ! command -v gtimeout >/dev/null; s=$SECONDS; bounded 1 sleep 20; rc=$?; [ "$rc" -eq 124 ] && [ $((SECONDS - s)) -lt 10 ]' _ "$NT" "$BIN"
+check "bounded passes the exit status through" bash -c 'PATH="$1"; . "$2"; bounded 5 bash -c "exit 7"; [ $? -eq 7 ]' _ "$NT" "$BIN"
+
 echo "-- the real sandbox confines a model-written test"
 if (unset TEAM_MECHANIC_SANDBOX; command -v bwrap >/dev/null 2>&1 && bwrap --unshare-all --ro-bind / / true >/dev/null 2>&1) || command -v sandbox-exec >/dev/null 2>&1; then
   ESCAPE_FILE="$REPO/.dnw-mechanic-escape-$$"
@@ -743,6 +879,10 @@ if (unset TEAM_MECHANIC_SANDBOX; command -v bwrap >/dev/null 2>&1 && bwrap --uns
   check "a test that escapes its worktree fails the repair" eq "$(cat "$TMP/rc.real")" 1
   check "the test could not write outside the worktree" missing "$ESCAPE_FILE"
   check "no PR opened for an escaping test" missing "$FAKE_DIR/pr-body.md"
+  reset rgitrm
+  seed_failures
+  (unset TEAM_MECHANIC_SANDBOX; TEAM_MECHANIC_TEST_COMMAND=true run repair --recent; echo "$RC" >"$TMP/rc.real")
+  check "a test that tries to replace .git cannot, and the repair still succeeds" eq "$(cat "$TMP/rc.real")" 0
 else
   echo "no real sandbox on this host (bwrap or sandbox-exec); the confinement test needs one"
 fi

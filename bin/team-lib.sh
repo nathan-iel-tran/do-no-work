@@ -1679,22 +1679,22 @@ team_mechanic_bash_ok() {
 team_mechanic_chief_ok() {
   local cmd="${1:-}" arg
   case "$cmd" in
-    "team-mechanic build '"*"'")
-      arg="${cmd#team-mechanic build \'}"
+    "team-mechanic build --detach '"*"'")
+      arg="${cmd#team-mechanic build --detach \'}"
       arg="${arg%\'}"
       case "$arg" in
         *"'"* | *[[:cntrl:]]*) _team_mechanic_fail "the description may not hold a single quote or control character" ;;
         "") _team_mechanic_fail "the description is empty" ;;
       esac
       ;;
-    "team-mechanic repair") ;;
-    "team-mechanic repair "*)
-      arg="${cmd#team-mechanic repair }"
+    "team-mechanic repair --detach") ;;
+    "team-mechanic repair --detach "*)
+      arg="${cmd#team-mechanic repair --detach }"
       case "$arg" in
         --recent) ;;
         -* | *[!A-Za-z0-9_.-]* | "") _team_mechanic_fail "team-mechanic repair takes --recent or a run key of letters, digits, dot, underscore and hyphen" ;;
       esac
       ;;
-    *) _team_mechanic_fail "only team-mechanic build '<description>' and team-mechanic repair [--recent|<run key>] are allowed" ;;
+    *) _team_mechanic_fail "only team-mechanic build --detach '<description>' and team-mechanic repair --detach [--recent|<run key>] are allowed" ;;
   esac
 }

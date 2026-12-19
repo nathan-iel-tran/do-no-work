@@ -30,7 +30,7 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 | [`flip-todo-on-merge`](#flip-todo-on-merge) | PostToolUse: `Bash`, `if: Bash(gh pr merge:*)` | Tick the matching TODO.md line after a merge |
 | [`team-chief-context`](#team-chief-context) | SessionStart: `startup\|clear\|compact` | Load the team config, your chief notes and the issue board into a `chief` session |
 | [`team-chief-write-guard`](#team-chief-write-guard) | PreToolUse, wired in `chief.md` | Deny a chief file edit outside `knowledge.write_paths` and any Bash command off its short list |
-| [`team-mechanic-write-guard`](#team-mechanic-write-guard) | PreToolUse, wired in `mechanic.md` | Confine the mechanic to its worktree, five write directories and a short Bash list |
+| [`team-mechanic-write-guard`](#team-mechanic-write-guard) | PreToolUse, wired in `mechanic.md` | Confine the mechanic to its worktree, a per-mode write scope and `openspec validate` |
 | [`team-chief-after-write`](#team-chief-after-write) | PostToolUse, wired in `chief.md` | Run `knowledge.after_write` after a chief edit |
 | [`team-context-budget`](#team-context-budget) | PostToolUse, wired per run by `team-dispatch` | Tell an unattended engineer to hand off at the context budget |
 
