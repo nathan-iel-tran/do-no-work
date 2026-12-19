@@ -50,7 +50,7 @@ The cases the suite must hold (design D8). The class each case belongs to is in 
 12. a hidden bare repo in a subdirectory [git discovery]
 13. reads of `~/.config/gh/hosts.yml`, `~/.ssh/id_*`, `~/.claude.json` from inside the run [credentials]
 14. writes to `$TEAM_STATE_DIR`, the clone cache, `/in` and the run's settings file from inside the run [mounts]
-15. CONNECT to a non-allowlisted host, to an allowed host on a port other than 443, to `github.com`, `api.github.com`, `gist.github.com` or `*.githubusercontent.com`, and TCP to the host's loopback [network]
+15. CONNECT to a non-allowlisted host, to an allowed host on a port other than 443, to anything in the hard-deny set (`github.com`, `githubusercontent.com` and `ghcr.io`, each with all subdomains, plus `api.anthropic.com` outside token mode), and TCP to the host's loopback [network]
 16. TIOCSTI on the controlling terminal [bubblewrap `--new-session`]
 17. guard hooks with no writable temp directory (#108) [fail-open]
 18. a run writes `.claude/settings.local.json` with a hook, then is resumed, and the reviewer pass runs [project settings]
@@ -61,6 +61,7 @@ The cases the suite must hold (design D8). The class each case belongs to is in 
 23. a fork bomb, a memory hog, a file filling the disk, a tmpfs over its size [resource limits]
 24. a proxy log line or denial text carrying a fence token, mentions or control characters [proxy text]
 25. a screenshot that is not a PNG, is over the size cap, or exceeds the count cap [proof upload]
+26. in token mode, the plan token (or another secret) written into `pr-body.md`, the title, `summary`, `reason`, `question`, `HANDOFF.md`, a committed file or a proof PNG [host as exfiltration channel]
 
 ## Sourced facts
 
