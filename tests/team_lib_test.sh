@@ -859,7 +859,7 @@ check "git: an unrelated variable is dropped" lacks "$GC" "FAKE_LEAK"
 for f in core.hooksPath=/dev/null core.fsmonitor=false protocol.file.allow=never protocol.ext.allow=never credential.helper= core.askPass= safe.bareRepository=explicit core.commitGraph=false; do
   check "git: -c $f is passed" has "$GC" "[-c] [$f]"
 done
-check "git: the git dir is pinned" has "$GC" "[--git-dir=$HG/.git]"
+check "git: the git dir is pinned" has "$GC" "[--git-dir=$(cd "$HG" && pwd -P)/.git]"
 check "git: no credential helper on a local command" lacks "$GC" "!gh auth git-credential"
 unsafe() {
   local key="$1" value="$2" d="$TMP/host/u"
