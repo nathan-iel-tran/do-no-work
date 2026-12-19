@@ -114,7 +114,7 @@ See design.md, Decisions D1 to D10, ranked architecture first.
 1. Whether Claude Code's Write tool in `dontAsk` mode refuses `.git/config` in the project (T7). Moot after D7.
 2. Whether `bwrap` can create user namespaces on GitHub's `ubuntu-latest` images. This decides whether the live escape cases run in CI or print `skip (no bwrap)`.
 3. Whether `ANTHROPIC_BASE_URL` plus a credential-adding proxy works with an OAuth token (settled by the group 5c spike; token mode is the fallback).
-4. Whether a bare `Write` or `Edit` allow in `dontAsk` mode is confined to the cwd plus `--add-dir`. Moot inside the runner, which only mounts `/work`, `/in` and `/out`.
+4. Whether a bare `Write` or `Edit` allow in `dontAsk` mode is confined to the cwd plus `--add-dir`. Moot inside the runner, which mounts only `/work`, `/in` and `/out`. Not moot for the librarian, a host pass, so D7 gives it path-scoped `Write(./**)` and `Edit(./**)` plus explicit denies, and a test checks that a Write outside its copy is refused.
 5. Where the `memory: user` store lives and whether a run can reach it today.
 6. Whether the plan OAuth token works through a header-swapping forwarder with a dummy token in the run (the group 5c spike).
 7. GitSpawn is corroborated by one write-up only.
