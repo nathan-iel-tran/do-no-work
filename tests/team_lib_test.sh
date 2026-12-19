@@ -701,6 +701,122 @@ check "label table: unknown prints nothing" eq "$(team_label_spec nothing || tru
 check "label table: unknown exits 1" rc_is 1 team_label_spec nothing
 check "label table: names list covers the five labels" eq "$(team_label_names | tr '\n' ' ')" "ready question needs-human claimed:eng epic "
 
+echo "-- trusted primitives: fakes"
+FB="$TMP/fb"
+FGH="$TMP/fgh"
+mkdir -p "$FB" "$FGH/contents"
+cat >"$FB/gh" <<'EOF'
+#!/bin/bash
+echo "$*" >>"$FGH/calls"
+if [ -f "$FGH/fail" ]; then
+  cat "$FGH/fail" >&2
+  exit 1
+fi
+case "$2" in
+  repos/*/commits/HEAD) cat "$FGH/sha" ;;
+  repos/*/commits/*)
+    c="${2##*/}"
+    if [ -d "$FGH/contents/$c" ]; then echo "$c"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
+    ;;
+  repos/*/contents/*)
+    p="${2#*/contents/}"
+    ref="${p##*ref=}"
+    p="${p%%\?*}"
+    f="$FGH/contents/$ref/$(printf '%s' "$p" | tr / _)"
+    if [ -f "$f.raw" ]; then
+      cat "$f.raw"
+      exit 0
+    fi
+    if [ ! -f "$f" ]; then
+      echo "gh: Not Found (HTTP 404)" >&2
+      exit 1
+    fi
+    jq -nc --arg c "$(base64 <"$f")" '{type: "file", encoding: "base64", content: $c}'
+    ;;
+  *) echo "fake gh: unhandled: $*" >&2; exit 99 ;;
+esac
+EOF
+chmod +x "$FB/gh"
+export FGH
+OLDPATH="$PATH"
+SHA1=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+SHA2=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+echo "$SHA1" >"$FGH/sha"
+mkdir -p "$FGH/contents/$SHA1" "$FGH/contents/$SHA2"
+printf 'rules one\nsecond line\n' >"$FGH/contents/$SHA1/CLAUDE.md"
+printf 'other rules\n' >"$FGH/contents/$SHA2/CLAUDE.md"
+printf 'nested\n' >"$FGH/contents/$SHA1/.claude_team.json"
+fgh_calls() { cat "$FGH/calls" 2>/dev/null || true; }
+fgh_reset() { : >"$FGH/calls"; rm -f "$FGH/fail"; }
+mkdir -p "$TEAM_STATE_DIR/repos/o/r"
+printf 'LOCAL-CLONE-RULES\n' >"$TEAM_STATE_DIR/repos/o/r/CLAUDE.md"
+
+echo "-- team_read_trusted"
+export PATH="$FB:$OLDPATH"
+fgh_reset
+run team_read_trusted o/r CLAUDE.md
+check "read: decodes the default-branch file" eq "$OUT" $'rules one\nsecond line'
+check "read: exits 0" eq "$RC" 0
+check "read: resolves the sha through gh api" has "$(fgh_calls)" "api repos/o/r/commits/HEAD"
+check "read: reads contents at that sha" has "$(fgh_calls)" "repos/o/r/contents/CLAUDE.md?ref=$SHA1"
+fgh_reset
+run team_read_trusted o/r CLAUDE.md "$SHA2"
+check "read: an explicit sha is read as given" eq "$OUT" "other rules"
+check "read: an explicit sha skips the resolve call" lacks "$(fgh_calls)" "commits/HEAD"
+fgh_reset
+run team_read_trusted o/r .claude/team.json "$SHA1"
+check "read: a nested path is requested by path" has "$(fgh_calls)" "contents/.claude/team.json?ref=$SHA1"
+check "read: a nested path decodes" eq "$OUT" nested
+fgh_reset
+echo "gh: HTTP 502 Bad Gateway" >"$FGH/fail"
+run team_read_trusted o/r CLAUDE.md
+check "read: an API error fails" eq "$RC" 1
+check "read: an API error prints no content" eq "$OUT" ""
+check "read: an API error is reported" has "$ERR" "502"
+check "read: the local clone's file is never used" lacks "$OUT$ERR" LOCAL-CLONE-RULES
+fgh_reset
+run team_read_trusted o/r CLAUDE.md "$SHA2"
+check "read: explicit sha success after an error" eq "$RC" 0
+rm -f "$FGH/contents/$SHA1/CLAUDE.md"
+fgh_reset
+run team_read_trusted o/r CLAUDE.md
+check "read: a missing file is exit 3" eq "$RC" 3
+check "read: a missing file prints nothing" eq "$OUT" ""
+check "read: a missing file says missing" has "$ERR" "missing"
+printf 'rules one\nsecond line\n' >"$FGH/contents/$SHA1/CLAUDE.md"
+fgh_reset
+run team_read_trusted o/r CLAUDE.md cccccccccccccccccccccccccccccccccccccccc
+check "read: a 404 for an unknown sha is an error, not a missing file" eq "$RC" 1
+check "read: the unknown sha is reported" has "$ERR" "cannot confirm"
+printf '[{"type":"file","name":"x"}]\n' >"$FGH/contents/$SHA1/dirx.raw"
+run team_read_trusted o/r dirx "$SHA1"
+check "read: a directory listing is not a file" eq "$RC" 1
+check "read: a directory listing says unreadable" has "$ERR" "not a readable file"
+printf '{"type":"file","encoding":"none","content":""}\n' >"$FGH/contents/$SHA1/big.raw"
+run team_read_trusted o/r big "$SHA1"
+check "read: an unencoded large file is not a file" eq "$RC" 1
+fgh_reset
+echo "not-a-sha" >"$FGH/sha"
+run team_read_trusted o/r CLAUDE.md
+check "read: a garbage resolved sha fails" eq "$RC" 1
+check "read: a garbage resolved sha reads nothing" lacks "$(fgh_calls)" "contents/"
+: >"$FGH/sha"
+run team_read_trusted o/r CLAUDE.md
+check "read: an empty resolved sha fails" eq "$RC" 1
+echo "$SHA1" >"$FGH/sha"
+fgh_reset
+check "read: a path with .. is refused" rc_is 2 team_read_trusted o/r ../etc/passwd "$SHA1"
+check "read: an absolute path is refused" rc_is 2 team_read_trusted o/r /CLAUDE.md "$SHA1"
+check "read: a query in the path is refused" rc_is 2 team_read_trusted o/r 'CLAUDE.md?ref=x' "$SHA1"
+check "read: a bad repo is refused" rc_is 2 team_read_trusted "o/r/x" CLAUDE.md "$SHA1"
+check "read: a dotdot repo is refused" rc_is 2 team_read_trusted "o/.." CLAUDE.md "$SHA1"
+check "read: a dot owner is refused" rc_is 2 team_read_trusted "./r" CLAUDE.md "$SHA1"
+check "read: a short sha is refused" rc_is 2 team_read_trusted o/r CLAUDE.md abc123
+check "read: a branch name is refused" rc_is 2 team_read_trusted o/r CLAUDE.md main
+check "read: refusals made no gh call" eq "$(fgh_calls)" ""
+
+export PATH="$OLDPATH"
+
 echo "-- sourcing"
 check "sourcing prints nothing and leaves shell options alone" bash -c "
   set -u

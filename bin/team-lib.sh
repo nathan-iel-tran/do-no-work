@@ -1562,3 +1562,80 @@ team_knowledge_bash_ok() {
     *) _team_bash_fail "'${TB_WORDS[0]}' is not on the chief's command list (gh, git, team-status, team-knowledge, team-security)" ;;
   esac
 }
+
+_team_usage() {
+  echo "team: $1" >&2
+  return 2
+}
+
+_team_is_sha() {
+  case "$1" in *[!0-9a-f]*) return 1 ;; esac
+  [ "${#1}" -eq 40 ]
+}
+
+_team_repo_ok() {
+  local owner="${1%%/*}" name="${1#*/}"
+  case "$1" in */*) ;; *) return 1 ;; esac
+  case "$owner$name" in '' | *[!A-Za-z0-9._-]*) return 1 ;; esac
+  [ -n "$owner" ] && [ -n "$name" ] || return 1
+  case "$owner/$name" in ./* | ../* | */. | */..) return 1 ;; esac
+}
+
+_team_trusted_path_ok() {
+  case "$1" in '' | /* | */ | *[!A-Za-z0-9._/-]*) return 1 ;; esac
+  case "/$1/" in */./* | */../* | *//*) return 1 ;; esac
+}
+
+_team_default_sha() {
+  local out rc=0
+  out="$(gh api "repos/$1/commits/HEAD" --jq .sha 2>&1)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "team: trusted read: cannot resolve the default branch of $1: $out" >&2
+    return 1
+  fi
+  if ! _team_is_sha "$out"; then
+    echo "team: trusted read: the default branch of $1 did not resolve to a sha" >&2
+    return 1
+  fi
+  printf '%s\n' "$out"
+}
+
+_team_sha_visible() {
+  local out
+  out="$(gh api "repos/$1/commits/$2" --jq .sha 2>&1)" || {
+    echo "team: trusted read: cannot confirm $2 exists in $1: $out" >&2
+    return 1
+  }
+  [ "$out" = "$2" ] || {
+    echo "team: trusted read: $2 did not resolve in $1" >&2
+    return 1
+  }
+}
+
+team_read_trusted() {
+  local repo="${1:-}" path="${2:-}" sha="${3:-}" out rc=0
+  _team_repo_ok "$repo" || { _team_usage "trusted read: bad repo '$repo'"; return; }
+  _team_trusted_path_ok "$path" || { _team_usage "trusted read: bad path '$path'"; return; }
+  if [ -z "$sha" ]; then
+    sha="$(_team_default_sha "$repo")" || return 1
+  elif ! _team_is_sha "$sha"; then
+    _team_usage "trusted read: '$sha' is not a full sha"
+    return
+  fi
+  out="$(gh api "repos/$repo/contents/$path?ref=$sha" 2>&1)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    case "$out" in
+      *"Not Found (HTTP 404)"*)
+        _team_sha_visible "$repo" "$sha" || return 1
+        echo "team: trusted read: $repo:$path is missing at $sha" >&2
+        return 3
+        ;;
+    esac
+    echo "team: trusted read: $repo:$path at $sha: $out" >&2
+    return 1
+  fi
+  printf '%s' "$out" | jq -j 'if .type == "file" and .encoding == "base64" then (.content | gsub("\n"; "") | @base64d) else error("not a base64 file") end' || {
+    echo "team: trusted read: $repo:$path at $sha is not a readable file" >&2
+    return 1
+  }
+}

@@ -1,0 +1,1 @@
+Add `team_read_trusted` to `team-lib.sh` and read the chief-answer `CLAUDE.md` from GitHub by sha instead of the local clone, so an engineer that rewrites refs in the shared clone cannot change the rules the chief reads.
