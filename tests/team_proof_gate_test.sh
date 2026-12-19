@@ -175,7 +175,7 @@ fx_new_env
 fx_remote_file o/app .pre-commit-config.yaml 'repos: []'
 engineer_commits "$OK_FILE"
 fx_run
-base="$(git -C "$(wt1)" merge-base refs/dnw/default HEAD)"
+base="$(git -C "$(wt1)" merge-base "$(git --git-dir="$FAKE/remotes/o__app.git" rev-parse main)" HEAD)"
 check "pre-commit: the hooks were installed first" has "$(cat "$FAKE/precommit.calls")" '|install'
 check "pre-commit: run from the merge base to HEAD, in the worktree" has "$(cat "$FAKE/precommit.calls")" "$(cd "$(wt1)" && pwd -P)|run -c $TEAM_STATE_DIR/runs/$KEY.pre-commit-config.yaml --from-ref $base --to-ref HEAD"
 check "pre-commit: recorded as a check that passed" eq "$(result_of pre-commit status)" pass
@@ -292,7 +292,7 @@ wait_run "$KEY"
 mv "$FAKE/remotes/o__app.git" "$FAKE/remotes/o__app.gone"
 tick
 check "unreachable remote: blocked, never skipped" eq "$(rec $KEY '.status')" blocked
-check "unreachable remote: the reason says what failed" has "$(rec $KEY '.reason')" 'cannot read the default branch of o/app'
+check "unreachable remote: the reason says what failed" has "$(rec $KEY '.reason')" 'GitHub reports no default branch for o/app'
 check "unreachable remote: no check ran" eq "$(clog)" ""
 check "unreachable remote: the record says failed" eq "$(rec $KEY '.checks.status')" failed
 reset_engineer

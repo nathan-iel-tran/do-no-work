@@ -27,6 +27,7 @@ fx_gh() {
 set -uo pipefail
 G="$FAKE/gh"
 all="$*"
+. "$FAKE_GH_LIB"
 { printf 'gh'; for a in "$@"; do printf ' %s' "${a//$'\n'/\\n}"; done; printf '\n'; } >>"$G/calls.log"
 fk() { printf '%s__%s' "${1%%/*}" "${1#*/}"; }
 jarr() { printf '%s\n' "$@" | jq -R . | jq -sc 'map(select(length > 0))'; }
@@ -64,7 +65,12 @@ case "${pos[0]:-}" in
     esac
     ;;
   label) ;;
-  repo) git clone -q "$FAKE/remotes/$(fk "${pos[2]}").git" "${pos[3]}" || die "gh: clone failed" ;;
+  repo)
+    case "${pos[1]:-}" in
+      view) fake_repo_view "${pos[2]}" ;;
+      *) git clone -q "$FAKE/remotes/$(fk "${pos[2]}").git" "${pos[3]}" || die "gh: clone failed" ;;
+    esac
+    ;;
   pr)
     k="$(pk "${pos[2]:-}")"
     case "${pos[1]:-}" in
@@ -91,6 +97,7 @@ case "${pos[0]:-}" in
     ;;
   api)
     path="${pos[1]:-}"
+    if fake_repo_api "$path"; then exit 0; fi
     case "$path" in
       graphql)
         gq() { local e; for e in "${kv[@]}"; do case "$e" in "$1="*) printf '%s' "${e#*=}"; return ;; esac; done; }
@@ -176,6 +183,7 @@ EOF
 }
 
 fx_init() {
+  export FAKE_GH_LIB="$REPO/tests/team_fake_gh_repo.sh"
   TMP="$(mktemp -d)"
   trap 'rm -rf "$TMP"' EXIT
   FAKEBIN="$TMP/fakebin"
