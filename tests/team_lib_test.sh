@@ -1227,6 +1227,81 @@ check "seed: a rejected identity creates nothing" test ! -e "$RR/k9"
 
 export PATH="$OLDPATH"
 
+echo "-- team_out_copy"
+OC="$TMP/out"
+OD="$TMP/outdest"
+mkdir -p "$OC/proof" "$OD"
+printf '{"status":"pr"}\n' >"$OC/result.json"
+printf 'png' >"$OC/proof/a.png"
+run team_out_copy "$OC" result.json 100 "$OD/result.json"
+check "out: a regular file within the cap is copied" eq "$RC" 0
+check "out: the copy has the content" eq "$(cat "$OD/result.json")" '{"status":"pr"}'
+run team_out_copy "$OC" proof/a.png 100 "$OD/a.png"
+check "out: a file in a subdirectory is copied" eq "$RC" 0
+printf 'x%.0s' 1 2 3 4 5 6 7 8 9 10 >"$OC/exact"
+run team_out_copy "$OC" exact 10 "$OD/exact"
+check "out: a file exactly at the cap is copied" eq "$RC" 0
+printf 'x%.0s' 1 2 3 4 5 6 7 8 9 10 11 >"$OC/big"
+run team_out_copy "$OC" big 10 "$OD/big"
+check "out: an oversized file is refused" eq "$RC" 1
+check "out: an oversized file says larger" has "$ERR" "larger than"
+check "out: an oversized file leaves no copy" test ! -e "$OD/big"
+run team_out_copy "$OC" missing 10 "$OD/missing"
+check "out: an absent name is exit 3" eq "$RC" 3
+check "out: an absent name leaves no copy" test ! -e "$OD/missing"
+printf 'secret\n' >"$TMP/outside-secret"
+ln -s "$TMP/outside-secret" "$OC/link"
+run team_out_copy "$OC" link 100 "$OD/link"
+check "out: a symlink is refused" eq "$RC" 1
+check "out: a symlink says symlink" has "$ERR" "symlink"
+check "out: a symlink is not followed" test ! -e "$OD/link"
+ln -s "$TMP" "$OC/dirlink"
+run team_out_copy "$OC" dirlink/outside-secret 100 "$OD/viadir"
+check "out: a symlinked parent directory is refused" eq "$RC" 1
+check "out: a symlinked parent is not followed" test ! -e "$OD/viadir"
+mkdir "$OC/adir"
+run team_out_copy "$OC" adir 100 "$OD/adir"
+check "out: a directory is refused" eq "$RC" 1
+check "out: a directory says not a regular file" has "$ERR" "not a regular file"
+mkfifo "$OC/fifo"
+out_copy_bounded() {
+  team_out_copy "$@" >/dev/null 2>"$TMP/out.err" &
+  local pid=$! n=0
+  while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 50 ]; do
+    sleep 0.1
+    n=$((n + 1))
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    return 99
+  fi
+  wait "$pid"
+}
+check "out: a FIFO is refused without blocking" rc_is 1 out_copy_bounded "$OC" fifo 100 "$OD/fifo"
+check "out: a FIFO leaves no copy" test ! -e "$OD/fifo"
+python3 -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1])' "$OC/sock"
+run team_out_copy "$OC" sock 100 "$OD/sock"
+check "out: a socket is refused" eq "$RC" 1
+check "out: a socket leaves no copy" test ! -e "$OD/sock"
+printf 'linked\n' >"$OC/hl"
+ln "$OC/hl" "$TMP/hl-other"
+run team_out_copy "$OC" hl 100 "$OD/hl"
+check "out: a hardlinked file is refused" eq "$RC" 1
+check "out: a hardlinked file says link" has "$ERR" "link count"
+check "out: a hardlinked file leaves no copy" test ! -e "$OD/hl"
+printf 'old\n' >"$OD/exists"
+run team_out_copy "$OC" result.json 100 "$OD/exists"
+check "out: an existing destination is refused" eq "$RC" 1
+check "out: an existing destination is untouched" eq "$(cat "$OD/exists")" old
+check "out: a dot-dot name is a usage error" rc_is 2 team_out_copy "$OC" ../outside-secret 100 "$OD/x"
+check "out: an absolute name is a usage error" rc_is 2 team_out_copy "$OC" /etc/passwd 100 "$OD/x"
+check "out: a non-numeric cap is a usage error" rc_is 2 team_out_copy "$OC" result.json lots "$OD/x"
+check "out: a zero cap is a usage error" rc_is 2 team_out_copy "$OC" result.json 0 "$OD/x"
+check "out: a relative out dir is a usage error" rc_is 2 team_out_copy out result.json 100 "$OD/x"
+check "out: a missing out dir fails" rc_is 1 team_out_copy "$TMP/no-such-out" result.json 100 "$OD/x"
+check "out: a symlinked out dir is refused" rc_is 1 team_out_copy "$TMP/statelink2" result.json 100 "$OD/x"
+
 echo "-- sourcing"
 check "sourcing prints nothing and leaves shell options alone" bash -c "
   set -u
