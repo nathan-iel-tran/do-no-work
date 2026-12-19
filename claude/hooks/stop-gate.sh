@@ -84,7 +84,7 @@ gate_fail() {
     exit 0
   fi
   printf '%s' "$sum" > "$STATE"
-  clipped=$(printf '%s\n' "$out" | head -n "$MAX_LINES")
+  clipped=$(awk -v n="$MAX_LINES" 'NR <= n' <<<"$out")
   [ "$rc" -eq 124 ] && clipped="timed out after ${limit}s
 $clipped"
   block "stop-gate: $label failed (exit $rc). Fix before finishing.

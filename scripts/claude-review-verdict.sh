@@ -245,7 +245,7 @@ publish_second() {
   local model batches digest plan="$SECOND_OUT_DIR/plan.json"
   [ "$(second_mode)" != skip ] || return 0
   model=$(printf '%s' "$SECOND" | jq -r '.plan.model') || return 1
-  printf '%s' "$model" | grep -Eq '^[A-Za-z0-9._-]+$' || return 1
+  grep -Eq '^[A-Za-z0-9._-]+$' <<<"$model" || return 1
   mkdir -p "$SECOND_OUT_DIR" || return 1
   printf '%s' "$SECOND" | jq -c '.plan' > "$plan.tmp" || return 1
   mv "$plan.tmp" "$plan" || return 1

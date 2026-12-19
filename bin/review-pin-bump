@@ -204,13 +204,13 @@ cl_next_n() {
 cl_entry() { printf -- '- chore-%s: `claude-review` caller pinned to do-no-work %s.' "$1" "$SHORT"; }
 
 cl_existing_n() {
-  printf '%s' "$1" | grep -E -- "^- chore-[0-9]+: \`claude-review\` caller pinned to do-no-work $SHORT\\.\$" \
-    | head -1 | sed -E 's/^- chore-([0-9]+):.*/\1/'
+  grep -E -- "^- chore-[0-9]+: \`claude-review\` caller pinned to do-no-work $SHORT\\.\$" <<<"$1" \
+    | awk 'NR == 1' | sed -E 's/^- chore-([0-9]+):.*/\1/'
 }
 
 cl_insert() {
   local body="$1" entry="$2" ln res
-  ln=$(printf '%s' "$body" | awk '/^## / { if (!first) first = NR; if (/[Uu]nreleased/) { print NR; found = 1; exit } } END { if (!found) print first + 0 }')
+  ln=$(awk '/^## / { if (!first) first = NR; if (/[Uu]nreleased/) { print NR; found = 1; exit } } END { if (!found) print first + 0 }' <<<"$body")
   if [ "$ln" = 0 ]; then
     [ -z "$body" ] || [ "${body: -1}" = $'\n' ] || body="$body"$'\n'
     printf '%s%s\n' "$body" "$entry"

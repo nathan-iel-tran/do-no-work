@@ -140,7 +140,7 @@ make_fakes
 echo "-- help and version need no runtime and no node"
 fresh
 bare="$c/bare"
-tools_dir "$bare" cat cut sed head tr uname dirname
+tools_dir "$bare" awk cat cut sed head tr uname dirname
 run dd PATH="$bare" "$SHIM" --help
 check "--help exits 0 with usage" "[ $rc -eq 0 ] && has 'Usage: dnw-drive' && has 'setup \\[--offline\\] \\[--no-browser\\]'"
 run dd PATH="$bare" "$SHIM" --version
