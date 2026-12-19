@@ -137,6 +137,7 @@ mkdir -p "$DNW_TEAM_IO"
 [ -z "${FAKE_DROP_PROTECTION:-}" ] || printf '[]\n' >"$FAKE/gh/protection/o__app.rules"
 [ -z "${FAKE_BASELINE_COPY:-}" ] || cp "$TEAM_STATE_DIR/gitcfg/o__app" "$FAKE_BASELINE_COPY"
 [ -z "${FAKE_PLANT_CONFIG:-}" ] || git config "${FAKE_PLANT_CONFIG%% *}" "${FAKE_PLANT_CONFIG#* }"
+[ -z "${FAKE_ENGINEER_CMD:-}" ] || eval "$FAKE_ENGINEER_CMD"
 case "${FAKE_CLAUDE_MODE:-pr}" in
   pr) printf '{"status":"pr","pr":"%s"}\n' "$FAKE_PR_URL" >"$DNW_TEAM_IO/result.json" ;;
   handoff) printf '{"status":"handoff"}\n' >"$DNW_TEAM_IO/result.json"; printf 'commit: abc123\n' >"$DNW_TEAM_IO/HANDOFF.md" ;;
@@ -213,7 +214,7 @@ fx_new_env() {
   export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"
   export PATH="$FAKEBIN:$ORIG_PATH"
   export FAKE_PR_URL="https://github.com/o/app/pull/34"
-  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REASON FAKE_EDIT_TEAM_JSON FAKE_CLAUDE_STDOUT TEAM_FENCE FAKE_PLANT_CONFIG FAKE_BASELINE_COPY FAKE_DROP_PROTECTION
+  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REASON FAKE_EDIT_TEAM_JSON FAKE_CLAUDE_STDOUT TEAM_FENCE FAKE_PLANT_CONFIG FAKE_BASELINE_COPY FAKE_DROP_PROTECTION FAKE_ENGINEER_CMD
   printf '%s\n' "$BASE" >"$TEAM_CONFIG_DIR/config.json"
   fx_remote o/app
   fx_issue o/app 1

@@ -709,6 +709,7 @@ team_verify_report() {
 
 _TEAM_HARD_DENY='["Bash(rm:*)","Bash(sudo:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git push --force:*)","Bash(gh pr merge --admin:*)"]'
 _TEAM_CHECKS_MAX_BYTES=20000
+TEAM_DEFAULT_REF=refs/dnw/default
 
 _TEAM_CHECKS_DEFS='
 def pkg: {sub: ["test","ci","install"], run: true};
@@ -901,7 +902,7 @@ team_checks_suggest() {
 }
 
 team_checks_read() {
-  local clone="${1:-}" deny="${2:-[]}" out="${3:-}" ref=origin/HEAD src rc=0
+  local clone="${1:-}" deny="${2:-[]}" out="${3:-}" ref="${4:-$TEAM_DEFAULT_REF}" src rc=0
   rm -f "$out"
   if ! git -C "$clone" rev-parse --verify --quiet "$ref^{commit}" >/dev/null 2>&1; then
     echo "cannot read the default branch of the clone cache" >&2

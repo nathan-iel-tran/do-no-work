@@ -26,7 +26,7 @@ ENG_ENV_BASE='CLAUDE_* ANTHROPIC_API_KEY ANTHROPIC_BASE_URL DNW_* XDG_* TEAM_CON
 DIFF_LIMIT_BYTES=300000
 GIT_HARD=(-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh)
 GIT_HARD_ENV=(GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=core.sshCommand GIT_CONFIG_VALUE_2=ssh)
-GIT_DANGER_RE='^(core\.(fsmonitor|hookspath|sshcommand|pager|editor|askpass|gitproxy)|include\.|includeif\.|filter\.|diff\.([^=]*\.)?(textconv|command)|diff\.external|merge\.[^=]*\.driver|alias\.|credential\.|gpg\.|remote\.[^=]*\.(uploadpack|receivepack|proxy|vcs)|url\.|protocol\.|pager\.|sequence\.editor|uploadpack\.|receive\.|hook\.)'
+GIT_DANGER_RE='^(core\.(fsmonitor|hookspath|sshcommand|pager|editor|askpass|gitproxy)|include\.|includeif\.|filter\.|diff\.([^=]*\.)?(textconv|command)|diff\.external|merge\.[^=]*\.driver|alias\.|credential\.|gpg\.|remote\.[^=]*\.(url|pushurl|fetch|uploadpack|receivepack|proxy|vcs)|url\.|protocol\.|pager\.|sequence\.editor|uploadpack\.|receive\.|hook\.)'
 QUESTION_CAP=2
 QUESTION_MAX_BYTES=4000
 CHIEF_ANSWER_MAX_BYTES=4000
@@ -190,6 +190,9 @@ git_danger() {
 
 git_cfg_file() {
   printf '%s' "$STATE/gitcfg/$(lc "${1//\//__}")"
+}
+recorded_origin_url() {
+  awk 'index($0, "remote.origin.url=") == 1 { print substr($0, 19); n++ } END { exit n != 1 }' "$(git_cfg_file "$1")"
 }
 git_cfg_record() {
   local file
@@ -1191,18 +1194,36 @@ protection_read() {
 }
 
 check_default_branch_protected() {
-  local repo="$1" clone="$2" branch
-  if ! branch="$(git "${GIT_HARD[@]}" -C "$clone" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)"; then
-    FAIL_REASON="cannot read the default branch of $repo from the clone cache"
-    return 1
-  fi
-  branch="${branch#origin/}"
+  local repo="$1" branch="$DEFAULT_BRANCH"
   protection_read "$repo" "$branch" || return 1
   [ -z "$PROTECTION_MISSING" ] && return 0
   FAIL_REASON="the default branch $branch of $repo is not protected, missing $PROTECTION_MISSING: add a ruleset or branch protection that requires a pull request, blocks force pushes and deletion and applies to administrators, then put the issue back to ready"
   return 1
 }
 io_dir() { printf '%s/%s.io\n' "$RUNS" "$1"; }
+
+fetch_default() {
+  local repo="$1" clone="$2" url head branch
+  DEFAULT_BRANCH=""
+  if ! url="$(recorded_origin_url "$repo")"; then
+    FAIL_REASON="the git config baseline of $repo does not hold exactly one remote.origin.url"
+    return 1
+  fi
+  if ! head="$(git "${GIT_HARD[@]}" -C "$clone" ls-remote --symref "$url" HEAD 2>"$SCRATCH/git.err")"; then
+    FAIL_REASON="cannot read the default branch of $repo: $(clean "$(cat "$SCRATCH/git.err")" 300)"
+    return 1
+  fi
+  branch="$(awk '$1 == "ref:" { sub("^refs/heads/", "", $2); print $2; exit }' <<<"$head")"
+  if [ -z "$branch" ] || ! git check-ref-format "refs/heads/$branch"; then
+    FAIL_REASON="the remote of $repo reports no usable default branch"
+    return 1
+  fi
+  if ! git_run -C "$clone" fetch --quiet --no-tags "$url" "+refs/heads/$branch:$TEAM_DEFAULT_REF"; then
+    FAIL_REASON="default branch fetch failed: $GIT_ERR"
+    return 1
+  fi
+  DEFAULT_BRANCH="$branch"
+}
 
 prepare_clone() {
   local repo="$1" clone="$REPOS/$1" exclude
@@ -1219,13 +1240,14 @@ prepare_clone() {
     FAIL_REASON="fetch failed: $GIT_ERR"
     return 1
   fi
+  fetch_default "$repo" "$clone" || return 1
   exclude="$clone/.git/info/exclude"
   mkdir -p "$clone/.git/info"
   grep -qxF '.claude/team/' "$exclude" 2>/dev/null || printf '.claude/team/\n' >>"$exclude" || {
     FAIL_REASON="cannot write $exclude"
     return 1
   }
-  check_default_branch_protected "$repo" "$clone"
+  check_default_branch_protected "$repo"
 }
 
 prepare_worktree() {
@@ -1238,7 +1260,7 @@ prepare_worktree() {
     fi
   fi
   git_run -C "$clone" worktree prune || { FAIL_REASON="worktree prune failed: $GIT_ERR"; return 1; }
-  if ! git_run -C "$clone" worktree add --detach "$wt" origin/HEAD; then
+  if ! git_run -C "$clone" worktree add --detach "$wt" "$TEAM_DEFAULT_REF"; then
     FAIL_REASON="worktree add failed: $GIT_ERR"
     return 1
   fi
@@ -1286,7 +1308,7 @@ load_team_checks() {
       return 1
       ;;
   esac
-  if git "${GIT_HARD[@]}" -C "$clone" cat-file -e "origin/HEAD:.pre-commit-config.yaml" 2>/dev/null; then hooks=true; fi
+  if git "${GIT_HARD[@]}" -C "$clone" cat-file -e "$TEAM_DEFAULT_REF:.pre-commit-config.yaml" 2>/dev/null; then hooks=true; fi
   if ! jq -c --argjson h "$hooks" '. + {precommit: $h}' "$out" >"$out.tmp" || ! mv "$out.tmp" "$out"; then
     FAIL_REASON="cannot store the declared checks"
     return 1
