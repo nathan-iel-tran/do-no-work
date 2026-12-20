@@ -156,11 +156,10 @@ adv_populate_tools() {
   commit=$(jq -r .ref_commit <<< "$reviewer_json")
   mkdir -p "$ws/.claude-review-tools"
   if [ -n "$commit" ]; then
-    local ar rc
+    local ar rc=0
     ar=$(mktemp "${TMPDIR:-/tmp}/adv-tools.XXXXXX") || return 1
     git -C "$(git -C "$RE_DIR" rev-parse --show-toplevel)" archive -o "$ar" "$commit" scripts \
-      && tar -xf "$ar" -C "$ws/.claude-review-tools"
-    rc=$?
+      && tar -xf "$ar" -C "$ws/.claude-review-tools" || rc=$?
     rm -f "$ar"
     return $rc
   else

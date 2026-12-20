@@ -70,9 +70,9 @@ copy_tree() {
   local ar
   mkdir -p "$2"
   ar="$(mktemp "${TMPDIR:-/tmp}/dnw-copy.XXXXXX")" || return 1
+  local rc=0
   (cd "$1" && tar -cf "$ar" --exclude node_modules --exclude __pycache__ .) \
-    && (cd "$2" && tar -xf "$ar")
-  local rc=$?
+    && (cd "$2" && tar -xf "$ar") || rc=$?
   rm -f "$ar"
   return $rc
 }
