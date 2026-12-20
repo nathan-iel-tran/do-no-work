@@ -59,7 +59,8 @@ while [ $# -gt 0 ]; do
     --body) body="$2"; shift 2 ;;
     --body-file) body="$(cat "$2")"; shift 2 ;;
     -f | -F) kv+=("$2"); shift 2 ;;
-    --json | --limit | --state | --sort | --order | --color | --description | --jq | -q | -H | --label | --topic) shift 2 ;;
+    --jq) jqf="$2"; shift 2 ;;
+    --json | --limit | --state | --sort | --order | --color | --description | -q | -H | --label | --topic) shift 2 ;;
     --paginate | --force) shift ;;
     *) pos+=("$1"); shift ;;
   esac
@@ -100,6 +101,8 @@ case "${pos[0]:-}" in
     ;;
   api)
     path="${pos[1]:-}"
+    case "$path" in repos/*/commits/HEAD | repos/*/contents/CLAUDE.md*) [ ! -f "$G/api_fail" ] || die "gh: HTTP 502" ;; esac
+    if [ -n "${jqf:-}" ] && out="$(fake_repo_api "$path")"; then jq -r "$jqf" <<<"$out"; exit 0; fi
     if fake_repo_api "$path"; then exit 0; fi
     case "$path" in
       graphql)
