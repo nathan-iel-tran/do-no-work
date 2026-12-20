@@ -30,7 +30,7 @@ reviewer_expand() {
     text=${text//'{{EXPR:runner.temp}}'/'{{RUNNER_TEMP}}'}
   fi
   local left
-  left=$(printf '%s' "$text" | grep -oE '\{\{EXPR:[^}]*\}\}' | head -1 || true)
+  left=$(awk 'match($0, /\{\{EXPR:[^}]*\}\}/) { print substr($0, RSTART, RLENGTH); exit }' <<<"$text")
   [ -z "$left" ] || die "unsupported expression in the workflow: \${{ ${left#\{\{EXPR:} " 2
   printf '%s' "$text"
 }
@@ -89,13 +89,13 @@ reviewer_load() {
   esac
 
   local model turns prompt args allowed disallowed schema_raw fenced settings permission_mode setting_sources step_env sanitize
-  [ -n "$(printf '%s\n' "$yaml" | awk -v id="$step_id" -v key=uses -f "$RE_DIR/lib/extract-scalar.awk")" ] ||
+  [ -n "$(awk -v id="$step_id" -v key=uses -f "$RE_DIR/lib/extract-scalar.awk" <<<"$yaml")" ] ||
     die "no claude-code-action step with id '$step_id' in $label (--pass $pass)" 2
   [ "$pass" = first ] || second_model=$(reviewer_second_model "$commit" "$label")
-  model=$(printf '%s\n' "$yaml" | awk -v name=model -f "$RE_DIR/lib/input-default.awk")
-  turns=$(printf '%s\n' "$yaml" | awk -v name=max-turns -f "$RE_DIR/lib/input-default.awk")
-  prompt=$(printf '%s\n' "$yaml" | awk -v id="$step_id" -v key=prompt -f "$RE_DIR/lib/extract-block.awk")
-  args=$(printf '%s\n' "$yaml" | awk -v id="$step_id" -v key=claude_args -f "$RE_DIR/lib/extract-block.awk")
+  model=$(awk -v name=model -f "$RE_DIR/lib/input-default.awk" <<<"$yaml")
+  turns=$(awk -v name=max-turns -f "$RE_DIR/lib/input-default.awk" <<<"$yaml")
+  prompt=$(awk -v id="$step_id" -v key=prompt -f "$RE_DIR/lib/extract-block.awk" <<<"$yaml")
+  args=$(awk -v id="$step_id" -v key=claude_args -f "$RE_DIR/lib/extract-block.awk" <<<"$yaml")
   [ -n "$prompt" ] || die "no prompt block in the claude-code-action step '$step_id' of $label" 2
   [ -n "$args" ] || die "no claude_args block in the claude-code-action step '$step_id' of $label" 2
   prompt=$(reviewer_expand "$prompt" "${turns:-20}" "${model:-claude-sonnet-5-5}" "$pass" "$second_model")
@@ -111,12 +111,12 @@ reviewer_load() {
   case "$turns" in
     '' | *[!0-9]*) [ "$turns" = '{{MAX_TURNS}}' ] || die "--max-turns of the step '$step_id' in $label must be a number, got '$turns'" 2 ;;
   esac
-  settings=$(printf '%s\n' "$yaml" | awk -v id="$step_id" -v key=settings -f "$RE_DIR/lib/extract-scalar.awk")
+  settings=$(awk -v id="$step_id" -v key=settings -f "$RE_DIR/lib/extract-scalar.awk" <<<"$yaml")
   permission_mode=$(reviewer_flag "$args" '--permission-mode')
   setting_sources=$(reviewer_flag "$args" '--setting-sources')
-  step_env=$(printf '%s\n' "$yaml" | awk -v id="$step_id" -f "$RE_DIR/lib/step-env.awk")
+  step_env=$(awk -v id="$step_id" -f "$RE_DIR/lib/step-env.awk" <<<"$yaml")
   step_env=$(reviewer_expand "$step_env" "$turns" "$model" "$pass" "$second_model")
-  sanitize=$(printf '%s\n' "$yaml" | awk -v id="$step_id" -f "$RE_DIR/lib/step-run.awk")
+  sanitize=$(awk -v id="$step_id" -f "$RE_DIR/lib/step-run.awk" <<<"$yaml")
   fenced=false
   case "$prompt" in *UNTRUSTED-DATA*) fenced=true ;; esac
   jq -S -n --arg source "$spec" --arg label "$label" --arg pass "$pass" --arg commit "$commit" --arg blob "$blob" --arg prompt "$prompt" \

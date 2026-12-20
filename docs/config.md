@@ -243,6 +243,7 @@ Settings for the [software team](team.md). Lives in your private config director
 | `reindex_command` | empty | Run by the librarian after a push, with `bash -c` |
 | `knowledge` | all empty | The chief's notes: `read_paths`, `write_paths`, `staging_file`, `search_mcp`, `after_write`; see below and [Knowledge](team.md#knowledge) |
 | `stale_after_days` | `90` | Lessons older than this since `last_verified` are flagged `stale: true` |
+| `team_identity` | `null` | `{"name": "...", "email": "..."}`, both required when set: the git author written into each seeded run clone. Control characters, angle brackets and surrounding whitespace are refused, and the email needs exactly one `@`. Not read by a run yet |
 
 `knowledge` is an object; every key is optional and a partial object reads with the rest empty:
 

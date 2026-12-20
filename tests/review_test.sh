@@ -17,6 +17,7 @@ DEFAULT_LABELS='[{"name":"REVIEWED"}]'
 DEFAULT_RUNNERS='{"runners":[]}'
 if [[ "$*" == *"--input -"* ]]; then cat >> "$GH_BODY"; echo >> "$GH_BODY"; fi
 case "$*" in
+  "pr comment"*|"pr edit"*) cat > /dev/null ;;
   "pr create"*) cat >> "$GH_PRBODY"; echo "https://github.com/o/r/pull/1" ;;
   "pr list"*) case "$*" in *review-harden*) echo "${FAKE_PR_HARDEN:-}" ;; *) echo "${FAKE_PR:-}" ;; esac ;;
   *"/actions/runners?"*) echo "${FAKE_RUNNERS:-$DEFAULT_RUNNERS}" ;;
