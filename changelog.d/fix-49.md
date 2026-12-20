@@ -1,0 +1,1 @@
+team-security no longer stops a repo's audit when the repo has a directory, symlink or FIFO named `.semgrepignore` or `.gitleaksignore`; each is neutralised and listed under `notes` in the run record.
