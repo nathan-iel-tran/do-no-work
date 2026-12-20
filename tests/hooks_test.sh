@@ -38,6 +38,8 @@ expect openspec-autonomy.sh none  $'git status\ncurl -s https://x'
 expect openspec-autonomy.sh none  'git status && cd /usr && git status'
 expect openspec-autonomy.sh none  'git -C /usr status'
 expect openspec-autonomy.sh none  'git status;cd /usr'
+expect openspec-autonomy.sh none  ';'
+expect openspec-autonomy.sh none  ' && ; '
 expect openspec-autonomy.sh allow 'git status && cd /tmp/x && git status'
 expect openspec-autonomy.sh allow "cd $tmp/spec && git status"
 expect openspec-autonomy.sh none  'git commit -m "pass it on"'
@@ -412,5 +414,23 @@ grep_err grep-error-on-placeholder-filter block-secrets.sh deny "$(secret_in)" "
 grep_err grep-error-is-not-a-pass protect-lint-config.sh ask "$(jq -nc '{tool_input:{file_path:"/r/tsconfig.json",new_string:"\"target\": 1"}}')" "$(grep_stub q '-q')"
 export GH_LOG="$tmp/gh-grep-err.log"; : > "$GH_LOG"
 grep_err grep-error-on-pushd-scan gate-self-merge.sh ask "$(jq -nc --arg d "$tmp/mr-ssh" '{tool_input:{command:"gh pr merge 5"},cwd:$d}')" "$(grep_stub Eq '-Eq')"
+
+echo "-- here-string hooks without temp disk"
+nodisk_decide() {
+  local name=$1 hook=$2 want=$3 input=$4 got
+  got=$(printf '%s' "$input" | TMPDIR=/nonexistent CLAUDE_GUARD_LOG=/dev/null bash -c 'ulimit -f 8; exec bash "$0"' "$HOOKS/$hook" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecision // "none"') || got=hook-failed
+  got=${got:-none}
+  if [ "$got" = "$want" ]; then echo "ok   $hook [$name] -> $want"; else echo "FAIL $hook [$name] -> $got (want $want)"; fail=1; fi
+}
+big_cmd() { jq -nc --arg c "$1" --arg d "$tmp/spec" --rawfile p "$tmp/pad" '{tool_input:{command:("echo " + $p + "; " + $c)},cwd:$d}'; }
+nodisk_decide big-push-main autonomy-gate.sh deny "$(big_cmd 'git push origin main')"
+nodisk_decide big-dial-write autonomy-gate.sh deny "$(big_cmd 'echo less > ~/.claude/autonomy-level')"
+nodisk_decide big-harmless autonomy-gate.sh none "$(big_cmd 'git status')"
+big_commit() { jq -nc --arg c "$1" --arg d "$tmp/spec" --rawfile p "$tmp/pad" '{tool_input:{command:("git commit -m " + $p + $c)},cwd:$d}'; }
+nodisk_decide big-commit-allowed openspec-autonomy.sh allow "$(big_commit '')"
+nodisk_decide big-curl-no-decision openspec-autonomy.sh none "$(big_commit '; curl -s https://x -o /tmp/x')"
+lint_edits_bad() { jq -nc '{tool_input:{file_path:"/r/tsconfig.json",edits:["x"]}}'; }
+nodisk_decide unreadable-edits-ask protect-lint-config.sh ask "$(lint_edits_bad)"
+nodisk_decide not-json-ask protect-lint-config.sh ask 'not json'
 
 exit $fail
