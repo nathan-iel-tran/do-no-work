@@ -166,14 +166,16 @@ clean() {
 gh_run() {
   local rc=0
   GH_OUT="$(gh "$@" 2>"$SCRATCH/gh.err")" || rc=$?
-  GH_ERR="$(clean "$(cat "$SCRATCH/gh.err")" 400)"
+  GH_ERR=""
+  if [ "$rc" -ne 0 ]; then GH_ERR="$(clean "$(cat "$SCRATCH/gh.err")" 400)"; fi
   return "$rc"
 }
 
 git_run() {
   local rc=0
   git "$@" >/dev/null 2>"$SCRATCH/git.err" || rc=$?
-  GIT_ERR="$(clean "$(cat "$SCRATCH/git.err")" 400)"
+  GIT_ERR=""
+  if [ "$rc" -ne 0 ]; then GIT_ERR="$(clean "$(cat "$SCRATCH/git.err")" 400)"; fi
   return "$rc"
 }
 
