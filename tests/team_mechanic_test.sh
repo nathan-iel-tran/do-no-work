@@ -993,9 +993,9 @@ if command -v sandbox-exec >/dev/null 2>&1 && [ "$(uname)" = Darwin ]; then
   check "the profile allows no ioctl and no /dev/tty write" bash -c '. "$1"; p="$(mac_profile /w/x)"; case "$p" in *file-ioctl*|*"/dev/tty"*) exit 1 ;; esac' _ "$BIN"
   msb perl -e 'open(my $t, "+<", "/dev/tty") or exit 0; my $c = "Z"; my $r = ioctl($t, 0x80017472, $c); print defined($r) ? "INJECTED\n" : "no\n"'
   check "a sandboxed test cannot inject keystrokes into a terminal (TIOCSTI)" bash -c '! grep -q INJECTED "$1"' _ "$MD/out"
-  msb bash -c 'ps -o tty= -p $$; if [ -t 0 ]; then echo tty; else echo notty; fi'
-  check "a sandboxed test has no controlling terminal" bash -c '[ "$(sed -n 1p "$1" | tr -d " ")" = "??" ]' _ "$MD/out"
-  check "a sandboxed test has no terminal on stdin" bash -c '[ "$(sed -n 2p "$1")" = notty ]' _ "$MD/out"
+  msb bash -c 'if [ -t 0 ]; then echo tty; else echo notty; fi; perl -e "open(my \$t, q(<), q(/dev/tty)) ? print qq(opened\n) : print qq(none\n)"'
+  check "a sandboxed test has no controlling terminal" bash -c '[ "$(sed -n 2p "$1")" = none ]' _ "$MD/out"
+  check "a sandboxed test has no terminal on stdin" bash -c '[ "$(sed -n 1p "$1")" = notty ]' _ "$MD/out"
   msb bash -c "ln '$MD/priv/f' lnk && echo pwned >>lnk"
   check "a hardlink to a file outside the worktree cannot be written through" eq "$(cat "$MD/priv/f")" secret
 else
