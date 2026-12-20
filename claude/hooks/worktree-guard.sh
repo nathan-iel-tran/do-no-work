@@ -10,7 +10,7 @@ ROOT=$(cd "${HOME:-/nonexistent}/Github" 2>/dev/null && pwd -P) || exit 0
 emit() { guard_log worktree-guard "$3" "$1" "${cmd:-$file}" "$cwd"; jq -nc --arg d "$1" --arg r "$2" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:$d,permissionDecisionReason:$r}}'; exit 0; }
 
 fields=$(printf '%s' "$input" | jq -r '[.tool_name // "", .cwd // "", .tool_input.file_path // "", .tool_input.isolation // ""] | join("\u001f")' 2>/dev/null) || exit 0
-IFS=$'\x1f' read -r tool cwd file isolation <<<"$fields"
+IFS=$'\x1f' read -r tool cwd file isolation < <(printf '%s\n' "$fields")
 [ -n "$cwd" ] || cwd=$PWD
 
 under_root() { case $1 in "$ROOT"|"$ROOT"/*) return 0 ;; esac; return 1; }
@@ -30,7 +30,7 @@ allowlisted() {
 primary_top() {
   local out gitdir common
   out=$(git -C "$1" rev-parse --path-format=absolute --git-dir --git-common-dir --show-toplevel 2>/dev/null) || return 1
-  { read -r gitdir; read -r common; read -r TOP; } <<<"$out"
+  { read -r gitdir; read -r common; read -r TOP; } < <(printf '%s\n' "$out")
   [ -n "$TOP" ] && [ "$gitdir" = "$common" ] || return 1
   under_root "$TOP" || return 1
   allowlisted "$TOP" && return 1

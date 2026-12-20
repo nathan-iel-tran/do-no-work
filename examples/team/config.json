@@ -21,6 +21,7 @@
   "handoff_ratio": 0.6,
   "max_run_minutes": 90,
   "eng_allowed_tools": [],
+  "eng_env": [],
   "memory_index": "",
   "daily_log": "",
   "reindex_command": "",
@@ -32,6 +33,10 @@
     "after_write": ""
   },
   "stale_after_days": 90,
+  "team_identity": {
+    "name": "Team Bot",
+    "email": "team-bot@example.com"
+  },
   "chief_answers": true,
   "chief_answer_seconds": 300,
   "roles": {

@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+export GIT_ALLOW_PROTOCOL=file:https:ssh
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pass=0
 fail=0
@@ -35,6 +36,7 @@ trap cleanup EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com GIT_CONFIG_NOSYSTEM=1
 unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_TODAY TEAM_FENCE TEAM_CFG GH_TOKEN GITHUB_TOKEN
 FAKEBIN="$TMP/fakebin"
+export FAKE_GH_LIB="$REPO/tests/team_fake_gh_repo.sh"
 ORIG_PATH="$PATH"
 export PROOF_FIXTURES="$REPO/tests/fixtures/proof-render"
 if [ -n "${PROOF_REGEN:-}" ]; then
@@ -48,6 +50,7 @@ cat >"$FAKEBIN/gh" <<'EOF'
 #!/bin/bash
 set -uo pipefail
 G="$FAKE/gh"
+. "$FAKE_GH_LIB"
 { printf 'gh'; for a in "$@"; do printf ' %s' "${a//$'\n'/\\n}"; done; printf '\n'; } >>"$G/calls.log"
 fk() { printf '%s__%s' "${1%%/*}" "${1#*/}"; }
 jarr() { printf '%s\n' "$@" | jq -R . | jq -sc 'map(select(length > 0))'; }
@@ -117,6 +120,7 @@ case "${pos[0]:-}" in
     [ -n "$force" ] || [ ! -f "$G/label_exists_${pos[2]:-}" ] || die "gh: label with name \"${pos[2]}\" already exists; use --force to update its color and description"
     ;;
   repo)
+    case "${pos[1]:-}" in view) fake_repo_view "${pos[2]}"; exit 0 ;; esac
     git clone -q "$FAKE/remotes/$(fk "${pos[2]}").git" "${pos[3]}" || die "gh: clone failed"
     ;;
   pr)
@@ -136,6 +140,7 @@ case "${pos[0]:-}" in
     ;;
   api)
     path="${pos[1]:-}"
+    if fake_repo_api "$path"; then exit 0; fi
     case "$path" in
       graphql)
         gq() { local e; for e in "${kv[@]}"; do case "$e" in "$1="*) printf '%s' "${e#*=}"; return ;; esac; done; }
@@ -268,7 +273,7 @@ echo "$id"
 EOF
 chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/addcomment"
 
-BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine","chief_answers":false}'
+BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine","chief_answers":false,"eng_env":["FAKE*"]}'
 N=0
 T="" ERR="" RC=0
 

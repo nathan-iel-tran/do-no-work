@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+export GIT_ALLOW_PROTOCOL=file:https:ssh
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pass=0
 fail=0
@@ -35,6 +36,7 @@ trap cleanup EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com GIT_CONFIG_NOSYSTEM=1
 unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_TODAY TEAM_FENCE TEAM_CFG GH_TOKEN GITHUB_TOKEN
 FAKEBIN="$TMP/fakebin"
+export FAKE_GH_LIB="$REPO/tests/team_fake_gh_repo.sh"
 ORIG_PATH="$PATH"
 mkdir -p "$FAKEBIN"
 
@@ -42,6 +44,7 @@ cat >"$FAKEBIN/gh" <<'EOF'
 #!/bin/bash
 set -uo pipefail
 G="$FAKE/gh"
+. "$FAKE_GH_LIB"
 { printf 'gh'; for a in "$@"; do printf ' %s' "${a//$'\n'/\\n}"; done; printf '\n'; } >>"$G/calls.log"
 fk() { printf '%s__%s' "${1%%/*}" "${1#*/}"; }
 jarr() { printf '%s\n' "$@" | jq -R . | jq -sc 'map(select(length > 0))'; }
@@ -56,7 +59,8 @@ while [ $# -gt 0 ]; do
     --body) body="$2"; shift 2 ;;
     --body-file) body="$(cat "$2")"; shift 2 ;;
     -f | -F) kv+=("$2"); shift 2 ;;
-    --json | --limit | --state | --sort | --order | --color | --description | --jq | -q | -H | --label | --topic) shift 2 ;;
+    --jq) jqf="$2"; shift 2 ;;
+    --json | --limit | --state | --sort | --order | --color | --description | -q | -H | --label | --topic) shift 2 ;;
     --paginate | --force) shift ;;
     *) pos+=("$1"); shift ;;
   esac
@@ -88,6 +92,7 @@ case "${pos[0]:-}" in
   repo)
     case "${pos[1]:-}" in
       view)
+        case "$(tail -n 1 "$G/calls.log")" in *"--json url"*) fake_repo_view "${pos[2]}"; exit 0 ;; esac
         [ ! -f "$G/visibility_fail" ] || die "gh: HTTP 502"
         cat "$G/visibility/$(fk "${pos[2]}")" 2>/dev/null || echo PUBLIC
         ;;
@@ -96,11 +101,26 @@ case "${pos[0]:-}" in
     ;;
   api)
     path="${pos[1]:-}"
+    case "$path" in repos/*/commits/HEAD | repos/*/contents/CLAUDE.md*) [ ! -f "$G/api_fail" ] || die "gh: HTTP 502" ;; esac
+    if [ -n "${jqf:-}" ] && out="$(fake_repo_api "$path")"; then jq -r "$jqf" <<<"$out"; exit 0; fi
+    if fake_repo_api "$path"; then exit 0; fi
     case "$path" in
       graphql)
         gq() { local e; for e in "${kv[@]}"; do case "$e" in "$1="*) printf '%s' "${e#*=}"; return ;; esac; done; }
         k="$(gq owner)__$(gq name)__$(gq number)"
         jq -c '{data: {repository: {issue: {title, body, lastEditedAt: (.lastEditedAt // null)}}}}' "$G/issues/$k.json" || die "gh: Could not resolve to an issue"
+        ;;
+      repos/*/commits/*)
+        [ ! -f "$G/api_fail" ] || die "gh: HTTP 502"
+        git --git-dir="$FAKE/remotes/$(fk "$(printf '%s' "$path" | cut -d/ -f2-3)").git" rev-parse --verify "${path##*/}^{commit}" || die "gh: Not Found (HTTP 404)"
+        ;;
+      repos/*/contents/*)
+        [ ! -f "$G/api_fail" ] || die "gh: HTTP 502"
+        rp="$(printf '%s' "$path" | cut -d/ -f2-3)"
+        cp="${path#repos/*/*/contents/}"
+        gref="${cp##*ref=}"
+        cp="${cp%%\?*}"
+        git --git-dir="$FAKE/remotes/$(fk "$rp").git" show "$gref:$cp" 2>/dev/null || die "gh: Not Found (HTTP 404)" 1
         ;;
       repos/*/issues/*/events)
         k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/issues/([0-9]+)/events$#\1__\2__\3#')"
@@ -109,6 +129,10 @@ case "${pos[0]:-}" in
       repos/*/issues/*/comments)
         k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/issues/([0-9]+)/comments$#\1__\2__\3#')"
         if [ -f "$G/comments/$k.json" ]; then cat "$G/comments/$k.json"; else echo '[]'; fi
+        ;;
+      repos/*/*)
+        [ ! -f "$G/api_fail" ] || die "gh: HTTP 502"
+        echo main
         ;;
       *) die "fake gh: unhandled: $*" 99 ;;
     esac
@@ -174,6 +198,16 @@ ask() {
   jq -nc --arg q "${FAKE_QUESTION-Which format?}" '{status: "question", question: $q}' >"$DNW_TEAM_IO/result.json"
   printf 'commit: abc123\n## Open questions\n- HANDOFF-MARKER %s\n%s\n' "${FAKE_QUESTION-Which format?}" "${FAKE_HANDOFF_EXTRA:-}" >"$DNW_TEAM_IO/HANDOFF.md"
   [ -z "${FAKE_EDIT_CLAUDE_MD:-}" ] || printf 'ENGINEER-EDITED-RULES\n' >CLAUDE.md
+  [ -z "${FAKE_PLANT_REFS:-}" ] || plant_refs
+}
+plant_refs() {
+  local old new tree commit
+  old="$(git rev-parse HEAD:CLAUDE.md)"
+  new="$(printf 'POISONED-RULES-MARKER\n' | git hash-object -w --stdin)"
+  git replace -f "$old" "$new"
+  tree="$(printf '100644 blob %s\tCLAUDE.md\n' "$new" | git mktree)"
+  commit="$(git commit-tree "$tree" -p HEAD -m poison)"
+  git update-ref refs/remotes/origin/main "$commit"
 }
 hold() {
   sleep 300 &
@@ -211,7 +245,7 @@ echo "$id"
 EOF
 chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/addcomment"
 
-BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine"}'
+BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine","eng_env":["FAKE*"]}'
 N=0
 T="" OUT="" ERR="" RC=0
 SEED="$TMP/seed"
@@ -245,7 +279,7 @@ new_env() {
   cp -R "$SEED.git" "$T/fake/remotes/o__app.git"
   export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"
   export PATH="$FAKEBIN:$ORIG_PATH"
-  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_QUESTION FAKE_HANDOFF_EXTRA FAKE_EDIT_CLAUDE_MD TEAM_FENCE \
+  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_QUESTION FAKE_HANDOFF_EXTRA FAKE_EDIT_CLAUDE_MD FAKE_PLANT_REFS TEAM_FENCE \
     FAKE_CHIEF_MODE FAKE_CHIEF_ANSWER FAKE_CHIEF_REASON FAKE_CHIEF_RAW
   write_cfg "$(jq -c --arg m "$T/cfg/memory.md" '. + {memory_index: $m}' <<<"$BASE")"
   printf 'OWNER-RULES-MARKER\nWhen to apply ready: small changes only.\n' >"$T/cfg/chief.md"
@@ -522,6 +556,40 @@ check "escalate: a lookalike chief answer from an outsider is not an answer" fil
 check "escalate: the lookalike is logged as ignored" has "$ERR" 'ignored comment'
 check "escalate: questions kept on resume" eq "$(rec o__app__1 .questions)" 1
 check "escalate: chief_log kept on resume" eq "$(rec o__app__1 '.chief_log | length')" 1
+
+echo "-- chief answers: rules read by sha"
+new_env
+export FAKE_CLAUDE_MODE=ask-then-hold FAKE_QUESTION='Keep the old column order?' FAKE_PLANT_REFS=1
+trusted_issue o/app 1 ready "Export" "ISSUE-BODY-MARKER add an export"
+ask_round
+check "sha: the cache's origin/main was moved by the engineer" file_has POISONED-RULES-MARKER <(git -C "$TEAM_STATE_DIR/repos/o/app" show refs/remotes/origin/main:CLAUDE.md)
+check "sha: a moved origin/HEAD and a replace object do not reach the pass" lacks "$(chief_stdin)" 'POISONED-RULES-MARKER'
+check "sha: the pass holds GitHub's CLAUDE.md" fenced_has 'REPO-RULES-MARKER'
+check "sha: the rules came through the contents API" has "$(calls)" 'api -H Accept: application/vnd.github.raw+json repos/o/app/contents/CLAUDE.md?ref='
+
+echo "-- chief answers: repo without CLAUDE.md"
+new_env
+export FAKE_CLAUDE_MODE=ask-then-hold FAKE_QUESTION='Keep the old column order?'
+git clone -q "$FAKE/remotes/o__app.git" "$T/nomd"
+git -C "$T/nomd" rm -q CLAUDE.md
+git -C "$T/nomd" commit -q -m "drop rules"
+git -C "$T/nomd" push -q origin HEAD
+trusted_issue o/app 1 ready "Export" "ISSUE-BODY-MARKER add an export"
+ask_round
+check "missing: the pass still runs" eq "$(nclaude chief-answer)" 1
+check "missing: the pass is told there is no CLAUDE.md" fenced_has 'the repo has no CLAUDE.md on its default branch'
+
+echo "-- chief answers: rules API error"
+new_env
+export FAKE_CLAUDE_MODE=ask-then-hold FAKE_QUESTION='Keep the old column order?'
+trusted_issue o/app 1 ready "Export" "ISSUE-BODY-MARKER add an export"
+tick
+wait_run o__app__1
+touch "$FAKE/gh/api_fail"
+tick
+check "api error: no chief pass ran on the local clone's CLAUDE.md" eq "$(nclaude chief-answer)" 0
+check "api error: the question goes to the owner" eq "$(rec o__app__1 .status)" question
+check "api error: the reason names GitHub" has "$(rec o__app__1 '.chief_log[0].reason')" 'CLAUDE.md'
 
 echo "-- chief answers: every invalid pass escalates"
 BIG="$(printf 'a%.0s' $(seq 1 4001))"
