@@ -202,6 +202,7 @@ F="${FAKE:-$D/../fake}"
 printf '%s|%s\n' "$(pwd -P)" "$*" >>"$F/precommit.calls"
 if [ -f "$F/precommit_missing" ]; then echo "pre-commit: command not found" >&2; exit 127; fi
 if [ "${1:-}" = run ]; then
+  printf 'GIT_DIR=%s GIT_WORK_TREE=%s\n' "${GIT_DIR:-}" "${GIT_WORK_TREE:-}" >>"$D/precommit.env"
   cfg=.pre-commit-config.yaml prev=""
   for a in "$@"; do
     [ "$prev" = -c ] && cfg="$a"

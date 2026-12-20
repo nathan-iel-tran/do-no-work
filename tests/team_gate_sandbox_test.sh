@@ -74,7 +74,7 @@ reset_engineer
 echo "-- bwrap hides every credential path, files and directories"
 strict_env
 for d in .docker .kube .aws .ssh .gnupg .password-store .config .claude .local/share/keyrings; do mkdir -p "$T/home/$d"; done
-for f in .netrc .git-credentials .npmrc .pypirc; do : >"$T/home/$f"; done
+for f in .netrc .git-credentials .npmrc .pypirc .Xauthority; do : >"$T/home/$f"; done
 team_json '{"checks":[{"name":"echo","run":"echo inside"}]}'
 export FAKE_COMMIT_FILE="$OK_FILE"
 : >"$TMPDIR/bwrap.on"
@@ -85,7 +85,7 @@ check "bwrap: recorded" eq "$(rec $KEY '.checks.sandbox')" bwrap
 for d in .docker .kube .aws .ssh .gnupg .password-store .config .claude .local/share/keyrings; do
   check "bwrap: the directory ~/$d is replaced by an empty tmpfs" has "$calls" "--tmpfs $T/home/$d"
 done
-for f in .netrc .git-credentials .npmrc .pypirc; do
+for f in .netrc .git-credentials .npmrc .pypirc .Xauthority; do
   check "bwrap: the file ~/$f is replaced by /dev/null" has "$calls" "--ro-bind /dev/null $T/home/$f"
 done
 check "bwrap: the worktree is writable" has "$calls" "--bind $(wt1) $(wt1)"
@@ -209,14 +209,16 @@ check "no config on the default branch: pre-commit is skipped" test ! -e "$FAKE/
 check "no config on the default branch: no pre-commit result" eq "$(rec $KEY '[.checks.results[].name] | index("pre-commit")')" null
 reset_engineer
 
-echo "-- git for the gate and the checks is pinned to the worktree's own git directory"
+echo "-- git is pinned to the worktree's own git directory for pre-commit and the comment check only"
 fx_new_env
-team_json '{"checks":[{"name":"gitenv","run":"printenv | grep -e ^GIT_DIR -e ^GIT_WORK_TREE | sort"}]}'
+fx_remote_file o/app .pre-commit-config.yaml 'repos: []'
+team_json '{"checks":[{"name":"gitenv","run":"echo gitvars=$(printenv | grep -c -e ^GIT_DIR -e ^GIT_WORK_TREE)"}]}'
 export FAKE_COMMIT_FILE="$OK_FILE"
 fx_run
-log="$(clog)"
-check "pinned: GIT_WORK_TREE is the worktree" has "$log" "GIT_WORK_TREE=$(wt1)"
-check "pinned: GIT_DIR is the worktree's admin directory in the clone" has "$log" "GIT_DIR=$(cd "$TEAM_STATE_DIR" && pwd -P)/repos/o/app/.git/worktrees/"
+check "pinned: a declared check sees neither GIT_DIR nor GIT_WORK_TREE" has "$(clog)" 'gitvars=0'
+check "pinned: the declared check ran" eq "$(result_of gitenv status)" pass
+check "pinned: pre-commit gets GIT_WORK_TREE" has "$(cat "$TMPDIR/precommit.env")" "GIT_WORK_TREE=$(wt1)"
+check "pinned: pre-commit gets the worktree's admin directory in the clone" has "$(cat "$TMPDIR/precommit.env")" "GIT_DIR=$(cd "$TEAM_STATE_DIR" && pwd -P)/repos/o/app/.git/worktrees/"
 reset_engineer
 
 echo "-- a check that rewrites the worktree .git pointer"

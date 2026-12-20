@@ -1148,7 +1148,7 @@ team_denials_hint() {
   fi
 }
 
-TEAM_HIDE_FILES='.netrc .git-credentials .npmrc .pypirc'
+TEAM_HIDE_FILES='.netrc .git-credentials .npmrc .pypirc .Xauthority'
 TEAM_HIDE_DIRS='.docker .kube .aws .ssh .gnupg .password-store .config .claude .local/share/keyrings'
 TEAM_SANDBOX_KIND=""
 TEAM_SANDBOX_WHY=""
@@ -1158,12 +1158,14 @@ team_is_wsl() {
 }
 
 team_bwrap_argv() {
-  local wt="$1" home="$2" cache="$3" tmp="$4" scratch="$5" d f
+  local wt="$1" home="$2" cache="$3" tmp="$4" scratch="$5" state="$6" d f
   TEAM_BWRAP_ARGV=(--ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-ipc --die-with-parent --new-session --tmpfs /run)
-  for d in /var/run /tmp /var/tmp "$scratch"; do
+  for d in /var/run /tmp /var/tmp; do
     [ -d "$d" ] && [ ! -L "$d" ] || continue
     TEAM_BWRAP_ARGV+=(--tmpfs "$d")
   done
+  [ ! -d "$state" ] || TEAM_BWRAP_ARGV+=(--ro-bind "$state" "$state")
+  TEAM_BWRAP_ARGV+=(--tmpfs "$scratch")
   for d in $TEAM_HIDE_DIRS; do
     [ ! -d "$HOME/$d" ] || TEAM_BWRAP_ARGV+=(--tmpfs "$HOME/$d")
   done
@@ -1192,8 +1194,8 @@ team_sandbox_probe() {
         TEAM_SANDBOX_WHY="cannot create a probe directory"
         return 0
       }
-      mkdir "$dir/wt" "$dir/home" "$dir/cache" "$dir/tmp"
-      team_bwrap_argv "$dir/wt" "$dir/home" "$dir/cache" "$dir/tmp" "$dir"
+      mkdir "$dir/wt" "$dir/home" "$dir/cache" "$dir/tmp" "$dir/state"
+      team_bwrap_argv "$dir/wt" "$dir/home" "$dir/cache" "$dir/tmp" "$dir" "$dir/state"
       if ! msg="$(bwrap "${TEAM_BWRAP_ARGV[@]}" -- true 2>&1)"; then
         rm -rf "$dir"
         TEAM_SANDBOX_WHY="bwrap is not usable: $(printf '%s' "$msg" | tr '\n\r\t' '   ' | cut -c1-200)"

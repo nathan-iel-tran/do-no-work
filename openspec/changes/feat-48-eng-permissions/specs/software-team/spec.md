@@ -219,11 +219,11 @@ After a run ends with result `pr` and the Lessons check passes, `team-dispatch` 
 
 #### Scenario: Sandbox namespaces and writable paths
 - **WHEN** the checks run under `bwrap`
-- **THEN** they run in their own PID and IPC namespace with a `/proc` that shows none of the dispatcher's processes, a child that detached with `setsid` is gone when the check ends, `/tmp`, `/var/tmp` and `/run` are empty, the dispatcher's scratch directory is empty except a per-run `home` and `tmp` that are the only writable paths besides the worktree and the run's cache, `TMPDIR` is that per-run `tmp`, and the probe that decides whether `bwrap` works runs the same argument list as the real call
+- **THEN** they run in their own PID and IPC namespace with a `/proc` that shows none of the dispatcher's processes, a child that detached with `setsid` is gone when the check ends, `/tmp`, `/var/tmp` and `/run` are empty, the dispatcher's scratch directory is empty except a per-run `home` and `tmp` that are the only writable paths besides the worktree and the run's cache, `TMPDIR` is that per-run `tmp`, the dispatcher's state directory stays readable (read-only) even when it lies under `/tmp`, and the probe that decides whether `bwrap` works runs the same argument list as the real call
 
 #### Scenario: A check swaps the worktree git pointer
 - **WHEN** a check replaces or rewrites the worktree's `.git` so it no longer holds `gitdir: <the worktree's admin directory in the dispatcher's clone>`
-- **THEN** the gate ends `blocked` with a reason naming the `.git` pointer, no later pre-commit or comment check runs on it, and every git call of the gate and the checks uses that admin directory as `GIT_DIR` and the worktree as `GIT_WORK_TREE`
+- **THEN** the gate ends `blocked` with a reason naming the `.git` pointer, no later pre-commit or comment check runs on it, and every git call of the gate and the built-in pre-commit and comment checks uses that admin directory as `GIT_DIR` and the worktree as `GIT_WORK_TREE`, while the declared checks get neither, so their own `git init` and commits stay in their own directories
 
 #### Scenario: No sandbox fails closed
 - **WHEN** no sandbox works and `allow_unsandboxed_checks` is not set

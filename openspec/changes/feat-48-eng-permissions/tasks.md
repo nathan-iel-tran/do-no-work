@@ -121,3 +121,10 @@ Files: `docs/team.md`, `docs/scripts.md`, `changelog.d/feat-48.md`, `TODO.md`, `
 - [x] 14.1 Tests: real `bwrap` (skipped without one) shows no dispatcher `environ` in `/proc`, kills a `setsid` child, hides host `/tmp` sockets and `/run/user`, leaves only `home` and `tmp` in the scratch, and runs git through `GIT_DIR`; fake-`bwrap` pins `--unshare-pid`, `--unshare-ipc`, the tmpfs mounts, no writable host temp directory and probe equals call; a check that rewrites `.git` (file, directory, symlink) blocks the gate; a strict-config macOS case blocks with `no sandbox` and no PR code
 - [x] 14.2 `team_bwrap_argv` shared by `team_sandbox_probe` and `gate_bwrap`, per-run `$SCRATCH/tmp`, `GIT_DIR`/`GIT_WORK_TREE` for the checks, `gate_git`, `gate_find_gitdir`, `gate_pointer_ok` before, after and in the recheck
 - [x] 14.3 Docs: team.md sandbox bullet, spec scenarios, design section
+
+## 15. Review fixes: pin scope, state under /tmp, hidden files (PR 2)
+
+- [x] 15.1 Tests: a declared check that runs `git init` and commits in `$TMPDIR` passes under real `bwrap` and sees no `GIT_DIR`; pre-commit gets the pin; a state directory under `/tmp` keeps the gate working under real `bwrap`; `~/.Xauthority` is hidden; the real-`bwrap` suite builds its directories under the git-ignored `.test-tmp/` of the checkout, never the real home
+- [x] 15.2 `run_pinned_check` for pre-commit and comments only, `--ro-bind "$STATE"` after the tmpfs mounts in `team_bwrap_argv`, `.Xauthority` in `TEAM_HIDE_FILES`
+- [x] 15.3 Docs: loopback TCP and abstract unix sockets stay reachable, spec, design
+

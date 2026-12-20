@@ -623,14 +623,13 @@ gate_env() {
   names="$(jq -r '.env | join(" ")' "$RUNS/$key.declared")" || { FAIL_REASON="cannot read the stored env names"; return 1; }
   team_env_collect "$home" "$names"
   TEAM_ENV+=("GOMODCACHE=$cache/gomod" "GOCACHE=$cache/gobuild" "npm_config_cache=$cache/npm" "UV_CACHE_DIR=$cache/uv"
-    "PIP_CACHE_DIR=$cache/pip" "PRE_COMMIT_HOME=$cache/pre-commit" "CARGO_HOME=$cache/cargo" "XDG_CACHE_HOME=$cache/xdg" "TMPDIR=$SCRATCH/tmp"
-    "GIT_DIR=$GATE_GITDIR" "GIT_WORK_TREE=$wt" "${GIT_HARD_ENV[@]}")
+    "PIP_CACHE_DIR=$cache/pip" "PRE_COMMIT_HOME=$cache/pre-commit" "CARGO_HOME=$cache/cargo" "XDG_CACHE_HOME=$cache/xdg" "TMPDIR=$SCRATCH/tmp" "${GIT_HARD_ENV[@]}")
   if [ -d "$HOME/.rustup" ]; then TEAM_ENV+=("RUSTUP_HOME=$HOME/.rustup"); fi
 }
 
 gate_bwrap() {
   local key="$1" wt="$2"
-  team_bwrap_argv "$wt" "$SCRATCH/home" "$(gate_cache_dir "$key")" "$SCRATCH/tmp" "$SCRATCH"
+  team_bwrap_argv "$wt" "$SCRATCH/home" "$(gate_cache_dir "$key")" "$SCRATCH/tmp" "$SCRATCH" "$STATE"
   GATE_SANDBOX=(bwrap "${TEAM_BWRAP_ARGV[@]}" --)
   GATE_SANDBOX_NAME=bwrap
 }
@@ -657,7 +656,7 @@ run_gate_check() {
   started="$(date +%s)"
   : >"$rcf"
   run_bounded "$secs" "$out" bash -c "$GATE_RUNNER" team-check "$wt" "$cmd" "$rcf" "$((GATE_KEEP_BYTES + 1))" \
-    env -i "${TEAM_ENV[@]}" ${GATE_SANDBOX[@]+"${GATE_SANDBOX[@]}"} || rc=$?
+    env -i "${TEAM_ENV[@]}" ${GATE_PIN[@]+"${GATE_PIN[@]}"} ${GATE_SANDBOX[@]+"${GATE_SANDBOX[@]}"} || rc=$?
   case "$rc" in
     0) gate_finish_check "$key" "$name" pass 0 "exit 0, $(($(date +%s) - started))s" "$out" ;;
     124) gate_finish_check "$key" "$name" timeout "" "timeout after ${secs}s" "$out" ;;
@@ -672,6 +671,13 @@ run_declared_checks() {
   done <<<"$(jq -r '.checks[] | [.name, ((.timeout // 900) | tostring), .run] | join("\t")' "$RUNS/$key.declared")"
 }
 
+run_pinned_check() {
+  local wt="$2"
+  GATE_PIN=("GIT_DIR=$GATE_GITDIR" "GIT_WORK_TREE=$wt")
+  run_gate_check "$@"
+  GATE_PIN=()
+}
+
 run_precommit_check() {
   local key="$1" wt="$2" base cfg="$RUNS/$1.pre-commit-config.yaml" out="$SCRATCH/check.out"
   [ "$(jq -r '.precommit' "$RUNS/$key.declared")" = true ] || return 0
@@ -681,7 +687,7 @@ run_precommit_check() {
     gate_finish_check "$key" pre-commit error "" error "$out"
     return 0
   fi
-  run_gate_check "$key" "$wt" pre-commit "$PRECOMMIT_SECS" "pre-commit run -c '$cfg' --from-ref $base --to-ref HEAD"
+  run_pinned_check "$key" "$wt" pre-commit "$PRECOMMIT_SECS" "pre-commit run -c '$cfg' --from-ref $base --to-ref HEAD"
 }
 
 run_comment_check() {
@@ -691,7 +697,7 @@ run_comment_check() {
     gate_finish_check "$key" comments error "" "error" "$out"
     return 0
   fi
-  run_gate_check "$key" "$wt" comments "$COMMENT_CHECK_SECS" \
+  run_pinned_check "$key" "$wt" comments "$COMMENT_CHECK_SECS" \
     "bash '$CHECKER_DIR/check-comments.sh' $DEFAULT_SHA HEAD"
 }
 
@@ -822,6 +828,7 @@ proof_gate() {
   LOGF="$RUNS/$key.log"
   GATE_RESULTS='[]'
   GATE_GITDIR=""
+  GATE_PIN=()
   GATE_HEAD=""
   GATE_SANDBOX_NAME=""
   : >"$RUNS/$key.checks.log"

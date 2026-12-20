@@ -8,8 +8,8 @@ if [ -z "$REAL_BWRAP" ] || ! "$REAL_BWRAP" --ro-bind / / --dev /dev --proc /proc
   echo "0 passed, 0 failed"
   exit 0
 fi
-mkdir -p "$HOME/.cache"
-OUTER="$(mktemp -d "$HOME/.cache/dnw-bwrap.XXXXXX")"
+mkdir -p "$REPO/.test-tmp"
+OUTER="$(mktemp -d "$REPO/.test-tmp/bwrap.XXXXXX")"
 export TMPDIR="$OUTER"
 # shellcheck source=tests/team_checks_fixture.sh
 . "$REPO/tests/team_checks_fixture.sh"
@@ -56,8 +56,9 @@ d="$(ls -d '"$TMPDIR"'/team-dispatch.* | head -1)"
 echo "scratch=$(ls "$d" | tr "\n" " ")"
 echo "tmpdir=$TMPDIR"'
 GITOK='git rev-parse --verify HEAD >/dev/null && git status --porcelain >/dev/null && echo gitok'
-CFG="$(jq -nc --arg a "$ISOLATION" --arg b "$FILES" --arg c "$GITOK" \
-  '{checks: [{name: "isolation", run: $a}, {name: "files", run: $b}, {name: "git", run: $c}]}')"
+OWNGIT='git init -q "$TMPDIR/r" && cd "$TMPDIR/r" && git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m x && git log --oneline | wc -l | tr -d " " | sed "s/^/ownrepo=/"'
+CFG="$(jq -nc --arg a "$ISOLATION" --arg b "$FILES" --arg c "$GITOK" --arg d "$OWNGIT" \
+  '{checks: [{name: "isolation", run: $a}, {name: "files", run: $b}, {name: "git", run: $c}, {name: "ownrepo", run: $d}]}')"
 fx_team_json "$CFG"
 export FAKE_COMMIT_FILE="$OK_FILE"
 fx_run
@@ -77,6 +78,8 @@ fi
 check "real: the dispatcher's scratch holds only the home and tmp binds" has "$log" 'scratch=home tmp '
 check "real: TMPDIR is the per-run directory" has "$log" "tmpdir=$HOST_TMP/team-dispatch."
 check "real: git works in the worktree through GIT_DIR" has "$log" 'gitok'
+check "real: a check can git init and commit in its own temp dir" has "$log" 'ownrepo=1'
+check "real: the ownrepo check passed" eq "$(rec $KEY '.checks.results[] | select(.name == "ownrepo") | .status')" pass
 check "real: the comment check ran under bwrap" eq "$(rec $KEY '.checks.results[] | select(.name == "comments") | .status')" pass
 
 echo "-- real bwrap: a check cannot swap the worktree .git"
@@ -87,6 +90,23 @@ fx_run
 check "swap: blocked" eq "$(rec $KEY '.status')" blocked
 check "swap: the reason names the pointer" has "$(rec $KEY '.reason')" '.git pointer'
 check "swap: the PR is told" has "$(pr_comment)" '.git pointer'
+
+echo "-- real bwrap: state and the worktree under /tmp stay readable after /tmp is emptied"
+BASE_TMP="$TMP"
+TMP="$(mktemp -d /tmp/dnw-bwrap-state.XXXXXX)"
+trap 'rm -rf "$TMP" "$BASE_TMP" "$OUTER" "${DECOY_TMP:-}" "${DECOY_RUN:-}"' EXIT
+strict_real_env
+fx_remote_file o/app .pre-commit-config.yaml 'repos: []'
+fx_team_json '{"checks":[{"name":"git","run":"git rev-parse --verify HEAD >/dev/null && echo gitok"}]}'
+export FAKE_COMMIT_FILE="$OK_FILE"
+fx_run
+case "$TEAM_STATE_DIR" in /tmp/*) under_tmp=yes ;; *) under_tmp=no ;; esac
+check "tmp state: the state directory is under /tmp" eq "$under_tmp" yes
+check "tmp state: the run passes" eq "$(rec $KEY '.status')" pr
+check "tmp state: recorded as bwrap" eq "$(rec $KEY '.checks.sandbox')" bwrap
+check "tmp state: git still works from the clone's admin directory" has "$(clog)" 'gitok'
+check "tmp state: the comment check found its cached checker" eq "$(rec $KEY '.checks.results[] | select(.name == "comments") | .status')" pass
+check "tmp state: pre-commit read the default branch config copy" eq "$(rec $KEY '.checks.results[] | select(.name == "pre-commit") | .status')" pass
 
 echo
 echo "$pass passed, $fail failed"
