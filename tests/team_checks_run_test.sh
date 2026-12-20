@@ -114,6 +114,16 @@ check "alternates alone: the reason names alternates" has "$(rec $KEY '.reason')
 handoff_with 'printf "%s\n" "$(git rev-parse HEAD) $(git rev-parse HEAD)" >"$(git rev-parse --git-common-dir)/info/grafts"'
 check "grafts: the run failed" eq "$(rec $KEY '.status')" failed
 check "grafts: the reason names grafts" has "$(rec $KEY '.reason')" 'grafts'
+ALT_BARE='git clone -q --bare "$FAKE/remotes/o__app.git" "$FAKE/alt.git"'
+handoff_with "$ALT_BARE"' && echo "$FAKE/remotes/o__app.git/objects" >"$FAKE/alt.git/objects/info/alternates" && echo "$FAKE/alt.git" >"$(git rev-parse --git-common-dir)/commondir"'
+check "clone cache commondir to a bare repo with alternates: the run failed" eq "$(rec $KEY '.status')" failed
+check "clone cache commondir to a bare repo with alternates: the reason names alternates" has "$(rec $KEY '.reason')" 'alternates'
+handoff_with "$ALT_BARE"' && printf "%s\n" "$(git rev-parse HEAD) $(git rev-parse HEAD)" >"$FAKE/alt.git/info/grafts" && echo "$FAKE/alt.git" >"$(git rev-parse --git-common-dir)/commondir"'
+check "clone cache commondir to a bare repo with grafts: the run failed" eq "$(rec $KEY '.status')" failed
+check "clone cache commondir to a bare repo with grafts: the reason names grafts" has "$(rec $KEY '.reason')" 'grafts'
+handoff_with "$ALT_BARE"' && echo "$FAKE/remotes/o__app.git/objects" >"$FAKE/alt.git/objects/info/alternates" && mv .git .git.orig && mkdir .git && cp "$FAKE/alt.git/HEAD" .git/HEAD && echo "$FAKE/alt.git" >.git/commondir'
+check "worktree .git replaced by a directory with commondir: the run failed" eq "$(rec $KEY '.status')" failed
+check "worktree .git replaced by a directory with commondir: the reason names alternates" has "$(rec $KEY '.reason')" 'alternates'
 handoff_with 'git config include.path /tmp/x'
 check "include: the run failed" eq "$(rec $KEY '.status')" failed
 handoff_with 'git config core.someUnknownKey 1'

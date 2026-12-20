@@ -225,10 +225,6 @@ git_cfg_unlisted() {
 
 git_common_dir() {
   local d
-  if [ -d "$1/.git" ] && [ ! -L "$1/.git" ]; then
-    printf '%s/.git\n' "$1"
-    return 0
-  fi
   d="$(git -C "$1" rev-parse --git-common-dir 2>/dev/null)" || return 1
   case "$d" in /*) printf '%s\n' "$d" ;; *) printf '%s/%s\n' "$1" "$d" ;; esac
 }
