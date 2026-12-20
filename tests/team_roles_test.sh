@@ -38,6 +38,9 @@ unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_TODAY TEAM_FENCE TEAM_CFG GH_TOKEN GIT
 FAKEBIN="$TMP/fakebin"
 export FAKE_GH_LIB="$REPO/tests/team_fake_gh_repo.sh"
 ORIG_PATH="$PATH"
+mkdir -p "$FAKEBIN"
+printf '#!/bin/bash\necho "bwrap: not usable in this test" >&2\nexit 1\n' >"$FAKEBIN/bwrap"
+chmod +x "$FAKEBIN/bwrap"
 export PROOF_FIXTURES="$REPO/tests/fixtures/proof-render"
 if [ -n "${PROOF_REGEN:-}" ]; then
   REAL_GH="$(command -v gh)"

@@ -39,6 +39,8 @@ FAKEBIN="$TMP/fakebin"
 export FAKE_GH_LIB="$REPO/tests/team_fake_gh_repo.sh"
 ORIG_PATH="$PATH"
 mkdir -p "$FAKEBIN"
+printf '#!/bin/bash\necho "bwrap: not usable in this test" >&2\nexit 1\n' >"$FAKEBIN/bwrap"
+chmod +x "$FAKEBIN/bwrap"
 
 cat >"$FAKEBIN/gh" <<'EOF'
 #!/bin/bash
