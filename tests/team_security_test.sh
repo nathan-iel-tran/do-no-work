@@ -578,7 +578,7 @@ printf 'mkdir "$1/empty" "$1/empty/.semgrepignore" "$1/fifo"\n%s "$1/fifo/.gitle
 printf '[{"RuleID":"aws-access-token","File":"@SRC@/src/app.py","StartLine":2,"Fingerprint":"@SRC@/src/app.py:aws-access-token:2"}]\n' >"$FAKE_DIR/gitleaks-tree-o__app.json"
 mkdir -p "$TMP/rules"
 cfg '. + {security: {semgrep_rules: "'"$TMP"'/rules"}}'
-jq -n '{results: [{check_id: "py.sqli", path: "src/app.py", start: {line: 2}, extra: {severity: "ERROR", message: "sql built from input", lines: "db.execute(q)", metadata: {cwe: ["CWE-89"]}}}, {check_id: "py.hidden", path: "docs/.semgrepignore.dir_/keep", start: {line: 1}, extra: {severity: "ERROR", message: "finding inside the renamed directory", lines: "x", metadata: {cwe: ["CWE-89"]}}}]}' >"$FAKE_DIR/semgrep-o__app.json"
+jq -n '{results: [{check_id: "py.sqli", path: "src/app.py", start: {line: 2}, extra: {severity: "ERROR", message: "sql built from input", lines: "db.execute(q)", metadata: {cwe: ["CWE-89"]}}}, {check_id: "py.hidden", path: "docs/.semgrepignore.dir.1/keep", start: {line: 1}, extra: {severity: "ERROR", message: "finding inside the renamed directory", lines: "x", metadata: {cwe: ["CWE-89"]}}}]}' >"$FAKE_DIR/semgrep-o__app.json"
 run_sec o/app
 REC="$SEC/single/2026-12-16-o__app.json"
 check "the repo is still audited" jqt '.repos | any(.repo == "o/app")' "$REC"
@@ -593,11 +593,35 @@ check "a FIFO is noted" jqt '.notes | any(contains("fifo/.gitleaksignore") and c
 check "eight entries are noted" jqt '.notes | length == 8' "$REC"
 check "a renamed directory's contents are scanned and reported" issues_have "finding inside the renamed directory"
 check "the finding keeps the repo's original path" issues_have "docs/.semgrepignore/keep"
-check "the renamed path never reaches an issue" file_lacks_all ".semgrepignore.dir_/keep"
-check "a name clash gets a free name, recorded in the note" jqt '.notes | any(contains("docs/.semgrepignore was a directory, renamed to docs/.semgrepignore.dir_"))' "$REC"
+check "the renamed path never reaches an issue" file_lacks_all ".semgrepignore.dir.1/keep"
+check "a name clash gets a free name, recorded in the note" jqt '.notes | any(contains("docs/.semgrepignore was a directory, renamed to docs/.semgrepignore.dir.1"))' "$REC"
 check "a path with a newline cannot forge a note" jqt '.notes | all(test("[[:cntrl:]]") | not) and (any(startswith("forged note")) | not)' "$REC"
 check "the newline directory is one note" jqt '[.notes[] | select(contains("forged note"))] | length == 1' "$REC"
 rm -f "$FAKE_DIR/post-clone.sh"
+
+echo "-- many colliding siblings, near-limit names and nested renames cannot stop the audit"
+new_world
+SEED="$FAKE_DIR/seed/o__app"
+mkdir -p "$SEED/lib/.semgrepignore" "$SEED/lib/.semgrepignore.dir" "$SEED/lib/.semgrepignore.dir.1" "$SEED/lib/.semgrepignore.dir_" "$SEED/a/.semgrepignore/b/.semgrepignore"
+PAD=""
+for _ in $(seq 1 237); do
+  PAD="${PAD}_"
+  mkdir -p "$SEED/lib/.semgrepignore.dir$PAD"
+done
+printf 'x\n' >"$SEED/lib/.semgrepignore/keep"
+printf 'x\n' >"$SEED/a/.semgrepignore/b/.semgrepignore/x"
+printf '[{"RuleID":"aws-access-token","File":"@SRC@/src/app.py","StartLine":2,"Fingerprint":"@SRC@/src/app.py:aws-access-token:2"}]\n' >"$FAKE_DIR/gitleaks-tree-o__app.json"
+mkdir -p "$TMP/rules"
+cfg '. + {security: {semgrep_rules: "'"$TMP"'/rules"}}'
+jq -n '{results: [{check_id: "py.lib", path: "lib/.semgrepignore.dir.2/keep", start: {line: 1}, extra: {severity: "ERROR", message: "finding in the clashing lib dir", lines: "x", metadata: {cwe: ["CWE-89"]}}}, {check_id: "py.nested", path: "a/.semgrepignore.dir/b/.semgrepignore.dir/x", start: {line: 1}, extra: {severity: "ERROR", message: "finding in the nested renamed dirs", lines: "x", metadata: {cwe: ["CWE-79"]}}}]}' >"$FAKE_DIR/semgrep-o__app.json"
+run_sec o/app
+REC="$SEC/single/2026-12-16-o__app.json"
+check "the audit completes with no error" jqt '.errors == [] and (.repos | any(.repo == "o/app"))' "$REC"
+check "the clashing directory takes the next free numbered name" jqt '.notes | any(contains("lib/.semgrepignore was a directory, renamed to lib/.semgrepignore.dir.2"))' "$REC"
+check "every chosen name is under 256 bytes" jqt '[.notes[] | select(contains("renamed to ")) | split("renamed to ")[1] | split("/")[-1] | utf8bytelength] | length == 3 and all(. < 256)' "$REC"
+check "a finding in the clashing directory has its original path" issues_have "lib/.semgrepignore/keep"
+check "a finding in nested renamed directories has its original path" issues_have "a/.semgrepignore/b/.semgrepignore/x"
+check "no renamed path reaches an issue" file_lacks_all ".semgrepignore.dir"
 
 echo "-- a repo's own name clash cannot keep its config loadable"
 new_world

@@ -2,6 +2,7 @@
 
 - [x] 1.1 Behaviour tests in `tests/team_security_test.sh`: non-empty directory, empty directory, symlink (to a file and to a directory) and FIFO named `.semgrepignore` / `.gitleaksignore`, at root and nested; the audit completes, scanners run, findings are reported, the record has a `notes` entry per case
 - [x] 1.3 Review fixes: name collision, renamed contents scanned and reported, original path in findings, newline in a path
+- [x] 1.4 Review round 2: shared `free_name` (numbered, bounded name) for the ignore-directory rename and `quarantine_config`; 237 colliding siblings; nested rename mapped back in order
 - [x] 1.2 Confirm they fail on origin/main
 
 ## 2. Code

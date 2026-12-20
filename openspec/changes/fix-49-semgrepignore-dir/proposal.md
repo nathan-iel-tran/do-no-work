@@ -6,7 +6,7 @@ Semgrep documents no flag to disable `.semgrepignore` loading or to point at ano
 
 ## What Changes
 
-- Every entry named `.gitleaksignore` or `.semgrepignore` outside `.git` is neutralised by kind: a regular file or symlink is removed (the link, never its target); a directory is renamed to `<name>.dir` (`<name>.dir_` and so on when the name is taken, since the repo controls what exists) so its contents are still scanned, and findings under the renamed path are reported under the repo's original path; any other type (FIFO, socket, device) is removed.
+- Every entry named `.gitleaksignore` or `.semgrepignore` outside `.git` is neutralised by kind: a regular file or symlink is removed (the link, never its target); a directory is renamed to `<name>.dir` (`<name>.dir.1`, `<name>.dir.2` and so on when the name is taken, so the name stays short whatever the repo holds) so its contents are still scanned, and findings under the renamed path are reported under the repo's original path; any other type (FIFO, socket, device) is removed.
 - Each neutralised entry is recorded as a `notes` entry in the run record and logged: `<repo>: <path> was a <kind>, <action>`, one JSON string per note with control characters in paths shown as `?`, so a path cannot forge another note. Only a real `mv` or `rm` failure is an error for that repo.
 
 ## Impact

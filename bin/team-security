@@ -398,9 +398,18 @@ ignore_entry_kind() {
   if [ -L "$1" ]; then echo symlink; elif [ -d "$1" ]; then echo directory; elif [ -f "$1" ]; then echo file; else echo fifo; fi
 }
 
+free_name() {
+  local t="$1" i=0
+  while [ -e "$t" ] || [ -L "$t" ]; do
+    i=$((i + 1))
+    t="$1.$i"
+  done
+  printf '%s' "$t"
+}
+
 rename_ignore_dir() {
-  local repo="$1" dir="$2" p="$3" shown="$4" t="$3.dir"
-  while [ -e "$t" ] || [ -L "$t" ]; do t="${t}_"; done
+  local repo="$1" dir="$2" p="$3" shown="$4" t
+  t="$(free_name "$p.dir")"
   mv "$p" "$t" || {
     repo_error "$repo: cannot rename the directory $shown"
     return 1
@@ -525,8 +534,7 @@ quarantine_config() {
       CLAUDE.local.md) n=_CLAUDE.local.md.txt ;;
       *) n=_mcp.json.txt ;;
     esac
-    t="$(dirname "$f")/$n"
-    while [ -e "$t" ] || [ -L "$t" ]; do t="${t}_"; done
+    t="$(free_name "$(dirname "$f")/$n")"
     mv "$f" "$t" || return 1
   done <"$SCRATCH/cfg.list"
 }
