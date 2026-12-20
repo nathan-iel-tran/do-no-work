@@ -18,6 +18,14 @@ scan() {
   fi
 }
 
+guard_hits=$(cd claude/hooks && grep -n '<<<' autonomy-gate.sh openspec-autonomy.sh team-chief-write-guard.sh worktree-guard.sh protect-lint-config.sh block-secrets.sh gate-self-merge.sh post-pr-create.sh || true)
+if [ -n "$guard_hits" ]; then
+  echo "FAIL no here-string in a guard hook (it needs a temp file and fails open without one)"
+  printf '%s\n' "$guard_hits" | sed 's/^/     /'
+  fail=1
+else
+  echo "ok   no here-string in a guard hook (it needs a temp file and fails open without one)"
+fi
 scan "no grep -P in scripts, hooks or the settings example (BSD grep lacks it)" 'grep +-[a-zA-Z]*P'
 scan "no string compare on wc -l (BSD wc pads)" '"\$\(wc -l[^)]*\)" *!?= '
 scan "no escaped quotes inside \${var:-default} (bash 3.2 keeps the backslashes)" '\$\{[A-Za-z_]+:-[^}]*\\"'
