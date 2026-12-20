@@ -2033,3 +2033,82 @@ team_git_seed() {
   _team_seed_dest_ok "$dest" || return 1
   _team_seed_clone "$repo" "$cache" "$sha" "$dest" "$name" "$email"
 }
+
+_team_out_walk() {
+  local rel="$2" cur="$1" part
+  while [ "$rel" != "${rel#*/}" ]; do
+    part="${rel%%/*}"
+    rel="${rel#*/}"
+    cur="$cur/$part"
+    if [ -L "$cur" ]; then
+      echo "team: out: $cur is a symlink" >&2
+      return 1
+    fi
+    [ -d "$cur" ] || return 3
+  done
+  [ -e "$cur/$rel" ] || [ -L "$cur/$rel" ] || return 3
+}
+
+_team_out_regular() {
+  local f="$1" cap="$2"
+  if [ -L "$f" ]; then
+    echo "team: out: $f is a symlink" >&2
+    return 1
+  fi
+  if [ -z "$(find "$f" -maxdepth 0 -type f 2>/dev/null)" ]; then
+    echo "team: out: $f is not a regular file" >&2
+    return 1
+  fi
+  if [ -z "$(find "$f" -maxdepth 0 -type f -links 1 2>/dev/null)" ]; then
+    echo "team: out: $f has a link count above 1" >&2
+    return 1
+  fi
+  if [ -z "$(find "$f" -maxdepth 0 -type f -size "-$((cap + 1))c" 2>/dev/null)" ]; then
+    echo "team: out: $f is larger than $cap bytes" >&2
+    return 1
+  fi
+}
+
+_team_out_args_ok() {
+  local dir="$1" name="$2" cap="$3" dest="$4"
+  case "$dir" in /*) ;; *) _team_usage "out: '$dir' is not an absolute directory"; return 2 ;; esac
+  _team_trusted_path_ok "$name" || { _team_usage "out: bad name '$name'"; return 2; }
+  case "$cap" in '' | 0* | *[!0-9]*) _team_usage "out: '$cap' is not a positive byte count"; return 2 ;; esac
+  [ -n "$dest" ] || { _team_usage "out: usage: team_out_copy <dir> <name> <cap> <dest>"; return 2; }
+}
+
+_team_out_bounded_copy() {
+  local src="$1" cap="$2" dest="$3" part="$3.part" size
+  if ! head -c "$((cap + 1))" <"$src" >"$part"; then
+    rm -f "$part"
+    echo "team: out: cannot read $src" >&2
+    return 1
+  fi
+  size="$(wc -c <"$part")" || return 1
+  if [ "$size" -gt "$cap" ]; then
+    rm -f "$part"
+    echo "team: out: $src grew past $cap bytes while it was copied" >&2
+    return 1
+  fi
+  mv "$part" "$dest" || {
+    rm -f "$part"
+    echo "team: out: cannot place $dest" >&2
+    return 1
+  }
+}
+
+team_out_copy() {
+  local dir="${1:-}" name="${2:-}" cap="${3:-}" dest="${4:-}" rc=0
+  _team_out_args_ok "$dir" "$name" "$cap" "$dest" || return 2
+  if [ -L "${dir%/}" ] || [ ! -d "$dir" ]; then
+    echo "team: out: $dir is not a plain directory" >&2
+    return 1
+  fi
+  if [ -e "$dest" ] || [ -L "$dest" ]; then
+    echo "team: out: $dest already exists" >&2
+    return 1
+  fi
+  _team_out_walk "${dir%/}" "$name" || { rc=$?; return "$rc"; }
+  _team_out_regular "${dir%/}/$name" "$cap" || return 1
+  _team_out_bounded_copy "${dir%/}/$name" "$cap" "$dest"
+}
