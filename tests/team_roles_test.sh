@@ -285,7 +285,7 @@ echo "$id"
 EOF
 chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/addcomment"
 
-BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine","chief_answers":false,"eng_env":["FAKE*"]}'
+BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine","chief_answers":false,"eng_env":["FAKE*"],"allow_unsandboxed_checks":true}'
 N=0
 T="" ERR="" RC=0
 
