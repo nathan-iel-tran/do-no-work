@@ -38,6 +38,8 @@ expect openspec-autonomy.sh none  $'git status\ncurl -s https://x'
 expect openspec-autonomy.sh none  'git status && cd /usr && git status'
 expect openspec-autonomy.sh none  'git -C /usr status'
 expect openspec-autonomy.sh none  'git status;cd /usr'
+expect openspec-autonomy.sh none  ';'
+expect openspec-autonomy.sh none  ' && ; '
 expect openspec-autonomy.sh allow 'git status && cd /tmp/x && git status'
 expect openspec-autonomy.sh allow "cd $tmp/spec && git status"
 expect openspec-autonomy.sh none  'git commit -m "pass it on"'

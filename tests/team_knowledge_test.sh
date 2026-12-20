@@ -240,7 +240,8 @@ nodisk_run() { RC=0; OUT="$(printf '%s' "$1" | env TMPDIR=/nonexistent CLAUDE_GU
 nodisk_run "$(big_fin "$HOME/notes/inbox/a.md")"
 check "a large write inside write_paths is allowed without temp disk" silent_ok
 nodisk_run "$(big_fin "$HOME/other/a.md")"
-check "a large write outside write_paths is denied for its path, not for the temp disk" bash -c 'jq -e ".hookSpecificOutput.permissionDecisionReason | test(\"not an allowed|outside|scope|write\")" <<<"$1" >/dev/null' _ "$OUT"
+check "a large write outside write_paths is denied" denied
+check "that denial names the write scope, not a guard failure" bash -c 'jq -e ".hookSpecificOutput.permissionDecisionReason | test(\"outside knowledge.write_paths\")" <<<"$1" >/dev/null' _ "$OUT"
 run_in "$(fin Write "$HOME/notes/inbox/new/dir/a.md")" "$GUARD"
 check "a file in a new directory is allowed" silent_ok
 run_in "$(fin Write "$HOME/staging/staged.md")" "$GUARD"
