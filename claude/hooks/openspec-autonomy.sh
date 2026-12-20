@@ -3,7 +3,7 @@
 set -uo pipefail
 
 input=$(cat)
-{ IFS= read -r cwd; IFS= read -r -d '' cmd; } < <(jq -r '(.cwd // ""), (.tool_input.command // "")' <<<"$input" 2>/dev/null)
+{ IFS= read -r cwd; IFS= read -r -d '' cmd; } < <(printf '%s' "$input" | jq -r '(.cwd // ""), (.tool_input.command // "")' 2>/dev/null)
 cmd=${cmd%"${cmd##*[!$'\n']}"}
 [ -n "$cmd" ] && [ -n "$cwd" ] || exit 0
 
@@ -63,7 +63,7 @@ while IFS= read -r seg; do
   seg="${seg#"${seg%%[![:space:]]*}"}"
   [ -z "$seg" ] && continue
   [[ $seg =~ $allow ]] || exit 0
-done <<<"$segs"
+done < <(printf '%s\n' "$segs")
 
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"openspec-autonomy: OpenSpec repo, reversible command"}}\n'
 exit 0

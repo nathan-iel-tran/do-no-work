@@ -234,6 +234,13 @@ for tool in Edit Write MultiEdit NotebookEdit; do
   run_in "$(fin "$tool" "$HOME/other/a.md")" "$GUARD"
   check "$tool outside write_paths is denied" denied
 done
+head -c 200000 /dev/zero | tr '\0' a >"$TMP/pad"
+big_fin() { jq -c --rawfile p "$TMP/pad" '.tool_input.content = $p' <<<"$(fin Write "$1")"; }
+nodisk_run() { RC=0; OUT="$(printf '%s' "$1" | env TMPDIR=/nonexistent CLAUDE_GUARD_LOG=/dev/null bash -c 'ulimit -f 8; exec bash "$0"' "$GUARD" 2>"$TMP/err")" || RC=$?; ERR="$(cat "$TMP/err")"; }
+nodisk_run "$(big_fin "$HOME/notes/inbox/a.md")"
+check "a large write inside write_paths is allowed without temp disk" silent_ok
+nodisk_run "$(big_fin "$HOME/other/a.md")"
+check "a large write outside write_paths is denied for its path, not for the temp disk" bash -c 'jq -e ".hookSpecificOutput.permissionDecisionReason | test(\"not an allowed|outside|scope|write\")" <<<"$1" >/dev/null' _ "$OUT"
 run_in "$(fin Write "$HOME/notes/inbox/new/dir/a.md")" "$GUARD"
 check "a file in a new directory is allowed" silent_ok
 run_in "$(fin Write "$HOME/staging/staged.md")" "$GUARD"
