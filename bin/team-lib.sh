@@ -1641,3 +1641,255 @@ team_read_trusted() {
     return 1
   fi
 }
+
+_TEAM_GIT_ENV_KEEP="LANG LC_ALL LC_CTYPE TERM TMPDIR GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN GH_HOST XDG_CONFIG_HOME"
+_TEAM_GIT_NET_CMDS=" fetch clone push "
+_TEAM_GIT_LOCAL_CMDS=" status log rev-parse diff show rev-list cat-file ls-files ls-tree merge-base symbolic-ref branch checkout add commit "
+_TEAM_GIT_HELPER='credential.https://github.com.helper=!gh auth git-credential'
+
+_team_canon() {
+  (cd -P "$1" 2>/dev/null && pwd -P)
+}
+
+_team_in_run_root() {
+  local state cstate cdir sub croot
+  state="$(team_state_path)" || return 2
+  if ! cstate="$(_team_canon "$state")"; then
+    [ -e "$state" ] || [ -L "$state" ] || return 1
+    return 2
+  fi
+  cdir="$(_team_canon "$1")" || return 2
+  for sub in runs quarantine; do
+    case "$cdir/" in "$cstate/$sub/"*) return 0 ;; esac
+    if croot="$(_team_canon "$state/$sub")"; then
+      case "$cdir/" in "$croot/"*) return 0 ;; esac
+    fi
+  done
+  return 1
+}
+
+_team_git_run() {
+  local proto="$1" v
+  local -a e
+  shift
+  e=("PATH=$PATH" "HOME=${HOME:-/}")
+  for v in $_TEAM_GIT_ENV_KEEP; do
+    [ -z "${!v:-}" ] || e+=("$v=${!v}")
+  done
+  env -i "${e[@]}" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1 GIT_TERMINAL_PROMPT=0 \
+    git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c "protocol.file.allow=$proto" -c protocol.ext.allow=never \
+    -c credential.helper= -c core.askPass= -c safe.bareRepository=explicit -c core.commitGraph=false \
+    -c diff.ignoreSubmodules=all -c submodule.recurse=false "$@"
+}
+
+_team_github_url_ok() {
+  local rest="${1#https://github.com/}"
+  [ "$rest" != "$1" ] || return 1
+  case "$rest" in *.git) ;; *) return 1 ;; esac
+  rest="${rest%.git}"
+  _team_repo_ok "$rest"
+}
+
+_team_git_value_ok() {
+  case "$1" in
+    remote.origin.url) _team_github_url_ok "$2" ;;
+    remote.origin.fetch) [ "$2" = '+refs/heads/*:refs/remotes/origin/*' ] ;;
+    branch.*.remote) [ "$2" = origin ] || [ "$2" = . ] ;;
+    user.name | user.email) case "$2" in *[[:cntrl:]]*) return 1 ;; esac ;;
+  esac
+}
+
+_team_git_key_ok() {
+  case "$1" in
+    core.repositoryformatversion | core.filemode | core.bare | core.logallrefupdates | core.ignorecase | core.precomposeunicode | core.symlinks) return 0 ;;
+    remote.origin.url | remote.origin.fetch | branch.*.remote | branch.*.merge | user.name | user.email) return 0 ;;
+  esac
+  return 1
+}
+
+_team_git_config_ok() {
+  local dir="$1" list line key
+  list="$(_team_git_run never config --file "$dir/.git/config" --no-includes --list)" || {
+    echo "team: git: refusing git: cannot read the local config of $dir" >&2
+    return 1
+  }
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    key="${line%%=*}"
+    if ! _team_git_key_ok "$key" || ! _team_git_value_ok "$key" "${line#*=}"; then
+      echo "team: git: refusing git: unsafe local config $key" >&2
+      return 1
+    fi
+  done <<EOF2
+$list
+EOF2
+}
+
+_team_git_dotgit_ok() {
+  local dir="$1" extra
+  if [ -L "$dir/.git" ] || [ -f "$dir/.git" ]; then
+    echo "team: git: refusing a gitfile or symlinked .git in $dir" >&2
+    return 1
+  fi
+  [ -d "$dir/.git" ] || {
+    echo "team: git: refusing $dir: it is not the root of a work tree" >&2
+    return 1
+  }
+  for extra in commondir gitdir worktrees objects/info/alternates info/grafts shallow; do
+    if [ -e "$dir/.git/$extra" ] || [ -L "$dir/.git/$extra" ]; then
+      echo "team: git: refusing git: .git holds $extra" >&2
+      return 1
+    fi
+  done
+  if [ -L "$dir/.git/config" ] || [ ! -f "$dir/.git/config" ] || [ -L "$dir/.git/HEAD" ] || [ ! -f "$dir/.git/HEAD" ]; then
+    echo "team: git: refusing git: .git/config or .git/HEAD is not a regular file" >&2
+    return 1
+  fi
+}
+
+_team_git_nested_ok() {
+  local found
+  found="$(find "$1" -path "$1/.git" -prune -o -name .git -print)" || {
+    echo "team: git: refusing git: cannot scan $1 for nested repositories" >&2
+    return 1
+  }
+  if [ -n "$found" ]; then
+    echo "team: git: refusing git: nested repository under the work tree: $(printf '%s\n' "$found" | head -n 1)" >&2
+    return 1
+  fi
+}
+
+_team_git_gitlink_ok() {
+  local dir="$1" index
+  index="$(_team_git_run never --git-dir="$dir/.git" --work-tree="$dir" ls-files -s)" || {
+    echo "team: git: refusing git: cannot read the index of $dir" >&2
+    return 1
+  }
+  case "$index" in
+    "160000 "* | *$'\n'"160000 "*)
+      echo "team: git: refusing git: the index holds a gitlink" >&2
+      return 1
+      ;;
+  esac
+}
+
+_team_git_inside_repo() {
+  local p="$1"
+  while [ "$p" != / ] && [ -n "$p" ]; do
+    if [ -e "$p/.git" ] || [ -L "$p/.git" ]; then
+      return 0
+    fi
+    p="$(dirname "$p")"
+  done
+  return 1
+}
+
+_team_git_push_ref_ok() {
+  local src="${1%%:*}" dst="${1#*:}"
+  case "$1" in *:*) [ "$src" = "$dst" ] || return 1 ;; esac
+  case "$src" in
+    refs/heads/team/* | refs/heads/team-proof/*) ;;
+    *) return 1 ;;
+  esac
+  case "$src" in *[!A-Za-z0-9._/-]* | *..*) return 1 ;; esac
+}
+
+_team_git_word_ok() {
+  case "$3:$1" in
+    push:*) _team_git_push_ref_ok "$1"; return ;;
+  esac
+  case "$1" in
+    -* | *[[:cntrl:]]*) return 1 ;;
+    *://* | *::* | *@*) [ "$1" = "$2" ] ;;
+    *:*) case "$1" in +refs/* | refs/*) return 0 ;; esac; return 1 ;;
+  esac
+}
+
+_team_git_flag_ok() {
+  case "$1:$2" in
+    fetch:-q | fetch:--quiet | fetch:-p | fetch:--prune | fetch:--no-tags | fetch:--tags | fetch:--no-recurse-submodules) return 0 ;;
+    push:-q | push:--quiet | push:--atomic | push:--no-recurse-submodules) return 0 ;;
+    clone:-q | clone:--quiet | clone:--no-checkout | clone:-n | clone:--no-tags | clone:--no-recurse-submodules) return 0 ;;
+  esac
+  return 1
+}
+
+_team_git_net_ok() {
+  local dir="$1" sub="$2" url="" word origin npos=0
+  shift 2
+  for word in "$@"; do
+    case "$word" in
+      -*) _team_git_flag_ok "$sub" "$word" || { echo "team: git: refusing git $sub: option $word is not allowed" >&2; return 1; } ;;
+      *)
+        if [ -z "$url" ]; then
+          _team_github_url_ok "$word" || { echo "team: git: refusing git $sub: the first argument must be the GitHub URL" >&2; return 1; }
+          url="$word"
+        else
+          npos=$((npos + 1))
+          if [ "$sub" = clone ]; then
+            case "$word" in /* | *..* | *[[:cntrl:]]*) echo "team: git: refusing git clone: the destination must be a relative path without .." >&2; return 1 ;; esac
+          fi
+          _team_git_word_ok "$word" "$url" "$sub" || { echo "team: git: refusing git $sub: argument $word is not allowed" >&2; return 1; }
+        fi
+        ;;
+    esac
+  done
+  [ -n "$url" ] || { echo "team: git: refusing git $sub: no GitHub URL on the command line" >&2; return 1; }
+  [ "$sub" != clone ] || return 0
+  if [ "$sub" = push ] && [ "$npos" -lt 1 ]; then
+    echo "team: git: refusing git push: name at least one refspec" >&2
+    return 1
+  fi
+  origin="$(_team_git_run never config --file "$dir/.git/config" --no-includes --get remote.origin.url)" || [ "$?" -eq 1 ] || {
+    echo "team: git: refusing git $sub: cannot read remote.origin.url" >&2
+    return 1
+  }
+  [ -n "$origin" ] && [ "$origin" = "$url" ] || { echo "team: git: refusing git $sub: $url is not this repository's origin" >&2; return 1; }
+}
+
+_team_git_local_ok() {
+  local word
+  shift
+  for word in "$@"; do
+    case "$word" in
+      --conflict | --conflict=* | --reflog) ;;
+      -c | -x | --conf* | --upl* | --rec* | --exe* | --ext* | --tem* | --ref* | --out* | --tex* | --git-dir* | --work-tree* | --super* | --no-index) echo "team: git: refusing git: option $word is not allowed" >&2; return 1 ;;
+    esac
+  done
+}
+
+team_git_trusted() {
+  local dir="." sub canon rc
+  if [ "${1:-}" = "-C" ]; then
+    [ "$#" -ge 3 ] || { _team_usage "git: usage: team_git_trusted [-C <dir>] <subcommand> <args>"; return; }
+    dir="$2"
+    shift 2
+  fi
+  [ "$#" -ge 1 ] || { _team_usage "git: usage: team_git_trusted [-C <dir>] <subcommand> <args>"; return; }
+  sub="$1"
+  case "$sub" in -*) echo "team: git: no global options before the subcommand: $sub" >&2; return 1 ;; esac
+  canon="$(_team_canon "$dir")" || { echo "team: git: $dir is not a directory" >&2; return 1; }
+  _team_in_run_root "$canon" && rc=0 || rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "team: git: refusing git in a run directory: $dir" >&2
+    return 1
+  fi
+  case "$sub" in *[[:space:]]*) echo "team: git: refusing git: bad subcommand" >&2; return 1 ;; esac
+  case "$_TEAM_GIT_NET_CMDS$_TEAM_GIT_LOCAL_CMDS" in *" $sub "*) ;; *) echo "team: git: refusing git $sub: not an allowed subcommand" >&2; return 1 ;; esac
+  if [ "$sub" = clone ]; then
+    ! _team_git_inside_repo "$canon" || { echo "team: git: refusing git clone inside a repository" >&2; return 1; }
+    _team_git_net_ok "$canon" clone "${@:2}" || return 1
+    (cd "$canon" && _team_git_run never -c "$_TEAM_GIT_HELPER" "$@")
+    return
+  fi
+  _team_git_dotgit_ok "$canon" && _team_git_config_ok "$canon" && _team_git_gitlink_ok "$canon" && _team_git_nested_ok "$canon" || return 1
+  case "$_TEAM_GIT_NET_CMDS" in
+    *" $sub "*)
+      _team_git_net_ok "$canon" "$sub" "${@:2}" || return 1
+      _team_git_run never --git-dir="$canon/.git" --work-tree="$canon" -c "$_TEAM_GIT_HELPER" "$@"
+      return
+      ;;
+  esac
+  _team_git_local_ok "$@" || return 1
+  _team_git_run never --git-dir="$canon/.git" --work-tree="$canon" "$@"
+}
