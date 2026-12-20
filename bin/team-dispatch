@@ -1262,7 +1262,11 @@ protection_read() {
   fi
   PROTECTION_RULES="$GH_OUT"
   PROTECTION_CLASSIC=null
-  PROTECTION_MISSING="$(team_protection_missing "$PROTECTION_RULES" null | paste -sd, - | sed 's/,/, /g')"
+  if ! PROTECTION_MISSING="$(team_protection_missing "$PROTECTION_RULES" null)"; then
+    FAIL_REASON="cannot verify the protection of the default branch $branch of $repo: unreadable branch rules"
+    return 1
+  fi
+  PROTECTION_MISSING="$(printf '%s\n' "$PROTECTION_MISSING" | paste -sd, - | sed 's/,/, /g')"
   [ -n "$PROTECTION_MISSING" ] || return 0
   if gh_run api "repos/$repo/branches/$branch/protection"; then
     PROTECTION_CLASSIC="$GH_OUT"
@@ -1270,10 +1274,11 @@ protection_read() {
     FAIL_REASON="cannot verify the protection of the default branch $branch of $repo: $GH_ERR"
     return 1
   fi
-  if ! PROTECTION_MISSING="$(team_protection_missing "$PROTECTION_RULES" "$PROTECTION_CLASSIC" | paste -sd, - | sed 's/,/, /g')"; then
+  if ! PROTECTION_MISSING="$(team_protection_missing "$PROTECTION_RULES" "$PROTECTION_CLASSIC")"; then
     FAIL_REASON="cannot verify the protection of the default branch $branch of $repo: unreadable branch protection"
     return 1
   fi
+  PROTECTION_MISSING="$(printf '%s\n' "$PROTECTION_MISSING" | paste -sd, - | sed 's/,/, /g')"
 }
 
 check_default_branch_protected() {

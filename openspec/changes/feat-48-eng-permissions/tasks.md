@@ -71,6 +71,7 @@ Files: `tests/team_checks_parse_test.sh`, `tests/team_checks_run_test.sh`, `test
 - [x] 14.4 Invert `rule_problem` and the derivation to an allowlist; split checks on `&` too; drop the interpreter and runner blocklists; check that each script path is a regular file on the default branch
 - [x] 14.5 Tests first: protected (rulesets, classic, both), unprotected, administrators bypass, API error, bad JSON, resume; implement `team_protection_missing` and `check_default_branch_protected`
 - [x] 14.6 Docs, spec, design, proposal; `TODO.md` follow-ups
+- [x] 14.7 Review fixes, tests first: a refspec to main or master followed by another word is denied; an unreadable or oversized rules or classic body fails closed (JSON on stdin); push restrictions are not proof; a script path after `cd` is refused; the deny-rule test splits with `tr`; docs say protection is checked at start and resume only
 
 ## 5. Proof gate
 Files: `tests/team_proof_gate_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`.

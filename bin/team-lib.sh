@@ -76,7 +76,7 @@ def security_problems:
   ) end
 '
 
-DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git -*)","Bash(git --work-tree:*)","Bash(git --git-dir:*)","Bash(git replace:*)","Bash(git * --no-v*)","Bash(git commit -n*)","Bash(git commit * -n*)","Bash(git push *refs/heads/*)","Bash(git push *:heads/*)","Bash(git push * main)","Bash(git push * master)","Bash(git push * main *)","Bash(git push * master *)","Bash(git push *:main)","Bash(git push *:master)","Bash(git push *+main)","Bash(git push *+master)","Bash(git push * --force)","Bash(git push * --force *)","Bash(git push * -f)","Bash(git push * -f *)","Bash(git push *--m*)","Bash(git push *--b*)","Bash(git push *--al*)"]'
+DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git -*)","Bash(git --work-tree:*)","Bash(git --git-dir:*)","Bash(git replace:*)","Bash(git * --no-v*)","Bash(git commit -n*)","Bash(git commit * -n*)","Bash(git push *refs/heads/*)","Bash(git push *:heads/*)","Bash(git push * main)","Bash(git push * master)","Bash(git push * main *)","Bash(git push * master *)","Bash(git push *:main)","Bash(git push *:master)","Bash(git push *+main)","Bash(git push *+master)","Bash(git push *:main *)","Bash(git push *:master *)","Bash(git push *+main *)","Bash(git push *+master *)","Bash(git push * --force)","Bash(git push * --force *)","Bash(git push * -f)","Bash(git push * -f *)","Bash(git push *--m*)","Bash(git push *--b*)","Bash(git push *--al*)"]'
 
 _TEAM_ROLES_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -899,7 +899,13 @@ def segments: normredir | [splits("&&|\\|\\||[;|&]")];
 def seg_rule: words as $w | ($w | seg_problem) as $p | if $p != null then error($p) else ($w | rule_words | "Bash(\(join(" ")):*)") end;
 def derive_rules:
   if test("\\$\\(|`|<\\(|>\\(") then error("cannot derive a rule from a command with command substitution")
-  else [segments[] | seg_rule] | dedupe end;
+  else
+    segments as $s
+    | ([$s | to_entries[] | select((.value | words)[0] == "cd") | .key] | first) as $cd
+    | if $cd != null and any($s[$cd + 1:][]; (words | script_of) != null)
+      then error("a script path after cd is resolved from the repo root, not the directory cd entered: run the script before the cd or have it change directory itself")
+      else [$s[] | seg_rule] | dedupe end
+  end;
 def ref($i): "check \($i + 1)" + (if (.name | type) == "string" then " (\(.name))" else "" end);
 def run_problems($r; $deny):
   if (.run | type) != "string" or (.run | length) < 1 or (.run | length) > 400 then "\($r): run must be a string of 1 to 400 characters"
@@ -1078,11 +1084,12 @@ _team_checks_scripts_exist() {
 
 team_protection_missing() {
   local rules="${1:-[]}" classic="${2:-null}"
-  jq -nr --argjson rules "$rules" --argjson classic "$classic" '
-    def types: if ($rules | type) == "array" then [$rules[] | select(type == "object") | .type] else [] end;
+  printf '%s\n%s\n' "$rules" "$classic" | jq -sr '
+    . as [$rules, $classic]
+    | def types: if ($rules | type) == "array" then [$rules[] | select(type == "object") | .type] else [] end;
     def ruled($t): any(types[]; . == $t);
     def admins: $classic != null and ($classic.enforce_admins.enabled == true);
-    def c_push: admins and ($classic.required_pull_request_reviews != null or $classic.restrictions != null);
+    def c_push: admins and $classic.required_pull_request_reviews != null;
     def c_force: admins and ($classic.allow_force_pushes.enabled == false);
     def c_delete: admins and ($classic.allow_deletions.enabled == false);
     (if ruled("pull_request") or ruled("update") or c_push then empty else "direct pushes" end),

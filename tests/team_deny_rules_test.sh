@@ -45,7 +45,7 @@ denied() {
   while IFS= read -r part; do
     part="${part#"${part%%[![:space:]]*}"}"
     denied_one "$part" && return 0
-  done < <(printf '%s\n' "$1" | sed -e 's/&&/\n/g' -e 's/||/\n/g' -e 's/;/\n/g' -e 's/|/\n/g')
+  done < <(printf '%s\n' "$1" | tr ';|&' '\n\n\n')
   return 1
 }
 allowed_by() { ! denied "$1"; }
@@ -70,6 +70,7 @@ for c in 'git push origin main' 'git push origin master' 'git push -u origin mai
   'git push origin main feat' 'git push origin feat main' 'git push --delete origin main' 'git push origin :main' 'git push origin main:main' \
   'git push --force origin feat' 'git push origin feat --force' 'git push origin feat -f' 'git push -f origin feat' 'git push --mirror' 'git push --all' 'git push origin --all' \
   'git push --no-verify origin feat' 'git push origin feat --no-verify' \
+  'git push origin HEAD:main -u' 'git push origin feat:master --quiet' 'git push origin +HEAD:main -v' 'git push origin :main -q' 'git push origin main:main -v' 'git push origin HEAD:main HEAD:feat' \
   'git -C . push origin main' 'git -C /tmp/x push origin feat' 'git -c push.default=current push' 'git --git-dir=.git push origin main' 'git --work-tree=. push' 'git --config-env=core.x=Y push'; do
   check "denied: $c" denied "$c"
 done
