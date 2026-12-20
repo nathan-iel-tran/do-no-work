@@ -60,7 +60,24 @@ run_noident() {
   check "files still installed" "[ -e '$home/.claude/hooks/autonomy-gate.sh' ]"
 }
 
+run_tar_failure() {
+  local kind="$1" home fake tmp rc=0
+  home="$(mktemp -d)"; fake="$(mktemp -d)"; tmp="$(mktemp -d)"
+  cat >"$fake/tar" <<TAREOF
+#!/bin/bash
+case "\$*" in *-${kind}f*) echo "tar: simulated failure" >&2; exit 1 ;; esac
+exec "$(command -v tar)" "\$@"
+TAREOF
+  chmod +x "$fake/tar"
+  PATH="$fake:$PATH" TMPDIR="$tmp" HOME="$home" DOTFILES_SKIP_UPSTREAM=1 "$REPO/install.sh" --no-deps --copy >/dev/null 2>&1 </dev/null || rc=$?
+  echo "-- copy mode: tar fails on $kind"
+  check "tar $kind failure fails the install" "[ $rc -ne 0 ]"
+  check "tar $kind failure leaves no dnw-copy file in TMPDIR" "[ -z \"\$(find '$tmp' -name 'dnw-copy.*')\" ]"
+}
+
 run_mode ""
 run_mode --copy
+run_tar_failure x
+run_tar_failure c
 run_noident
 exit $fail

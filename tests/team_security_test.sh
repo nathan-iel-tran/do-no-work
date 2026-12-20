@@ -52,6 +52,16 @@ for t in bash env jq git awk sed grep cat head tail tr sort cut paste mktemp rm 
 done
 REAL_MKFIFO="$(command -v mkfifo)"
 export PATH="$TMP/bin:$TMP/tools"
+cat >"$TMP/bin/tar" <<TAREOF
+#!/bin/bash
+prev=""
+for a in "\$@"; do
+  case "\$prev" in -*c*f) [ "\$a" != - ] || { echo "tar: Write error" >&2; exit 2; } ;; esac
+  prev="\$a"
+done
+exec "$TMP/tools/tar" "\$@"
+TAREOF
+chmod +x "$TMP/bin/tar"
 
 cat >"$TMP/bin/gh" <<'GHEOF'
 #!/bin/bash

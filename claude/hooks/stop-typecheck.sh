@@ -96,7 +96,7 @@ new_only() {
 ensure_base() {
   [ -n "$BASE_STATE" ] && return 0
   mkdir "$WORK/base"
-  if git -C "$ROOT" archive HEAD 2>/dev/null | tar -x -C "$WORK/base" 2>/dev/null; then
+  if git -C "$ROOT" archive -o "$WORK/base.tar" HEAD 2>/dev/null && tar -xf "$WORK/base.tar" -C "$WORK/base" 2>/dev/null; then
     BASE_STATE=ok
   else
     BASE_STATE=none
