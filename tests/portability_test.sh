@@ -21,6 +21,15 @@ scan() {
 scan "no grep -P in scripts, hooks or the settings example (BSD grep lacks it)" 'grep +-[a-zA-Z]*P'
 scan "no string compare on wc -l (BSD wc pads)" '"\$\(wc -l[^)]*\)" *!?= '
 scan "no escaped quotes inside \${var:-default} (bash 3.2 keeps the backslashes)" '\$\{[A-Za-z_]+:-[^}]*\\"'
+tar_hits=$(git ls-files tests | grep -v '^tests/portability_test.sh$' |
+  xargs grep -nE -- '\| *\(?[^|]*tar +[^|]*-[a-zA-Z]*x' 2>/dev/null || true)
+if [ -n "$tar_hits" ]; then
+  echo "FAIL no tar | tar copy in tests (the extractor stops at the end marker and the creator dies of a broken pipe; archive to a file)"
+  printf '%s\n' "$tar_hits" | sed 's/^/     /'
+  fail=1
+else
+  echo "ok   no tar | tar copy in tests"
+fi
 
 bre_hits=""
 for f in $(git ls-files 'claude/hooks/*.sh' 'bin/*' install.sh); do
