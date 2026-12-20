@@ -44,4 +44,16 @@ if [ -n "$bre_hits" ]; then
 else
   echo "ok   no \\b in a bash [[ =~ ]] pattern (bash 3.2 on macOS has no word boundary)"
 fi
+dup_hits=""
+for f in $(git ls-files 'claude/hooks/*.sh' 'bin/*' install.sh 'scripts/*.sh'); do
+  d=$(grep -oE '^[A-Za-z_][A-Za-z_0-9]*\(\) *\{' "$f" | sed 's/(.*//' | sort | uniq -d || true)
+  [ -n "$d" ] && dup_hits+=$(printf '%s\n' "$d" | sed "s#^#$f: #")$'\n'
+done
+if [ -n "$dup_hits" ]; then
+  echo "FAIL no function defined twice in one file (the later copy silently wins)"
+  printf '%s' "$dup_hits" | sed 's/^/     /'
+  fail=1
+else
+  echo "ok   no function defined twice in one file"
+fi
 exit $fail
