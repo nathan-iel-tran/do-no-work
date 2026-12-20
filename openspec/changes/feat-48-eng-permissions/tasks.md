@@ -55,6 +55,24 @@ Files: `tests/team_checks_parse_test.sh`, `tests/team_env_test.sh`, `bin/team-li
 - [x] 11.4 Read `.claude/team.json` and `.pre-commit-config.yaml` from GitHub at the default branch head sha, fetch that sha by the URL `gh repo view` reports, base worktrees on it, set `GIT_NO_REPLACE_OBJECTS=1`; replace the stored git config baseline with a stateless check; refuse `+` and `-` options after a shell
 - [x] 11.3 Docs and spec
 
+## 13. Review fixes: wrappers, deny patterns and baseline (PR 2)
+Files: `tests/team_checks_parse_test.sh`, `tests/team_deny_rules_test.sh`, `tests/team_git_guard_test.sh`, `tests/team_checks_fixture.sh`, `tests/team_env_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`, `examples/team/team-json/node.json`, `docs/team.md`.
+- [x] 13.1 Tests: every interpreter with a flag, every runner as the first word, `find` with an action or a wildcard, and a wildcard before the end are refused as allow rules and as checks; script paths stay valid
+- [x] 13.2 Tests: a model of the documented wildcard matching, with dangerous and ordinary git commands, against the real deny list
+- [x] 13.3 Tests: a clone with no baseline is refused when it holds a dangerous entry and recorded when clean; the baseline exists before the engineer starts
+- [x] 13.4 Implement the validator rules, the mid-pattern deny rules (docs cited in design.md) and the baseline taken at clone creation
+- [x] 13.5 Docs: "Strict" and "Hooks always run" bullets, spec, design, proposal; the node example no longer allows `node:*`
+
+## 14. Structural fixes: allowlist, class-wide deny, branch protection (PR 2)
+Files: `tests/team_checks_parse_test.sh`, `tests/team_checks_run_test.sh`, `tests/team_deny_rules_test.sh`, `tests/team_branch_protection_test.sh`, `tests/team_checks_fixture.sh`, `tests/team_env_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`, `examples/team/team-json/*.json`, `docs/team.md`, `TODO.md`.
+- [x] 14.1 Tests first: every string from the review (`git -P push origin main`, `--no-pager`, `--no-optional-locks`, `--literal-pathspecs`, `refs/heads/main`, `+refs/heads/main`, `refs/heads/*`, `--mirr`, `--mirro`, `--branches`, `HEAD:heads/main`, `--no-verif`, `--no-veri` on commit, push and merge) is denied, and ordinary commands are not
+- [x] 14.2 Replace the option-specific rules with `Bash(git -*)` and the prefix-safe push and `--no-v*` patterns
+- [x] 14.3 Tests first: `Bash(bash +x:*)`, `pypy3.10`, `busybox sh`, `deno eval`, `bun -e`, `R -e`, `ipython`, `expect`, `ts-node`, `tsx`, `elixir`, `mksh`, `rbash`, `nu`, `xonsh`, `go test ./... & rm -rf ~` are refused, and the script, runner and `cd` forms that stay valid are accepted
+- [x] 14.4 Invert `rule_problem` and the derivation to an allowlist; split checks on `&` too; drop the interpreter and runner blocklists; check that each script path is a regular file on the default branch
+- [x] 14.5 Tests first: protected (rulesets, classic, both), unprotected, administrators bypass, API error, bad JSON, resume; implement `team_protection_missing` and `check_default_branch_protected`
+- [x] 14.6 Docs, spec, design, proposal; `TODO.md` follow-ups
+- [x] 14.7 Review fixes, tests first: a refspec to main or master followed by another word is denied; an unreadable or oversized rules or classic body fails closed (JSON on stdin); push restrictions are not proof; a script path after `cd` is refused; the deny-rule test splits with `tr`; docs say protection is checked at start and resume only
+
 ## 5. Proof gate
 Files: `tests/team_proof_gate_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`.
 - [ ] 5.1 Tests: passing checks recorded with results and a kept log; a failing check comments on the PR with its name and tail and ends `blocked` with `needs-human`; timeout; head mismatch; dirty tracked tree; credentials stripped; no declared checks; no commits skipped; a failed PR comment still ends `blocked`; each declared check runs once; the gate runs once per finalisation

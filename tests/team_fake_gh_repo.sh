@@ -35,7 +35,11 @@ fake_repo_api() {
       file="${path#*/contents/}"
       ref="${full#*\?ref=}"
       git --git-dir="$r" cat-file -t "$ref:$file" >/dev/null 2>&1 || die "gh: Not Found (HTTP 404)"
-      if [ "$(git --git-dir="$r" cat-file -t "$ref:$file")" = tree ]; then echo '[]'; else git --git-dir="$r" show "$ref:$file"; fi
+      if [ "$(git --git-dir="$r" cat-file -t "$ref:$file")" = tree ]; then
+        git --git-dir="$r" ls-tree "$ref:$file" | awk -F'[ \t]' -v d="$file" '{ t = ($1 == "120000") ? "symlink" : ($2 == "tree") ? "dir" : "file"; p = (d == "") ? $4 : d "/" $4; printf "%s\t%s\n", p, t }' | jq -Rsc 'split("\n") | map(select(length > 0) | split("\t") | {path: .[0], type: .[1]})'
+      else
+        git --git-dir="$r" show "$ref:$file"
+      fi
       ;;
     repos/o/*)
       case "${path#repos/o/}" in */*) return 1 ;; esac
