@@ -17,12 +17,16 @@ run_one() {
   echo "$rc" >"$tmp/$s.rc"
 }
 
+# shellcheck disable=SC2086 # $suites is a newline list of repo-relative paths with no spaces
+timed=$(cd "$REPO" && grep -lF 'want under' $suites || true)
 jobs_max="${ISOLATION_JOBS:-4}"
 for f in $suites; do
+  if grep -qxF "$f" <<<"$timed"; then continue; fi
   while [ "$(jobs -rp | wc -l)" -ge "$jobs_max" ]; do sleep 0.2; done
   run_one "$f" &
 done
 wait
+for f in $timed; do run_one "$f"; done
 
 for f in $suites; do
   s=$(basename "$f" _test.sh)
