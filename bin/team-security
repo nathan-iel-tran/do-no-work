@@ -488,7 +488,9 @@ quarantine_config() {
 make_pass_dir() {
   local src="$1" dst="$2"
   mkdir -p "$dst" || return 1
-  (cd "$src" && tar --exclude=.git -cf - .) | (cd "$dst" && tar -xf -) || return 1
+  (cd "$src" && tar --exclude=.git -cf "$SCRATCH/pass-copy.tar" .) || return 1
+  (cd "$dst" && tar -xf "$SCRATCH/pass-copy.tar") || return 1
+  rm -f "$SCRATCH/pass-copy.tar"
   find "$dst" -type l -delete || return 1
   quarantine_config "$dst"
 }

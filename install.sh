@@ -67,8 +67,14 @@ place() {
 }
 
 copy_tree() {
+  local ar
   mkdir -p "$2"
-  (cd "$1" && tar -cf - --exclude node_modules --exclude __pycache__ .) | (cd "$2" && tar -xf -)
+  ar="$(mktemp "${TMPDIR:-/tmp}/dnw-copy.XXXXXX")" || return 1
+  (cd "$1" && tar -cf "$ar" --exclude node_modules --exclude __pycache__ .) \
+    && (cd "$2" && tar -xf "$ar")
+  local rc=$?
+  rm -f "$ar"
+  return $rc
 }
 
 install_deps() {

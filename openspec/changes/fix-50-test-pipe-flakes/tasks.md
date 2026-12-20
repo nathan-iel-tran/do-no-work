@@ -1,12 +1,13 @@
 ## 1. Tests first
 
-- [x] 1.1 `tests/portability_test.sh`: scan for `| tar -x` copy pipelines (fails on the three current ones)
+- [x] 1.1 `tests/portability_test.sh`: scan for `| tar -x` copy pipelines with fixtures (fails on every current pipe); `tests/team_security_test.sh` tar wrapper
 
 ## 2. Code
 
 - [x] 2.1 `tests/apply_test.sh` `copy_repo`: archive to a file, then extract
 - [x] 2.2 `tests/drive_install_test.sh`, `tests/overlay_safety_test.sh`: same
-- [x] 2.3 Audit fake `gh` stubs for unread stdin (`--body-file -`, `--input -`): none left
+- [x] 2.3 `install.sh`, `bin/team-security`, `claude/hooks/stop-typecheck.sh`, `scripts/review-eval/lib/adversarial.sh`: archive to a file, then extract
+- [x] 2.4 Audit fake `gh` stubs for unread stdin (`--body-file -`, `--input -`): none left
 
 ## 3. Docs
 
