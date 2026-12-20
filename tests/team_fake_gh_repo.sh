@@ -21,7 +21,9 @@ fake_repo_api() {
         jq -nc --arg s "$(git --git-dir="$r" rev-parse main:.claude/team.json)" '{sha: $s}'
         return 0
       fi
-      jq -nc --arg s "$(git --git-dir="$r" rev-parse "$(case "${path##*/commits/}" in heads/*) printf "refs/%s" "${path##*/commits/}" ;; *) printf "%s" "${path##*/commits/}" ;; esac)")" '{sha: $s}'
+      ref="${path##*/commits/}"
+      case "$ref" in heads/*) ref="refs/$ref" ;; esac
+      jq -nc --arg s "$(git --git-dir="$r" rev-parse "$ref")" '{sha: $s}'
       ;;
     repos/o/*/contents/.github/workflows/review.yml) return 1 ;;
     repos/o/*/contents/*)
