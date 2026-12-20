@@ -194,8 +194,22 @@ sandbox_kind() {
   fi
 }
 
+real_dir() { (cd -P "$1" 2>/dev/null && pwd -P); }
+
 mac_profile() {
-  printf '(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (subpath "%s") (subpath "/private/tmp") (subpath "/private/var/folders") (literal "/dev/null"))(deny file-write* (literal "%s/.git") (subpath "%s/.git"))(deny file-read* (subpath "%s/.config") (subpath "%s/.ssh") (subpath "%s/.gnupg") (subpath "%s/.claude") (subpath "%s/.aws"))(allow file-read* (subpath "%s"))' "$1" "$1" "$1" "$HOME" "$HOME" "$HOME" "$HOME" "$HOME" "$1"
+  local wt="$1" tmp="${SB_TMP:-$1}"
+  printf '(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (subpath "%s") (subpath "%s") (literal "/dev/null"))(deny file-write* (literal "%s/.git") (subpath "%s/.git"))(deny file-read* (subpath "%s/.config") (subpath "%s/.ssh") (subpath "%s/.gnupg") (subpath "%s/.claude") (subpath "%s/.aws"))(allow file-read* (subpath "%s"))' "$wt" "$tmp" "$wt" "$wt" "$HOME" "$HOME" "$HOME" "$HOME" "$HOME" "$wt"
+}
+
+sandbox_exec_run() {
+  local dir="$1" wt tmp rc=0
+  shift
+  wt="$(real_dir "$dir")" || return 126
+  tmp="$(mktemp -d "${IO:-${TMPDIR:-/tmp}}/sbtmp.XXXXXX")" || return 126
+  tmp="$(real_dir "$tmp")" || return 126
+  (cd "$wt" && sandbox-exec -p "$(SB_TMP="$tmp" mac_profile "$wt")" env -i "PATH=$PATH" "HOME=$tmp" "TMPDIR=$tmp" TERM=dumb LANG=C "$@") || rc=$?
+  rm -rf "$tmp"
+  return "$rc"
 }
 
 sandboxed() {
@@ -206,7 +220,7 @@ sandboxed() {
   [ ! -e "$dir/.git" ] || gitro=(--ro-bind "$dir/.git" "$dir/.git")
   case "$kind" in
     bwrap) bwrap --unshare-all --die-with-parent --new-session --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs "$HOME" --bind "$dir" "$dir" ${gitro[@]+"${gitro[@]}"} --chdir "$dir" "${envp[@]}" "$@" ;;
-    sandbox-exec) (cd "$dir" && sandbox-exec -p "$(mac_profile "$dir")" "${envp[@]}" "$@") ;;
+    sandbox-exec) sandbox_exec_run "$dir" "$@" ;;
     *) (cd "$dir" && $kind "${envp[@]}" "$@") ;;
   esac
 }
