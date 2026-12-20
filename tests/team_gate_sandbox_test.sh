@@ -58,6 +58,19 @@ check "repo opt-in: no engineer started" eq "$(nclaude)" 0
 check "repo opt-in: the PR code never ran" test ! -e "$T/pr-code-ran"
 reset_engineer
 
+echo "-- macOS: no sandbox, the gate fails closed and PR code never runs"
+strict_env
+: >"$TMPDIR/uname.darwin"
+team_json '{"checks":[{"name":"mark","run":"touch '"$T"'/pr-code-ran"}]}'
+export FAKE_COMMIT_FILE="$OK_FILE"
+fx_run
+check "darwin: the run is blocked" eq "$(rec $KEY '.status')" blocked
+check "darwin: the reason says no sandbox on Darwin" has "$(rec $KEY '.reason')" 'no sandbox (no sandbox is supported on Darwin)'
+check "darwin: the PR code never ran" test ! -e "$T/pr-code-ran"
+check "darwin: no check result is recorded" eq "$(rec $KEY '.checks.results | length')" 0
+check "darwin: no bwrap was started" test ! -e "$TMPDIR/bwrap.calls"
+reset_engineer
+
 echo "-- bwrap hides every credential path, files and directories"
 strict_env
 for d in .docker .kube .aws .ssh .gnupg .password-store .config .claude .local/share/keyrings; do mkdir -p "$T/home/$d"; done
@@ -77,6 +90,20 @@ for f in .netrc .git-credentials .npmrc .pypirc; do
 done
 check "bwrap: the worktree is writable" has "$calls" "--bind $(wt1) $(wt1)"
 check "bwrap: no /mnt hiding outside WSL" lacks "$calls" '--tmpfs /mnt'
+flags_of() { awk '{ for (i = 1; i <= NF; i++) { if ($i == "--") break; if ($i ~ /^--/) printf "%s ", $i } print "" }' <<<"$1"; }
+check "bwrap: the probe is the first call, the real runs follow" bash -c '[ "$(wc -l <"$1" | tr -d " ")" -ge 2 ] && sed -n 1p "$1" | grep -q " -- true\$"' _ "$TMPDIR/bwrap.calls"
+check "bwrap: the probe runs the same flags as the real call" eq "$(flags_of "$(sed -n 1p "$TMPDIR/bwrap.calls")")" "$(flags_of "$(sed -n 2p "$TMPDIR/bwrap.calls")")"
+check "bwrap: own pid namespace" has "$calls" ' --unshare-pid '
+check "bwrap: own ipc namespace" has "$calls" ' --unshare-ipc '
+check "bwrap: proc is mounted after the pid namespace is requested" has "$calls" ' --proc /proc '
+check "bwrap: /run is an empty tmpfs" has "$calls" ' --tmpfs /run '
+check "bwrap: /tmp is an empty tmpfs" has "$calls" ' --tmpfs /tmp '
+check "bwrap: /var/tmp is an empty tmpfs" has "$calls" ' --tmpfs /var/tmp '
+check "bwrap: host /tmp is not bound writable" lacks "$calls" ' --bind /tmp /tmp '
+check "bwrap: host /var/tmp is not bound writable" lacks "$calls" ' --bind /var/tmp /var/tmp '
+check "bwrap: the host TMPDIR is not bound writable" lacks "$calls" " --bind $TMPDIR $TMPDIR "
+check "bwrap: the dispatcher scratch is an empty tmpfs" bash -c 'grep -q -e "--tmpfs $1/team-dispatch\.[A-Za-z0-9]* " <<<"$2"' _ "$TMPDIR" "$calls"
+check "bwrap: only a per-run tmp directory inside the scratch is writable" bash -c 'grep -q -e "--bind $1/team-dispatch\.[A-Za-z0-9]*/tmp " <<<"$2"' _ "$TMPDIR" "$calls"
 reset_engineer
 strict_env
 mkdir -p "$T/home/.ssh"
@@ -177,6 +204,29 @@ fx_run
 check "no config on the default branch: pre-commit is skipped" test ! -e "$FAKE/precommit.calls"
 check "no config on the default branch: no pre-commit result" eq "$(rec $KEY '[.checks.results[].name] | index("pre-commit")')" null
 reset_engineer
+
+echo "-- git for the gate and the checks is pinned to the worktree's own git directory"
+fx_new_env
+team_json '{"checks":[{"name":"gitenv","run":"printenv | grep -e ^GIT_DIR -e ^GIT_WORK_TREE | sort"}]}'
+export FAKE_COMMIT_FILE="$OK_FILE"
+fx_run
+log="$(clog)"
+check "pinned: GIT_WORK_TREE is the worktree" has "$log" "GIT_WORK_TREE=$(wt1)"
+check "pinned: GIT_DIR is the worktree's admin directory in the clone" has "$log" "GIT_DIR=$TEAM_STATE_DIR/repos/o/app/.git/worktrees/"
+reset_engineer
+
+echo "-- a check that rewrites the worktree .git pointer"
+for how in 'printf "gitdir: /nonexistent\n" >.git' 'rm .git && mkdir .git' 'rm .git && ln -s /nonexistent .git'; do
+  fx_new_env
+  team_json "$(jq -nc --arg r "$how" '{checks: [{name: "swap", run: $r}, {name: "later", run: "echo after"}]}')"
+  export FAKE_COMMIT_FILE="$OK_FILE"
+  fx_run
+  check "pointer ($how): blocked" eq "$(rec $KEY '.status')" blocked
+  check "pointer ($how): the reason names the pointer" has "$(rec $KEY '.reason')" '.git pointer'
+  check "pointer ($how): pre-commit and the comment check never ran on it" eq "$(rec $KEY '[.checks.results[].name] | join(",")')" swap,later
+  check "pointer ($how): never recorded as pr" bash -c '! grep -q "\"status\":\"pr\"" "$1"' _ "$TEAM_STATE_DIR/runs/$KEY.json"
+  reset_engineer
+done
 
 echo "-- the head is checked again after the checks"
 fx_new_env

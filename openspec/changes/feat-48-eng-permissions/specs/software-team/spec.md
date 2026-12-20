@@ -217,6 +217,14 @@ After a run ends with result `pr` and the Lessons check passes, `team-dispatch` 
 - **WHEN** `bwrap` works on the host
 - **THEN** the checks run under it, each existing credential file is empty and each credential directory empty inside, the record says `sandbox` `bwrap`, and on WSL `/mnt` is empty too
 
+#### Scenario: Sandbox namespaces and writable paths
+- **WHEN** the checks run under `bwrap`
+- **THEN** they run in their own PID and IPC namespace with a `/proc` that shows none of the dispatcher's processes, a child that detached with `setsid` is gone when the check ends, `/tmp`, `/var/tmp` and `/run` are empty, the dispatcher's scratch directory is empty except a per-run `home` and `tmp` that are the only writable paths besides the worktree and the run's cache, `TMPDIR` is that per-run `tmp`, and the probe that decides whether `bwrap` works runs the same argument list as the real call
+
+#### Scenario: A check swaps the worktree git pointer
+- **WHEN** a check replaces or rewrites the worktree's `.git` so it no longer holds `gitdir: <the worktree's admin directory in the dispatcher's clone>`
+- **THEN** the gate ends `blocked` with a reason naming the `.git` pointer, no later pre-commit or comment check runs on it, and every git call of the gate and the checks uses that admin directory as `GIT_DIR` and the worktree as `GIT_WORK_TREE`
+
 #### Scenario: No sandbox fails closed
 - **WHEN** no sandbox works and `allow_unsandboxed_checks` is not set
 - **THEN** no check runs and the PR code never executes, the run ends `blocked` with a reason that starts `no sandbox`, the issue has `needs-human`, and the PR comment names `allow_unsandboxed_checks`

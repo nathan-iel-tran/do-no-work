@@ -115,3 +115,9 @@ Files: `docs/team.md`, `docs/scripts.md`, `changelog.d/feat-48.md`, `TODO.md`, `
 - [x] 13.1 Tests: gc with a planted clean filter runs nothing and leaves the worktree, a config planted between the check and the fetch fails the run
 - [x] 13.2 `git_cfg_check` before gc, before the fetch and before `worktree add`; askpass programs that fail; `protocol.file.allow=never` on the fetch
 - [x] 13.3 Docs and spec state the remaining race, closed by `feat-56` group 3
+
+## 14. Review fixes: sandbox namespaces, writable paths, git pointer (PR 2)
+
+- [x] 14.1 Tests: real `bwrap` (skipped without one) shows no dispatcher `environ` in `/proc`, kills a `setsid` child, hides host `/tmp` sockets and `/run/user`, leaves only `home` and `tmp` in the scratch, and runs git through `GIT_DIR`; fake-`bwrap` pins `--unshare-pid`, `--unshare-ipc`, the tmpfs mounts, no writable host temp directory and probe equals call; a check that rewrites `.git` (file, directory, symlink) blocks the gate; a strict-config macOS case blocks with `no sandbox` and no PR code
+- [x] 14.2 `team_bwrap_argv` shared by `team_sandbox_probe` and `gate_bwrap`, per-run `$SCRATCH/tmp`, `GIT_DIR`/`GIT_WORK_TREE` for the checks, `gate_git`, `gate_find_gitdir`, `gate_pointer_ok` before, after and in the recheck
+- [x] 14.3 Docs: team.md sandbox bullet, spec scenarios, design section

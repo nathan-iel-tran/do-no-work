@@ -617,32 +617,21 @@ gate_cache_dir() {
 }
 
 gate_env() {
-  local key="$1" home="$SCRATCH/home" names cache
+  local key="$1" wt="$2" home="$SCRATCH/home" names cache
   cache="$(gate_cache_dir "$key")"
-  mkdir -p "$home" "$cache" || { FAIL_REASON="cannot create the scratch home or the cache directory"; return 1; }
+  mkdir -p "$home" "$SCRATCH/tmp" "$cache" || { FAIL_REASON="cannot create the scratch home or the cache directory"; return 1; }
   names="$(jq -r '.env | join(" ")' "$RUNS/$key.declared")" || { FAIL_REASON="cannot read the stored env names"; return 1; }
   team_env_collect "$home" "$names"
   TEAM_ENV+=("GOMODCACHE=$cache/gomod" "GOCACHE=$cache/gobuild" "npm_config_cache=$cache/npm" "UV_CACHE_DIR=$cache/uv"
-    "PIP_CACHE_DIR=$cache/pip" "PRE_COMMIT_HOME=$cache/pre-commit" "CARGO_HOME=$cache/cargo" "XDG_CACHE_HOME=$cache/xdg" "${GIT_HARD_ENV[@]}")
+    "PIP_CACHE_DIR=$cache/pip" "PRE_COMMIT_HOME=$cache/pre-commit" "CARGO_HOME=$cache/cargo" "XDG_CACHE_HOME=$cache/xdg" "TMPDIR=$SCRATCH/tmp"
+    "GIT_DIR=$GATE_GITDIR" "GIT_WORK_TREE=$wt" "${GIT_HARD_ENV[@]}")
   if [ -d "$HOME/.rustup" ]; then TEAM_ENV+=("RUSTUP_HOME=$HOME/.rustup"); fi
 }
 
 gate_bwrap() {
-  local key="$1" wt="$2" d f
-  GATE_SANDBOX=(bwrap --ro-bind / / --dev /dev --proc /proc --die-with-parent --new-session)
-  for d in $TEAM_HIDE_DIRS; do
-    [ ! -d "$HOME/$d" ] || GATE_SANDBOX+=(--tmpfs "$HOME/$d")
-  done
-  for f in $TEAM_HIDE_FILES; do
-    [ ! -f "$HOME/$f" ] || GATE_SANDBOX+=(--ro-bind /dev/null "$HOME/$f")
-  done
-  if team_is_wsl && [ -d /mnt ]; then
-    case "$STATE/" in /mnt/*) ;; *) GATE_SANDBOX+=(--tmpfs /mnt) ;; esac
-  fi
-  for d in "$wt" "$SCRATCH/home" "$(gate_cache_dir "$key")" "${TMPDIR:-/tmp}" /tmp /var/tmp; do
-    [ ! -d "$d" ] || GATE_SANDBOX+=(--bind "$d" "$d")
-  done
-  GATE_SANDBOX+=(--)
+  local key="$1" wt="$2"
+  team_bwrap_argv "$wt" "$SCRATCH/home" "$(gate_cache_dir "$key")" "$SCRATCH/tmp" "$SCRATCH"
+  GATE_SANDBOX=(bwrap "${TEAM_BWRAP_ARGV[@]}" --)
   GATE_SANDBOX_NAME=bwrap
 }
 
@@ -686,7 +675,7 @@ run_declared_checks() {
 run_precommit_check() {
   local key="$1" wt="$2" base cfg="$RUNS/$1.pre-commit-config.yaml" out="$SCRATCH/check.out"
   [ "$(jq -r '.precommit' "$RUNS/$key.declared")" = true ] || return 0
-  if ! base="$(git "${GIT_HARD[@]}" -C "$wt" merge-base "$DEFAULT_SHA" HEAD 2>"$SCRATCH/git.err")" ||
+  if ! base="$(gate_git "$wt" merge-base "$DEFAULT_SHA" HEAD 2>"$SCRATCH/git.err")" ||
     ! team_gh_file "$(rec_get "$key" '.repo')" "$DEFAULT_SHA" .pre-commit-config.yaml "$cfg" 2>>"$SCRATCH/git.err"; then
     printf 'cannot read the merge base or the default branch pre-commit config: %s\n' "$(clean "$(cat "$SCRATCH/git.err")" 200)" >"$out"
     gate_finish_check "$key" pre-commit error "" error "$out"
@@ -706,9 +695,39 @@ run_comment_check() {
     "bash '$CHECKER_DIR/check-comments.sh' $DEFAULT_SHA HEAD"
 }
 
+gate_git() {
+  local wt="$1"
+  shift
+  git "${GIT_HARD[@]}" --git-dir="$GATE_GITDIR" --work-tree="$wt" -C "$wt" "$@"
+}
+
+gate_find_gitdir() {
+  local wt="$1" repo="$2" common d want back
+  GATE_GITDIR=""
+  want="$(cd "$wt" && pwd -P)" || { FAIL_REASON="cannot enter the worktree $wt"; return 1; }
+  common="$(git_common_dir "$REPOS/$repo")" || { FAIL_REASON="cannot find the git directory of $REPOS/$repo"; return 1; }
+  for d in "$common"/worktrees/*; do
+    [ -f "$d/gitdir" ] || continue
+    back="$(cd "$(dirname "$(cat "$d/gitdir")")" 2>/dev/null && pwd -P)" || continue
+    [ "$back" = "$want" ] || continue
+    GATE_GITDIR="$(cd "$d" && pwd -P)"
+    return 0
+  done
+  FAIL_REASON="the clone has no worktree entry for $wt"
+  return 1
+}
+
+gate_pointer_ok() {
+  local wt="$1"
+  if [ -L "$wt/.git" ] || [ ! -f "$wt/.git" ] || [ "$(cat "$wt/.git")" != "gitdir: $GATE_GITDIR" ]; then
+    FAIL_REASON="the worktree .git pointer was changed, it must stay a file holding gitdir: $GATE_GITDIR"
+    return 1
+  fi
+}
+
 gate_ahead() {
   local n
-  if ! n="$(git "${GIT_HARD[@]}" -C "$1" rev-list --count "$DEFAULT_SHA..HEAD" 2>"$SCRATCH/git.err")"; then
+  if ! n="$(gate_git "$1" rev-list --count "$DEFAULT_SHA..HEAD" 2>"$SCRATCH/git.err")"; then
     FAIL_REASON="cannot compare the worktree with the default branch: $(clean "$(cat "$SCRATCH/git.err")" 200)"
     return 2
   fi
@@ -724,8 +743,8 @@ gate_at_head() {
   want="$(jq -r '.headRefOid // ""' <<<"$GH_OUT")"
   ref="$(jq -r '.headRefName // ""' <<<"$GH_OUT")"
   cross="$(jq -r '.isCrossRepository // false' <<<"$GH_OUT")"
-  head="$(git "${GIT_HARD[@]}" -C "$wt" rev-parse HEAD)" || { FAIL_REASON="cannot read the worktree commit"; return 1; }
-  branch="$(git "${GIT_HARD[@]}" -C "$wt" symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+  head="$(gate_git "$wt" rev-parse HEAD)" || { FAIL_REASON="cannot read the worktree commit"; return 1; }
+  branch="$(gate_git "$wt" symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
   if [ "$cross" = true ]; then
     FAIL_REASON="the PR head is in another repository"
     return 1
@@ -738,7 +757,7 @@ gate_at_head() {
     FAIL_REASON="the PR head branch $ref is not the worktree branch $branch"
     return 1
   fi
-  if [ -n "$(git "${GIT_HARD[@]}" -C "$wt" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+  if [ -n "$(gate_git "$wt" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
     FAIL_REASON="worktree has uncommitted changes to tracked files"
     return 1
   fi
@@ -748,6 +767,8 @@ gate_at_head() {
 gate_precheck() {
   local key="$1" wt="$2" url="$3" repo rc=0
   repo="$(rec_get "$key" '.repo')"
+  gate_find_gitdir "$wt" "$repo" || return 1
+  gate_pointer_ok "$wt" || return 1
   git_cfg_check "$wt" "$repo" || return 1
   fetch_default "$repo" "$REPOS/$repo" || return 1
   gate_ahead "$wt" || rc=$?
@@ -764,6 +785,7 @@ gate_precheck() {
 
 gate_recheck() {
   local key="$1" wt="$2" url="$3" before="$GATE_HEAD"
+  gate_pointer_ok "$wt" || return 1
   git_cfg_check "$wt" "$(rec_get "$key" '.repo')" || return 1
   gate_at_head "$wt" "$url" || return 1
   if [ "$GATE_HEAD" != "$before" ]; then
@@ -792,13 +814,14 @@ gate_record() {
 
 gate_start() {
   local key="$1" wt="$2"
-  gate_env "$key" && gate_sandbox "$key" "$wt"
+  gate_env "$key" "$wt" && gate_sandbox "$key" "$wt"
 }
 
 proof_gate() {
   local key="$1" wt="$2" url="$3" names
   LOGF="$RUNS/$key.log"
   GATE_RESULTS='[]'
+  GATE_GITDIR=""
   GATE_HEAD=""
   GATE_SANDBOX_NAME=""
   : >"$RUNS/$key.checks.log"
@@ -809,6 +832,11 @@ proof_gate() {
     return 1
   fi
   run_declared_checks "$key" "$wt"
+  if ! gate_pointer_ok "$wt"; then
+    gate_record "$key" failed "$FAIL_REASON"
+    gate_fail "$key" "$url" "$FAIL_REASON"
+    return 1
+  fi
   run_precommit_check "$key" "$wt"
   run_comment_check "$key" "$wt"
   if ! gate_recheck "$key" "$wt" "$url"; then

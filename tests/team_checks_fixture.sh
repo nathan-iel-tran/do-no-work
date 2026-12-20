@@ -197,7 +197,8 @@ mv "$1" "$FAKE/removed/"
 EOF
   cat >"$FAKEBIN/pre-commit" <<'EOF'
 #!/bin/bash
-F="${FAKE:-$TMPDIR/../fake}"
+D="$(cat "$(dirname "$0")/bwrap.dir")"
+F="${FAKE:-$D/../fake}"
 printf '%s|%s\n' "$(pwd -P)" "$*" >>"$F/precommit.calls"
 if [ -f "$F/precommit_missing" ]; then echo "pre-commit: command not found" >&2; exit 127; fi
 if [ "${1:-}" = run ]; then
@@ -206,7 +207,7 @@ if [ "${1:-}" = run ]; then
     [ "$prev" = -c ] && cfg="$a"
     prev="$a"
   done
-  [ ! -f "$cfg" ] || cp "$cfg" "$TMPDIR/precommit.cfg.seen"
+  [ ! -f "$cfg" ] || cp "$cfg" "$D/precommit.cfg.seen"
   if grep -q strict-hook "$cfg" 2>/dev/null; then echo "strict-hook.......Failed" >&2; exit 1; fi
   if [ -f "$F/precommit_run_fail" ]; then echo "trailing-whitespace.......Failed - files were modified by this hook" >&2; exit 1; fi
   echo "all hooks passed"
@@ -217,8 +218,10 @@ exit 0
 EOF
   cat >"$FAKEBIN/bwrap" <<'BWRAP'
 #!/bin/bash
-if [ ! -f "$TMPDIR/bwrap.on" ]; then echo "bwrap: setting up uid map: Permission denied" >&2; exit 1; fi
-printf '%s\n' "$*" >>"$TMPDIR/bwrap.calls"
+D="$(cat "$(dirname "$0")/bwrap.dir")"
+if [ ! -f "$D/bwrap.on" ]; then echo "bwrap: setting up uid map: Permission denied" >&2; exit 1; fi
+printf '%s\n' "$*" >>"$D/bwrap.calls"
+if [ -f "$D/bwrap.real" ]; then exec "$(cat "$D/bwrap.real")" "$@"; fi
 while [ $# -gt 0 ]; do
   if [ "$1" = -- ]; then shift; break; fi
   shift
@@ -293,6 +296,7 @@ fx_new_env() {
   : >"$T/fake/gh/calls.log"
   : >"$T/fake/gh/comments.log"
   cp "$REPO/tests/fixtures/fleet-comment-check/"* "$T/fake/checker/"
+  printf '%s' "$T/tmp" >"$FAKEBIN/bwrap.dir"
   cp "$REPO/bin/team-dispatch" "$REPO/bin/team-lib.sh" "$T/bin/"
   cp "$FAKEBIN/swr" "$T/bin/safe-worktree-remove"
   export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"

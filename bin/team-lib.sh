@@ -1157,8 +1157,29 @@ team_is_wsl() {
   [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ]
 }
 
+team_bwrap_argv() {
+  local wt="$1" home="$2" cache="$3" tmp="$4" scratch="$5" d f
+  TEAM_BWRAP_ARGV=(--ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-ipc --die-with-parent --new-session --tmpfs /run)
+  for d in /var/run /tmp /var/tmp "$scratch"; do
+    [ -d "$d" ] && [ ! -L "$d" ] || continue
+    TEAM_BWRAP_ARGV+=(--tmpfs "$d")
+  done
+  for d in $TEAM_HIDE_DIRS; do
+    [ ! -d "$HOME/$d" ] || TEAM_BWRAP_ARGV+=(--tmpfs "$HOME/$d")
+  done
+  for f in $TEAM_HIDE_FILES; do
+    [ ! -f "$HOME/$f" ] || TEAM_BWRAP_ARGV+=(--ro-bind /dev/null "$HOME/$f")
+  done
+  if team_is_wsl && [ -d /mnt ]; then
+    case "$wt/" in /mnt/*) ;; *) TEAM_BWRAP_ARGV+=(--tmpfs /mnt) ;; esac
+  fi
+  for d in "$wt" "$home" "$cache" "$tmp"; do
+    [ ! -d "$d" ] || TEAM_BWRAP_ARGV+=(--bind "$d" "$d")
+  done
+}
+
 team_sandbox_probe() {
-  local msg
+  local msg dir
   TEAM_SANDBOX_KIND=none
   TEAM_SANDBOX_WHY=""
   case "$(uname -s)" in
@@ -1167,10 +1188,18 @@ team_sandbox_probe() {
         TEAM_SANDBOX_WHY="bwrap is not installed"
         return 0
       fi
-      if ! msg="$(bwrap --ro-bind / / -- true 2>&1)"; then
+      dir="$(mktemp -d "${TMPDIR:-/tmp}/team-probe.XXXXXX")" || {
+        TEAM_SANDBOX_WHY="cannot create a probe directory"
+        return 0
+      }
+      mkdir "$dir/wt" "$dir/home" "$dir/cache" "$dir/tmp"
+      team_bwrap_argv "$dir/wt" "$dir/home" "$dir/cache" "$dir/tmp" "$dir"
+      if ! msg="$(bwrap "${TEAM_BWRAP_ARGV[@]}" -- true 2>&1)"; then
+        rm -rf "$dir"
         TEAM_SANDBOX_WHY="bwrap is not usable: $(printf '%s' "$msg" | tr '\n\r\t' '   ' | cut -c1-200)"
         return 0
       fi
+      rm -rf "$dir"
       TEAM_SANDBOX_KIND=bwrap
       ;;
     *) TEAM_SANDBOX_WHY="no sandbox is supported on $(uname -s)" ;;
