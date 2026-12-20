@@ -1254,6 +1254,40 @@ claim_issue() {
   fi
 }
 
+protection_read() {
+  local repo="$1" branch="$2"
+  if ! gh_run api "repos/$repo/rules/branches/$branch" || ! jq -e 'type == "array"' <<<"$GH_OUT" >/dev/null 2>&1; then
+    FAIL_REASON="cannot verify the protection of the default branch $branch of $repo: ${GH_ERR:-the rules are not a JSON array}"
+    return 1
+  fi
+  PROTECTION_RULES="$GH_OUT"
+  PROTECTION_CLASSIC=null
+  if ! PROTECTION_MISSING="$(team_protection_missing "$PROTECTION_RULES" null)"; then
+    FAIL_REASON="cannot verify the protection of the default branch $branch of $repo: unreadable branch rules"
+    return 1
+  fi
+  PROTECTION_MISSING="$(printf '%s\n' "$PROTECTION_MISSING" | paste -sd, - | sed 's/,/, /g')"
+  [ -n "$PROTECTION_MISSING" ] || return 0
+  if gh_run api "repos/$repo/branches/$branch/protection"; then
+    PROTECTION_CLASSIC="$GH_OUT"
+  elif [[ "$GH_ERR" != *"Branch not protected"* ]]; then
+    FAIL_REASON="cannot verify the protection of the default branch $branch of $repo: $GH_ERR"
+    return 1
+  fi
+  if ! PROTECTION_MISSING="$(team_protection_missing "$PROTECTION_RULES" "$PROTECTION_CLASSIC")"; then
+    FAIL_REASON="cannot verify the protection of the default branch $branch of $repo: unreadable branch protection"
+    return 1
+  fi
+  PROTECTION_MISSING="$(printf '%s\n' "$PROTECTION_MISSING" | paste -sd, - | sed 's/,/, /g')"
+}
+
+check_default_branch_protected() {
+  local repo="$1" branch="$DEFAULT_BRANCH"
+  protection_read "$repo" "$branch" || return 1
+  [ -z "$PROTECTION_MISSING" ] && return 0
+  FAIL_REASON="the default branch $branch of $repo is not protected, missing $PROTECTION_MISSING: add a ruleset or branch protection that requires a pull request, blocks force pushes and deletion and applies to administrators, then put the issue back to ready"
+  return 1
+}
 io_dir() { printf '%s/%s.io\n' "$RUNS" "$1"; }
 
 default_branch_of() {
@@ -1321,6 +1355,7 @@ prepare_clone() {
     FAIL_REASON="cannot write $exclude"
     return 1
   }
+  check_default_branch_protected "$repo"
 }
 
 prepare_worktree() {
