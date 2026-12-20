@@ -75,20 +75,34 @@ Files: `tests/team_checks_parse_test.sh`, `tests/team_checks_run_test.sh`, `test
 
 ## 5. Proof gate
 Files: `tests/team_proof_gate_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`.
-- [ ] 5.1 Tests: passing checks recorded with results and a kept log; a failing check comments on the PR with its name and tail and ends `blocked` with `needs-human`; timeout; head mismatch; dirty tracked tree; credentials stripped; no declared checks; no commits skipped; a failed PR comment still ends `blocked`; each declared check runs once; the gate runs once per finalisation
-- [ ] 5.2 Implement the gate in `finalize_pr`
+- [x] 5.1 Tests: passing checks recorded with results and a kept log; a failing check comments on the PR with its name and tail and ends `blocked` with `needs-human`; timeout; head mismatch; dirty tracked tree; credentials stripped; no declared checks; no commits skipped; a failed PR comment still ends `blocked`; each declared check runs once; the gate runs once per finalisation
+- [x] 5.2 Implement the gate in `finalize_pr`
 
 ## 6. Comment check and status
 Files: `tests/team_proof_gate_test.sh`, `tests/team_status_checks_test.sh`, `tests/fixtures/fleet-comment-check/`, `bin/team-dispatch`, `bin/team-status`.
-- [ ] 6.1 Tests, comment check: a narration comment fails; a license header and a suppression with a reason pass; the fetch is cached after the first run and uses the pinned commit; a failed fetch fails the gate; the pin equals the one in `.github/workflows/comment-check.yml`
-- [ ] 6.2 Tests, status: `checks=<status>` in the count column, plain run unchanged, `--json` fields, no `gh` call
-- [ ] 6.3 Implement the checker fetch and run, and the status lines
+- [x] 6.1 Tests, comment check: a narration comment fails; a license header and a suppression with a reason pass; the fetch is cached after the first run and uses the pinned commit; a failed fetch fails the gate; the pin equals the one in `.github/workflows/comment-check.yml`
+- [x] 6.2 Tests, status: `checks=<status>` in the count column, plain run unchanged, `--json` fields, no `gh` call
+- [x] 6.3 Implement the checker fetch and run, and the status lines
+
+## 9. Review fixes: gate (PR 2)
+Files: `tests/team_proof_gate_test.sh`, `tests/team_checks_fixture.sh`, `tests/team_checks_parse_test.sh`, `tests/team_dispatch_test.sh`, `bin/team-dispatch`, `bin/team-lib.sh`, `docs/team.md`, `docs/scripts.md`.
+- [x] 9.1 Tests: a check never sees a planted secret and runs under a scratch home with caches passed by name; a `pr` result with no commit, another branch or a fork fails; a 600000-byte and an 80 MB output stay under 270000 bytes on disk with a note; `pre-commit run` over the PR catches a hook the commit skipped; `bwrap` hides the config directories when usable and the record says `none` when not; `pre-commit` and `XDG_*` are refused in `team.json`
+- [x] 9.2 Implement `gate_env`, `gate_sandbox`, the capped runner, `run_precommit_check`, the PR head checks and the stricter no-commit rule
+- [x] 9.3 `tests/team_dispatch_test.sh`: the fake engineer commits and the fake `gh` serves the checker, because a `pr` result now has to be backed by a commit
+- [x] 9.4 Docs: "Checks and permissions" gate, environment and sandbox bullets with the honest limit, spec, design, proposal
+
+## 11. Review fixes: sandbox, claim and pre-commit (PR 2)
+Files: `tests/team_gate_sandbox_test.sh`, `tests/team_proof_gate_test.sh`, `tests/team_checks_fixture.sh`, `tests/team_lib_test.sh`, `tests/team_dispatch_test.sh`, `bin/team-dispatch`, `bin/team-lib.sh`, `examples/team/config.json`, `docs/team.md`, `docs/config.md`, `docs/scripts.md`.
+- [x] 11.1 Tests: no sandbox fails closed and the PR code never runs; the owner opt-in and its refusal in `team.json`; every credential file and directory hidden, missing paths not listed, `/mnt` on WSL; per-run caches and their removal by `--gc`; the default branch's pre-commit config catches a weakened one; the head and the worktree are compared again after the checks; a planted `core.fsmonitor` is refused and never executed; `allow_unsandboxed_checks` validated
+- [x] 11.2 Implement `allow_unsandboxed_checks`, `team_sandbox_probe`, `gate_bwrap`, `gate_sandbox`, per-run caches, `gate_recheck`, the pre-commit config copy and the hardened git calls in the gate
+- [x] 11.3 `tests/team_dispatch_test.sh`: the base config opts in to unsandboxed checks, because the fakes cannot sandbox
+- [x] 11.4 Docs: sandbox bullet, fail-closed rule, config row, spec requirement and scenarios, design, proposal
 
 ## 7. Docs, release notes and checks
 Files: `docs/team.md`, `docs/scripts.md`, `changelog.d/feat-48.md`, `TODO.md`, `PLAN.md`, this `tasks.md`.
 - [x] 7.1 Validate: `openspec validate feat-48-eng-permissions --strict` before code, `openspec validate --all --strict` before each PR
 - [ ] 7.2 `./tests/run-all.sh`, shellcheck on the changed scripts, `./scripts/public-safety-check.sh`, fleet comment-check against `origin/main`, `./scripts/changelog.sh check`
-- [ ] 7.3 PR 2: extend "Checks and permissions" with the gate and the comment check, update the card and the changelog line
+- [x] 7.3 PR 2: extend "Checks and permissions" with the gate and the comment check, update the card and the changelog line
 
 ## 12. Review fixes: local git config allowlist (PR 1)
 
@@ -101,3 +115,16 @@ Files: `docs/team.md`, `docs/scripts.md`, `changelog.d/feat-48.md`, `TODO.md`, `
 - [x] 13.1 Tests: gc with a planted clean filter runs nothing and leaves the worktree, a config planted between the check and the fetch fails the run
 - [x] 13.2 `git_cfg_check` before gc, before the fetch and before `worktree add`; askpass programs that fail; `protocol.file.allow=never` on the fetch
 - [x] 13.3 Docs and spec state the remaining race, closed by `feat-56` group 3
+
+## 14. Review fixes: sandbox namespaces, writable paths, git pointer (PR 2)
+
+- [x] 14.1 Tests: real `bwrap` (skipped without one) shows no dispatcher `environ` in `/proc`, kills a `setsid` child, hides host `/tmp` sockets and `/run/user`, leaves only `home` and `tmp` in the scratch, and runs git through `GIT_DIR`; fake-`bwrap` pins `--unshare-pid`, `--unshare-ipc`, the tmpfs mounts, no writable host temp directory and probe equals call; a check that rewrites `.git` (file, directory, symlink) blocks the gate; a strict-config macOS case blocks with `no sandbox` and no PR code
+- [x] 14.2 `team_bwrap_argv` shared by `team_sandbox_probe` and `gate_bwrap`, per-run `$SCRATCH/tmp`, `GIT_DIR`/`GIT_WORK_TREE` for the checks, `gate_git`, `gate_find_gitdir`, `gate_pointer_ok` before, after and in the recheck
+- [x] 14.3 Docs: team.md sandbox bullet, spec scenarios, design section
+
+## 15. Review fixes: pin scope, state under /tmp, hidden files (PR 2)
+
+- [x] 15.1 Tests: a declared check that runs `git init` and commits in `$TMPDIR` passes under real `bwrap` and sees no `GIT_DIR`; pre-commit gets the pin; a state directory under `/tmp` keeps the gate working under real `bwrap`; `~/.Xauthority` is hidden; the real-`bwrap` suite builds its directories under the git-ignored `.test-tmp/` of the checkout, never the real home
+- [x] 15.2 `run_pinned_check` for pre-commit and comments only, `--ro-bind "$STATE"` after the tmpfs mounts in `team_bwrap_argv`, `.Xauthority` in `TEAM_HIDE_FILES`
+- [x] 15.3 Docs: loopback TCP and abstract unix sockets stay reachable, spec, design
+

@@ -22,6 +22,7 @@
   "max_run_minutes": 90,
   "eng_allowed_tools": [],
   "eng_env": [],
+  "allow_unsandboxed_checks": false,
   "memory_index": "",
   "daily_log": "",
   "reindex_command": "",

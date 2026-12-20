@@ -38,6 +38,9 @@ unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_TODAY TEAM_FENCE TEAM_CFG GH_TOKEN GIT
 FAKEBIN="$TMP/fakebin"
 export FAKE_GH_LIB="$REPO/tests/team_fake_gh_repo.sh"
 ORIG_PATH="$PATH"
+mkdir -p "$FAKEBIN"
+printf '#!/bin/bash\necho "bwrap: not usable in this test" >&2\nexit 1\n' >"$FAKEBIN/bwrap"
+chmod +x "$FAKEBIN/bwrap"
 export PROOF_FIXTURES="$REPO/tests/fixtures/proof-render"
 if [ -n "${PROOF_REGEN:-}" ]; then
   REAL_GH="$(command -v gh)"
@@ -161,6 +164,10 @@ case "${pos[0]:-}" in
         if [ -f "$G/comments/$k.json" ]; then emit "$G/comments/$k.json"; else echo '[]'; fi
         ;;
       repos/*/rules/branches/*) echo '[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"pull_request"}]' ;;
+      repos/*/contents/scripts/*)
+        name="${path#*/contents/scripts/}"
+        cat "$FAKE/checker/${name%%\?*}" || die "gh: Not Found (HTTP 404)"
+        ;;
       repos/*/contents/.github/workflows/review.yml)
         k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/.*$#\1__\2#')"
         [ ! -f "$G/contents_fail" ] || die "gh: HTTP 500"
@@ -218,7 +225,14 @@ fi
 mkdir -p "$DNW_TEAM_IO"
 printf '{}\n' >"$DNW_TEAM_IO/settings.json"
 case "${FAKE_CLAUDE_MODE:-pr}" in
-  pr) printf '{"status":"pr","pr":"%s"}\n' "$FAKE_PR_URL" >"$DNW_TEAM_IO/result.json" ;;
+  pr)
+    export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+    printf 'change\n' >engineer-change.txt
+    git add -A -- engineer-change.txt && git commit -q -m "engineer change"
+    jq -c --arg h "$(git rev-parse HEAD)" '. + {headRefOid: $h, headRefName: "eng-branch", isCrossRepository: false}' "$FAKE/gh/prs/o__app__34.json" >"$FAKE/gh/prs/o__app__34.json.tmp"
+    mv "$FAKE/gh/prs/o__app__34.json.tmp" "$FAKE/gh/prs/o__app__34.json"
+    printf '{"status":"pr","pr":"%s"}\n' "$FAKE_PR_URL" >"$DNW_TEAM_IO/result.json"
+    ;;
   handoff)
     printf '{"status":"handoff"}\n' >"$DNW_TEAM_IO/result.json"
     [ -n "${FAKE_NO_HANDOFF_MD:-}" ] || printf 'commit: abc123\n' >"$DNW_TEAM_IO/HANDOFF.md"
@@ -274,7 +288,7 @@ echo "$id"
 EOF
 chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/addcomment"
 
-BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine","chief_answers":false,"eng_env":["FAKE*"]}'
+BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine","chief_answers":false,"eng_env":["FAKE*"],"allow_unsandboxed_checks":true}'
 N=0
 T="" ERR="" RC=0
 
@@ -295,7 +309,8 @@ new_env() {
   N=$((N + 1))
   T="$TMP/e$N"
   mkdir -p "$T/home" "$T/cfg" "$T/state" "$T/bin" "$T/tmp" "$T/fake/seed" "$T/fake/remotes" \
-    "$T/fake/gh/issues" "$T/fake/gh/events" "$T/fake/gh/prs" "$T/fake/gh/contents" "$T/fake/claude/calls"
+    "$T/fake/gh/issues" "$T/fake/gh/events" "$T/fake/gh/prs" "$T/fake/gh/contents" "$T/fake/claude/calls" "$T/fake/checker"
+  cp "$REPO/tests/fixtures/fleet-comment-check/"* "$T/fake/checker/"
   : >"$T/fake/gh/calls.log"
   : >"$T/fake/gh/comments.log"
   cp "$REPO/bin/team-dispatch" "$REPO/bin/team-lib.sh" "$T/bin/"

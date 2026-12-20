@@ -42,7 +42,7 @@ fx_new_env
 mkdir -p "$TEAM_STATE_DIR/gitcfg"
 printf 'core.hookspath=/tmp/x\n' >"$(baseline)"
 fx_run
-check "a leftover baseline file changes nothing" eq "$(rec $KEY '.status')" pr
+check "a leftover baseline file changes nothing" eq "$(nclaude)" 1
 
 for entry in 'core.hooksPath /tmp/hooks' 'core.sshCommand /tmp/ssh' 'filter.x.clean /tmp/clean' 'diff.x.textconv /tmp/tc' 'alias.st /tmp/a' 'credential.helper /tmp/h' 'include.path /tmp/inc' 'url.https://evil/.insteadOf https://github.com/' 'remote.origin.pushurl /tmp/evil.git' 'remote.evil.url /tmp/evil.git' 'remote.origin.fetch +refs/heads/*:refs/remotes/evil/*'; do
   fx_new_env
