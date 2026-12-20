@@ -3,7 +3,13 @@ set -uo pipefail
 
 INPUT=$(cat)
 grep_drain() { local r; grep "$@"; r=$?; cat >/dev/null; return "$r"; }
-FILE=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty')
+guard_log() { . "$(dirname "$0")/guard-log.sh" 2>/dev/null || { echo "guard-log: helper missing, not logging" >&2; return 0; }; guard_log "$@"; }
+ask() {
+  guard_log protect-lint-config "$2" ask "${FILE:-}" ""
+  jq -nc --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:$r}}'
+  exit 0
+}
+FILE=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty') || ask "protect-lint-config: could not parse the hook input, prompting." parse-failed
 [ -n "$FILE" ] || exit 0
 BASE=$(basename "$FILE")
 
@@ -24,7 +30,9 @@ is_plain_config() {
 }
 
 matches_or_errors() {
-  edit_text | grep_drain -q "$@"
+  local text
+  text=$(edit_text) || return 0
+  printf '%s' "$text" | grep_drain -q "$@"
   [ "$?" -ne 1 ]
 }
 
@@ -46,6 +54,5 @@ needs_ask() {
 }
 
 needs_ask || exit 0
-guard_log() { . "$(dirname "$0")/guard-log.sh" 2>/dev/null || { echo "guard-log: helper missing, not logging" >&2; return 0; }; guard_log "$@"; }
 guard_log protect-lint-config lint-config ask "$FILE" "$(printf '%s' "$INPUT" | jq -r '.cwd // empty')"
 jq -n '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"ask",permissionDecisionReason:"lint/type config change: fix the code instead, or confirm"}}'

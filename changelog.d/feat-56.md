@@ -1,1 +1,1 @@
-Add `team_read_trusted` and `team_git_trusted` to `team-lib.sh`, and read the chief-answer `CLAUDE.md` from GitHub by sha instead of the local clone, so an engineer that rewrites refs or git config in the shared clone cannot change what the host reads or runs.
+Add `team_read_trusted`, `team_git_trusted` and `team_git_seed` (plus the `team_identity` config key) to `team-lib.sh`, and read the chief-answer `CLAUDE.md` from GitHub by sha instead of the local clone, so an engineer that rewrites refs or git config in the shared clone cannot change what the host reads or runs.

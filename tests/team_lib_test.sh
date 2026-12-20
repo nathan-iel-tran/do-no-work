@@ -175,6 +175,26 @@ reject "security history_commits too large" "$(patch '.security = {history_commi
 load_ok "$(patch '.security = {semgrep_rules: "~/rules/semgrep"}')"
 check "security semgrep_rules accepts a tilde path" jq -e '.security.semgrep_rules | startswith("~/")' <<<"$TEAM_CFG"
 
+echo "-- team_config_load: team_identity"
+load_ok "$MIN"
+check "team_identity is unset by default" rc_is 1 team_cfg .team_identity
+load_ok "$(patch '.team_identity = {name: "Team Bot", email: "bot@example.com"}')"
+check "team_identity name applies" eq "$(team_cfg .team_identity.name)" "Team Bot"
+check "team_identity email applies" eq "$(team_cfg .team_identity.email)" "bot@example.com"
+reject "team_identity email missing" "$(patch '.team_identity = {name: "Bot"}')" "team_identity.email is required"
+reject "team_identity name missing" "$(patch '.team_identity = {email: "b@e.com"}')" "team_identity.name is required"
+reject "team_identity unknown key" "$(patch '.team_identity = {name: "B", email: "b@e.com", x: 1}')" "team_identity.x is not a known key"
+reject "team_identity as string" "$(patch '.team_identity = "bot"')" "team_identity must be an object"
+reject "team_identity as null" "$(patch '.team_identity = null')" "team_identity must be an object"
+reject "team_identity as array" "$(patch '.team_identity = []')" "team_identity must be an object"
+reject "team_identity name number" "$(patch '.team_identity = {name: 1, email: "b@e.com"}')" "team_identity.name"
+reject "team_identity name empty" "$(patch '.team_identity = {name: "", email: "b@e.com"}')" "team_identity.name"
+reject "team_identity name angle" "$(patch '.team_identity = {name: "A<B", email: "b@e.com"}')" "team_identity.name"
+reject "team_identity name padded" "$(patch '.team_identity = {name: " A", email: "b@e.com"}')" "team_identity.name"
+reject "team_identity name newline" "$(patch '.team_identity = {name: "A\nB", email: "b@e.com"}')" "team_identity.name"
+reject "team_identity email without at" "$(patch '.team_identity = {name: "B", email: "bot"}')" "team_identity.email"
+reject "team_identity email angle" "$(patch '.team_identity = {name: "B", email: "b@e.com>"}')" "team_identity.email"
+
 echo "-- team_config_load: missing file"
 rm -f "$TEAM_CONFIG_DIR/config.json"
 run team_config_load
@@ -710,12 +730,13 @@ cat >"$FB/gh" <<'EOF'
 echo "$*" >>"$FGH/calls"
 if [ -f "$FGH/fail" ]; then
   cat "$FGH/fail" >&2
+  echo '{"message":"API error body","status":"502"}'
   exit 1
 fi
 a=""
 for x in "$@"; do case "$x" in repos/*) a="$x" ;; esac; done
 case "$a" in
-  repos/*/commits/HEAD) cat "$FGH/sha" ;;
+  repos/*/commits/main) cat "$FGH/sha" ;;
   repos/*/commits/*)
     c="${a##*/}"
     if [ -d "$FGH/contents/$c" ]; then echo "$c"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
@@ -727,10 +748,12 @@ case "$a" in
     f="$FGH/contents/$ref/$(printf '%s' "$p" | tr / _)"
     if [ ! -f "$f" ]; then
       echo "gh: Not Found (HTTP 404)" >&2
+      echo '{"message":"Not Found","status":"404"}'
       exit 1
     fi
     cat "$f"
     ;;
+  repos/*/*) cat "$FGH/branch" ;;
   *) echo "fake gh: unhandled: $*" >&2; exit 99 ;;
 esac
 EOF
@@ -740,6 +763,7 @@ OLDPATH="$PATH"
 SHA1=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 SHA2=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 echo "$SHA1" >"$FGH/sha"
+echo main >"$FGH/branch"
 mkdir -p "$FGH/contents/$SHA1" "$FGH/contents/$SHA2"
 printf 'rules one\nsecond line\n' >"$FGH/contents/$SHA1/CLAUDE.md"
 printf 'other rules\n' >"$FGH/contents/$SHA2/CLAUDE.md"
@@ -755,13 +779,15 @@ fgh_reset
 run team_read_trusted o/r CLAUDE.md
 check "read: decodes the default-branch file" eq "$OUT" $'rules one\nsecond line'
 check "read: exits 0" eq "$RC" 0
-check "read: resolves the sha through gh api" has "$(fgh_calls)" "api repos/o/r/commits/HEAD"
+check "read: resolves the default branch first" has "$(fgh_calls)" "api repos/o/r --jq .default_branch"
+check "read: resolves that branch's commit" has "$(fgh_calls)" "api repos/o/r/commits/main --jq .sha"
+check "read: never resolves through commits/HEAD" lacks "$(fgh_calls)" "commits/HEAD"
 check "read: asks for the raw media type" has "$(fgh_calls)" "Accept: application/vnd.github.raw+json"
 check "read: reads contents at that sha" has "$(fgh_calls)" "repos/o/r/contents/CLAUDE.md?ref=$SHA1"
 fgh_reset
 run team_read_trusted o/r CLAUDE.md "$SHA2"
 check "read: an explicit sha is read as given" eq "$OUT" "other rules"
-check "read: an explicit sha skips the resolve call" lacks "$(fgh_calls)" "commits/HEAD"
+check "read: an explicit sha skips the resolve calls" lacks "$(fgh_calls)" "default_branch"
 fgh_reset
 run team_read_trusted o/r .claude/team.json "$SHA1"
 check "read: a nested path is requested by path" has "$(fgh_calls)" "contents/.claude/team.json?ref=$SHA1"
@@ -771,6 +797,7 @@ echo "gh: HTTP 502 Bad Gateway" >"$FGH/fail"
 run team_read_trusted o/r CLAUDE.md
 check "read: an API error fails" eq "$RC" 1
 check "read: an API error prints no content" eq "$OUT" ""
+check "read: an API error body never reaches stdout" lacks "$OUT" "API error body"
 check "read: an API error is reported" has "$ERR" "502"
 check "read: the local clone's file is never used" lacks "$OUT$ERR" LOCAL-CLONE-RULES
 fgh_reset
@@ -781,6 +808,7 @@ fgh_reset
 run team_read_trusted o/r CLAUDE.md
 check "read: a missing file is exit 3" eq "$RC" 3
 check "read: a missing file prints nothing" eq "$OUT" ""
+check "read: a 404 body never reaches stdout" lacks "$OUT" "Not Found"
 check "read: a missing file says missing" has "$ERR" "missing"
 printf 'rules one\nsecond line\n' >"$FGH/contents/$SHA1/CLAUDE.md"
 fgh_reset
@@ -796,6 +824,24 @@ check "read: a garbage resolved sha reads nothing" lacks "$(fgh_calls)" "content
 run team_read_trusted o/r CLAUDE.md
 check "read: an empty resolved sha fails" eq "$RC" 1
 echo "$SHA1" >"$FGH/sha"
+fgh_reset
+echo "../evil" >"$FGH/branch"
+run team_read_trusted o/r CLAUDE.md
+check "read: a bad default branch name fails" eq "$RC" 1
+check "read: a bad default branch name reads nothing" lacks "$(fgh_calls)" "commits/"
+echo "-x" >"$FGH/branch"
+run team_read_trusted o/r CLAUDE.md
+check "read: a dash-led branch name fails" eq "$RC" 1
+echo main >"$FGH/branch"
+fgh_reset
+head -c 1048577 /dev/zero | tr '\0' x >"$FGH/contents/$SHA1/big.txt"
+run team_read_trusted o/r big.txt "$SHA1"
+check "read: a download over the cap fails" eq "$RC" 1
+check "read: a download over the cap prints nothing" eq "$OUT" ""
+check "read: the cap is reported" has "$ERR" "larger than"
+head -c 1048576 /dev/zero | tr '\0' x >"$FGH/contents/$SHA1/big.txt"
+run team_read_trusted o/r big.txt "$SHA1"
+check "read: a download exactly at the cap is read" eq "$RC" 0
 fgh_reset
 check "read: a path with .. is refused" rc_is 2 team_read_trusted o/r ../etc/passwd "$SHA1"
 check "read: an absolute path is refused" rc_is 2 team_read_trusted o/r /CLAUDE.md "$SHA1"
@@ -982,6 +1028,18 @@ check "refuse: a nested repo under the work tree exits 1" eq "$RC" 1
 check "refuse: a nested repo says nested" has "$ERR" "nested repository"
 check "refuse: the nested repo's filter never ran through checkout" test ! -e "$TMP/canary"
 check "refuse: the nested repo never reached checkout" lacks "$(gcalls)" "[checkout]"
+d="$TMP/host/upper"
+mk_repo "$d"
+mkdir -p "$d/sub/.GIT"
+run team_git_trusted -C "$d" status
+check "refuse: a nested .GIT is refused as a nested repository" has "$ERR" "nested repository"
+d="$TMP/host/we[ir]d*dir"
+mk_repo "$d"
+greset
+run team_git_trusted -C "$d" status
+check "a repo under a path with glob characters is not refused" eq "$RC" 0
+check "the submodule-ignoring layer is on every call" has "$(gcalls)" "diff.ignoreSubmodules=all"
+check "recursion into submodules is off on every call" has "$(gcalls)" "submodule.recurse=false"
 d="$TMP/host/headlink"
 mk_repo "$d"
 mv "$d/.git/HEAD" "$TMP/host/realhead"
@@ -1092,6 +1150,123 @@ net_bad "push of main"  push -C "$HG" push "$GH_URL" refs/heads/main
 net_bad "push of a dotdot ref" push -C "$HG" push "$GH_URL" refs/heads/team/../main
 net_ok "push of a team ref with the same name on both sides" -C "$HG" push "$GH_URL" refs/heads/team/k:refs/heads/team/k
 net_ok "push of a proof ref" -C "$HG" push "$GH_URL" refs/heads/team-proof/k
+echo "-- team_git_seed"
+SR="$TMP/seed"
+mkdir -p "$SR" "$TEAM_STATE_DIR/repos/o"
+"$REAL_GIT" init -q -b main "$SR/work"
+printf 'v1\n' >"$SR/work/f.txt"
+"$REAL_GIT" -C "$SR/work" add f.txt
+"$REAL_GIT" -C "$SR/work" -c user.name=t -c user.email=t@example.com commit -q -m one
+"$REAL_GIT" clone -q --bare "$SR/work" "$SR/remote.git"
+SC="$TEAM_STATE_DIR/repos/o/s"
+"$REAL_GIT" clone -q "$SR/remote.git" "$SC"
+printf 'v2\n' >"$SR/work/f.txt"
+"$REAL_GIT" -C "$SR/work" -c user.name=t -c user.email=t@example.com commit -q -am two
+"$REAL_GIT" -C "$SR/remote.git" fetch -q "$SR/work" main:main
+"$REAL_GIT" -C "$SC" fetch -q origin
+"$REAL_GIT" -C "$SC" remote set-url origin https://github.com/o/s.git
+BASE="$("$REAL_GIT" -C "$SC" rev-parse refs/remotes/origin/main)"
+STALE="$("$REAL_GIT" -C "$SC" rev-parse refs/heads/main)"
+CSUM="$(cksum <"$SC/.git/config")"
+mkdir -p "$SC/.git/hooks"
+printf '#!/bin/bash\ntouch "%s/canary"\n' "$TMP" >"$SC/.git/hooks/post-checkout"
+chmod +x "$SC/.git/hooks/post-checkout"
+D1="$RR/k2/work"
+greset
+rm -f "$TMP/canary"
+run team_git_seed o/s "$BASE" "$D1" "Team Bot" bot@example.com
+GC="$(gcalls)"
+check "seed: succeeds into a new directory" eq "$RC" 0
+check "seed: the base is newer than the cache's local branch" test "$BASE" != "$STALE"
+check "seed: checks out the base sha detached" eq "$("$REAL_GIT" -C "$D1" rev-parse HEAD)" "$BASE"
+check "seed: the file is checked out" eq "$(cat "$D1/f.txt")" v2
+check "seed: user.name is the identity" eq "$("$REAL_GIT" -C "$D1" config --local user.name)" "Team Bot"
+check "seed: user.email is the identity" eq "$("$REAL_GIT" -C "$D1" config --local user.email)" bot@example.com
+check "seed: origin is the GitHub URL" eq "$("$REAL_GIT" -C "$D1" config --local remote.origin.url)" https://github.com/o/s.git
+check "seed: the only fetch refspec is the default" eq "$("$REAL_GIT" -C "$D1" config --local --get-all remote.origin.fetch)" '+refs/heads/*:refs/remotes/origin/*'
+check "seed: no cache path is left in the config" lacks "$(cat "$D1/.git/config")" "$SC"
+check "seed: no alternates" test ! -e "$D1/.git/objects/info/alternates"
+check "seed: no FETCH_HEAD" test ! -e "$D1/.git/FETCH_HEAD"
+check "seed: the cache path is nowhere under .git" eq "$(grep -rlF "$SC" "$D1/.git" | wc -l | tr -d ' ')" 0
+check "seed: no reflog is kept" eq "$(find "$D1/.git/logs" -type f 2>/dev/null | wc -l | tr -d ' ')" 0
+check "seed: no object is hardlinked from the cache" eq "$(find "$D1/.git/objects" -type f -links +1 | wc -l | tr -d ' ')" 0
+check "seed: no hooks are copied" eq "$(ls "$D1/.git/hooks" 2>/dev/null | wc -l | tr -d ' ')" 0
+check "seed: the cache's hook never ran" test ! -e "$TMP/canary"
+check "seed: protocol.file.allow is not left in the clone" eq "$("$REAL_GIT" -C "$D1" config --local --get protocol.file.allow || echo unset)" unset
+check "seed: the cache's config is unchanged" eq "$(cksum <"$SC/.git/config")" "$CSUM"
+check "seed: the cache is fetched, never cloned" has "$GC" "[fetch]"
+check "seed: no clone is run" lacks "$GC" "[clone]"
+check "seed: the fetch writes no FETCH_HEAD" has "$GC" "[--no-write-fetch-head]"
+check "seed: allow=always is only on the fetch" eq "$(grep '=always' "$FGH/git.calls" | grep -vc '\[fetch\]' || true)" 0
+check "seed: every git call is scrubbed" eq "$(grep -c '^envGIT_CONFIG_GLOBAL=/dev/null' "$FGH/git.calls")" "$(grep -c '^argv' "$FGH/git.calls")"
+seed_bad() {
+  local name="$1" want="$2"
+  shift 2
+  greset
+  run team_git_seed "$@"
+  check "seed: $name exits 1" eq "$RC" 1
+  check "seed: $name says $want" has "$ERR" "$want"
+  check "seed: $name fetched nothing" lacks "$(gcalls)" "[fetch]"
+}
+seed_bad "a non-empty target" "is not empty" o/s "$BASE" "$D1" "Team Bot" bot@example.com
+mkdir -p "$RR/k3/work"
+printf x >"$RR/k3/work/stray"
+seed_bad "a target with a stray file" "is not empty" o/s "$BASE" "$RR/k3/work" "Team Bot" bot@example.com
+check "seed: the stray file is left alone" eq "$(cat "$RR/k3/work/stray")" x
+mkdir -p "$RR/k4/work"
+ln -s "$RR/k4/work" "$RR/k4/link"
+seed_bad "a symlink target" "is a symlink" o/s "$BASE" "$RR/k4/link" "Team Bot" bot@example.com
+ln -s "$RR/k4" "$RR/k4p"
+seed_bad "a symlink target with a trailing slash" "is a symlink" o/s "$BASE" "$RR/k4/link/" "Team Bot" bot@example.com
+seed_bad "a target outside the state dir" "outside the state dir" o/s "$BASE" "$TMP/elsewhere/work" "Team Bot" bot@example.com
+seed_bad "a relative target" "outside the state dir" o/s "$BASE" "runs/k/work" "Team Bot" bot@example.com
+seed_bad "a target with a dot-dot component" "outside the state dir" o/s "$BASE" "$RR/k4/../k4/new" "Team Bot" bot@example.com
+ln -s "$TEAM_STATE_DIR" "$TMP/statelink2"
+REALSTATE="$TEAM_STATE_DIR"
+TEAM_STATE_DIR="$TMP/statelink2"
+seed_bad "a target spelled through a symlinked state dir" "outside the state dir" o/s "$BASE" "$REALSTATE/runs/k4/work" "Team Bot" bot@example.com
+TEAM_STATE_DIR="$REALSTATE"
+seed_bad "a symlinked parent" "symlinked parent" o/s "$BASE" "$RR/k4p/new" "Team Bot" bot@example.com
+mkdir -p "$RR/k5/work"
+_team_mounts() { echo "tmpfs on $(cd "$RR/k5/work" && pwd -P) type tmpfs (rw)"; }
+seed_bad "a mounted target" "is mounted" o/s "$BASE" "$RR/k5/work" "Team Bot" bot@example.com
+check "seed: a mounted target stays empty" eq "$(ls -A "$RR/k5/work" | wc -l | tr -d ' ')" 0
+# shellcheck source=../bin/team-lib.sh
+. "$LIB"
+ln -s "$D1" "$TEAM_STATE_DIR/repos/o/c"
+seed_bad "a cache inside a run directory" "run directory" o/c "$BASE" "$RR/k6/work" "Team Bot" bot@example.com
+seed_bad "a missing cache" "no cache" o/none "$BASE" "$RR/k6/work" "Team Bot" bot@example.com
+run team_git_seed o/s "$SHA2" "$RR/k7/work" "Team Bot" bot@example.com
+check "seed: an unknown sha exits 1" eq "$RC" 1
+check "seed: an unknown sha is not reachable" has "$ERR" "not reachable"
+"$REAL_GIT" clone -q "$SR/remote.git" "$TEAM_STATE_DIR/repos/o/u"
+"$REAL_GIT" -C "$TEAM_STATE_DIR/repos/o/u" remote set-url origin https://github.com/o/u.git
+"$REAL_GIT" -C "$TEAM_STATE_DIR/repos/o/u" config core.fsmonitor "$TMP/canary.sh"
+rm -f "$TMP/canary"
+seed_bad "a cache with an unsafe config" "unsafe local config" o/u "$BASE" "$RR/k8/work" "Team Bot" bot@example.com
+check "seed: the unsafe cache's fsmonitor never ran" test ! -e "$TMP/canary"
+"$REAL_GIT" -C "$SC" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m "local only"
+LOCALONLY="$("$REAL_GIT" -C "$SC" rev-parse HEAD)"
+greset
+run team_git_seed o/s "$BASE" "$RR/k10/work" "Team Bot" bot@example.com
+check "seed: a local-only commit on the cache's HEAD does not break seeding" eq "$RC" 0
+check "seed: the local-only commit is not copied" eq "$("$REAL_GIT" -C "$RR/k10/work" cat-file -t "$LOCALONLY" 2>&1 | grep -c commit || true)" 0
+seed_bad_args() {
+  local name="$1"
+  shift
+  run team_git_seed "$@"
+  check "seed: $name is a usage error" eq "$RC" 2
+}
+seed_bad_args "a branch name instead of a sha" o/s main "$RR/k9/work" "Team Bot" bot@example.com
+seed_bad_args "an empty name" o/s "$BASE" "$RR/k9/work" "" bot@example.com
+seed_bad_args "a name with a newline" o/s "$BASE" "$RR/k9/work" $'A\nB' bot@example.com
+seed_bad_args "a name with angle brackets" o/s "$BASE" "$RR/k9/work" "A<B" bot@example.com
+seed_bad_args "a padded name" o/s "$BASE" "$RR/k9/work" " A" bot@example.com
+seed_bad_args "an email without an at sign" o/s "$BASE" "$RR/k9/work" "Team Bot" bot
+seed_bad_args "an email with a newline" o/s "$BASE" "$RR/k9/work" "Team Bot" $'b@e.com\n[core]'
+seed_bad_args "an empty email" o/s "$BASE" "$RR/k9/work" "Team Bot" ""
+check "seed: a rejected identity creates nothing" test ! -e "$RR/k9"
+
 export PATH="$OLDPATH"
 
 echo "-- sourcing"

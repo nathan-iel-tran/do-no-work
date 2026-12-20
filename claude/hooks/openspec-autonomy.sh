@@ -3,7 +3,7 @@
 set -uo pipefail
 
 input=$(cat)
-{ IFS= read -r cwd; IFS= read -r -d '' cmd; } < <(jq -r '(.cwd // ""), (.tool_input.command // "")' <<<"$input" 2>/dev/null)
+{ IFS= read -r cwd; IFS= read -r -d '' cmd; } < <(printf '%s' "$input" | jq -r '(.cwd // ""), (.tool_input.command // "")' 2>/dev/null)
 cmd=${cmd%"${cmd##*[!$'\n']}"}
 [ -n "$cmd" ] && [ -n "$cwd" ] || exit 0
 
@@ -59,11 +59,14 @@ case "${cmd//&&/}" in *'&'*) exit 0 ;; esac
 [[ $cmd =~ --(upload-pack|receive-pack|exec|output)([=[:space:]]|$) ]] && exit 0
 allow='^(cd [^[:space:]]+|git (add|commit|rebase|fetch|pull|switch|checkout|branch|worktree|status|log|diff|show|stash|push)|gh pr (create|view|edit|checks|list|comment|diff)|openspec|npm (test|ci|run (test|lint|build|typecheck))|pytest|uv run (pytest|ruff)|go (test|vet|build)|make (test|lint))([[:space:]]|$)'
 segs=${cmd//&&/$'\n'}; segs=${segs//;/$'\n'}
+checked=0
 while IFS= read -r seg; do
   seg="${seg#"${seg%%[![:space:]]*}"}"
   [ -z "$seg" ] && continue
   [[ $seg =~ $allow ]] || exit 0
-done <<<"$segs"
+  checked=$((checked + 1))
+done < <(printf '%s\n' "$segs")
+[ "$checked" -gt 0 ] || exit 0
 
 printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"openspec-autonomy: OpenSpec repo, reversible command"}}\n'
 exit 0
