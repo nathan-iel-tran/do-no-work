@@ -60,7 +60,7 @@ Repo list format: [`examples/fleet.txt`](../examples/fleet.txt). Details: [`flee
 - a `protect-main` ruleset
 
 ```bash
-BOOTSTRAP_CHECKS="test (ubuntu-latest),gitleaks" repo-bootstrap owner/repo --public
+BOOTSTRAP_CHECKS="test (ubuntu-latest),public-safety,gitleaks" repo-bootstrap owner/repo --public
 ```
 
 - Idempotent. `--dry-run` prints the calls without making them.

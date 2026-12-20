@@ -69,7 +69,7 @@ The chief SHALL, when the owner asks for a new kind of bot or role, or the same 
 - **THEN** the guard denies each
 
 ### Requirement: Drafted roles use the team's role checks
-`team-mechanic build` SHALL check the drafted `examples/team/roles/<name>.json` with the same role checks `team_config_load` applies to `roles` in `config.json`, holding no validation rules of its own, with `agent` the name of the agent file without `.md`. It SHALL also require the role's `agent` to equal the role's own name (never another role's agent), and the agent file's frontmatter to hold only the single-line keys `name`, `description`, `tools`, `model` and `memory`, with exactly one non-empty single-line `tools:` (a missing, empty or list-form `tools:`, a `hooks:` or `permissionMode:` key, or any other key is refused). It SHALL exit 1 with the problems and open no pull request when an entry fails them.
+`team-mechanic build` SHALL check the drafted `examples/team/roles/<name>.json` with the same role checks `team_config_load` applies to `roles` in `config.json`, holding no validation rules of its own, with `agent` the name of the agent file without `.md`. It SHALL also require the role's `agent` to equal the role's own name (never another role's agent), and the agent file's frontmatter to hold only the single-line keys `name`, `description`, `tools`, `model` and `memory`, with exactly one `name: <role>` and exactly one non-empty single-line `tools:` (a `name` that is not the role's own, a missing, empty or list-form `tools:`, a `hooks:` or `permissionMode:` key, or any other key is refused). It SHALL exit 1 with the problems and open no pull request when an entry fails them.
 
 #### Scenario: Forbidden tool in a role
 - **WHEN** the mechanic drafts a role listing `Bash(gh api:*)` in `allowed_tools`
@@ -80,7 +80,7 @@ The chief SHALL, when the owner asks for a new kind of bot or role, or the same 
 - **THEN** the build exits 1 and opens no pull request
 
 #### Scenario: Frontmatter that adds power
-- **WHEN** the drafted agent file has no `tools:`, a list-form `tools:`, or a `hooks:` or `permissionMode:` key
+- **WHEN** the drafted agent file is named `mechanic`, `chief` or another role, or has no `tools:`, a list-form `tools:`, or a `hooks:` or `permissionMode:` key
 - **THEN** the build exits 1 and opens no pull request
 
 #### Scenario: Entry loads as team config
@@ -95,7 +95,7 @@ The chief SHALL, when the owner asks for a new kind of bot or role, or the same 
 - **THEN** the next run, detached or not, exits 3 saying the previous run did not finish and how to clean up, and creates nothing
 
 ### Requirement: Model-written code cannot plant host-run code
-Model-written tests SHALL run in a sandbox that cannot write the worktree's `.git` file, cannot write anywhere except the worktree and a private per-run temporary directory, and cannot reach host services: on Linux `/run` (and `/var/run` when it is its own directory) is an empty tmpfs, so the systemd user bus, the docker socket and the gpg and ssh agent sockets are unreachable; on macOS the `sandbox-exec` profile starts from `(deny default)`, allows no `mach-lookup`, and denies executing `launchctl`, `open` and `osascript`, and writes only under the realpath of the worktree and the private temporary directory (not `/private/tmp` or the user temp directory). The script SHALL record the gitfile and a checksum of the git config when it creates a worktree and, before every host git call and after every sandboxed or model run, compare them (and HEAD around a sandbox run), exiting 1 before any host git runs on a tree that differs. Host git SHALL run with hooks and fsmonitor disabled.
+Model-written tests SHALL run in a sandbox that cannot write the worktree's `.git` file, cannot write anywhere except the worktree and a private per-run temporary directory, and cannot reach host services: on Linux `/run` (and `/var/run` when it is its own directory) is an empty tmpfs, so the systemd user bus, the docker socket and the gpg and ssh agent sockets are unreachable; on macOS the `sandbox-exec` profile starts from `(deny default)`, allows no `mach-lookup`, and denies executing `launchctl`, `open` and `osascript`, and writes only under the realpath of the worktree and the private temporary directory (not `/private/tmp`, the user temp directory or `/dev/tty`), allows no `file-ioctl`, and runs in a new session with stdin from `/dev/null` so a test cannot inject keystrokes (TIOCSTI) into the caller's terminal. The script SHALL record the gitfile and a checksum of the git config when it creates a worktree and, before every host git call and after every sandboxed or model run, compare them (and HEAD around a sandbox run), exiting 1 before any host git runs on a tree that differs. Host git SHALL run with hooks and fsmonitor disabled.
 
 #### Scenario: Host services unreachable
 - **WHEN** a sandboxed test looks for `/run/user/<uid>/bus`, runs `launchctl submit`, `open` or `osascript`, writes to `/private/tmp` or the user temp directory, or writes through a hardlink to a file outside the worktree

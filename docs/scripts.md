@@ -71,7 +71,7 @@ Applies the fleet GitHub defaults to an existing repo, or sets up only the CI Cl
 - secret scanning and push protection, private vulnerability reporting, Dependabot alerts
 - the `REVIEWED` label and a `protect-main` ruleset
 
-Example: `BOOTSTRAP_CHECKS="test (ubuntu-latest),gitleaks" repo-bootstrap owner/repo --public`.
+Example: `BOOTSTRAP_CHECKS="test (ubuntu-latest),public-safety,gitleaks" repo-bootstrap owner/repo --public`.
 
 | Flag or env | Meaning |
 |---|---|

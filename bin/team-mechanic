@@ -198,7 +198,7 @@ real_dir() { (cd -P "$1" 2>/dev/null && pwd -P); }
 
 mac_profile() {
   local wt="$1" tmp="${SB_TMP:-$1}"
-  printf '(version 1)(deny default)(allow process-fork)(allow process-exec*)(deny process-exec* (literal "/bin/launchctl") (literal "/usr/bin/open") (literal "/usr/bin/osascript"))(allow signal (target self))(allow sysctl-read)(allow file-ioctl)(allow ipc-posix-shm*)(allow file-read*)(deny file-read* (subpath "%s/.config") (subpath "%s/.ssh") (subpath "%s/.gnupg") (subpath "%s/.claude") (subpath "%s/.aws"))(allow file-write* (subpath "%s") (subpath "%s") (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper"))(deny file-write* (literal "%s/.git") (subpath "%s/.git"))' "$HOME" "$HOME" "$HOME" "$HOME" "$HOME" "$wt" "$tmp" "$wt" "$wt"
+  printf '(version 1)(deny default)(allow process-fork)(allow process-exec*)(deny process-exec* (literal "/bin/launchctl") (literal "/usr/bin/open") (literal "/usr/bin/osascript"))(allow signal (target self))(allow sysctl-read)(allow ipc-posix-shm*)(allow file-read*)(deny file-read* (subpath "%s/.config") (subpath "%s/.ssh") (subpath "%s/.gnupg") (subpath "%s/.claude") (subpath "%s/.aws"))(allow file-write* (subpath "%s") (subpath "%s") (literal "/dev/null") (literal "/dev/dtracehelper"))(deny file-write* (literal "%s/.git") (subpath "%s/.git"))' "$HOME" "$HOME" "$HOME" "$HOME" "$HOME" "$wt" "$tmp" "$wt" "$wt"
 }
 
 sandbox_exec_run() {
@@ -207,7 +207,7 @@ sandbox_exec_run() {
   wt="$(real_dir "$dir")" || return 126
   tmp="$(mktemp -d "${IO:-${TMPDIR:-/tmp}}/sbtmp.XXXXXX")" || return 126
   tmp="$(real_dir "$tmp")" || return 126
-  (cd "$wt" && sandbox-exec -p "$(SB_TMP="$tmp" mac_profile "$wt")" env -i "PATH=$PATH" "HOME=$tmp" "TMPDIR=$tmp" TERM=dumb LANG=C "$@") || rc=$?
+  (cd "$wt" && perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' -- sandbox-exec -p "$(SB_TMP="$tmp" mac_profile "$wt")" env -i "PATH=$PATH" "HOME=$tmp" "TMPDIR=$tmp" TERM=dumb LANG=C "$@" </dev/null) || rc=$?
   rm -rf "$tmp"
   return "$rc"
 }
@@ -511,7 +511,7 @@ eng_tools() {
 AGENT_KEYS=" name description tools model memory "
 
 build_check_frontmatter() {
-  local agent="$1" fm line key ntools=0
+  local agent="$1" fm line key ntools=0 nname=0
   fm="$(awk 'NR == 1 { if ($0 != "---") bad = 1; next } /^---$/ { done = 1; exit } { print } END { if (bad || !done) exit 3 }' "$agent")" ||
     fail "the drafted agent file has no frontmatter between two --- lines; no PR"
   while IFS= read -r line; do
@@ -523,11 +523,16 @@ build_check_frontmatter() {
       *" $key "*) ;;
       *) fail "the drafted agent frontmatter sets '$key'; only name, description, tools, model and memory are allowed; no PR" ;;
     esac
+    if [ "$key" = name ]; then
+      nname=$((nname + 1))
+      [ "${line#name:}" = " $ROLE" ] || fail "the drafted agent frontmatter says '$(defang "$line" 60)'; it must be exactly 'name: $ROLE'; no PR"
+    fi
     if [ "$key" = tools ]; then
       ntools=$((ntools + 1))
       [ -n "$(printf '%s' "${line#tools:}" | tr -d '[:space:]')" ] || fail "the drafted agent frontmatter has an empty 'tools:' line; list the tools on that one line; no PR"
     fi
   done < <(printf '%s\n' "$fm")
+  [ "$nname" -eq 1 ] || fail "the drafted agent frontmatter needs exactly one 'name: $ROLE' line (found $nname); no PR"
   [ "$ntools" -eq 1 ] || fail "the drafted agent frontmatter needs exactly one single-line 'tools:' entry in its frontmatter (found $ntools); no PR"
 }
 

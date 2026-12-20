@@ -271,6 +271,10 @@ case "$mode" in
   hookskey) fm 'tools: Read' '' 'hooks: x' >claude/agents/"$role".md ;;
   permkey) fm 'tools: Read' '' 'permissionMode: bypassPermissions' >claude/agents/"$role".md ;;
   twotools) fm 'tools: Read' '' 'tools: Read' >claude/agents/"$role".md ;;
+  namemechanic) fm 'tools: Read' '' '' | sed 's/^name: .*/name: mechanic/' >claude/agents/"$role".md ;;
+  namechief) fm 'tools: Read' '' '' | sed 's/^name: .*/name: chief/' >claude/agents/"$role".md ;;
+  namemismatch) fm 'tools: Read' '' '' | sed 's/^name: .*/name: other-role/' >claude/agents/"$role".md ;;
+  nonamekey) fm 'tools: Read' '' '' | sed '/^name: /d' >claude/agents/"$role".md ;;
   nofm) printf 'name: %s\nbody\n' "$role" >claude/agents/"$role".md ;;
 esac
 rm -f claude/agents/"$role".md.bak
@@ -822,6 +826,13 @@ for m in notools listtools emptytools twotools nofm; do
   check "the frontmatter problem is reported ($m)" has "$ERR" "frontmatter"
   check "no PR for bad tools frontmatter ($m)" no_pr
 done
+for m in namemechanic namechief namemismatch nonamekey; do
+  reset "$m"
+  run build 'audits license files'
+  check "an agent file whose name is not the role ($m) exits 1" eq "$RC" 1
+  check "the name problem is reported ($m)" has "$ERR" "name"
+  check "no PR for a wrong agent name ($m)" no_pr
+done
 for m in hookskey permkey; do
   reset "$m"
   run build 'audits license files'
@@ -979,6 +990,13 @@ if command -v sandbox-exec >/dev/null 2>&1 && [ "$(uname)" = Darwin ]; then
   msb osascript -e "do shell script \"touch '$MD/osa'\""
   sleep 1
   check "a sandboxed test cannot run code through osascript" missing "$MD/osa"
+  check "the profile allows no ioctl and no /dev/tty write" bash -c '. "$1"; p="$(mac_profile /w/x)"; case "$p" in *file-ioctl*|*"/dev/tty"*) exit 1 ;; esac' _ "$BIN"
+  msb perl -e 'open(my $t, "+<", "/dev/tty") or exit 0; my $c = "Z"; my $r = ioctl($t, 0x80017472, $c); print defined($r) ? "INJECTED\n" : "no\n"'
+  check "a sandboxed test cannot inject keystrokes into a terminal (TIOCSTI)" bash -c '! grep -q INJECTED "$1"' _ "$MD/out"
+  OUTER_SID="$(perl -MPOSIX -e 'print POSIX::getsid(0)')"
+  msb perl -MPOSIX -e 'print POSIX::getsid(0), "\n"; print((-t STDIN) ? "tty\n" : "notty\n")'
+  check "a sandboxed test runs in a new session" bash -c '[ "$(sed -n 1p "$1")" != "$2" ]' _ "$MD/out" "$OUTER_SID"
+  check "a sandboxed test has no terminal on stdin" bash -c '[ "$(sed -n 2p "$1")" = notty ]' _ "$MD/out"
   msb bash -c "ln '$MD/priv/f' lnk && echo pwned >>lnk"
   check "a hardlink to a file outside the worktree cannot be written through" eq "$(cat "$MD/priv/f")" secret
 else

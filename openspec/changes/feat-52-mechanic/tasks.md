@@ -17,6 +17,8 @@
 
 - [x] 3.7 Security review fixes: `/run` hidden in bubblewrap, macOS `(deny default)` profile with realpath writes, `agent == role` and strict agent frontmatter, public-safety in its own job running the base script, protected files sent to `outside`, macOS temp-dir regression tests
 
+- [x] 3.8 Re-review fixes: no tty ioctl/write and a new session with null stdin in the macOS sandbox, exact `name: <role>` in drafted agents, `public-safety` in the `BOOTSTRAP_CHECKS` examples
+
 ## 4. Docs and release
 - [x] 4.1 README, `docs/team.md`, `docs/scripts.md`, `docs/hooks.md`, `docs/skills.md`, `docs/REFERENCE.md`
 - [x] 4.2 `changelog.d/feat-52.md`, TODO, PLAN current state
