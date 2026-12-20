@@ -86,7 +86,8 @@ check "seeding skips an edited engine file" "has 'skip \\(not overlayable\\): dr
 echo "-- doctor provenance staleness (temp repo copy)"
 cp_repo="$(mktemp -d)/repo"
 mkdir -p "$cp_repo"
-(cd "$REPO" && tar --exclude=.git -cf - .) | (cd "$cp_repo" && tar -xf -)
+(cd "$REPO" && tar --exclude=.git -cf "$cp_repo.tar" .)
+(cd "$cp_repo" && tar -xf "$cp_repo.tar")
 home3="$(mktemp -d)"
 ovp="$(mktemp -d)/ov"
 mkdir -p "$ovp/claude/commands"

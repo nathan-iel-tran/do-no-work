@@ -29,7 +29,8 @@ EOF
 
 copy_repo() {
   mkdir -p "$1"
-  (cd "$REPO" && git ls-files -co --exclude-standard | tar -cf - -T -) | tar -xf - -C "$1"
+  (cd "$REPO" && git ls-files -co --exclude-standard | tar -cf "$1.tar" -T -)
+  tar -xf "$1.tar" -C "$1"
 }
 
 build_template() {

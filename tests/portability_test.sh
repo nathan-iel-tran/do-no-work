@@ -29,6 +29,37 @@ fi
 scan "no grep -P in scripts, hooks or the settings example (BSD grep lacks it)" 'grep +-[a-zA-Z]*P'
 scan "no string compare on wc -l (BSD wc pads)" '"\$\(wc -l[^)]*\)" *!?= '
 scan "no escaped quotes inside \${var:-default} (bash 3.2 keeps the backslashes)" '\$\{[A-Za-z_]+:-[^}]*\\"'
+TAR_PIPE='(^|[^|])\|[^|]*(^|[[:space:](])tar +(([^|]* )?-[a-zA-Z]*x[a-zA-Z]*|[a-zA-Z]*x[a-zA-Z]*)( |$|\))'
+tar_pipe_fixture() {
+  local line="$1" want="$2" got=no
+  printf '%s\n' "$line" | grep -Eq -- "$TAR_PIPE" && got=yes
+  if [ "$got" = "$want" ]; then
+    echo "ok   tar pipe scan: $want for: $line"
+  else
+    echo "FAIL tar pipe scan: wanted $want, got $got for: $line"
+    fail=1
+  fi
+}
+tar_pipe_fixture '(cd "$s" && tar -cf - .) | (cd "$d" && tar -xf -)' yes
+tar_pipe_fixture 'tar -cf - . | (cd "$d" && tar xf -)' yes
+tar_pipe_fixture 'git archive HEAD | tar -x -C "$d"' yes
+tar_pipe_fixture 'git archive HEAD | tar -C "$d" -xf -' yes
+tar_pipe_fixture 'cat a.tar | tar xzf -' yes
+tar_pipe_fixture 'tar --exclude=.git -cf "$d/a.tar" .' no
+tar_pipe_fixture 'tar --exclude .git --exclude node_modules -cf "$d/a.tar" .' no
+tar_pipe_fixture 'build || tar -xf "$d/a.tar"' no
+tar_pipe_fixture 'tar -cf "$d/a.tar" -T - && tar -xf "$d/a.tar" -C "$o"' no
+tar_pipe_fixture 'git ls-files | tar -cf "$d/a.tar" -T -' no
+
+tar_hits=$(git ls-files bin scripts tests install.sh claude/hooks | grep -v '^tests/portability_test.sh$' |
+  xargs grep -nE -- "$TAR_PIPE" 2>/dev/null || true)
+if [ -n "$tar_hits" ]; then
+  echo "FAIL no tar | tar copy (the extractor stops at the end marker and the creator dies of a broken pipe; archive to a file)"
+  printf '%s\n' "$tar_hits" | sed 's/^/     /'
+  fail=1
+else
+  echo "ok   no tar | tar copy in bin, scripts, tests, install.sh or hooks"
+fi
 
 bre_hits=""
 for f in $(git ls-files 'claude/hooks/*.sh' 'bin/*' install.sh); do
