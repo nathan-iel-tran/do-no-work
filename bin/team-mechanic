@@ -198,7 +198,7 @@ real_dir() { (cd -P "$1" 2>/dev/null && pwd -P); }
 
 mac_profile() {
   local wt="$1" tmp="${SB_TMP:-$1}"
-  printf '(version 1)(allow default)(deny network*)(deny file-write*)(allow file-write* (subpath "%s") (subpath "%s") (literal "/dev/null"))(deny file-write* (literal "%s/.git") (subpath "%s/.git"))(deny file-read* (subpath "%s/.config") (subpath "%s/.ssh") (subpath "%s/.gnupg") (subpath "%s/.claude") (subpath "%s/.aws"))(allow file-read* (subpath "%s"))' "$wt" "$tmp" "$wt" "$wt" "$HOME" "$HOME" "$HOME" "$HOME" "$HOME" "$wt"
+  printf '(version 1)(deny default)(allow process-fork)(allow process-exec*)(deny process-exec* (literal "/bin/launchctl") (literal "/usr/bin/open") (literal "/usr/bin/osascript"))(allow signal (target self))(allow sysctl-read)(allow file-ioctl)(allow ipc-posix-shm*)(allow file-read*)(deny file-read* (subpath "%s/.config") (subpath "%s/.ssh") (subpath "%s/.gnupg") (subpath "%s/.claude") (subpath "%s/.aws"))(allow file-write* (subpath "%s") (subpath "%s") (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper"))(deny file-write* (literal "%s/.git") (subpath "%s/.git"))' "$HOME" "$HOME" "$HOME" "$HOME" "$HOME" "$wt" "$tmp" "$wt" "$wt"
 }
 
 sandbox_exec_run() {
@@ -217,9 +217,11 @@ sandboxed() {
   shift
   kind="$(sandbox_kind)" || return 126
   local envp=(env -i "PATH=$PATH" HOME=/tmp TMPDIR=/tmp TERM=dumb LANG=C) gitro=()
+  local varrun=()
   [ ! -e "$dir/.git" ] || gitro=(--ro-bind "$dir/.git" "$dir/.git")
+  { [ ! -d /var/run ] || [ -L /var/run ]; } || varrun=(--tmpfs /var/run)
   case "$kind" in
-    bwrap) bwrap --unshare-all --die-with-parent --new-session --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs "$HOME" --bind "$dir" "$dir" ${gitro[@]+"${gitro[@]}"} --chdir "$dir" "${envp[@]}" "$@" ;;
+    bwrap) bwrap --unshare-all --die-with-parent --new-session --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp --tmpfs "$HOME" --tmpfs /run ${varrun[@]+"${varrun[@]}"} --bind "$dir" "$dir" ${gitro[@]+"${gitro[@]}"} --chdir "$dir" "${envp[@]}" "$@" ;;
     sandbox-exec) sandbox_exec_run "$dir" "$@" ;;
     *) (cd "$dir" && $kind "${envp[@]}" "$@") ;;
   esac
@@ -506,8 +508,34 @@ eng_tools() {
   awk 'NR == 1 && /^---$/ { f = 1; next } f && /^---$/ { exit } f && /^tools:/ { sub(/^tools: */, ""); print }' "$1" | tr ',' '\n' | sed 's/^ *//; s/ *$//' | grep -v '^$' || :
 }
 
+AGENT_KEYS=" name description tools model memory "
+
+build_check_frontmatter() {
+  local agent="$1" fm line key ntools=0
+  fm="$(awk 'NR == 1 { if ($0 != "---") bad = 1; next } /^---$/ { done = 1; exit } { print } END { if (bad || !done) exit 3 }' "$agent")" ||
+    fail "the drafted agent file has no frontmatter between two --- lines; no PR"
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    printf '%s' "$line" | grep -Eq '^[A-Za-z][A-Za-z0-9_-]*:( |$)' ||
+      fail "the drafted agent frontmatter has a line that is not a single-line 'key: value' ($(defang "$line" 60)); lists and multi-line values are refused; no PR"
+    key="${line%%:*}"
+    case "$AGENT_KEYS" in
+      *" $key "*) ;;
+      *) fail "the drafted agent frontmatter sets '$key'; only name, description, tools, model and memory are allowed; no PR" ;;
+    esac
+    if [ "$key" = tools ]; then
+      ntools=$((ntools + 1))
+      [ -n "$(printf '%s' "${line#tools:}" | tr -d '[:space:]')" ] || fail "the drafted agent frontmatter has an empty 'tools:' line; list the tools on that one line; no PR"
+    fi
+  done < <(printf '%s\n' "$fm")
+  [ "$ntools" -eq 1 ] || fail "the drafted agent frontmatter needs exactly one single-line 'tools:' entry in its frontmatter (found $ntools); no PR"
+}
+
 build_check_grants() {
   local example="$1" agent="$2" eng t bad allowed=""
+  jq -e --arg r "$ROLE" '.roles[$r].agent == $r' "$example" >/dev/null 2>&1 ||
+    fail "the drafted role's agent must be $ROLE (its own agent file), not another role's agent; no PR"
+  build_check_frontmatter "$agent"
   eng="$(eng_tools "$WT/claude/agents/eng.md")"
   [ -n "$eng" ] || fail "cannot read the tools of claude/agents/eng.md, so the drafted grants cannot be compared; no PR"
   jq -e '.roles | all(.[]; has("mcp_servers") | not)' "$example" >/dev/null 2>&1 ||
@@ -622,9 +650,18 @@ repair_report() {
   printf '%s\n' "$report"
 }
 
+repair_protected_changes() {
+  local path
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    if team_mechanic_protected "$path"; then printf '%s\n' "$path"; fi
+  done < <(changed_paths)
+}
+
 repair_outside() {
   local hash="$1" status="$2" reason report msg
-  reason="$(defang "$(jq -r '.reason // "no reason given"' "$IO/result.json")" 200)"
+  reason="${3:-}"
+  [ -n "$reason" ] || reason="$(defang "$(jq -r '.reason // "no reason given"' "$IO/result.json")" 200)"
   report="$(repair_report "$hash")" || exit 1
   msg="mechanic: failing runs have a cause outside this repo ($reason); no PR. Diagnosis: $report"
   printf '%s\n' "$msg" >"$TMPD/dm.txt"
@@ -686,9 +723,14 @@ repair_commit_ordered() {
 }
 
 repair_fix() {
-  local hash="$1" id slug
+  local hash="$1" id slug protected
   SCOPE_DIRS="$REPAIR_DIRS"
   [ -s "$IO/pr-body.md" ] || fail "the mechanic wrote no PR body"
+  protected="$(repair_protected_changes)"
+  if [ -n "$protected" ]; then
+    repair_outside "$hash" outside "the fix needs the owner to change $(printf '%s' "$protected" | tr '\n' ' ' | clip 120), which the mechanic may not edit"
+    return 0
+  fi
   check_scope
   repair_check_tests
   slug="$(defang "$(jq -r '.summary // "repair a failing team bot"' "$IO/result.json")" 80)"

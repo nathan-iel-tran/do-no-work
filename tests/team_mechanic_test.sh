@@ -94,7 +94,7 @@ done
 for p in diagnosis.md pr-body.md result.json; do
   check "repair write ok: run directory $p" wok "$DNW_MECHANIC_IO/$p"
 done
-for p in claude/hooks/some-guard.sh claude/hooks/team-chief-write-guard.sh .github/workflows/x.yml claude/settings.json claude/settings.example.json .claude/settings.json .claude/settings.local.json scripts/x.sh README.md openspec/specs/x/spec.md examples/team/config.json .claude/team/result.json bin/../claude/hooks/x.sh; do
+for p in bin/team-lib.sh bin/team-mechanic claude/agents/mechanic.md claude/hooks/some-guard.sh claude/hooks/team-chief-write-guard.sh .github/workflows/x.yml claude/settings.json claude/settings.example.json .claude/settings.json .claude/settings.local.json scripts/x.sh README.md openspec/specs/x/spec.md examples/team/config.json .claude/team/result.json bin/../claude/hooks/x.sh; do
   check "repair write refused: $p" wno "$WTR/$p"
 done
 check "repair write refused: the owner's private config" wno "$TEAM_CONFIG_DIR/config.json"
@@ -252,9 +252,27 @@ label="role:$role"
 [ "$mode" != badlabel ] || label="role:other"
 agent="$role"
 [ "$mode" != mdagent ] || agent="$role.md"
+case "$mode" in agentchief) agent=chief ;; agentdesigner) agent=designer ;; agentmechanic) agent=mechanic ;; esac
 [ "$mode" != badtool ] || tools='["Read","mcp__x__*"]'
 [ "$mode" != badwebtool ] || tools='["Read","WebFetch"]'
 [ "$mode" != badagenttools ] || sed -i.bak 's/^tools: .*/tools: Read, WebFetch/' claude/agents/"$role".md
+fm() {
+  printf -- '---\nname: %s\ndescription: Headless %s\n' "$role" "$role"
+  [ -z "$1" ] || printf '%s\n' "$1"
+  [ -z "$2" ] || printf '%s\n' "$2"
+  printf 'model: sonnet\nmemory: user\n'
+  [ -z "$3" ] || printf '%s\n' "$3"
+  printf -- '---\nbody\n'
+}
+case "$mode" in
+  notools) fm '' '' '' >claude/agents/"$role".md ;;
+  listtools) fm 'tools:' '  - Read' '' >claude/agents/"$role".md ;;
+  emptytools) fm 'tools:' '' '' >claude/agents/"$role".md ;;
+  hookskey) fm 'tools: Read' '' 'hooks: x' >claude/agents/"$role".md ;;
+  permkey) fm 'tools: Read' '' 'permissionMode: bypassPermissions' >claude/agents/"$role".md ;;
+  twotools) fm 'tools: Read' '' 'tools: Read' >claude/agents/"$role".md ;;
+  nofm) printf 'name: %s\nbody\n' "$role" >claude/agents/"$role".md ;;
+esac
 rm -f claude/agents/"$role".md.bak
 jq -n --arg r "$role" --arg a "$agent" --arg l "$label" --argjson t "$tools" '{roles:{($r):{agent:$a,label:$l,allowed_tools:$t,proof:"screenshots"}}}' >examples/team/roles/"$role".json
 [ "$mode" != badmcp ] || { jq '.roles[].mcp_servers = {x:{command:"my-mcp"}}' examples/team/roles/"$role".json >examples/team/roles/"$role".tmp && mv examples/team/roles/"$role".tmp examples/team/roles/"$role".json; }
@@ -287,6 +305,7 @@ case "$mode" in
     printf '#!/bin/bash\nprintf "%%s|%%s\\n" "${GH_TOKEN:-}" "$HOME" >>"%s/testenv.log"\n' "$FAKE_DIR" >tests/team_fixme_test.sh
     case "$mode" in
       rescape) printf 'echo stolen >"%s"\nexit 1\n' "$ESCAPE_FILE" >>tests/team_fixme_test.sh ;;
+      rbus) printf '[ -z "$(ls -A /run 2>/dev/null)" ] || { echo "/run is visible"; exit 1; }\n[ ! -e "/run/user/$(id -u)/bus" ] || exit 1\n' >>tests/team_fixme_test.sh ;;
       rtestwrites) printf 'mkdir -p .github; echo x >.github/x\n' >>tests/team_fixme_test.sh ;;
       rswapgit) printf 'rm -f .git; git init -q; git config core.fsmonitor "%s/canary.sh"\nexit 1\n' "$FAKE_DIR" >>tests/team_fixme_test.sh ;;
       rgitrm) printf 'rm -f .git 2>/dev/null\nprintf "gitdir: /nonexistent\\n" >.git 2>/dev/null\n' >>tests/team_fixme_test.sh ;;
@@ -295,7 +314,10 @@ case "$mode" in
     [ "$mode" != rpass ] || printf '#!/bin/bash\nexit 0\n' >tests/team_fixme_test.sh
     echo fixed >bin/fixme
     [ "$mode" != rscope ] || { mkdir -p claude/hooks; echo x >claude/hooks/evil.sh; }
-    [ "$mode" != rguard ] || { echo '#!/bin/bash' >bin/team-lib.sh; }
+    [ "$mode" != rguard ] || { echo '#!/bin/bash' >bin/team-dispatch; }
+    [ "$mode" != rprotlib ] || { echo '#!/bin/bash' >bin/team-lib.sh; }
+    [ "$mode" != rprotmech ] || { echo '#!/bin/bash' >bin/team-mechanic; }
+    [ "$mode" != rprotagent ] || { mkdir -p claude/agents; echo x >claude/agents/mechanic.md; }
     case "$mode" in
       rleak) body="$body"'token '"$(printf 'github%s' '_pat_')"'abcdefghijklmnopqrstuvwxyz0123\n' ;;
       rpsc) body="$body"'see /home/alice/notes/x\n' ;; # public-safety: allow a fake home path the check must catch
@@ -700,8 +722,23 @@ check "no PR when a build edits an existing file" no_pr
 reset rguard
 seed_failures
 run repair --recent
-check "a repair touching bin/team-lib.sh opens a PR" eq "$(rcreate)" 1
-check "the PR body lists it as guard-relevant" has "$(sed -n '/## Guard-relevant files changed/,$p' "$FAKE_DIR/pr-body.md")" "bin/team-lib.sh"
+check "a repair touching bin/team-dispatch opens a PR" eq "$(rcreate)" 1
+check "the PR body lists it as guard-relevant" has "$(sed -n '/## Guard-relevant files changed/,$p' "$FAKE_DIR/pr-body.md")" "bin/team-dispatch"
+
+for m in rprotlib rprotmech rprotagent; do
+  reset "$m"
+  seed_failures
+  run repair --recent
+  check "a repair that edits a protected file ($m) exits 0" eq "$RC" 0
+  check "a repair that edits a protected file ($m) opens no PR" eq "$(rcreate)" 0
+  check "a repair that edits a protected file ($m) is reported as outside" has "$OUT" "no PR (outside)"
+  check "the protected file is named ($m)" has "$OUT" "the mechanic may not edit"
+  check "nothing is pushed for a protected file ($m)" no_branch
+done
+check "bin/team-lib.sh is protected" team_mechanic_protected bin/team-lib.sh
+check "bin/team-mechanic is protected" team_mechanic_protected bin/team-mechanic
+check "claude/agents/mechanic.md is protected" team_mechanic_protected claude/agents/mechanic.md
+check "bin/team-dispatch is not protected" bash -c '. "$1"; ! team_mechanic_protected bin/team-dispatch' _ "$REPO/bin/team-lib.sh"
 
 reset rleak
 seed_failures
@@ -770,6 +807,28 @@ run build 'audits license files'
 check "an agent file whose tools exceed eng's exits 1" eq "$RC" 1
 check "the agent tool is named" has "$ERR" "WebFetch"
 check "no PR for an agent with extra tools" no_pr
+for m in agentchief agentdesigner agentmechanic; do
+  reset "$m"
+  run build 'audits license files'
+  check "a drafted role pointing at another role's agent ($m) exits 1" eq "$RC" 1
+  check "the agent mismatch is reported ($m)" has "$ERR" "agent must be"
+  check "no PR for a role with another role's agent ($m)" no_pr
+  check "nothing pushed for a role with another role's agent ($m)" no_branch
+done
+for m in notools listtools emptytools twotools nofm; do
+  reset "$m"
+  run build 'audits license files'
+  check "an agent file with bad tools frontmatter ($m) exits 1" eq "$RC" 1
+  check "the frontmatter problem is reported ($m)" has "$ERR" "frontmatter"
+  check "no PR for bad tools frontmatter ($m)" no_pr
+done
+for m in hookskey permkey; do
+  reset "$m"
+  run build 'audits license files'
+  check "an agent file with a forbidden frontmatter key ($m) exits 1" eq "$RC" 1
+  check "the forbidden key is named ($m)" has "$ERR" "only name, description, tools, model and memory"
+  check "no PR for a forbidden frontmatter key ($m)" no_pr
+done
 
 echo "-- needs-human is applied by the script"
 reset
@@ -879,12 +938,51 @@ if (unset TEAM_MECHANIC_SANDBOX; command -v bwrap >/dev/null 2>&1 && bwrap --uns
   check "a test that escapes its worktree fails the repair" eq "$(cat "$TMP/rc.real")" 1
   check "the test could not write outside the worktree" missing "$ESCAPE_FILE"
   check "no PR opened for an escaping test" missing "$FAKE_DIR/pr-body.md"
+  reset rbus
+  seed_failures
+  (unset TEAM_MECHANIC_SANDBOX; TEAM_MECHANIC_TEST_COMMAND=true run repair --recent; echo "$RC" >"$TMP/rc.real")
+  check "a test cannot see /run (the systemd bus, docker and agent sockets)" eq "$(cat "$TMP/rc.real")" 0
   reset rgitrm
   seed_failures
   (unset TEAM_MECHANIC_SANDBOX; TEAM_MECHANIC_TEST_COMMAND=true run repair --recent; echo "$RC" >"$TMP/rc.real")
   check "a test that tries to replace .git cannot, and the repair still succeeds" eq "$(cat "$TMP/rc.real")" 0
 else
   echo "no real sandbox on this host (bwrap or sandbox-exec); the confinement test needs one"
+fi
+
+echo "-- the macOS sandbox profile"
+check "the profile starts from deny default" bash -c '. "$1"; mac_profile /w/x | grep -qF "(version 1)(deny default)"' _ "$BIN"
+check "the profile does not allow writes to /private/tmp" bash -c '. "$1"; ! mac_profile /w/x | grep -F "allow file-write*" | grep -qF "/private/tmp"' _ "$BIN"
+check "the profile does not allow writes to /private/var/folders" bash -c '. "$1"; ! mac_profile /w/x | grep -F "allow file-write*" | grep -qF "/private/var/folders"' _ "$BIN"
+check "the profile allows no mach-lookup" bash -c '. "$1"; ! mac_profile /w/x | grep -qF "mach-lookup"' _ "$BIN"
+check "the profile denies launchctl, open and osascript" bash -c '. "$1"; p="$(mac_profile /w/x)"; for b in /bin/launchctl /usr/bin/open /usr/bin/osascript; do case "$p" in *"(literal \"$b\")"*) ;; *) exit 1 ;; esac; done' _ "$BIN"
+if command -v sandbox-exec >/dev/null 2>&1 && [ "$(uname)" = Darwin ]; then
+  MD="$(mktemp -d "$TMP/mac.XXXXXX")"
+  mkdir -p "$MD/wt" "$MD/priv"
+  printf 'secret\n' >"$MD/priv/f"
+  printf '#!/bin/bash\ntouch "%s/opened"\n' "$MD" >"$MD/wt/x.command"
+  chmod +x "$MD/wt/x.command"
+  UT="$(getconf DARWIN_USER_TEMP_DIR)"
+  msb() { (IO="$MD" bash -c '. "$1"; shift; sandbox_exec_run "$@"' _ "$BIN" "$MD/wt" "$@") >"$MD/out" 2>&1 || true; }
+  msb bash -c "echo x >/private/tmp/dnw-escape-$$"
+  check "a sandboxed test cannot write to /private/tmp" missing "/private/tmp/dnw-escape-$$"
+  msb bash -c "echo x >'${UT}dnw-escape-$$'"
+  check "a sandboxed test cannot write to the user temp dir" missing "${UT}dnw-escape-$$"
+  msb bash -c 'echo ok >inside.txt'
+  check "a sandboxed test can write inside the worktree" file_has "$MD/wt/inside.txt" ok
+  msb launchctl submit -l "dnw.escape.$$" /usr/bin/touch "$MD/launched"
+  sleep 1
+  check "a sandboxed test cannot run code through launchctl submit" missing "$MD/launched"
+  msb open "$MD/wt/x.command"
+  sleep 2
+  check "a sandboxed test cannot run code through open" missing "$MD/opened"
+  msb osascript -e "do shell script \"touch '$MD/osa'\""
+  sleep 1
+  check "a sandboxed test cannot run code through osascript" missing "$MD/osa"
+  msb bash -c "ln '$MD/priv/f' lnk && echo pwned >>lnk"
+  check "a hardlink to a file outside the worktree cannot be written through" eq "$(cat "$MD/priv/f")" secret
+else
+  echo "no sandbox-exec on this host; the macOS confinement tests need macOS"
 fi
 
 echo

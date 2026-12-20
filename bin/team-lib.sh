@@ -1909,8 +1909,24 @@ _team_mechanic_build_ok() {
   _team_mechanic_fail "$canon is outside the mechanic's build scope: claude/agents/$role.md, examples/team/roles/$role.json, openspec/changes/feat-$role-role/, and new files under tests/ and docs/"
 }
 
+_TEAM_MECHANIC_PROTECTED_FILES="claude/agents/mechanic.md bin/team-mechanic bin/team-lib.sh"
+
+team_mechanic_protected() {
+  local rel="$1" file
+  for file in $_TEAM_MECHANIC_PROTECTED_FILES; do
+    [ "$rel" != "$file" ] || return 0
+  done
+  return 1
+}
+
 _team_mechanic_repair_ok() {
   local canon="$1" root="$2" dir file
+  for file in $_TEAM_MECHANIC_PROTECTED_FILES; do
+    if [ "$canon" = "$root/$file" ]; then
+      _team_mechanic_fail "$canon holds the mechanic's own guard; only the owner edits it, report it as outside"
+      return 1
+    fi
+  done
   for dir in $_TEAM_MECHANIC_REPAIR_DIRS; do
     case "$canon" in "$root/$dir"/*) return 0 ;; esac
   done

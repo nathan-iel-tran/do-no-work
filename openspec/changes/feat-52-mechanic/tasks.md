@@ -15,6 +15,8 @@
 
 - [x] 3.6 Review fixes: read-only gitfile and host-git state check, `needs-human` applied by the script, `--detach` with lock and stale-state message, bounded model run, no MCP or extra tools in a drafted role
 
+- [x] 3.7 Security review fixes: `/run` hidden in bubblewrap, macOS `(deny default)` profile with realpath writes, `agent == role` and strict agent frontmatter, public-safety in its own job running the base script, protected files sent to `outside`, macOS temp-dir regression tests
+
 ## 4. Docs and release
 - [x] 4.1 README, `docs/team.md`, `docs/scripts.md`, `docs/hooks.md`, `docs/skills.md`, `docs/REFERENCE.md`
 - [x] 4.2 `changelog.d/feat-52.md`, TODO, PLAN current state
