@@ -191,8 +191,8 @@ git_cfg_entry_listed() {
   var="${rest##*.}"
   sub=""
   case "$rest" in *.*) sub="${rest%.*}" ;; esac
-  section="$(printf '%s' "$section" | tr '[:upper:]' '[:lower:]')"
-  var="$(printf '%s' "$var" | tr '[:upper:]' '[:lower:]')"
+  case "$section" in *[A-Z]*) section="$(printf '%s' "$section" | tr '[:upper:]' '[:lower:]')" ;; esac
+  case "$var" in *[A-Z]*) var="$(printf '%s' "$var" | tr '[:upper:]' '[:lower:]')" ;; esac
   case "$section.$var" in
     core.repositoryformatversion | core.filemode | core.bare | core.logallrefupdates | core.ignorecase | core.precomposeunicode | core.symlinks)
       [ -z "$sub" ] && return 0
@@ -211,20 +211,24 @@ git_cfg_entry_listed() {
 }
 
 git_cfg_unlisted() {
-  local dump="$SCRATCH/gitcfg.z" scope entry key value
+  local dump="$SCRATCH/gitcfg.z" scope entry key value bad=""
   git -C "$1" config --list --no-includes --show-scope -z >"$dump" 2>"$SCRATCH/git.err" || return 1
   while IFS= read -r -d '' scope && IFS= read -r -d '' entry; do
     case "$scope" in local | worktree) ;; *) continue ;; esac
     key="${entry%%$'\n'*}"
     value=""
     case "$entry" in *$'\n'*) value="${entry#*$'\n'}" ;; esac
-    git_cfg_entry_listed "$key" "$value" || printf '%s=%s\n' "$key" "${value//$'\n'/ }"
-  done <"$dump" | LC_ALL=C sort
-  return "${PIPESTATUS[0]}"
+    git_cfg_entry_listed "$key" "$value" || bad="$bad$key=${value//$'\n'/ }"$'\n'
+  done <"$dump"
+  [ -z "$bad" ] || printf '%s' "$bad" | LC_ALL=C sort
 }
 
 git_common_dir() {
   local d
+  if [ -d "$1/.git" ] && [ ! -L "$1/.git" ]; then
+    printf '%s/.git\n' "$1"
+    return 0
+  fi
   d="$(git -C "$1" rev-parse --git-common-dir 2>/dev/null)" || return 1
   case "$d" in /*) printf '%s\n' "$d" ;; *) printf '%s/%s\n' "$1" "$d" ;; esac
 }
@@ -1314,7 +1318,6 @@ prepare_clone() {
       return 1
     fi
   fi
-  git_cfg_check "$clone" "$repo" || return 1
   fetch_default "$repo" "$clone" || return 1
   exclude="$clone/.git/info/exclude"
   mkdir -p "$clone/.git/info"

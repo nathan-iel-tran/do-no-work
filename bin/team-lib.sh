@@ -432,12 +432,17 @@ team_state_dir() {
 }
 
 team_key() {
-  local repo="${1:-}" n="${2:-}"
-  if ! grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' <<<"$repo"; then
+  local repo="${1:-}" n="${2:-}" repo_ok=0 n_ok=0
+  case "$repo" in
+    '' | /* | */ | */*/* | *[!A-Za-z0-9._/-]*) ;;
+    */*) repo_ok=1 ;;
+  esac
+  if [ "$repo_ok" -ne 1 ]; then
     echo "team: key: repo must be owner/repo, got '$repo'" >&2
     return 1
   fi
-  if ! grep -Eq '^[0-9]+$' <<<"$n"; then
+  case "$n" in '' | *[!0-9]*) n_ok=0 ;; *) n_ok=1 ;; esac
+  if [ "$n_ok" -ne 1 ]; then
     echo "team: key: issue number must be digits, got '$n'" >&2
     return 1
   fi
@@ -557,7 +562,10 @@ _team_record_write() {
   else
     printf '{}\n' | jq -c "$@" "$filter" >"$tmp" 2>&1 || return 1
   fi
-  jq -se 'length == 1 and (.[0] | type == "object")' "$tmp" >/dev/null 2>&1
+  local line="" extra=""
+  { IFS= read -r line && ! IFS= read -r extra; } <"$tmp" || return 1
+  case "$line" in '{'*'}') return 0 ;; esac
+  return 1
 }
 
 team_record() {
@@ -566,12 +574,17 @@ team_record() {
     echo "team: record: usage: team_record <key> <jq-filter> [jq args]" >&2
     return 1
   }
-  if ! grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._-]*$' <<<"$key"; then
-    echo "team: record: invalid key '$key'" >&2
+  case "$key" in
+    '' | [!A-Za-z0-9_]* | *[!A-Za-z0-9._-]*)
+      echo "team: record: invalid key '$key'" >&2
+      return 1
+      ;;
+  esac
+  dir="${TEAM_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/do-no-work/team}/runs"
+  [ -d "$dir" ] || mkdir -p "$dir" || {
+    echo "team: cannot create state dir $dir" >&2
     return 1
-  fi
-  dir="$(team_state_dir)/runs" || return 1
-  mkdir -p "$dir" || return 1
+  }
   file="$dir/$key.json"
   tmp="$file.tmp.$$"
   if ! _team_record_write "$file" "$tmp" "$filter" "$@"; then
@@ -1022,26 +1035,34 @@ team_denials_hint() {
   fi
 }
 
-team_env_wanted() {
+_team_env_match() {
   local name="$1" pat
+  shift
   case "$name" in
     PATH | LANG | LANGUAGE | LC_* | TERM | TMPDIR | TZ | USER | LOGNAME | SHELL) return 0 ;;
   esac
-  while IFS= read -r pat; do
+  for pat in "$@"; do
     case "$pat" in
       '') ;;
       *'*') case "$name" in "${pat%\*}"*) return 0 ;; esac ;;
       "$name") return 0 ;;
     esac
-  done <<<"$(tr ' ' '\n' <<<"${2:-}")"
+  done
   return 1
 }
 
+team_env_wanted() {
+  local name="$1" pats=()
+  IFS=' ' read -r -a pats <<<"${2:-}"
+  _team_env_match "$name" ${pats[@]+"${pats[@]}"}
+}
+
 team_env_collect() {
-  local home="${1:-}" extra="${2:-}" name
+  local home="${1:-}" name pats=()
+  IFS=' ' read -r -a pats <<<"${2:-}"
   TEAM_ENV=()
   for name in $(compgen -e); do
-    team_env_wanted "$name" "$extra" || continue
+    _team_env_match "$name" ${pats[@]+"${pats[@]}"} || continue
     TEAM_ENV+=("$name=${!name}")
   done
   TEAM_ENV+=("HOME=$home")
