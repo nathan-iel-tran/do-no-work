@@ -50,6 +50,7 @@ for t in bash env jq git awk sed grep cat head tail tr sort cut paste mktemp rm 
   p="$(command -v "$t" 2>/dev/null || true)"
   case "$p" in /*) ln -sf "$p" "$TMP/tools/$t" ;; esac
 done
+REAL_MKFIFO="$(command -v mkfifo)"
 export PATH="$TMP/bin:$TMP/tools"
 
 cat >"$TMP/bin/gh" <<'GHEOF'
@@ -77,6 +78,7 @@ case "$1 ${2:-}" in
     git -C "$dir" add -A
     git -C "$dir" commit -q -m seed
     git -C "$dir" rev-parse HEAD >"$dir/.git/shallow"
+    [ ! -f "$FAKE_DIR/post-clone.sh" ] || bash "$FAKE_DIR/post-clone.sh" "$dir"
     ;;
   "issue list")
     repo="" prev=""
@@ -552,6 +554,32 @@ check "a planted .gitleaksignore does not hide the secret" issues_have "aws-acce
 check "a planted .semgrepignore does not hide the finding" issues_have "sql built from input"
 check "semgrep ignores nosemgrep comments" file_has "$FAKE_DIR/semgrep.log" "--disable-nosem"
 check "semgrep ignores .gitignore" file_has "$FAKE_DIR/semgrep.log" "--no-git-ignore"
+
+echo "-- a repo cannot stop its audit with a directory, symlink or FIFO named like an ignore file"
+new_world
+mkdir -p "$FAKE_DIR/seed/o__app/docs/.semgrepignore" "$FAKE_DIR/seed/o__app/.gitleaksignore" "$FAKE_DIR/seed/o__app/sub/.semgrepignore"
+printf 'x\n' >"$FAKE_DIR/seed/o__app/docs/.semgrepignore/keep"
+printf 'x\n' >"$FAKE_DIR/seed/o__app/.gitleaksignore/keep"
+ln -s docs "$FAKE_DIR/seed/o__app/.semgrepignore"
+ln -s /etc/hostname "$FAKE_DIR/seed/o__app/sub/.gitleaksignore"
+printf 'mkdir "$1/empty" "$1/empty/.semgrepignore" "$1/fifo"\n%s "$1/fifo/.gitleaksignore"\n' "$REAL_MKFIFO" >"$FAKE_DIR/post-clone.sh"
+printf '[{"RuleID":"aws-access-token","File":"@SRC@/src/app.py","StartLine":2,"Fingerprint":"@SRC@/src/app.py:aws-access-token:2"}]\n' >"$FAKE_DIR/gitleaks-tree-o__app.json"
+mkdir -p "$TMP/rules"
+cfg '. + {security: {semgrep_rules: "'"$TMP"'/rules"}}'
+jq -n '{results: [{check_id: "py.sqli", path: "src/app.py", start: {line: 2}, extra: {severity: "ERROR", message: "sql built from input", lines: "db.execute(q)", metadata: {cwe: ["CWE-89"]}}}]}' >"$FAKE_DIR/semgrep-o__app.json"
+run_sec o/app
+REC="$SEC/single/2026-12-16-o__app.json"
+check "the repo is still audited" jqt '.repos | any(.repo == "o/app")' "$REC"
+check "no error is recorded" jqt '.errors == []' "$REC"
+check "the secret scanner still reports" issues_have "aws-access-token"
+check "semgrep still reports" issues_have "sql built from input"
+check "a directory's note names its path and type" jqt '.notes | any(contains("o/app") and contains("docs/.semgrepignore") and contains("directory"))' "$REC"
+check "a symlink is noted" jqt '.notes | any(contains("sub/.gitleaksignore") and contains("symlink"))' "$REC"
+check "a root symlink to a directory is noted" jqt '.notes | any(contains(": .semgrepignore was a symlink"))' "$REC"
+check "an empty directory is noted" jqt '.notes | any(contains("empty/.semgrepignore") and contains("directory"))' "$REC"
+check "a FIFO is noted" jqt '.notes | any(contains("fifo/.gitleaksignore") and contains("fifo"))' "$REC"
+check "seven entries are noted" jqt '.notes | length == 7' "$REC"
+rm -f "$FAKE_DIR/post-clone.sh"
 
 echo "-- a repo's own name clash cannot keep its config loadable"
 new_world

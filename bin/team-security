@@ -242,6 +242,7 @@ setup_run() {
   SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/team-security.XXXXXX")" || exit 1
   trap cleanup EXIT
   : >"$SCRATCH/errors.txt"
+  : >"$SCRATCH/notes.txt"
   printf '[extend]\nuseDefault = true\n' >"$SCRATCH/gitleaks.toml"
   : >"$SCRATCH/osv-scanner.toml"
   GL_TRUSTED=(--config "$SCRATCH/gitleaks.toml" --gitleaks-ignore-path /dev/null --ignore-gitleaks-allow)
@@ -386,6 +387,52 @@ announce_scanners() {
   done
 }
 
+repo_note() {
+  printf '%s\n' "$*" >>"$SCRATCH/notes.txt"
+  note "security: note: $*"
+}
+
+neutralise_ignore_entry() {
+  local repo="$1" dir="$2" p="$3" rel kind action
+  rel="${p#"$dir"/}"
+  if [ -L "$p" ]; then
+    kind=symlink action=removed
+  elif [ -d "$p" ]; then
+    kind=directory action="renamed to $rel.dir"
+  elif [ -f "$p" ]; then
+    kind=file action=removed
+  else
+    kind=fifo action=removed
+  fi
+  if [ "$kind" = directory ]; then
+    [ ! -e "$p.dir" ] && [ ! -L "$p.dir" ] || {
+      repo_error "$repo: $rel is a directory and $rel.dir already exists"
+      return 1
+    }
+    mv "$p" "$p.dir" || {
+      repo_error "$repo: cannot rename the directory $rel"
+      return 1
+    }
+  else
+    rm -f "$p" || {
+      repo_error "$repo: cannot remove the $kind $rel"
+      return 1
+    }
+  fi
+  repo_note "$repo: $rel was a $kind, $action"
+}
+
+neutralise_ignore_files() {
+  local repo="$1" dir="$2" p
+  find "$dir" -depth -not -path "$dir/.git/*" \( -name .gitleaksignore -o -name .semgrepignore \) -print0 >"$SCRATCH/ign.list" || {
+    repo_error "$repo: cannot list the repo's own scanner ignore files"
+    return 1
+  }
+  while IFS= read -r -d '' p; do
+    neutralise_ignore_entry "$repo" "$dir" "$p" || return 1
+  done <"$SCRATCH/ign.list"
+}
+
 clone_repo() {
   local repo="$1" dir="$2" rc=0
   bounded "$SCAN_TIMEOUT" gh repo clone "$repo" "$dir" -- --depth "$HIST" --single-branch --quiet >/dev/null 2>"$SCRATCH/gh.err" || rc=$?
@@ -393,10 +440,7 @@ clone_repo() {
     step_error "$repo" "clone" "$rc" "$SCAN_TIMEOUT" "$(gh_err)"
     return 1
   fi
-  find "$dir" -not -path "$dir/.git/*" \( -name .gitleaksignore -o -name .semgrepignore \) -delete || {
-    repo_error "$repo: cannot remove the repo's own scanner ignore files"
-    return 1
-  }
+  neutralise_ignore_files "$repo" "$dir" || return 1
   SHA="$(git -C "$dir" rev-parse HEAD 2>&1)" || {
     repo_error "$repo: cannot read the head SHA: $SHA"
     return 1
@@ -791,16 +835,17 @@ counts_json() {
 }
 
 write_record() {
-  local status="$1" summary="$2" tmp scanners errors repos
+  local status="$1" summary="$2" tmp scanners errors repos notes
   [ "$DRY_RUN" -eq 0 ] && [ -n "$RECORD_PATH" ] || return 0
   tmp="$RECORD_PATH.tmp.$$"
   scanners="$(scanner_summary | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: .[1]}) | from_entries')" || return 1
   errors="$(jq -R -s -c 'split("\n") | map(select(length > 0))' "$SCRATCH/errors.txt")" || return 1
+  notes="$(jq -R -s -c 'split("\n") | map(select(length > 0))' "$SCRATCH/notes.txt")" || return 1
   repos="$(jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {repo: .[0], sha: .[1]})' "$SCRATCH/audited.tsv")" || return 1
   jq -n --arg only "$ONLY_REPO" --arg secret_scan "$SECRET_SCAN" --arg date "$RUN_DAY" --arg status "$status" --arg summary "$summary" --arg finished "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     --argjson findings "$(counts_json "$SCRATCH/findings.ndjson")" --argjson new "$(counts_json "$SCRATCH/new.ndjson")" \
-    --argjson scanners "$scanners" --argjson errors "$errors" --argjson repos "$repos" \
-    '{date: $date, only: $only, secret_scan: $secret_scan, status: $status, summary: $summary, finished: $finished, repos: $repos, findings: $findings, new: $new, scanners: $scanners, missing: ($scanners | to_entries | map(select(.value != "ok") | .key)), errors: $errors}' >"$tmp" || return 1
+    --argjson scanners "$scanners" --argjson errors "$errors" --argjson notes "$notes" --argjson repos "$repos" \
+    '{date: $date, only: $only, secret_scan: $secret_scan, status: $status, summary: $summary, finished: $finished, repos: $repos, findings: $findings, new: $new, scanners: $scanners, missing: ($scanners | to_entries | map(select(.value != "ok") | .key)), errors: $errors, notes: $notes}' >"$tmp" || return 1
   mv "$tmp" "$RECORD_PATH"
 }
 

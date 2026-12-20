@@ -49,3 +49,4 @@
 - [ ] fix-43 follow-up: `dnw-verify` still writes receipts under `.claude/team/verify/` in the worktree (via Bash, which the protection does not block); move them if a Claude Code release starts blocking that too.
 - [ ] fix-42 follow-up: `kill_tree` KILL escalation after 2s can still print "Killed: 9" on bash 3.2 for a TERM-ignoring drive; the wrapper only covers the TERM path.
 - [ ] fix-43 follow-up: the engineer can pre-write `budget-warned` in its run directory and suppress the context budget warning; move the marker out of the `--add-dir` tree if that matters.
+- [ ] fix-49 follow-up: semgrep and osv-scanner are not installed here, so the real scanners were not run against a `.semgrepignore` directory; confirm `semgrep scan` honours only the root ignore file and add a flag-based guard if a documented one appears.
