@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+export GIT_ALLOW_PROTOCOL=file:https:ssh
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pass=0
 fail=0

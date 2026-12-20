@@ -34,6 +34,10 @@
     "after_write": ""
   },
   "stale_after_days": 90,
+  "team_identity": {
+    "name": "Team Bot",
+    "email": "team-bot@example.com"
+  },
   "chief_answers": true,
   "chief_answer_seconds": 300,
   "roles": {

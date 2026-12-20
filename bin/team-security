@@ -127,7 +127,7 @@ parse_args() {
       -*) die_usage "unknown flag: $1" ;;
       *)
         [ -z "$ONLY_REPO" ] || die_usage "unexpected argument: $1"
-        printf '%s' "$1" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || die_usage "not an owner/repo: $1"
+        grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' <<<"$1" || die_usage "not an owner/repo: $1"
         ONLY_REPO="$1"
         ;;
     esac
@@ -242,6 +242,7 @@ setup_run() {
   SCRATCH="$(mktemp -d "${TMPDIR:-/tmp}/team-security.XXXXXX")" || exit 1
   trap cleanup EXIT
   : >"$SCRATCH/errors.txt"
+  : >"$SCRATCH/notes.ndjson"
   printf '[extend]\nuseDefault = true\n' >"$SCRATCH/gitleaks.toml"
   : >"$SCRATCH/osv-scanner.toml"
   GL_TRUSTED=(--config "$SCRATCH/gitleaks.toml" --gitleaks-ignore-path /dev/null --ignore-gitleaks-allow)
@@ -386,6 +387,63 @@ announce_scanners() {
   done
 }
 
+repo_note() {
+  jq -nc --arg n "$*" '$n' >>"$SCRATCH/notes.ndjson"
+  note "security: note: $(printf '%s' "$*" | LC_ALL=C tr '[:cntrl:]' '?')"
+}
+
+printable() { printf '%s' "$1" | LC_ALL=C tr '[:cntrl:]' '?'; }
+
+ignore_entry_kind() {
+  if [ -L "$1" ]; then echo symlink; elif [ -d "$1" ]; then echo directory; elif [ -f "$1" ]; then echo file; else echo fifo; fi
+}
+
+free_name() {
+  local t="$1" i=0
+  while [ -e "$t" ] || [ -L "$t" ]; do
+    i=$((i + 1))
+    t="$1.$i"
+  done
+  printf '%s' "$t"
+}
+
+rename_ignore_dir() {
+  local repo="$1" dir="$2" p="$3" shown="$4" t
+  t="$(free_name "$p.dir")"
+  mv "$p" "$t" || {
+    repo_error "$repo: cannot rename the directory $shown"
+    return 1
+  }
+  jq -nc --arg from "${t#"$dir"/}" --arg to "${p#"$dir"/}" '{from: $from, to: $to}' >>"$SCRATCH/renames.ndjson"
+  repo_note "$repo: $shown was a directory, renamed to $(printable "${t#"$dir"/}")"
+}
+
+neutralise_ignore_entry() {
+  local repo="$1" dir="$2" p="$3" shown kind
+  shown="$(printable "${p#"$dir"/}")"
+  kind="$(ignore_entry_kind "$p")"
+  if [ "$kind" = directory ]; then
+    rename_ignore_dir "$repo" "$dir" "$p" "$shown"
+    return
+  fi
+  rm -f "$p" || {
+    repo_error "$repo: cannot remove the $kind $shown"
+    return 1
+  }
+  repo_note "$repo: $shown was a $kind, removed"
+}
+
+neutralise_ignore_files() {
+  local repo="$1" dir="$2" p
+  find "$dir" -depth -not -path "$dir/.git/*" \( -name .gitleaksignore -o -name .semgrepignore \) -print0 >"$SCRATCH/ign.list" || {
+    repo_error "$repo: cannot list the repo's own scanner ignore files"
+    return 1
+  }
+  while IFS= read -r -d '' p; do
+    neutralise_ignore_entry "$repo" "$dir" "$p" || return 1
+  done <"$SCRATCH/ign.list"
+}
+
 clone_repo() {
   local repo="$1" dir="$2" rc=0
   bounded "$SCAN_TIMEOUT" gh repo clone "$repo" "$dir" -- --depth "$HIST" --single-branch --quiet >/dev/null 2>"$SCRATCH/gh.err" || rc=$?
@@ -393,10 +451,7 @@ clone_repo() {
     step_error "$repo" "clone" "$rc" "$SCAN_TIMEOUT" "$(gh_err)"
     return 1
   fi
-  find "$dir" -not -path "$dir/.git/*" \( -name .gitleaksignore -o -name .semgrepignore \) -delete || {
-    repo_error "$repo: cannot remove the repo's own scanner ignore files"
-    return 1
-  }
+  neutralise_ignore_files "$repo" "$dir" || return 1
   SHA="$(git -C "$dir" rev-parse HEAD 2>&1)" || {
     repo_error "$repo: cannot read the head SHA: $SHA"
     return 1
@@ -479,8 +534,7 @@ quarantine_config() {
       CLAUDE.local.md) n=_CLAUDE.local.md.txt ;;
       *) n=_mcp.json.txt ;;
     esac
-    t="$(dirname "$f")/$n"
-    while [ -e "$t" ] || [ -L "$t" ]; do t="${t}_"; done
+    t="$(free_name "$(dirname "$f")/$n")"
     mv "$f" "$t" || return 1
   done <"$SCRATCH/cfg.list"
 }
@@ -488,7 +542,9 @@ quarantine_config() {
 make_pass_dir() {
   local src="$1" dst="$2"
   mkdir -p "$dst" || return 1
-  (cd "$src" && tar --exclude=.git -cf - .) | (cd "$dst" && tar -xf -) || return 1
+  (cd "$src" && tar --exclude=.git -cf "$SCRATCH/pass-copy.tar" .) || return 1
+  (cd "$dst" && tar -xf "$SCRATCH/pass-copy.tar") || return 1
+  rm -f "$SCRATCH/pass-copy.tar"
   find "$dst" -type l -delete || return 1
   quarantine_config "$dst"
 }
@@ -575,9 +631,18 @@ redact_findings() {
   jq -c -s --argjson hits "$hits" "$LEAK_DEF"'to_entries[] | (.key as $k | .value + {hit: ($hits | index($k) != null)}) | withhold' "$in" >"$out"
 }
 
+unrename_paths() {
+  jq -c -s --slurpfile r "$SCRATCH/renames.ndjson" '
+    def back($p): reduce ($r | reverse[]) as $m ($p;
+      if . == $m.from then $m.to elif startswith($m.from + "/") then $m.to + .[($m.from | length):] else . end);
+    .[] | if (.file | type) == "string" then .file |= back(.) else . end' "$SCRATCH/f-raw.ndjson" >"$SCRATCH/f-unrenamed.ndjson" &&
+    mv "$SCRATCH/f-unrenamed.ndjson" "$SCRATCH/f-raw.ndjson"
+}
+
 finish_repo() {
   local repo="$1" pub=true bad
   repo_private "$repo" && pub=false
+  unrename_paths || return 1
   bad="$(jq -s "$PATH_DEF"'map(select(.file | okfile | not)) | length' "$SCRATCH/f-raw.ndjson")" || return 1
   [ "$bad" -eq 0 ] || repo_error "$repo: $bad finding(s) with an invalid file path were dropped"
   jq -c "$PATH_DEF"'select(.file | okfile)' "$SCRATCH/f-raw.ndjson" |
@@ -591,6 +656,7 @@ finish_repo() {
 audit_repo() {
   local repo="$1" dir="$SCRATCH/clones/${1//\//__}"
   : >"$SCRATCH/f-raw.ndjson"
+  : >"$SCRATCH/renames.ndjson"
   mkdir -p "$SCRATCH/clones" || fail "cannot create the clone directory"
   clone_repo "$repo" "$dir" || return 0
   run_gitleaks "$repo" "$dir"
@@ -791,16 +857,17 @@ counts_json() {
 }
 
 write_record() {
-  local status="$1" summary="$2" tmp scanners errors repos
+  local status="$1" summary="$2" tmp scanners errors repos notes
   [ "$DRY_RUN" -eq 0 ] && [ -n "$RECORD_PATH" ] || return 0
   tmp="$RECORD_PATH.tmp.$$"
   scanners="$(scanner_summary | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {key: .[0], value: .[1]}) | from_entries')" || return 1
   errors="$(jq -R -s -c 'split("\n") | map(select(length > 0))' "$SCRATCH/errors.txt")" || return 1
+  notes="$(jq -s -c '.' "$SCRATCH/notes.ndjson")" || return 1
   repos="$(jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {repo: .[0], sha: .[1]})' "$SCRATCH/audited.tsv")" || return 1
   jq -n --arg only "$ONLY_REPO" --arg secret_scan "$SECRET_SCAN" --arg date "$RUN_DAY" --arg status "$status" --arg summary "$summary" --arg finished "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     --argjson findings "$(counts_json "$SCRATCH/findings.ndjson")" --argjson new "$(counts_json "$SCRATCH/new.ndjson")" \
-    --argjson scanners "$scanners" --argjson errors "$errors" --argjson repos "$repos" \
-    '{date: $date, only: $only, secret_scan: $secret_scan, status: $status, summary: $summary, finished: $finished, repos: $repos, findings: $findings, new: $new, scanners: $scanners, missing: ($scanners | to_entries | map(select(.value != "ok") | .key)), errors: $errors}' >"$tmp" || return 1
+    --argjson scanners "$scanners" --argjson errors "$errors" --argjson notes "$notes" --argjson repos "$repos" \
+    '{date: $date, only: $only, secret_scan: $secret_scan, status: $status, summary: $summary, finished: $finished, repos: $repos, findings: $findings, new: $new, scanners: $scanners, missing: ($scanners | to_entries | map(select(.value != "ok") | .key)), errors: $errors, notes: $notes}' >"$tmp" || return 1
   mv "$tmp" "$RECORD_PATH"
 }
 

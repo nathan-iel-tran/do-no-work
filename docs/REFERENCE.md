@@ -103,7 +103,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`team-status`](scripts.md#team-status) | Zero-token view of team runs |
 | [`team-schedule`](scripts.md#team-schedule) | Print, install or remove the dispatcher and librarian timers |
 | [`team-knowledge`](scripts.md#team-knowledge) | Look up the owner's notes for the chief: search MCP, else grep |
-| [`team-lib.sh`](scripts.md#team-libsh) | Shared library the team scripts and hooks source |
+| [`team-lib.sh`](scripts.md#team-libsh) | Shared library the team scripts and hooks source, including `team_read_trusted` (a repo file from GitHub by sha) `team_git_trusted` (hardened host git) and `team_git_seed` (own clone per run) and `team_out_copy` (no-follow, size-capped copy-out) |
 | [`engraph-*` helpers](scripts.md#engraph--helpers) | enqueue, reindex-drain, relink, refresh, nightly-index, mcp-watchdog, mcp-proxy |
 
 ## Repo scripts (scripts/)

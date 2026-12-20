@@ -7,7 +7,7 @@ _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"team_identity":null,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -27,6 +27,14 @@ def knowledge_problems:
     kbad("staging_file"; type == "string" and (. == "" or test("\\A(/|~/)[^\\n]*[^/\\n][^\\n]*\\.md\\z")); "must be an absolute or ~/ path ending in .md, or empty"),
     kbad("search_mcp"; type == "string" and test("\\A[A-Za-z0-9._-]*\\z"); "must be an MCP server name of letters, digits, dot, underscore and hyphen"),
     kbad("after_write"; type == "string"; "must be a string")
+  ) end;
+def identity_ok: type == "string" and length > 0 and (test("[\\x00-\\x1f\\x7f<>]") | not) and (test("^\\s|\\s$") | not);
+def identity_problems:
+  if type != "object" then "team_identity must be an object" else (
+    (keys_unsorted[] | select(. != "name" and . != "email") | "team_identity.\(.) is not a known key"),
+    (["name","email"][] as $k | select(has($k) | not) | "team_identity.\($k) is required"),
+    (select(has("name") and (.name | identity_ok | not)) | "team_identity.name must be a non-empty string without control characters, angle brackets or surrounding whitespace"),
+    (select(has("email") and (.email | (identity_ok and test("^[^@]+@[^@]+$")) | not)) | "team_identity.email must be an address with one @ and no control characters, angle brackets or surrounding whitespace")
   ) end;
 def sbad($k; ok; $why): select(has($k) and (.[$k] | ok | not)) | "security.\($k) \($why)";
 def security_problems:
@@ -65,11 +73,12 @@ def security_problems:
     bad("chief_answers"; type == "boolean"; "must be true or false"),
     bad("chief_answer_seconds"; posint; "must be an integer of at least 1"),
     (select(has("knowledge")) | .knowledge | knowledge_problems),
-    (select(has("security")) | .security | security_problems)
+    (select(has("security")) | .security | security_problems),
+    (select(has("team_identity")) | .team_identity | identity_problems)
   ) end
 '
 
-DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git -*)","Bash(git --work-tree:*)","Bash(git --git-dir:*)","Bash(git replace:*)","Bash(git * --no-v*)","Bash(git commit -n*)","Bash(git commit * -n*)","Bash(git push *refs/heads/*)","Bash(git push *:heads/*)","Bash(git push * main)","Bash(git push * master)","Bash(git push * main *)","Bash(git push * master *)","Bash(git push *:main)","Bash(git push *:master)","Bash(git push *+main)","Bash(git push *+master)","Bash(git push * --force)","Bash(git push * --force *)","Bash(git push * -f)","Bash(git push * -f *)","Bash(git push *--m*)","Bash(git push *--b*)","Bash(git push *--al*)"]'
+DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git -*)","Bash(git --work-tree:*)","Bash(git --git-dir:*)","Bash(git replace:*)","Bash(git * --no-v*)","Bash(git commit -n*)","Bash(git commit * -n*)","Bash(git push *refs/heads/*)","Bash(git push *:heads/*)","Bash(git push * main)","Bash(git push * master)","Bash(git push * main *)","Bash(git push * master *)","Bash(git push *:main)","Bash(git push *:master)","Bash(git push *+main)","Bash(git push *+master)","Bash(git push *:main *)","Bash(git push *:master *)","Bash(git push *+main *)","Bash(git push *+master *)","Bash(git push * --force)","Bash(git push * --force *)","Bash(git push * -f)","Bash(git push * -f *)","Bash(git push *--m*)","Bash(git push *--b*)","Bash(git push *--al*)"]'
 
 _TEAM_ROLES_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -425,12 +434,17 @@ team_state_dir() {
 }
 
 team_key() {
-  local repo="${1:-}" n="${2:-}"
-  if ! printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
+  local repo="${1:-}" n="${2:-}" repo_ok=0 n_ok=0
+  case "$repo" in
+    '' | /* | */ | */*/* | *[!A-Za-z0-9._/-]*) ;;
+    */*) repo_ok=1 ;;
+  esac
+  if [ "$repo_ok" -ne 1 ]; then
     echo "team: key: repo must be owner/repo, got '$repo'" >&2
     return 1
   fi
-  if ! printf '%s' "$n" | grep -Eq '^[0-9]+$'; then
+  case "$n" in '' | *[!0-9]*) n_ok=0 ;; *) n_ok=1 ;; esac
+  if [ "$n_ok" -ne 1 ]; then
     echo "team: key: issue number must be digits, got '$n'" >&2
     return 1
   fi
@@ -550,7 +564,10 @@ _team_record_write() {
   else
     printf '{}\n' | jq -c "$@" "$filter" >"$tmp" 2>&1 || return 1
   fi
-  jq -se 'length == 1 and (.[0] | type == "object")' "$tmp" >/dev/null 2>&1
+  local line="" extra=""
+  { IFS= read -r line && ! IFS= read -r extra; } <"$tmp" || return 1
+  case "$line" in '{'*'}') return 0 ;; esac
+  return 1
 }
 
 team_record() {
@@ -559,12 +576,17 @@ team_record() {
     echo "team: record: usage: team_record <key> <jq-filter> [jq args]" >&2
     return 1
   }
-  if ! printf '%s' "$key" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._-]*$'; then
-    echo "team: record: invalid key '$key'" >&2
+  case "$key" in
+    '' | [!A-Za-z0-9_]* | *[!A-Za-z0-9._-]*)
+      echo "team: record: invalid key '$key'" >&2
+      return 1
+      ;;
+  esac
+  dir="${TEAM_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/do-no-work/team}/runs"
+  [ -d "$dir" ] || mkdir -p "$dir" || {
+    echo "team: cannot create state dir $dir" >&2
     return 1
-  fi
-  dir="$(team_state_dir)/runs" || return 1
-  mkdir -p "$dir" || return 1
+  }
   file="$dir/$key.json"
   tmp="$file.tmp.$$"
   if ! _team_record_write "$file" "$tmp" "$filter" "$@"; then
@@ -656,7 +678,7 @@ _team_verify_lookup() {
 
 team_verify_probe() {
   local repo="${1:-}" tmp
-  if ! printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$'; then
+  if ! grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' <<<"$repo"; then
     echo "team: verify: repo must be owner/repo, got '$repo'" >&2
     return 2
   fi
@@ -707,7 +729,7 @@ _team_verify_allowed_only() {
     case "$rc" in
       0) printf '%s\n' "$repo" ;;
       1) ;;
-      *) printf '%s\tunknown\t%s\n' "$repo" "$(printf '%s' "$err" | head -n 1 | cut -c1-160)" >>"$dir/failed.tsv" ;;
+      *) printf '%s\tunknown\t%s\n' "$repo" "$(awk 'NR == 1 { print substr($0, 1, 160) }' <<<"$err")" >>"$dir/failed.tsv" ;;
     esac
   done
 }
@@ -879,7 +901,13 @@ def segments: normredir | [splits("&&|\\|\\||[;|&]")];
 def seg_rule: words as $w | ($w | seg_problem) as $p | if $p != null then error($p) else ($w | rule_words | "Bash(\(join(" ")):*)") end;
 def derive_rules:
   if test("\\$\\(|`|<\\(|>\\(") then error("cannot derive a rule from a command with command substitution")
-  else [segments[] | seg_rule] | dedupe end;
+  else
+    segments as $s
+    | ([$s | to_entries[] | select((.value | words)[0] == "cd") | .key] | first) as $cd
+    | if $cd != null and any($s[$cd + 1:][]; (words | script_of) != null)
+      then error("a script path after cd is resolved from the repo root, not the directory cd entered: run the script before the cd or have it change directory itself")
+      else [$s[] | seg_rule] | dedupe end
+  end;
 def ref($i): "check \($i + 1)" + (if (.name | type) == "string" then " (\(.name))" else "" end);
 def run_problems($r; $deny):
   if (.run | type) != "string" or (.run | length) < 1 or (.run | length) > 400 then "\($r): run must be a string of 1 to 400 characters"
@@ -1059,11 +1087,12 @@ _team_checks_scripts_exist() {
 
 team_protection_missing() {
   local rules="${1:-[]}" classic="${2:-null}"
-  jq -nr --argjson rules "$rules" --argjson classic "$classic" '
-    def types: if ($rules | type) == "array" then [$rules[] | select(type == "object") | .type] else [] end;
+  printf '%s\n%s\n' "$rules" "$classic" | jq -sr '
+    . as [$rules, $classic]
+    | def types: if ($rules | type) == "array" then [$rules[] | select(type == "object") | .type] else [] end;
     def ruled($t): any(types[]; . == $t);
     def admins: $classic != null and ($classic.enforce_admins.enabled == true);
-    def c_push: admins and ($classic.required_pull_request_reviews != null or $classic.restrictions != null);
+    def c_push: admins and $classic.required_pull_request_reviews != null;
     def c_force: admins and ($classic.allow_force_pushes.enabled == false);
     def c_delete: admins and ($classic.allow_deletions.enabled == false);
     (if ruled("pull_request") or ruled("update") or c_push then empty else "direct pushes" end),
@@ -1148,26 +1177,34 @@ team_sandbox_probe() {
   esac
 }
 
-team_env_wanted() {
+_team_env_match() {
   local name="$1" pat
+  shift
   case "$name" in
     PATH | LANG | LANGUAGE | LC_* | TERM | TMPDIR | TZ | USER | LOGNAME | SHELL) return 0 ;;
   esac
-  while IFS= read -r pat; do
+  for pat in "$@"; do
     case "$pat" in
       '') ;;
       *'*') case "$name" in "${pat%\*}"*) return 0 ;; esac ;;
       "$name") return 0 ;;
     esac
-  done <<<"$(tr ' ' '\n' <<<"${2:-}")"
+  done
   return 1
 }
 
+team_env_wanted() {
+  local name="$1" pats=()
+  IFS=' ' read -r -a pats <<<"${2:-}"
+  _team_env_match "$name" ${pats[@]+"${pats[@]}"}
+}
+
 team_env_collect() {
-  local home="${1:-}" extra="${2:-}" name
+  local home="${1:-}" name pats=()
+  IFS=' ' read -r -a pats <<<"${2:-}"
   TEAM_ENV=()
   for name in $(compgen -e); do
-    team_env_wanted "$name" "$extra" || continue
+    _team_env_match "$name" ${pats[@]+"${pats[@]}"} || continue
     TEAM_ENV+=("$name=${!name}")
   done
   TEAM_ENV+=("HOME=$home")
@@ -1575,7 +1612,7 @@ _team_knowledge_grep() {
   done < <(team_cfg '.knowledge.read_paths[]')
   [ "${#roots[@]}" -gt 0 ] || return 3
   grep "${args[@]}" -- "${roots[@]}" >"$_TK_DIR/hits" 2>"$_TK_DIR/grep.err" || rc=$?
-  sed -E 's/^([^:]*:[0-9]+:)/\1 /' "$_TK_DIR/hits" | cut -c1-300 | head -n "$k" >"$_TK_DIR/answer"
+  sed -E 's/^([^:]*:[0-9]+:)/\1 /' "$_TK_DIR/hits" | cut -c1-300 | awk -v k="$k" 'NR <= k' >"$_TK_DIR/answer"
   [ "$rc" -lt 2 ] || echo "grep: $(head -n 1 "$_TK_DIR/grep.err" | cut -c1-200)" >>"$_TK_DIR/notes"
   return 0
 }
@@ -1927,7 +1964,7 @@ _team_bash_security() {
   local n="${#TB_WORDS[@]}"
   local i=1 repo_re='^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
   [ "${TB_WORDS[1]:-}" != --detach ] || i=2
-  { [ "$n" -eq "$i" ] || { [ "$n" -eq "$((i + 1))" ] && printf '%s' "${TB_WORDS[$i]}" | grep -Eq "$repo_re"; }; } ||
+  { [ "$n" -eq "$i" ] || { [ "$n" -eq "$((i + 1))" ] && grep -Eq "$repo_re" <<<"${TB_WORDS[$i]}"; }; } ||
     _team_bash_fail "team-security takes an optional --detach and an optional owner/repo"
 }
 
@@ -1955,4 +1992,545 @@ team_knowledge_bash_ok() {
     team-security) _team_bash_security ;;
     *) _team_bash_fail "'${TB_WORDS[0]}' is not on the chief's command list (gh, git, team-status, team-knowledge, team-security)" ;;
   esac
+}
+
+_team_usage() {
+  echo "team: $1" >&2
+  return 2
+}
+
+_team_is_sha() {
+  case "$1" in *[!0-9a-f]*) return 1 ;; esac
+  [ "${#1}" -eq 40 ]
+}
+
+_team_repo_ok() {
+  local owner="${1%%/*}" name="${1#*/}"
+  case "$1" in */*) ;; *) return 1 ;; esac
+  case "$owner$name" in '' | *[!A-Za-z0-9._-]*) return 1 ;; esac
+  [ -n "$owner" ] && [ -n "$name" ] || return 1
+  case "$owner/$name" in ./* | ../* | */. | */..) return 1 ;; esac
+}
+
+_team_trusted_path_ok() {
+  case "$1" in '' | /* | */ | *[!A-Za-z0-9._/-]*) return 1 ;; esac
+  case "/$1/" in */./* | */../* | *//*) return 1 ;; esac
+}
+
+_team_branch_ok() {
+  case "$1" in
+    "" | -* | */ | /* | *..* | *//* | *.lock) return 1 ;;
+  esac
+  case "$1" in
+    *[!A-Za-z0-9._/-]*) return 1 ;;
+  esac
+}
+
+_team_default_sha() {
+  local branch out rc=0
+  branch="$(gh api "repos/$1" --jq .default_branch 2>&1)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "team: trusted read: cannot resolve the default branch of $1: $branch" >&2
+    return 1
+  fi
+  if ! _team_branch_ok "$branch"; then
+    echo "team: trusted read: the default branch of $1 is not a usable name" >&2
+    return 1
+  fi
+  out="$(gh api "repos/$1/commits/$branch" --jq .sha 2>&1)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "team: trusted read: cannot resolve $branch of $1: $out" >&2
+    return 1
+  fi
+  if ! _team_is_sha "$out"; then
+    echo "team: trusted read: the default branch of $1 did not resolve to a sha" >&2
+    return 1
+  fi
+  printf '%s\n' "$out"
+}
+
+_team_sha_visible() {
+  local out
+  out="$(gh api "repos/$1/commits/$2" --jq .sha 2>&1)" || {
+    echo "team: trusted read: cannot confirm $2 exists in $1: $out" >&2
+    return 1
+  }
+  [ "$out" = "$2" ] || {
+    echo "team: trusted read: $2 did not resolve in $1" >&2
+    return 1
+  }
+}
+
+_TEAM_READ_MAX=1048576
+
+_team_read_print() {
+  local size
+  size="$(wc -c <"$1")" || return 1
+  if [ "$size" -gt "$_TEAM_READ_MAX" ]; then
+    echo "team: trusted read: $2 is larger than $_TEAM_READ_MAX bytes" >&2
+    return 1
+  fi
+  cat "$1"
+}
+
+team_read_trusted() {
+  local repo="${1:-}" path="${2:-}" sha="${3:-}" out outf errf rc=0
+  _team_repo_ok "$repo" || { _team_usage "trusted read: bad repo '$repo'"; return; }
+  _team_trusted_path_ok "$path" || { _team_usage "trusted read: bad path '$path'"; return; }
+  if [ -z "$sha" ]; then
+    sha="$(_team_default_sha "$repo")" || return 1
+  elif ! _team_is_sha "$sha"; then
+    _team_usage "trusted read: '$sha' is not a full sha"
+    return
+  fi
+  outf="$(mktemp)" || {
+    echo "team: trusted read: cannot create a scratch file" >&2
+    return 1
+  }
+  errf="$(mktemp)" || {
+    rm -f "$outf"
+    echo "team: trusted read: cannot create a scratch file" >&2
+    return 1
+  }
+  gh api -H 'Accept: application/vnd.github.raw+json' "repos/$repo/contents/$path?ref=$sha" >"$outf" 2>"$errf" || rc=$?
+  out="$(cat "$errf")"
+  if [ "$rc" -eq 0 ]; then
+    _team_read_print "$outf" "$repo:$path at $sha" || rc=1
+    rm -f "$outf" "$errf"
+    return "$rc"
+  fi
+  rm -f "$outf" "$errf"
+  case "$out" in
+    *"Not Found (HTTP 404)"*)
+      _team_sha_visible "$repo" "$sha" || return 1
+      echo "team: trusted read: $repo:$path is missing at $sha" >&2
+      return 3
+      ;;
+  esac
+  echo "team: trusted read: $repo:$path at $sha: $out" >&2
+  return 1
+}
+
+_TEAM_GIT_ENV_KEEP="LANG LC_ALL LC_CTYPE TERM TMPDIR GH_CONFIG_DIR GH_TOKEN GITHUB_TOKEN GH_HOST XDG_CONFIG_HOME"
+_TEAM_GIT_NET_CMDS=" fetch clone push "
+_TEAM_GIT_LOCAL_CMDS=" status log rev-parse diff show rev-list cat-file ls-files ls-tree merge-base symbolic-ref branch checkout add commit "
+_TEAM_GIT_HELPER='credential.https://github.com.helper=!gh auth git-credential'
+
+_team_canon() {
+  (cd -P "$1" 2>/dev/null && pwd -P)
+}
+
+_team_in_run_root() {
+  local state cstate cdir sub croot
+  state="$(team_state_path)" || return 2
+  if ! cstate="$(_team_canon "$state")"; then
+    [ -e "$state" ] || [ -L "$state" ] || return 1
+    return 2
+  fi
+  cdir="$(_team_canon "$1")" || return 2
+  for sub in runs quarantine; do
+    case "$cdir/" in "$cstate/$sub/"*) return 0 ;; esac
+    if croot="$(_team_canon "$state/$sub")"; then
+      case "$cdir/" in "$croot/"*) return 0 ;; esac
+    fi
+  done
+  return 1
+}
+
+_team_git_run() {
+  local proto="$1" v
+  local -a e
+  shift
+  e=("PATH=$PATH" "HOME=${HOME:-/}")
+  for v in $_TEAM_GIT_ENV_KEEP; do
+    [ -z "${!v:-}" ] || e+=("$v=${!v}")
+  done
+  env -i "${e[@]}" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1 GIT_TERMINAL_PROMPT=0 \
+    git -c core.hooksPath=/dev/null -c core.fsmonitor=false -c "protocol.file.allow=$proto" -c protocol.ext.allow=never \
+    -c credential.helper= -c core.askPass= -c safe.bareRepository=explicit -c core.commitGraph=false \
+    -c diff.ignoreSubmodules=all -c submodule.recurse=false "$@"
+}
+
+_team_github_url_ok() {
+  local rest="${1#https://github.com/}"
+  [ "$rest" != "$1" ] || return 1
+  case "$rest" in *.git) ;; *) return 1 ;; esac
+  rest="${rest%.git}"
+  _team_repo_ok "$rest"
+}
+
+_team_git_value_ok() {
+  case "$1" in
+    remote.origin.url) _team_github_url_ok "$2" ;;
+    remote.origin.fetch) [ "$2" = '+refs/heads/*:refs/remotes/origin/*' ] ;;
+    branch.*.remote) [ "$2" = origin ] || [ "$2" = . ] ;;
+    user.name | user.email) case "$2" in *[[:cntrl:]]*) return 1 ;; esac ;;
+  esac
+}
+
+_team_git_key_ok() {
+  case "$1" in
+    core.repositoryformatversion | core.filemode | core.bare | core.logallrefupdates | core.ignorecase | core.precomposeunicode | core.symlinks) return 0 ;;
+    remote.origin.url | remote.origin.fetch | branch.*.remote | branch.*.merge | user.name | user.email) return 0 ;;
+  esac
+  return 1
+}
+
+_team_git_config_ok() {
+  local dir="$1" list line key
+  list="$(_team_git_run never config --file "$dir/.git/config" --no-includes --list)" || {
+    echo "team: git: refusing git: cannot read the local config of $dir" >&2
+    return 1
+  }
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    key="${line%%=*}"
+    if ! _team_git_key_ok "$key" || ! _team_git_value_ok "$key" "${line#*=}"; then
+      echo "team: git: refusing git: unsafe local config $key" >&2
+      return 1
+    fi
+  done <<EOF2
+$list
+EOF2
+}
+
+_team_git_dotgit_ok() {
+  local dir="$1" extra
+  if [ -L "$dir/.git" ] || [ -f "$dir/.git" ]; then
+    echo "team: git: refusing a gitfile or symlinked .git in $dir" >&2
+    return 1
+  fi
+  [ -d "$dir/.git" ] || {
+    echo "team: git: refusing $dir: it is not the root of a work tree" >&2
+    return 1
+  }
+  for extra in commondir gitdir worktrees objects/info/alternates info/grafts shallow; do
+    if [ -e "$dir/.git/$extra" ] || [ -L "$dir/.git/$extra" ]; then
+      echo "team: git: refusing git: .git holds $extra" >&2
+      return 1
+    fi
+  done
+  if [ -L "$dir/.git/config" ] || [ ! -f "$dir/.git/config" ] || [ -L "$dir/.git/HEAD" ] || [ ! -f "$dir/.git/HEAD" ]; then
+    echo "team: git: refusing git: .git/config or .git/HEAD is not a regular file" >&2
+    return 1
+  fi
+}
+
+_team_git_nested_ok() {
+  local found
+  found="$(find "$1" -mindepth 2 -iname .git -print)" || {
+    echo "team: git: refusing git: cannot scan $1 for nested repositories" >&2
+    return 1
+  }
+  if [ -n "$found" ]; then
+    echo "team: git: refusing git: nested repository under the work tree: $(printf '%s\n' "$found" | head -n 1)" >&2
+    return 1
+  fi
+}
+
+_team_git_gitlink_ok() {
+  local dir="$1" index
+  index="$(_team_git_run never --git-dir="$dir/.git" --work-tree="$dir" ls-files -s)" || {
+    echo "team: git: refusing git: cannot read the index of $dir" >&2
+    return 1
+  }
+  case "$index" in
+    "160000 "* | *$'\n'"160000 "*)
+      echo "team: git: refusing git: the index holds a gitlink" >&2
+      return 1
+      ;;
+  esac
+}
+
+_team_git_inside_repo() {
+  local p="$1"
+  while [ "$p" != / ] && [ -n "$p" ]; do
+    if [ -e "$p/.git" ] || [ -L "$p/.git" ]; then
+      return 0
+    fi
+    p="$(dirname "$p")"
+  done
+  return 1
+}
+
+_team_git_push_ref_ok() {
+  local src="${1%%:*}" dst="${1#*:}"
+  case "$1" in *:*) [ "$src" = "$dst" ] || return 1 ;; esac
+  case "$src" in
+    refs/heads/team/* | refs/heads/team-proof/*) ;;
+    *) return 1 ;;
+  esac
+  case "$src" in *[!A-Za-z0-9._/-]* | *..*) return 1 ;; esac
+}
+
+_team_git_word_ok() {
+  case "$3:$1" in
+    push:*) _team_git_push_ref_ok "$1"; return ;;
+  esac
+  case "$1" in
+    -* | *[[:cntrl:]]*) return 1 ;;
+    *://* | *::* | *@*) [ "$1" = "$2" ] ;;
+    *:*) case "$1" in +refs/* | refs/*) return 0 ;; esac; return 1 ;;
+  esac
+}
+
+_team_git_flag_ok() {
+  case "$1:$2" in
+    fetch:-q | fetch:--quiet | fetch:-p | fetch:--prune | fetch:--no-tags | fetch:--tags | fetch:--no-recurse-submodules) return 0 ;;
+    push:-q | push:--quiet | push:--atomic | push:--no-recurse-submodules) return 0 ;;
+    clone:-q | clone:--quiet | clone:--no-checkout | clone:-n | clone:--no-tags | clone:--no-recurse-submodules) return 0 ;;
+  esac
+  return 1
+}
+
+_team_git_net_ok() {
+  local dir="$1" sub="$2" url="" word origin npos=0
+  shift 2
+  for word in "$@"; do
+    case "$word" in
+      -*) _team_git_flag_ok "$sub" "$word" || { echo "team: git: refusing git $sub: option $word is not allowed" >&2; return 1; } ;;
+      *)
+        if [ -z "$url" ]; then
+          _team_github_url_ok "$word" || { echo "team: git: refusing git $sub: the first argument must be the GitHub URL" >&2; return 1; }
+          url="$word"
+        else
+          npos=$((npos + 1))
+          if [ "$sub" = clone ]; then
+            case "$word" in /* | *..* | *[[:cntrl:]]*) echo "team: git: refusing git clone: the destination must be a relative path without .." >&2; return 1 ;; esac
+          fi
+          _team_git_word_ok "$word" "$url" "$sub" || { echo "team: git: refusing git $sub: argument $word is not allowed" >&2; return 1; }
+        fi
+        ;;
+    esac
+  done
+  [ -n "$url" ] || { echo "team: git: refusing git $sub: no GitHub URL on the command line" >&2; return 1; }
+  [ "$sub" != clone ] || return 0
+  if [ "$sub" = push ] && [ "$npos" -lt 1 ]; then
+    echo "team: git: refusing git push: name at least one refspec" >&2
+    return 1
+  fi
+  origin="$(_team_git_run never config --file "$dir/.git/config" --no-includes --get remote.origin.url)" || [ "$?" -eq 1 ] || {
+    echo "team: git: refusing git $sub: cannot read remote.origin.url" >&2
+    return 1
+  }
+  [ -n "$origin" ] && [ "$origin" = "$url" ] || { echo "team: git: refusing git $sub: $url is not this repository's origin" >&2; return 1; }
+}
+
+_team_git_local_ok() {
+  local word
+  shift
+  for word in "$@"; do
+    case "$word" in
+      --conflict | --conflict=* | --reflog) ;;
+      -c | -x | --conf* | --upl* | --rec* | --exe* | --ext* | --tem* | --ref* | --out* | --tex* | --git-dir* | --work-tree* | --super* | --no-index) echo "team: git: refusing git: option $word is not allowed" >&2; return 1 ;;
+    esac
+  done
+}
+
+team_git_trusted() {
+  local dir="." sub canon rc
+  if [ "${1:-}" = "-C" ]; then
+    [ "$#" -ge 3 ] || { _team_usage "git: usage: team_git_trusted [-C <dir>] <subcommand> <args>"; return; }
+    dir="$2"
+    shift 2
+  fi
+  [ "$#" -ge 1 ] || { _team_usage "git: usage: team_git_trusted [-C <dir>] <subcommand> <args>"; return; }
+  sub="$1"
+  case "$sub" in -*) echo "team: git: no global options before the subcommand: $sub" >&2; return 1 ;; esac
+  canon="$(_team_canon "$dir")" || { echo "team: git: $dir is not a directory" >&2; return 1; }
+  _team_in_run_root "$canon" && rc=0 || rc=$?
+  if [ "$rc" -ne 1 ]; then
+    echo "team: git: refusing git in a run directory: $dir" >&2
+    return 1
+  fi
+  case "$sub" in *[[:space:]]*) echo "team: git: refusing git: bad subcommand" >&2; return 1 ;; esac
+  case "$_TEAM_GIT_NET_CMDS$_TEAM_GIT_LOCAL_CMDS" in *" $sub "*) ;; *) echo "team: git: refusing git $sub: not an allowed subcommand" >&2; return 1 ;; esac
+  if [ "$sub" = clone ]; then
+    ! _team_git_inside_repo "$canon" || { echo "team: git: refusing git clone inside a repository" >&2; return 1; }
+    _team_git_net_ok "$canon" clone "${@:2}" || return 1
+    (cd "$canon" && _team_git_run never -c "$_TEAM_GIT_HELPER" "$@")
+    return
+  fi
+  _team_git_dotgit_ok "$canon" && _team_git_config_ok "$canon" && _team_git_gitlink_ok "$canon" && _team_git_nested_ok "$canon" || return 1
+  case "$_TEAM_GIT_NET_CMDS" in
+    *" $sub "*)
+      _team_git_net_ok "$canon" "$sub" "${@:2}" || return 1
+      _team_git_run never --git-dir="$canon/.git" --work-tree="$canon" -c "$_TEAM_GIT_HELPER" "$@"
+      return
+      ;;
+  esac
+  _team_git_local_ok "$@" || return 1
+  _team_git_run never --git-dir="$canon/.git" --work-tree="$canon" "$@"
+}
+
+_team_mounts() {
+  mount
+}
+
+_team_identity_ok() {
+  local v
+  for v in "$1" "$2"; do
+    case "$v" in '' | *[[:cntrl:]]* | *'<'* | *'>'* | [[:space:]]* | *[[:space:]]) return 1 ;; esac
+  done
+  case "$2" in ?*@?*) ;; *) return 1 ;; esac
+  case "${2#*@}" in *@*) return 1 ;; esac
+}
+
+_team_seed_parents_ok() {
+  local p="$1" state
+  state="$(team_state_path)" || return 1
+  while case "$p" in */) true ;; *) false ;; esac; do p="${p%/}"; done
+  case "$p/" in
+    "$state/"*) ;;
+    *) echo "team: seed: $1 is outside the state dir ($state)" >&2; return 1 ;;
+  esac
+  case "$p/" in
+    */./* | */../* | *//*) echo "team: seed: $1 is outside the state dir ($state)" >&2; return 1 ;;
+  esac
+  while [ "$p" != "$state" ]; do
+    if [ -L "$p" ]; then
+      echo "team: seed: $p is a symlink or has a symlinked parent" >&2
+      return 1
+    fi
+    p="$(dirname "$p")"
+  done
+}
+
+_team_seed_dest_ok() {
+  local dest="$1" listing mounts canon
+  _team_seed_parents_ok "$dest" || return 1
+  if [ -e "$dest" ]; then
+    [ -d "$dest" ] || { echo "team: seed: $dest is not a directory" >&2; return 1; }
+    listing="$(ls -A "$dest")" || { echo "team: seed: cannot list $dest" >&2; return 1; }
+    [ -z "$listing" ] || { echo "team: seed: $dest is not empty" >&2; return 1; }
+  fi
+  mkdir -p "$dest" || { echo "team: seed: cannot create $dest" >&2; return 1; }
+  canon="$(_team_canon "$dest")" || return 1
+  mounts="$(_team_mounts)" || { echo "team: seed: cannot list mounts" >&2; return 1; }
+  case "$mounts" in
+    *" on $canon "*)
+      echo "team: seed: $dest is mounted" >&2
+      return 1
+      ;;
+  esac
+}
+
+_team_seed_cache_ok() {
+  local cache="$1" rc=0
+  [ -d "$cache" ] || { echo "team: seed: no cache at $cache" >&2; return 1; }
+  _team_in_run_root "$cache" && rc=0 || rc=$?
+  [ "$rc" -eq 1 ] || { echo "team: seed: the cache is inside a run directory" >&2; return 1; }
+  _team_git_dotgit_ok "$cache" && _team_git_config_ok "$cache"
+}
+
+_team_seed_clone() {
+  local repo="$1" cache="$2" sha="$3" dest="$4" name="$5" email="$6" seen
+  mkdir -p "$dest" && _team_git_run never init --quiet --template= -- "$dest" || {
+    echo "team: seed: cannot create a repository in $dest" >&2
+    return 1
+  }
+  _team_git_run never -C "$dest" config core.logAllRefUpdates false || return 1
+  _team_git_run always -C "$dest" fetch --quiet --no-tags --no-write-fetch-head -- "$cache" '+refs/remotes/origin/*:refs/remotes/cache/*' || {
+    echo "team: seed: fetch from $cache failed" >&2
+    return 1
+  }
+  seen="$(_team_git_run never -C "$dest" for-each-ref --contains "$sha" --format='%(refname)' refs/remotes/cache)" && [ -n "$seen" ] || {
+    echo "team: seed: $sha is not reachable from the cache's remote refs" >&2
+    return 1
+  }
+  _team_git_run never -C "$dest" checkout --quiet --detach "$sha" -- || return 1
+  _team_git_run never -C "$dest" config user.name "$name" || return 1
+  _team_git_run never -C "$dest" config user.email "$email" || return 1
+  _team_git_run never -C "$dest" remote add origin "https://github.com/$repo.git" || return 1
+  _team_git_dotgit_ok "$dest" && _team_git_config_ok "$dest"
+}
+
+team_git_seed() {
+  local repo="${1:-}" sha="${2:-}" dest="${3:-}" name="${4:-}" email="${5:-}" cache
+  _team_repo_ok "$repo" && [ -n "$dest" ] || { _team_usage "seed: usage: team_git_seed <owner/repo> <sha> <dest> <name> <email>"; return; }
+  _team_is_sha "$sha" || { _team_usage "seed: '$sha' is not a full sha"; return; }
+  _team_identity_ok "$name" "$email" || { _team_usage "seed: bad identity"; return; }
+  cache="$(team_state_path)/repos/$repo"
+  _team_seed_cache_ok "$cache" || return 1
+  _team_seed_dest_ok "$dest" || return 1
+  _team_seed_clone "$repo" "$cache" "$sha" "$dest" "$name" "$email"
+}
+
+_team_out_walk() {
+  local rel="$2" cur="$1" part
+  while [ "$rel" != "${rel#*/}" ]; do
+    part="${rel%%/*}"
+    rel="${rel#*/}"
+    cur="$cur/$part"
+    if [ -L "$cur" ]; then
+      echo "team: out: $cur is a symlink" >&2
+      return 1
+    fi
+    [ -d "$cur" ] || return 3
+  done
+  [ -e "$cur/$rel" ] || [ -L "$cur/$rel" ] || return 3
+}
+
+_team_out_regular() {
+  local f="$1" cap="$2"
+  if [ -L "$f" ]; then
+    echo "team: out: $f is a symlink" >&2
+    return 1
+  fi
+  if [ -z "$(find "$f" -maxdepth 0 -type f 2>/dev/null)" ]; then
+    echo "team: out: $f is not a regular file" >&2
+    return 1
+  fi
+  if [ -z "$(find "$f" -maxdepth 0 -type f -links 1 2>/dev/null)" ]; then
+    echo "team: out: $f has a link count above 1" >&2
+    return 1
+  fi
+  if [ -z "$(find "$f" -maxdepth 0 -type f -size "-$((cap + 1))c" 2>/dev/null)" ]; then
+    echo "team: out: $f is larger than $cap bytes" >&2
+    return 1
+  fi
+}
+
+_team_out_args_ok() {
+  local dir="$1" name="$2" cap="$3" dest="$4"
+  case "$dir" in /*) ;; *) _team_usage "out: '$dir' is not an absolute directory"; return 2 ;; esac
+  _team_trusted_path_ok "$name" || { _team_usage "out: bad name '$name'"; return 2; }
+  case "$cap" in '' | 0* | *[!0-9]*) _team_usage "out: '$cap' is not a positive byte count"; return 2 ;; esac
+  [ -n "$dest" ] || { _team_usage "out: usage: team_out_copy <dir> <name> <cap> <dest>"; return 2; }
+}
+
+_team_out_bounded_copy() {
+  local src="$1" cap="$2" dest="$3" part="$3.part" size
+  if ! head -c "$((cap + 1))" <"$src" >"$part"; then
+    rm -f "$part"
+    echo "team: out: cannot read $src" >&2
+    return 1
+  fi
+  size="$(wc -c <"$part")" || return 1
+  if [ "$size" -gt "$cap" ]; then
+    rm -f "$part"
+    echo "team: out: $src grew past $cap bytes while it was copied" >&2
+    return 1
+  fi
+  mv "$part" "$dest" || {
+    rm -f "$part"
+    echo "team: out: cannot place $dest" >&2
+    return 1
+  }
+}
+
+team_out_copy() {
+  local dir="${1:-}" name="${2:-}" cap="${3:-}" dest="${4:-}" rc=0
+  _team_out_args_ok "$dir" "$name" "$cap" "$dest" || return 2
+  if [ -L "${dir%/}" ] || [ ! -d "$dir" ]; then
+    echo "team: out: $dir is not a plain directory" >&2
+    return 1
+  fi
+  if [ -e "$dest" ] || [ -L "$dest" ]; then
+    echo "team: out: $dest already exists" >&2
+    return 1
+  fi
+  _team_out_walk "${dir%/}" "$name" || { rc=$?; return "$rc"; }
+  _team_out_regular "${dir%/}/$name" "$cap" || return 1
+  _team_out_bounded_copy "${dir%/}/$name" "$cap" "$dest"
 }

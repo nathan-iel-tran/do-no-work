@@ -50,7 +50,18 @@ for t in bash env jq git awk sed grep cat head tail tr sort cut paste mktemp rm 
   p="$(command -v "$t" 2>/dev/null || true)"
   case "$p" in /*) ln -sf "$p" "$TMP/tools/$t" ;; esac
 done
+REAL_MKFIFO="$(command -v mkfifo)"
 export PATH="$TMP/bin:$TMP/tools"
+cat >"$TMP/bin/tar" <<TAREOF
+#!/bin/bash
+prev=""
+for a in "\$@"; do
+  case "\$prev" in -*c*f) [ "\$a" != - ] || { echo "tar: Write error" >&2; exit 2; } ;; esac
+  prev="\$a"
+done
+exec "$TMP/tools/tar" "\$@"
+TAREOF
+chmod +x "$TMP/bin/tar"
 
 cat >"$TMP/bin/gh" <<'GHEOF'
 #!/bin/bash
@@ -77,6 +88,7 @@ case "$1 ${2:-}" in
     git -C "$dir" add -A
     git -C "$dir" commit -q -m seed
     git -C "$dir" rev-parse HEAD >"$dir/.git/shallow"
+    [ ! -f "$FAKE_DIR/post-clone.sh" ] || bash "$FAKE_DIR/post-clone.sh" "$dir"
     ;;
   "issue list")
     repo="" prev=""
@@ -194,7 +206,13 @@ cat >"$TMP/scanners-semgrep" <<'EOF'
 printf 'cwd=%s args=%s\n' "$PWD" "$*" >>"$FAKE_DIR/semgrep.log"
 f="$FAKE_DIR/semgrep-$(basename "$PWD").json"
 if [ -e .semgrepignore ]; then echo '{"results":[]}'
-elif [ -f "$f" ]; then cat "$f"; else echo '{"results":[]}'; fi
+elif [ -f "$f" ]; then
+  keep='[]'
+  while IFS= read -r p; do
+    [ ! -f "$p" ] || keep="$(jq -c --arg p "$p" '. + [$p]' <<<"$keep")"
+  done < <(jq -r '.results[].path' "$f")
+  jq -c --argjson keep "$keep" '.results |= map(select(.path as $p | $keep | index($p) != null))' "$f"
+else echo '{"results":[]}'; fi
 EOF
 chmod +x "$TMP"/scanners-* "$TMP/bin/gh" "$TMP/bin/claude"
 install_scanner() { cp "$TMP/scanners-$1" "$TMP/bin/$1"; }
@@ -259,6 +277,7 @@ run_sec() {
   ERR="$(cat "$TMP/err")"
 }
 
+file_lacks_all() { ! grep -Fq -- "$1" "$FAKE_DIR"/created/*.json 2>/dev/null; }
 issues_have() { grep -Fq -- "$1" "$FAKE_DIR"/created/*.json 2>/dev/null; }
 record() { printf '%s\n' "$SEC/2026-12-16.json"; }
 REPORT() { printf '%s\n' "$TEAM_CONFIG_DIR/security/2026-12-16.md"; }
@@ -552,6 +571,67 @@ check "a planted .gitleaksignore does not hide the secret" issues_have "aws-acce
 check "a planted .semgrepignore does not hide the finding" issues_have "sql built from input"
 check "semgrep ignores nosemgrep comments" file_has "$FAKE_DIR/semgrep.log" "--disable-nosem"
 check "semgrep ignores .gitignore" file_has "$FAKE_DIR/semgrep.log" "--no-git-ignore"
+
+echo "-- a repo cannot stop its audit with a directory, symlink or FIFO named like an ignore file"
+new_world
+mkdir -p "$FAKE_DIR/seed/o__app/docs/.semgrepignore" "$FAKE_DIR/seed/o__app/.gitleaksignore" "$FAKE_DIR/seed/o__app/sub/.semgrepignore"
+printf 'x\n' >"$FAKE_DIR/seed/o__app/docs/.semgrepignore/keep"
+mkdir -p "$FAKE_DIR/seed/o__app/docs/.semgrepignore.dir"
+printf 'x\n' >"$FAKE_DIR/seed/o__app/docs/.semgrepignore.dir/other"
+FORGED=$'evil\nforged note'
+mkdir -p "$FAKE_DIR/seed/o__app/$FORGED/.semgrepignore"
+printf 'x\n' >"$FAKE_DIR/seed/o__app/$FORGED/.semgrepignore/keep"
+printf 'x\n' >"$FAKE_DIR/seed/o__app/.gitleaksignore/keep"
+ln -s docs "$FAKE_DIR/seed/o__app/.semgrepignore"
+ln -s /etc/hostname "$FAKE_DIR/seed/o__app/sub/.gitleaksignore"
+printf 'mkdir "$1/empty" "$1/empty/.semgrepignore" "$1/fifo"\n%s "$1/fifo/.gitleaksignore"\n' "$REAL_MKFIFO" >"$FAKE_DIR/post-clone.sh"
+printf '[{"RuleID":"aws-access-token","File":"@SRC@/src/app.py","StartLine":2,"Fingerprint":"@SRC@/src/app.py:aws-access-token:2"}]\n' >"$FAKE_DIR/gitleaks-tree-o__app.json"
+mkdir -p "$TMP/rules"
+cfg '. + {security: {semgrep_rules: "'"$TMP"'/rules"}}'
+jq -n '{results: [{check_id: "py.sqli", path: "src/app.py", start: {line: 2}, extra: {severity: "ERROR", message: "sql built from input", lines: "db.execute(q)", metadata: {cwe: ["CWE-89"]}}}, {check_id: "py.hidden", path: "docs/.semgrepignore.dir.1/keep", start: {line: 1}, extra: {severity: "ERROR", message: "finding inside the renamed directory", lines: "x", metadata: {cwe: ["CWE-89"]}}}]}' >"$FAKE_DIR/semgrep-o__app.json"
+run_sec o/app
+REC="$SEC/single/2026-12-16-o__app.json"
+check "the repo is still audited" jqt '.repos | any(.repo == "o/app")' "$REC"
+check "no error is recorded" jqt '.errors == []' "$REC"
+check "the secret scanner still reports" issues_have "aws-access-token"
+check "semgrep still reports" issues_have "sql built from input"
+check "a directory's note names its path and type" jqt '.notes | any(contains("o/app") and contains("docs/.semgrepignore") and contains("directory"))' "$REC"
+check "a symlink is noted" jqt '.notes | any(contains("sub/.gitleaksignore") and contains("symlink"))' "$REC"
+check "a root symlink to a directory is noted" jqt '.notes | any(contains(": .semgrepignore was a symlink"))' "$REC"
+check "an empty directory is noted" jqt '.notes | any(contains("empty/.semgrepignore") and contains("directory"))' "$REC"
+check "a FIFO is noted" jqt '.notes | any(contains("fifo/.gitleaksignore") and contains("fifo"))' "$REC"
+check "eight entries are noted" jqt '.notes | length == 8' "$REC"
+check "a renamed directory's contents are scanned and reported" issues_have "finding inside the renamed directory"
+check "the finding keeps the repo's original path" issues_have "docs/.semgrepignore/keep"
+check "the renamed path never reaches an issue" file_lacks_all ".semgrepignore.dir.1/keep"
+check "a name clash gets a free name, recorded in the note" jqt '.notes | any(contains("docs/.semgrepignore was a directory, renamed to docs/.semgrepignore.dir.1"))' "$REC"
+check "a path with a newline cannot forge a note" jqt '.notes | all(test("[[:cntrl:]]") | not) and (any(startswith("forged note")) | not)' "$REC"
+check "the newline directory is one note" jqt '[.notes[] | select(contains("forged note"))] | length == 1' "$REC"
+rm -f "$FAKE_DIR/post-clone.sh"
+
+echo "-- many colliding siblings, near-limit names and nested renames cannot stop the audit"
+new_world
+SEED="$FAKE_DIR/seed/o__app"
+mkdir -p "$SEED/lib/.semgrepignore" "$SEED/lib/.semgrepignore.dir" "$SEED/lib/.semgrepignore.dir.1" "$SEED/lib/.semgrepignore.dir_" "$SEED/a/.semgrepignore/b/.semgrepignore"
+PAD=""
+for _ in $(seq 1 237); do
+  PAD="${PAD}_"
+  mkdir -p "$SEED/lib/.semgrepignore.dir$PAD"
+done
+printf 'x\n' >"$SEED/lib/.semgrepignore/keep"
+printf 'x\n' >"$SEED/a/.semgrepignore/b/.semgrepignore/x"
+printf '[{"RuleID":"aws-access-token","File":"@SRC@/src/app.py","StartLine":2,"Fingerprint":"@SRC@/src/app.py:aws-access-token:2"}]\n' >"$FAKE_DIR/gitleaks-tree-o__app.json"
+mkdir -p "$TMP/rules"
+cfg '. + {security: {semgrep_rules: "'"$TMP"'/rules"}}'
+jq -n '{results: [{check_id: "py.lib", path: "lib/.semgrepignore.dir.2/keep", start: {line: 1}, extra: {severity: "ERROR", message: "finding in the clashing lib dir", lines: "x", metadata: {cwe: ["CWE-89"]}}}, {check_id: "py.nested", path: "a/.semgrepignore.dir/b/.semgrepignore.dir/x", start: {line: 1}, extra: {severity: "ERROR", message: "finding in the nested renamed dirs", lines: "x", metadata: {cwe: ["CWE-79"]}}}]}' >"$FAKE_DIR/semgrep-o__app.json"
+run_sec o/app
+REC="$SEC/single/2026-12-16-o__app.json"
+check "the audit completes with no error" jqt '.errors == [] and (.repos | any(.repo == "o/app"))' "$REC"
+check "the clashing directory takes the next free numbered name" jqt '.notes | any(contains("lib/.semgrepignore was a directory, renamed to lib/.semgrepignore.dir.2"))' "$REC"
+check "every chosen name is under 256 bytes" jqt '[.notes[] | select(contains("renamed to ")) | split("renamed to ")[1] | split("/")[-1] | utf8bytelength] | length == 3 and all(. < 256)' "$REC"
+check "a finding in the clashing directory has its original path" issues_have "lib/.semgrepignore/keep"
+check "a finding in nested renamed directories has its original path" issues_have "a/.semgrepignore/b/.semgrepignore/x"
+check "no renamed path reaches an issue" file_lacks_all ".semgrepignore.dir"
 
 echo "-- a repo's own name clash cannot keep its config loadable"
 new_world

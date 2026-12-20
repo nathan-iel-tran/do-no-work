@@ -2,8 +2,9 @@
 set -uo pipefail
 
 INPUT=$(cat)
+grep_drain() { local r; grep "$@"; r=$?; cat >/dev/null; return "$r"; }
 CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)
-printf '%s' "$CMD" | grep -qE '(^|[;&|(`[:space:]])gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)' || exit 0
+printf '%s' "$CMD" | grep_drain -qE '(^|[;&|(`[:space:]])gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)' || exit 0
 
 OUT=$(printf '%s' "$INPUT" | jq -r '.tool_response | if type == "object" then (.stdout // "") else tostring end' 2>/dev/null)
 URL=$(printf '%s\n' "$OUT" | grep -E '^https://github\.com/[^/[:space:]]+/[^/[:space:]]+/pull/[0-9]+$' | tail -n 1)
@@ -29,7 +30,7 @@ remote_review() {
   files=$(gh api "repos/$SLUG/contents/.github/workflows?ref=$ref" --jq '.[].name' 2>/dev/null) || return 2
   for f in $files; do
     case "$f" in claude-review.yml|claude-review.yaml) return 0 ;; esac
-    gh api -H 'Accept: application/vnd.github.raw' "repos/$SLUG/contents/.github/workflows/$f?ref=$ref" 2>/dev/null | grep -q 'claude-review' && return 0
+    gh api -H 'Accept: application/vnd.github.raw' "repos/$SLUG/contents/.github/workflows/$f?ref=$ref" 2>/dev/null | grep_drain -q 'claude-review' && return 0
   done
   return 1
 }

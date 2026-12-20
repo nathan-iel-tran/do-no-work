@@ -73,7 +73,7 @@ sorted_lines() {
     type="${base%-*}"
     n="${base##*-}"
     case "$type" in feat) order=1 ;; fix) order=2 ;; docs) order=3 ;; *) order=4 ;; esac
-    printf '%s %s - %s: %s\n' "$order" "$n" "$base" "$(grep . "$f" | head -1)"
+    printf '%s %s - %s: %s\n' "$order" "$n" "$base" "$(awk 'length { print; exit }' "$f")"
   done < <(fragments) | sort -k1,1n -k2,2n | sed -E 's/^[0-9]+ [0-9]+ - /- /'
   return 0
 }

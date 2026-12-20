@@ -50,4 +50,13 @@ nojq="$(mktemp -d)"
 for b in cat bash printf; do ln -sf "$(command -v "$b")" "$nojq/$b"; done
 got=$(PATH="$nojq" bash "$HOOK" <<<"$(bash_in 'git status')" 2>/dev/null | grep -o '"permissionDecision":"[a-z]*"' || true)
 if [ "$got" = '"permissionDecision":"deny"' ]; then echo "ok   missing jq fails closed"; else echo "FAIL missing jq -> $got"; fail=1; fi
+
+head -c 200000 /dev/zero | tr '\0' a > "$guard_tmp/pad"
+big_write() { jq -nc --arg k "$1" --rawfile p "$guard_tmp/pad" '{tool_name:"Write",tool_input:{file_path:"/tmp/f",content:($k + " " + $p)}}'; }
+nodisk() { printf '%s' "$1" | bash -c 'ulimit -f 8; exec bash "$0"' "$HOOK" 2>/dev/null; }
+decision_of() { if [ -n "$1" ]; then jq -r '.hookSpecificOutput.permissionDecision' <<<"$1"; else echo none; fi; }
+got="$(decision_of "$(nodisk "$(big_write "k=AK""IAQRSTUVWXYZ234567")")")"
+if [ "$got" = deny ]; then echo "ok   secret in a >64 KiB write is denied when no temp file can be written"; else echo "FAIL secret in a >64 KiB write with no temp disk -> $got (want deny)"; fail=1; fi
+got="$(decision_of "$(nodisk "$(big_write "just notes")")")"
+if [ "$got" = none ]; then echo "ok   clean >64 KiB write passes when no temp file can be written"; else echo "FAIL clean >64 KiB write with no temp disk -> $got (want none)"; fail=1; fi
 exit $fail

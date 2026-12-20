@@ -96,7 +96,7 @@ new_only() {
 ensure_base() {
   [ -n "$BASE_STATE" ] && return 0
   mkdir "$WORK/base"
-  if git -C "$ROOT" archive HEAD 2>/dev/null | tar -x -C "$WORK/base" 2>/dev/null; then
+  if git -C "$ROOT" archive -o "$WORK/base.tar" HEAD 2>/dev/null && tar -xf "$WORK/base.tar" -C "$WORK/base" 2>/dev/null; then
     BASE_STATE=ok
   else
     BASE_STATE=none
@@ -124,8 +124,8 @@ report() {
 tsc_run() {
   local dir="$1" tsc="$2" info="$3" out="$4" raw rc=0
   raw=$(cd "$dir" && "$tsc" --noEmit --incremental --tsBuildInfoFile "$info" -p . --pretty false 2>&1) || rc=$?
-  if [ "$rc" -gt 2 ] || { [ "$rc" -ne 0 ] && ! printf '%s\n' "$raw" | grep -q 'error TS[0-9]'; }; then
-    TSC_CRASH="exit $rc: $(printf '%s\n' "$raw" | head -n 1)"
+  if [ "$rc" -gt 2 ] || { [ "$rc" -ne 0 ] && ! grep -q 'error TS[0-9]' <<<"$raw"; }; then
+    TSC_CRASH="exit $rc: $(awk 'NR == 1' <<<"$raw")"
     : > "$out"
     return 1
   fi

@@ -24,9 +24,8 @@ DEFAULT_TOOLS='Read Edit Write Glob Grep Bash(git:*) Bash(gh pr create:*) Bash(g
 ENG_ENV_BASE='CLAUDE_* ANTHROPIC_API_KEY ANTHROPIC_BASE_URL DNW_* XDG_* TEAM_CONFIG_DIR TEAM_STATE_DIR'
 DIFF_LIMIT_BYTES=300000
 export GIT_NO_REPLACE_OBJECTS=1
-GIT_HARD=(-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh)
-GIT_HARD_ENV=(GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=core.sshCommand GIT_CONFIG_VALUE_2=ssh)
-GIT_DANGER_RE='^(core\.(fsmonitor|hookspath|sshcommand|pager|editor|askpass|gitproxy)|include\.|includeif\.|filter\.|diff\.([^=]*\.)?(textconv|command)|diff\.external|merge\.[^=]*\.driver|alias\.|credential\.|gpg\.|remote\.[^=]*\.(url|pushurl|fetch|uploadpack|receivepack|proxy|vcs)|url\.|protocol\.|pager\.|sequence\.editor|uploadpack\.|receive\.|hook\.)'
+GIT_HARD=(-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c core.alternateRefsCommand=)
+GIT_HARD_ENV=(GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_COUNT=4 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=core.sshCommand GIT_CONFIG_VALUE_2=ssh GIT_CONFIG_KEY_3=core.alternateRefsCommand GIT_CONFIG_VALUE_3=)
 COMMENT_CHECK_REPO='nathan-iel-tran/.github'
 COMMENT_CHECK_REF='31d67eda2898d85b9c94afdd310cb2d1dc2864f8'
 COMMENT_CHECK_FILES='check-comments.sh comment-scan.awk'
@@ -159,7 +158,7 @@ parse_args() {
     shift
   done
   if [ -n "$ONCE" ]; then
-    printf '%s' "$ONCE" | grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[0-9]+$' || die_usage "--once needs owner/repo#n, got '$ONCE'"
+    grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[0-9]+$' <<<"$ONCE" || die_usage "--once needs owner/repo#n, got '$ONCE'"
     ONCE_REPO="${ONCE%#*}"
     ONCE_N="${ONCE#*#}"
   fi
@@ -186,33 +185,84 @@ clean() {
 gh_run() {
   local rc=0
   GH_OUT="$(gh "$@" 2>"$SCRATCH/gh.err")" || rc=$?
-  GH_ERR="$(clean "$(cat "$SCRATCH/gh.err")" 400)"
+  GH_ERR=""
+  if [ "$rc" -ne 0 ]; then GH_ERR="$(clean "$(cat "$SCRATCH/gh.err")" 400)"; fi
   return "$rc"
 }
 
 git_run() {
   local rc=0
-  git "${GIT_HARD[@]}" "$@" >/dev/null 2>"$SCRATCH/git.err" || rc=$?
-  GIT_ERR="$(clean "$(cat "$SCRATCH/git.err")" 400)"
+  GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false git "${GIT_HARD[@]}" "$@" >/dev/null 2>"$SCRATCH/git.err" || rc=$?
+  GIT_ERR=""
+  if [ "$rc" -ne 0 ]; then GIT_ERR="$(clean "$(cat "$SCRATCH/git.err")" 400)"; fi
   return "$rc"
 }
 
-git_danger() {
-  git -C "$1" config --list --show-scope 2>"$SCRATCH/git.err" |
-    DANGER_RE="$GIT_DANGER_RE" awk -F'\t' '($1 == "local" || $1 == "worktree") { k = $2; sub(/=.*/, "", k); if (tolower(k) ~ ENVIRON["DANGER_RE"]) print $2 }' |
-    LC_ALL=C sort
+git_cfg_entry_listed() {
+  local key="$1" value="$2" section var sub rest
+  section="${key%%.*}"
+  rest="${key#*.}"
+  [ "$rest" != "$key" ] || return 1
+  var="${rest##*.}"
+  sub=""
+  case "$rest" in *.*) sub="${rest%.*}" ;; esac
+  case "$section" in *[A-Z]*) section="$(printf '%s' "$section" | tr '[:upper:]' '[:lower:]')" ;; esac
+  case "$var" in *[A-Z]*) var="$(printf '%s' "$var" | tr '[:upper:]' '[:lower:]')" ;; esac
+  case "$section.$var" in
+    core.repositoryformatversion | core.filemode | core.bare | core.logallrefupdates | core.ignorecase | core.precomposeunicode | core.symlinks)
+      [ -z "$sub" ] && return 0
+      ;;
+    branch.remote | branch.merge)
+      [ -n "$sub" ] && return 0
+      ;;
+    remote.url)
+      [ "$sub" = origin ] && return 0
+      ;;
+    remote.fetch)
+      [ "$sub" = origin ] && [ "$value" = "+refs/heads/*:refs/remotes/origin/*" ] && return 0
+      ;;
+  esac
+  return 1
+}
+
+git_cfg_unlisted() {
+  local dump="$SCRATCH/gitcfg.z" scope entry key value bad=""
+  git -C "$1" config --list --no-includes --show-scope -z >"$dump" 2>"$SCRATCH/git.err" || return 1
+  while IFS= read -r -d '' scope && IFS= read -r -d '' entry; do
+    case "$scope" in local | worktree) ;; *) continue ;; esac
+    key="${entry%%$'\n'*}"
+    value=""
+    case "$entry" in *$'\n'*) value="${entry#*$'\n'}" ;; esac
+    git_cfg_entry_listed "$key" "$value" || bad="$bad$key=${value//$'\n'/ }"$'\n'
+  done <"$dump"
+  [ -z "$bad" ] || printf '%s' "$bad" | LC_ALL=C sort
+}
+
+git_common_dir() {
+  local d
+  d="$(git -C "$1" rev-parse --git-common-dir 2>/dev/null)" || return 1
+  case "$d" in /*) printf '%s\n' "$d" ;; *) printf '%s/%s\n' "$1" "$d" ;; esac
 }
 
 git_cfg_check() {
-  local dir="$1" now bad
-  if ! now="$(git_danger "$dir")"; then
+  local dir="$1" bad common
+  if ! bad="$(git_cfg_unlisted "$dir")"; then
     FAIL_REASON="cannot read the git config of $dir: $(clean "$(cat "$SCRATCH/git.err")" 200)"
     return 1
   fi
-  bad="$(awk '!/^remote\.origin\.url=/ && $0 != "remote.origin.fetch=+refs/heads/*:refs/remotes/origin/*"' <<<"$now")"
-  [ -z "$bad" ] && return 0
-  FAIL_REASON="git config of $dir holds entries the dispatcher does not accept, remove them: $(clean "$(tr '\n' ' ' <<<"$bad")" 240)"
-  return 1
+  if [ -n "$bad" ]; then
+    FAIL_REASON="git config of $dir holds entries the dispatcher does not accept, remove them: $(clean "$(tr '\n' ' ' <<<"$bad")" 240)"
+    return 1
+  fi
+  common="$(git_common_dir "$dir")" || { FAIL_REASON="cannot find the git directory of $dir"; return 1; }
+  if [ -s "$common/objects/info/alternates" ]; then
+    FAIL_REASON="$dir has objects/info/alternates, remove it"
+    return 1
+  fi
+  if [ -e "$common/info/grafts" ]; then
+    FAIL_REASON="$dir has info/grafts, remove it"
+    return 1
+  fi
 }
 
 alive() {
@@ -808,7 +858,7 @@ chief_owner_topic() {
   while IFS= read -r line; do
     topic="${line%%|*}"
     re="${line#*|}"
-    if printf '%s\n' "$text" | grep -Eiq -- "(^|[^[:alnum:]])($re)([^[:alnum:]]|\$)"; then
+    if grep -Eiq -- "(^|[^[:alnum:]])($re)([^[:alnum:]]|\$)" <<<"$text"; then
       printf '%s\n' "$topic"
       return 0
     fi
@@ -855,13 +905,20 @@ chief_src_issue() {
 }
 
 chief_src_rules() {
-  local repo="$1"
-  if git -C "$REPOS/$repo" show origin/HEAD:CLAUDE.md >"$CHIEF_DIR/rules.full" 2>"$CHIEF_DIR/git.err"; then
-    clip_file "$CHIEF_DIR/rules.full" "$CHIEF_DIR/rules.txt" "$CHIEF_CLIP_RULES"
-    return
-  fi
-  team_log "$repo: no CLAUDE.md read from origin/HEAD: $(clean "$(cat "$CHIEF_DIR/git.err")" 200)"
-  echo "(the repo has no CLAUDE.md on its default branch)" >"$CHIEF_DIR/rules.txt"
+  local repo="$1" rc=0
+  team_read_trusted "$repo" CLAUDE.md >"$CHIEF_DIR/rules.full" 2>"$CHIEF_DIR/rules.err" || rc=$?
+  case "$rc" in
+    0)
+      clip_file "$CHIEF_DIR/rules.full" "$CHIEF_DIR/rules.txt" "$CHIEF_CLIP_RULES"
+      return
+      ;;
+    3)
+      echo "(the repo has no CLAUDE.md on its default branch)" >"$CHIEF_DIR/rules.txt"
+      return
+      ;;
+  esac
+  CHIEF_REASON="cannot read CLAUDE.md from GitHub: $(clean "$(cat "$CHIEF_DIR/rules.err")" 200)"
+  return 1
 }
 
 chief_src_lessons() {
@@ -874,7 +931,7 @@ chief_src_lessons() {
   : >"$CHIEF_DIR/lessons.full"
   while IFS=$'\t' read -r _ f; do
     [ -z "$f" ] || { cat "$f"; printf '\n'; } >>"$CHIEF_DIR/lessons.full" || return 1
-  done <<<"$(LC_ALL=C sort -r "$CHIEF_DIR/lessons.list" | head -n "$CHIEF_LESSON_MAX")"
+  done <<<"$(LC_ALL=C sort -r "$CHIEF_DIR/lessons.list" | awk -v n="$CHIEF_LESSON_MAX" 'NR <= n')"
   [ -s "$CHIEF_DIR/lessons.full" ] || echo "(no lessons for this repo)" >"$CHIEF_DIR/lessons.full"
   clip_file "$CHIEF_DIR/lessons.full" "$CHIEF_DIR/lessons.txt" "$CHIEF_CLIP_LESSONS"
 }
@@ -1496,7 +1553,11 @@ protection_read() {
   fi
   PROTECTION_RULES="$GH_OUT"
   PROTECTION_CLASSIC=null
-  PROTECTION_MISSING="$(team_protection_missing "$PROTECTION_RULES" null | paste -sd, - | sed 's/,/, /g')"
+  if ! PROTECTION_MISSING="$(team_protection_missing "$PROTECTION_RULES" null)"; then
+    FAIL_REASON="cannot verify the protection of the default branch $branch of $repo: unreadable branch rules"
+    return 1
+  fi
+  PROTECTION_MISSING="$(printf '%s\n' "$PROTECTION_MISSING" | paste -sd, - | sed 's/,/, /g')"
   [ -n "$PROTECTION_MISSING" ] || return 0
   if gh_run api "repos/$repo/branches/$branch/protection"; then
     PROTECTION_CLASSIC="$GH_OUT"
@@ -1504,10 +1565,11 @@ protection_read() {
     FAIL_REASON="cannot verify the protection of the default branch $branch of $repo: $GH_ERR"
     return 1
   fi
-  if ! PROTECTION_MISSING="$(team_protection_missing "$PROTECTION_RULES" "$PROTECTION_CLASSIC" | paste -sd, - | sed 's/,/, /g')"; then
+  if ! PROTECTION_MISSING="$(team_protection_missing "$PROTECTION_RULES" "$PROTECTION_CLASSIC")"; then
     FAIL_REASON="cannot verify the protection of the default branch $branch of $repo: unreadable branch protection"
     return 1
   fi
+  PROTECTION_MISSING="$(printf '%s\n' "$PROTECTION_MISSING" | paste -sd, - | sed 's/,/, /g')"
 }
 
 check_default_branch_protected() {
@@ -1537,7 +1599,7 @@ default_branch_of() {
 default_head_of() {
   local repo="$1"
   DEFAULT_SHA=""
-  if ! gh_run api "repos/$repo/commits/$DEFAULT_BRANCH"; then
+  if ! gh_run api "repos/$repo/commits/heads/$DEFAULT_BRANCH"; then
     FAIL_REASON="cannot read the head of the default branch of $repo: $GH_ERR"
     return 1
   fi
@@ -1556,7 +1618,8 @@ fetch_default() {
     FAIL_REASON="cannot read the URL of $repo from GitHub: $GH_ERR"
     return 1
   fi
-  if ! git_run -C "$clone" fetch --quiet --no-tags --prune "$url" "+refs/heads/*:refs/remotes/origin/*" "$DEFAULT_SHA"; then
+  git_cfg_check "$clone" || return 1
+  if ! git_run -C "$clone" -c protocol.file.allow=never fetch --quiet --no-tags --prune "$url" "+refs/heads/*:refs/remotes/origin/*" "$DEFAULT_SHA"; then
     FAIL_REASON="fetch failed: $GIT_ERR"
     return 1
   fi
@@ -1576,7 +1639,6 @@ prepare_clone() {
       return 1
     fi
   fi
-  git_cfg_check "$clone" "$repo" || return 1
   fetch_default "$repo" "$clone" || return 1
   exclude="$clone/.git/info/exclude"
   mkdir -p "$clone/.git/info"
@@ -1591,12 +1653,14 @@ prepare_worktree() {
   local repo="$1" wt="$2" clone="$REPOS/$1" msg
   prepare_clone "$repo" || return 1
   if [ -e "$wt" ]; then
+    git_cfg_check "$clone" || return 1
     if ! msg="$(env "${GIT_HARD_ENV[@]}" "$SWR" "$wt" 2>&1)"; then
       FAIL_REASON="stale worktree cannot be removed: $(clean "$msg" 300)"
       return 1
     fi
   fi
   git_run -C "$clone" worktree prune || { FAIL_REASON="worktree prune failed: $GIT_ERR"; return 1; }
+  git_cfg_check "$clone" || return 1
   if ! git_run -C "$clone" worktree add --detach "$wt" "$DEFAULT_SHA"; then
     FAIL_REASON="worktree add failed: $GIT_ERR"
     return 1
@@ -2080,6 +2144,10 @@ gc_one() {
   if alive "$pid"; then return 0; fi
   gc_done "$key" || rc=$?
   [ "$rc" -eq 0 ] || return 0
+  if ! git_cfg_check "$wt"; then
+    err "$key: worktree left alone: $FAIL_REASON"
+    return 0
+  fi
   if ! msg="$(env "${GIT_HARD_ENV[@]}" "$SWR" "$wt" 2>&1)"; then
     err "$key: safe-worktree-remove refused: $(clean "$msg" 300)"
     return 0

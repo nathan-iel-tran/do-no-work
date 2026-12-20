@@ -23,7 +23,7 @@ check "no deletion rule" eq "$(missing '[{"type":"pull_request"},{"type":"non_fa
 check "no force push rule" eq "$(missing '[{"type":"pull_request"},{"type":"deletion"}]' null)" "force pushes"
 check "only unrelated rules" eq "$(missing '[{"type":"required_status_checks"},{"type":"creation"}]' null)" "direct pushes,force pushes,deletion"
 check "complete classic protection covers everything" eq "$(missing '[]' "$FULL_CLASSIC")" ""
-check "classic protection that restricts who can push covers direct pushes" eq "$(missing '[]' '{"restrictions":{"users":[]},"enforce_admins":{"enabled":true},"allow_force_pushes":{"enabled":false},"allow_deletions":{"enabled":false}}')" ""
+check "classic push restrictions alone do not cover direct pushes (an owner can list themselves)" eq "$(missing '[]' '{"restrictions":{"users":[]},"enforce_admins":{"enabled":true},"allow_force_pushes":{"enabled":false},"allow_deletions":{"enabled":false}}')" "direct pushes"
 check "classic protection that lets administrators bypass covers nothing" eq "$(missing '[]' "$(jq -c '.enforce_admins.enabled = false' <<<"$FULL_CLASSIC")")" "direct pushes,force pushes,deletion,administrators can bypass the branch protection"
 check "classic protection that allows force pushes" eq "$(missing '[]' "$(jq -c '.allow_force_pushes.enabled = true' <<<"$FULL_CLASSIC")")" "force pushes"
 check "classic protection that allows deletion" eq "$(missing '[]' "$(jq -c '.allow_deletions.enabled = true' <<<"$FULL_CLASSIC")")" "deletion"
@@ -80,6 +80,22 @@ fx_protection rules 'not json'
 fx_run
 check "rules that are not JSON: no engineer" eq "$(nclaude)" 0
 check "rules that are not JSON: the reason says it could not verify" has "$(rec $KEY '.reason')" 'cannot verify'
+
+fx_new_env
+fx_protection rules "$(jq -nc '[range(0; 4000) | {type: "required_status_checks", parameters: {pad: ("x" * 60)}}]')"
+fx_run
+check "rules over the argv limit: no engineer" eq "$(nclaude)" 0
+check "rules over the argv limit: failed" eq "$(rec $KEY '.status')" failed
+fx_new_env
+fx_protection rules '[]'
+fx_protection classic '{'
+fx_run
+check "classic that is not JSON: no engineer" eq "$(nclaude)" 0
+check "classic that is not JSON: failed" eq "$(rec $KEY '.status')" failed
+fx_new_env
+fx_protection rules "$(jq -nc '[{type: "deletion"}, {type: "non_fast_forward"}, {type: "pull_request"}] + [range(0; 4000) | {type: "required_status_checks", parameters: {pad: ("x" * 60)}}]')"
+fx_run
+check "complete rules in a body over the argv limit: the engineer started" eq "$(nclaude)" 1
 
 echo "-- classic branch protection counts when rulesets do not cover it"
 fx_new_env
