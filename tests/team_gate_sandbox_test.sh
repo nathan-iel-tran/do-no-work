@@ -97,7 +97,11 @@ check "bwrap: own pid namespace" has "$calls" ' --unshare-pid '
 check "bwrap: own ipc namespace" has "$calls" ' --unshare-ipc '
 check "bwrap: proc is mounted after the pid namespace is requested" has "$calls" ' --proc /proc '
 check "bwrap: /run is an empty tmpfs" has "$calls" ' --tmpfs /run '
-check "bwrap: /tmp is an empty tmpfs" has "$calls" ' --tmpfs /tmp '
+if [ -L /tmp ]; then
+  check "bwrap: /tmp is a symlink here, so the real directory is not mounted over it" lacks "$calls" ' --tmpfs /tmp '
+else
+  check "bwrap: /tmp is an empty tmpfs" has "$calls" ' --tmpfs /tmp '
+fi
 check "bwrap: /var/tmp is an empty tmpfs" has "$calls" ' --tmpfs /var/tmp '
 check "bwrap: host /tmp is not bound writable" lacks "$calls" ' --bind /tmp /tmp '
 check "bwrap: host /var/tmp is not bound writable" lacks "$calls" ' --bind /var/tmp /var/tmp '
@@ -212,7 +216,7 @@ export FAKE_COMMIT_FILE="$OK_FILE"
 fx_run
 log="$(clog)"
 check "pinned: GIT_WORK_TREE is the worktree" has "$log" "GIT_WORK_TREE=$(wt1)"
-check "pinned: GIT_DIR is the worktree's admin directory in the clone" has "$log" "GIT_DIR=$TEAM_STATE_DIR/repos/o/app/.git/worktrees/"
+check "pinned: GIT_DIR is the worktree's admin directory in the clone" has "$log" "GIT_DIR=$(cd "$TEAM_STATE_DIR" && pwd -P)/repos/o/app/.git/worktrees/"
 reset_engineer
 
 echo "-- a check that rewrites the worktree .git pointer"
