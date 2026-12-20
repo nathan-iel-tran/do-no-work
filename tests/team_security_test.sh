@@ -196,7 +196,13 @@ cat >"$TMP/scanners-semgrep" <<'EOF'
 printf 'cwd=%s args=%s\n' "$PWD" "$*" >>"$FAKE_DIR/semgrep.log"
 f="$FAKE_DIR/semgrep-$(basename "$PWD").json"
 if [ -e .semgrepignore ]; then echo '{"results":[]}'
-elif [ -f "$f" ]; then cat "$f"; else echo '{"results":[]}'; fi
+elif [ -f "$f" ]; then
+  keep='[]'
+  while IFS= read -r p; do
+    [ ! -f "$p" ] || keep="$(jq -c --arg p "$p" '. + [$p]' <<<"$keep")"
+  done < <(jq -r '.results[].path' "$f")
+  jq -c --argjson keep "$keep" '.results |= map(select(.path as $p | $keep | index($p) != null))' "$f"
+else echo '{"results":[]}'; fi
 EOF
 chmod +x "$TMP"/scanners-* "$TMP/bin/gh" "$TMP/bin/claude"
 install_scanner() { cp "$TMP/scanners-$1" "$TMP/bin/$1"; }
@@ -261,6 +267,7 @@ run_sec() {
   ERR="$(cat "$TMP/err")"
 }
 
+file_lacks_all() { ! grep -Fq -- "$1" "$FAKE_DIR"/created/*.json 2>/dev/null; }
 issues_have() { grep -Fq -- "$1" "$FAKE_DIR"/created/*.json 2>/dev/null; }
 record() { printf '%s\n' "$SEC/2026-12-16.json"; }
 REPORT() { printf '%s\n' "$TEAM_CONFIG_DIR/security/2026-12-16.md"; }
@@ -559,6 +566,11 @@ echo "-- a repo cannot stop its audit with a directory, symlink or FIFO named li
 new_world
 mkdir -p "$FAKE_DIR/seed/o__app/docs/.semgrepignore" "$FAKE_DIR/seed/o__app/.gitleaksignore" "$FAKE_DIR/seed/o__app/sub/.semgrepignore"
 printf 'x\n' >"$FAKE_DIR/seed/o__app/docs/.semgrepignore/keep"
+mkdir -p "$FAKE_DIR/seed/o__app/docs/.semgrepignore.dir"
+printf 'x\n' >"$FAKE_DIR/seed/o__app/docs/.semgrepignore.dir/other"
+FORGED=$'evil\nforged note'
+mkdir -p "$FAKE_DIR/seed/o__app/$FORGED/.semgrepignore"
+printf 'x\n' >"$FAKE_DIR/seed/o__app/$FORGED/.semgrepignore/keep"
 printf 'x\n' >"$FAKE_DIR/seed/o__app/.gitleaksignore/keep"
 ln -s docs "$FAKE_DIR/seed/o__app/.semgrepignore"
 ln -s /etc/hostname "$FAKE_DIR/seed/o__app/sub/.gitleaksignore"
@@ -566,7 +578,7 @@ printf 'mkdir "$1/empty" "$1/empty/.semgrepignore" "$1/fifo"\n%s "$1/fifo/.gitle
 printf '[{"RuleID":"aws-access-token","File":"@SRC@/src/app.py","StartLine":2,"Fingerprint":"@SRC@/src/app.py:aws-access-token:2"}]\n' >"$FAKE_DIR/gitleaks-tree-o__app.json"
 mkdir -p "$TMP/rules"
 cfg '. + {security: {semgrep_rules: "'"$TMP"'/rules"}}'
-jq -n '{results: [{check_id: "py.sqli", path: "src/app.py", start: {line: 2}, extra: {severity: "ERROR", message: "sql built from input", lines: "db.execute(q)", metadata: {cwe: ["CWE-89"]}}}]}' >"$FAKE_DIR/semgrep-o__app.json"
+jq -n '{results: [{check_id: "py.sqli", path: "src/app.py", start: {line: 2}, extra: {severity: "ERROR", message: "sql built from input", lines: "db.execute(q)", metadata: {cwe: ["CWE-89"]}}}, {check_id: "py.hidden", path: "docs/.semgrepignore.dir_/keep", start: {line: 1}, extra: {severity: "ERROR", message: "finding inside the renamed directory", lines: "x", metadata: {cwe: ["CWE-89"]}}}]}' >"$FAKE_DIR/semgrep-o__app.json"
 run_sec o/app
 REC="$SEC/single/2026-12-16-o__app.json"
 check "the repo is still audited" jqt '.repos | any(.repo == "o/app")' "$REC"
@@ -578,7 +590,13 @@ check "a symlink is noted" jqt '.notes | any(contains("sub/.gitleaksignore") and
 check "a root symlink to a directory is noted" jqt '.notes | any(contains(": .semgrepignore was a symlink"))' "$REC"
 check "an empty directory is noted" jqt '.notes | any(contains("empty/.semgrepignore") and contains("directory"))' "$REC"
 check "a FIFO is noted" jqt '.notes | any(contains("fifo/.gitleaksignore") and contains("fifo"))' "$REC"
-check "seven entries are noted" jqt '.notes | length == 7' "$REC"
+check "eight entries are noted" jqt '.notes | length == 8' "$REC"
+check "a renamed directory's contents are scanned and reported" issues_have "finding inside the renamed directory"
+check "the finding keeps the repo's original path" issues_have "docs/.semgrepignore/keep"
+check "the renamed path never reaches an issue" file_lacks_all ".semgrepignore.dir_/keep"
+check "a name clash gets a free name, recorded in the note" jqt '.notes | any(contains("docs/.semgrepignore was a directory, renamed to docs/.semgrepignore.dir_"))' "$REC"
+check "a path with a newline cannot forge a note" jqt '.notes | all(test("[[:cntrl:]]") | not) and (any(startswith("forged note")) | not)' "$REC"
+check "the newline directory is one note" jqt '[.notes[] | select(contains("forged note"))] | length == 1' "$REC"
 rm -f "$FAKE_DIR/post-clone.sh"
 
 echo "-- a repo's own name clash cannot keep its config loadable"
