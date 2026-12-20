@@ -246,10 +246,15 @@ check_rejected "make with -f is refused" 'make -f x test' 'make needs the target
 check "the error names the check" rejects '{"checks":[{"name":"ok","run":"go test ./..."},{"name":"bad","run":"rm x"}]}' 'check 2 (bad)'
 
 echo "-- scripts the rules and checks name"
-parse '{"checks":[{"name":"a","run":"cd web && ./scripts/lint.sh && bash tests/run.sh"},{"name":"b","run":"python tools/x.py data && go test ./..."}],"allow":["Bash(scripts/ci.sh:*)","Bash(node ./tools/b.js:*)","Bash(go test:*)"]}'
+parse '{"checks":[{"name":"a","run":"./scripts/lint.sh && bash tests/run.sh"},{"name":"b","run":"python tools/x.py data && go test ./..."}],"allow":["Bash(scripts/ci.sh:*)","Bash(node ./tools/b.js:*)","Bash(go test:*)"]}'
 check "scripts: every repo-relative path, ./ removed, no duplicates" eq "$(jq -c '.scripts' <<<"$OUT")" '["scripts/ci.sh","tools/b.js","scripts/lint.sh","tests/run.sh","tools/x.py"]'
 parse '{"checks":[{"name":"a","run":"go test ./..."}]}'
 check "scripts: none when only runners are used" eq "$(jq -c '.scripts' <<<"$OUT")" '[]'
+
+for bad in 'cd web && ./scripts/lint.sh' 'cd web && bash tests/run.sh' 'cd web && go test ./... && python tools/x.py'; do
+  check_rejected "a script path after cd is refused" "$bad" 'resolved from the repo root'
+done
+check "a script before the cd is fine" eq "$(derived './scripts/lint.sh && cd web && npm test')" '["Bash(./scripts/lint.sh:*)","Bash(npm test:*)"]'
 
 echo "-- suggestions"
 sugg() { team_checks_suggest "$1" "$DENY" | paste -sd' ' -; }

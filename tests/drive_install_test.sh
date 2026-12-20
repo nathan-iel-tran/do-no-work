@@ -140,7 +140,7 @@ make_fakes
 echo "-- help and version need no runtime and no node"
 fresh
 bare="$c/bare"
-tools_dir "$bare" cat cut sed head tr uname dirname
+tools_dir "$bare" awk cat cut sed head tr uname dirname
 run dd PATH="$bare" "$SHIM" --help
 check "--help exits 0 with usage" "[ $rc -eq 0 ] && has 'Usage: dnw-drive' && has 'setup \\[--offline\\] \\[--no-browser\\]'"
 run dd PATH="$bare" "$SHIM" --version
@@ -391,7 +391,8 @@ echo "-- install: no node_modules is ever placed"
 fresh
 cp_repo="$c/repo"
 mkdir -p "$cp_repo"
-(cd "$REPO" && git ls-files -co --exclude-standard | tar -cf - -T -) | tar -xf - -C "$cp_repo"
+(cd "$REPO" && git ls-files -co --exclude-standard | tar -cf "$cp_repo.tar" -T -)
+tar -xf "$cp_repo.tar" -C "$cp_repo"
 mkdir -p "$cp_repo/drive/node_modules/dev-only"
 echo x > "$cp_repo/drive/node_modules/dev-only/index.js"
 run inst "$cp_repo/install.sh" --no-deps --copy

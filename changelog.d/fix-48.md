@@ -1,0 +1,1 @@
+Guard hooks (autonomy-gate, openspec-autonomy, team-chief-write-guard, worktree-guard, protect-lint-config) no longer fail open when a here-string temp file cannot be written or the edit text cannot be parsed.

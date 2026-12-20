@@ -130,6 +130,10 @@ check "structured workflow: compact expressions, fence placeholder, turns 30" "r
 out=$(rv workflow-bad-expression.yml 2>&1) && rc=0 || rc=$?
 check "an unsupported expression fails naming it" "[ $rc -ne 0 ] && printf '%s' \"\$out\" | grep -q 'secrets.EXAMPLE'"
 check "the real claude-review workflow of this checkout loads" "'$RE' reviewer 'file:$REPO/.github/workflows/claude-review.yml' | jq -e '(.prompt | contains(\"{{PR}}\") and (contains(\"\${{\") | not)) and (.json_schema | type) == \"object\" and (.model | length) > 0' > /dev/null"
+BIGWF="$TMP/big-workflow.yml"
+{ cat "$REPO/.github/workflows/claude-review.yml"; awk 'BEGIN { for (i = 0; i < 4000; i++) print "# padding after every key the readers match, larger than any pipe buffer" }'; } > "$BIGWF"
+check "the padded workflow is larger than 256 KiB" "[ \$(wc -c < '$BIGWF') -gt 262144 ]"
+check "a workflow larger than a pipe buffer loads, early-exit readers included" "'$RE' reviewer 'file:$BIGWF' > '$TMP/big.out' 2> '$TMP/big.err' && jq -e '(.model | length) > 0 and (.prompt | contains(\"{{PR}}\"))' '$TMP/big.out' > /dev/null || { cat '$TMP/big.err' >&2; false; }"
 check "a snapshot is byte-stable" "[ \"\$(rv workflow-string.yml)\" = \"\$(rv workflow-string.yml)\" ]"
 out=$("$RE" reviewer workflow:no-such-ref 2>&1) && rc=0 || rc=$?
 check "an unknown git ref exits 2" "[ $rc -eq 2 ]"

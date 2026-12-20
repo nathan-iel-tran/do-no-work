@@ -691,7 +691,7 @@ file_class() {
     recur "$class" "$fp" "$key" "$iids" "$found"
     return 0
   fi
-  [ -n "$found" ] || found="$(jq -r --arg fp "$fp" 'select(.fp == $fp) | "\(.repo) \(.url)"' "$SCRATCH/open.ndjson" | head -n 1)"
+  [ -n "$found" ] || found="$(jq -r --arg fp "$fp" 'select(.fp == $fp) | "\(.repo) \(.url)"' "$SCRATCH/open.ndjson" | awk 'NR == 1')"
   if [ -n "$found" ]; then
     comment_existing "$class" "$fp" "$key" "$iids" "${found%% *}" "${found#* }"
   else

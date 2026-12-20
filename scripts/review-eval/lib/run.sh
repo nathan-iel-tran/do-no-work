@@ -212,7 +212,7 @@ run_replay_case() {
 run_replay_mined() {
   local reviewer_json rid cases total n=0 id
   need_cmds "$CLAUDE"
-  if [ -z "${REVIEW_EVAL_SKIP_PRECHECK:-}" ] && ! "$CLAUDE" --help 2> /dev/null | grep -q -- '--restricted'; then
+  if [ -z "${REVIEW_EVAL_SKIP_PRECHECK:-}" ] && ! grep -q -- '--restricted' <<<"$("$CLAUDE" --help 2> /dev/null)"; then
     die "$CLAUDE does not support --restricted; update Claude Code (the replay needs it to confine the reviewer to the sandbox)" 2
   fi
   reviewer_json=$(reviewer_load "$RO_SPEC")
