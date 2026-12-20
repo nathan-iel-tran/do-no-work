@@ -29,6 +29,9 @@
 - [ ] feat-42 follow-up: draft issues carry a `/correct` shape but no proposed test file; have the miner name the file path of the failing check once classes are stable.
 - [ ] feat-41 follow-up: after feat-40 lands, add the `claude-review` policy rule that blocks a behaviour-changing engineer PR with no verify receipt in its `## Proof` (and looks twice at a PR that edits a verify skill and carries its receipt). Not in feat-41: it touches `scripts/claude-review-*` and the workflows.
 - [ ] feat-41 follow-up: a verify skill in every deployable repo; the `verify coverage` section of `team-status --coverage` and the chief hook lists the gaps.
+- [ ] feat-48 follow-up: on a host, run one engineer on a repo with a `.claude/team.json` and a denied command, and confirm that the user-level hooks load next to `--settings` and that `permission_denials` has the documented shape (written from the docs: `claude` could not be started in the sandbox the change was built in).
+- [ ] feat-48 follow-up: bump the comment-check pin in `bin/team-dispatch` together with the one in `.github/workflows/comment-check.yml` (`review-pin-bump` moves only the workflow).
+- [ ] feat-48 follow-up: archive `feat-41-verify-receipts` before `feat-48-eng-permissions`; both add requirements to `software-team`.
 - [ ] feat-50 follow-up: the dispatcher creates `role:<name>` only when it routes to it; have the chief hook or `repo-bootstrap` create configured role labels in each allowed repo so the chief can label before the first run.
 - [ ] feat-45 follow-up: archive `feat-45-chief-answers` after `feat-39-team-topic-scope` and `feat-41-verify-receipts`; it modifies only requirements feat-37 added.
 - [ ] feat-45 follow-up: add `claude/agents/chief-answer.md` to the `dnw-apply` guard alert list (`bin/dnw-apply` and `tests/apply_test.sh`); it decides what is escalated to the owner and is not on the list yet.

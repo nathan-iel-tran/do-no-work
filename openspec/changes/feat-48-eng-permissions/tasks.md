@@ -1,0 +1,85 @@
+## How to work this change
+- Test first for every group: write the failing cases, see them fail, then write the code. Bash 3.2 and BSD tools, `#!/bin/bash`, no `timeout`, `flock`, `mapfile` or GNU-only flags. Functions of 50 lines or fewer, complexity 10 or less, no swallowed errors, no comments. Tests use a throwaway `HOME`, repo, `TEAM_CONFIG_DIR` and `TEAM_STATE_DIR` with fake `gh` and `claude` on `PATH`; never the real home, never the network.
+- Public repo: placeholders only (`o/app`, `alice`), nothing personal.
+- New tests go in new suites. Do not edit `tests/team_dispatch_test.sh` (fix-37 splits it), question code, chief files, `claude/agents/chief*.md` or `tests/run-all.sh`.
+- Two stacked PRs. PR 1 is groups 1 to 4 and 7; PR 2 (based on PR 1) is groups 5 to 6 and the last ticks of group 7.
+
+## 1. Parse, validate, derive
+Files: `tests/team_checks_parse_test.sh`, `bin/team-lib.sh`.
+- [x] 1.1 Tests, schema: valid file, empty object, unknown key, missing `run`, bad names, duplicate name, `comments` name, multi-line and control characters, timeout 0, 3600 and 4000, 12 and 13 checks, 40 and 41 rules, wrong types, not JSON
+- [x] 1.2 Tests, rules: accepted `Bash(pnpm:*)`, `Bash(docker compose:*)`, `Bash(bash scripts/check.sh:*)`; rejected `Bash`, `Bash(*)`, `Bash(:*)`, `Bash(bash:*)`, `Bash(rm:*)`, `Bash(curl:*)`, `Bash(gh api:*)`, `Bash(gh:*)`, `Bash(git:*)`, `Bash(git push:*)`, `Bash(git push --force:*)`, `Read(x)`, a rule of 101 characters, `$` and backtick and `;` in a rule
+- [x] 1.3 Tests, derivation: `go test ./...`, `golangci-lint run`, `npm run lint`, `pnpm -r test`, `./scripts/check.sh --fast`, `CI=1 go test ./...`, `cd web && npm test | tee out.txt`, `go test $(go list ./...)`, `bash -c "make"`, empty segment
+- [x] 1.4 Tests, hard-deny list equals the `Bash(...)` deny entries of `claude/settings.example.json`
+- [x] 1.5 Implement `team_checks_parse` and the derivation and overlap functions in `bin/team-lib.sh`
+
+## 2. Read, allowlist, prompt, pre-commit
+Files: `tests/team_checks_run_test.sh`, `tests/team_checks_fixture.sh`, `bin/team-dispatch`.
+- [x] 2.1 Fixture: fake `gh`, `claude` (records argv and prompt, can write a result and a JSON line), a remote whose default branch holds `.claude/team.json` or not
+- [x] 2.2 Tests, allowlist: repo allow plus derived rules in argv once each, custom base list, no team.json equals today's default, never `bypassPermissions`, `--bare`, `--setting-sources`, `--dangerously-skip-permissions`, `--permission-mode auto`; deny list in the settings file unchanged
+- [x] 2.3 Tests, source: engineer edit of the worktree file has no effect; a file on a non-default branch is ignored; an unreadable default branch fails the run; invalid files fail with `invalid .claude/team.json:` and a `needs-human` comment; missing file notes `no declared checks`
+- [x] 2.4 Tests, pre-commit: installed when the config exists, absent when not, missing binary and failing install fail the run before `claude` starts, `Bash(pre-commit:*)` only with the config
+- [x] 2.5 Tests, prompt: declared checks listed as `name: command`, no issue text, resumed runs reread the default branch
+- [x] 2.6 Implement the read, store, allowlist, prompt and pre-commit steps in `bin/team-dispatch`
+
+## 3. Denials
+Files: `tests/team_checks_run_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`.
+- [x] 3.1 Tests, parse: object result, array result, non-JSON lines around it, no field, a second run section only, duplicates, more than 20, long command clipped, Write input never copied, no result line
+- [x] 3.2 Tests, comment: blocked and failed runs name the denied commands and suggest `Bash(pnpm test:*)`; `rm -rf` and `gh api` get no suggestion; a rule already allowed is not suggested; a passing run posts nothing
+- [x] 3.3 Implement `team_denials_parse`, `team_denials_hint`, the record step in `finalize_run` and the `hand_to_human` paragraph
+- [x] 3.4 `tests/team_status_checks_test.sh` and `bin/team-status`: `denied=N` on the run line, up to five `denied` lines, `--json` fields, no `gh` call, plain run unchanged
+
+## 4. Engineer text, examples, docs for PR 1
+Files: `tests/team_eng_prompt_test.sh`, `claude/agents/eng.md`, `examples/team/`, `docs/team.md`, `docs/scripts.md`, `docs/config.md`, `changelog.d/feat-48.md`, `TODO.md`, `PLAN.md`.
+- [x] 4.1 Tests, `eng.md`: check step, `## Proof`, denied-command `blocked`, `--no-verify`, comment policy and the workaround sentence, body under 120 lines, no new tool
+- [x] 4.2 Tests, examples: each `examples/team/repo-*.json` parses through `team_checks_parse` with its checks
+- [x] 4.3 Edit `eng.md`; add the three example files; write "Checks and permissions" in `docs/team.md`; update the `team-dispatch` card and the config page
+- [x] 4.4 `changelog.d/feat-48.md`, `TODO.md`, `PLAN.md`
+
+## 8. Review fixes: environment and deny rules (PR 1)
+Files: `tests/team_env_test.sh`, `tests/team_checks_parse_test.sh`, `tests/team_lib_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`, `examples/team/config.json`, `docs/team.md`, `docs/config.md`.
+- [x] 8.1 Tests: `eng_env` config key; `env` list in `.claude/team.json` (valid names, 20 cap, every deny-pattern class refused); engineer environment holds the allowlist and none of the secrets; `eng_env`, `env` and a missing name behave as specified; each new deny rule is in the settings file and cannot be allowed by a repo
+- [x] 8.2 Implement `team_env_wanted`, `team_env_collect`, `eng_env_names`, the `env -i` launch, the `env` validation and the six new deny rules
+- [x] 8.3 Docs: "Checks and permissions" environment bullet and its honest limit, `eng_env` row, spec, design and proposal
+
+## 10. Review fixes: git config (PR 1)
+Files: `tests/team_git_guard_test.sh`, `tests/team_checks_fixture.sh`, `bin/team-dispatch`, `docs/team.md`.
+- [x] 10.1 Tests: a planted `core.fsmonitor` is never executed (a planted entry is refused, a leftover baseline file is ignored), each planted key class is refused, a resume with a planted `core.hooksPath` is refused, `git config` and `git -c` are in the deny list and cannot be allowed by a repo
+- [x] 10.2 Implement `GIT_HARD`, `GIT_HARD_ENV`, `git_cfg_unlisted`, `git_cfg_check` and the two deny rules
+- [x] 10.3 Docs: "Hooks always run" bullet, spec requirement, design section, proposal
+
+## 11. Review fixes: wrappers and deny patterns (PR 1)
+Files: `tests/team_checks_parse_test.sh`, `tests/team_env_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`, `docs/team.md`.
+- [x] 11.1 Tests: `bash -c`, `sh -c`, `env`, `xargs`, `timeout`, `eval` rules and checks are refused; flags after other arguments match the deny list; a repo cannot allow the new deny rules
+- [x] 11.2 Implement the shell and command-runner split in `rule_problem` and the wildcard deny rules
+- [x] 11.3 Refuse a wildcard anywhere but one trailing `:*` or ` *` in an allow rule
+- [x] 11.4 Read `.claude/team.json` and `.pre-commit-config.yaml` from GitHub at the default branch head sha, fetch that sha by the URL `gh repo view` reports, base worktrees on it, set `GIT_NO_REPLACE_OBJECTS=1`; replace the stored git config baseline with a stateless check; refuse `+` and `-` options after a shell
+- [x] 11.3 Docs and spec
+
+## 5. Proof gate
+Files: `tests/team_proof_gate_test.sh`, `bin/team-lib.sh`, `bin/team-dispatch`.
+- [ ] 5.1 Tests: passing checks recorded with results and a kept log; a failing check comments on the PR with its name and tail and ends `blocked` with `needs-human`; timeout; head mismatch; dirty tracked tree; credentials stripped; no declared checks; no commits skipped; a failed PR comment still ends `blocked`; each declared check runs once; the gate runs once per finalisation
+- [ ] 5.2 Implement the gate in `finalize_pr`
+
+## 6. Comment check and status
+Files: `tests/team_proof_gate_test.sh`, `tests/team_status_checks_test.sh`, `tests/fixtures/fleet-comment-check/`, `bin/team-dispatch`, `bin/team-status`.
+- [ ] 6.1 Tests, comment check: a narration comment fails; a license header and a suppression with a reason pass; the fetch is cached after the first run and uses the pinned commit; a failed fetch fails the gate; the pin equals the one in `.github/workflows/comment-check.yml`
+- [ ] 6.2 Tests, status: `checks=<status>` in the count column, plain run unchanged, `--json` fields, no `gh` call
+- [ ] 6.3 Implement the checker fetch and run, and the status lines
+
+## 7. Docs, release notes and checks
+Files: `docs/team.md`, `docs/scripts.md`, `changelog.d/feat-48.md`, `TODO.md`, `PLAN.md`, this `tasks.md`.
+- [x] 7.1 Validate: `openspec validate feat-48-eng-permissions --strict` before code, `openspec validate --all --strict` before each PR
+- [ ] 7.2 `./tests/run-all.sh`, shellcheck on the changed scripts, `./scripts/public-safety-check.sh`, fleet comment-check against `origin/main`, `./scripts/changelog.sh check`
+- [ ] 7.3 PR 2: extend "Checks and permissions" with the gate and the comment check, update the card and the changelog line
+
+## 12. Review fixes: local git config allowlist (PR 1)
+
+- [x] 12.1 Tests: planted alternates with `core.alternateRefsCommand` never runs the command, alternates alone, grafts, an include and an unlisted `core` key fail the run, a tag named like the branch, a failing `.pre-commit-config.yaml` read, a fetch that does not bring the sha
+- [x] 12.2 `git_cfg_check` becomes an allowlist plus the alternates and grafts checks; `core.alternateRefsCommand=` in `GIT_HARD`; `GIT_TERMINAL_PROMPT=0`; head lookup by `commits/heads/<branch>`
+- [x] 12.3 Docs: raw media type, `gh auth setup-git`, allowlist
+
+## 13. Review fixes: gc and the fetch window (PR 1)
+
+- [x] 13.1 Tests: gc with a planted clean filter runs nothing and leaves the worktree, a config planted between the check and the fetch fails the run
+- [x] 13.2 `git_cfg_check` before gc, before the fetch and before `worktree add`; askpass programs that fail; `protocol.file.allow=never` on the fetch
+- [x] 13.3 Docs and spec state the remaining race, closed by `feat-56` group 3

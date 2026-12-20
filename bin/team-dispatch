@@ -21,7 +21,11 @@ SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SELF_DIR/team-lib.sh"
 
 DEFAULT_TOOLS='Read Edit Write Glob Grep Bash(git:*) Bash(gh pr create:*) Bash(gh pr view:*) Bash(gh issue view:*) Bash(gh pr checks:*) Bash(npm:*) Bash(npx:*) Bash(go:*) Bash(uv:*) Bash(pytest:*) Bash(make:*) Bash(bash tests/*) Bash(./tests/*) Bash(openspec:*) Bash(dnw-verify:*) Bash(ls:*) Bash(cat:*) Bash(mkdir:*)'
+ENG_ENV_BASE='CLAUDE_* ANTHROPIC_API_KEY ANTHROPIC_BASE_URL DNW_* XDG_* TEAM_CONFIG_DIR TEAM_STATE_DIR'
 DIFF_LIMIT_BYTES=300000
+export GIT_NO_REPLACE_OBJECTS=1
+GIT_HARD=(-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c core.alternateRefsCommand=)
+GIT_HARD_ENV=(GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_COUNT=4 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=core.sshCommand GIT_CONFIG_VALUE_2=ssh GIT_CONFIG_KEY_3=core.alternateRefsCommand GIT_CONFIG_VALUE_3=)
 QUESTION_CAP=2
 QUESTION_MAX_BYTES=4000
 CHIEF_ANSWER_MAX_BYTES=4000
@@ -173,10 +177,77 @@ gh_run() {
 
 git_run() {
   local rc=0
-  git "$@" >/dev/null 2>"$SCRATCH/git.err" || rc=$?
+  GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false SSH_ASKPASS=/bin/false git "${GIT_HARD[@]}" "$@" >/dev/null 2>"$SCRATCH/git.err" || rc=$?
   GIT_ERR=""
   if [ "$rc" -ne 0 ]; then GIT_ERR="$(clean "$(cat "$SCRATCH/git.err")" 400)"; fi
   return "$rc"
+}
+
+git_cfg_entry_listed() {
+  local key="$1" value="$2" section var sub rest
+  section="${key%%.*}"
+  rest="${key#*.}"
+  [ "$rest" != "$key" ] || return 1
+  var="${rest##*.}"
+  sub=""
+  case "$rest" in *.*) sub="${rest%.*}" ;; esac
+  case "$section" in *[A-Z]*) section="$(printf '%s' "$section" | tr '[:upper:]' '[:lower:]')" ;; esac
+  case "$var" in *[A-Z]*) var="$(printf '%s' "$var" | tr '[:upper:]' '[:lower:]')" ;; esac
+  case "$section.$var" in
+    core.repositoryformatversion | core.filemode | core.bare | core.logallrefupdates | core.ignorecase | core.precomposeunicode | core.symlinks)
+      [ -z "$sub" ] && return 0
+      ;;
+    branch.remote | branch.merge)
+      [ -n "$sub" ] && return 0
+      ;;
+    remote.url)
+      [ "$sub" = origin ] && return 0
+      ;;
+    remote.fetch)
+      [ "$sub" = origin ] && [ "$value" = "+refs/heads/*:refs/remotes/origin/*" ] && return 0
+      ;;
+  esac
+  return 1
+}
+
+git_cfg_unlisted() {
+  local dump="$SCRATCH/gitcfg.z" scope entry key value bad=""
+  git -C "$1" config --list --no-includes --show-scope -z >"$dump" 2>"$SCRATCH/git.err" || return 1
+  while IFS= read -r -d '' scope && IFS= read -r -d '' entry; do
+    case "$scope" in local | worktree) ;; *) continue ;; esac
+    key="${entry%%$'\n'*}"
+    value=""
+    case "$entry" in *$'\n'*) value="${entry#*$'\n'}" ;; esac
+    git_cfg_entry_listed "$key" "$value" || bad="$bad$key=${value//$'\n'/ }"$'\n'
+  done <"$dump"
+  [ -z "$bad" ] || printf '%s' "$bad" | LC_ALL=C sort
+}
+
+git_common_dir() {
+  local d
+  d="$(git -C "$1" rev-parse --git-common-dir 2>/dev/null)" || return 1
+  case "$d" in /*) printf '%s\n' "$d" ;; *) printf '%s/%s\n' "$1" "$d" ;; esac
+}
+
+git_cfg_check() {
+  local dir="$1" bad common
+  if ! bad="$(git_cfg_unlisted "$dir")"; then
+    FAIL_REASON="cannot read the git config of $dir: $(clean "$(cat "$SCRATCH/git.err")" 200)"
+    return 1
+  fi
+  if [ -n "$bad" ]; then
+    FAIL_REASON="git config of $dir holds entries the dispatcher does not accept, remove them: $(clean "$(tr '\n' ' ' <<<"$bad")" 240)"
+    return 1
+  fi
+  common="$(git_common_dir "$dir")" || { FAIL_REASON="cannot find the git directory of $dir"; return 1; }
+  if [ -s "$common/objects/info/alternates" ]; then
+    FAIL_REASON="$dir has objects/info/alternates, remove it"
+    return 1
+  fi
+  if [ -e "$common/info/grafts" ]; then
+    FAIL_REASON="$dir has info/grafts, remove it"
+    return 1
+  fi
 }
 
 alive() {
@@ -263,6 +334,24 @@ begin_record() {
     --arg r "$repo" --argjson n "$n" --arg s "$(now)" --arg w "$wt" --arg mode "$mode"
 }
 
+denial_hint() {
+  local key="$1" denials hint
+  denials="$(rec_get "$key" '(.denials // []) | tojson')" || return 0
+  [ "$denials" != '[]' ] || return 0
+  hint="$(team_denials_hint "$denials" "$(rec_get "$key" '.allowed_tools // ""')" "$DENY_RULES")" || return 0
+  [ -z "$hint" ] || printf '\n\n%s' "$hint" | neutralise
+}
+
+record_denials() {
+  local key="$1" denials
+  denials="$(team_denials_parse "$RUNS/$key.log")" || { err "$key: cannot read the denials from the log"; return 0; }
+  if [ "$denials" = '[]' ]; then
+    team_record "$key" 'del(.denials)' || err "$key: cannot clear the denials"
+    return 0
+  fi
+  team_record "$key" '.denials = $d' --argjson d "$denials" || err "$key: cannot record the denials"
+}
+
 hand_to_human() {
   local key="$1" status="$2" reason="$3" repo n text
   repo="$(rec_get "$key" '.repo // ""')" || return 1
@@ -275,7 +364,7 @@ hand_to_human() {
   if ! gh_run issue edit "$n" -R "$repo" --add-label needs-human --remove-label claimed:eng; then
     err "$repo#$n: cannot label needs-human: $GH_ERR"
   fi
-  text="Team dispatcher: run $status${reason:+: $(clean "$reason" 300)}. Log: $key.log"
+  text="Team dispatcher: run $status${reason:+: $(clean "$reason" 300)}. Log: $key.log$(denial_hint "$key")"
   if ! gh_run issue comment "$n" -R "$repo" --body "$text"; then
     err "$repo#$n: cannot comment: $GH_ERR"
   fi
@@ -949,6 +1038,7 @@ finalize_run() {
   local key="$1" repo wt rc
   repo="$(rec_get "$key" '.repo // ""')" || return 1
   wt="$(rec_get "$key" '.worktree // ""')" || return 1
+  record_denials "$key"
   if [ ! -f "$RUNS/$key.exit" ]; then
     conclude "$key" failed "run ended without an exit status"
   else
@@ -1166,6 +1256,55 @@ claim_issue() {
 
 io_dir() { printf '%s/%s.io\n' "$RUNS" "$1"; }
 
+default_branch_of() {
+  local repo="$1"
+  DEFAULT_BRANCH=""
+  if ! gh_run api "repos/$repo"; then
+    FAIL_REASON="cannot read $repo from GitHub: $GH_ERR"
+    return 1
+  fi
+  if ! DEFAULT_BRANCH="$(jq -er '.default_branch | select(type == "string" and length > 0)' <<<"$GH_OUT" 2>/dev/null)"; then
+    DEFAULT_BRANCH=""
+    FAIL_REASON="GitHub reports no default branch for $repo"
+    return 1
+  fi
+  git check-ref-format "refs/heads/$DEFAULT_BRANCH" || { FAIL_REASON="GitHub reports an unusable default branch name for $repo"; return 1; }
+}
+
+default_head_of() {
+  local repo="$1"
+  DEFAULT_SHA=""
+  if ! gh_run api "repos/$repo/commits/heads/$DEFAULT_BRANCH"; then
+    FAIL_REASON="cannot read the head of the default branch of $repo: $GH_ERR"
+    return 1
+  fi
+  DEFAULT_SHA="$(jq -r '.sha // ""' <<<"$GH_OUT" 2>/dev/null || true)"
+  if ! [[ "$DEFAULT_SHA" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+    FAIL_REASON="GitHub answered $(clean "$DEFAULT_SHA" 80), not a commit id, for the head of the default branch of $repo"
+    DEFAULT_SHA=""
+    return 1
+  fi
+}
+
+fetch_default() {
+  local repo="$1" clone="$2" url got
+  default_branch_of "$repo" && default_head_of "$repo" || return 1
+  if ! gh_run repo view "$repo" --json url || ! url="$(jq -er '.url' <<<"$GH_OUT" 2>/dev/null)"; then
+    FAIL_REASON="cannot read the URL of $repo from GitHub: $GH_ERR"
+    return 1
+  fi
+  git_cfg_check "$clone" || return 1
+  if ! git_run -C "$clone" -c protocol.file.allow=never fetch --quiet --no-tags --prune "$url" "+refs/heads/*:refs/remotes/origin/*" "$DEFAULT_SHA"; then
+    FAIL_REASON="fetch failed: $GIT_ERR"
+    return 1
+  fi
+  got="$(git "${GIT_HARD[@]}" -C "$clone" rev-parse --verify --quiet "$DEFAULT_SHA^{commit}" 2>/dev/null || true)"
+  if [ "$got" != "$DEFAULT_SHA" ]; then
+    FAIL_REASON="the fetch did not bring the default branch head $DEFAULT_SHA of $repo"
+    return 1
+  fi
+}
+
 prepare_clone() {
   local repo="$1" clone="$REPOS/$1" exclude
   if [ ! -d "$clone/.git" ]; then
@@ -1175,10 +1314,7 @@ prepare_clone() {
       return 1
     fi
   fi
-  if ! git_run -C "$clone" fetch --prune --quiet origin; then
-    FAIL_REASON="fetch failed: $GIT_ERR"
-    return 1
-  fi
+  fetch_default "$repo" "$clone" || return 1
   exclude="$clone/.git/info/exclude"
   mkdir -p "$clone/.git/info"
   grep -qxF '.claude/team/' "$exclude" 2>/dev/null || printf '.claude/team/\n' >>"$exclude" || {
@@ -1191,13 +1327,15 @@ prepare_worktree() {
   local repo="$1" wt="$2" clone="$REPOS/$1" msg
   prepare_clone "$repo" || return 1
   if [ -e "$wt" ]; then
-    if ! msg="$("$SWR" "$wt" 2>&1)"; then
+    git_cfg_check "$clone" || return 1
+    if ! msg="$(env "${GIT_HARD_ENV[@]}" "$SWR" "$wt" 2>&1)"; then
       FAIL_REASON="stale worktree cannot be removed: $(clean "$msg" 300)"
       return 1
     fi
   fi
   git_run -C "$clone" worktree prune || { FAIL_REASON="worktree prune failed: $GIT_ERR"; return 1; }
-  if ! git_run -C "$clone" worktree add --detach "$wt" origin/HEAD; then
+  git_cfg_check "$clone" || return 1
+  if ! git_run -C "$clone" worktree add --detach "$wt" "$DEFAULT_SHA"; then
     FAIL_REASON="worktree add failed: $GIT_ERR"
     return 1
   fi
@@ -1234,6 +1372,79 @@ write_answers() {
   fence_into "$SCRATCH/answer.txt" "$io/answer.md" answer
 }
 
+repo_has_file() {
+  local repo="$1" path="$2" rc=0
+  team_gh_file "$repo" "$DEFAULT_SHA" "$path" "$SCRATCH/probe.out" 2>"$SCRATCH/probe.err" || rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    3 | 1) return 1 ;;
+    *)
+      FAIL_REASON="cannot read $path from GitHub: $(clean "$(cat "$SCRATCH/probe.err")" 200)"
+      return 2
+      ;;
+  esac
+}
+
+load_team_checks() {
+  local key="$1" repo="$2" mode="$3" out="$RUNS/$1.declared" rc=0 hrc hooks=false
+  if [ "$mode" != new ]; then prepare_clone "$repo" || return 1; fi
+  team_checks_read "$repo" "$DEFAULT_SHA" "$DENY_RULES" "$out" 2>"$SCRATCH/checks.err" || rc=$?
+  case "$rc" in
+    0 | 3) ;;
+    *)
+      FAIL_REASON="$(clean "$(cat "$SCRATCH/checks.err")" 300)"
+      return 1
+      ;;
+  esac
+  hrc=0
+  repo_has_file "$repo" .pre-commit-config.yaml || hrc=$?
+  case "$hrc" in
+    0) hooks=true ;;
+    1) ;;
+    *) return 1 ;;
+  esac
+  if ! jq -c --argjson h "$hooks" '. + {precommit: $h}' "$out" >"$out.tmp" || ! mv "$out.tmp" "$out"; then
+    FAIL_REASON="cannot store the declared checks"
+    return 1
+  fi
+  team_record "$key" '.declared = {declared: $d[0].declared, checks: [$d[0].checks[].name]}' --slurpfile d "$out" || {
+    FAIL_REASON="cannot record the declared checks"
+    return 1
+  }
+  if [ "$rc" -eq 3 ]; then
+    team_log "$repo: no declared checks (no .claude/team.json on the default branch)"
+  else
+    team_log "$repo: declared checks: $(jq -r '[.checks[].name] | join(", ")' "$out")"
+  fi
+}
+
+install_git_hooks() {
+  local key="$1" wt="$2" rc=0 msg
+  [ "$(jq -r '.precommit' "$RUNS/$key.declared")" = true ] || return 0
+  msg="$(cd "$wt" && pre-commit install 2>&1)" || rc=$?
+  case "$rc" in
+    0) ;;
+    127) FAIL_REASON="pre-commit is not installed"; return 1 ;;
+    *) FAIL_REASON="pre-commit install failed: $(clean "$msg" 300)"; return 1 ;;
+  esac
+}
+
+compose_tools() {
+  local key="$1" rule out="$2"
+  while IFS= read -r rule; do
+    [ -n "$rule" ] || continue
+    case " $out " in *" $rule "*) continue ;; esac
+    out="$out $rule"
+  done <<<"$(jq -r '(.allow + .derived + (if .precommit then ["Bash(pre-commit:*)"] else [] end))[]' "$RUNS/$key.declared")"
+  printf '%s' "$out"
+}
+
+checks_prompt() {
+  jq -r 'if (.checks | length) == 0 then "No checks are declared for this repo: run its own test and lint commands for what you touched and paste their raw output under ## Proof."
+    else "Declared checks. Run every one before you open the PR and paste the raw output under ## Proof:\n" + ([.checks[] | "- \(.name): \(.run)"] | join("\n")) end
+    + "\nNever bypass a git hook (no --no-verify). When a command you need is denied, write blocked with the exact command instead of working around it."' "$RUNS/$1.declared"
+}
+
 write_settings() {
   jq -n --argjson deny "$DENY_RULES" \
     '{permissions: {deny: $deny}, hooks: {PostToolUse: [{hooks: [{type: "command", command: "bash ~/.claude/hooks/team-context-budget.sh"}]}]}}' \
@@ -1258,6 +1469,13 @@ This run resumes after you asked a question: read $io/HANDOFF.md first, then $io
 EOF
       ;;
   esac
+}
+
+eng_env_names() {
+  local key="$1" configured declared
+  configured="$(team_cfg '.eng_env | join(" ")')" || return 1
+  declared="$(jq -r '.env | join(" ")' "$RUNS/$key.declared")" || return 1
+  printf '%s %s %s' "$ENG_ENV_BASE" "$configured" "$declared"
 }
 
 RUNNER='cd "$1" || exit 66; ex="$2"; shift 2; rc=0; "$@" || rc=$?; echo "$rc" >"$ex.tmp" && mv "$ex.tmp" "$ex"'
@@ -1335,17 +1553,22 @@ role_mcp() {
 }
 
 spawn_run() {
-  local key="$1" repo="$2" n="$3" wt="$4" mode="$5" pid io role
+  local key="$1" repo="$2" n="$3" wt="$4" mode="$5" tools pid names io role
   io="$(io_dir "$key")"
   role="$(rec_get "$key" '.role // "eng"')" || { FAIL_REASON="cannot read the run record"; return 1; }
   role_setup "$role" "$key" || return 1
+  tools="$(compose_tools "$key" "$ROLE_TOOLS")"
+  team_record "$key" '.allowed_tools = $t' --arg t "$tools" || { FAIL_REASON="cannot record the allowed tools"; return 1; }
+  names="$(eng_env_names "$key")" || { FAIL_REASON="cannot read the engineer environment"; return 1; }
+  team_env_collect "${HOME:?HOME is not set}" "$names"
   rm -f "$RUNS/$key.exit" "$io/result.json" "$io/budget-warned"
   [ "$mode" = answer ] || rm -f "$io/answer.md"
   printf '== %s start%s\n' "$(now)" "$([ "$mode" = new ] || echo " ($mode resume)")" >>"$RUNS/$key.log"
-  env DNW_TEAM_ROLE=eng TEAM_KEY="$key" DNW_TEAM_IO="$io" bash -c "$RUNNER" team-run "$wt" "$RUNS/$key.exit" \
-    claude -p --agent "$ROLE_AGENT" --permission-mode dontAsk --allowedTools "$ROLE_TOOLS" \
+  env -i "${TEAM_ENV[@]}" DNW_TEAM_ROLE=eng TEAM_KEY="$key" DNW_TEAM_IO="$io" bash -c "$RUNNER" team-run "$wt" "$RUNS/$key.exit" \
+    claude -p --agent "$ROLE_AGENT" --permission-mode dontAsk --allowedTools "$tools" \
     --settings "$RUNS/$key.settings" --add-dir "$io" --output-format json ${ROLE_ARGS[@]+"${ROLE_ARGS[@]}"} -- \
-    "$(eng_prompt "$repo" "$n" "$FENCE" "$mode" "$io")" >>"$RUNS/$key.log" 2>&1 </dev/null &
+    "$(eng_prompt "$repo" "$n" "$FENCE" "$mode" "$io")
+$(checks_prompt "$key")" >>"$RUNS/$key.log" 2>&1 </dev/null &
   pid=$!
   printf '%s\n' "$pid" >"$RUNS/$key.pid" || {
     FAIL_REASON="cannot write the pid file"
@@ -1366,7 +1589,8 @@ launch() {
     conclude "$key" failed "$mode worktree is missing"
     return 1
   fi
-  if ! { write_issue_file "$io" && write_settings "$key" && write_answers "$io" "$mode" && spawn_run "$key" "$repo" "$n" "$wt" "$mode"; }; then
+  if ! { load_team_checks "$key" "$repo" "$mode" && { [ "$mode" = new ] || git_cfg_check "$wt" "$repo"; } && { [ "$mode" != new ] || install_git_hooks "$key" "$wt"; } &&
+    write_issue_file "$io" && write_settings "$key" && write_answers "$io" "$mode" && spawn_run "$key" "$repo" "$n" "$wt" "$mode"; }; then
     conclude "$key" failed "$FAIL_REASON"
     return 1
   fi
@@ -1587,11 +1811,15 @@ gc_one() {
   if alive "$pid"; then return 0; fi
   gc_done "$key" || rc=$?
   [ "$rc" -eq 0 ] || return 0
-  if ! msg="$("$SWR" "$wt" 2>&1)"; then
+  if ! git_cfg_check "$wt"; then
+    err "$key: worktree left alone: $FAIL_REASON"
+    return 0
+  fi
+  if ! msg="$(env "${GIT_HARD_ENV[@]}" "$SWR" "$wt" 2>&1)"; then
     err "$key: safe-worktree-remove refused: $(clean "$msg" 300)"
     return 0
   fi
-  rm -f "$RUNS/$key.json" "$RUNS/$key.pid" "$RUNS/$key.exit" "$RUNS/$key.approved" "$RUNS/$key.settings" "$RUNS/$key.mcp.json"
+  rm -f "$RUNS/$key.json" "$RUNS/$key.pid" "$RUNS/$key.exit" "$RUNS/$key.approved" "$RUNS/$key.settings" "$RUNS/$key.declared" "$RUNS/$key.mcp.json"
   rm -rf "$(io_dir "$key")"
   team_log "$key: worktree removed and record dropped"
 }

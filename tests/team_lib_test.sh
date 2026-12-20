@@ -68,6 +68,7 @@ check "dispatch_every_minutes defaults to 10" eq "$(team_cfg .dispatch_every_min
 check "context_window_tokens defaults to 200000" eq "$(team_cfg .context_window_tokens)" 200000
 check "deny_repos defaults to empty" eq "$(team_cfg '.deny_repos | length')" 0
 check "eng_allowed_tools defaults to empty" eq "$(team_cfg '.eng_allowed_tools | length')" 0
+check "eng_env defaults to empty" eq "$(team_cfg '.eng_env | length')" 0
 check "memory_index defaults to empty" eq "$(team_cfg .memory_index)" ""
 check "allow_topic defaults to empty" eq "$(team_cfg .allow_topic)" ""
 check "reindex_command defaults to empty" eq "$(team_cfg .reindex_command)" ""
@@ -129,6 +130,15 @@ reject "librarian_at hour 25" "$(patch '.librarian_at = "25:00"')" librarian_at
 reject "librarian_at no colon" "$(patch '.librarian_at = "0230"')" librarian_at
 reject "eng_allowed_tools number" "$(patch '.eng_allowed_tools = [1]')" eng_allowed_tools
 reject "eng_allowed_tools string" "$(patch '.eng_allowed_tools = "Read"')" eng_allowed_tools
+reject "eng_env string" "$(patch '.eng_env = "FOO"')" eng_env
+reject "eng_env number" "$(patch '.eng_env = [1]')" eng_env
+reject "eng_env name with a space" "$(patch '.eng_env = ["A B"]')" eng_env
+reject "eng_env name with a leading digit" "$(patch '.eng_env = ["1A"]')" eng_env
+reject "eng_env lone star" "$(patch '.eng_env = ["*"]')" eng_env
+reject "eng_env star in the middle" "$(patch '.eng_env = ["A*B"]')" eng_env
+reject "eng_env empty string" "$(patch '.eng_env = [""]')" eng_env
+load_ok "$(patch '.eng_env = ["GH_TOKEN","FAKE*","HTTPS_PROXY"]')"
+check "eng_env accepts names and a prefix glob" eq "$(team_cfg '.eng_env | join(" ")')" 'GH_TOKEN FAKE* HTTPS_PROXY'
 reject "memory_index number" "$(patch '.memory_index = 3')" memory_index
 reject "daily_log null" "$(patch '.daily_log = null')" daily_log
 reject "reindex_command array" "$(patch '.reindex_command = ["x"]')" reindex_command

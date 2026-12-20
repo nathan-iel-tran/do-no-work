@@ -6,7 +6,7 @@ _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"team_identity":null,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"team_identity":null,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -63,6 +63,7 @@ def security_problems:
     bad("scheduler"; . as $s | ["auto","systemd","launchd","cron"] | any(.[]; . == $s); "must be one of auto, systemd, launchd, cron"),
     bad("librarian_at"; type == "string" and test("^([01][0-9]|2[0-3]):[0-5][0-9]$"); "must be a HH:MM time"),
     bad("eng_allowed_tools"; strs and all(.[]; length > 0); "must be an array of non-empty strings"),
+    bad("eng_env"; strs and all(.[]; test("^[A-Za-z_][A-Za-z0-9_]*\\*?$")); "must be an array of environment variable names, each with an optional trailing *"),
     bad("memory_index"; type == "string"; "must be a string"),
     bad("daily_log"; type == "string"; "must be a string"),
     bad("reindex_command"; type == "string"; "must be a string"),
@@ -75,7 +76,7 @@ def security_problems:
   ) end
 '
 
-DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)"]'
+DENY_RULES='["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git --work-tree:*)","Bash(git --git-dir:*)","Bash(git replace:*)","Bash(git push * -f*)","Bash(git push * --force*)","Bash(git push *--no-verify*)","Bash(git push * main*)","Bash(git push * master*)","Bash(git push *:main*)","Bash(git push *:master*)","Bash(git commit *--no-verify*)","Bash(git commit * -n*)"]'
 
 _TEAM_ROLES_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -431,12 +432,17 @@ team_state_dir() {
 }
 
 team_key() {
-  local repo="${1:-}" n="${2:-}"
-  if ! grep -Eq '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$' <<<"$repo"; then
+  local repo="${1:-}" n="${2:-}" repo_ok=0 n_ok=0
+  case "$repo" in
+    '' | /* | */ | */*/* | *[!A-Za-z0-9._/-]*) ;;
+    */*) repo_ok=1 ;;
+  esac
+  if [ "$repo_ok" -ne 1 ]; then
     echo "team: key: repo must be owner/repo, got '$repo'" >&2
     return 1
   fi
-  if ! grep -Eq '^[0-9]+$' <<<"$n"; then
+  case "$n" in '' | *[!0-9]*) n_ok=0 ;; *) n_ok=1 ;; esac
+  if [ "$n_ok" -ne 1 ]; then
     echo "team: key: issue number must be digits, got '$n'" >&2
     return 1
   fi
@@ -556,7 +562,10 @@ _team_record_write() {
   else
     printf '{}\n' | jq -c "$@" "$filter" >"$tmp" 2>&1 || return 1
   fi
-  jq -se 'length == 1 and (.[0] | type == "object")' "$tmp" >/dev/null 2>&1
+  local line="" extra=""
+  { IFS= read -r line && ! IFS= read -r extra; } <"$tmp" || return 1
+  case "$line" in '{'*'}') return 0 ;; esac
+  return 1
 }
 
 team_record() {
@@ -565,12 +574,17 @@ team_record() {
     echo "team: record: usage: team_record <key> <jq-filter> [jq args]" >&2
     return 1
   }
-  if ! grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._-]*$' <<<"$key"; then
-    echo "team: record: invalid key '$key'" >&2
+  case "$key" in
+    '' | [!A-Za-z0-9_]* | *[!A-Za-z0-9._-]*)
+      echo "team: record: invalid key '$key'" >&2
+      return 1
+      ;;
+  esac
+  dir="${TEAM_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/do-no-work/team}/runs"
+  [ -d "$dir" ] || mkdir -p "$dir" || {
+    echo "team: cannot create state dir $dir" >&2
     return 1
-  fi
-  dir="$(team_state_dir)/runs" || return 1
-  mkdir -p "$dir" || return 1
+  }
   file="$dir/$key.json"
   tmp="$file.tmp.$$"
   if ! _team_record_write "$file" "$tmp" "$filter" "$@"; then
@@ -786,6 +800,272 @@ team_verify_report() {
     LC_ALL=C sort -k1,1n -k2,2 | cut -f2- >"$dir/report.tsv" || return 2
   cat "$dir/report.tsv"
   ! awk -F'\t' '$2 == "unknown" { found = 1 } END { exit !found }' "$dir/report.tsv"
+}
+
+_TEAM_HARD_DENY='["Bash(rm:*)","Bash(sudo:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git push --force:*)","Bash(gh pr merge --admin:*)"]'
+_TEAM_CHECKS_MAX_BYTES=20000
+
+_TEAM_CHECKS_DEFS='
+def barred: ["rm","sudo","su","doas","curl","wget","ssh","scp","nc","ncat","socat"];
+def shells: ["bash","sh","zsh","dash","ksh"];
+def wrappers: shells + ["env","eval","exec","xargs","nohup","timeout","command","builtin"];
+def listed($l; $x): any($l[]; . == $x);
+def words: split(" ") | map(select(length > 0));
+def cmdtext: sub("^Bash\\("; "") | sub("\\)$"; "") | sub(":\\*$"; "") | sub(" ?\\*$"; "");
+def stem: sub("^Bash\\("; "") | sub("\\)$"; "") | if endswith(":*") or endswith(" *") then .[:-2] else . end;
+def dedupe: reduce .[] as $r ([]; if listed(.; $r) then . else . + [$r] end);
+def overlap($c; $d): ($c | startswith($d)) or ($d | startswith($c));
+def rule_problem($deny):
+  . as $r
+  | if type != "string" then "rule \(tojson) is not a string"
+    elif ($r | test("^Bash\\([A-Za-z0-9_./][A-Za-z0-9_./:*=@+ -]*\\)$") | not) then "\($r): must be Bash(<command>) with a command word first and only letters, digits, _ . / : * = @ + - and space"
+    elif ($r | length) > 106 then "\($r): at most 100 characters between the brackets"
+    elif ($r | stem | contains("*")) then "\($r): a wildcard is only allowed as one trailing :* or a space and *, after a whole command word"
+    else
+      ($r | cmdtext) as $c
+      | ($c | words) as $w
+      | ($w[0] | split("/") | last) as $p
+      | if listed(barred; $p) then "\($r): \($p) is not allowed in a repo rule"
+        elif listed(wrappers; $p) and ($w | length) < 2 then "\($r): \($p) needs a literal argument before any wildcard"
+        elif listed(wrappers; $p) and (listed(shells; $p) | not) then "\($r): \($p) runs another command and is not allowed in a repo rule"
+        elif listed(shells; $p) and ($w[1] | test("^[-+]")) then "\($r): \($p) with an option such as -c or +x runs a command string and is not allowed in a repo rule"
+        else ([$deny[] | select(. as $d | overlap($c; $d | cmdtext))] | first // null) as $hit
+          | if $hit != null then "\($r): overlaps the deny rule \($hit)" else null end
+        end
+    end;
+def lead: if length > 0 and (.[0] | test("^[A-Za-z_][A-Za-z0-9_]*=")) then .[1:] | lead else . end;
+def takew: if length > 0 and (.[0] | test("^[a-z][a-z0-9_-]*$")) then [.[0]] + (.[1:] | takew) else [] end;
+def derive_seg:
+  (words | lead) as $w
+  | if ($w | length) == 0 then error("empty command segment")
+    elif ($w[0] | test("^[A-Za-z0-9_./][A-Za-z0-9_./+-]*$") | not) then error("cannot derive a rule from \"\($w[0])\"")
+    elif ($w[0] | contains("/")) then "Bash(\($w[0]):*)"
+    else
+      (if listed(wrappers; $w[0]) then ($w[1:2] | map(select(test("^[A-Za-z0-9_./][A-Za-z0-9_./-]*$")))) else ($w[1:3] | takew) end) as $s
+      | "Bash(\(([$w[0]] + $s) | join(" ")):*)"
+    end;
+def segments: [splits("&&|\\|\\||;|\\|")];
+def derive_rules:
+  if test("\\$\\(|`|<\\(|>\\(") then error("cannot derive a rule from a command with command substitution")
+  else [segments[] | derive_seg] | dedupe end;
+def ref($i): "check \($i + 1)" + (if (.name | type) == "string" then " (\(.name))" else "" end);
+def run_problems($r; $deny):
+  if (.run | type) != "string" or (.run | length) < 1 or (.run | length) > 400 then "\($r): run must be a string of 1 to 400 characters"
+  elif (.run | explode | any(. < 32 or . == 127)) then "\($r): run must be a single line without control characters"
+  else (try (.run | derive_rules[] | rule_problem($deny) | select(. != null) | "\($r): \(.)") catch "\($r): \(.)") end;
+def check_problems($deny; $i):
+  if type != "object" then "check \($i + 1) is not an object"
+  else
+    ref($i) as $r
+    | (keys_unsorted[] as $k | select(listed(["name","run","timeout"]; $k) | not) | "\($r): unknown key \"\($k)\""),
+      (if (.name | type) != "string" or (.name | test("^[a-z0-9][a-z0-9_-]{0,31}$") | not) then "\($r): name must match ^[a-z0-9][a-z0-9_-]{0,31}$"
+       elif .name == "comments" then "\($r): the name comments is reserved for the built-in comment check" else empty end),
+      run_problems($r; $deny),
+      (if has("timeout") and ((.timeout | type) != "number" or .timeout != (.timeout | floor) or .timeout < 1 or .timeout > 3600) then "\($r): timeout must be an integer from 1 to 3600 seconds" else empty end)
+  end;
+def list_problems($deny):
+  if type != "array" then "checks must be an array"
+  elif length > 12 then "at most 12 checks"
+  else
+    . as $cs
+    | (range(0; length) as $i | $cs[$i] | check_problems($deny; $i)),
+      ([.[] | select(type == "object") | .name | strings] | group_by(.)[] | select(length > 1) | "duplicate check name \(.[0])")
+  end;
+def env_denied: ascii_upcase | test("TOKEN|SECRET|KEY|PASSWORD|PASSWD|CREDENTIAL|^AWS_|^SSH_|^GH_|^GITHUB_|^ANTHROPIC_|^CLAUDE|^GIT_|^LD_|^DYLD_|^BASH_|^NPM_CONFIG_|^(HOME|PATH|IFS|ENV|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND|CDPATH|GLOBIGNORE)$");
+def env_problems:
+  if type != "array" then "env must be an array"
+  elif length > 20 then "at most 20 env names"
+  else
+    .[] | if type != "string" or (test("^[A-Za-z_][A-Za-z0-9_]{0,63}$") | not) then "env name \(tojson) must match ^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+          elif env_denied then "env \(.) is not allowed: a name with TOKEN, SECRET, KEY, PASSWORD, CREDENTIAL, AWS_, SSH_, GH_, GITHUB_, ANTHROPIC_, CLAUDE, GIT_, LD_, DYLD_ or BASH_, or a shell variable such as HOME or PATH, is never passed"
+          else empty end
+  end;
+def problems($deny):
+  if type != "object" then "top level must be a JSON object"
+  else
+    (keys_unsorted[] as $k | select(listed(["checks","allow","env"]; $k) | not) | "unknown key \"\($k)\""),
+    (if has("checks") then (.checks | list_problems($deny)) else empty end),
+    (if has("env") then (.env | env_problems) else empty end),
+    (if has("allow") then (.allow | if type != "array" then "allow must be an array" elif length > 40 then "at most 40 allow rules" else (.[] | rule_problem($deny) | select(. != null) | "allow: \(.)") end) else empty end)
+  end;
+'
+
+_TEAM_CHECKS_PARSE="$_TEAM_CHECKS_DEFS"'
+($deny + $hard) as $all
+| (first(problems($all)) // null) as $p
+| if $p != null then {error: $p}
+  else {declared: true,
+        checks: [(.checks // [])[] | {name, run, timeout: (.timeout // null)}],
+        allow: ((.allow // []) | dedupe),
+        env: ((.env // []) | dedupe),
+        derived: ([(.checks // [])[] | .run | derive_rules[]] | dedupe)}
+  end
+'
+
+_TEAM_CHECKS_SUGGEST="$_TEAM_CHECKS_DEFS"'
+($deny + $hard) as $all
+| $cmd
+| [segments[] | try derive_seg catch empty]
+| dedupe[]
+| select(rule_problem($all) == null)
+'
+
+team_checks_parse() {
+  local file="${1:-}" deny="${2:-[]}" size out err
+  if [ ! -f "$file" ]; then
+    echo "invalid .claude/team.json: $file does not exist" >&2
+    return 1
+  fi
+  size="$(wc -c <"$file" | tr -d ' ')"
+  if [ "$size" -gt "$_TEAM_CHECKS_MAX_BYTES" ]; then
+    echo "invalid .claude/team.json: larger than $_TEAM_CHECKS_MAX_BYTES bytes" >&2
+    return 1
+  fi
+  if ! jq -e . "$file" >/dev/null 2>&1; then
+    echo "invalid .claude/team.json: not valid JSON" >&2
+    return 1
+  fi
+  out="$(jq -c --argjson deny "$deny" --argjson hard "$_TEAM_HARD_DENY" "$_TEAM_CHECKS_PARSE" "$file")" || {
+    echo "team: checks: cannot evaluate .claude/team.json" >&2
+    return 2
+  }
+  err="$(jq -r '.error // empty' <<<"$out")"
+  if [ -n "$err" ]; then
+    echo "invalid .claude/team.json: $err" >&2
+    return 1
+  fi
+  printf '%s\n' "$out"
+}
+
+team_checks_suggest() {
+  local cmd="${1:-}" deny="${2:-[]}"
+  jq -nr --arg cmd "$cmd" --argjson deny "$deny" --argjson hard "$_TEAM_HARD_DENY" "$_TEAM_CHECKS_SUGGEST"
+}
+
+team_gh_file() {
+  local repo="${1:-}" sha="${2:-}" path="${3:-}" out="${4:-}" rc=0
+  gh api -H 'Accept: application/vnd.github.raw' "repos/$repo/contents/$path?ref=$sha" >"$out" 2>"$out.err" || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    rm -f "$out.err"
+    return 0
+  fi
+  rm -f "$out"
+  if grep -q 'HTTP 404' "$out.err"; then
+    rm -f "$out.err"
+    return 3
+  fi
+  cat "$out.err" >&2
+  rm -f "$out.err"
+  return 2
+}
+
+team_checks_read() {
+  local repo="${1:-}" sha="${2:-}" deny="${3:-[]}" out="${4:-}" src rc=0
+  rm -f "$out"
+  src="$out.src"
+  team_gh_file "$repo" "$sha" .claude/team.json "$src" 2>"$out.err" || rc=$?
+  case "$rc" in
+    0) ;;
+    3)
+      printf '{"declared":false,"checks":[],"allow":[],"derived":[],"env":[]}\n' >"$out" || return 2
+      rm -f "$out.err"
+      return 3
+      ;;
+    *)
+      echo "cannot read .claude/team.json from GitHub: $(tr '\n' ' ' <"$out.err")" >&2
+      rm -f "$out.err" "$src"
+      return 2
+      ;;
+  esac
+  rm -f "$out.err"
+  rc=0
+  team_checks_parse "$src" "$deny" >"$out.tmp" || rc=$?
+  rm -f "$src"
+  if [ "$rc" -ne 0 ]; then
+    rm -f "$out.tmp"
+    return "$rc"
+  fi
+  mv "$out.tmp" "$out"
+}
+
+_TEAM_DENIALS_PROGRAM='
+def redact: gsub("(ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]+|AKIA[A-Z0-9]+|xox[bp]-[A-Za-z0-9-]+"; "[redacted]");
+def entry:
+  select(type == "object")
+  | {tool: ((.tool_name // "unknown") | tostring | gsub("[[:cntrl:]]"; " ")),
+     detail: ((.tool_input | if type == "object" then (.command // .file_path // .path // .pattern // "") else "" end)
+              | tostring | gsub("[[:cntrl:]]"; " ") | sub("^(\\s*[A-Za-z_][A-Za-z0-9_]*=\\S*\\s+)+"; "") | redact | .[0:300])};
+[inputs | fromjson? | (if type == "array" then .[] else . end)
+  | select(type == "object" and .type == "result")
+  | ((.permission_denials // []) | if type == "array" then .[] else empty end) | entry]
+| reduce .[] as $e ([]; if any(.[]; . == $e) then . else . + [$e] end)
+| .[0:20]
+'
+
+team_denials_parse() {
+  local log="${1:-}"
+  if [ ! -f "$log" ]; then
+    echo '[]'
+    return 0
+  fi
+  awk '/^== .* start/ { buf = ""; next } { buf = buf $0 "\n" } END { printf "%s", buf }' "$log" |
+    jq -Rnc "$_TEAM_DENIALS_PROGRAM"
+}
+
+team_denials_hint() {
+  local denials="${1:-[]}" allowed="${2:-}" deny="${3:-[]}" tool detail rule shown="" rules="" listed
+  while IFS=$'\t' read -r tool detail; do
+    [ -n "$tool" ] || continue
+    detail="$(printf '%s' "$detail" | tr '`' "'")"
+    shown="$shown- $tool: \`${detail:-no detail}\`"$'\n'
+    [ "$tool" = Bash ] || continue
+    while IFS= read -r rule; do
+      [ -n "$rule" ] || continue
+      case " $allowed " in *" $rule "*) continue ;; esac
+      case "$rules" in *"- \`$rule\`"*) continue ;; esac
+      rules="$rules- \`$rule\`"$'\n'
+    done <<<"$(team_checks_suggest "$detail" "$deny")"
+  done <<<"$(jq -r '.[0:10][] | [.tool, .detail] | @tsv' <<<"$denials")"
+  [ -n "$shown" ] || return 0
+  listed="Denied tool calls:"$'\n'"$shown"
+  if [ -n "$rules" ]; then
+    printf '%s\nAdd to the "allow" array of `.claude/team.json` on the default branch, through a normal PR:\n%s' "$listed" "$rules"
+  else
+    printf '%s\nNo allow rule is suggested: the commands match a hard deny, cannot be derived or are already allowed.\n' "$listed"
+  fi
+}
+
+_team_env_match() {
+  local name="$1" pat
+  shift
+  case "$name" in
+    PATH | LANG | LANGUAGE | LC_* | TERM | TMPDIR | TZ | USER | LOGNAME | SHELL) return 0 ;;
+  esac
+  for pat in "$@"; do
+    case "$pat" in
+      '') ;;
+      *'*') case "$name" in "${pat%\*}"*) return 0 ;; esac ;;
+      "$name") return 0 ;;
+    esac
+  done
+  return 1
+}
+
+team_env_wanted() {
+  local name="$1" pats=()
+  IFS=' ' read -r -a pats <<<"${2:-}"
+  _team_env_match "$name" ${pats[@]+"${pats[@]}"}
+}
+
+team_env_collect() {
+  local home="${1:-}" name pats=()
+  IFS=' ' read -r -a pats <<<"${2:-}"
+  TEAM_ENV=()
+  for name in $(compgen -e); do
+    _team_env_match "$name" ${pats[@]+"${pats[@]}"} || continue
+    TEAM_ENV+=("$name=${!name}")
+  done
+  TEAM_ENV+=("HOME=$home")
 }
 
 team_label_names() {

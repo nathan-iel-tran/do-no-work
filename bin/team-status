@@ -14,7 +14,8 @@
 #   runs (all with --all), newest first within each group; a run whose chief_log has entries
 #   shows answered=N escalated=M; then a questions line (open and asked) when any run asked,
 #   a chief line (answered and escalated in the last 7 days) when any run has chief_log
-#   entries, then the last librarian night
+#   entries, then up to five lines of denied tool calls (denied=N on the run line), then the
+#   last librarian night
 #   age: time since start for a running run, since the end for the rest
 #   --json  print the records as one array, each with an "alive" boolean
 #
@@ -133,13 +134,14 @@ def age:
         else "\($d / 86400 | floor)d" end
     end;
 def asked: (.questions // 0) | if type == "number" then floor else 0 end;
+def denied: (.denials // []) | if type == "array" then length else 0 end;
 def chief_entries: (.chief_log // []) | if type == "array" then [.[] | select(type == "object")] else [] end;
 def chief_counts:
   chief_entries as $e
   | if ($e | length) == 0 then ""
     else " answered=\([$e[] | select(.outcome == "answered")] | length) escalated=\([$e[] | select(.outcome == "escalated")] | length)" end;
 def role_tag: if (.role // "eng") == "eng" then "" else "role=\(.role | tostring | clean) " end;
-def counts: role_tag + "runs=\(.runs // 0)" + (if asked > 0 then " questions=\(asked)" else "" end) + chief_counts;
+def counts: role_tag + "runs=\(.runs // 0)" + (if asked > 0 then " questions=\(asked)" else "" end) + (if denied > 0 then " denied=\(denied)" else "" end) + chief_counts;
 def detail:
   (if .status == "failed" or .status == "blocked" then [.reason, .pr]
     elif .status == "question" or .status == "answered" then [.question, .reason]
@@ -201,6 +203,24 @@ print_questions() {
 }
 
 # shellcheck disable=SC2016 # jq program: the dollar variables belong to jq
+DENIED_PROGRAM='
+def clean: tostring | gsub("[[:cntrl:]]"; " ");
+map(select(type == "object" and ((.denials // []) | type) == "array" and ((.denials // []) | length) > 0))
+| sort_by(.ended // .started // "") | reverse | .[0:5][]
+| "denied  \(if .repo != null and .issue != null then "\(.repo)#\(.issue)" else ._key end | clean)  "
+  + ([.denials[] | "\(.tool | clean): \(.detail | clean)"] | join("; ") | .[0:200])
+'
+
+print_denials() {
+  local lines
+  lines="$(jq -rs "$DENIED_PROGRAM" <<<"$RECORDS")" || {
+    echo "team-status: cannot list the denials" >&2
+    BAD=1
+    return
+  }
+  [ -z "$lines" ] || printf '%s\n' "$lines"
+}
+
 CHIEF_PROGRAM='
 [.[] | select(type == "object") | (.chief_log // []) | if type == "array" then .[] else empty end | select(type == "object")] as $e
 | if ($e | length) == 0 then empty
@@ -337,7 +357,7 @@ main() {
   collect_records
   selected="$(jq -sc --argjson showall "$([ "$ALL" -eq 1 ] && echo true || echo false)" "$SELECT_PROGRAM" <<<"$RECORDS")" || exit 1
   print_runs "$selected" || exit 1
-  [ "$JSON" -eq 1 ] || { print_questions; print_chief; print_librarian; print_security; print_scope; }
+  [ "$JSON" -eq 1 ] || { print_questions; print_chief; print_denials; print_librarian; print_security; print_scope; }
   [ "$COVERAGE" -eq 0 ] || print_coverage
   exit "$BAD"
 }

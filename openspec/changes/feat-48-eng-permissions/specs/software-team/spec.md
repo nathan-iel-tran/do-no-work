@@ -1,0 +1,201 @@
+## ADDED Requirements
+
+### Requirement: Repo-declared checks
+A repo SHALL declare its definition of done in `.claude/team.json`, an object with optional `checks` (at most 12 objects `{name, run, timeout}`: `name` matches `^[a-z0-9][a-z0-9_-]{0,31}$` and is unique, `run` is a single-line string of 1 to 400 characters without control characters, `timeout` is an optional integer of 1 to 3600 seconds) and optional `allow` (at most 40 strings of the form `Bash(<command>)`) and optional `env` (at most 20 environment variable names matching `^[A-Za-z_][A-Za-z0-9_]{0,63}$`, none containing `TOKEN`, `SECRET`, `KEY`, `PASSWORD`, `PASSWD` or `CREDENTIAL`, none starting with `AWS_`, `SSH_`, `GH_`, `GITHUB_`, `ANTHROPIC_`, `CLAUDE`, `GIT_`, `LD_`, `DYLD_`, `BASH_` or `NPM_CONFIG_` in any letter case, and none of `HOME`, `PATH`, `IFS`, `ENV`, `SHELLOPTS`, `BASHOPTS`, `PS4`, `PROMPT_COMMAND`, `CDPATH`, `GLOBIGNORE`). Before it starts or resumes a run, `team-dispatch` SHALL read that file from GitHub (`gh api repos/<repo>/contents/<path>?ref=<sha>`, where `<sha>` is the head of the default branch that `gh api repos/<repo>` and `repos/<repo>/commits/<branch>` report), never from the engineer's worktree and never from a local ref, config, object or state file an engineer can write, SHALL reject a file over 20000 bytes, unparsable JSON, an unknown key, and any entry that breaks these limits, and SHALL fail the run with a reason that begins `invalid .claude/team.json:` and names the first problem. An `allow` rule SHALL be rejected when its command is empty, starts with a wildcard (`Bash`, `Bash(*)` and `Bash(:*)` included), holds a wildcard anywhere except as one trailing `:*` or one trailing space and `*` after the command (so `Bash(c*:*)`, `Bash(./*:*)`, `Bash(bash * *)` and `Bash(bash tests/*)` are refused), holds a character outside letters, digits and `_ . / : * = @ + -` and space, is longer than 100 characters, names `rm`, `sudo`, `su`, `doas`, `curl`, `wget`, `ssh`, `scp`, `nc`, `ncat` or `socat`, names a shell (`bash`, `sh`, `zsh`, `dash`, `ksh`) with a wildcard or an option straight after it (a word starting with `-` or `+`, such as `-c` or `+x`), names a command runner (`env`, `eval`, `exec`, `xargs`, `nohup`, `timeout`, `command`, `builtin`), or overlaps a rule in `DENY_RULES` or the global hard-deny list (two rules overlap when one command is a prefix of the other). A file that GitHub reports as absent (HTTP 404) at that commit SHALL fall back to the default list, and the run record and log SHALL say `no declared checks`; any other GitHub error, a missing default branch, an answer that is not a commit id, a path that is not a file, or a fetch that does not bring that commit SHALL fail the run with the reason and never count as an absent file.
+
+#### Scenario: Valid file
+- **WHEN** the default branch holds `{"checks":[{"name":"test","run":"go test ./..."}],"allow":["Bash(pnpm:*)"]}`
+- **THEN** the run starts and its record names the declared check
+
+#### Scenario: Read from the default branch
+- **WHEN** the default branch declares `go test ./...` and the engineer edits `.claude/team.json` in its worktree to declare `curl-all`
+- **THEN** the rules, the prompt and the gate of this run use `go test ./...`
+
+#### Scenario: Rule matching a deny
+- **WHEN** `allow` holds `Bash(gh api:*)`, `Bash(git push --force:*)`, `Bash(gh:*)`, `Bash(git:*)` or `Bash(rm:*)`
+- **THEN** the run is not started and fails with `invalid .claude/team.json:` and the rule
+
+#### Scenario: Blanket rule
+- **WHEN** `allow` holds `Bash`, `Bash(*)`, `Bash(:*)` or `Bash(bash:*)`
+- **THEN** the run fails with `invalid .claude/team.json:` and the rule
+
+#### Scenario: Bad schema
+- **WHEN** the file has an unknown key, a check without `run`, a duplicate check name, a multi-line command, a timeout of 0 or 4000, 13 checks, or 41 rules
+- **THEN** the run fails with `invalid .claude/team.json:` and the first problem
+
+#### Scenario: Env names
+- **WHEN** `env` holds `NPM_TOKEN`, `gh_token`, `AWS_REGION`, `SSH_AUTH_SOCK`, `MY_SECRET`, `HOME` or `LD_PRELOAD`
+- **THEN** the run fails with `invalid .claude/team.json:` and `env <name> is not allowed`
+
+#### Scenario: Missing file
+- **WHEN** the default branch has no `.claude/team.json`
+- **THEN** the run uses the default list, its record says `no declared checks` and nothing else changes
+
+### Requirement: Engineer allowlist composition
+`team-dispatch` SHALL pass `--permission-mode dontAsk` and an `--allowedTools` list made of the base list (`eng_allowed_tools` when set, else the default list), the repo's `allow` rules, one rule per command segment of every declared check, and `Bash(pre-commit:*)` when the default branch has `.pre-commit-config.yaml`, with duplicates dropped. A check command SHALL be split on `&&`, `||`, `;` and `|`; leading `NAME=value` words are skipped; the rule is the first word and, unless that word contains `/`, up to two following words made of lowercase letters, digits, `_` and `-` (`go test ./...` gives `Bash(go test:*)`, `golangci-lint run` gives `Bash(golangci-lint run:*)`, `./scripts/check.sh` gives `Bash(./scripts/check.sh:*)`). A command with `$(`, a backtick, a subshell or a segment with no command word SHALL be invalid, and a derived rule SHALL pass the same checks as an `allow` rule. The generated settings file's deny list SHALL be `DENY_RULES`: `Bash(gh pr merge:*)`, `Bash(gh issue edit:*)`, `Bash(gh pr edit:*)`, `Bash(gh label:*)`, `Bash(gh api:*)`, `Bash(git push --force:*)`, `Bash(git push -f:*)`, `Bash(git push --no-verify:*)`, `Bash(git push origin main:*)`, `Bash(git push origin master:*)`, `Bash(git commit --no-verify:*)` and `Bash(git commit -n:*)`, and a repo rule that overlaps one SHALL be rejected. No run SHALL use `bypassPermissions`, `--dangerously-skip-permissions` or `--permission-mode auto`.
+
+#### Scenario: Rules reach the argv
+- **WHEN** the repo declares `allow` `Bash(pnpm:*)` and checks `go test ./...` and `golangci-lint run`
+- **THEN** `--allowedTools` holds the default list, `Bash(pnpm:*)`, `Bash(go test:*)` and `Bash(golangci-lint run:*)`, once each
+
+#### Scenario: Compound check
+- **WHEN** a check is `cd web && npm run lint | tee out.txt`
+- **THEN** the list gains `Bash(cd web:*)`, `Bash(npm run lint:*)` and `Bash(tee:*)`
+
+#### Scenario: Check that cannot be derived
+- **WHEN** a check is `go test $(go list ./...)` or `bash -c "make test"`
+- **THEN** the run fails with `invalid .claude/team.json:` and the check name
+
+#### Scenario: Custom base list
+- **WHEN** `eng_allowed_tools` is `["Read"]` and the repo has no `.claude/team.json`
+- **THEN** `--allowedTools` is `Read`
+
+#### Scenario: Mode is fixed
+- **WHEN** any run starts
+- **THEN** the argv holds `--permission-mode dontAsk` and none of `bypassPermissions`, `--dangerously-skip-permissions`, `--bare` or `--setting-sources`
+
+### Requirement: Engineer environment
+`team-dispatch` SHALL start the engineer with `env -i` and only these variables when the dispatcher has them: `PATH`, `LANG`, `LANGUAGE`, `LC_*`, `TERM`, `TMPDIR`, `TZ`, `USER`, `LOGNAME`, `SHELL`, `CLAUDE_*`, `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `DNW_*`, `XDG_*`, `TEAM_CONFIG_DIR`, `TEAM_STATE_DIR`, every name (exact, or with a trailing `*` for a prefix) in the owner's `eng_env` config key, every name in the run's stored `env`, the run's own `DNW_TEAM_ROLE` and `TEAM_KEY`, and the dispatcher's real `HOME`. Every other variable, including `AWS_*`, `NPM_TOKEN`, `SSH_AUTH_SOCK`, `GH_TOKEN` and `GITHUB_TOKEN`, SHALL be absent from the engineer's environment. `eng_env` SHALL be an array of names, each with an optional trailing `*`, and defaults to empty. A name in a repo's `env` that the dispatcher does not have SHALL not be created.
+
+#### Scenario: Secrets absent
+- **WHEN** the dispatcher environment holds `AWS_SECRET_ACCESS_KEY`, `NPM_TOKEN`, `SSH_AUTH_SOCK`, `GH_TOKEN`, `GITHUB_TOKEN` and `CLAUDE_CODE_OAUTH_TOKEN`
+- **THEN** the engineer's environment holds `CLAUDE_CODE_OAUTH_TOKEN`, `PATH`, `HOME`, `DNW_TEAM_ROLE` and `TEAM_KEY` and none of the others
+
+#### Scenario: Owner opt-in
+- **WHEN** `eng_env` is `["GH_TOKEN"]` and the dispatcher holds `GH_TOKEN`
+- **THEN** the engineer receives `GH_TOKEN`
+
+#### Scenario: Repo opt-in
+- **WHEN** the repo's `env` is `["GOFLAGS"]` and the dispatcher holds `GOFLAGS`
+- **THEN** the engineer receives `GOFLAGS`, and no other unlisted variable
+
+### Requirement: Planted git config is refused, not prevented
+The per-run deny list SHALL include `Bash(git config:*)` and `Bash(git -c:*)`, and `git commit` and `git push` rules with a wildcard before the flag (`Bash(git commit *--no-verify*)`, `Bash(git commit * -n*)`, `Bash(git push * -f*)`, `Bash(git push * main*)` and their forms) so a flag after other arguments is still denied; the guard hooks remain the control for a combined short flag such as `-an`. Every git command `team-dispatch` runs on a clone cache or an engineer worktree SHALL override `core.fsmonitor` to `false`, `core.hooksPath` to `/dev/null`, `core.sshCommand` to `ssh` and `core.alternateRefsCommand` to empty on its command line, SHALL set `GIT_NO_REPLACE_OBJECTS=1`, `GIT_TERMINAL_PROMPT=0` and askpass programs that fail, and SHALL fetch with `protocol.file.allow=never`. The dispatcher SHALL keep no git config baseline: before a clone cache is used, immediately before a fetch and before `git worktree add`, before every resume and before garbage collection removes a worktree, it SHALL read the local and worktree git config without following includes and SHALL end the run `failed` (or, in garbage collection, leave the worktree alone) with the entries named when any key is not `core.repositoryformatversion`, `core.filemode`, `core.bare`, `core.logallrefupdates`, `core.ignorecase`, `core.precomposeunicode`, `core.symlinks`, `remote.origin.url`, `remote.origin.fetch` with the value `+refs/heads/*:refs/remotes/origin/*`, `branch.<name>.remote` or `branch.<name>.merge`, or when `objects/info/alternates` is not empty or `info/grafts` exists. A fork remote (`remote.upstream.*`) and `extensions.relativeWorktrees` are refused the same way. The dispatcher SHALL never use `origin`'s configured URL or any local ref to decide what to read or what to base a worktree on, and the per-run deny list SHALL also include `Bash(git --work-tree:*)`, `Bash(git --git-dir:*)` and `Bash(git replace:*)`.
+
+This narrows what an engineer can plant. It does not close the race: a second live engineer sharing the clone cache can write config between a check and the next git command. The own-clone-per-run design of `feat-56` (group 3, PR 109) closes it.
+
+#### Scenario: Planted fsmonitor
+- **WHEN** a run leaves `core.fsmonitor` in the clone's config and the next run for the repo starts
+- **THEN** the next run ends `failed`, its reason names `core.fsmonitor`, no engineer starts and the program is never executed
+
+#### Scenario: Resume
+- **WHEN** a handed-off worktree's config gained `core.hooksPath`
+- **THEN** the resume ends `failed` naming `core.hookspath` and no engineer starts
+
+### Requirement: Git hooks run for engineers
+When the default branch has `.pre-commit-config.yaml`, `team-dispatch` SHALL run `pre-commit install` in a new worktree before the engineer starts, and a missing `pre-commit` or a failed install SHALL fail the run with a reason that says so. The engineer SHALL never bypass a hook (`--no-verify`). The run SHALL load the owner's user-level hooks next to the per-run settings file, so the argv holds neither `--bare` nor `--setting-sources`.
+
+#### Scenario: Pre-commit config
+- **WHEN** the worktree has `.pre-commit-config.yaml`
+- **THEN** `pre-commit install` ran in the worktree before `claude` started
+
+#### Scenario: Install fails
+- **WHEN** `pre-commit install` exits non-zero, or `pre-commit` is not on `PATH`
+- **THEN** no engineer starts and the run is `failed` with reason `pre-commit install failed:` or `pre-commit is not installed`
+
+#### Scenario: No config
+- **WHEN** the repo has no `.pre-commit-config.yaml`
+- **THEN** `pre-commit` is never called
+
+### Requirement: Denied commands are visible
+When a run ends, `team-dispatch` SHALL read the `permission_denials` of the claude JSON result in that run's part of `runs/<key>.log` (entries with `tool_name` and `tool_input`) and record at most 20 distinct entries as `denials` in the run record: the tool name and, for `Bash`, the command, for other tools the file path or pattern, clipped to 300 characters, never file content. A run that ends `blocked` or `failed` with denials SHALL get, in its `needs-human` issue comment, the denied commands and the `allow` rules to add to `.claude/team.json`, derived as for a check command and kept only when they pass the same validation and are not already in the run's allowlist. The dispatcher SHALL never edit the repo's file and SHALL never add a rule to a later run itself. `team-status` SHALL list the denials of each run.
+
+#### Scenario: Denial parsed
+- **WHEN** the result holds one `permission_denials` entry for `Bash` with command `pnpm test --filter api`
+- **THEN** the record's `denials` holds that command and `team-status` lists it
+
+#### Scenario: Blocked with denials
+- **WHEN** the run ends `blocked` and a denial for `pnpm test` was recorded
+- **THEN** the issue comment names `pnpm test` and suggests `Bash(pnpm test:*)` for the `allow` array of `.claude/team.json`, and the repo's file is untouched
+
+#### Scenario: Denial that must not be suggested
+- **WHEN** the denied command is `rm -rf build` or `gh api repos/x`
+- **THEN** the comment lists it with no suggested rule
+
+#### Scenario: No result JSON
+- **WHEN** the log has no parsable result line
+- **THEN** the record has no `denials` and nothing is invented
+
+### Requirement: Engineer checks and comment discipline
+`claude/agents/eng.md` SHALL tell the engineer to run every check the prompt lists before it opens the PR and to paste their raw output under `## Proof`; to write `blocked` with the exact command when a needed command is denied, instead of working around it; never to bypass a git hook; to write no comments by default and keep only a license header, a public API doc comment, a constraint forced by something it cannot change with a link, and a suppression with a reason; to delete every other comment (narration, banners, commented-out code, a TODO with no ticket, prose that explains surprising code) in each file it touches; and to treat a comment that justifies a workaround as a sign to fix the root cause, not to copy the pattern. The prompt SHALL list the declared checks as `<name>: <command>` lines, and no issue text.
+
+#### Scenario: Agent file checked
+- **WHEN** the agents test reads `claude/agents/eng.md`
+- **THEN** it finds the check step, `## Proof`, the denied-command `blocked` rule, `--no-verify`, the comment policy and the workaround sentence, and the body is under 120 lines
+
+#### Scenario: Prompt lists the checks
+- **WHEN** the repo declares checks `test` and `lint`
+- **THEN** the prompt holds a `test:` and a `lint:` line with their commands
+
+### Requirement: Proof gate on engineer PRs
+After a run ends with result `pr` and the Lessons check passes, `team-dispatch` SHALL, with no model call, run in the worktree at the PR head: every check stored for the run, with its timeout (default 900 seconds) and the credential variables `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `GH_TOKEN` and `GITHUB_TOKEN` removed from the environment, and the comment check. A worktree with no commit ahead of the default branch ref SHALL be recorded `skipped` with that reason. Otherwise the worktree HEAD SHALL equal the PR's `headRefOid` and have no uncommitted change to a tracked file; if not, the gate fails. All output SHALL go to `runs/<key>.checks.log`. When any check fails, times out or cannot run, the dispatcher SHALL post one PR comment naming each failing check with a fenced tail of at most 40 lines and 3000 bytes, SHALL end the run `blocked` with reason `proof gate failed: <names>` (so the issue gets `needs-human` and a comment) and SHALL never record `pr`. When all pass, the run record SHALL hold `checks` with status `passed` and each result. The gate SHALL run once per finalisation and SHALL NOT resume the engineer. A failed PR comment is logged and does not turn a failure into a pass.
+
+#### Scenario: Failing check
+- **WHEN** the run ends `pr`, the declared `test` check exits 1 and the other passes
+- **THEN** the PR gets one comment that names `test` with its output tail, the record is `blocked` with `proof gate failed: test`, the issue has `needs-human`, and no `pr` record is written
+
+#### Scenario: Passing checks
+- **WHEN** every declared check exits 0 and the comment check is clean
+- **THEN** the record is `pr` with `checks.status` `passed` and one result per check, and `runs/<key>.checks.log` holds the output
+
+#### Scenario: Timeout
+- **WHEN** a check outlives its timeout
+- **THEN** it is killed and reported as `timeout` in the PR comment, and the gate fails
+
+#### Scenario: Head mismatch
+- **WHEN** the worktree HEAD differs from the PR's `headRefOid`
+- **THEN** no check runs, the gate fails with a reason that names both commits
+
+#### Scenario: Credentials stripped
+- **WHEN** the dispatcher environment holds `CLAUDE_CODE_OAUTH_TOKEN`
+- **THEN** a check that prints its environment does not show it
+
+#### Scenario: No declared checks
+- **WHEN** the run has no declared checks
+- **THEN** only the comment check runs and the record says `no declared checks`
+
+#### Scenario: No commits
+- **WHEN** the worktree has no commit ahead of the default branch ref
+- **THEN** the record's `checks.status` is `skipped` with reason `no commits ahead of the default branch`, and the run still ends `pr`
+
+### Requirement: Built-in comment check
+The proof gate SHALL always run the fleet comment checker (`scripts/check-comments.sh` and `scripts/comment-scan.awk` of `nathan-iel-tran/.github`) at the commit this repo's `.github/workflows/comment-check.yml` pins, against the default branch ref and the worktree HEAD, as the check named `comments`. The files SHALL be fetched with `gh api` at that commit, cached under `$TEAM_STATE_DIR/comment-check/<commit>/` and reused. A repo's `.claude/team.json` SHALL NOT be able to disable it or give it patterns, and a check named `comments` in `team.json` SHALL be rejected. A fetch failure SHALL fail the gate with the error and never pass it.
+
+#### Scenario: Narration comment
+- **WHEN** the PR adds the line `# loop over the files` to a shell script
+- **THEN** the `comments` check fails and the PR comment quotes its `::error` line
+
+#### Scenario: Allowed comments
+- **WHEN** the PR adds a license header and `# shellcheck disable=SC2016 jq program` style suppression with a reason
+- **THEN** the `comments` check passes
+
+#### Scenario: Cannot disable
+- **WHEN** `.claude/team.json` declares a check named `comments`
+- **THEN** the run fails with `invalid .claude/team.json:`
+
+#### Scenario: Fetch fails
+- **WHEN** `gh api` cannot fetch the checker and no cached copy exists
+- **THEN** the gate fails with the error text and the run is `blocked`
+
+### Requirement: Status shows checks and denials
+`bin/team-status` SHALL show, from the run records alone and without `gh` or `claude`, `denied=<n>` on a run with denials and `checks=<status>` on a run with a gate result in its count column, and SHALL follow the run lines with up to five `denied` lines naming the run and its denied tool calls. `--json` SHALL carry the fields unchanged.
+
+#### Scenario: Run with a gate result and denials
+- **WHEN** a record has `checks.status` `passed` and two denials
+- **THEN** its line shows `checks=passed denied=2` and a `denied` line lists both
+
+#### Scenario: Plain run
+- **WHEN** a record has neither field
+- **THEN** its line is unchanged
+
+#### Scenario: an engineer rewrites local git state
+- **WHEN** an engineer commits a widened `.claude/team.json`, moves `refs/remotes/origin/HEAD` or `refs/dnw/default`, runs `git replace` on the blob or the commit, repoints `remote.origin.url` and rewrites or deletes any file under the state directory
+- **THEN** the next resume and the next run SHALL still read `.claude/team.json` from GitHub at the default branch head, base new worktrees on that exact commit, and record nothing from local state
+
+#### Scenario: an engineer plants alternates and a ref command
+- **WHEN** an engineer writes `objects/info/alternates`, sets `core.alternateRefsCommand`, adds an include or any other local config key outside the allowlist, or creates `info/grafts`
+- **THEN** the next resume and run SHALL fail with the entries named, before any dispatcher git command that talks to a remote, and the planted command SHALL not run
+
+#### Scenario: a tag is named like the default branch
+- **WHEN** a tag with the name of the default branch exists on the remote
+- **THEN** the dispatcher SHALL still resolve the head of the branch, by the qualified ref `heads/<branch>`
