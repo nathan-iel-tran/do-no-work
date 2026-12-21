@@ -162,7 +162,7 @@ Checks:
 - missing or stale installed files
 - hooks from `settings.example.json` not wired into `~/.claude/settings.json`
 - missing `statusLine` or deny rules
-- git identity, the shell rc source line, tools on PATH
+- git identity, the shell rc source line, tools on PATH (`gh jq git node uv gitleaks shellcheck perl`; `perl` is how `team-dispatch` puts each check in its own session, and it ships with macOS and most Linux distributions)
 - the [`dnw-drive`](#dnw-drive) runtime: `ok tools drive runtime <key>`, or a warning with the fix `dnw-drive setup` when none was ever built (`missing`) or none matches the installed engine (`stale`). It never fails, and never starts a browser or calls `npm`
 - the overlay: ignored non-overlayable files, shadowed repo files that changed since seeding, missing provenance (see [Personal overlay](install.md#personal-overlay))
 

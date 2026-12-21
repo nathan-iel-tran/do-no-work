@@ -143,4 +143,5 @@ Files: `docs/team.md`, `docs/scripts.md`, `changelog.d/feat-48.md`, `TODO.md`, `
 - [x] 16.2 Tests first (unit, profile and live) for a symlinked hidden file, then `team_resolve_link` (hop limit, loop fails closed) and denial of link and target
 - [x] 16.3 Tests first, then per-child `Read` deny rules for `~/.config` and `~/.claude` minus `gh`, `git` and the owner grants; the test that locked in the gap is replaced
 - [x] 16.4 Tests first (double fork, timeout), then `run_bounded` runs in its own session and kills the process group; the limit for a child that calls `setsid` is documented
+- [x] 16.6 Review round 2: symlinks inside hidden directories are walked and their targets denied; unix sockets allowed inside the writable trees; `cd -P` in `team_realpath`; `perl` added to the `dnw-doctor` tool check and the docs; two vacuous tests tightened
 - [x] 16.5 Verified live on the Mini that Go TLS fails without trustd; `mach-lookup` limited to `com.apple.trustd` and `com.apple.trustd.agent`; live network-fetch cases (curl, git, Go)

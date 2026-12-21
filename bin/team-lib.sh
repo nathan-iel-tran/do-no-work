@@ -1162,10 +1162,10 @@ team_is_wsl() {
 
 team_realpath() {
   if [ -d "$1" ]; then
-    (cd "$1" && pwd -P)
+    (cd -P "$1" && pwd -P)
   else
     local parent
-    parent="$(cd "$(dirname "$1")" && pwd -P)" || return 1
+    parent="$(cd -P "$(dirname "$1")" && pwd -P)" || return 1
     printf '%s/%s' "$parent" "$(basename "$1")"
   fi
 }
@@ -1193,12 +1193,22 @@ team_seatbelt_deny() {
   printf '(deny file-read* file-write* (%s "%s"))\n' "$1" "$(team_sbpl_quote "$2")"
 }
 
-team_seatbelt_hide_file() {
-  local path="$1" link target
-  link="$(team_realpath "$path")" || return 1
-  target="$(team_resolve_link "$path")" || return 1
-  team_seatbelt_deny literal "$link"
-  [ "$target" = "$link" ] || team_seatbelt_deny literal "$target"
+team_seatbelt_hide_path() {
+  local path="$1" depth="$2" real item
+  [ "$depth" -le 8 ] || return 1
+  real="$(team_resolve_link "$path")" || return 1
+  if [ -L "$path" ]; then
+    item="$(team_realpath "$path")" || return 1
+    team_seatbelt_deny literal "$item"
+  fi
+  if [ ! -d "$real" ]; then
+    team_seatbelt_deny literal "$real"
+    return 0
+  fi
+  team_seatbelt_deny subpath "$real"
+  while IFS= read -r -d '' item; do
+    team_seatbelt_hide_path "$item" $((depth + 1)) || return 1
+  done < <(find "$real" -type l -print0)
 }
 
 team_seatbelt_profile() {
@@ -1217,14 +1227,15 @@ team_seatbelt_profile() {
   for p in "$wt" "$@"; do
     real="$(team_realpath "$p")" || return 1
     printf '(allow file-read* file-write* (subpath "%s"))\n' "$(team_sbpl_quote "$real")"
+    printf '(allow network-outbound (remote unix-socket (subpath "%s")))\n' "$(team_sbpl_quote "$real")"
   done
   real="$(team_sbpl_quote "$(team_realpath "$wt")")"
   printf '(deny file-write* (subpath "%s/.git") (literal "%s/.git"))\n' "$real" "$real"
   for p in $TEAM_HIDE_DIRS; do
-    [ ! -d "$home/$p" ] || team_seatbelt_deny subpath "$(team_realpath "$home/$p")" || return 1
+    [ ! -d "$home/$p" ] || team_seatbelt_hide_path "$home/$p" 0 || return 1
   done
   for p in $TEAM_HIDE_FILES; do
-    [ ! -e "$home/$p" ] && [ ! -L "$home/$p" ] || team_seatbelt_hide_file "$home/$p" || return 1
+    [ ! -e "$home/$p" ] && [ ! -L "$home/$p" ] || team_seatbelt_hide_path "$home/$p" 0 || return 1
   done
 }
 

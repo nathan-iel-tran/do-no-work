@@ -27,6 +27,8 @@ check "shell ok" 'has "^ok +shell"'
 check "settings ok" 'has "^ok +settings"'
 check "exit 0" 'doctor >/dev/null'
 
+check "the tools check lists perl, which team-dispatch needs" 'grep -Eq "for t in .*\bperl\b" "$DOC"'
+
 echo "-- missing hook target"
 mkdir -p "$home/trash"
 mv "$home/.claude/hooks/stop-gate.sh" "$home/trash/"

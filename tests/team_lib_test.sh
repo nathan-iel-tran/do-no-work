@@ -1402,6 +1402,12 @@ check "a plain file resolves to itself" eq "$(team_resolve_link "$RL/real/file")
 check "an absolute link resolves to its target" eq "$(team_resolve_link "$RL/home/abs")" "$RLP/real/file"
 check "a relative link resolves to its target" eq "$(team_resolve_link "$RL/home/rel")" "$RLP/real/file"
 check "a chain of links resolves to the final file" eq "$(team_resolve_link "$RL/home/hop")" "$RLP/real/file"
+mkdir -p "$RL/real/deep" "$RL/hdir/sub"
+echo y >"$RL/real/target"
+ln -s "$RL/real/deep" "$RL/hdir/sub/linkdir"
+ln -s ../target "$RL/real/deep/lnk"
+check "a relative link through a symlinked directory resolves physically, not textually" eq "$(team_resolve_link "$RL/hdir/sub/linkdir/lnk")" "$RLP/real/target"
+check "team_realpath of a name under a symlinked directory's .. is physical" eq "$(team_realpath "$RL/hdir/sub/linkdir/../target")" "$RLP/real/target"
 check "a loop fails" rc_is 1 team_resolve_link "$RL/home/loop-a"
 check "a dangling link resolves to its target path" eq "$(team_resolve_link "$RL/home/dangling")" "$RL/nowhere/gone"
 

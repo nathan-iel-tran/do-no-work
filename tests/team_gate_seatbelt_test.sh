@@ -33,6 +33,8 @@ check "macos: sandbox-exec was given a profile file" has "$(cat "$TMPDIR/sbx.cal
 check "macos: nothing is allowed by default" has "$prof" '(deny default)'
 check "macos: no allow default anywhere" lacks "$prof" '(allow default)'
 check "macos: the only mach-lookup is the two trustd services" eq "$(grep 'mach-lookup' <<<"$prof")" '(allow mach-lookup (global-name "com.apple.trustd") (global-name "com.apple.trustd.agent"))'
+check "macos: unix sockets are allowed back inside the four writable trees, after the deny and before the hidden-path denials" bash -c 'd="$(grep -n "^(deny network-outbound (remote unix-socket))" <<<"$1" | head -1 | cut -d: -f1)"; h="$(grep -n "^(deny file-read\* file-write\* (subpath \".*/.ssh" <<<"$1" | head -1 | cut -d: -f1)"; n=0; for l in $(grep -n "^(allow network-outbound (remote unix-socket (subpath" <<<"$1" | cut -d: -f1); do [ "$l" -gt "$d" ] && [ "$l" -lt "$h" ] && n=$((n + 1)); done; [ "$n" -eq 4 ]' _ "$prof"
+check "macos: each writable tree gets a socket allowance" bash -c 'while read -r l; do grep -qF "(allow network-outbound (remote unix-socket (subpath \"$l\")))" <<<"$2" || exit 1; done <<<"$(sed -n "s/^(allow file-read\* file-write\* (subpath \"\(.*\)\"))$/\1/p" <<<"$1")"' _ "$prof" "$prof"
 check "macos: no wildcard or prefix mach service" bash -c '! grep -E "global-name-(prefix|regex)" <<<"$1"' _ "$prof"
 check "macos: network is allowed" has "$prof" '(allow network*)'
 check "macos: path unix sockets are denied after the network allowance" bash -c 'a="$(grep -n "^(allow network\*)" <<<"$1" | head -1 | cut -d: -f1)"; d="$(grep -n "^(deny network-outbound (remote unix-socket))" <<<"$1" | head -1 | cut -d: -f1)"; [ -n "$a" ] && [ -n "$d" ] && [ "$a" -lt "$d" ]' _ "$prof"
@@ -84,7 +86,17 @@ ln -s "$T/dotfiles/netrc" "$T/home/.netrc"
 echo secret >"$T/dotfiles/npm-real"
 ln -s "$T/dotfiles/npm-hop" "$T/home/.npmrc"
 ln -s "$T/dotfiles/npm-real" "$T/dotfiles/npm-hop"
-ln -s ../dotfiles/netrc "$T/home/.pypirc"
+echo secret >"$T/dotfiles/pypirc-real"
+ln -s ../dotfiles/pypirc-real "$T/home/.pypirc"
+mkdir -p "$T/dotfiles/ssh" "$T/dotfiles/gh" "$T/home/.config/gh" "$T/home/.aws"
+echo secret >"$T/dotfiles/ssh/id_key"
+echo secret >"$T/dotfiles/ssh/my key"
+echo secret >"$T/dotfiles/gh/hosts.yml"
+echo secret >"$T/dotfiles/aws-credentials"
+ln -s "$T/dotfiles/ssh/id_key" "$T/home/.ssh/id_key"
+ln -s "../../dotfiles/ssh/my key" "$T/home/.ssh/my key"
+ln -s ../../../dotfiles/gh/hosts.yml "$T/home/.config/gh/hosts.yml"
+ln -s ../../dotfiles/aws-credentials "$T/home/.aws/credentials"
 export FAKE_COMMIT_FILE="$OK_FILE"
 : >"$TMPDIR/uname.darwin"
 : >"$TMPDIR/sbx.on"
@@ -94,7 +106,11 @@ check "symlink: the run passes" eq "$(rec $KEY '.status')" pr
 check "symlink: the link path is denied" has "$prof" "(deny file-read* file-write* (literal \"$(phys "$T/home")/.netrc\"))"
 check "symlink: the resolved target is denied" has "$prof" "(deny file-read* file-write* (literal \"$(phys "$T/dotfiles")/netrc\"))"
 check "symlink: a two-hop chain resolves to the final file" has "$prof" "(deny file-read* file-write* (literal \"$(phys "$T/dotfiles")/npm-real\"))"
-check "symlink: a relative link resolves too" has "$prof" "(deny file-read* file-write* (literal \"$(phys "$T/home")/.pypirc\"))"
+check "symlink: a relative link resolves too" has "$prof" "(deny file-read* file-write* (literal \"$(phys "$T/dotfiles")/pypirc-real\"))"
+check "hidden dir symlink: an absolute link's target is denied" has "$prof" "(deny file-read* file-write* (literal \"$(phys "$T/dotfiles")/ssh/id_key\"))"
+check "hidden dir symlink: a name with a space resolves" has "$prof" "(deny file-read* file-write* (literal \"$(phys "$T/dotfiles")/ssh/my key\"))"
+check "hidden dir symlink: a link under ~/.config/gh is covered" has "$prof" "(deny file-read* file-write* (literal \"$(phys "$T/dotfiles")/gh/hosts.yml\"))"
+check "hidden dir symlink: a link under ~/.aws is covered" has "$prof" "(deny file-read* file-write* (literal \"$(phys "$T/dotfiles")/aws-credentials\"))"
 unset FAKE_COMMIT_FILE
 
 echo "-- macOS: a symlink loop on a hidden file fails closed"

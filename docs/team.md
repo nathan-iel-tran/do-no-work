@@ -85,6 +85,8 @@ A headless `claude -p` run loads the same user-level skills, user plugins and se
 
 ## Set it up
 
+Host tools: `gh`, `jq`, `git`, `claude` and `perl` (each check runs in its own session started through `perl`; `dnw-doctor` warns when it is missing).
+
 1. **Private config.** Copy [`examples/team/`](../examples/team) to a directory outside this repo, ideally a private git repo, and edit it:
 
    ```bash

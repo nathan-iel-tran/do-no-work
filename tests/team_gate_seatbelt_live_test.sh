@@ -55,6 +55,8 @@ echo secret >"$H/.netrc"
 mkdir -p "$LT/dotfiles"
 echo secret >"$LT/dotfiles/pypirc"
 ln -s "$LT/dotfiles/pypirc" "$H/.pypirc"
+echo secret >"$LT/dotfiles/key"
+ln -s "$LT/dotfiles/key" "$H/.ssh/key"
 echo public >"$H/src/readme"
 echo scratch >"$S/note"
 git init -q "$W"
@@ -98,6 +100,8 @@ denied "a hidden file is not readable" inbox cat "$H/.netrc"
 denied "a hidden file that is a symlink is not readable through the link" inbox cat "$H/.pypirc"
 denied "a hidden file that is a symlink is not readable at its target" inbox cat "$LT/dotfiles/pypirc"
 ok "the unsandboxed host can read the symlink target (control)" cat "$LT/dotfiles/pypirc"
+denied "a symlink inside a hidden directory is not readable through the link" inbox cat "$H/.ssh/key"
+denied "a symlink inside a hidden directory is not readable at its target" inbox cat "$LT/dotfiles/key"
 ok "git log works in the worktree" inbox git -C "$W" log --oneline
 ok "git diff between commits works" inbox git -C "$W" diff --unified=0 HEAD~1 HEAD
 ok "git status works" inbox git -C "$W" status --porcelain
@@ -143,7 +147,22 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$SOCK" ] && break; sleep 0.3; done
 CONNECT='import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1])'
 ok "the host can connect to a unix socket (control)" python3 -c "$CONNECT" "$SOCK"
 denied "a unix socket outside the writable trees is not connectable" inbox python3 -c "$CONNECT" "$SOCK"
-denied "the launchd listener socket is not connectable" inbox bash -c 'for s in /private/tmp/com.apple.launchd.*/Listeners; do [ -S "$s" ] && python3 -c "$1" "$s" && exit 0; done; exit 1' _ "$CONNECT"
+LISTENERS="$(ls /private/tmp/com.apple.launchd.*/Listeners 2>/dev/null | head -1 || true)"
+if [ -n "$LISTENERS" ] && [ -S "$LISTENERS" ]; then
+  ok "the host can connect to the launchd listener socket (control)" python3 -c "$CONNECT" "$LISTENERS"
+  denied "the launchd listener socket is not connectable" inbox python3 -c "$CONNECT" "$LISTENERS"
+else
+  echo "SKIP the launchd listener cases: no /private/tmp/com.apple.launchd.*/Listeners socket on this host"
+fi
+SERVE='import socket,sys,threading
+p=sys.argv[1]
+s=socket.socket(socket.AF_UNIX); s.bind(p); s.listen(1)
+t=threading.Thread(target=lambda: s.accept()[0].close()); t.start()
+c=socket.socket(socket.AF_UNIX); c.connect(p); c.close(); t.join()'
+ok "a unix socket made and used inside the per-run TMPDIR works" inbox python3 -c "$SERVE" "$S/tmp/own.sock"
+ok "a unix socket made and used inside the worktree works" inbox python3 -c "$SERVE" "$W/own.sock"
+ok "a unix socket made and used inside the cache works" inbox python3 -c "$SERVE" "$C/own.sock"
+ok "the outside socket is still denied after those" bash -c '! env -i PATH="$PATH" HOME="$1" TMPDIR="$2" sandbox-exec -f "$3" python3 -c "$4" "$5"' _ "$S/home" "$S/tmp" "$LT/profile.sb" "$CONNECT" "$SOCK"
 kill "$SOCKPID" 2>/dev/null || true
 wait "$SOCKPID" 2>/dev/null || true
 
