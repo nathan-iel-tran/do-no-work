@@ -247,6 +247,8 @@ tick
 check "running record with no pid file is failed as lost" eq "$(rec o__app__1 .status)" failed
 check "running record with no pid file: reason" has "$(rec o__app__1 .reason)" 'lost'
 check "running record with no pid file: needs-human" has "$(labels_of o/app 1)" needs-human
+kill "$(cat "$FAKE/claude/sleep.pid")"
+wait_for test -f "$TEAM_STATE_DIR/runs/o__app__1.exit"
 
 echo
 # shellcheck disable=SC2154 # pass and fail are set by the sourced fixture

@@ -270,6 +270,7 @@ check "stale answer: the answer resume wrote answer.md" test -f "$(io1)/answer.m
 tick
 check "stale answer: a handoff resume followed" wait_for nclaude_is eng 3
 check "stale answer: answer.md is gone before the handoff resume" test ! -e "$(io1)/answer.md"
+wait_run o__app__1
 
 echo
 # shellcheck disable=SC2154 # pass and fail are set by the sourced fixture
