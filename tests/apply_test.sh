@@ -3,10 +3,12 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REAL_HOME="$HOME"
 fail=0
-base="" origin="" clone="" pusher="" home="" cap="" out="" rc=0
+base="" origin="" clone="" pusher="" home="" cap="" out="" rc=0 EXTRA_PATH=""
 TOKEN="tok_SECRET_do_not_leak_123"
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 has() { grep -Eq -- "$1" <<<"$out"; }
+TEMPLATE="$(mktemp -d)"
+trap 'rm -rf "$TEMPLATE"' EXIT
 gitq() { git -c user.name=T -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 
 make_fake_curl() {
@@ -26,15 +28,24 @@ EOF
 }
 
 copy_repo() {
-  local f
   mkdir -p "$1"
-  while IFS= read -r f; do
-    mkdir -p "$1/$(dirname "$f")"
-    cp -p "$REPO/$f" "$1/$f"
-  done < <(cd "$REPO" && git ls-files -co --exclude-standard)
+  (cd "$REPO" && git ls-files -co --exclude-standard | tar -cf "$1.tar" -T -)
+  tar -xf "$1.tar" -C "$1"
+}
+
+build_template() {
+  local seed="$TEMPLATE/seed"
+  git init -q --bare -b main "$TEMPLATE/origin.git"
+  copy_repo "$seed"
+  git -C "$seed" init -q -b main
+  git -C "$seed" add -A
+  gitq -C "$seed" commit -q -m base
+  git -C "$seed" remote add origin "$TEMPLATE/origin.git"
+  git -C "$seed" push -q origin main
 }
 
 setup() {
+  EXTRA_PATH=""
   base="$(mktemp -d)"
   origin="$base/origin.git"
   clone="$base/clone"
@@ -44,20 +55,16 @@ setup() {
   mkdir -p "$home/.config/claude-notify" "$cap"
   printf 'DISCORD_BOT_TOKEN=%s\nDISCORD_OWNER_ID=42\n' "$TOKEN" > "$home/.config/claude-notify/env"
   make_fake_curl
-  git init -q --bare -b main "$origin"
-  copy_repo "$pusher"
-  git -C "$pusher" init -q -b main
-  git -C "$pusher" add -A
-  gitq -C "$pusher" commit -q -m base
-  git -C "$pusher" remote add origin "$origin"
-  git -C "$pusher" push -q origin main
+  git clone -q --bare "$TEMPLATE/origin.git" "$origin"
+  git clone -q "$origin" "$pusher"
   git clone -q "$origin" "$clone"
   [ "$HOME" = "$REAL_HOME" ] && [ "$home" != "$REAL_HOME" ]
 }
 
 run_apply() {
   rc=0
-  out="$(env -u DOTFILES_OVERLAY -u XDG_STATE_HOME HOME="$home" CAP="$cap" CURL="$base/fakebin/curl" \
+  out="$(env -u DOTFILES_OVERLAY -u XDG_STATE_HOME -u XDG_DATA_HOME -u DNW_DRIVE_HOME -u DNW_DRIVE_ENGINE \
+    HOME="$home" PATH="${EXTRA_PATH:+$EXTRA_PATH:}$PATH" CAP="$cap" CURL="$base/fakebin/curl" \
     CLAUDE_NOTIFY_ENV="$home/.config/claude-notify/env" GIT_NAME=T GIT_EMAIL=t@example.com \
     "$clone/bin/dnw-apply" --repo "$clone" "$@" </dev/null 2>&1)" || rc=$?
 }
@@ -155,7 +162,7 @@ case_team_guard() {
   setup
   run_apply
   local f
-  for f in bin/team-dispatch bin/team-lib.sh claude/agents/eng.md; do
+  for f in bin/team-dispatch bin/team-lib.sh claude/agents/eng.md claude/agents/designer.md claude/agents/chief.md claude/hooks/team-chief-write-guard.sh claude/hooks/team-chief-after-write.sh; do
     rm -rf "$cap/payload" "$home/.local/state/do-no-work/audit.log"
     push_change "$f" '# tweak'
     run_apply
@@ -234,6 +241,71 @@ case_agent_worktree_ignored() {
   check "apply proceeds with an agent worktree present" "[ $rc -ne 2 ] && [ -e '$(state applied)' ]"
 }
 
+make_fake_drive_tools() {
+  local d="$base/drivebin"
+  mkdir -p "$d"
+  cat > "$d/node" <<'EOF'
+#!/bin/bash
+if [ "${1:-}" = --version ]; then echo v24.1.0; exit 0; fi
+printf 'node %s\n' "$*" >> "$CAP/drive"
+exit 0
+EOF
+  cat > "$d/npm" <<'EOF'
+#!/bin/bash
+printf 'npm %s\n' "$*" >> "$CAP/drive"
+[ "${1:-}" = ci ] || exit 0
+[ ! -e "$CAP/npm-fail" ] || exit 1
+mkdir -p node_modules/playwright node_modules/playwright-core
+printf '{\n  "version": "1.66.0"\n}\n' > node_modules/playwright/package.json
+printf '{\n  "browsers": [\n    {\n      "name": "chromium-headless-shell",\n      "revision": "1259"\n    }\n  ]\n}\n' > node_modules/playwright-core/browsers.json
+EOF
+  chmod +x "$d/node" "$d/npm"
+  EXTRA_PATH="$d"
+}
+
+drive_rt() { echo "$home/.local/share/do-no-work/drive-runtime"; }
+drive_key() { { cat "$clone/drive/package-lock.json" "$clone/drive/src/runtime-deps.mjs"; } | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16; }
+drive_calls() { grep -c '^npm ci' "$cap/drive" 2>/dev/null || true; }
+
+case_drive_runtime() {
+  echo "-- drive runtime refresh"
+  setup
+  make_fake_drive_tools
+  run_apply
+  check "never opted in: no drive runtime line" "! has 'drive runtime:'"
+  check "never opted in: setup not run" "[ ! -e '$cap/drive' ]"
+  mkdir -p "$(drive_rt)/deps/0123456789abcdef"
+  : > "$(drive_rt)/deps/0123456789abcdef/READY"
+  push_change drive/package-lock.json ' '
+  run_apply --dry-run
+  check "dry run with a ready old runtime and a new lockfile says yes" "has 'would rebuild drive runtime: yes'"
+  check "dry run builds nothing" "[ ! -e '$cap/drive' ] && [ \"\$(ls '$(drive_rt)/deps')\" = 0123456789abcdef ]"
+  run_apply
+  local key
+  key="$(drive_key)"
+  check "lockfile changed: the runtime is rebuilt for the new key" "has 'drive runtime: rebuilt $key' && [ \"\$(drive_calls)\" = 1 ] && [ -f '$(drive_rt)/deps/$key/READY' ]"
+  check "applied commit recorded" "[ \"\$(cat '$(state applied)')\" = \"\$(head_of '$clone')\" ]"
+  run_apply
+  check "already ready for this key: nothing rebuilt" "! has 'drive runtime:' && [ \"\$(drive_calls)\" = 1 ]"
+  push_change drive/package-lock.json ' '
+  run_apply --dry-run
+  check "dry run after another lockfile change says yes" "has 'would rebuild drive runtime: yes'"
+  touch "$cap/npm-fail"
+  run_apply
+  local doctor_rc=0
+  env -u DOTFILES_OVERLAY -u DNW_DRIVE_HOME -u DNW_DRIVE_ENGINE -u XDG_DATA_HOME HOME="$home" "$clone/bin/dnw-doctor" --repo "$clone" </dev/null >/dev/null 2>&1 || doctor_rc=$?
+  check "failed rebuild: prints the failure line" "has 'drive runtime: setup failed, run dnw-drive setup'"
+  check "failed rebuild: applied commit still recorded" "[ \"\$(cat '$(state applied)')\" = \"\$(head_of '$clone')\" ]"
+  check "failed rebuild: exit code is the doctor's" "[ $rc -eq $doctor_rc ]"
+  check "failed rebuild: no READY for the new key" "[ ! -e '$(drive_rt)/deps/$(drive_key)/READY' ]"
+  setup
+  make_fake_drive_tools
+  push_change drive/package-lock.json ' '
+  run_apply --dry-run
+  check "dry run with no runtime says no" "has 'would rebuild drive runtime: no'"
+}
+
+build_template
 case_refusals
 case_notify_message
 case_first_run_and_ff
@@ -242,4 +314,5 @@ case_team_guard
 case_overlay_and_copy
 case_dry_run
 case_agent_worktree_ignored
+case_drive_runtime
 exit $fail

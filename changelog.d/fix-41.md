@@ -1,0 +1,1 @@
+The chief reads repo code and docs from GitHub's default branch via `gh api` GET reads (allowed by its write guard) and the session context lists each in-scope repo's head SHA, so it no longer plans against a stale local clone.

@@ -15,6 +15,20 @@ EXTRA=(
   "tighten-tier|bash|1|.|bash claude/skills/tighten/tests/tier_test.sh"
 )
 
+SLOWEST_FIRST=(
+  test_isolation_test.sh
+  team_dispatch_handoff_test.sh
+  team_dispatch_answer_test.sh
+  team_dispatch_finalise_test.sh
+  team_dispatch_test.sh
+  team_dispatch_question_test.sh
+  team_dispatch_review_test.sh
+  team_roles_test.sh
+  review_eval_adversarial_test.sh
+  team_chief_answer_test.sh
+  team_security_test.sh
+)
+
 ONLY="*"
 LIST=0
 NAMES=()
@@ -67,6 +81,19 @@ list_names() {
   if [ "$SUITE_DIR" != tests ]; then return 0; fi
   for e in "${EXTRA[@]}"; do
     echo "${e%%|*}"
+  done
+}
+
+ordered_suites() {
+  local n f
+  for n in "${SLOWEST_FIRST[@]}"; do
+    if [ -f "$SUITE_DIR/$n" ]; then echo "$SUITE_DIR/$n"; fi
+  done
+  for f in "$SUITE_DIR"/*_test.sh; do
+    for n in "${SLOWEST_FIRST[@]}"; do
+      if [ "$(basename "$f")" = "$n" ]; then continue 2; fi
+    done
+    echo "$f"
   done
 }
 
@@ -163,7 +190,7 @@ main() {
   JOBS="${JOBS:-$(default_jobs)}"
   case "$JOBS" in ''|*[!0-9]*|0) echo "JOBS must be a positive integer" >&2; exit 2 ;; esac
   local f name e idx=0
-  for f in "$SUITE_DIR"/*_test.sh; do
+  for f in $(ordered_suites); do
     name="$(basename "$f")"
     # shellcheck disable=SC2254 # $ONLY is an intended glob
     case "$name" in $ONLY) ;; *) continue ;; esac

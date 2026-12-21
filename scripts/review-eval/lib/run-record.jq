@@ -27,6 +27,6 @@ def rate_limited:
       cache_creation: ($result.usage.cache_creation_input_tokens // 0)
     },
     stderr_tail: $stderr,
-    normalized: ($norm // {valid: false, verdict: null, summary: "", findings: [], blocking: false}),
+    normalized: ($norm // {valid: false, verdict: null, decision: null, summary: "", findings: [], blocking: false}),
     structured_output: ($result.structured_output // null)
   }

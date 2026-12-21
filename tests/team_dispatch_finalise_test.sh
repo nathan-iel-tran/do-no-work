@@ -42,6 +42,7 @@ check "pr without Lessons: comment names the reason" has "$(comments)" 'missing 
 check "pr without Lessons: comment on issue 1" has "$(comments)" 'ISSUE o/app#1'
 check "pr without Lessons: ready never re-added" never_ready
 check "pr without Lessons: needs-human label created" eq "$(ncalls 'label create needs-human')" 1
+check "pr without Lessons: needs-human uses the shared table colour" has "$(calls | grep 'label create needs-human')" '--color d93f0b --description A team run failed or is blocked and needs a person'
 
 for body in $'### Lessons\n- x' $'see ## Lessons below' $'## lessons\n- x' $'## Lessons learned\n- x'; do
   new_env
@@ -108,10 +109,10 @@ cfg '. + {concurrency: 2}'
 export FAKE_CLAUDE_MODE=sleep
 tick
 check "handoff with HANDOFF.md: resumed after reap, runs counted" eq "$(rec o__app__1 .runs)" 2
-check "handoff with HANDOFF.md: HANDOFF.md present in worktree" test -f "$TEAM_STATE_DIR/worktrees/o__app__1/.claude/HANDOFF.md"
+check "handoff with HANDOFF.md: HANDOFF.md present in worktree" test -f "$TEAM_STATE_DIR/runs/o__app__1.io/HANDOFF.md"
 check "handoff: never needs-human" lacks "$(labels_of o/app 1)" needs-human
 check "handoff: issue keeps claimed:eng" eq "$(labels_of o/app 1)" claimed:eng
-check "handoff: stale result file cleared before the resume" test ! -e "$TEAM_STATE_DIR/worktrees/o__app__1/.claude/team/result.json"
+check "handoff: stale result file cleared before the resume" test ! -e "$TEAM_STATE_DIR/runs/o__app__1.io/result.json"
 
 new_env
 export FAKE_CLAUDE_MODE=handoff FAKE_NO_HANDOFF_MD=1
@@ -183,6 +184,24 @@ check "exit 0 and no result file: failed" eq "$(rec o__app__1 .status)" failed
 check "exit 0 and no result file: reason" has "$(rec o__app__1 .reason)" 'result'
 
 new_env
+export FAKE_CLAUDE_MODE=nores_denied
+trusted_issue o/app 1 ready
+tick
+wait_run o__app__1
+tick
+check "denials: failed" eq "$(rec o__app__1 .status)" failed
+check "denials: reason keeps no result file" has "$(rec o__app__1 .reason)" 'no result file'
+check "denials: reason names the denied Write and its path" has "$(rec o__app__1 .reason)" 'Write /w/.claude/team/result.json'
+check "denials: reason names the denied Bash command" has "$(rec o__app__1 .reason)" 'Bash gh pr create'
+check "denials: reason has only the command head" lacks "$(rec o__app__1 .reason)" '--body-file'
+check "denials: reason redacts a token" lacks "$(rec o__app__1 .reason)" 'ghp_'
+check "denials: reason defangs a mention" lacks "$(rec o__app__1 .reason)" '@org'
+check "denials: reason defangs a link" lacks "$(rec o__app__1 .reason)" '://'
+check "denials: the comment carries no token or mention" lacks "$(comments)" 'ghp_ABCDEF'
+check "denials: reason carries no file content" lacks "$(rec o__app__1 .reason)" 'SECRET-FILE-CONTENT'
+check "denials: the comment names the denied tool" has "$(comments)" 'denied: Write'
+
+new_env
 export FAKE_CLAUDE_MODE=badjson
 trusted_issue o/app 1 ready
 tick
@@ -228,7 +247,6 @@ tick
 check "running record with no pid file is failed as lost" eq "$(rec o__app__1 .status)" failed
 check "running record with no pid file: reason" has "$(rec o__app__1 .reason)" 'lost'
 check "running record with no pid file: needs-human" has "$(labels_of o/app 1)" needs-human
-
 
 echo
 # shellcheck disable=SC2154 # pass and fail are set by the sourced fixture

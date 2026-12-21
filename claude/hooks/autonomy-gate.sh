@@ -23,4 +23,10 @@ if [ "${#input}" -lt 20000 ] && { [ ! -e "$f" ] || [ -r "$f" ]; } \
   esac
   shopt -u nocasematch
 fi
-exec python3 "$(dirname "$0")/autonomy_gate.py" <<<"$input"
+printf '%s' "$input" | python3 "$(dirname "$0")/autonomy_gate.py"
+rc=$?
+[ "$rc" -eq 0 ] && exit 0
+guard_log() { . "$(dirname "$0")/guard-log.sh" 2>/dev/null || { echo "guard-log: helper missing, not logging" >&2; return 0; }; guard_log "$@"; }
+guard_log autonomy-gate gate-failed deny "$input" ""
+printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"autonomy-gate: the gate failed unexpectedly, so the command is blocked."}}'
+exit 0

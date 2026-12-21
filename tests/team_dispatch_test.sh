@@ -42,6 +42,7 @@ check "allowed actor: claimed, ready removed" eq "$(labels_of o/app 1)" claimed:
 check "allowed actor: one issue edit" eq "$(ncalls 'issue edit')" 1
 check "allowed actor: claim edit is add claimed:eng and remove ready in one call" has "$(calls | grep 'issue edit')" '--add-label claimed:eng --remove-label ready'
 check "allowed actor: claim label created first" eq "$(ncalls 'label create claimed:eng')" 1
+check "allowed actor: claim label uses the shared table colour" has "$(calls | grep 'label create claimed:eng')" '--color 1d76db --description Claimed by the team dispatcher'
 check "allowed actor: record running" eq "$(rec o__app__1 .status)" running
 check "allowed actor: record counts the run" eq "$(rec o__app__1 .runs)" 1
 check "allowed actor: record names repo and issue" eq "$(rec o__app__1 '[.repo, .issue] | join("#")')" "o/app#1"
@@ -220,7 +221,7 @@ trusted_issue o/app 1 ready "Fix the bug" "Original body"
 : >"$FAKE/gh/edit_race_o__app__1"
 tick
 check "edit during the claim: engineer started" wait_for nclaude_is eng 1
-race_md="$TEAM_STATE_DIR/worktrees/o__app__1/.claude/team/issue.md"
+race_md="$TEAM_STATE_DIR/runs/o__app__1.io/issue.md"
 check "edit during the claim: issue file holds the approved body" grep -qF -- 'Original body' "$race_md"
 check "edit during the claim: issue file lacks the edited body" test -z "$(grep -F -- 'EDITED DURING THE CLAIM' "$race_md" || true)"
 check "edit during the claim: kept text is the approved body" eq "$(jq -r '.body' "$TEAM_STATE_DIR/runs/o__app__1.approved")" "Original body"
@@ -458,11 +459,13 @@ check "handoff: first run recorded as handoff then resumed (runs=2)" eq "$(rec o
 check "handoff: resumed run is running" eq "$(rec o__app__1 .status)" running
 check "handoff: two engineer runs in total" wait_for nclaude_is eng 2
 check "handoff: resumed in the same worktree" eq "$(sort -u "$FAKE"/claude/calls/eng.*.cwd | wc -l | tr -d ' ')" 1
-check "handoff: resume prompt points at HANDOFF.md" has "$(cat "$FAKE"/claude/calls/eng.*.prompt)" 'read .claude/HANDOFF.md first'
+check "handoff resume: argv passes the dispatcher-owned settings file" grep -qxF -- "$TEAM_STATE_DIR/runs/o__app__1.settings" "$(ls -t "$FAKE"/claude/calls/eng.*.args | head -n 1)"
+check "handoff resume: deny list is the dispatcher's, not the engineer's" eq "$(jq -c '[.permissions.deny[] | select(startswith("Bash("))] | length' "$TEAM_STATE_DIR/runs/o__app__1.settings")" 42
+check "handoff: resume prompt points at HANDOFF.md" has "$(cat "$FAKE"/claude/calls/eng.*.prompt)" "read $TEAM_STATE_DIR/runs/o__app__1.io/HANDOFF.md first"
 check "handoff: new issue waits (concurrency 1)" eq "$(labels_of o/app 2)" ready
 check "handoff: resumed issue keeps claimed:eng" eq "$(labels_of o/app 1)" claimed:eng
 check "handoff: resume needs no second claim" eq "$(ncalls 'issue edit')" 1
-check "handoff: the first prompt has no resume text" eq "$(grep -lF 'read .claude/HANDOFF.md first' "$FAKE"/claude/calls/eng.*.prompt | wc -l | tr -d ' ')" 1
+check "handoff: the first prompt has no resume text" eq "$(grep -lF "read $TEAM_STATE_DIR/runs/o__app__1.io/HANDOFF.md first" "$FAKE"/claude/calls/eng.*.prompt | wc -l | tr -d ' ')" 1
 
 new_env
 export FAKE_CLAUDE_MODE=handoff
@@ -491,7 +494,6 @@ check "run_bounded kills a command that outlives its budget (rc 124)" has "$out"
 out="$(bash -c '. "$1"; SCRATCH="$2"; LOGF="$3"; rc=0; run_bounded 20 "$4" sh -c "echo hello; exit 4" || rc=$?; echo "rc=$rc"' _ "$T/bin/team-dispatch" "$T/tmp" "$T/helper.log" "$T/helper.out" 2>&1)"
 check "run_bounded returns the command's own status" has "$out" 'rc=4'
 check "run_bounded captures stdout" eq "$(cat "$T/helper.out")" hello
-
 
 echo
 # shellcheck disable=SC2154 # pass and fail are set by the sourced fixture

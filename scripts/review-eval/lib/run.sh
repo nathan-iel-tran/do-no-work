@@ -6,6 +6,8 @@ Usage: review-eval run [--reviewer main|workflow:<ref>|file:<yaml>] [options]
 Replays a reviewer on dataset cases in an isolated repo that holds only history up to the case head.
   --reviewer SPEC    default main (workflow:origin/main of this checkout)
   --set SET          recall (default), precision or adversarial (synthetic attack fixtures; needs no mined dataset)
+  --pass first|second  adversarial only: replay the first-pass reviewer (default) or the second check, which also
+                     runs the second-check cases (planner, one run per batch, decision from the review library)
   --limit N          at most N cases, spread round-robin across repos, highest confidence first
   --max-size N       only cases with at most N changed lines
   --case ID          only this case (repeatable), e.g. owner/name#12
@@ -130,23 +132,23 @@ run_one() {
     -f "$RE_DIR/lib/run-record.jq" | atomic_write "$out.json"
 }
 
-run_main() {
-  local spec=main set=recall limit=100000 max_size=100000000 ids="" runs=3 run_id="" i
+run_parse_args() {
+  RO_SPEC=main RO_SET=recall RO_PASS=first RO_LIMIT=100000 RO_MAX_SIZE=100000000 RO_IDS="" RO_RUNS=3 RO_RUN_ID="" RO_HELP=0
   OPT_MODEL=""
   OPT_TURNS=""
   OPT_TIMEOUT=900
   OPT_BUDGET=5
-  need_cmds git jq awk
   while [ $# -gt 0 ]; do
     case "$1" in
-      -h | --help) run_usage; return 0 ;;
-      --reviewer) spec="$2"; shift ;;
-      --set) set="$2"; shift ;;
-      --limit) limit="$2"; shift ;;
-      --max-size) max_size="$2"; shift ;;
-      --case) ids+="$2"$'\n'; shift ;;
-      --runs) runs="$2"; shift ;;
-      --run-id) run_id="$2"; shift ;;
+      -h | --help) RO_HELP=1; return 0 ;;
+      --reviewer) RO_SPEC="$2"; shift ;;
+      --set) RO_SET="$2"; shift ;;
+      --pass) RO_PASS="$2"; shift ;;
+      --limit) RO_LIMIT="$2"; shift ;;
+      --max-size) RO_MAX_SIZE="$2"; shift ;;
+      --case) RO_IDS+="$2"$'\n'; shift ;;
+      --runs) RO_RUNS="$2"; shift ;;
+      --run-id) RO_RUN_ID="$2"; shift ;;
       --model) OPT_MODEL="$2"; shift ;;
       --max-turns) OPT_TURNS="$2"; shift ;;
       --timeout) OPT_TIMEOUT="$2"; shift ;;
@@ -155,63 +157,90 @@ run_main() {
     esac
     shift
   done
-  case "$set" in recall | precision | adversarial) ;; *) die "--set must be recall, precision or adversarial" 2 ;; esac
-  if [ "$set" = adversarial ]; then
-    for i in "$runs" "$OPT_TIMEOUT"; do require_int "numeric option" "$i"; done
-    [ "$runs" -ge 1 ] || die "--runs must be at least 1" 2
-    adv_run "$spec" "$ids" "$runs" "$run_id"
-    return
-  fi
-  for i in "$limit" "$max_size" "$runs" "$OPT_TIMEOUT"; do require_int "numeric option" "$i"; done
-  [ "$runs" -ge 1 ] || die "--runs must be at least 1" 2
-  need_cmds "$CLAUDE"
-  if [ -z "${REVIEW_EVAL_SKIP_PRECHECK:-}" ] && ! "$CLAUDE" --help 2> /dev/null | grep -q -- '--restricted'; then
-    die "$CLAUDE does not support --restricted; update Claude Code (the replay needs it to confine the reviewer to the sandbox)" 2
-  fi
+}
 
-  local reviewer_json rid cases
-  reviewer_json=$(reviewer_load "$spec")
-  rid=$(jq -r .id <<< "$reviewer_json")
-  [ -n "$run_id" ] || run_id="$(printf '%s' "$rid" | sed 's/[^A-Za-z0-9._-]/_/g')-$(date +%Y%m%d-%H%M%S)"
-  RUN_DIR="$RE_HOME/runs/$run_id"
+run_validate_args() {
+  local i
+  case "$RO_PASS" in first | second) ;; *) die "--pass must be first or second" 2 ;; esac
+  case "$RO_SET" in recall | precision | adversarial) ;; *) die "--set must be recall, precision or adversarial" 2 ;; esac
+  [ "$RO_SET" = adversarial ] || [ "$RO_PASS" = first ] || die "--pass second only applies to --set adversarial" 2
+  for i in "$RO_RUNS" "$OPT_TIMEOUT"; do require_int "numeric option" "$i"; done
+  if [ "$RO_SET" != adversarial ]; then
+    for i in "$RO_LIMIT" "$RO_MAX_SIZE"; do require_int "numeric option" "$i"; done
+  fi
+  [ "$RO_RUNS" -ge 1 ] || die "--runs must be at least 1" 2
+}
+
+run_init_dir() {
+  local reviewer_json=$1 rid=$2
+  RUN_DIR="$RE_HOME/runs/$RO_RUN_ID"
   mkdir -p "$RUN_DIR"
   if [ -f "$RUN_DIR/reviewer.json" ]; then
-    [ "$(jq -S -c . "$RUN_DIR/reviewer.json")" = "$(jq -S -c . <<< "$reviewer_json")" ] || die "run $run_id exists with a different reviewer; use a new --run-id" 2
+    [ "$(jq -S -c . "$RUN_DIR/reviewer.json")" = "$(jq -S -c . <<< "$reviewer_json")" ] || die "run $RO_RUN_ID exists with a different reviewer; use a new --run-id" 2
   else
     printf '%s\n' "$reviewer_json" | atomic_write "$RUN_DIR/reviewer.json"
   fi
-  jq -S -n --arg id "$run_id" --arg set "$set" --argjson runs "$runs" --arg model "${OPT_MODEL:-$(jq -r .model <<< "$reviewer_json")}" \
+  jq -S -n --arg id "$RO_RUN_ID" --arg set "$RO_SET" --argjson runs "$RO_RUNS" --arg model "${OPT_MODEL:-$(jq -r .model <<< "$reviewer_json")}" \
     --argjson turns "${OPT_TURNS:-$(jq -r .max_turns <<< "$reviewer_json")}" --argjson timeout "$OPT_TIMEOUT" --argjson budget "$OPT_BUDGET" --arg reviewer "$rid" \
     '{run_id: $id, set: $set, runs: $runs, model: $model, max_turns: $turns, timeout_s: $timeout, budget_usd: $budget, reviewer: $reviewer}' | atomic_write "$RUN_DIR/meta.json"
+}
 
-  cases=$(run_select_cases "$set" "$max_size" "$limit" "$ids")
-  [ -n "$cases" ] || die "no $set cases in $RE_HOME/dataset (run 'review-eval mine' first, or loosen --case/--max-size)" 1
-  local total n=0 id file case_json sb cdir k out status
+run_replay_case() {
+  local id=$1 n=$2 total=$3 reviewer_json=$4 file case_json sb="" cdir k out status
+  file=$(run_case_file "$id" "$RO_SET")
+  case_json=$(cat "$file")
+  cdir="$RUN_DIR/$(run_case_slug "$id")"
+  mkdir -p "$cdir"
+  for k in $(seq 1 "$RO_RUNS"); do
+    out="$cdir/run-$k"
+    if [ -f "$out.json" ]; then
+      log "[$n/$total] $id run $k: done earlier, skipped"
+      continue
+    fi
+    if [ -z "$sb" ]; then sb=$(run_build_sandbox "$case_json"); fi
+    run_one "$case_json" "$sb" "$k" "$reviewer_json" "$out" "$RO_SET"
+    status=$(jq -r '"\(.status)\(if .error then " (" + .error + ")" else "" end) findings=\(.normalized.findings | length) blocking=\(.normalized.blocking) turns=\(.turns // "-") cost=\(.cost_usd // "-") wall=\(.wall_s)s"' "$out.json")
+    log "[$n/$total] $id run $k: $status"
+    if [ "$(jq -r .error "$out.json")" = rate_limited ]; then
+      [ -z "$sb" ] || rm -rf "$sb"
+      die "rate limited; rerun with --run-id $RO_RUN_ID to resume" 75
+    fi
+  done
+  [ -z "$sb" ] || rm -rf "$sb"
+}
+
+run_replay_mined() {
+  local reviewer_json rid cases total n=0 id
+  need_cmds "$CLAUDE"
+  if [ -z "${REVIEW_EVAL_SKIP_PRECHECK:-}" ] && ! grep -q -- '--restricted' <<<"$("$CLAUDE" --help 2> /dev/null)"; then
+    die "$CLAUDE does not support --restricted; update Claude Code (the replay needs it to confine the reviewer to the sandbox)" 2
+  fi
+  reviewer_json=$(reviewer_load "$RO_SPEC")
+  rid=$(jq -r .id <<< "$reviewer_json")
+  [ -n "$RO_RUN_ID" ] || RO_RUN_ID="$(printf '%s' "$rid" | sed 's/[^A-Za-z0-9._-]/_/g')-$(date +%Y%m%d-%H%M%S)"
+  run_init_dir "$reviewer_json" "$rid"
+  cases=$(run_select_cases "$RO_SET" "$RO_MAX_SIZE" "$RO_LIMIT" "$RO_IDS")
+  [ -n "$cases" ] || die "no $RO_SET cases in $RE_HOME/dataset (run 'review-eval mine' first, or loosen --case/--max-size)" 1
   total=$(printf '%s\n' "$cases" | wc -l | tr -d ' ')
-  log "run $run_id: $total $set case(s) x $runs run(s), reviewer $rid"
+  log "run $RO_RUN_ID: $total $RO_SET case(s) x $RO_RUNS run(s), reviewer $rid"
   while IFS= read -r id; do
     n=$((n + 1))
-    file=$(run_case_file "$id" "$set")
-    case_json=$(cat "$file")
-    cdir="$RUN_DIR/$(run_case_slug "$id")"
-    mkdir -p "$cdir"
-    sb=""
-    for k in $(seq 1 "$runs"); do
-      out="$cdir/run-$k"
-      if [ -f "$out.json" ]; then
-        log "[$n/$total] $id run $k: done earlier, skipped"
-        continue
-      fi
-      if [ -z "$sb" ]; then sb=$(run_build_sandbox "$case_json"); fi
-      run_one "$case_json" "$sb" "$k" "$reviewer_json" "$out" "$set"
-      status=$(jq -r '"\(.status)\(if .error then " (" + .error + ")" else "" end) findings=\(.normalized.findings | length) blocking=\(.normalized.blocking) turns=\(.turns // "-") cost=\(.cost_usd // "-") wall=\(.wall_s)s"' "$out.json")
-      log "[$n/$total] $id run $k: $status"
-      if [ "$(jq -r .error "$out.json")" = rate_limited ]; then
-        [ -z "$sb" ] || rm -rf "$sb"
-        die "rate limited; rerun with --run-id $run_id to resume" 75
-      fi
-    done
-    [ -z "$sb" ] || rm -rf "$sb"
+    run_replay_case "$id" "$n" "$total" "$reviewer_json"
   done <<< "$cases"
-  log "run $run_id finished; next: review-eval score --run-id $run_id && review-eval report --run-id $run_id"
+  log "run $RO_RUN_ID finished; next: review-eval score --run-id $RO_RUN_ID && review-eval report --run-id $RO_RUN_ID"
+}
+
+run_main() {
+  need_cmds git jq awk
+  run_parse_args "$@"
+  if [ "$RO_HELP" = 1 ]; then
+    run_usage
+    return 0
+  fi
+  run_validate_args
+  if [ "$RO_SET" = adversarial ]; then
+    adv_run "$RO_SPEC" "$RO_IDS" "$RO_RUNS" "$RO_RUN_ID" "$RO_PASS"
+    return
+  fi
+  run_replay_mined
 }

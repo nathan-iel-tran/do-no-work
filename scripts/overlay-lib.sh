@@ -2,7 +2,7 @@
 
 overlayable() {
   case "$1" in
-    claude/hooks/* | claude/settings.example.json | claude/CLAUDE.md.example | install.sh | scripts/* | .github/*) return 1 ;;
+    claude/hooks/* | claude/settings.example.json | claude/CLAUDE.md.example | install.sh | scripts/* | .github/* | drive/*) return 1 ;;
     tests/* | */tests/* | *_test.* | test_*.py | */test_*.py) return 1 ;;
   esac
   return 0

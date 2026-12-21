@@ -38,6 +38,8 @@ expect openspec-autonomy.sh none  $'git status\ncurl -s https://x'
 expect openspec-autonomy.sh none  'git status && cd /usr && git status'
 expect openspec-autonomy.sh none  'git -C /usr status'
 expect openspec-autonomy.sh none  'git status;cd /usr'
+expect openspec-autonomy.sh none  ';'
+expect openspec-autonomy.sh none  ' && ; '
 expect openspec-autonomy.sh allow 'git status && cd /tmp/x && git status'
 expect openspec-autonomy.sh allow "cd $tmp/spec && git status"
 expect openspec-autonomy.sh none  'git commit -m "pass it on"'
@@ -266,6 +268,10 @@ ctx_has "other repo cwd, real do-no-work layout: claude-review" "$out" 'CI claud
 mv "$tmp/remote/.github/workflows/claude-review.yml" "$tmp/remote/.github/workflows/not-it.txt.bak"
 out="$(prc_remote "$tmp/plain-none" "$tmp/remote/.github/workflows")"
 ctx_has "caller-only layout (review.yml mentions claude-review) detected" "$out" 'CI claude-review will review'
+mkdir -p "$tmp/remote-big/.github/workflows"
+{ printf 'uses: x/y/.github/workflows/claude-review.yml@v1\n'; head -c 300000 /dev/zero | tr '\0' a; printf '\n'; } > "$tmp/remote-big/.github/workflows/review.yml"
+out="$(prc_remote "$tmp/plain-none" "$tmp/remote-big/.github/workflows")"
+ctx_has "workflow larger than a pipe buffer with claude-review at the top is detected" "$out" 'CI claude-review will review'
 out="$(prc_remote "$tmp/plain-none" "$tmp/remote-bare/.github/workflows")"
 ctx_has "remote without review workflow: no CI review" "$out" 'no CI review'
 out="$(prc_remote "$tmp/plain-none" "$tmp/remote/.github/workflows" 1)"
@@ -301,6 +307,39 @@ wired "block-secrets matcher" '[.hooks.PreToolUse[] | select(.hooks[].command | 
 wired "block-secrets onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("block-secrets.sh")) | .onFailure] | first' 'block'
 wired "flip-todo if" '[.hooks.PostToolUse[].hooks[] | select(.command | test("flip-todo-on-merge")) | .if] | first' 'Bash(gh pr merge:*)'
 wired "flip-todo gets the hook JSON" '[.hooks.PostToolUse[].hooks[] | select(.command | test("flip-todo-on-merge")) | .command] | first' 'bash ~/.claude/skills/backlog/flip-todo-on-merge.sh'
+
+echo "-- settings example permission rules"
+unenforced_rules() {
+  jq -r '
+    def dead_path: test("^(Write|NotebookEdit|MultiEdit|Glob|Grep)\\(") and (test("^[A-Za-z]+\\(\\*\\)$") | not);
+    def mixed_wildcard:
+      startswith("Bash(") and (
+        sub("^Bash\\("; "") | sub("\\)$"; "")
+        | test(":\\*") and ((endswith(":*") | not) or (.[0:-2] | contains("*")))
+      );
+    [.permissions[]?[]?] | .[] | select(dead_path or mixed_wildcard)' "$1"
+}
+past="$tmp/past-rules.json"
+cat > "$past" <<'JSON'
+{"permissions":{
+  "allow":["Write(~/Github/**)","Bash(scp * user@host:*)","Bash(git:* push)","Bash(ls *)","Bash(git log:*)"],
+  "ask":["Write(~/.claude/hooks/**)","Edit(~/.claude/hooks/**)"],
+  "deny":["Write(~/.claude/autonomy-level)","Grep(docs/**)","Write(*)"]}}
+JSON
+got="$(unenforced_rules "$past" | paste -sd'|' -)"
+want='Write(~/Github/**)|Bash(scp * user@host:*)|Bash(git:* push)|Write(~/.claude/hooks/**)|Write(~/.claude/autonomy-level)|Grep(docs/**)'
+if [ "$got" = "$want" ]; then echo "ok   unenforced-rule check flags the past Write path rules and mixed Bash wildcards"; else echo "FAIL unenforced-rule check on past rules: got '$got' want '$want'"; fail=1; fi
+got="$(unenforced_rules "$EX" | paste -sd'|' -)"
+if [ -z "$got" ]; then echo "ok   settings example has no rule Claude Code ignores"; else echo "FAIL settings example holds rules Claude Code does not enforce: $got"; fail=1; fi
+has_rule() {
+  if jq -e --arg r "$3" ".permissions.$2 | index(\$r)" "$EX" >/dev/null; then echo "ok   $1"; else echo "FAIL $1: $3 missing from permissions.$2"; fail=1; fi
+}
+has_rule "autonomy-level edit denied" deny 'Edit(~/.claude/autonomy-level)'
+has_rule "installed hooks edit asks" ask 'Edit(~/.claude/hooks/**)'
+has_rule "checkout hooks edit asks" ask 'Edit(~/Github/do-no-work/claude/hooks/**)'
+has_rule "gmail send denied" deny 'mcp__claude_ai_Gmail__send_message'
+has_rule "gmail reply denied" deny 'mcp__claude_ai_Gmail__reply'
+has_rule "gmail forward denied" deny 'mcp__claude_ai_Gmail__forward'
 fakegh="$tmp/fakegh"; mkdir -p "$fakegh"
 cat > "$fakegh/gh" <<'GH'
 #!/bin/bash
@@ -327,8 +366,71 @@ merge_case cwd allow o/r2 "$tmp/mr-https" "gh pr merge 29 --squash"
 merge_case explicit-R allow a/b "$tmp/mr-ssh" "cd $tmp/mr-https && gh pr merge 5 -R a/b"
 merge_case cd-after-merge allow o/r "$tmp/mr-ssh" "gh pr merge 5 --squash && cd $tmp/mr-https"
 merge_case git-C allow o/r "$tmp/mr-ssh" "git -C $tmp/mr-https status && gh pr merge 5"
+merge_nodisk() {
+  local name=$1 want=$2 cwd=$3 cmd=$4 wantrepo=${5:-} got
+  export GH_LOG="$tmp/gh-$name.log"; : > "$GH_LOG"
+  got=$(jq -nc --arg c "$cmd" --arg d "$cwd" --rawfile p "$tmp/pad" '{tool_input:{command:("echo " + $p + "; " + $c)},cwd:$d}' | CLAUDE_GUARD_LOG=/dev/null PATH="$fakegh:$PATH" bash -c 'ulimit -f 8; exec bash "$0"' "$HOOKS/gate-self-merge.sh" | jq -r '.hookSpecificOutput.permissionDecision // "none"') || got=hook-failed
+  if [ "$got" != "$want" ]; then echo "FAIL gate-self-merge.sh [$name] -> $got (want $want, gh: $(cat "$GH_LOG"))"; fail=1; return; fi
+  if [ -n "$wantrepo" ] && ! grep -q -- "-R $wantrepo" "$GH_LOG"; then echo "FAIL gate-self-merge.sh [$name] gh not called with -R $wantrepo: $(cat "$GH_LOG")"; fail=1; return; fi
+  if [ -z "$wantrepo" ] && [ -s "$GH_LOG" ]; then echo "FAIL gate-self-merge.sh [$name] gh called: $(cat "$GH_LOG")"; fail=1; return; fi
+  echo "ok   gate-self-merge.sh [$name] -> $want"
+}
+head -c 200000 /dev/zero | tr '\0' a > "$tmp/pad"
+merge_nodisk big-command-no-temp-disk allow "$tmp/notrepo" "gh pr merge 5 -R o/r" o/r
+merge_nodisk big-command-pushd-no-temp-disk ask "$tmp/mr-ssh" "pushd $tmp/mr-https && gh pr merge 5" ""
 merge_case not-repo ask "" "$tmp" "cd $tmp/notrepo && gh pr merge 5"
 merge_case two-cd ask "" "$tmp" "cd $tmp/mr-ssh && cd $tmp/mr-https && gh pr merge 5"
 merge_case pushd ask "" "$tmp" "pushd $tmp/mr-ssh && gh pr merge 5"
+
+echo "-- protect-lint-config without temp disk"
+lint_nodisk() {
+  local name=$1 want=$2 input=$3 got
+  got=$(printf '%s' "$input" | CLAUDE_GUARD_LOG="$tmp/nodisk-guard.jsonl" bash -c 'ulimit -f 8; exec bash "$0"' "$HOOKS/protect-lint-config.sh" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecision // "none"') || got=hook-failed
+  got=${got:-none}
+  if [ "$got" = "$want" ]; then echo "ok   protect-lint-config.sh [$name] -> $want"; else echo "FAIL protect-lint-config.sh [$name] -> $got (want $want)"; fail=1; fi
+}
+lint_in() { jq -nc --arg k "$1" --rawfile p "$tmp/pad" '{tool_input:{file_path:"/r/tsconfig.json",new_string:($k + " " + $p)}}'; }
+lint_nodisk tsconfig-strict-false ask "$(lint_in '"strict": false')"
+lint_nodisk tsconfig-unrelated none "$(lint_in '"target": 1')"
+
+echo "-- grep errors fail closed"
+real_grep="$(command -v grep)"
+grep_stub() {
+  local dir="$tmp/grepstub-$1"
+  mkdir -p "$dir"
+  printf '#!/bin/bash\ncase "$1" in %s) exit 2 ;; esac\nexec %s "$@"\n' "$2" "$real_grep" > "$dir/grep"
+  chmod +x "$dir/grep"
+  echo "$dir"
+}
+secret_in() { jq -nc --arg c "k=AK""IAQRSTUVWXYZ234567" '{tool_name:"Write",tool_input:{file_path:"/tmp/f",content:$c}}'; }
+grep_err() {
+  local name=$1 hook=$2 want=$3 input=$4 stubdir=$5 got
+  got=$(printf '%s' "$input" | CLAUDE_GUARD_LOG="$tmp/grep-err-guard.jsonl" PATH="$stubdir:$fakegh:$PATH" bash "$HOOKS/$hook" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecision // "none"') || got=hook-failed
+  got=${got:-none}
+  if [ "$got" = "$want" ]; then echo "ok   $hook [$name] -> $want"; else echo "FAIL $hook [$name] -> $got (want $want)"; fail=1; fi
+}
+grep_err grep-error-on-presence-scan block-secrets.sh deny "$(secret_in)" "$(grep_stub qE '-qE')"
+grep_err grep-error-on-placeholder-filter block-secrets.sh deny "$(secret_in)" "$(grep_stub vqE '-vqE')"
+grep_err grep-error-is-not-a-pass protect-lint-config.sh ask "$(jq -nc '{tool_input:{file_path:"/r/tsconfig.json",new_string:"\"target\": 1"}}')" "$(grep_stub q '-q')"
+export GH_LOG="$tmp/gh-grep-err.log"; : > "$GH_LOG"
+grep_err grep-error-on-pushd-scan gate-self-merge.sh ask "$(jq -nc --arg d "$tmp/mr-ssh" '{tool_input:{command:"gh pr merge 5"},cwd:$d}')" "$(grep_stub Eq '-Eq')"
+
+echo "-- here-string hooks without temp disk"
+nodisk_decide() {
+  local name=$1 hook=$2 want=$3 input=$4 got
+  got=$(printf '%s' "$input" | TMPDIR=/nonexistent CLAUDE_GUARD_LOG=/dev/null bash -c 'ulimit -f 8; exec bash "$0"' "$HOOKS/$hook" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecision // "none"') || got=hook-failed
+  got=${got:-none}
+  if [ "$got" = "$want" ]; then echo "ok   $hook [$name] -> $want"; else echo "FAIL $hook [$name] -> $got (want $want)"; fail=1; fi
+}
+big_cmd() { jq -nc --arg c "$1" --arg d "$tmp/spec" --rawfile p "$tmp/pad" '{tool_input:{command:("echo " + $p + "; " + $c)},cwd:$d}'; }
+nodisk_decide big-push-main autonomy-gate.sh deny "$(big_cmd 'git push origin main')"
+nodisk_decide big-dial-write autonomy-gate.sh deny "$(big_cmd 'echo less > ~/.claude/autonomy-level')"
+nodisk_decide big-harmless autonomy-gate.sh none "$(big_cmd 'git status')"
+big_commit() { jq -nc --arg c "$1" --arg d "$tmp/spec" --rawfile p "$tmp/pad" '{tool_input:{command:("git commit -m " + $p + $c)},cwd:$d}'; }
+nodisk_decide big-commit-allowed openspec-autonomy.sh allow "$(big_commit '')"
+nodisk_decide big-curl-no-decision openspec-autonomy.sh none "$(big_commit '; curl -s https://x -o /tmp/x')"
+lint_edits_bad() { jq -nc '{tool_input:{file_path:"/r/tsconfig.json",edits:["x"]}}'; }
+nodisk_decide unreadable-edits-ask protect-lint-config.sh ask "$(lint_edits_bad)"
+nodisk_decide not-json-ask protect-lint-config.sh ask 'not json'
 
 exit $fail

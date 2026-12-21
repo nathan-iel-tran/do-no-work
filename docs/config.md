@@ -188,7 +188,7 @@ The wiring for every hook, plus permissions, statusline, sandbox and auto mode e
 
 | Section | Holds |
 |---|---|
-| `permissions.deny` | rm, sudo, push to main or master, force push, `--admin` merge, edits to settings and the dial |
+| `permissions.deny` | rm, sudo, push to main or master, force push, `--admin` merge, edits to settings and the dial, sending mail through the claude.ai Gmail connector (`send_message`, `reply`, `forward`; drafts stay allowed) |
 | `permissions.ask` | Edits to hooks |
 | `hooks` | All [hooks](hooks.md), including the SessionStart entry for [`team-chief-context`](hooks.md#team-chief-context).  `autonomy-gate`, `gate-self-merge` and `block-secrets` carry `onFailure: block`, so a crashed guard blocks the call. `go-check` is `async` + `asyncRewake`. `worktree-guard` and `rules-gate` have no `onFailure` |
 | `statusLine` | [`pstack-budget-statusline`](scripts.md#pstack-budget-statusline) |
@@ -197,6 +197,11 @@ The wiring for every hook, plus permissions, statusline, sandbox and auto mode e
 
 - Replace the placeholder registry domain and `homeserver.local`.
 - Keep the deny block if you wire `openspec-autonomy`.
+- Write file rules as `Edit(path)`. Claude Code accepts `Write(path)`, `NotebookEdit(path)`, `MultiEdit(path)`, `Glob(path)` and `Grep(path)` but never matches them (it warns at start), so a deny or ask on one guards nothing; `Edit(path)` covers every file-editing tool and `Read(path)` covers Glob and Grep.
+- Write a `Bash` prefix as `Bash(cmd *)` or `Bash(cmd:*)`, never both: `:*` only counts at the end of the pattern, so `Bash(scp * host:*)` is a literal prefix that never matches.
+- Name a connector tool `mcp__claude_ai_<server>__<tool>` with no parentheses (Claude Code skips an `mcp__` rule that has them).
+- `tests/hooks_test.sh` fails on a rule of those kinds in the example.
+- A rule you add to your own settings is not checked by that test; `claude` lists the ones it ignores in its start-up warnings.
 - For large directories such as `node_modules`, set `worktree.symlinkDirectories` here rather than copying them with `.worktreeinclude`.
 
 </details>
@@ -229,14 +234,56 @@ Settings for the [software team](team.md). Lives in your private config director
 | `librarian_at` | `02:30` | Librarian time, local `HH:MM` |
 | `context_window_tokens`, `handoff_ratio` | `200000`, `0.6` | An engineer hands off at ratio times window |
 | `max_run_minutes` | `90` | A run past this is killed and recorded `failed` |
-| `eng_allowed_tools` | `[]` | Replaces the default `--allowedTools` list when non-empty |
+| `eng_allowed_tools` | `[]` | Replaces the default `--allowedTools` list when non-empty. Keep `Bash(dnw-verify:*)` in a custom list or the engineer cannot make a [verify receipt](team.md#verify-receipts). A repo's [`allow` rules and declared checks](team.md#checks-and-permissions) are added to whichever list is used |
+| `eng_env` | `[]` | Environment variable names the engineer receives from the dispatcher's environment, besides the built-in [allowlist](team.md#checks-and-permissions). Exact names, or a prefix with a trailing `*` (`CLAUDE_*`). Trusted: use it for `GH_TOKEN` or `SSH_AUTH_SOCK` when the host authenticates that way |
+| `allow_unsandboxed_checks` | `false` | Owner only, never read from `.claude/team.json`. The engineer and the proof gate's checks run in a sandbox (`bwrap` and `socat` on Linux and WSL2, `sandbox-exec` on macOS) and refuse to run, ending the run `blocked` with `no sandbox`, when none works. `true` runs them unsandboxed (the gate keeps the scrubbed environment); see [Checks and permissions](team.md#checks-and-permissions). |
+| `eng_sandbox_domains` | `[]` | Owner only. Extra hosts (an optional leading `*.`) the engineer's sandbox may reach, on top of the git host and the npm, PyPI, Go and crates registries. A host outside the list is refused, not asked about. |
+| `eng_sandbox_allow_read` | `[]` | Owner only. Paths (`~/...` or absolute) the engineer's sandbox may read again, on top of `~/.config/gh` and `~/.config/git`. A path under a hidden directory stays hidden unless named exactly. |
 | `memory_index`, `daily_log` | empty | Files the chief hook reads and the librarian appends to; `~/` is expanded |
+| `chief_answers` | `true` | The chief of staff answers engineer questions first and escalates only what it cannot or must not settle. `false` restores the old flow: every question goes to you; see [Questions](team.md#day-to-day) |
+| `chief_answer_seconds` | `300` | Wall-clock cap for one chief answer pass, separate from `max_run_minutes`; a pass that runs over is killed and the question is escalated |
+| `roles` | `{}` | Extra engineer roles chosen by an `role:<name>` issue label: `{agent, label, allowed_tools?, mcp_servers?, proof?}` per role; `eng` is implicit. See [Engineer roles](team.md#engineer-roles) |
 | `reindex_command` | empty | Run by the librarian after a push, with `bash -c` |
+| `knowledge` | all empty | The chief's notes: `read_paths`, `write_paths`, `staging_file`, `search_mcp`, `after_write`; see below and [Knowledge](team.md#knowledge) |
 | `stale_after_days` | `90` | Lessons older than this since `last_verified` are flagged `stale: true` |
+| `team_identity` | `null` | `{"name": "...", "email": "..."}`, both required when set: the git author written into each seeded run clone. Control characters, angle brackets and surrounding whitespace are refused, and the email needs exactly one `@`. Not read by a run yet |
+
+`knowledge` is an object; every key is optional and a partial object reads with the rest empty:
+
+| Key | Meaning |
+|---|---|
+| `read_paths` | Files and directories where the chief looks things up (listed in its context, searched by the grep fallback). Absolute or `~/`. It does not restrict `Read` |
+| `write_paths` | Directories or files the chief may edit; a [guard hook](hooks.md#team-chief-write-guard) denies every other edit. Empty means the chief edits nothing. Never `/` or `~/` alone |
+| `staging_file` | A `.md` file where the chief puts facts from untrusted sources (email, web pages, issue and PR comments), each with source and date. Always writable by the chief, whatever `write_paths` says |
+| `search_mcp` | Name of an MCP server in `~/.claude.json` that exposes `search(query, top_n)` over HTTP; empty means grep only. See [`team-knowledge`](scripts.md#team-knowledge) |
+| `after_write` | Run with `bash -c` after each chief edit, the edited path as `$1`, for example a reindex then a commit and push script. Failures are shown to the chief. Keep the script outside `write_paths` |
 
 - Unknown keys, wrong types and bad JSON exit 2 with `team: config: <reason>`.
 - A missing file exits 2 with a pointer to `examples/team/`.
 - `examples/team/` uses `example-owner` placeholders only.
+
+#### `security`
+
+Optional object in `config.json` for [`team-security`](scripts.md#team-security). Unknown keys and wrong types exit 2 with `team: config: security.<key> ...`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `report_dir` | `security` | Directory inside the private config repo for `<date>.md` reports of public repos; relative, no `..` |
+| `semgrep_rules` | `""` | Absolute or `~/` path to a local semgrep ruleset; empty means semgrep is reported `not configured` |
+| `history_commits` | `200` | Commits of history cloned and scanned by gitleaks (1 to 5000) |
+| `scan_timeout_seconds` | `300` | Limit for the clone and for each scanner run (1 to 86400) |
+| `model_timeout_seconds` | `900` | Limit for the model pass of one repo (1 to 86400) |
+
+#### `miner.json`
+
+Optional, next to `config.json`: settings for [`team-miner`](scripts.md#team-miner). A missing file means the defaults. Unknown keys, wrong types and bad JSON exit 2.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `window_days` | `7` | Days the miner looks back; `--days` overrides it |
+| `projects_dir` | `~/.claude/projects` | Claude Code transcripts to mine; `~/` is expanded; `--projects-dir` overrides it |
+
+Example: [`examples/team/miner.json`](../examples/team/miner.json).
 
 </details>
 

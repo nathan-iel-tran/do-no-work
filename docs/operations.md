@@ -202,7 +202,8 @@ Unattended engineers build `ready` issues into PRs. Full guide: [Software team](
 
 - Check on it: `team-status` (local files, no tokens). Preview a tick: `team-dispatch --dry-run`. Clean up after merges: `team-dispatch --gc`.
 - A `needs-human` issue is a failed or blocked run. Read the dispatcher's comment, fix the cause, remove `needs-human`, add `ready`.
-- A `question` issue is an engineer waiting on a decision: read the `team question` comment, answer in the thread, then add `ready` and remove `question`. The chief does this from your notes when it can. Two rounds per issue, then `needs-human`. [Day to day](team.md#day-to-day).
+- A `question` issue is an engineer waiting on a decision the chief of staff escalated to you (the `team question` comment ends `Chief of staff escalated this to you: <reason>`): answer in the thread, then add `ready` and remove `question`. The chief of staff answers the rest itself before you see them (`chief_answers`); `team-status` counts both. Two rounds per issue, chief answers included, then `needs-human`. [Day to day](team.md#day-to-day).
+- An engineer PR for a repo with a verify skill carries a receipt under `## Proof` (`dnw-verify`); `team-status --coverage` lists which repos have a verify skill and which do not. [Verify receipts](team.md#verify-receipts).
 - Long-lived auth comes from `claude setup-token`, set up by hand on the host. Timers: `team-schedule install` (systemd, primary; `loginctl enable-linger "$USER"` once), launchd as the secondary. Change hosts by editing `scheduler` in `config.json`.
 - Engineers cannot edit labels or merge, and the dispatcher acts only on a `ready` label applied by a `label_actors` login: [Security model](team.md#security-model).
 - Tests: `tests/team_*_test.sh`. They fake `gh`, `claude`, `systemctl` and `launchctl`, so they need no model or network.

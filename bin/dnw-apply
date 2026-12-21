@@ -10,7 +10,8 @@
 # if no overlay exists, runs install.sh (copy mode if the existing install is copy mode), runs
 # dnw-doctor, then records HEAD in ${XDG_STATE_HOME:-~/.local/state}/do-no-work/applied.
 # If guard hooks, deny rules or the software-team files that bound an unattended agent
-# (bin/team-dispatch, bin/team-lib.sh, claude/agents/eng.md) changed since the recorded commit,
+# (bin/team-dispatch, bin/team-lib.sh, claude/agents/eng.md, claude/agents/chief.md and the two
+# team-chief write hooks) changed since the recorded commit,
 # appends to audit.log in that directory and DMs the owner via claude-notify.sh --message.
 # The first run (no recorded commit) never alerts. Exit: doctor's code (0 ok, 1 fails), 2 on refusal.
 set -euo pipefail
@@ -29,7 +30,11 @@ claude/hooks/worktree-guard.sh
 claude/settings.example.json
 bin/team-dispatch
 bin/team-lib.sh
-claude/agents/eng.md"
+claude/agents/eng.md
+claude/agents/designer.md
+claude/agents/chief.md
+claude/hooks/team-chief-write-guard.sh
+claude/hooks/team-chief-after-write.sh"
 DRY=0
 REPO=""
 DEFAULT=""
@@ -166,6 +171,60 @@ alert_guard() {
   "$notify" --message "$msg" </dev/null || echo "dnw-apply: warning: Discord notify failed; see $audit" >&2
 }
 
+load_drive() {
+  [ -f "$REPO/bin/dnw-drive" ] || return 1
+  # shellcheck source=bin/dnw-drive
+  . "$REPO/bin/dnw-drive"
+}
+
+drive_has_runtime() {
+  local f
+  for f in "$(dd_runtime_home)"/deps/*/READY; do
+    if [ -f "$f" ]; then return 0; fi
+  done
+  return 1
+}
+
+drive_needs_rebuild() {
+  drive_has_runtime || return 1
+  [ ! -f "$(dd_runtime_home)/deps/$1/READY" ]
+}
+
+drive_key_at() {
+  local tmp key
+  tmp="$(mktemp -d)"
+  mkdir -p "$tmp/src"
+  if ! g show "$1:drive/package-lock.json" > "$tmp/package-lock.json" 2>/dev/null \
+    || ! g show "$1:drive/src/runtime-deps.mjs" > "$tmp/src/runtime-deps.mjs" 2>/dev/null; then
+    rm -rf "$tmp"
+    return 1
+  fi
+  key="$(dd_key "$tmp")" || { rm -rf "$tmp"; return 1; }
+  rm -rf "$tmp"
+  printf '%s' "$key"
+}
+
+drive_would_rebuild() {
+  local key
+  load_drive || { echo 0; return 0; }
+  key="$(drive_key_at "$NEW")" || { echo 0; return 0; }
+  if drive_needs_rebuild "$key"; then echo 1; else echo 0; fi
+}
+
+rebuild_drive_runtime() {
+  local engine key
+  load_drive || return 0
+  engine="$(dd_engine_path)"
+  dd_engine_ok "$engine" || return 0
+  key="$(dd_key "$engine")" || { echo "dnw-apply: warning: cannot compute the drive runtime key" >&2; return 0; }
+  drive_needs_rebuild "$key" || return 0
+  if "$HOME/.local/bin/dnw-drive" setup </dev/null; then
+    echo "drive runtime: rebuilt $key"
+  else
+    echo "drive runtime: setup failed, run dnw-drive setup"
+  fi
+}
+
 run_doctor() {
   local out
   out="$("$REPO/bin/dnw-doctor" --repo "$REPO" </dev/null)" || DOCTOR_RC=$?
@@ -192,6 +251,7 @@ print_plan() {
   echo "would seed overlay: $(yn "$seed")${BACKUP:+ from $BACKUP}"
   echo "would install: $mode mode, $(count_changed) files changed since $(prev_label)"
   echo "guard change: $(yn "$guard")${GUARD:+ ($GUARD)}"
+  echo "would rebuild drive runtime: $(yn "$(drive_would_rebuild)")"
 }
 
 apply() {
@@ -199,6 +259,7 @@ apply() {
   seed_overlay
   run_install
   [ -z "$GUARD" ] || alert_guard
+  rebuild_drive_runtime
   run_doctor
   echo
   echo "applied $(prev_label)..$(short "$NEW"), $(count_changed) files changed, overlay seeded $(yn "$SEEDED"), guard change $(yn "$(guard_flag)"), doctor $FAILS fail / $WARNS warn"

@@ -1,0 +1,7 @@
+{
+  "checks": [
+    {"name": "lint", "run": "uv run ruff check ."},
+    {"name": "types", "run": "uv run mypy src"},
+    {"name": "test", "run": "uv run pytest -q", "timeout": 900}
+  ]
+}

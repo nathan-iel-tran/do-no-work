@@ -10,7 +10,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 |---|---|
 | [hooks.md](hooks.md) | 14 hook scripts, plus 1 in a skill |
 | [commands.md](commands.md) | 7 slash commands |
-| [skills.md](skills.md) | 7 skills and 4 agents |
+| [skills.md](skills.md) | 7 skills and 6 agents |
 | [scripts.md](scripts.md) | 19 `bin/` scripts, repo scripts, installers |
 | [config.md](config.md) | CI workflows, settings example, templates |
 | [install.md](install.md) | Install steps and the personal overlay |
@@ -39,7 +39,9 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`stop-gate`](hooks.md#stop-gate) | Refuse to stop while the fast check fails or edited files have new tsc or ruff errors |
 | [`post-pr-create`](hooks.md#post-pr-create) | Tell the session how the new PR gets reviewed |
 | [`flip-todo-on-merge`](hooks.md#flip-todo-on-merge) | Tick the matching TODO.md line after a merge |
-| [`team-chief-context`](hooks.md#team-chief-context) | Load the team config, chief notes and issue board into a `chief` session |
+| [`team-chief-context`](hooks.md#team-chief-context) | Load the team config, chief notes and issue board into a `chief` session, and create any missing team label in scope repos |
+| [`team-chief-write-guard`](hooks.md#team-chief-write-guard) | Deny a chief edit outside `knowledge.write_paths` and any Bash command off its short list |
+| [`team-chief-after-write`](hooks.md#team-chief-after-write) | Run `knowledge.after_write` after a chief edit and surface a failure |
 | [`team-context-budget`](hooks.md#team-context-budget) | Tell an unattended engineer to hand off at the context budget |
 
 ## Slash commands
@@ -66,9 +68,13 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`tighten`](skills.md#tighten) | Post-PR or single-file cleanup that fixes what it reviews |
 | [`wanderlog`](skills.md#wanderlog) | Wanderlog trip API CLI |
 | [`reviewer`](skills.md#reviewer) | Read-only review subagent, ends with a verdict |
-| [`chief`](skills.md#chief) | Software team chief of staff: files issues, marks them `ready` |
+| [`chief`](skills.md#chief) | Software team chief of staff: files issues, marks them `ready`, looks up and updates your notes |
+| [`chief-answer`](skills.md#chief-answer) | Headless pass that answers or escalates one engineer question |
+| [`designer`](skills.md#designer) | Headless frontend engineer for `role:design` issues: design files first, browser-verified, screenshots in the PR |
 | [`eng`](skills.md#eng) | Headless engineer: one issue per run, ends with a PR |
 | [`librarian`](skills.md#librarian) | Nightly curator of lessons from merged PRs |
+| [`miner`](skills.md#miner) | Weekly clusterer of repeated corrections into draft issues |
+| [`security`](skills.md#security) | Weekly read-only reviewer of one repo clone, JSON findings |
 
 ## CLI scripts (bin/)
 
@@ -88,11 +94,16 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`transcribe`](scripts.md#transcribe) | Local Parakeet transcription |
 | [`pasteimg`](scripts.md#pasteimg) | Windows clipboard image to a WSL path |
 | [`chrome-devtools-mcp-gated`](scripts.md#chrome-devtools-mcp-gated) | Chrome MCP only in UI repos |
+| [`dnw-verify`](scripts.md#dnw-verify) | Run a repo's verify skill and write a receipt with kept evidence |
+| [`dnw-drive`](scripts.md#dnw-drive) | Drive a real Chromium against a local app; runtime built once outside the repo by `dnw-drive setup` |
 | [`team-dispatch`](scripts.md#team-dispatch) | Claim trusted `ready` issues and start headless engineers |
 | [`team-librarian`](scripts.md#team-librarian) | Nightly lessons from merged PRs into the private config repo |
+| [`team-miner`](scripts.md#team-miner) | Weekly repeated corrections into draft `correction` issues |
+| [`team-security`](scripts.md#team-security) | Weekly read-only security audit of the fleet, public-safe reporting |
 | [`team-status`](scripts.md#team-status) | Zero-token view of team runs |
 | [`team-schedule`](scripts.md#team-schedule) | Print, install or remove the dispatcher and librarian timers |
-| [`team-lib.sh`](scripts.md#team-libsh) | Shared library the team scripts and hooks source |
+| [`team-knowledge`](scripts.md#team-knowledge) | Look up the owner's notes for the chief: search MCP, else grep |
+| [`team-lib.sh`](scripts.md#team-libsh) | Shared library the team scripts and hooks source, including `team_read_trusted` (a repo file from GitHub by sha) `team_git_trusted` (hardened host git) and `team_git_seed` (own clone per run) and `team_out_copy` (no-follow, size-capped copy-out) |
 | [`engraph-*` helpers](scripts.md#engraph--helpers) | enqueue, reindex-drain, relink, refresh, nightly-index, mcp-watchdog, mcp-proxy |
 
 ## Repo scripts (scripts/)

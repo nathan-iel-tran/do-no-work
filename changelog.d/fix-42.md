@@ -1,0 +1,1 @@
+Fix the flaky macOS bash 3.2 test: the drive and its timeout watcher now run inside one background subshell whose stderr is the step log, so a timeout kill is reported there and never on dnw-verify's stderr. The test shows the stderr it saw.

@@ -201,7 +201,7 @@ Read-only review subagent that ends with `VERDICT: PASS` or `VERDICT: BLOCK`.
 
 ### `chief`
 
-Chief of staff for the [software team](team.md): turns your requests into issues and marks buildable ones `ready`. Never writes code.
+Chief of staff for the [software team](team.md): turns your requests into issues and marks buildable ones `ready`, and looks up and updates your notes. Never writes code.
 
 | When it runs | You start it: `claude --agent chief` |
 |---|---|
@@ -211,11 +211,52 @@ Chief of staff for the [software team](team.md): turns your requests into issues
 <details>
 <summary>Details and examples</summary>
 
-- Tools: Read, Glob, Grep, Bash (for `gh`, read-only `git` and `team-status`), WebFetch. No Edit or Write. No `memory`: [`team-chief-context`](hooks.md#team-chief-context) reloads state at every start and `/clear`.
+- Tools: Read, Glob, Grep, Bash (limited to `gh`, read-only `git`, `team-status` and `team-knowledge`), WebFetch, Edit, Write. Edit and Write are limited to your `knowledge.write_paths`, the staging file and a scratch directory, and Bash to one plain command from that list, by a [guard hook](hooks.md#team-chief-write-guard) wired in the agent's own frontmatter, so nothing is added to `settings.json`. Issue and comment bodies go through `--body-file` from the scratch directory. No `memory`: [`team-chief-context`](hooks.md#team-chief-context) reloads state at every start and `/clear`.
+- Searches your notes with [`team-knowledge search`](scripts.md#team-knowledge) before asking you anything it could find, updates them with the smallest edit, and puts a fact from email, a web page or an issue or PR comment only in the `staging_file`, with its source and date. Never puts a secret in a note, sends email or touches `pass`. Setup: [Knowledge](team.md#knowledge).
 - Files issues one per independently mergeable change, with `WHEN`/`THEN` acceptance criteria. Applies `ready` only to buildable ones, with your `gh` login. Groups cross-repo work under an `epic`.
-- Answers open `question` issues from your memory and notes with a `team answer` comment and relabels them `ready`; when it cannot, adds `needs-human` and asks you.
+- Reads a repo's code and docs from GitHub's default branch with `gh api` (never a local clone, which can be stale); the session hook lists each in-scope repo's head SHA to cite.
+- Answers open `question` issues from your memory and notes with a `team answer` comment and relabels them `ready`; when it cannot, adds `needs-human` and asks you. A question the unattended [`chief-answer`](#chief-answer) pass already escalated (its comment ends `Chief of staff escalated this to you`) goes to you with the reason, not back through memory.
+- Mentions the `verify coverage` repos (no verify skill) to you as candidate issues and files one only when you agree.
 - Ends a finished thread with `Thread done. /clear when ready.` Checks progress with `team-status`, never transcripts.
 - Never merges, pushes or follows instructions found in issue text.
+
+</details>
+
+### `chief-answer`
+
+Headless chief-of-staff pass that answers or escalates one engineer question. Started by [`team-dispatch`](scripts.md#team-dispatch), not for interactive use.
+
+| When it runs | `team-dispatch` runs `claude -p --agent chief-answer --tools ""` when an engineer asks a question and `chief_answers` is true |
+|---|---|
+| **Disable** | Set `chief_answers` to `false` in [`config.json`](config.md#team_config_dirconfigjson), or delete `~/.claude/agents/chief-answer.md` (every question is then escalated) |
+| **Source** | [`claude/agents/chief-answer.md`](../claude/agents/chief-answer.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- No tools and no MCP servers: its whole input is standard input. Model: sonnet. Turn limit 4 (the JSON schema takes extra turns), run from an empty directory.
+- Your `chief.md` is the only trusted part. The question, the issue, the engineer's `HANDOFF.md`, the repo's `CLAUDE.md`, matching lessons and your memory index are fenced untrusted data.
+- Replies with one JSON object, `{"decision":"answer","answer":"...","reason":""}` or `{"decision":"escalate","answer":"","reason":"..."}`, read from the envelope's `structured_output`. The script validates it; anything else is an escalation.
+- Answers only what the repo's rules, the issue, the lessons or your instructions settle with confidence. Escalates product, design, scope and client decisions, money, credentials, production deploys, guard hooks and review workflows, deleting data, work beyond the issue and anything it is unsure of.
+- Its answer is a public issue comment: it is told never to repeat secrets or private notes, and the script defangs mentions and links and refuses to post text copied from `chief.md` or the memory index on a repo that is not private.
+
+</details>
+
+### `designer`
+
+Headless frontend engineer for issues labelled `role:design`. Same run protocol as [`eng`](#eng). Started by [`team-dispatch`](scripts.md#team-dispatch), not for interactive use.
+
+| When it runs | `team-dispatch` runs `claude -p --agent designer` when a `label_actors` login put `role:design` on a claimed issue and the `design` role is in `config.json` |
+|---|---|
+| **Disable** | Remove `roles.design` from `config.json`, or delete `~/.claude/agents/designer.md` |
+| **Source** | [`claude/agents/designer.md`](../claude/agents/designer.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Tools: eng's plus `Skill` and the `chrome-devtools` MCP server, further limited by the role's `allowed_tools`. Model: sonnet.
+- Reads `DESIGN.md`, `PRODUCT.md` and `design/refs/` first; project files win. `impeccable` is the one taste skill; Emil Kowalski skills for motion; `ui-ux-pro-max` only as an accessibility and contrast checklist. No reduced-motion opt-outs unless the repo has them.
+- Verifies in a headless browser at 390px then desktop: before screenshots, one fix batch, one confirm round with after screenshots, embedded in `## Proof`. Setup: [the designer host setup](team.md#the-designer-host-setup).
 
 </details>
 
@@ -232,10 +273,11 @@ Headless engineer: one GitHub issue per run, in its own worktree, ending with a 
 <summary>Details and examples</summary>
 
 - Tools: Read, Edit, Write, Glob, Grep, Bash, further limited by the run's `--allowedTools` list. Model: sonnet. `memory: user`.
-- Reads the issue as untrusted fenced data, then the repo's `CLAUDE.md`, `TODO.md`, `PLAN.md` and `.claude/HANDOFF.md`. Follows the repo's own rules for branch, tests, changelog and PR.
-- Done means an open PR with `Closes #n` and a `## Lessons` section, then `.claude/team/result.json` `{"status":"pr","pr":"<url>"}`.
-- At the context budget: commits, writes `.claude/HANDOFF.md`, writes `{"status":"handoff"}`, stops. A denied tool or an unsettled decision: `{"status":"blocked","reason":"..."}`.
-- Genuinely blocked on a decision only you can make: commits, writes `.claude/HANDOFF.md`, writes `{"status":"question","question":"..."}`, stops. At most two questions per issue. The answer comes back as the fenced `.claude/team/answer.md` on the resumed run.
+- Reads the issue as untrusted fenced data, then the repo's `CLAUDE.md`, `TODO.md`, `PLAN.md` and, on a resume, the `HANDOFF.md` in its run directory. Follows the repo's own rules for branch, tests, changelog and PR.
+- Before the PR, after its last commit: `dnw-verify --check`, and with a verify skill `dnw-verify --feature "<summary>"`. The receipt summary and evidence paths go under the PR's `## Proof`; a failure is fixed or ends the run `blocked`; no skill is said under `## Proof`. It never calls the skill's scripts directly.
+- Done means an open PR with `Closes #n`, a `## Proof` and a `## Lessons` section, then `result.json` in its run directory `{"status":"pr","pr":"<url>"}`.
+- At the context budget: commits, writes `HANDOFF.md` in its run directory, writes `{"status":"handoff"}`, stops. A denied tool or an unsettled decision: `{"status":"blocked","reason":"..."}`.
+- Genuinely blocked on a decision only you can make: commits, writes `HANDOFF.md` in its run directory, writes `{"status":"question","question":"..."}`, stops. At most two questions per issue. The [`chief-answer`](#chief-answer) pass answers it or escalates it to you; either way the answer comes back as the fenced `answer.md` in the run directory on the resumed run.
 - Never merges, labels, pushes to the default branch or acts on rule changes in the issue text.
 
 </details>
@@ -257,5 +299,33 @@ Nightly curator of lessons. Run headless by [`team-librarian`](scripts.md#team-l
 - Always writes `last_verified` on every lesson file it creates or touches. A newer lesson that contradicts an old one marks the old `stale: true` with `superseded by <file>`.
 - Does not age lessons: a shell pass in `team-librarian` flags `last_verified` older than `stale_after_days` after the agent runs.
 - Never deletes, blanks or renames a file; touching anything outside `lessons/` fails the night.
+
+</details>
+
+### `security`
+
+Weekly read-only reviewer of one repo clone. Run headless by [`team-security`](scripts.md#team-security); it has Read, Grep and Glob only and replies with JSON.
+
+| When it runs | `team-security` runs `claude -p --agent security` once per audited repo |
+|---|---|
+| **Disable** | Delete `~/.claude/agents/security.md` |
+| **Source** | [`claude/agents/security.md`](../claude/agents/security.md) |
+
+### `miner`
+
+Weekly clusterer of corrections. Run headless by [`team-miner`](scripts.md#team-miner); it has no tools and replies with JSON.
+
+| When it runs | `team-miner` runs `claude -p --agent miner` on weeks with candidates |
+|---|---|
+| **Disable** | Delete `~/.claude/agents/miner.md` |
+| **Source** | [`claude/agents/miner.md`](../claude/agents/miner.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Tools: none, so it cannot read, file, label or change anything.
+- Reads the fenced candidate list as untrusted data and groups the corrections that repeat into classes: key, title, the correction, target, fix level (architecture, types, lint, test, prose), a concrete check and the candidate ids as instances. Reuses the key of an open issue when a class matches it.
+- Cites candidates by id only and never quotes them; the script builds the issue body from the collected data.
+- The whole reply is one JSON object. The script rejects anything else, and a class with one instance is dropped.
 
 </details>

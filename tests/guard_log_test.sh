@@ -163,8 +163,8 @@ got=$(PATH="$nosha" bash "$HOOKS/block-secrets.sh" <<<"$sec_json" 2>"$tmp/err") 
 check "no sha tool: block-secrets still denies, warns, writes nothing" "[ \"\$(dec \"\$got\")\" = deny ] && grep -q 'no sha256 tool' '$tmp/err' && [ ! -s '$LOG' ]"
 
 stub="$tmp/stub"; mkdir -p "$stub"
-for b in jq cat dirname bash; do ln -sf "$(command -v "$b")" "$stub/$b"; done
-printf '#!/bin/bash\nkill -TERM "$PPID"\nsleep 1\nexit 0\n' > "$stub/grep"; chmod +x "$stub/grep"
+for b in jq cat dirname bash ps tr; do ln -sf "$(command -v "$b")" "$stub/$b"; done
+printf '#!/bin/bash\nkill -TERM "$(ps -o ppid= -p "$PPID" | tr -d " ")"\nsleep 1\nexit 0\n' > "$stub/grep"; chmod +x "$stub/grep"
 got=$(CLAUDE_GUARD_LOG=/proc/nope/g.jsonl PATH="$stub" bash "$HOOKS/block-secrets.sh" <<<"$sec_json" 2>"$tmp/err") || true
 check "block-secrets EXIT trap fails closed with an unwritable log" "one_json \"\$got\" && [ \"\$(dec \"\$got\")\" = deny ] && printf '%s' \"\$got\" | grep -q 'failed unexpectedly'"
 

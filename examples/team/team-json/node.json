@@ -1,0 +1,8 @@
+{
+  "checks": [
+    {"name": "typecheck", "run": "pnpm run typecheck"},
+    {"name": "lint", "run": "pnpm run lint"},
+    {"name": "test", "run": "pnpm test", "timeout": 900}
+  ],
+  "allow": ["Bash(pnpm install:*)"]
+}

@@ -1,0 +1,9 @@
+{
+  "checks": [
+    {"name": "build", "run": "go build ./..."},
+    {"name": "vet", "run": "go vet ./..."},
+    {"name": "test", "run": "go test ./...", "timeout": 600},
+    {"name": "lint", "run": "golangci-lint run"}
+  ],
+  "allow": ["Bash(golangci-lint:*)", "Bash(gofmt:*)"]
+}
