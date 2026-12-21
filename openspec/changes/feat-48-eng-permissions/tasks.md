@@ -98,6 +98,15 @@ Files: `tests/team_gate_sandbox_test.sh`, `tests/team_proof_gate_test.sh`, `test
 - [x] 11.3 `tests/team_dispatch_test.sh`: the base config opts in to unsandboxed checks, because the fakes cannot sandbox
 - [x] 11.4 Docs: sandbox bullet, fail-closed rule, config row, spec requirement and scenarios, design, proposal
 
+## 12. Engineer sandbox and macOS profile (PR 3)
+Files: `tests/team_eng_sandbox_test.sh`, `tests/team_gate_seatbelt_test.sh`, `tests/team_checks_fixture.sh`, `tests/team_lib_test.sh`, `tests/team_gate_sandbox_test.sh`, `tests/team_checks_run_test.sh`, `tests/team_dispatch_test.sh`, `bin/team-dispatch`, `bin/team-lib.sh`, `examples/team/config.json`, `docs/team.md`, `docs/config.md`, `docs/scripts.md`.
+- [x] 12.1 Tests first: the settings carry the sandbox block, the `Read` denies and the cache variables; owner extensions; WSL `/mnt`; no sandbox fails closed before a worktree exists; the opt-in; macOS; the probe needs `socat`; `eng_sandbox_domains` and `eng_sandbox_allow_read` validated
+- [x] 12.2 Implement the engineer sandbox decision, the settings block, per-run caches and the record field
+- [x] 12.3 Tests first for the macOS gate profile (`(deny default)`, no `mach-lookup` beyond trustd, exec of `launchctl`/`open`/`osascript` denied, writes only to the real paths of the worktree, scratch home, cache and per-run `TMPDIR`, scratch and worktree `.git` denied, every hidden path denied, missing paths left out, closed without `sandbox-exec`), then `team_seatbelt_profile`, the `Darwin` probe and `gate_seatbelt` (new session, stdin `/dev/null`)
+- [x] 12.5 Real-sandbox tests (`tests/team_gate_seatbelt_live_test.sh`, macOS only): `launchctl submit` (also a copy of the binary), `open`, `osascript`, a hard link and a symlink write from outside, writes to `/private/tmp` and the per-user temporary directory, `/dev/tty` and the worktree `.git` all fail, the worktree and per-run `TMPDIR` writes work, and a whole gate run passes
+- [x] 12.4 Fixtures: fake `uname`, `sandbox-exec` and `socat`; `FAKE_DROP_SANDBOX` lets the gate see no sandbox after the engineer had one; two assertions in older suites compare the `Bash(...)` deny rules only
+- [x] 12.5 Docs, spec, design (Claude Code docs cited)
+
 ## 7. Docs, release notes and checks
 Files: `docs/team.md`, `docs/scripts.md`, `changelog.d/feat-48.md`, `TODO.md`, `PLAN.md`, this `tasks.md`.
 - [x] 7.1 Validate: `openspec validate feat-48-eng-permissions --strict` before code, `openspec validate --all --strict` before each PR
@@ -128,3 +137,12 @@ Files: `docs/team.md`, `docs/scripts.md`, `changelog.d/feat-48.md`, `TODO.md`, `
 - [x] 15.2 `run_pinned_check` for pre-commit and comments only, `--ro-bind "$STATE"` after the tmpfs mounts in `team_bwrap_argv`, `.Xauthority` in `TEAM_HIDE_FILES`
 - [x] 15.3 Docs: loopback TCP and abstract unix sockets stay reachable, spec, design
 
+## 16. Review fixes: sockets, symlinks, Read rules, session kill, trustd (PR 92)
+
+- [x] 16.1 Tests first, then `(deny network-outbound (remote unix-socket))` with only mDNSResponder allowed back; live case connects to a unix socket outside the writable trees and fails; docs corrected
+- [x] 16.2 Tests first (unit, profile and live) for a symlinked hidden file, then `team_resolve_link` (hop limit, loop fails closed) and denial of link and target
+- [x] 16.3 Tests first, then per-child `Read` deny rules for `~/.config` and `~/.claude` minus `gh`, `git` and the owner grants; the test that locked in the gap is replaced
+- [x] 16.4 Tests first (double fork, timeout), then `run_bounded` runs in its own session and kills the process group; the limit for a child that calls `setsid` is documented
+- [x] 16.6 Review round 2: symlinks inside hidden directories are walked and their targets denied; unix sockets allowed inside the writable trees; `cd -P` in `team_realpath`; `perl` added to the `dnw-doctor` tool check and the docs; two vacuous tests tightened
+- [x] 16.7 Review round 3: the symlink walk fails closed when `find` cannot list a hidden directory (list goes to a scratch file, `find` status checked); tests for directory links, a link cycle, an unlistable directory, symlinks to the outside socket in the writable trees (live), and a behaviour test for `perl` in `dnw-doctor`
+- [x] 16.5 Verified live on the Mini that Go TLS fails without trustd; `mach-lookup` limited to `com.apple.trustd` and `com.apple.trustd.agent`; live network-fetch cases (curl, git, Go)

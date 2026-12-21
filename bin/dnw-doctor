@@ -184,12 +184,12 @@ check_rc() {
 
 check_tools() {
   local t missing=0
-  for t in gh jq git node uv gitleaks shellcheck; do
+  for t in gh jq git node uv gitleaks shellcheck perl; do
     command -v "$t" >/dev/null 2>&1 && continue
     missing=1
     emit warn tools "$t not on PATH" "install $t (brew install $t)"
   done
-  [ "$missing" -eq 0 ] && emit ok tools "gh jq git node uv gitleaks shellcheck found"
+  [ "$missing" -eq 0 ] && emit ok tools "gh jq git node uv gitleaks shellcheck perl found"
   return 0
 }
 

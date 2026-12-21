@@ -18,12 +18,13 @@ strict_env() {
   fx_new_env
   fx_cfg 'del(.allow_unsandboxed_checks)'
 }
-reset_engineer() { unset FAKE_COMMIT_FILE FAKE_PLANT_CONFIG WSL_DISTRO_NAME; }
+reset_engineer() { unset FAKE_COMMIT_FILE FAKE_PLANT_CONFIG FAKE_DROP_SANDBOX WSL_DISTRO_NAME; }
 
 echo "-- no sandbox: the gate fails closed and PR code never runs"
 strict_env
 team_json '{"checks":[{"name":"mark","run":"touch '"$T"'/pr-code-ran"}]}'
-export FAKE_COMMIT_FILE="$OK_FILE"
+export FAKE_COMMIT_FILE="$OK_FILE" FAKE_DROP_SANDBOX=1
+: >"$TMPDIR/bwrap.on"
 fx_run
 check "closed: the run is blocked" eq "$(rec $KEY '.status')" blocked
 check "closed: the reason says no sandbox" has "$(rec $KEY '.reason')" 'no sandbox'
@@ -52,6 +53,7 @@ echo "-- the opt-in is the owner's, never the repo's"
 strict_env
 team_json '{"checks":[{"name":"mark","run":"touch '"$T"'/pr-code-ran"}],"allow_unsandboxed_checks":true}'
 export FAKE_COMMIT_FILE="$OK_FILE"
+: >"$TMPDIR/bwrap.on"
 fx_run
 check "repo opt-in: the file is refused" has "$(rec $KEY '.reason')" 'unknown key'
 check "repo opt-in: no engineer started" eq "$(nclaude)" 0
@@ -62,10 +64,11 @@ echo "-- macOS: no sandbox, the gate fails closed and PR code never runs"
 strict_env
 : >"$TMPDIR/uname.darwin"
 team_json '{"checks":[{"name":"mark","run":"touch '"$T"'/pr-code-ran"}]}'
-export FAKE_COMMIT_FILE="$OK_FILE"
+export FAKE_COMMIT_FILE="$OK_FILE" FAKE_DROP_SANDBOX=1
+: >"$TMPDIR/sbx.on"
 fx_run
 check "darwin: the run is blocked" eq "$(rec $KEY '.status')" blocked
-check "darwin: the reason says no sandbox on Darwin" has "$(rec $KEY '.reason')" 'no sandbox (no sandbox is supported on Darwin)'
+check "darwin: the reason says sandbox-exec is not usable" has "$(rec $KEY '.reason')" 'no sandbox (sandbox-exec is not usable'
 check "darwin: the PR code never ran" test ! -e "$T/pr-code-ran"
 check "darwin: no check result is recorded" eq "$(rec $KEY '.checks.results | length')" 0
 check "darwin: no bwrap was started" test ! -e "$TMPDIR/bwrap.calls"
@@ -267,6 +270,29 @@ check "planted: the gate refuses the worktree" eq "$(rec $KEY '.status')" blocke
 check "planted: the reason names the entry" has "$(rec $KEY '.reason')" 'core.fsmonitor'
 check "planted: no check ran" eq "$(clog)" ""
 check "planted: the program never ran for the dispatcher" bash -c '! [ -s "$1" ]' _ "$MARK"
+reset_engineer
+
+echo "-- a check that double-forks does not outlive the gate"
+fx_new_env
+DFMARK="$T/df-marker"
+team_json '{"checks":[{"name":"fork","run":"(sleep 4244 >/dev/null 2>&1 </dev/null &); (sleep 3 && touch '"$DFMARK"') >/dev/null 2>&1 </dev/null & echo forked"}]}'
+export FAKE_COMMIT_FILE="$OK_FILE"
+fx_run
+check "doublefork: the run passes" eq "$(rec $KEY '.status')" pr
+sleep 4
+check "doublefork: the orphaned sleep is gone" bash -c '! pgrep -f "[s]leep 4244" >/dev/null'
+check "doublefork: the delayed marker was never written" test ! -e "$DFMARK"
+pkill -f "[s]leep 4244" 2>/dev/null || true
+reset_engineer
+
+echo "-- a check that double-forks and times out is cleaned up too"
+fx_new_env
+team_json '{"checks":[{"name":"hang","timeout":1,"run":"(sleep 4245 >/dev/null 2>&1 </dev/null &); sleep 30"}]}'
+export FAKE_COMMIT_FILE="$OK_FILE"
+fx_run
+sleep 1
+check "doublefork timeout: the orphaned sleep is gone" bash -c '! pgrep -f "[s]leep 4245" >/dev/null'
+pkill -f "[s]leep 4245" 2>/dev/null || true
 reset_engineer
 
 echo

@@ -219,11 +219,19 @@ After a run ends with result `pr` and the Lessons check passes, `team-dispatch` 
 
 #### Scenario: Sandbox namespaces and writable paths
 - **WHEN** the checks run under `bwrap`
-- **THEN** they run in their own PID and IPC namespace with a `/proc` that shows none of the dispatcher's processes, a child that detached with `setsid` is gone when the check ends, `/tmp`, `/var/tmp` and `/run` are empty, the dispatcher's scratch directory is empty except a per-run `home` and `tmp` that are the only writable paths besides the worktree and the run's cache, `TMPDIR` is that per-run `tmp`, the dispatcher's state directory stays readable (read-only) even when it lies under `/tmp`, and the probe that decides whether `bwrap` works runs the same argument list as the real call
+- **THEN** they run in their own PID and IPC namespace with a `/proc` that shows none of the dispatcher's processes, a child that detached with `setsid` is gone when the check ends (on macOS, with no PID namespace, the check's session is killed on timeout and on completion, so a double-forked child is gone too, but a child that calls `setsid` itself is not caught), `/tmp`, `/var/tmp` and `/run` are empty, the dispatcher's scratch directory is empty except a per-run `home` and `tmp` that are the only writable paths besides the worktree and the run's cache, `TMPDIR` is that per-run `tmp`, the dispatcher's state directory stays readable (read-only) even when it lies under `/tmp`, and the probe that decides whether `bwrap` works runs the same argument list as the real call
 
 #### Scenario: A check swaps the worktree git pointer
 - **WHEN** a check replaces or rewrites the worktree's `.git` so it no longer holds `gitdir: <the worktree's admin directory in the dispatcher's clone>`
 - **THEN** the gate ends `blocked` with a reason naming the `.git` pointer, no later pre-commit or comment check runs on it, and every git call of the gate and the built-in pre-commit and comment checks uses that admin directory as `GIT_DIR` and the worktree as `GIT_WORK_TREE`, while the declared checks get neither, so their own `git init` and commits stay in their own directories
+
+#### Scenario: Seatbelt on macOS
+- **WHEN** the host is macOS and `sandbox-exec` works
+- **THEN** the checks run in a new session (a process group the dispatcher kills on timeout and on completion) with stdin `/dev/null` under `sandbox-exec -f <profile>`; the profile starts from `(deny default)` with no `file-ioctl` and no `mach-lookup` except `com.apple.trustd` and `com.apple.trustd.agent`, denies outbound connects to path unix sockets except `/private/var/run/mDNSResponder` and sockets under the four writable trees, denies exec of `launchctl`, `open` and `osascript`, allows writes only to `/dev/null` and to the real paths of the worktree, the scratch home, the run's cache and the per-run `TMPDIR` (not `/private/tmp`, `/private/var/tmp` or the shared per-user temporary directory, and never `/dev/tty`), denies the dispatcher's scratch directory except those, denies writes to the worktree's `.git`, denies reads and writes of each existing credential path (for a symlinked file, or a symlink anywhere inside a hidden directory, the link and its final target; a symlink loop fails the gate closed), and the record says `sandbox` `seatbelt`
+
+#### Scenario: A check cannot escape the macOS sandbox
+- **WHEN** a check running under the macOS profile tries `launchctl submit`, `open`, `osascript`, a hard link or a symlink write to a file outside the writable trees, a write to `/private/tmp` or the shared per-user temporary directory, a write to the worktree's `.git`, a connect to a unix socket by path (ssh-agent, a docker socket) or a read through a symlinked hidden file
+- **THEN** each fails and no launchd job is created, while DNS and TLS (curl, git, Go) still work
 
 #### Scenario: No sandbox fails closed
 - **WHEN** no sandbox works and `allow_unsandboxed_checks` is not set
@@ -253,6 +261,33 @@ After a run ends with result `pr` and the Lessons check passes, `team-dispatch` 
 - **WHEN** the run has no declared checks
 - **THEN** only the comment check runs and the record says `no declared checks`
 
+
+### Requirement: Engineer runs in a sandbox
+The engineer SHALL run with Claude Code's Bash sandbox turned on and shall not start when no sandbox works, unless the owner config sets `allow_unsandboxed_checks`.
+
+#### Scenario: Sandbox settings
+- **WHEN** a sandbox works and an engineer starts
+- **THEN** the per-run settings set `sandbox.enabled` and `sandbox.failIfUnavailable` to true and `sandbox.allowUnsandboxedCommands` and `sandbox.autoAllowBashIfSandboxed` to false, `denyRead` lists each credential file and directory (and `/mnt` on WSL2), `allowRead` holds `~/.config/gh` and `~/.config/git`, the network allows the git host and the package registries, `Read` deny rules cover the same paths (for `~/.config` and `~/.claude` one rule per existing child, minus `allowRead` and the owner grants, because a deny rule beats an allow rule), and the record says `sandbox.engineer` is `claude`
+
+#### Scenario: Owner extends the sandbox
+- **WHEN** the owner config sets `eng_sandbox_domains` and `eng_sandbox_allow_read`
+- **THEN** the domains join the network allowlist, an exact read grant leaves `denyRead` and the `Read` deny rules, and a grant under a hidden directory keeps the directory hidden and only its siblings get `Read` deny rules
+
+#### Scenario: Git files the sandbox protects
+- **WHEN** an engineer starts in a worktree
+- **THEN** the shared `.git/config`, `.git/hooks` and the worktree's `config.worktree` are in `denyWrite` while the shared git directory is in `allowWrite`
+
+#### Scenario: Per-run caches for the engineer
+- **WHEN** the engineer starts sandboxed
+- **THEN** its Go, npm, uv, pip, cargo, pre-commit and XDG cache variables point under `<state>/cache/<run>`, the owner's caches are not named, and `HOME` is the owner's
+
+#### Scenario: Engineer without a sandbox
+- **WHEN** no sandbox works for the engineer (no `bwrap` or no `socat` on Linux, no working `sandbox-exec` on macOS) and `allow_unsandboxed_checks` is not set
+- **THEN** no worktree is created and no engineer starts, the run ends `blocked` with a reason that starts `no sandbox for the engineer`, and the issue has `needs-human`
+
+#### Scenario: Engineer opt-in
+- **WHEN** no sandbox works and the owner config sets `allow_unsandboxed_checks`
+- **THEN** the engineer starts, its settings have no `sandbox` block, the record says `sandbox.engineer` is `none`, the `Read` deny rules stay, and the log says why
 
 ### Requirement: Built-in comment check
 The proof gate SHALL always run the fleet comment checker (`scripts/check-comments.sh` and `scripts/comment-scan.awk` of `nathan-iel-tran/.github`) at the commit this repo's `.github/workflows/comment-check.yml` pins, against the default branch ref and the worktree HEAD, as the check named `comments`. The files SHALL be fetched with `gh api` at that commit, cached under `$TEAM_STATE_DIR/comment-check/<commit>/` and reused. A repo's `.claude/team.json` SHALL NOT be able to disable it or give it patterns, and a check named `comments` in `team.json` SHALL be rejected. A fetch failure SHALL fail the gate with the error and never pass it.
