@@ -113,6 +113,58 @@ check "hidden dir symlink: a link under ~/.config/gh is covered" has "$prof" "(d
 check "hidden dir symlink: a link under ~/.aws is covered" has "$prof" "(deny file-read* file-write* (literal \"$(phys "$T/dotfiles")/aws-credentials\"))"
 unset FAKE_COMMIT_FILE
 
+echo "-- macOS: a link to a directory inside a hidden directory is denied and walked"
+fx_new_env
+fx_cfg 'del(.allow_unsandboxed_checks)'
+mkdir -p "$T/dotfiles/nvim" "$T/dotfiles/keys" "$T/home/.config" "$T/home/.ssh"
+echo secret >"$T/dotfiles/outside-secret"
+ln -s "$T/dotfiles/outside-secret" "$T/dotfiles/nvim/inner"
+echo secret >"$T/dotfiles/keys/id"
+ln -s ../../dotfiles/nvim "$T/home/.config/nvim"
+ln -s "$T/dotfiles/keys/" "$T/home/.ssh/keys"
+export FAKE_COMMIT_FILE="$OK_FILE"
+: >"$TMPDIR/uname.darwin"
+: >"$TMPDIR/sbx.on"
+fx_run
+prof="$(cat "$TMPDIR/sbx.profile")"
+check "dirlink: the run passes" eq "$(rec $KEY '.status')" pr
+check "dirlink: a relative link to a directory denies the physical target tree" has "$prof" "(deny file-read* file-write* (subpath \"$(phys "$T/dotfiles/nvim")\"))"
+check "dirlink: a link with a trailing slash denies the physical target tree" has "$prof" "(deny file-read* file-write* (subpath \"$(phys "$T/dotfiles/keys")\"))"
+check "dirlink: a link inside the target tree is walked" has "$prof" "(deny file-read* file-write* (literal \"$(phys "$T/dotfiles")/outside-secret\"))"
+unset FAKE_COMMIT_FILE
+
+echo "-- macOS: a directory link cycle fails closed at the depth limit"
+fx_new_env
+fx_cfg 'del(.allow_unsandboxed_checks)'
+team_json '{"checks":[{"name":"mark","run":"touch '"$T"'/pr-code-ran"}]}'
+mkdir -p "$T/home/.config"
+ln -s "$T/home/.config" "$T/home/.config/self"
+export FAKE_COMMIT_FILE="$OK_FILE"
+: >"$TMPDIR/uname.darwin"
+: >"$TMPDIR/sbx.on"
+fx_run
+check "cycle: the run does not reach pr" test "$(rec $KEY '.status')" != pr
+check "cycle: the PR code never ran" test ! -e "$T/pr-code-ran"
+check "cycle: the reason names the profile" has "$(rec $KEY '.reason')" 'sandbox-exec profile'
+unset FAKE_COMMIT_FILE
+
+echo "-- macOS: a hidden directory that cannot be listed fails closed"
+fx_new_env
+fx_cfg 'del(.allow_unsandboxed_checks)'
+team_json '{"checks":[{"name":"mark","run":"touch '"$T"'/pr-code-ran"}]}'
+mkdir -p "$T/home/.ssh"
+printf '#!/bin/bash\ncase " $* " in *" -type l "*) echo "find: simulated listing failure" >&2; exit 1 ;; esac\nexec /usr/bin/find "$@"\n' >"$FAKEBIN/find"
+chmod +x "$FAKEBIN/find"
+export FAKE_COMMIT_FILE="$OK_FILE"
+: >"$TMPDIR/uname.darwin"
+: >"$TMPDIR/sbx.on"
+fx_run
+unlink "$FAKEBIN/find"
+check "unlistable: the run does not reach pr" test "$(rec $KEY '.status')" != pr
+check "unlistable: the PR code never ran" test ! -e "$T/pr-code-ran"
+check "unlistable: the reason names the profile" has "$(rec $KEY '.reason')" 'sandbox-exec profile'
+unset FAKE_COMMIT_FILE
+
 echo "-- macOS: a symlink loop on a hidden file fails closed"
 fx_new_env
 fx_cfg 'del(.allow_unsandboxed_checks)'

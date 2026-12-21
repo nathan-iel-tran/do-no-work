@@ -163,6 +163,11 @@ ok "a unix socket made and used inside the per-run TMPDIR works" inbox python3 -
 ok "a unix socket made and used inside the worktree works" inbox python3 -c "$SERVE" "$W/own.sock"
 ok "a unix socket made and used inside the cache works" inbox python3 -c "$SERVE" "$C/own.sock"
 ok "the outside socket is still denied after those" bash -c '! env -i PATH="$PATH" HOME="$1" TMPDIR="$2" sandbox-exec -f "$3" python3 -c "$4" "$5"' _ "$S/home" "$S/tmp" "$LT/profile.sb" "$CONNECT" "$SOCK"
+ln -s "$SOCK" "$S/tmp/link.sock"
+ln -s "$SOCK" "$W/link.sock"
+ok "the host can connect through a symlink to the outside socket (control)" python3 -c "$CONNECT" "$W/link.sock"
+denied "a symlink to the outside socket in the per-run TMPDIR does not reach it" inbox python3 -c "$CONNECT" "$S/tmp/link.sock"
+denied "a symlink to the outside socket in the worktree does not reach it" inbox python3 -c "$CONNECT" "$W/link.sock"
 kill "$SOCKPID" 2>/dev/null || true
 wait "$SOCKPID" 2>/dev/null || true
 

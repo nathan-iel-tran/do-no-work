@@ -27,7 +27,20 @@ check "shell ok" 'has "^ok +shell"'
 check "settings ok" 'has "^ok +settings"'
 check "exit 0" 'doctor >/dev/null'
 
-check "the tools check lists perl, which team-dispatch needs" 'grep -Eq "for t in .*\bperl\b" "$DOC"'
+noperl="$(mktemp -d)"
+IFS=: read -r -a path_dirs <<<"$PATH"
+for dir in "${path_dirs[@]}"; do
+  [ -d "$dir" ] || continue
+  for f in "$dir"/*; do
+    name="${f##*/}"
+    case "$name" in perl | perl[0-9]*) continue ;; esac
+    [ -x "$f" ] && [ ! -d "$f" ] && [ ! -e "$noperl/$name" ] && ln -s "$f" "$noperl/$name"
+  done
+done
+out="$(PATH="$noperl" doctor || true)"
+check "perl missing from PATH is a tools warning" 'has "^warn +tools +perl not on PATH"'
+snap
+check "perl on PATH is not warned about" '! has "perl not on PATH"'
 
 echo "-- missing hook target"
 mkdir -p "$home/trash"

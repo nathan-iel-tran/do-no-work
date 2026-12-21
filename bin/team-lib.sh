@@ -1152,6 +1152,7 @@ team_denials_hint() {
 
 TEAM_HIDE_FILES='.netrc .git-credentials .npmrc .pypirc .Xauthority'
 TEAM_HIDE_DIRS='.docker .kube .aws .ssh .gnupg .password-store .config .claude .local/share/keyrings'
+TEAM_SEATBELT_SCRATCH=""
 TEAM_SANDBOX_KIND=""
 TEAM_SANDBOX_WHY=""
 TEAM_CLAUDE_SANDBOX_WHY=""
@@ -1194,7 +1195,7 @@ team_seatbelt_deny() {
 }
 
 team_seatbelt_hide_path() {
-  local path="$1" depth="$2" real item
+  local path="$1" depth="$2" real item list
   [ "$depth" -le 8 ] || return 1
   real="$(team_resolve_link "$path")" || return 1
   if [ -L "$path" ]; then
@@ -1206,14 +1207,21 @@ team_seatbelt_hide_path() {
     return 0
   fi
   team_seatbelt_deny subpath "$real"
+  list="$(mktemp "$TEAM_SEATBELT_SCRATCH/links.XXXXXX")" || return 1
+  if ! find "$real" -type l -print0 >"$list"; then
+    : >"$list"
+    return 1
+  fi
   while IFS= read -r -d '' item; do
     team_seatbelt_hide_path "$item" $((depth + 1)) || return 1
-  done < <(find "$real" -type l -print0)
+  done <"$list"
+  : >"$list"
 }
 
 team_seatbelt_profile() {
   local home="$1" scratch="$2" wt="$3" p real
   shift 3
+  TEAM_SEATBELT_SCRATCH="$scratch"
   printf '(version 1)\n(deny default)\n'
   printf '(allow process-exec* process-fork)\n(allow sysctl-read)\n(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n'
   printf '(allow network*)\n(deny network-outbound (remote unix-socket))\n'
