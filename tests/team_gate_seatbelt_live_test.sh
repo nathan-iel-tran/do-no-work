@@ -145,6 +145,7 @@ ok "the host can connect to a unix socket (control)" python3 -c "$CONNECT" "$SOC
 denied "a unix socket outside the writable trees is not connectable" inbox python3 -c "$CONNECT" "$SOCK"
 denied "the launchd listener socket is not connectable" inbox bash -c 'for s in /private/tmp/com.apple.launchd.*/Listeners; do [ -S "$s" ] && python3 -c "$1" "$s" && exit 0; done; exit 1' _ "$CONNECT"
 kill "$SOCKPID" 2>/dev/null || true
+wait "$SOCKPID" 2>/dev/null || true
 
 echo "-- network and DNS"
 if curl -sS -o /dev/null --max-time 15 https://proxy.golang.org 2>/dev/null; then
