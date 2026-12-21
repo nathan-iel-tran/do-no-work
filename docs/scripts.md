@@ -512,7 +512,7 @@ One tick of the software team dispatcher: claims trusted `ready` issues and star
 
 Exit: 0 done (including nothing to do), 1 the tick logged an error and finished the rest, 2 config or usage error, 3 another tick holds the lock.
 
-Needs `gh`, `jq`, `claude`, `$TEAM_CONFIG_DIR/config.json` and [`team-lib.sh`](#team-libsh). State is under `$TEAM_STATE_DIR`. Tests: `tests/team_dispatch_test.sh`, `tests/team_chief_answer_test.sh`, `tests/team_checks_parse_test.sh`, `tests/team_checks_run_test.sh`, `tests/team_proof_gate_test.sh`, `tests/team_branch_protection_test.sh`, `tests/team_deny_rules_test.sh`.
+Needs `gh`, `jq`, `claude`, `$TEAM_CONFIG_DIR/config.json` and [`team-lib.sh`](#team-libsh). State is under `$TEAM_STATE_DIR`. Tests: `tests/team_dispatch_*_test.sh` (six suites sharing `tests/team_dispatch_fixture.sh`), `tests/team_chief_answer_test.sh`, `tests/team_checks_parse_test.sh`, `tests/team_checks_run_test.sh`, `tests/team_proof_gate_test.sh`, `tests/team_branch_protection_test.sh`, `tests/team_deny_rules_test.sh`.
 
 </details>
 

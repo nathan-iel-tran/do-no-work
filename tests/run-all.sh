@@ -17,7 +17,12 @@ EXTRA=(
 
 SLOWEST_FIRST=(
   test_isolation_test.sh
+  team_dispatch_handoff_test.sh
+  team_dispatch_answer_test.sh
+  team_dispatch_finalise_test.sh
   team_dispatch_test.sh
+  team_dispatch_question_test.sh
+  team_dispatch_review_test.sh
   team_roles_test.sh
   review_eval_adversarial_test.sh
   team_chief_answer_test.sh

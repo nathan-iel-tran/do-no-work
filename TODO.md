@@ -37,7 +37,7 @@
 - [ ] feat-50 follow-up: the dispatcher creates `role:<name>` only when it routes to it; have the chief hook or `repo-bootstrap` create configured role labels in each allowed repo so the chief can label before the first run.
 - [ ] feat-45 follow-up: archive `feat-45-chief-answers` after `feat-39-team-topic-scope` and `feat-41-verify-receipts`; it modifies only requirements feat-37 added.
 - [ ] feat-45 follow-up: add `claude/agents/chief-answer.md` to the `dnw-apply` guard alert list (`bin/dnw-apply` and `tests/apply_test.sh`); it decides what is escalated to the owner and is not on the list yet.
-- [ ] feat-45 follow-up: after PR 75 lands, set `"chief_answers":false` in the `BASE` config of `tests/team_dispatch_fixture.sh` (the one-line change `tests/team_dispatch_test.sh` carries today) and let `tests/team_chief_answer_test.sh` source that fixture instead of its own fake `gh` and `claude`.
+- [ ] feat-45 follow-up: let `tests/team_chief_answer_test.sh` source `tests/team_dispatch_fixture.sh` (which now sets `"chief_answers":false` in `BASE`) instead of its own fake `gh` and `claude`.
 - [ ] feat-45 follow-up: a `repos_context` config key (REPOS-style notes per repo) as one more fenced input to the chief answer pass; today it gets `chief.md`, the memory index, the repo's `CLAUDE.md` and its lessons.
 - [ ] feat-46 follow-up (feat-47): the librarian promotes entries from the chief's `knowledge.staging_file` into notes with a `last_verified` date; until then staged facts wait for the owner.
 - [ ] feat-46 follow-up: feat-45's `chief-answer` agent calls `team_knowledge_search` from `bin/team-lib.sh` and fences its output with `team_fenced_file`; it must not read the staging file as an answer.

@@ -1,0 +1,1 @@
+team-dispatch tests split into six parallel suites (`tests/team_dispatch_{,handoff_,finalise_,review_,question_,answer_}test.sh`) sharing `tests/team_dispatch_fixture.sh` and a copied seed remote, so no single suite sets the CI critical path (about 134s serial down to about 30s)
