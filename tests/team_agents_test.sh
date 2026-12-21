@@ -22,7 +22,7 @@ tool_names() { fm_get "$1" tools | tr ',' '\n' | sed 's/^ *//; s/ *$//' | LC_ALL
 mentions() { local text; text="$(body "$1")"; grep -qF -- "$2" <<<"$text"; }
 mentions_re() { local text; text="$(body "$1")"; grep -qEi -- "$2" <<<"$text"; }
 
-for name in chief eng librarian miner security designer; do
+for name in chief eng librarian miner security designer mechanic; do
   f="$AGENTS/$name.md"
   check "$name: file exists" "[ -f '$f' ]"
   check "$name: frontmatter name matches the file" "[ \"\$(fm_get '$f' name)\" = '$name' ]"
@@ -200,6 +200,27 @@ check "security: only confirmed findings with a real file and line" "mentions_re
 check "security: never prints a secret value" "mentions_re '$f' 'never (print|quote)[^.]*secret'"
 check "security: model text is written for a report: no mentions, links or markup" "mentions_re '$f' 'no @' && mentions_re '$f' 'no links'"
 
-check "agent files pass public-safety-check" "(cd '$REPO' && ./scripts/public-safety-check.sh claude/agents/chief.md claude/agents/chief-answer.md claude/agents/eng.md claude/agents/librarian.md claude/agents/miner.md claude/agents/designer.md claude/agents/security.md tests/team_agents_test.sh >/dev/null)"
+f="$AGENTS/mechanic.md"
+check "mechanic: the write guard is a PreToolUse hook for the file tools, Bash and reads" "frontmatter '$f' | grep -q '^  PreToolUse:' && frontmatter '$f' | grep -q 'matcher: \"Edit|Write|MultiEdit|NotebookEdit|Read|Glob|Grep|Bash\"' && frontmatter '$f' | grep -q 'team-mechanic-write-guard.sh'"
+check "mechanic: a failing guard blocks and the role is set" "frontmatter '$f' | grep 'team-mechanic-write-guard.sh' | grep -q 'DNW_TEAM_ROLE=mechanic bash.*|| exit 2'"
+check "mechanic: tools are Read Glob Grep Write Edit Bash" "[ \"\$(tool_names '$f')\" = 'Bash Edit Glob Grep Read Write' ]"
+check "mechanic: the description is untrusted data in a fenced file" "mentions '$f' 'untrusted' && mentions '$f' 'role.md' && mentions '$f' 'run directory' && ! mentions '$f' '.claude/team' && mentions_re '$f' 'fence[^.]*token'"
+check "mechanic: models the role on eng.md with the Lessons section" "mentions '$f' 'eng.md' && mentions '$f' '## Lessons'"
+check "mechanic: names the registry keys" "mentions '$f' '\"agent\"' && mentions '$f' 'role:<name>' && mentions '$f' 'allowed_tools' && mentions '$f' 'proof'"
+check "mechanic: never grants merge, label, api or issue edit" "mentions '$f' 'gh pr merge' && mentions '$f' 'gh label' && mentions '$f' 'gh api' && mentions '$f' 'gh issue edit'"
+check "mechanic: justifies each grant in the PR body" "mentions '$f' '## Grants' && mentions_re '$f' 'justif'"
+check "mechanic: never edits guard hooks, bin, scripts, .github or settings" "mentions '$f' 'claude/hooks/' && mentions '$f' 'bin/' && mentions '$f' '.github/' && mentions_re '$f' 'settings'"
+check "mechanic: a refusal result and a drafted result" "mentions '$f' '\"status\":\"refused\"' && mentions '$f' '\"status\":\"drafted\"'"
+check "mechanic: drafts the OpenSpec change and runs validate" "mentions '$f' 'openspec validate'"
+check "mechanic: repair mode reads fenced evidence as untrusted" "mentions '$f' 'evidence.md' && mentions_re '$f' 'logs quote issue text'"
+check "mechanic: repair writes the failing test first and names it in the result" "mentions_re '$f' 'failing test first' && mentions '$f' '\"tests\":[\"tests/<name>_test.sh\"]'"
+check "mechanic: an outside cause or unknown ends with no PR" "mentions '$f' '\"status\":\"outside\"' && mentions '$f' '\"status\":\"unknown\"'"
+check "mechanic: repair never edits hooks, .github, settings or private config" "mentions_re '$f' 'never edit .claude/hooks/., ..github/., settings files or the owner.s private config'"
+check "mechanic: pushes and merges nothing" "mentions_re '$f' 'never merge' && mentions_re '$f' 'push'"
+
+f="$AGENTS/chief.md"
+check "chief: proposes a new role and runs team-mechanic build --detach only after a yes" "mentions '$f' \"team-mechanic build --detach '<description>'\" && mentions_re '$f' 'owner says yes|owner.s yes|after the owner'"
+
+check "agent files pass public-safety-check" "(cd '$REPO' && ./scripts/public-safety-check.sh claude/agents/chief.md claude/agents/chief-answer.md claude/agents/eng.md claude/agents/librarian.md claude/agents/miner.md claude/agents/designer.md claude/agents/security.md claude/agents/mechanic.md tests/team_agents_test.sh >/dev/null)"
 
 exit $fail

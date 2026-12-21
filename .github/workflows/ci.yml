@@ -41,12 +41,29 @@ jobs:
           DNW_DRIVE_HOME="$RUNNER_TEMP/dnw-drive-runtime" DNW_DRIVE_ENGINE=drive bin/dnw-drive setup
       - name: Tests
         run: ./tests/run-all.sh
-      - name: Public safety
-        env:
-          PUBLIC_SAFETY_DENY_LIST: ${{ secrets.PUBLIC_SAFETY_DENY_LIST }}
-        run: ./scripts/public-safety-check.sh
       - name: Changelog fragments
         run: ./scripts/changelog.sh check
+
+  public-safety:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: head
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: base
+          sparse-checkout: scripts/public-safety-check.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Public safety
+        working-directory: head
+        env:
+          PUBLIC_SAFETY_DENY_LIST: ${{ secrets.PUBLIC_SAFETY_DENY_LIST }}
+        run: bash "$GITHUB_WORKSPACE/base/scripts/public-safety-check.sh"
 
   windows:
     runs-on: windows-latest

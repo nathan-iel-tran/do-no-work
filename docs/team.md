@@ -14,6 +14,7 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 - [Day to day](#day-to-day)
 - [Knowledge](#knowledge)
 - [Verify receipts](#verify-receipts)
+- [Mechanic](#mechanic)
 - [Checks and permissions](#checks-and-permissions)
 - [Security model](#security-model)
 - [Move to another host](#move-to-another-host)
@@ -31,10 +32,11 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 | `designer` | `team-dispatch`, for an issue with a trusted `role:design` label | Like `eng`, for frontend work: reads the repo's design files, uses `impeccable`, verifies in a headless browser at 390px then desktop, and opens a PR whose `## Proof` embeds before and after screenshots | none |
 | `reviewer` | `team-dispatch`, only in repos with no CI review | One review comment on the new PR | none |
 | `librarian` | Nightly timer ([`team-librarian`](scripts.md#team-librarian)) | Files the lessons from yesterday's merged PRs under `lessons/` in your private config repo | none |
+| `mechanic` | [`team-mechanic`](scripts.md#team-mechanic), by hand or on the chief's proposal | `build`: drafts a new engineer role (agent file, registry example, OpenSpec change, tests); `repair`: diagnoses repeated run failures and fixes the engine with a failing test first. Always a PR only you merge, or a report and a DM | none |
 | `miner` | By hand or a weekly timer you add ([`team-miner`](scripts.md#team-miner)) | Groups the week's corrections into classes. No tools; the script files the draft issues | none |
 | `security` | By hand or a weekly timer you add ([`team-security`](scripts.md#team-security)) | Reads one repo clone with Read, Grep and Glob and returns findings as JSON. The script reports them | none |
 
-Agent cards: [`chief`, `chief-answer`, `designer`, `eng`, `librarian`, `miner`, `security`](skills.md#agents).
+Agent cards: [`chief`, `chief-answer`, `designer`, `eng`, `librarian`, `miner`, `mechanic`, `security`](skills.md#agents).
 
 ## Labels
 
@@ -217,6 +219,20 @@ Privacy: issues quote the minimal excerpt only and cite transcripts by file name
 
 Run `team-miner --dry-run` to see the candidate counts and trust numbers without a model call. Settings live in the optional [`miner.json`](config.md#minerjson).
 
+## Mechanic
+
+The `mechanic` builds bots and repairs them. Both modes run `claude -p --agent mechanic` in a fresh worktree of the engine repo, are checked as code, and end in a PR only you merge: guard-level work is never self-merged. The script labels the PR `needs-human` itself when it opens it (and fails the run if it cannot), so the review and merge automation skips it, and the body says only you merge it.
+
+**Build.** [`team-mechanic build [--detach] '<description>'`](scripts.md#team-mechanic) drafts `claude/agents/<role>.md` modelled on `eng.md`, a `roles` registry example under `examples/team/roles/`, an OpenSpec change and tests, with the fewest tools that work and a `## Grants` section in the PR body justifying each one. The script checks that the draft only adds the role's own files (`claude/agents/<role>.md`, `examples/team/roles/<role>.json`, `openspec/changes/feat-<role>-role/`) and new files under `tests/` and `docs/`, that the registry entry passes the same role checks `config.json` gets (the [engineer roles](#engineer-roles) rules, one definition in `bin/team-lib.sh`), that it brings no `mcp_servers` and no tool beyond `eng`'s (the agent file's `tools:` included; add those by hand after review), that the OpenSpec change validates and that the full suite passes. A description asking for merge, label, issue or PR edits, `gh api`, force-push, guard hooks or settings is refused with the reason and no worktree, run or PR.
+
+**Repair.** `team-mechanic repair [--detach] [--recent | <run key>]` groups the recent `failed` and `blocked` runs by reason; a reason seen in two or more runs is a class, and the largest is repaired (a named run is repaired even alone). The mechanic reads the run records, the tail of their logs and the dispatcher journal (skipped when `journalctl` is absent) as fenced untrusted data, writes a root-cause note, and then:
+- the cause is in the engine's code or agent files: a failing test first, then the fix, then a PR. The script commits the test alone, runs it on the parent commit to see it fail and on the fix to see it pass, and runs the suite; every model-written test runs in a sandbox with no network, no credentials, no host services (`/run` is empty on Linux; on macOS `(deny default)` with no `mach-lookup`, so `launchctl`, `open` and `osascript` do nothing) and writes only inside the worktree and a private temp dir, except its `.git` file, which stays read-only; a fix that edits `claude/agents/mechanic.md`, `bin/team-mechanic` or `bin/team-lib.sh` is reported as an outside cause instead of a PR; before every host `git` call the script checks that the gitfile and git config are unchanged and refuses the run otherwise. Without a sandbox none runs and the PR body says so.
+- the cause is outside the repo (your config, a missing tool, credentials, host state), or needs a guard hook, `.github/` or a settings file: no PR; the diagnosis goes to `$TEAM_STATE_DIR/mechanic/reports/` and you get a DM.
+
+The [`team-mechanic-write-guard`](hooks.md#team-mechanic-write-guard) hook enforces the write scope: build may write `claude/agents/<role>.md`, `examples/team/roles/<role>.json`, `openspec/changes/feat-<role>-role/` and new files under `tests/` and `docs/`; repair `bin/`, `claude/agents/`, `docs/`, `tests/`, `openspec/changes/`, `changelog.d/` and `TODO.md`. Neither can write `claude/hooks/`, `.github/`, settings files or your private config, and Bash is limited to `openspec validate`; the script runs the tests.
+
+**The chief.** When you ask for a new kind of bot, or the same work keeps needing a role that does not exist, the chief proposes it and, on your yes, runs `team-mechanic build --detach '<description>'`; when runs keep failing it may propose `team-mechanic repair --detach`. These two forms are the only ones its Bash guard allows. They start in the background and return at once; you get a DM with the PR link or the failure. One run at a time: `$TEAM_STATE_DIR/mechanic/lock/` holds the pid, and the leftovers of a killed run are never reused (the next run exits 3 and says how to clean up). Nothing runs the mechanic on its own.
+
 ## Security auditor
 
 Reviews are per PR; nothing looks at a whole repo. [`team-security`](scripts.md#team-security) is a weekly, read-only audit of every in-scope repo (same scope as the dispatcher and miner: allow and deny lists, the `claude-team` topic, never the engine or the private config repo). Run it by hand or from a timer you add.
@@ -257,11 +273,12 @@ Copy the config directory, install this repo, run `claude setup-token` there and
 |---|---|
 | [`bin/team-dispatch`](../bin/team-dispatch), [`team-librarian`](../bin/team-librarian), [`team-miner`](../bin/team-miner), [`team-status`](../bin/team-status), [`team-schedule`](../bin/team-schedule) | The five commands, [cards](scripts.md#team-dispatch) |
 | [`bin/dnw-verify`](../bin/dnw-verify) | The verify runner an engineer calls, [card](scripts.md#dnw-verify) |
+| [`bin/team-mechanic`](../bin/team-mechanic), [`claude/hooks/team-mechanic-write-guard.sh`](../claude/hooks/team-mechanic-write-guard.sh) | The mechanic command and its write guard, [cards](scripts.md#team-mechanic) |
 | [`examples/team/team-json/`](../examples/team/team-json) | `.claude/team.json` examples for a Go, a Node and a Python repo |
 | [`bin/team-lib.sh`](../bin/team-lib.sh) | Shared library they source |
 | [`claude/hooks/team-chief-context.sh`](../claude/hooks/team-chief-context.sh), [`team-context-budget.sh`](../claude/hooks/team-context-budget.sh) | The context hooks, [cards](hooks.md#team-chief-context) |
 | [`claude/hooks/team-chief-write-guard.sh`](../claude/hooks/team-chief-write-guard.sh), [`team-chief-after-write.sh`](../claude/hooks/team-chief-after-write.sh), [`bin/team-knowledge`](../bin/team-knowledge) | The chief's write scope, after-write command and lookup, [cards](hooks.md#team-chief-write-guard) |
-| [`claude/agents/`](../claude/agents) | `chief`, `chief-answer`, `eng`, `librarian`, `miner` |
+| [`claude/agents/`](../claude/agents) | `chief`, `chief-answer`, `eng`, `librarian`, `miner`, `mechanic` |
 | [`examples/team/`](../examples/team) | Config, chief and lessons templates |
 | `openspec/specs/software-team/` | Contract: [spec](../openspec/specs/software-team/spec.md) and the archived [design](../openspec/changes/archive/2026-12-16-feat-36-software-team/design.md) |
 | `openspec/changes/archive/2026-12-16-feat-37-team-question/` | The question status: archived [design](../openspec/changes/archive/2026-12-16-feat-37-team-question/design.md) (requirements now in the live spec) |

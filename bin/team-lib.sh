@@ -2136,7 +2136,159 @@ team_knowledge_bash_ok() {
     team-status) _team_bash_status ;;
     team-knowledge) _team_bash_knowledge ;;
     team-security) _team_bash_security ;;
-    *) _team_bash_fail "'${TB_WORDS[0]}' is not on the chief's command list (gh, git, team-status, team-knowledge, team-security)" ;;
+    team-mechanic) team_mechanic_chief_ok "${1:-}" ;;
+    *) _team_bash_fail "'${TB_WORDS[0]}' is not on the chief's command list (gh, git, team-status, team-knowledge, team-security, team-mechanic)" ;;
+  esac
+}
+
+_TEAM_MECHANIC_REPAIR_DIRS="bin claude/agents docs openspec/changes tests changelog.d"
+_TEAM_MECHANIC_REPAIR_FILES="TODO.md"
+
+_team_mechanic_fail() {
+  echo "team: role: $*" >&2
+  return 1
+}
+
+_team_mechanic_root() {
+  local root="${DNW_MECHANIC_ROOT:-}"
+  case "$root" in
+    /*) team_knowledge_canon "$root" ;;
+    *) _team_mechanic_fail "DNW_MECHANIC_ROOT is not set to an absolute path, so the scope cannot be read" ;;
+  esac
+}
+
+_team_mechanic_io() {
+  local io="${DNW_MECHANIC_IO:-}"
+  case "$io" in
+    /*) team_knowledge_canon "$io" ;;
+    *) _team_mechanic_fail "DNW_MECHANIC_IO is not set to an absolute path, so the run directory cannot be read" ;;
+  esac
+}
+
+team_mechanic_read_ok() {
+  local path="${1:-}" root canon io
+  [ -n "$path" ] || _team_mechanic_fail "empty path" || return 1
+  root="$(_team_mechanic_root)" || return 1
+  canon="$(team_knowledge_canon "$path" 2>&1)" || {
+    _team_mechanic_fail "${canon#team: knowledge: }"
+    return 1
+  }
+  case "$canon/" in "$root"/*) return 0 ;; esac
+  io="$(_team_mechanic_io)" || return 1
+  case "$canon/" in "$io"/*) return 0 ;; esac
+  _team_mechanic_fail "$canon is outside the worktree $root and its run directory $io"
+}
+
+_team_mechanic_build_ok() {
+  local canon="$1" root="$2" role="${DNW_MECHANIC_ROLE:-}"
+  printf '%s' "$role" | grep -Eq '^[a-z][a-z0-9-]{0,29}$' || {
+    _team_mechanic_fail "DNW_MECHANIC_ROLE is not a role name, so build writes are refused"
+    return 1
+  }
+  case "$canon" in
+    "$root/claude/agents/$role.md" | "$root/examples/team/roles/$role.json") return 0 ;;
+    "$root/openspec/changes/feat-$role-role"/*) return 0 ;;
+    "$root/tests"/* | "$root/docs"/*)
+      git -C "$root" ls-files --error-unmatch -- "${canon#"$root"/}" >/dev/null 2>&1 || return 0
+      _team_mechanic_fail "$canon is an existing file; build may only add files under tests/ and docs/"
+      return 1
+      ;;
+  esac
+  _team_mechanic_fail "$canon is outside the mechanic's build scope: claude/agents/$role.md, examples/team/roles/$role.json, openspec/changes/feat-$role-role/, and new files under tests/ and docs/"
+}
+
+_TEAM_MECHANIC_PROTECTED_FILES="claude/agents/mechanic.md bin/team-mechanic bin/team-lib.sh"
+
+team_mechanic_protected() {
+  local rel="$1" file
+  for file in $_TEAM_MECHANIC_PROTECTED_FILES; do
+    [ "$rel" != "$file" ] || return 0
+  done
+  return 1
+}
+
+_team_mechanic_repair_ok() {
+  local canon="$1" root="$2" dir file
+  for file in $_TEAM_MECHANIC_PROTECTED_FILES; do
+    if [ "$canon" = "$root/$file" ]; then
+      _team_mechanic_fail "$canon holds the mechanic's own guard; only the owner edits it, report it as outside"
+      return 1
+    fi
+  done
+  for dir in $_TEAM_MECHANIC_REPAIR_DIRS; do
+    case "$canon" in "$root/$dir"/*) return 0 ;; esac
+  done
+  for file in $_TEAM_MECHANIC_REPAIR_FILES; do
+    [ "$canon" != "$root/$file" ] || return 0
+  done
+  _team_mechanic_fail "$canon is outside the mechanic's repair write scope ($_TEAM_MECHANIC_REPAIR_DIRS $_TEAM_MECHANIC_REPAIR_FILES under $root)"
+}
+
+_team_mechanic_in_scope() {
+  local canon="$1" root="$2" io name
+  io="$(_team_mechanic_io)" || return 1
+  for name in pr-body.md result.json; do
+    [ "$canon" != "$io/$name" ] || return 0
+  done
+  if [ "$canon" = "$io/diagnosis.md" ] && [ "${DNW_MECHANIC_MODE:-build}" = repair ]; then return 0; fi
+  case "${DNW_MECHANIC_MODE:-build}" in
+    build) _team_mechanic_build_ok "$canon" "$root" ;;
+    repair) _team_mechanic_repair_ok "$canon" "$root" ;;
+    *) _team_mechanic_fail "DNW_MECHANIC_MODE must be build or repair" ;;
+  esac
+}
+
+team_mechanic_write_ok() {
+  local path="${1:-}" root canon
+  [ -n "$path" ] || _team_mechanic_fail "empty path" || return 1
+  root="$(_team_mechanic_root)" || return 1
+  canon="$(team_knowledge_canon "$path" 2>&1)" || {
+    _team_mechanic_fail "${canon#team: knowledge: }"
+    return 1
+  }
+  _team_mechanic_in_scope "$canon" "$root"
+}
+
+_team_mechanic_bash_openspec() {
+  local i
+  [ "${TB_WORDS[1]:-}" = validate ] && [ "${#TB_WORDS[@]}" -ge 3 ] && [ "${#TB_WORDS[@]}" -le 4 ] || return 1
+  for ((i = 2; i < ${#TB_WORDS[@]}; i++)); do
+    case "${TB_WORDS[$i]}" in
+      --strict | --all) ;;
+      -* | "" | *[!a-z0-9._-]*) return 1 ;;
+    esac
+  done
+}
+
+team_mechanic_bash_ok() {
+  _team_bash_split "${1:-}" || return 1
+  [ "${#TB_WORDS[@]}" -gt 0 ] || _team_mechanic_fail "empty command" || return 1
+  case "${TB_WORDS[0]}" in
+    openspec) _team_mechanic_bash_openspec ;;
+    *) false ;;
+  esac || _team_mechanic_fail "the mechanic may run only openspec validate <id|--all> [--strict], one plain command; the script runs tests in a sandbox"
+}
+
+team_mechanic_chief_ok() {
+  local cmd="${1:-}" arg
+  case "$cmd" in
+    "team-mechanic build --detach '"*"'")
+      arg="${cmd#team-mechanic build --detach \'}"
+      arg="${arg%\'}"
+      case "$arg" in
+        *"'"* | *[[:cntrl:]]*) _team_mechanic_fail "the description may not hold a single quote or control character" ;;
+        "") _team_mechanic_fail "the description is empty" ;;
+      esac
+      ;;
+    "team-mechanic repair --detach") ;;
+    "team-mechanic repair --detach "*)
+      arg="${cmd#team-mechanic repair --detach }"
+      case "$arg" in
+        --recent) ;;
+        -* | *[!A-Za-z0-9_.-]* | "") _team_mechanic_fail "team-mechanic repair takes --recent or a run key of letters, digits, dot, underscore and hyphen" ;;
+      esac
+      ;;
+    *) _team_mechanic_fail "only team-mechanic build --detach '<description>' and team-mechanic repair --detach [--recent|<run key>] are allowed" ;;
   esac
 }
 
