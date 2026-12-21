@@ -52,6 +52,9 @@ mkdir -p "$H/.ssh" "$H/.config" "$H/src" "$W" "$S/home" "$S/tmp" "$C"
 echo secret >"$H/.ssh/id_key"
 echo secret >"$H/.config/token"
 echo secret >"$H/.netrc"
+mkdir -p "$LT/dotfiles"
+echo secret >"$LT/dotfiles/pypirc"
+ln -s "$LT/dotfiles/pypirc" "$H/.pypirc"
 echo public >"$H/src/readme"
 echo scratch >"$S/note"
 git init -q "$W"
@@ -92,6 +95,9 @@ denied "a hidden directory is not readable" inbox cat "$H/.ssh/id_key"
 denied "a hidden directory is not writable" inbox bash -c "echo x >'$H/.ssh/new'"
 denied "a second hidden directory is not readable" inbox cat "$H/.config/token"
 denied "a hidden file is not readable" inbox cat "$H/.netrc"
+denied "a hidden file that is a symlink is not readable through the link" inbox cat "$H/.pypirc"
+denied "a hidden file that is a symlink is not readable at its target" inbox cat "$LT/dotfiles/pypirc"
+ok "the unsandboxed host can read the symlink target (control)" cat "$LT/dotfiles/pypirc"
 ok "git log works in the worktree" inbox git -C "$W" log --oneline
 ok "git diff between commits works" inbox git -C "$W" diff --unified=0 HEAD~1 HEAD
 ok "git status works" inbox git -C "$W" status --porcelain
@@ -116,6 +122,45 @@ ok "no launchd job was submitted" bash -c '! launchctl list | grep -q "$1"' _ "d
 ok "no file was written by a launched job" bash -c '[ ! -e "$1" ] && [ ! -e "$2" ]' _ "$MARK" "$MARK.copy"
 ok "python3 runs under the profile" inbox python3 -c 'print(1)'
 ok "git clone of a local repo works into the worktree" inbox git clone -q "$W" "$W/clone"
+
+echo "-- unix sockets"
+SOCK="$LT/outside.sock"
+python3 - "$SOCK" <<'PY' &
+import socket, sys
+s = socket.socket(socket.AF_UNIX)
+s.bind(sys.argv[1])
+s.listen(8)
+s.settimeout(60)
+try:
+    while True:
+        c, _ = s.accept()
+        c.close()
+except Exception:
+    pass
+PY
+SOCKPID=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -S "$SOCK" ] && break; sleep 0.3; done
+CONNECT='import socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(sys.argv[1])'
+ok "the host can connect to a unix socket (control)" python3 -c "$CONNECT" "$SOCK"
+denied "a unix socket outside the writable trees is not connectable" inbox python3 -c "$CONNECT" "$SOCK"
+denied "the launchd listener socket is not connectable" inbox bash -c 'for s in /private/tmp/com.apple.launchd.*/Listeners; do [ -S "$s" ] && python3 -c "$1" "$s" && exit 0; done; exit 1' _ "$CONNECT"
+kill "$SOCKPID" 2>/dev/null || true
+
+echo "-- network and DNS"
+if curl -sS -o /dev/null --max-time 15 https://proxy.golang.org 2>/dev/null; then
+  ok "DNS and TLS work for curl" inbox /usr/bin/curl -sS -o /dev/null --max-time 20 https://proxy.golang.org
+  ok "git ls-remote over https works" inbox /usr/bin/git ls-remote https://github.com/git/git HEAD
+  if command -v go >/dev/null 2>&1; then
+    mkdir -p "$W/gotls"
+    printf 'module gotls\ngo 1.20\n' >"$W/gotls/go.mod"
+    printf 'package main\nimport ("log";"net/http")\nfunc main() { r, err := http.Get("https://proxy.golang.org"); if err != nil { log.Fatal(err) }; r.Body.Close() }\n' >"$W/gotls/main.go"
+    ok "Go crypto/x509 verifies a certificate (needs trustd)" inbox env GOCACHE="$C/gocache" GOMODCACHE="$C/gomod" GOFLAGS=-modcacherw GOTOOLCHAIN=local bash -c "cd '$W/gotls' && go run ."
+  else
+    echo "skip: go is not installed, the Go TLS case did not run"
+  fi
+else
+  echo "skip: no network from this host, the network-fetch cases did not run"
+fi
 
 echo "-- the whole gate under the real sandbox-exec"
 fx_init

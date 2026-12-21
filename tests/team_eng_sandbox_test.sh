@@ -22,6 +22,13 @@ HIDDEN_FILES='.netrc .git-credentials .npmrc .pypirc'
 
 echo "-- Linux: the engineer runs under Claude Code's Bash sandbox"
 strict_env
+mkdir -p "$T/home/.config/gh" "$T/home/.config/git" "$T/home/.config/gcloud" "$T/home/.config/op" "$T/home/.claude/projects" "$T/home/.claude/hooks"
+echo x >"$T/home/.config/gh/hosts.yml"
+echo x >"$T/home/.config/starship.toml"
+echo x >"$T/home/.claude/settings.json"
+echo x >"$T/home/.claude/settings.local.json"
+echo x >"$T/home/.claude/.credentials.json"
+ln -s "$T/home/.config/gcloud" "$T/home/.config/gcloud-link"
 : >"$TMPDIR/bwrap.on"
 export GOMODCACHE="$T/owner-gomod"
 fx_run
@@ -55,7 +62,19 @@ check "the Read tool is denied the credential directories" has_in '.permissions.
 check "the Read tool is denied the credential files" has_in '.permissions.deny' 'Read(~/.netrc)'
 check "the Read tool is denied Claude's own login file" has_in '.permissions.deny' 'Read(~/.claude/.credentials.json)'
 check "the Bash deny rules are kept" has_in '.permissions.deny' 'Bash(git push --force:*)'
-check "gh's config is not blocked for the Read tool by a deny rule" no_in '.permissions.deny' 'Read(~/.config/**)'
+check "the Read tool is denied gcloud's config" has_in '.permissions.deny' 'Read(~/.config/gcloud/**)'
+check "the Read tool is denied the 1Password CLI config" has_in '.permissions.deny' 'Read(~/.config/op/**)'
+check "the Read tool is denied a symlink into a hidden directory" has_in '.permissions.deny' 'Read(~/.config/gcloud-link/**)'
+check "the Read tool is denied a loose file in ~/.config" has_in '.permissions.deny' 'Read(~/.config/starship.toml)'
+check "the Read tool is denied Claude's settings" has_in '.permissions.deny' 'Read(~/.claude/settings.json)'
+check "the Read tool is denied Claude's local settings" has_in '.permissions.deny' 'Read(~/.claude/settings.local.json)'
+check "the Read tool is denied Claude's transcripts" has_in '.permissions.deny' 'Read(~/.claude/projects/**)'
+check "the Read tool is denied Claude's hooks" has_in '.permissions.deny' 'Read(~/.claude/hooks/**)'
+check "no blanket Read rule for ~/.config, it would beat the gh exception" no_in '.permissions.deny' 'Read(~/.config/**)'
+check "no blanket Read rule for ~/.claude" no_in '.permissions.deny' 'Read(~/.claude/**)'
+check "gh's config is not denied to the Read tool" no_in '.permissions.deny' 'Read(~/.config/gh/**)'
+check "git's config is not denied to the Read tool" no_in '.permissions.deny' 'Read(~/.config/git/**)'
+check "gh's config directory itself is not denied" no_in '.permissions.deny' 'Read(~/.config/gh)'
 check "the context hook is kept" eq "$(sget '.hooks.PostToolUse | length')" 1
 check "the record says the engineer is sandboxed" eq "$(rec $KEY '.sandbox.engineer')" claude
 env_file="$(claude_file fullenv)"
@@ -67,7 +86,10 @@ check "the cache directory exists" test -d "$(cachedir)"
 
 echo "-- the owner extends the sandbox"
 strict_env
-fx_cfg 'del(.allow_unsandboxed_checks) | . + {eng_sandbox_domains: ["registry.example.com", "*.corp.example"], eng_sandbox_allow_read: ["~/.npmrc", "~/.config/corp"]}'
+mkdir -p "$T/home/.config/corp/open" "$T/home/.config/gcloud"
+echo x >"$T/home/.config/corp/secret.json"
+echo x >"$T/home/.config/corp/open/token"
+fx_cfg 'del(.allow_unsandboxed_checks) | . + {eng_sandbox_domains: ["registry.example.com", "*.corp.example"], eng_sandbox_allow_read: ["~/.npmrc", "~/.config/corp/open"]}'
 : >"$TMPDIR/bwrap.on"
 fx_run
 check "an owner domain is allowed" has_in '.sandbox.network.allowedDomains' registry.example.com
@@ -76,6 +98,11 @@ check "the built-in domains stay" has_in '.sandbox.network.allowedDomains' githu
 check "an owner read grant is added" has_in '.sandbox.filesystem.allowRead' '~/.npmrc'
 check "an exact owner grant leaves the denyRead list" no_in '.sandbox.filesystem.denyRead' '~/.npmrc'
 check "and the Read deny rule" no_in '.permissions.deny' 'Read(~/.npmrc)'
+check "a sub-path grant is not denied to the Read tool" no_in '.permissions.deny' 'Read(~/.config/corp/**)'
+check "a sub-path grant keeps its siblings denied for the Read tool" has_in '.permissions.deny' 'Read(~/.config/gcloud/**)'
+check "a file under a granted sub-path parent stays denied" has_in '.permissions.deny' 'Read(~/.config/corp/secret.json)'
+check "the granted directory is not denied" no_in '.permissions.deny' 'Read(~/.config/corp/open/**)'
+check "the granted directory's file is not denied" no_in '.permissions.deny' 'Read(~/.config/corp/open/token)'
 check "other credential files stay hidden" has_in '.sandbox.filesystem.denyRead' '~/.netrc'
 check "a sub-path grant keeps its parent hidden" has_in '.sandbox.filesystem.denyRead' '~/.config'
 

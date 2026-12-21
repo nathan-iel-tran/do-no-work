@@ -1164,8 +1164,24 @@ team_realpath() {
   if [ -d "$1" ]; then
     (cd "$1" && pwd -P)
   else
-    printf '%s/%s' "$(cd "$(dirname "$1")" && pwd -P)" "$(basename "$1")"
+    local parent
+    parent="$(cd "$(dirname "$1")" && pwd -P)" || return 1
+    printf '%s/%s' "$parent" "$(basename "$1")"
   fi
+}
+
+team_resolve_link() {
+  local p="$1" hops=0 target
+  while [ -L "$p" ]; do
+    hops=$((hops + 1))
+    [ "$hops" -le 40 ] || return 1
+    target="$(readlink "$p")" || return 1
+    case "$target" in
+      /*) p="$target" ;;
+      *) p="$(dirname "$p")/$target" ;;
+    esac
+  done
+  team_realpath "$p" 2>/dev/null || printf '%s' "$p"
 }
 
 team_sbpl_quote() {
@@ -1173,26 +1189,42 @@ team_sbpl_quote() {
   printf '%s' "${v//\"/\\\"}"
 }
 
+team_seatbelt_deny() {
+  printf '(deny file-read* file-write* (%s "%s"))\n' "$1" "$(team_sbpl_quote "$2")"
+}
+
+team_seatbelt_hide_file() {
+  local path="$1" link target
+  link="$(team_realpath "$path")" || return 1
+  target="$(team_resolve_link "$path")" || return 1
+  team_seatbelt_deny literal "$link"
+  [ "$target" = "$link" ] || team_seatbelt_deny literal "$target"
+}
+
 team_seatbelt_profile() {
   local home="$1" scratch="$2" wt="$3" p real
   shift 3
   printf '(version 1)\n(deny default)\n'
   printf '(allow process-exec* process-fork)\n(allow sysctl-read)\n(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n'
-  printf '(allow network*)\n(allow file-read*)\n'
+  printf '(allow network*)\n(deny network-outbound (remote unix-socket))\n'
+  printf '(allow network-outbound (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))\n'
+  printf '(allow mach-lookup (global-name "com.apple.trustd") (global-name "com.apple.trustd.agent"))\n'
+  printf '(allow file-read*)\n'
   printf '(deny process-exec* (literal "/bin/launchctl") (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/usr/bin/sandbox-exec"))\n'
   printf '(allow file-write* (literal "/dev/null") (literal "/dev/dtracehelper"))\n'
-  printf '(deny file-read* file-write* (subpath "%s"))\n' "$(team_sbpl_quote "$(team_realpath "$scratch")")"
+  real="$(team_realpath "$scratch")" || return 1
+  team_seatbelt_deny subpath "$real"
   for p in "$wt" "$@"; do
-    real="$(team_sbpl_quote "$(team_realpath "$p")")"
-    printf '(allow file-read* file-write* (subpath "%s"))\n' "$real"
+    real="$(team_realpath "$p")" || return 1
+    printf '(allow file-read* file-write* (subpath "%s"))\n' "$(team_sbpl_quote "$real")"
   done
   real="$(team_sbpl_quote "$(team_realpath "$wt")")"
   printf '(deny file-write* (subpath "%s/.git") (literal "%s/.git"))\n' "$real" "$real"
   for p in $TEAM_HIDE_DIRS; do
-    [ ! -d "$home/$p" ] || printf '(deny file-read* file-write* (subpath "%s"))\n' "$(team_sbpl_quote "$(team_realpath "$home/$p")")"
+    [ ! -d "$home/$p" ] || team_seatbelt_deny subpath "$(team_realpath "$home/$p")" || return 1
   done
   for p in $TEAM_HIDE_FILES; do
-    [ ! -e "$home/$p" ] || printf '(deny file-read* file-write* (literal "%s"))\n' "$(team_sbpl_quote "$(team_realpath "$home/$p")")"
+    [ ! -e "$home/$p" ] && [ ! -L "$home/$p" ] || team_seatbelt_hide_file "$home/$p" || return 1
   done
 }
 

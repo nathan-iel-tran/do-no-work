@@ -32,7 +32,10 @@ check "macos: the check ran through it" has "$(clog)" inside
 check "macos: sandbox-exec was given a profile file" has "$(cat "$TMPDIR/sbx.calls")" '-f '
 check "macos: nothing is allowed by default" has "$prof" '(deny default)'
 check "macos: no allow default anywhere" lacks "$prof" '(allow default)'
-check "macos: no mach-lookup, so launchctl and open have no service to reach" lacks "$prof" 'mach-lookup'
+check "macos: the only mach-lookup is the two trustd services" eq "$(grep 'mach-lookup' <<<"$prof")" '(allow mach-lookup (global-name "com.apple.trustd") (global-name "com.apple.trustd.agent"))'
+check "macos: no wildcard or prefix mach service" bash -c '! grep -E "global-name-(prefix|regex)" <<<"$1"' _ "$prof"
+check "macos: network is allowed" has "$prof" '(allow network*)'
+check "macos: path unix sockets are denied after the network allowance" bash -c 'a="$(grep -n "^(allow network\*)" <<<"$1" | head -1 | cut -d: -f1)"; d="$(grep -n "^(deny network-outbound (remote unix-socket))" <<<"$1" | head -1 | cut -d: -f1)"; [ -n "$a" ] && [ -n "$d" ] && [ "$a" -lt "$d" ]' _ "$prof"
 check "macos: no file-ioctl" lacks "$prof" 'ioctl'
 check "macos: /dev/tty is never writable" lacks "$prof" '/dev/tty'
 for b in launchctl open osascript; do
@@ -70,6 +73,43 @@ prof="$(cat "$TMPDIR/sbx.profile")"
 check "macos: an existing directory is listed" has "$prof" '/.ssh"))'
 check "macos: a missing directory is not" lacks "$prof" '/.kube'
 check "macos: a missing file is not" lacks "$prof" '/.netrc'
+unset FAKE_COMMIT_FILE
+
+echo "-- macOS: a hidden file that is a symlink hides its target too"
+fx_new_env
+fx_cfg 'del(.allow_unsandboxed_checks)'
+mkdir -p "$T/dotfiles" "$T/home/.ssh"
+echo secret >"$T/dotfiles/netrc"
+ln -s "$T/dotfiles/netrc" "$T/home/.netrc"
+echo secret >"$T/dotfiles/npm-real"
+ln -s "$T/dotfiles/npm-hop" "$T/home/.npmrc"
+ln -s "$T/dotfiles/npm-real" "$T/dotfiles/npm-hop"
+ln -s ../dotfiles/netrc "$T/home/.pypirc"
+export FAKE_COMMIT_FILE="$OK_FILE"
+: >"$TMPDIR/uname.darwin"
+: >"$TMPDIR/sbx.on"
+fx_run
+prof="$(cat "$TMPDIR/sbx.profile")"
+check "symlink: the run passes" eq "$(rec $KEY '.status')" pr
+check "symlink: the link path is denied" has "$prof" "(deny file-read* file-write* (literal \"$(phys "$T/home")/.netrc\"))"
+check "symlink: the resolved target is denied" has "$prof" "(deny file-read* file-write* (literal \"$(phys "$T/dotfiles")/netrc\"))"
+check "symlink: a two-hop chain resolves to the final file" has "$prof" "(deny file-read* file-write* (literal \"$(phys "$T/dotfiles")/npm-real\"))"
+check "symlink: a relative link resolves too" has "$prof" "(deny file-read* file-write* (literal \"$(phys "$T/home")/.pypirc\"))"
+unset FAKE_COMMIT_FILE
+
+echo "-- macOS: a symlink loop on a hidden file fails closed"
+fx_new_env
+fx_cfg 'del(.allow_unsandboxed_checks)'
+team_json '{"checks":[{"name":"mark","run":"touch '"$T"'/pr-code-ran"}]}'
+ln -s "$T/home/.loop-b" "$T/home/.netrc"
+ln -s "$T/home/.netrc" "$T/home/.loop-b"
+export FAKE_COMMIT_FILE="$OK_FILE"
+: >"$TMPDIR/uname.darwin"
+: >"$TMPDIR/sbx.on"
+fx_run
+check "loop: the run does not reach pr" test "$(rec $KEY '.status')" != pr
+check "loop: the PR code never ran" test ! -e "$T/pr-code-ran"
+check "loop: the reason names the profile" has "$(rec $KEY '.reason')" 'sandbox-exec profile'
 unset FAKE_COMMIT_FILE
 
 echo "-- macOS without a working sandbox-exec fails closed"

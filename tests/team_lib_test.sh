@@ -1384,6 +1384,27 @@ check "sourcing prints nothing and leaves shell options alone" bash -c "
 check "lib is not executable" test ! -x "$LIB"
 check "lib uses the bash shebang" eq "$(head -n 1 "$LIB")" "#!/bin/bash"
 
+echo "-- team_resolve_link"
+RL="$(mktemp -d)"
+trap 'rm -rf "$RL"' EXIT
+mkdir -p "$RL/real" "$RL/home"
+echo x >"$RL/real/file"
+ln -s "$RL/real/file" "$RL/home/abs"
+ln -s ../real/file "$RL/home/rel"
+ln -s abs "$RL/home/hop"
+ln -s loop-b "$RL/home/loop-a"
+ln -s loop-a "$RL/home/loop-b"
+ln -s "$RL/nowhere/gone" "$RL/home/dangling"
+RLP="$(cd "$RL" && pwd -P)"
+# shellcheck source=bin/team-lib.sh
+. "$LIB"
+check "a plain file resolves to itself" eq "$(team_resolve_link "$RL/real/file")" "$RLP/real/file"
+check "an absolute link resolves to its target" eq "$(team_resolve_link "$RL/home/abs")" "$RLP/real/file"
+check "a relative link resolves to its target" eq "$(team_resolve_link "$RL/home/rel")" "$RLP/real/file"
+check "a chain of links resolves to the final file" eq "$(team_resolve_link "$RL/home/hop")" "$RLP/real/file"
+check "a loop fails" rc_is 1 team_resolve_link "$RL/home/loop-a"
+check "a dangling link resolves to its target path" eq "$(team_resolve_link "$RL/home/dangling")" "$RL/nowhere/gone"
+
 echo
 echo "$pass ok, $fail FAIL"
 [ "$fail" -eq 0 ]

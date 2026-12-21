@@ -303,21 +303,38 @@ kill_tree() {
   done
 }
 
+group_alive() {
+  kill -0 -- "-$1" 2>/dev/null
+}
+
+kill_group() {
+  local pgid="$1" _
+  group_alive "$pgid" || return 0
+  kill -TERM -- "-$pgid" 2>/dev/null || :
+  for _ in $(seq 1 30); do
+    group_alive "$pgid" || return 0
+    sleep 0.1
+  done
+  kill -KILL -- "-$pgid" 2>/dev/null || team_log "kill -KILL of process group $pgid failed"
+}
+
 run_bounded() {
   local secs="$1" out="$2" pid watcher rc=0 flag="$SCRATCH/timed-out"
   shift 2
   rm -f "$flag"
-  "$@" >"$out" 2>>"$LOGF" </dev/null &
+  perl -MPOSIX -e 'POSIX::setsid() != -1 or die "setsid: $!"; exec @ARGV or die "exec: $!"' -- "$@" >"$out" 2>>"$LOGF" </dev/null &
   pid=$!
   (
     sleep "$secs"
     : >"$flag"
     kill_tree "$pid"
+    kill_group "$pid"
   ) >/dev/null 2>&1 &
   watcher=$!
   wait "$pid" || rc=$?
   kill_tree "$watcher"
   wait "$watcher" || :
+  kill_group "$pid"
   if [ -e "$flag" ]; then return 124; fi
   return "$rc"
 }
@@ -651,7 +668,7 @@ gate_seatbelt() {
     FAIL_REASON="cannot write the sandbox-exec profile"
     return 1
   fi
-  GATE_SANDBOX=(perl -MPOSIX -e 'POSIX::setsid(); open STDIN, "<", "/dev/null"; exec @ARGV' -- sandbox-exec -f "$profile")
+  GATE_SANDBOX=(sandbox-exec -f "$profile")
   GATE_SANDBOX_NAME=seatbelt
 }
 
@@ -1841,11 +1858,44 @@ eng_sandbox_decide() {
   return 1
 }
 
+eng_reopen_paths() {
+  printf '%s %s' "$ENG_ALLOW_READ" "$(team_cfg '.eng_sandbox_allow_read | join(" ")')"
+}
+
+grant_below() {
+  local path="$1" grant
+  shift
+  for grant in "$@"; do
+    case "$grant" in "$path"/*) return 0 ;; esac
+  done
+  return 1
+}
+
+deny_children() {
+  local rel="$1" entry name path
+  shift
+  for entry in "$HOME/$rel"/* "$HOME/$rel"/.[!.]*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    name="${entry##*/}"
+    path="~/$rel/$name"
+    case " $* " in *" $path "* | *" $path/ "*) continue ;; esac
+    if [ -d "$entry" ] && [ ! -L "$entry" ] && grant_below "$path" "$@"; then
+      deny_children "$rel/$name" "$@"
+    elif [ -d "$entry" ]; then
+      printf 'Read(%s/**)\n' "$path"
+    else
+      printf 'Read(%s)\n' "$path"
+    fi
+  done
+}
+
 read_deny_rules() {
   local p
   for p in $TEAM_HIDE_DIRS; do
-    case "$p" in .config | .claude) continue ;; esac
-    printf 'Read(~/%s/**)\n' "$p"
+    case "$p" in
+      .config | .claude) deny_children "$p" $(eng_reopen_paths) ;;
+      *) printf 'Read(~/%s/**)\n' "$p" ;;
+    esac
   done
   for p in $TEAM_HIDE_FILES; do printf 'Read(~/%s)\n' "$p"; done
   printf 'Read(~/.claude/.credentials.json)\n'
@@ -1863,7 +1913,7 @@ eng_sandbox_json() {
   if team_is_wsl; then case "$STATE/" in /mnt/*) ;; *) hide="$hide/mnt"$'\n' ;; esac; fi
   jq -nc --arg hide "$hide" --arg cache "$(gate_cache_dir "$key")" --arg io "$(io_dir "$key")" --arg common "$common" --arg gitdir "$gitdir" \
     --arg domains "$ENG_SANDBOX_DOMAINS $(team_cfg '.eng_sandbox_domains | join(" ")')" \
-    --arg allow "$ENG_ALLOW_READ $(team_cfg '.eng_sandbox_allow_read | join(" ")')" '
+    --arg allow "$(eng_reopen_paths)" '
     def words: split(" ") | map(select(length > 0));
     ($allow | words | unique) as $reopen
     | {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false,
@@ -1875,7 +1925,7 @@ eng_sandbox_json() {
 write_settings() {
   local key="$1" wt="$2" sandbox=null reopen
   if [ "$ENG_SANDBOXED" = true ]; then sandbox="$(eng_sandbox_json "$key" "$wt")" || return 1; fi
-  reopen="$ENG_ALLOW_READ $(team_cfg '.eng_sandbox_allow_read | join(" ")')"
+  reopen="$(eng_reopen_paths)"
   jq -n --argjson deny "$DENY_RULES" --argjson sandbox "$sandbox" --arg reads "$(read_deny_rules)" --arg reopen "$reopen" '
     ($reopen | split(" ") | map(select(length > 0)) | map("Read(" + . + ")", "Read(" + . + "/**)")) as $open
     | {permissions: {deny: ($deny + (($reads | split("\n") | map(select(length > 0))) - $open))},
