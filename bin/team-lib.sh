@@ -1174,14 +1174,20 @@ team_sbpl_quote() {
 }
 
 team_seatbelt_profile() {
-  local home="$1" p
-  shift
-  printf '(version 1)\n(allow default)\n(deny file-write*)\n'
-  printf '(allow file-write* (literal "/dev/null") (literal "/dev/tty") (literal "/dev/dtracehelper") (subpath "/dev/fd")'
-  for p in "$@" /tmp /var/tmp; do
-    [ ! -d "$p" ] || printf ' (subpath "%s")' "$(team_sbpl_quote "$(team_realpath "$p")")"
+  local home="$1" scratch="$2" wt="$3" p real
+  shift 3
+  printf '(version 1)\n(deny default)\n'
+  printf '(allow process-exec* process-fork)\n(allow sysctl-read)\n(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n'
+  printf '(allow network*)\n(allow file-read*)\n'
+  printf '(deny process-exec* (literal "/bin/launchctl") (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/usr/bin/sandbox-exec"))\n'
+  printf '(allow file-write* (literal "/dev/null") (literal "/dev/dtracehelper"))\n'
+  printf '(deny file-read* file-write* (subpath "%s"))\n' "$(team_sbpl_quote "$(team_realpath "$scratch")")"
+  for p in "$wt" "$@"; do
+    real="$(team_sbpl_quote "$(team_realpath "$p")")"
+    printf '(allow file-read* file-write* (subpath "%s"))\n' "$real"
   done
-  printf ')\n'
+  real="$(team_sbpl_quote "$(team_realpath "$wt")")"
+  printf '(deny file-write* (subpath "%s/.git") (literal "%s/.git"))\n' "$real" "$real"
   for p in $TEAM_HIDE_DIRS; do
     [ ! -d "$home/$p" ] || printf '(deny file-read* file-write* (subpath "%s"))\n' "$(team_sbpl_quote "$(team_realpath "$home/$p")")"
   done

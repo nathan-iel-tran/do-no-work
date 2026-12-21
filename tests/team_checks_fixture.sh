@@ -240,10 +240,11 @@ PATH=/usr/bin:/bin exec uname "$@"
 UNAME
   cat >"$FAKEBIN/sandbox-exec" <<'SBX'
 #!/bin/bash
-if [ ! -f "$TMPDIR/sbx.on" ]; then echo "sandbox-exec: sandbox_apply: Operation not permitted" >&2; exit 71; fi
-printf '%s\n' "$*" >>"$TMPDIR/sbx.calls"
+D="$(cat "$(dirname "$0")/bwrap.dir")"
+if [ ! -f "$D/sbx.on" ]; then echo "sandbox-exec: sandbox_apply: Operation not permitted" >&2; exit 71; fi
+printf '%s\n' "$*" >>"$D/sbx.calls"
 case "${1:-}" in
-  -f) cp "$2" "$TMPDIR/sbx.profile"; shift 2 ;;
+  -f) cp "$2" "$D/sbx.profile"; shift 2 ;;
   -p) shift 2 ;;
 esac
 exec "$@"

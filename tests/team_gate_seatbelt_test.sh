@@ -25,23 +25,37 @@ export FAKE_COMMIT_FILE="$OK_FILE"
 : >"$TMPDIR/sbx.on"
 fx_run
 prof="$(cat "$TMPDIR/sbx.profile")"
+writes="$(grep '(allow file-read\* file-write\*' <<<"$prof")"
 check "macos: the run passes" eq "$(rec $KEY '.status')" pr
 check "macos: recorded as seatbelt" eq "$(rec $KEY '.checks.sandbox')" seatbelt
 check "macos: the check ran through it" has "$(clog)" inside
 check "macos: sandbox-exec was given a profile file" has "$(cat "$TMPDIR/sbx.calls")" '-f '
-check "macos: everything else is allowed by default" has "$prof" '(allow default)'
-check "macos: writes are denied by default" has "$prof" '(deny file-write*)'
-check "macos: the worktree is writable" has "$prof" "(subpath \"$(phys "$(wt1)")\")"
-check "macos: the scratch home is writable" bash -c 'grep -Eq "subpath \"$1/[^\"/]+/home\"" <<<"$2"' _ "$(phys "$TMPDIR")" "$prof"
-check "macos: the run's cache is writable" has "$prof" "(subpath \"$(phys "$(cachedir)")\")"
-check "macos: the temporary directory is writable" has "$prof" "(subpath \"$(phys "$TMPDIR")\")"
+check "macos: nothing is allowed by default" has "$prof" '(deny default)'
+check "macos: no allow default anywhere" lacks "$prof" '(allow default)'
+check "macos: no mach-lookup, so launchctl and open have no service to reach" lacks "$prof" 'mach-lookup'
+check "macos: no file-ioctl" lacks "$prof" 'ioctl'
+check "macos: /dev/tty is never writable" lacks "$prof" '/dev/tty'
+for b in launchctl open osascript; do
+  check "macos: exec of $b is denied" bash -c 'grep "(deny process-exec\*" <<<"$1" | grep -q "/$2\""' _ "$prof" "$b"
+done
+check "macos: the worktree is writable" has "$writes" "(subpath \"$(phys "$(wt1)")\")"
+check "macos: the scratch home is writable" bash -c 'grep -Eq "subpath \"$1/team-dispatch[^\"/]*/home\"" <<<"$2"' _ "$(phys "$TMPDIR")" "$writes"
+check "macos: the per-run temporary directory is writable" bash -c 'grep -Eq "subpath \"$1/team-dispatch[^\"/]*/tmp\"" <<<"$2"' _ "$(phys "$TMPDIR")" "$writes"
+check "macos: the run's cache is writable" has "$writes" "(subpath \"$(phys "$(cachedir)")\")"
+check "macos: exactly four writable trees" eq "$(grep -c . <<<"$writes")" 4
+check "macos: /tmp is not writable" lacks "$prof" '"/private/tmp'
+check "macos: /var/tmp is not writable" lacks "$prof" '"/private/var/tmp'
+check "macos: the shared temporary directory is not writable" lacks "$writes" "(subpath \"$(phys "$TMPDIR")\")"
+check "macos: the dispatcher scratch directory is denied" bash -c 'grep -Eq "^\(deny file-read\* file-write\* \(subpath \"$1/team-dispatch[^\"/]*\"\)\)$" <<<"$2"' _ "$(phys "$TMPDIR")" "$prof"
+check "macos: the worktree .git is denied for writes" has "$prof" "(deny file-write* (subpath \"$(phys "$(wt1)")/.git\") (literal \"$(phys "$(wt1)")/.git\"))"
 for d in .docker .kube .aws .ssh .gnupg .password-store .config .claude .local/share/keyrings; do
   check "macos: ~/$d is denied for reads and writes" has "$prof" "(deny file-read* file-write* (subpath \"$(phys "$T/home/$d")\"))"
 done
 for f in .netrc .git-credentials .npmrc .pypirc; do
   check "macos: ~/$f is denied for reads and writes" has "$prof" "(deny file-read* file-write* (literal \"$(phys "$T/home")/$f\"))"
 done
-check "macos: the denials come after the write allowance, so they win" bash -c 'a="$(grep -n "(allow file-write\*" <<<"$1" | head -1 | cut -d: -f1)"; d="$(grep -n "(deny file-read\*" <<<"$1" | head -1 | cut -d: -f1)"; [ "$a" -lt "$d" ]' _ "$prof"
+check "macos: the home and temporary allowances come after the scratch denial" bash -c 'd="$(grep -n "^(deny file-read\* file-write\* (subpath \".*/team-dispatch" <<<"$1" | head -1 | cut -d: -f1)"; a="$(grep -n "/home\"))$" <<<"$1" | head -1 | cut -d: -f1)"; [ "$d" -lt "$a" ]' _ "$prof"
+check "macos: the hidden-path denials come last so they win" bash -c 'a="$(grep -n "^(allow file-read\* file-write\*" <<<"$1" | tail -1 | cut -d: -f1)"; d="$(grep -n "^(deny file-read\* file-write\* (subpath \".*/.ssh" <<<"$1" | head -1 | cut -d: -f1)"; [ "$a" -lt "$d" ]' _ "$prof"
 unset FAKE_COMMIT_FILE
 
 echo "-- macOS: paths that do not exist are not listed"

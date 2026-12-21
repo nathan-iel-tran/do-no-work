@@ -227,7 +227,11 @@ After a run ends with result `pr` and the Lessons check passes, `team-dispatch` 
 
 #### Scenario: Seatbelt on macOS
 - **WHEN** the host is macOS and `sandbox-exec` works
-- **THEN** the checks run under `sandbox-exec -f <profile>`, the profile denies writes outside the worktree, the scratch home, the run's cache and the temporary directories, denies reads and writes of each existing credential path, and the record says `sandbox` `seatbelt`
+- **THEN** the checks run in a new session with stdin `/dev/null` under `sandbox-exec -f <profile>`; the profile starts from `(deny default)` with no `mach-lookup` and no `file-ioctl`, denies exec of `launchctl`, `open` and `osascript`, allows writes only to `/dev/null` and to the real paths of the worktree, the scratch home, the run's cache and the per-run `TMPDIR` (not `/private/tmp`, `/private/var/tmp` or the shared per-user temporary directory, and never `/dev/tty`), denies the dispatcher's scratch directory except those, denies writes to the worktree's `.git`, denies reads and writes of each existing credential path, and the record says `sandbox` `seatbelt`
+
+#### Scenario: A check cannot escape the macOS sandbox
+- **WHEN** a check running under the macOS profile tries `launchctl submit`, `open`, `osascript`, a hard link or a symlink write to a file outside the writable trees, a write to `/private/tmp` or the shared per-user temporary directory, or a write to the worktree's `.git`
+- **THEN** each fails and no launchd job is created
 
 #### Scenario: No sandbox fails closed
 - **WHEN** no sandbox works and `allow_unsandboxed_checks` is not set
