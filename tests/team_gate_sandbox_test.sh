@@ -64,10 +64,11 @@ echo "-- macOS: no sandbox, the gate fails closed and PR code never runs"
 strict_env
 : >"$TMPDIR/uname.darwin"
 team_json '{"checks":[{"name":"mark","run":"touch '"$T"'/pr-code-ran"}]}'
-export FAKE_COMMIT_FILE="$OK_FILE"
+export FAKE_COMMIT_FILE="$OK_FILE" FAKE_DROP_SANDBOX=1
+: >"$TMPDIR/sbx.on"
 fx_run
 check "darwin: the run is blocked" eq "$(rec $KEY '.status')" blocked
-check "darwin: the reason says no sandbox on Darwin" has "$(rec $KEY '.reason')" 'no sandbox (no sandbox is supported on Darwin)'
+check "darwin: the reason says sandbox-exec is not usable" has "$(rec $KEY '.reason')" 'no sandbox (sandbox-exec is not usable'
 check "darwin: the PR code never ran" test ! -e "$T/pr-code-ran"
 check "darwin: no check result is recorded" eq "$(rec $KEY '.checks.results | length')" 0
 check "darwin: no bwrap was started" test ! -e "$TMPDIR/bwrap.calls"

@@ -125,8 +125,8 @@ echo "-- the probe"
 . "$REPO/bin/team-lib.sh"
 bare="$TMP/bare"
 mkdir -p "$bare"
-for tool in uname tr cut true; do ln -sf "$(type -P "$tool")" "$bare/$tool"; done
-cp "$FAKEBIN/bwrap" "$bare/bwrap"
+for tool in tr cut true mktemp mkdir rm dirname cat; do ln -sf "$(type -P "$tool")" "$bare/$tool"; done
+cp "$FAKEBIN/bwrap" "$FAKEBIN/bwrap.dir" "$FAKEBIN/uname" "$bare/"
 export TMPDIR="$TMP"
 : >"$TMP/bwrap.on"
 TEAM_SANDBOX_KIND=""
