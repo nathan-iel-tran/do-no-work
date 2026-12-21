@@ -1,12 +1,13 @@
 #!/bin/bash
 # shellcheck disable=SC2016 # jq programs: the dollar variables belong to jq
+# shellcheck disable=SC2034 # the TEAM_* variables are read by team-dispatch, which sources this file
 
 TEAM_EXIT_FENCE_COLLISION=4
 _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"team_identity":null,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"eng_sandbox_domains":[],"eng_sandbox_allow_read":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"team_identity":null,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -64,6 +65,9 @@ def security_problems:
     bad("librarian_at"; type == "string" and test("^([01][0-9]|2[0-3]):[0-5][0-9]$"); "must be a HH:MM time"),
     bad("eng_allowed_tools"; strs and all(.[]; length > 0); "must be an array of non-empty strings"),
     bad("eng_env"; strs and all(.[]; test("^[A-Za-z_][A-Za-z0-9_]*\\*?$")); "must be an array of environment variable names, each with an optional trailing *"),
+    bad("allow_unsandboxed_checks"; type == "boolean"; "must be true or false"),
+    bad("eng_sandbox_domains"; strs and all(.[]; test("^(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$")); "must be an array of host names, each with an optional leading *."),
+    bad("eng_sandbox_allow_read"; strs and all(.[]; test("^(~/|/)\\S+$")); "must be an array of paths starting with ~/ or /, without whitespace"),
     bad("memory_index"; type == "string"; "must be a string"),
     bad("daily_log"; type == "string"; "must be a string"),
     bad("reindex_command"; type == "string"; "must be a string"),
@@ -917,7 +921,8 @@ def check_problems($deny; $i):
     ref($i) as $r
     | (keys_unsorted[] as $k | select(listed(["name","run","timeout"]; $k) | not) | "\($r): unknown key \"\($k)\""),
       (if (.name | type) != "string" or (.name | test("^[a-z0-9][a-z0-9_-]{0,31}$") | not) then "\($r): name must match ^[a-z0-9][a-z0-9_-]{0,31}$"
-       elif .name == "comments" then "\($r): the name comments is reserved for the built-in comment check" else empty end),
+       elif .name == "comments" then "\($r): the name comments is reserved for the built-in comment check"
+       elif .name == "pre-commit" then "\($r): the name pre-commit is reserved for the built-in pre-commit re-run" else empty end),
       run_problems($r; $deny),
       (if has("timeout") and ((.timeout | type) != "number" or .timeout != (.timeout | floor) or .timeout < 1 or .timeout > 3600) then "\($r): timeout must be an integer from 1 to 3600 seconds" else empty end)
   end;
@@ -929,7 +934,7 @@ def list_problems($deny):
     | (range(0; length) as $i | $cs[$i] | check_problems($deny; $i)),
       ([.[] | select(type == "object") | .name | strings] | group_by(.)[] | select(length > 1) | "duplicate check name \(.[0])")
   end;
-def env_denied: ascii_upcase | test("TOKEN|SECRET|KEY|PASSWORD|PASSWD|CREDENTIAL|^AWS_|^SSH_|^GH_|^GITHUB_|^ANTHROPIC_|^CLAUDE|^GIT_|^LD_|^DYLD_|^BASH_|^NPM_CONFIG_|^(HOME|PATH|IFS|ENV|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND|CDPATH|GLOBIGNORE)$");
+def env_denied: ascii_upcase | test("TOKEN|SECRET|KEY|PASSWORD|PASSWD|CREDENTIAL|^AWS_|^SSH_|^GH_|^GITHUB_|^ANTHROPIC_|^CLAUDE|^GIT_|^LD_|^DYLD_|^BASH_|^XDG_|^NPM_CONFIG_|^(HOME|PATH|IFS|ENV|SHELLOPTS|BASHOPTS|PS4|PROMPT_COMMAND|CDPATH|GLOBIGNORE)$");
 def env_problems:
   if type != "array" then "env must be an array"
   elif length > 20 then "at most 20 env names"
@@ -1143,6 +1148,179 @@ team_denials_hint() {
   else
     printf '%s\nNo allow rule is suggested: the commands match a hard deny, cannot be derived or are already allowed.\n' "$listed"
   fi
+}
+
+TEAM_HIDE_FILES='.netrc .git-credentials .npmrc .pypirc .Xauthority'
+TEAM_HIDE_DIRS='.docker .kube .aws .ssh .gnupg .password-store .config .claude .local/share/keyrings'
+TEAM_SEATBELT_SCRATCH=""
+TEAM_SANDBOX_KIND=""
+TEAM_SANDBOX_WHY=""
+TEAM_CLAUDE_SANDBOX_WHY=""
+
+team_is_wsl() {
+  [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ]
+}
+
+team_realpath() {
+  if [ -d "$1" ]; then
+    (cd -P "$1" && pwd -P)
+  else
+    local parent
+    parent="$(cd -P "$(dirname "$1")" && pwd -P)" || return 1
+    printf '%s/%s' "$parent" "$(basename "$1")"
+  fi
+}
+
+team_resolve_link() {
+  local p="$1" hops=0 target
+  while [ -L "$p" ]; do
+    hops=$((hops + 1))
+    [ "$hops" -le 40 ] || return 1
+    target="$(readlink "$p")" || return 1
+    case "$target" in
+      /*) p="$target" ;;
+      *) p="$(dirname "$p")/$target" ;;
+    esac
+  done
+  team_realpath "$p" 2>/dev/null || printf '%s' "$p"
+}
+
+team_sbpl_quote() {
+  local v="${1//\\/\\\\}"
+  printf '%s' "${v//\"/\\\"}"
+}
+
+team_seatbelt_deny() {
+  printf '(deny file-read* file-write* (%s "%s"))\n' "$1" "$(team_sbpl_quote "$2")"
+}
+
+team_seatbelt_hide_path() {
+  local path="$1" depth="$2" real item list
+  [ "$depth" -le 8 ] || return 1
+  real="$(team_resolve_link "$path")" || return 1
+  if [ -L "$path" ]; then
+    item="$(team_realpath "$path")" || return 1
+    team_seatbelt_deny literal "$item"
+  fi
+  if [ ! -d "$real" ]; then
+    team_seatbelt_deny literal "$real"
+    return 0
+  fi
+  team_seatbelt_deny subpath "$real"
+  list="$(mktemp "$TEAM_SEATBELT_SCRATCH/links.XXXXXX")" || return 1
+  if ! find "$real" -type l -print0 >"$list"; then
+    : >"$list"
+    return 1
+  fi
+  while IFS= read -r -d '' item; do
+    team_seatbelt_hide_path "$item" $((depth + 1)) || return 1
+  done <"$list"
+  : >"$list"
+}
+
+team_seatbelt_profile() {
+  local home="$1" scratch="$2" wt="$3" p real
+  shift 3
+  TEAM_SEATBELT_SCRATCH="$scratch"
+  printf '(version 1)\n(deny default)\n'
+  printf '(allow process-exec* process-fork)\n(allow sysctl-read)\n(allow signal (target same-sandbox))\n(allow process-info* (target same-sandbox))\n'
+  printf '(allow network*)\n(deny network-outbound (remote unix-socket))\n'
+  printf '(allow network-outbound (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))\n'
+  printf '(allow mach-lookup (global-name "com.apple.trustd") (global-name "com.apple.trustd.agent"))\n'
+  printf '(allow file-read*)\n'
+  printf '(deny process-exec* (literal "/bin/launchctl") (literal "/usr/bin/open") (literal "/usr/bin/osascript") (literal "/usr/bin/sandbox-exec"))\n'
+  printf '(allow file-write* (literal "/dev/null") (literal "/dev/dtracehelper"))\n'
+  real="$(team_realpath "$scratch")" || return 1
+  team_seatbelt_deny subpath "$real"
+  for p in "$wt" "$@"; do
+    real="$(team_realpath "$p")" || return 1
+    printf '(allow file-read* file-write* (subpath "%s"))\n' "$(team_sbpl_quote "$real")"
+    printf '(allow network-outbound (remote unix-socket (subpath "%s")))\n' "$(team_sbpl_quote "$real")"
+  done
+  real="$(team_sbpl_quote "$(team_realpath "$wt")")"
+  printf '(deny file-write* (subpath "%s/.git") (literal "%s/.git"))\n' "$real" "$real"
+  for p in $TEAM_HIDE_DIRS; do
+    [ ! -d "$home/$p" ] || team_seatbelt_hide_path "$home/$p" 0 || return 1
+  done
+  for p in $TEAM_HIDE_FILES; do
+    [ ! -e "$home/$p" ] && [ ! -L "$home/$p" ] || team_seatbelt_hide_path "$home/$p" 0 || return 1
+  done
+}
+
+team_claude_sandbox_probe() {
+  [ -n "$TEAM_SANDBOX_KIND" ] || team_sandbox_probe
+  TEAM_CLAUDE_SANDBOX_WHY="$TEAM_SANDBOX_WHY"
+  case "$TEAM_SANDBOX_KIND" in
+    seatbelt) return 0 ;;
+    bwrap)
+      command -v socat >/dev/null 2>&1 && return 0
+      TEAM_CLAUDE_SANDBOX_WHY="socat is not installed, and Claude Code's sandbox needs bubblewrap and socat"
+      return 1
+      ;;
+  esac
+  return 1
+}
+
+team_bwrap_argv() {
+  local wt="$1" home="$2" cache="$3" tmp="$4" scratch="$5" state="$6" d f
+  TEAM_BWRAP_ARGV=(--ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-ipc --die-with-parent --new-session --tmpfs /run)
+  for d in /var/run /tmp /var/tmp; do
+    [ -d "$d" ] && [ ! -L "$d" ] || continue
+    TEAM_BWRAP_ARGV+=(--tmpfs "$d")
+  done
+  [ ! -d "$state" ] || TEAM_BWRAP_ARGV+=(--ro-bind "$state" "$state")
+  TEAM_BWRAP_ARGV+=(--tmpfs "$scratch")
+  for d in $TEAM_HIDE_DIRS; do
+    [ ! -d "$HOME/$d" ] || TEAM_BWRAP_ARGV+=(--tmpfs "$HOME/$d")
+  done
+  for f in $TEAM_HIDE_FILES; do
+    [ ! -f "$HOME/$f" ] || TEAM_BWRAP_ARGV+=(--ro-bind /dev/null "$HOME/$f")
+  done
+  if team_is_wsl && [ -d /mnt ]; then
+    case "$wt/" in /mnt/*) ;; *) TEAM_BWRAP_ARGV+=(--tmpfs /mnt) ;; esac
+  fi
+  for d in "$wt" "$home" "$cache" "$tmp"; do
+    [ ! -d "$d" ] || TEAM_BWRAP_ARGV+=(--bind "$d" "$d")
+  done
+}
+
+team_sandbox_probe() {
+  local msg dir
+  TEAM_SANDBOX_KIND=none
+  TEAM_SANDBOX_WHY=""
+  case "$(uname -s)" in
+    Linux)
+      if ! command -v bwrap >/dev/null 2>&1; then
+        TEAM_SANDBOX_WHY="bwrap is not installed"
+        return 0
+      fi
+      dir="$(mktemp -d "${TMPDIR:-/tmp}/team-probe.XXXXXX")" || {
+        TEAM_SANDBOX_WHY="cannot create a probe directory"
+        return 0
+      }
+      mkdir "$dir/wt" "$dir/home" "$dir/cache" "$dir/tmp" "$dir/state"
+      team_bwrap_argv "$dir/wt" "$dir/home" "$dir/cache" "$dir/tmp" "$dir" "$dir/state"
+      if ! msg="$(bwrap "${TEAM_BWRAP_ARGV[@]}" -- true 2>&1)"; then
+        rm -rf "$dir"
+        TEAM_SANDBOX_WHY="bwrap is not usable: $(printf '%s' "$msg" | tr '\n\r\t' '   ' | cut -c1-200)"
+        return 0
+      fi
+      rm -rf "$dir"
+      TEAM_SANDBOX_KIND=bwrap
+      ;;
+    Darwin)
+      if ! command -v sandbox-exec >/dev/null 2>&1; then
+        TEAM_SANDBOX_WHY="sandbox-exec is not installed"
+        return 0
+      fi
+      if ! msg="$(sandbox-exec -p '(version 1)(allow default)' /usr/bin/true 2>&1)"; then
+        TEAM_SANDBOX_WHY="sandbox-exec is not usable: $(printf '%s' "$msg" | tr '\n\r\t' '   ' | cut -c1-200)"
+        return 0
+      fi
+      TEAM_SANDBOX_KIND=seatbelt
+      ;;
+    *) TEAM_SANDBOX_WHY="no sandbox is supported on $(uname -s)" ;;
+  esac
 }
 
 _team_env_match() {

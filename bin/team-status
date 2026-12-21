@@ -141,7 +141,8 @@ def chief_counts:
   | if ($e | length) == 0 then ""
     else " answered=\([$e[] | select(.outcome == "answered")] | length) escalated=\([$e[] | select(.outcome == "escalated")] | length)" end;
 def role_tag: if (.role // "eng") == "eng" then "" else "role=\(.role | tostring | clean) " end;
-def counts: role_tag + "runs=\(.runs // 0)" + (if asked > 0 then " questions=\(asked)" else "" end) + (if denied > 0 then " denied=\(denied)" else "" end) + chief_counts;
+def gate: (.checks // null) | if type == "object" and ((.status // "") | type) == "string" and .status != "" then .status | clean else "" end;
+def counts: role_tag + "runs=\(.runs // 0)" + (if asked > 0 then " questions=\(asked)" else "" end) + (if denied > 0 then " denied=\(denied)" else "" end) + (if gate != "" then " checks=\(gate)" else "" end) + chief_counts;
 def detail:
   (if .status == "failed" or .status == "blocked" then [.reason, .pr]
     elif .status == "question" or .status == "answered" then [.question, .reason]

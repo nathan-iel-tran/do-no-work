@@ -7,3 +7,4 @@ __pycache__/
 .claude/HANDOFF.md
 .claude/worktrees/
 .claude/opsx
+.test-tmp/

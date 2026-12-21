@@ -26,6 +26,19 @@ DIFF_LIMIT_BYTES=300000
 export GIT_NO_REPLACE_OBJECTS=1
 GIT_HARD=(-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.sshCommand=ssh -c core.alternateRefsCommand=)
 GIT_HARD_ENV=(GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_COUNT=4 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null GIT_CONFIG_KEY_2=core.sshCommand GIT_CONFIG_VALUE_2=ssh GIT_CONFIG_KEY_3=core.alternateRefsCommand GIT_CONFIG_VALUE_3=)
+COMMENT_CHECK_REPO='nathan-iel-tran/.github'
+COMMENT_CHECK_REF='31d67eda2898d85b9c94afdd310cb2d1dc2864f8'
+COMMENT_CHECK_FILES='check-comments.sh comment-scan.awk'
+COMMENT_CHECK_SECS=300
+GATE_TAIL_LINES=40
+GATE_TAIL_BYTES=3000
+GATE_KEEP_BYTES=262144
+PRECOMMIT_SECS=900
+GATE_RUNNER='wt="$1"; cmd="$2"; rcf="$3"; cap="$4"; shift 4; cd "$wt" || exit 66; { "$@" bash -c "$cmd" 2>&1; echo "$?" >"$rcf"; } | tail -c "$cap"; rc="$(cat "$rcf" 2>/dev/null)"; exit "${rc:-70}"'
+ENG_SANDBOX_DOMAINS='github.com api.github.com codeload.github.com objects.githubusercontent.com raw.githubusercontent.com registry.npmjs.org pypi.org files.pythonhosted.org proxy.golang.org sum.golang.org crates.io static.crates.io index.crates.io'
+# shellcheck disable=SC2088 # these are literal ~/ paths for the Claude Code settings file, which expands them
+ENG_ALLOW_READ='~/.config/gh ~/.config/git'
+ENG_SANDBOXED=false
 QUESTION_CAP=2
 QUESTION_MAX_BYTES=4000
 CHIEF_ANSWER_MAX_BYTES=4000
@@ -105,6 +118,12 @@ GH_OUT=""
 GH_ERR=""
 GIT_ERR=""
 LOGF=""
+CHECKER_DIR=""
+GATE_RESULTS="[]"
+GATE_HEAD=""
+GATE_TRUNCATED=false
+GATE_SANDBOX=()
+GATE_SANDBOX_NAME=""
 
 usage() {
   cat <<'USAGE'
@@ -284,21 +303,38 @@ kill_tree() {
   done
 }
 
+group_alive() {
+  kill -0 -- "-$1" 2>/dev/null
+}
+
+kill_group() {
+  local pgid="$1" _
+  group_alive "$pgid" || return 0
+  kill -TERM -- "-$pgid" 2>/dev/null || :
+  for _ in $(seq 1 30); do
+    group_alive "$pgid" || return 0
+    sleep 0.1
+  done
+  kill -KILL -- "-$pgid" 2>/dev/null || team_log "kill -KILL of process group $pgid failed"
+}
+
 run_bounded() {
   local secs="$1" out="$2" pid watcher rc=0 flag="$SCRATCH/timed-out"
   shift 2
   rm -f "$flag"
-  "$@" >"$out" 2>>"$LOGF" </dev/null &
+  perl -MPOSIX -e 'POSIX::setsid() != -1 or die "setsid: $!"; exec @ARGV or die "exec: $!"' -- "$@" >"$out" 2>>"$LOGF" </dev/null &
   pid=$!
   (
     sleep "$secs"
     : >"$flag"
     kill_tree "$pid"
+    kill_group "$pid"
   ) >/dev/null 2>&1 &
   watcher=$!
   wait "$pid" || rc=$?
   kill_tree "$watcher"
   wait "$watcher" || :
+  kill_group "$pid"
   if [ -e "$flag" ]; then return 124; fi
   return "$rc"
 }
@@ -328,7 +364,7 @@ rec_get() {
 begin_record() {
   local key="$1" repo="$2" n="$3" wt="$4" mode="$5"
   team_record "$key" '. + {repo: $r, issue: $n, status: "running", runs: ((.runs // 0) + 1), started: $s, ended: null, pr: "", reason: "", worktree: $w}
-      | del(.question, .question_comment, .answer_comment, .answer_text)
+      | del(.question, .question_comment, .answer_comment, .answer_text, .checks)
       | .questions = (if $mode == "new" then 0 else (.questions // 0) end)
       | (if $mode == "new" then del(.chief_log) else . end)' \
     --arg r "$repo" --argjson n "$n" --arg s "$(now)" --arg w "$wt" --arg mode "$mode"
@@ -490,7 +526,7 @@ proof_need() {
     elif .roles[$r].proof == "screenshots" then "yes" else "no" end' <<<"$TEAM_CFG"
 }
 
-proof_gate() {
+role_proof_gate() {
   local key="$1" repo="$2" role need rc
   role="$(rec_get "$key" '.role // "eng"')" || {
     err "$key: cannot read the run role"
@@ -529,9 +565,337 @@ finalize_pr() {
     1) conclude "$key" failed "missing lessons"; return ;;
     *) conclude "$key" failed "$FAIL_REASON"; return ;;
   esac
-  proof_gate "$key" "$repo" || return 0
+  role_proof_gate "$key" "$repo" || return 0
+  proof_gate "$key" "$wt" "$url" || return 0
   conclude "$key" pr "" "$url"
   review_pr "$key" "$repo" "$url" "$wt" || true
+}
+
+fetch_comment_checker() {
+  local dir="$STATE/comment-check/$COMMENT_CHECK_REF" f
+  CHECKER_DIR="$dir"
+  if [ -s "$dir/check-comments.sh" ] && [ -s "$dir/comment-scan.awk" ]; then return 0; fi
+  mkdir -p "$dir" || { FAIL_REASON="comment check unavailable: cannot create $dir"; return 1; }
+  for f in $COMMENT_CHECK_FILES; do
+    if ! gh_run api -H 'Accept: application/vnd.github.raw+json' "repos/$COMMENT_CHECK_REPO/contents/scripts/$f?ref=$COMMENT_CHECK_REF"; then
+      FAIL_REASON="comment check unavailable: cannot fetch $f at $COMMENT_CHECK_REF: $GH_ERR"
+      return 1
+    fi
+    if [ -z "$GH_OUT" ] || ! printf '%s\n' "$GH_OUT" >"$dir/$f.tmp" || ! mv "$dir/$f.tmp" "$dir/$f"; then
+      FAIL_REASON="comment check unavailable: cannot store $f"
+      return 1
+    fi
+  done
+}
+
+fence_for() {
+  awk '{ while (match($0, /`+/)) { if (RLENGTH > m) m = RLENGTH; $0 = substr($0, RSTART + RLENGTH) } }
+    END { n = m < 3 ? 3 : m + 1; s = ""; for (i = 0; i < n; i++) s = s "`"; print s }' "$1"
+}
+
+gate_section() {
+  local title="$1" body_file="$2" tail_file="$SCRATCH/gate-tail.txt" fence
+  tail -n "$GATE_TAIL_LINES" "$body_file" | tail -c "$GATE_TAIL_BYTES" | tr -d '\000-\010\013\014\016-\037\177' >"$tail_file"
+  fence="$(fence_for "$tail_file")"
+  {
+    printf '### %s\n\n%s\n' "$title" "$fence"
+    cat "$tail_file"
+    printf '\n%s\n\n' "$fence"
+  } >>"$SCRATCH/gate-comment.md"
+}
+
+gate_result() {
+  local name="$1" status="$2" code="$3" truncated="$4"
+  GATE_RESULTS="$(jq -c --arg n "$name" --arg s "$status" --arg c "$code" --argjson t "$truncated" \
+    '. + [{name: $n, status: $s, exit: (if $c == "" then null else ($c | tonumber) end), truncated: $t}]' <<<"$GATE_RESULTS")"
+}
+
+gate_trim_output() {
+  local out="$1" size
+  GATE_TRUNCATED=false
+  size="$(wc -c <"$out" | tr -d ' ')"
+  [ "$size" -gt "$GATE_KEEP_BYTES" ] || return 0
+  GATE_TRUNCATED=true
+  tail -c "$GATE_KEEP_BYTES" "$out" >"$out.trim" && mv "$out.trim" "$out"
+}
+
+gate_finish_check() {
+  local key="$1" name="$2" status="$3" code="$4" detail="$5" out="$6"
+  gate_trim_output "$out"
+  gate_result "$name" "$status" "$code" "$GATE_TRUNCATED"
+  {
+    printf '== %s (%s)\n' "$name" "$detail"
+    if [ "$GATE_TRUNCATED" = true ]; then
+      printf '[output truncated: the first bytes were dropped, the last %s bytes are kept]\n' "$GATE_KEEP_BYTES"
+    fi
+    cat "$out"
+  } >>"$RUNS/$key.checks.log"
+  [ "$status" = pass ] || gate_section "$name ($detail)" "$out"
+}
+
+gate_cache_dir() {
+  printf '%s/cache/%s' "$STATE" "$1"
+}
+
+cache_env_add() {
+  local cache
+  cache="$(gate_cache_dir "$1")"
+  mkdir -p "$cache" || return 1
+  TEAM_ENV+=("GOMODCACHE=$cache/gomod" "GOCACHE=$cache/gobuild" "npm_config_cache=$cache/npm" "UV_CACHE_DIR=$cache/uv"
+    "PIP_CACHE_DIR=$cache/pip" "PRE_COMMIT_HOME=$cache/pre-commit" "CARGO_HOME=$cache/cargo" "XDG_CACHE_HOME=$cache/xdg")
+  if [ -d "$HOME/.rustup" ]; then TEAM_ENV+=("RUSTUP_HOME=$HOME/.rustup"); fi
+}
+
+gate_env() {
+  local key="$1" wt="$2" home="$SCRATCH/home" names
+  mkdir -p "$home" "$SCRATCH/tmp" || { FAIL_REASON="cannot create the scratch home"; return 1; }
+  names="$(jq -r '.env | join(" ")' "$RUNS/$key.declared")" || { FAIL_REASON="cannot read the stored env names"; return 1; }
+  team_env_collect "$home" "$names"
+  cache_env_add "$key" || { FAIL_REASON="cannot create the cache directory"; return 1; }
+  TEAM_ENV+=("TMPDIR=$SCRATCH/tmp" "${GIT_HARD_ENV[@]}")
+}
+
+gate_bwrap() {
+  local key="$1" wt="$2"
+  team_bwrap_argv "$wt" "$SCRATCH/home" "$(gate_cache_dir "$key")" "$SCRATCH/tmp" "$SCRATCH" "$STATE"
+  GATE_SANDBOX=(bwrap "${TEAM_BWRAP_ARGV[@]}" --)
+  GATE_SANDBOX_NAME=bwrap
+}
+
+gate_seatbelt() {
+  local key="$1" wt="$2" profile="$SCRATCH/gate.sb"
+  if ! team_seatbelt_profile "$HOME" "$SCRATCH" "$wt" "$SCRATCH/home" "$(gate_cache_dir "$key")" "$SCRATCH/tmp" >"$profile"; then
+    FAIL_REASON="cannot write the sandbox-exec profile"
+    return 1
+  fi
+  GATE_SANDBOX=(sandbox-exec -f "$profile")
+  GATE_SANDBOX_NAME=seatbelt
+}
+
+gate_sandbox() {
+  local key="$1" wt="$2"
+  GATE_SANDBOX=()
+  GATE_SANDBOX_NAME=none
+  [ -n "$TEAM_SANDBOX_KIND" ] || team_sandbox_probe
+  case "$TEAM_SANDBOX_KIND" in
+    bwrap) gate_bwrap "$key" "$wt"; return 0 ;;
+    seatbelt) gate_seatbelt "$key" "$wt"; return ;;
+  esac
+  if [ "$(team_cfg '.allow_unsandboxed_checks')" = true ]; then
+    team_log "no sandbox ($TEAM_SANDBOX_WHY): the checks run unsandboxed because allow_unsandboxed_checks is set"
+    return 0
+  fi
+  FAIL_REASON="no sandbox ($TEAM_SANDBOX_WHY): install bubblewrap (Linux, WSL2), or set allow_unsandboxed_checks to true in the owner config to run the PR's checks unsandboxed"
+  return 1
+}
+
+run_gate_check() {
+  local key="$1" wt="$2" name="$3" secs="$4" cmd="$5" out="$SCRATCH/check.out" rcf="$SCRATCH/check.rc" rc=0 started
+  started="$(date +%s)"
+  : >"$rcf"
+  run_bounded "$secs" "$out" bash -c "$GATE_RUNNER" team-check "$wt" "$cmd" "$rcf" "$((GATE_KEEP_BYTES + 1))" \
+    env -i "${TEAM_ENV[@]}" ${GATE_PIN[@]+"${GATE_PIN[@]}"} ${GATE_SANDBOX[@]+"${GATE_SANDBOX[@]}"} || rc=$?
+  case "$rc" in
+    0) gate_finish_check "$key" "$name" pass 0 "exit 0, $(($(date +%s) - started))s" "$out" ;;
+    124) gate_finish_check "$key" "$name" timeout "" "timeout after ${secs}s" "$out" ;;
+    *) gate_finish_check "$key" "$name" fail "$rc" "exit $rc" "$out" ;;
+  esac
+}
+
+run_declared_checks() {
+  local key="$1" wt="$2" name secs cmd
+  while IFS=$'\t' read -r name secs cmd; do
+    [ -z "$name" ] || run_gate_check "$key" "$wt" "$name" "$secs" "$cmd"
+  done <<<"$(jq -r '.checks[] | [.name, ((.timeout // 900) | tostring), .run] | join("\t")' "$RUNS/$key.declared")"
+}
+
+run_pinned_check() {
+  local wt="$2"
+  GATE_PIN=("GIT_DIR=$GATE_GITDIR" "GIT_WORK_TREE=$wt")
+  run_gate_check "$@"
+  GATE_PIN=()
+}
+
+run_precommit_check() {
+  local key="$1" wt="$2" base cfg="$RUNS/$1.pre-commit-config.yaml" out="$SCRATCH/check.out"
+  [ "$(jq -r '.precommit' "$RUNS/$key.declared")" = true ] || return 0
+  if ! base="$(gate_git "$wt" merge-base "$DEFAULT_SHA" HEAD 2>"$SCRATCH/git.err")" ||
+    ! team_gh_file "$(rec_get "$key" '.repo')" "$DEFAULT_SHA" .pre-commit-config.yaml "$cfg" 2>>"$SCRATCH/git.err"; then
+    printf 'cannot read the merge base or the default branch pre-commit config: %s\n' "$(clean "$(cat "$SCRATCH/git.err")" 200)" >"$out"
+    gate_finish_check "$key" pre-commit error "" error "$out"
+    return 0
+  fi
+  run_pinned_check "$key" "$wt" pre-commit "$PRECOMMIT_SECS" "pre-commit run -c '$cfg' --from-ref $base --to-ref HEAD"
+}
+
+run_comment_check() {
+  local key="$1" wt="$2" out="$SCRATCH/check.out"
+  if ! fetch_comment_checker; then
+    printf '%s\n' "$FAIL_REASON" >"$out"
+    gate_finish_check "$key" comments error "" "error" "$out"
+    return 0
+  fi
+  run_pinned_check "$key" "$wt" comments "$COMMENT_CHECK_SECS" \
+    "bash '$CHECKER_DIR/check-comments.sh' $DEFAULT_SHA HEAD"
+}
+
+gate_git() {
+  local wt="$1"
+  shift
+  git "${GIT_HARD[@]}" --git-dir="$GATE_GITDIR" --work-tree="$wt" -C "$wt" "$@"
+}
+
+gate_find_gitdir() {
+  local wt="$1" repo="$2" common d want back
+  GATE_GITDIR=""
+  want="$(cd "$wt" && pwd -P)" || { FAIL_REASON="cannot enter the worktree $wt"; return 1; }
+  common="$(git_common_dir "$REPOS/$repo")" || { FAIL_REASON="cannot find the git directory of $REPOS/$repo"; return 1; }
+  for d in "$common"/worktrees/*; do
+    [ -f "$d/gitdir" ] || continue
+    back="$(cd "$(dirname "$(cat "$d/gitdir")")" 2>/dev/null && pwd -P)" || continue
+    [ "$back" = "$want" ] || continue
+    GATE_GITDIR="$(cd "$d" && pwd -P)"
+    return 0
+  done
+  FAIL_REASON="the clone has no worktree entry for $wt"
+  return 1
+}
+
+gate_pointer_ok() {
+  local wt="$1"
+  if [ -L "$wt/.git" ] || [ ! -f "$wt/.git" ] || [ "$(cat "$wt/.git")" != "gitdir: $GATE_GITDIR" ]; then
+    FAIL_REASON="the worktree .git pointer was changed, it must stay a file holding gitdir: $GATE_GITDIR"
+    return 1
+  fi
+}
+
+gate_ahead() {
+  local n
+  if ! n="$(gate_git "$1" rev-list --count "$DEFAULT_SHA..HEAD" 2>"$SCRATCH/git.err")"; then
+    FAIL_REASON="cannot compare the worktree with the default branch: $(clean "$(cat "$SCRATCH/git.err")" 200)"
+    return 2
+  fi
+  [ "$n" -gt 0 ] || return 1
+}
+
+gate_at_head() {
+  local wt="$1" url="$2" head want ref cross branch
+  if ! gh_run pr view "$url" --json headRefOid,headRefName,isCrossRepository; then
+    FAIL_REASON="cannot read the PR head: $GH_ERR"
+    return 1
+  fi
+  want="$(jq -r '.headRefOid // ""' <<<"$GH_OUT")"
+  ref="$(jq -r '.headRefName // ""' <<<"$GH_OUT")"
+  cross="$(jq -r '.isCrossRepository // false' <<<"$GH_OUT")"
+  head="$(gate_git "$wt" rev-parse HEAD)" || { FAIL_REASON="cannot read the worktree commit"; return 1; }
+  branch="$(gate_git "$wt" symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+  if [ "$cross" = true ]; then
+    FAIL_REASON="the PR head is in another repository"
+    return 1
+  fi
+  if [ "$head" != "$want" ]; then
+    FAIL_REASON="worktree ${head:0:12} is not the PR head ${want:0:12}"
+    return 1
+  fi
+  if [ -n "$branch" ] && [ "$branch" != "$ref" ]; then
+    FAIL_REASON="the PR head branch $ref is not the worktree branch $branch"
+    return 1
+  fi
+  if [ -n "$(gate_git "$wt" status --porcelain --untracked-files=no 2>/dev/null)" ]; then
+    FAIL_REASON="worktree has uncommitted changes to tracked files"
+    return 1
+  fi
+  GATE_HEAD="$head"
+}
+
+gate_precheck() {
+  local key="$1" wt="$2" url="$3" repo rc=0
+  repo="$(rec_get "$key" '.repo')"
+  gate_find_gitdir "$wt" "$repo" || return 1
+  gate_pointer_ok "$wt" || return 1
+  git_cfg_check "$wt" "$repo" || return 1
+  fetch_default "$repo" "$REPOS/$repo" || return 1
+  gate_ahead "$wt" || rc=$?
+  case "$rc" in
+    0) ;;
+    1)
+      FAIL_REASON="no commit ahead of the default branch"
+      return 1
+      ;;
+    *) return 1 ;;
+  esac
+  gate_at_head "$wt" "$url"
+}
+
+gate_recheck() {
+  local key="$1" wt="$2" url="$3" before="$GATE_HEAD"
+  gate_pointer_ok "$wt" || return 1
+  git_cfg_check "$wt" "$(rec_get "$key" '.repo')" || return 1
+  gate_at_head "$wt" "$url" || return 1
+  if [ "$GATE_HEAD" != "$before" ]; then
+    FAIL_REASON="the head moved during the checks: ${before:0:12} to ${GATE_HEAD:0:12}"
+    return 1
+  fi
+}
+
+gate_fail() {
+  local key="$1" url="$2" reason="$3"
+  printf '## team checks\n\nThe proof gate failed: %s.\n\n' "$reason" | cat - "$SCRATCH/gate-comment.md" >"$SCRATCH/gate-post.md"
+  if ! gh_run pr comment "$url" --body-file "$SCRATCH/gate-post.md"; then
+    err "$key: cannot post the checks comment: $GH_ERR"
+  fi
+  conclude "$key" blocked "proof gate failed: $reason" "$url"
+}
+
+gate_record() {
+  local key="$1" status="$2" reason="$3"
+  team_record "$key" '.checks = ({status: $s, head: $h, results: $r}
+      + (if $why == "" then {} else {reason: $why} end)
+      + (if $sb == "" then {} else {sandbox: $sb} end))' \
+    --arg s "$status" --arg h "${GATE_HEAD:-}" --arg why "$reason" --arg sb "${GATE_SANDBOX_NAME:-}" --argjson r "$GATE_RESULTS" ||
+    err "$key: cannot record the checks result"
+}
+
+gate_start() {
+  local key="$1" wt="$2"
+  gate_env "$key" "$wt" && gate_sandbox "$key" "$wt"
+}
+
+proof_gate() {
+  local key="$1" wt="$2" url="$3" names
+  LOGF="$RUNS/$key.log"
+  GATE_RESULTS='[]'
+  GATE_GITDIR=""
+  GATE_PIN=()
+  GATE_HEAD=""
+  GATE_SANDBOX_NAME=""
+  : >"$RUNS/$key.checks.log"
+  : >"$SCRATCH/gate-comment.md"
+  if ! gate_precheck "$key" "$wt" "$url" || ! gate_start "$key" "$wt"; then
+    gate_record "$key" failed "$FAIL_REASON"
+    gate_fail "$key" "$url" "$FAIL_REASON"
+    return 1
+  fi
+  run_declared_checks "$key" "$wt"
+  if ! gate_pointer_ok "$wt"; then
+    gate_record "$key" failed "$FAIL_REASON"
+    gate_fail "$key" "$url" "$FAIL_REASON"
+    return 1
+  fi
+  run_precommit_check "$key" "$wt"
+  run_comment_check "$key" "$wt"
+  if ! gate_recheck "$key" "$wt" "$url"; then
+    gate_record "$key" failed "$FAIL_REASON"
+    gate_fail "$key" "$url" "$FAIL_REASON"
+    return 1
+  fi
+  names="$(jq -r '[.[] | select(.status != "pass") | .name] | join(", ")' <<<"$GATE_RESULTS")"
+  if [ -n "$names" ]; then
+    gate_record "$key" failed ""
+    gate_fail "$key" "$url" "$names"
+    return 1
+  fi
+  gate_record "$key" passed ""
 }
 
 question_text() {
@@ -1480,11 +1844,99 @@ checks_prompt() {
     + "\nNever bypass a git hook (no --no-verify). When a command you need is denied, write blocked with the exact command instead of working around it."' "$RUNS/$1.declared"
 }
 
+eng_sandbox_decide() {
+  ENG_SANDBOXED=false
+  if team_claude_sandbox_probe; then
+    ENG_SANDBOXED=true
+    return 0
+  fi
+  if [ "$(team_cfg '.allow_unsandboxed_checks')" = true ]; then
+    team_log "no sandbox for the engineer ($TEAM_CLAUDE_SANDBOX_WHY): it runs unsandboxed because allow_unsandboxed_checks is set"
+    return 0
+  fi
+  FAIL_REASON="no sandbox for the engineer ($TEAM_CLAUDE_SANDBOX_WHY): install bubblewrap and socat (Linux, WSL2), or set allow_unsandboxed_checks to true in the owner config to run the engineer unsandboxed"
+  return 1
+}
+
+eng_reopen_paths() {
+  printf '%s %s' "$ENG_ALLOW_READ" "$(team_cfg '.eng_sandbox_allow_read | join(" ")')"
+}
+
+grant_below() {
+  local path="$1" grant
+  shift
+  for grant in "$@"; do
+    case "$grant" in "$path"/*) return 0 ;; esac
+  done
+  return 1
+}
+
+deny_children() {
+  local rel="$1" entry name path
+  shift
+  for entry in "$HOME/$rel"/* "$HOME/$rel"/.[!.]*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    name="${entry##*/}"
+    path="~/$rel/$name"
+    case " $* " in *" $path "* | *" $path/ "*) continue ;; esac
+    if [ -d "$entry" ] && [ ! -L "$entry" ] && grant_below "$path" "$@"; then
+      deny_children "$rel/$name" "$@"
+    elif [ -d "$entry" ]; then
+      printf 'Read(%s/**)\n' "$path"
+    else
+      printf 'Read(%s)\n' "$path"
+    fi
+  done
+}
+
+read_deny_rules() {
+  local p
+  for p in $TEAM_HIDE_DIRS; do
+    case "$p" in
+      .config | .claude) deny_children "$p" $(eng_reopen_paths) ;;
+      *) printf 'Read(~/%s/**)\n' "$p" ;;
+    esac
+  done
+  for p in $TEAM_HIDE_FILES; do printf 'Read(~/%s)\n' "$p"; done
+  printf 'Read(~/.claude/.credentials.json)\n'
+}
+
+eng_sandbox_json() {
+  local key="$1" wt="$2" common gitdir hide="" p
+  if ! common="$(git "${GIT_HARD[@]}" -C "$wt" rev-parse --path-format=absolute --git-common-dir)" ||
+    ! gitdir="$(git "${GIT_HARD[@]}" -C "$wt" rev-parse --absolute-git-dir)"; then
+    FAIL_REASON="cannot find the git directories of the worktree"
+    return 1
+  fi
+  mkdir -p "$(gate_cache_dir "$key")" || { FAIL_REASON="cannot create the cache directory"; return 1; }
+  for p in $TEAM_HIDE_DIRS $TEAM_HIDE_FILES; do hide="$hide~/$p"$'\n'; done
+  if team_is_wsl; then case "$STATE/" in /mnt/*) ;; *) hide="$hide/mnt"$'\n' ;; esac; fi
+  jq -nc --arg hide "$hide" --arg cache "$(gate_cache_dir "$key")" --arg io "$(io_dir "$key")" --arg common "$common" --arg gitdir "$gitdir" \
+    --arg domains "$ENG_SANDBOX_DOMAINS $(team_cfg '.eng_sandbox_domains | join(" ")')" \
+    --arg allow "$(eng_reopen_paths)" '
+    def words: split(" ") | map(select(length > 0));
+    ($allow | words | unique) as $reopen
+    | {enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false, autoAllowBashIfSandboxed: false,
+       filesystem: {denyRead: (($hide | split("\n") | map(select(length > 0))) - $reopen), allowRead: $reopen,
+                    allowWrite: [$cache, $common, $io], denyWrite: [($common + "/config"), ($common + "/hooks"), ($gitdir + "/config.worktree")]},
+       network: {allowedDomains: ($domains | words | unique)}}' || { FAIL_REASON="cannot build the sandbox settings"; return 1; }
+}
+
 write_settings() {
-  jq -n --argjson deny "$DENY_RULES" \
-    '{permissions: {deny: $deny}, hooks: {PostToolUse: [{hooks: [{type: "command", command: "bash ~/.claude/hooks/team-context-budget.sh"}]}]}}' \
-    >"$RUNS/$1.settings" || {
+  local key="$1" wt="$2" sandbox=null reopen
+  if [ "$ENG_SANDBOXED" = true ]; then sandbox="$(eng_sandbox_json "$key" "$wt")" || return 1; fi
+  reopen="$(eng_reopen_paths)"
+  jq -n --argjson deny "$DENY_RULES" --argjson sandbox "$sandbox" --arg reads "$(read_deny_rules)" --arg reopen "$reopen" '
+    ($reopen | split(" ") | map(select(length > 0)) | map("Read(" + . + ")", "Read(" + . + "/**)")) as $open
+    | {permissions: {deny: ($deny + (($reads | split("\n") | map(select(length > 0))) - $open))},
+       hooks: {PostToolUse: [{hooks: [{type: "command", command: "bash ~/.claude/hooks/team-context-budget.sh"}]}]}}
+      + (if $sandbox == null then {} else {sandbox: $sandbox} end)' \
+    >"$RUNS/$key.settings" || {
     FAIL_REASON="cannot write the settings file"
+    return 1
+  }
+  team_record "$key" '.sandbox = {engineer: (if $on == "true" then "claude" else "none" end)}' --arg on "$ENG_SANDBOXED" || {
+    FAIL_REASON="cannot record the sandbox"
     return 1
   }
 }
@@ -1596,6 +2048,7 @@ spawn_run() {
   team_record "$key" '.allowed_tools = $t' --arg t "$tools" || { FAIL_REASON="cannot record the allowed tools"; return 1; }
   names="$(eng_env_names "$key")" || { FAIL_REASON="cannot read the engineer environment"; return 1; }
   team_env_collect "${HOME:?HOME is not set}" "$names"
+  if [ "$ENG_SANDBOXED" = true ]; then cache_env_add "$key" || { FAIL_REASON="cannot create the cache directory"; return 1; }; fi
   rm -f "$RUNS/$key.exit" "$io/result.json" "$io/budget-warned"
   [ "$mode" = answer ] || rm -f "$io/answer.md"
   printf '== %s start%s\n' "$(now)" "$([ "$mode" = new ] || echo " ($mode resume)")" >>"$RUNS/$key.log"
@@ -1617,6 +2070,7 @@ launch() {
   local key="$1" repo="$2" n="$3" wt="$4" mode="$5" io
   io="$(io_dir "$key")"
   FAIL_REASON=""
+  eng_sandbox_decide || { conclude "$key" blocked "$FAIL_REASON"; return 1; }
   if [ "$mode" = new ]; then
     prepare_worktree "$repo" "$wt" || { conclude "$key" failed "$FAIL_REASON"; return 1; }
     rm -rf "$io" || { conclude "$key" failed "cannot clear the run directory"; return 1; }
@@ -1625,7 +2079,7 @@ launch() {
     return 1
   fi
   if ! { load_team_checks "$key" "$repo" "$mode" && { [ "$mode" = new ] || git_cfg_check "$wt" "$repo"; } && { [ "$mode" != new ] || install_git_hooks "$key" "$wt"; } &&
-    write_issue_file "$io" && write_settings "$key" && write_answers "$io" "$mode" && spawn_run "$key" "$repo" "$n" "$wt" "$mode"; }; then
+    write_issue_file "$io" && write_settings "$key" "$wt" && write_answers "$io" "$mode" && spawn_run "$key" "$repo" "$n" "$wt" "$mode"; }; then
     conclude "$key" failed "$FAIL_REASON"
     return 1
   fi
@@ -1835,6 +2289,13 @@ gc_done() {
   [ "$state" = MERGED ] || [ "$state" = CLOSED ]
 }
 
+gate_cache_remove() {
+  local dir
+  dir="$(gate_cache_dir "$1")"
+  [ -d "$dir" ] || return 0
+  if ! chmod -R u+w "$dir" || ! rm -rf "$dir"; then err "$1: cannot remove the cache directory $dir"; fi
+}
+
 gc_one() {
   local wt="$1" key rc=0 msg pid
   key="$(basename "$wt")"
@@ -1854,6 +2315,7 @@ gc_one() {
     err "$key: safe-worktree-remove refused: $(clean "$msg" 300)"
     return 0
   fi
+  gate_cache_remove "$key"
   rm -f "$RUNS/$key.json" "$RUNS/$key.pid" "$RUNS/$key.exit" "$RUNS/$key.approved" "$RUNS/$key.settings" "$RUNS/$key.declared" "$RUNS/$key.mcp.json"
   rm -rf "$(io_dir "$key")"
   team_log "$key: worktree removed and record dropped"

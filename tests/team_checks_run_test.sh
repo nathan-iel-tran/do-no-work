@@ -22,7 +22,7 @@ check "no file: the record says not declared" eq "$(rec $KEY '.declared.declared
 check "no file: stored copy declares nothing" eq "$(jq -c '[.declared, .derived, .allow]' "$TEAM_STATE_DIR/runs/$KEY.declared")" '[false,[],[]]'
 check "no file: the stored copy is not a second run record" eq "$("$REPO/bin/team-status" --json | jq 'length')" 1
 check "no file: the record keeps the list that was passed" eq "$(rec $KEY '.allowed_tools')" "$DEFAULT_LIST"
-check "no file: the deny list in the settings file is the dispatcher's" eq "$(jq -c '.permissions.deny' "$TEAM_STATE_DIR/runs/o__app__1.settings")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git -*)","Bash(git --work-tree:*)","Bash(git --git-dir:*)","Bash(git replace:*)","Bash(git * --no-v*)","Bash(git commit -n*)","Bash(git commit * -n*)","Bash(git push *refs/heads/*)","Bash(git push *:heads/*)","Bash(git push * main)","Bash(git push * master)","Bash(git push * main *)","Bash(git push * master *)","Bash(git push *:main)","Bash(git push *:master)","Bash(git push *+main)","Bash(git push *+master)","Bash(git push *:main *)","Bash(git push *:master *)","Bash(git push *+main *)","Bash(git push *+master *)","Bash(git push * --force)","Bash(git push * --force *)","Bash(git push * -f)","Bash(git push * -f *)","Bash(git push *--m*)","Bash(git push *--b*)","Bash(git push *--al*)"]'
+check "no file: the deny list in the settings file is the dispatcher's" eq "$(jq -c '[.permissions.deny[] | select(startswith("Bash("))]' "$TEAM_STATE_DIR/runs/o__app__1.settings")" '["Bash(gh pr merge:*)","Bash(gh issue edit:*)","Bash(gh pr edit:*)","Bash(gh label:*)","Bash(gh api:*)","Bash(git push --force:*)","Bash(git push -f:*)","Bash(git push --no-verify:*)","Bash(git push origin main:*)","Bash(git push origin master:*)","Bash(git commit --no-verify:*)","Bash(git commit -n:*)","Bash(git config:*)","Bash(git -c:*)","Bash(git -*)","Bash(git --work-tree:*)","Bash(git --git-dir:*)","Bash(git replace:*)","Bash(git * --no-v*)","Bash(git commit -n*)","Bash(git commit * -n*)","Bash(git push *refs/heads/*)","Bash(git push *:heads/*)","Bash(git push * main)","Bash(git push * master)","Bash(git push * main *)","Bash(git push * master *)","Bash(git push *:main)","Bash(git push *:master)","Bash(git push *+main)","Bash(git push *+master)","Bash(git push *:main *)","Bash(git push *:master *)","Bash(git push *+main *)","Bash(git push *+master *)","Bash(git push * --force)","Bash(git push * --force *)","Bash(git push * -f)","Bash(git push * -f *)","Bash(git push *--m*)","Bash(git push *--b*)","Bash(git push *--al*)"]'
 check "no file: the settings file never disables hooks" bash -c '! jq -e "has(\"disableAllHooks\")" "$1" >/dev/null' _ "$TEAM_STATE_DIR/runs/o__app__1.settings"
 args="$(cat "$(claude_file args)")"
 check "argv: dontAsk" has "$args" $'--permission-mode\ndontAsk'
@@ -45,7 +45,7 @@ check "no pre-commit rule without a config" lacks "$list" 'pre-commit'
 check "the record says declared with the names" eq "$(rec $KEY '.declared | "\(.declared) \(.checks | join(","))"')" 'true test,lint'
 check "the log names the declared checks" has "$(errall)" 'declared checks: test, lint'
 check "the stored copy is the normalised file" eq "$(jq -c '.derived' "$TEAM_STATE_DIR/runs/$KEY.declared")" '["Bash(go test:*)","Bash(golangci-lint run:*)"]'
-check "the run ends pr" eq "$(rec $KEY '.status')" pr
+check "the run is not failed for its team.json" lacks "$(rec $KEY '.reason')" 'invalid .claude/team.json'
 
 echo "-- allowlist: duplicates and a custom base list"
 fx_new_env
@@ -425,9 +425,9 @@ check "a Write denial is listed without a suggestion" has "$(comments)" '/home/x
 check "a Write denial never shows the content" lacks "$(comments)" 'SECRET-BODY'
 fx_new_env
 result_line "[$D_PNPM]" >"$T/stdout.json"
-export FAKE_CLAUDE_STDOUT="$T/stdout.json"
+export FAKE_CLAUDE_STDOUT="$T/stdout.json" FAKE_COMMIT_FILE='feature.txt=hello'
 fx_run
-unset FAKE_CLAUDE_STDOUT
+unset FAKE_CLAUDE_STDOUT FAKE_COMMIT_FILE
 check "a pr run still records the denial" eq "$(rec $KEY '.denials | length')" 1
 check "a pr run posts no denial comment" eq "$(comments)" ""
 check "a pr run ends pr" eq "$(rec $KEY '.status')" pr

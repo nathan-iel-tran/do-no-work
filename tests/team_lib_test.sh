@@ -69,6 +69,9 @@ check "context_window_tokens defaults to 200000" eq "$(team_cfg .context_window_
 check "deny_repos defaults to empty" eq "$(team_cfg '.deny_repos | length')" 0
 check "eng_allowed_tools defaults to empty" eq "$(team_cfg '.eng_allowed_tools | length')" 0
 check "eng_env defaults to empty" eq "$(team_cfg '.eng_env | length')" 0
+check "allow_unsandboxed_checks defaults to false" eq "$(team_cfg '.allow_unsandboxed_checks')" false
+check "eng_sandbox_domains defaults to empty" eq "$(team_cfg '.eng_sandbox_domains | length')" 0
+check "eng_sandbox_allow_read defaults to empty" eq "$(team_cfg '.eng_sandbox_allow_read | length')" 0
 check "memory_index defaults to empty" eq "$(team_cfg .memory_index)" ""
 check "allow_topic defaults to empty" eq "$(team_cfg .allow_topic)" ""
 check "reindex_command defaults to empty" eq "$(team_cfg .reindex_command)" ""
@@ -137,6 +140,22 @@ reject "eng_env name with a leading digit" "$(patch '.eng_env = ["1A"]')" eng_en
 reject "eng_env lone star" "$(patch '.eng_env = ["*"]')" eng_env
 reject "eng_env star in the middle" "$(patch '.eng_env = ["A*B"]')" eng_env
 reject "eng_env empty string" "$(patch '.eng_env = [""]')" eng_env
+reject "allow_unsandboxed_checks string" "$(patch '.allow_unsandboxed_checks = "yes"')" allow_unsandboxed_checks
+reject "allow_unsandboxed_checks number" "$(patch '.allow_unsandboxed_checks = 1')" allow_unsandboxed_checks
+reject "eng_sandbox_domains string" "$(patch '.eng_sandbox_domains = "a.com"')" eng_sandbox_domains
+reject "eng_sandbox_domains with a scheme" "$(patch '.eng_sandbox_domains = ["https://a.com"]')" eng_sandbox_domains
+reject "eng_sandbox_domains with a path" "$(patch '.eng_sandbox_domains = ["a.com/x"]')" eng_sandbox_domains
+reject "eng_sandbox_domains lone star" "$(patch '.eng_sandbox_domains = ["*"]')" eng_sandbox_domains
+reject "eng_sandbox_domains with a space" "$(patch '.eng_sandbox_domains = ["a b.com"]')" eng_sandbox_domains
+reject "eng_sandbox_allow_read relative" "$(patch '.eng_sandbox_allow_read = ["foo/bar"]')" eng_sandbox_allow_read
+reject "eng_sandbox_allow_read number" "$(patch '.eng_sandbox_allow_read = [1]')" eng_sandbox_allow_read
+reject "eng_sandbox_allow_read with a space" "$(patch '.eng_sandbox_allow_read = ["~/a b"]')" eng_sandbox_allow_read
+load_ok "$(patch '.eng_sandbox_domains = ["registry.example.com", "*.corp.example"] | .eng_sandbox_allow_read = ["~/.npmrc", "/opt/creds"]')"
+check "eng_sandbox_domains accepts hosts and wildcard hosts" eq "$(team_cfg '.eng_sandbox_domains | join(" ")')" 'registry.example.com *.corp.example'
+# shellcheck disable=SC2088 # the config holds the literal ~/ prefix
+check "eng_sandbox_allow_read accepts home and absolute paths" eq "$(team_cfg '.eng_sandbox_allow_read | join(" ")')" '~/.npmrc /opt/creds'
+load_ok "$(patch '.allow_unsandboxed_checks = true')"
+check "allow_unsandboxed_checks accepts true" eq "$(team_cfg '.allow_unsandboxed_checks')" true
 load_ok "$(patch '.eng_env = ["GH_TOKEN","FAKE*","HTTPS_PROXY"]')"
 check "eng_env accepts names and a prefix glob" eq "$(team_cfg '.eng_env | join(" ")')" 'GH_TOKEN FAKE* HTTPS_PROXY'
 reject "memory_index number" "$(patch '.memory_index = 3')" memory_index
@@ -1364,6 +1383,33 @@ check "sourcing prints nothing and leaves shell options alone" bash -c "
   case \$- in *e*) exit 1 ;; esac"
 check "lib is not executable" test ! -x "$LIB"
 check "lib uses the bash shebang" eq "$(head -n 1 "$LIB")" "#!/bin/bash"
+
+echo "-- team_resolve_link"
+RL="$(mktemp -d)"
+trap 'rm -rf "$RL"' EXIT
+mkdir -p "$RL/real" "$RL/home"
+echo x >"$RL/real/file"
+ln -s "$RL/real/file" "$RL/home/abs"
+ln -s ../real/file "$RL/home/rel"
+ln -s abs "$RL/home/hop"
+ln -s loop-b "$RL/home/loop-a"
+ln -s loop-a "$RL/home/loop-b"
+ln -s "$RL/nowhere/gone" "$RL/home/dangling"
+RLP="$(cd "$RL" && pwd -P)"
+# shellcheck source=bin/team-lib.sh
+. "$LIB"
+check "a plain file resolves to itself" eq "$(team_resolve_link "$RL/real/file")" "$RLP/real/file"
+check "an absolute link resolves to its target" eq "$(team_resolve_link "$RL/home/abs")" "$RLP/real/file"
+check "a relative link resolves to its target" eq "$(team_resolve_link "$RL/home/rel")" "$RLP/real/file"
+check "a chain of links resolves to the final file" eq "$(team_resolve_link "$RL/home/hop")" "$RLP/real/file"
+mkdir -p "$RL/real/deep" "$RL/hdir/sub"
+echo y >"$RL/real/target"
+ln -s "$RL/real/deep" "$RL/hdir/sub/linkdir"
+ln -s ../target "$RL/real/deep/lnk"
+check "a relative link through a symlinked directory resolves physically, not textually" eq "$(team_resolve_link "$RL/hdir/sub/linkdir/lnk")" "$RLP/real/target"
+check "team_realpath of a name under a symlinked directory's .. is physical" eq "$(team_realpath "$RL/hdir/sub/linkdir/../target")" "$RLP/real/target"
+check "a loop fails" rc_is 1 team_resolve_link "$RL/home/loop-a"
+check "a dangling link resolves to its target path" eq "$(team_resolve_link "$RL/home/dangling")" "$RL/nowhere/gone"
 
 echo
 echo "$pass ok, $fail FAIL"
