@@ -212,7 +212,7 @@ while [ $# -gt 0 ]; do
     --agent) agent="${1-}"; shift ;;
     --add-dir|--allowedTools|--tools|--mcp-config)
       while [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; do shift; done ;;
-    --permission-mode|--settings|--output-format|--max-turns|--json-schema) shift ;;
+    --permission-mode|--settings|--setting-sources|--agents|--output-format|--max-turns|--json-schema) shift ;;
     -*) ;;
     *) prompt="$a"; nonflag=$((nonflag + 1)) ;;
   esac
@@ -334,6 +334,7 @@ new_env() {
   unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REVIEWER_EXIT FAKE_NO_HANDOFF_MD FAKE_REASON FAKE_QUESTION FAKE_RESULT_JSON TEAM_FENCE
   mkdir -p "$HOME/.claude/agents"
   : >"$HOME/.claude/agents/designer.md"
+  cp "$REPO/claude/agents/reviewer.md" "$HOME/.claude/agents/reviewer.md"
   export TEAM_AGENTS_DIR="$HOME/.claude/agents"
   write_cfg "$BASE"
   mk_remote o/app

@@ -161,6 +161,12 @@ printf '%s' "${!#}" >"$C/calls/$tag.prompt"
 pwd -P >"$C/calls/$tag.cwd"
 echo $$ >"$C/calls/$tag.pid"
 env | grep -E '^(DNW_TEAM_ROLE|TEAM_KEY)=' >"$C/calls/$tag.env" || true
+prev=""
+for a in "$@"; do
+  [ "$prev" != --settings ] || cp "$a" "$C/calls/$tag.settings"
+  [ "$prev" != --agents ] || cp "$a" "$C/calls/$tag.agents"
+  prev="$a"
+done
 envelope() {
   jq -nc --arg r "$1" --arg s "${2-}" '{type: "result", subtype: "success", is_error: false, result: $r, num_turns: 3,
     usage: {input_tokens: 2, cache_creation_input_tokens: 100, cache_read_input_tokens: 50, output_tokens: 30}, total_cost_usd: 0.0123}
@@ -281,6 +287,8 @@ new_env() {
   cp "$REPO/bin/team-dispatch" "$REPO/bin/team-lib.sh" "$T/bin/"
   cp "$FAKEBIN/swr" "$T/bin/safe-worktree-remove"
   cp -R "$SEED.git" "$T/fake/remotes/o__app.git"
+  mkdir -p "$T/home/.claude/agents"
+  cp "$REPO/claude/agents/"*.md "$T/home/.claude/agents/"
   export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"
   export PATH="$FAKEBIN:$ORIG_PATH"
   unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_QUESTION FAKE_HANDOFF_EXTRA FAKE_EDIT_CLAUDE_MD FAKE_PLANT_REFS TEAM_FENCE \
@@ -498,6 +506,9 @@ check "input: print mode" grep -qx -- '-p' "$ARGS"
 check "input: the chief-answer agent" grep -qx -- 'chief-answer' "$ARGS"
 check "input: every built-in tool is off" eq "$(awk '/^--tools$/ { getline; print "[" $0 "]" }' "$ARGS")" '[]'
 check "input: no MCP servers" grep -qx -- '--strict-mcp-config' "$ARGS"
+check "input: no setting sources" eq "$(awk '/^--setting-sources$/ { getline; print "[" $0 "]" }' "$ARGS")" '[]'
+check "input: a script-written settings file with hooks off" jq -e '. == {disableAllHooks: true}' "$(claude_file chief-answer settings)"
+check "input: the agent comes from the installed card, with no tools" jq -e '."chief-answer" | (has("tools") | not) and (.prompt | contains("chief of staff"))' "$(claude_file chief-answer agents)"
 check "input: a turn limit" eq "$(awk '/^--max-turns$/ { getline; print $0 }' "$ARGS")" 4
 check "input: JSON envelope output" eq "$(awk '/^--output-format$/ { getline; print $0 }' "$ARGS")" json
 check "input: no skills or commands" grep -qx -- '--disable-slash-commands' "$ARGS"

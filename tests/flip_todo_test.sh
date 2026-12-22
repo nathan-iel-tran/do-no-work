@@ -45,13 +45,13 @@ diff --git a/TODO.md b/TODO.md
 +++ b/TODO.md
 @@ -1,2 +1,3 @@
  # Todo
-+- [ ] **[ops] feat-169 apply on host** later
++- [ ] feat-169 apply on host later
  - [ ] unrelated
 DIFF
   cat > "$tmp/repo/TODO.md" <<'TODO'
 # Todo
 - [ ] feat-169 original task
-- [ ] **[ops] feat-169 apply on host** later
+- [ ] feat-169 apply on host later
 - [x] feat-169 already done
 - [ ] feat-1690 other id
 - [ ] unrelated
@@ -64,7 +64,7 @@ line() { sed -n "${1}p" "$tmp/repo/TODO.md"; }
 setup
 out="$(run 7)"
 check "pre-existing line flips" "$(line 2)" "- [x] feat-169 original task"
-check "line added by the PR stays open" "$(line 3)" "- [ ] **[ops] feat-169 apply on host** later"
+check "line added by the PR stays open" "$(line 3)" "- [ ] feat-169 apply on host later"
 check "already ticked line untouched" "$(line 4)" "- [x] feat-169 already done"
 check "longer id not matched" "$(line 5)" "- [ ] feat-1690 other id"
 check "unrelated line untouched" "$(line 6)" "- [ ] unrelated"
@@ -87,7 +87,7 @@ case $out in *"gh pr diff"*"nothing flipped"*) echo "ok   diff failure is logged
 setup
 printf '%s' '{"tool":"Bash","tool_input":{"command":"gh pr merge 7 --squash"}}' | (cd "$tmp/repo" && bash "$SCRIPT" >/dev/null 2>&1)
 check "PR number read from hook stdin" "$(line 2)" "- [x] feat-169 original task"
-check "stdin path still skips added line" "$(line 3)" "- [ ] **[ops] feat-169 apply on host** later"
+check "stdin path still skips added line" "$(line 3)" "- [ ] feat-169 apply on host later"
 
 setup
 printf '%s\n' '{"title":"fix things","headRefName":"misc","number":7}' > "$FAKE_DIR/view.json"
@@ -99,6 +99,32 @@ rm "$tmp/repo/TODO.md"
 rc=0
 out="$(run 7)" || rc=$?
 check "missing TODO.md exits 0" "$rc" "0"
+
+setup
+printf '%s\n' '{"title":"[feat-48] sandbox","headRefName":"feat-48-sandbox","number":7}' > "$FAKE_DIR/view.json"
+: > "$FAKE_DIR/diff.txt"
+cat > "$tmp/repo/TODO.md" <<'TODO'
+# Todo
+- [ ] feat-48 follow-up: x
+- [ ] feat-48 evidence: y
+- [ ] feat-48 follow-ups (out of scope): z
+- [ ] feat-48 thing
+- [ ] `claude-review` (feat-48 follow-up): later mention
+- [ ] feat-48 Follow-Up: mixed case
+- [ ] feat-48: follow-up: colon before the word
+- [ ] feat-48 follow-upgrade is a different word
+TODO
+out="$(run 7)"
+check "follow-up line stays open" "$(line 2)" "- [ ] feat-48 follow-up: x"
+check "evidence line stays open" "$(line 3)" "- [ ] feat-48 evidence: y"
+check "follow-ups line stays open" "$(line 4)" "- [ ] feat-48 follow-ups (out of scope): z"
+check "real line beside follow-ups flips" "$(line 5)" "- [x] feat-48 thing"
+check "id mentioned mid-line stays open" "$(line 6)" '- [ ] `claude-review` (feat-48 follow-up): later mention'
+check "follow-up match ignores case" "$(line 7)" "- [ ] feat-48 Follow-Up: mixed case"
+check "colon before the word still follow-up" "$(line 8)" "- [ ] feat-48: follow-up: colon before the word"
+check "follow-upgrade is not follow-up" "$(line 9)" "- [x] feat-48 follow-upgrade is a different word"
+case $out in *"Lines flipped      : 2"*) echo "ok   summary counts two flips" ;; *) echo "FAIL summary: $out"; fail=1 ;; esac
+case $out in *"Skipped (follow-up/evidence): 5"*) echo "ok   summary counts five follow-up skips" ;; *) echo "FAIL follow-up summary: $out"; fail=1 ;; esac
 
 hook() { printf '%s' "$1" | (cd "$tmp/repo" && bash "$SCRIPT" 2>&1); }
 calls() { cat "$FAKE_DIR/calls" 2>/dev/null || true; }
