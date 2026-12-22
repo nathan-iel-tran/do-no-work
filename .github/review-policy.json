@@ -12,5 +12,10 @@
     "scripts/install-manifest.sh",
     "scripts/overlay-lib.sh",
     ".github/dependabot.yml"
+  ],
+  "human_floor": [
+    ".github/pr-size.conf",
+    ".github/workflows/pr-size.yml",
+    "bin/pr-size"
   ]
 }
