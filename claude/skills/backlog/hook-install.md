@@ -66,6 +66,11 @@ $HOME/.claude/skills/backlog/flip-todo-on-merge.sh 154
 
 3. **PR-added lines stay open** — lines the merged PR added to `TODO.md` (from `gh pr diff <N>`) are never flipped, so a PR's own follow-ups survive the merge. If `gh pr diff` fails the script flips nothing, logs why and exits 0.
 
+   **Leading tag only** — a line flips only when the PR's change ID is the first token after
+   the checkbox. A leading ID followed by `follow-up`, `follow-ups` or `evidence` (any case, an
+   optional `:` or `,` between) stays open, as does a line that only mentions the ID later,
+   because those lines record work the merged PR did not do.
+
    **Idempotent** — if the line is already `[x]` the script says so and does nothing.
 
 4. **No TODO.md = silent skip** — the script exits 0 with a log message if the repo
