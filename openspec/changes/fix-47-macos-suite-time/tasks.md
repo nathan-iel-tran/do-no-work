@@ -1,17 +1,20 @@
 ## 1. Measure
-- [ ] 1.1 Baseline from main run 50719573708: per-suite macOS seconds, job 21m21s
-- [ ] 1.2 Linux CPU seconds (user + sys) per suite, and spawn counts per call site from bash xtrace for the heaviest suites
+- [x] 1.1 Baseline from main run 50719573708: per-suite macOS seconds, job 21m21s
+- [x] 1.2 Linux CPU seconds (user + sys) per suite, and spawn counts per call site from bash xtrace and PATH shims for the heaviest suites
 
 ## 2. Do not run suites twice
-Files: `tests/run-all.sh`, `tests/test_isolation_test.sh`, `tests/isolation-suites.sh`, `tests/run_all_test.sh`.
-- [ ] 2.1 `tests/isolation-suites.sh` prints the suites run under a fresh `HOME`; `test_isolation_test.sh` reads it
-- [ ] 2.2 `run-all.sh` reports those suites as `covered` when the isolation suite is selected; test in `run_all_test.sh`
+Files: `tests/run-all.sh`, `tests/test_isolation_test.sh`, `tests/test_isolation_2_test.sh`, `tests/test_isolation_3_test.sh`, `tests/isolation_lib.sh`, `tests/isolation-suites.sh`, `tests/run_all_test.sh`.
+- [x] 2.1 `tests/isolation-suites.sh` prints the suites run under a fresh `HOME` and deals them to three shards; the shards read it
+- [x] 2.2 `run-all.sh` reports those suites as `covered` when every shard is selected; tests in `run_all_test.sh` (covered row, not run twice, `--only` still runs them, shards partition the list)
 
 ## 3. Fewer spawns
-- [ ] 3.1 `bin/team-lib.sh`: derive the config repo once per process
-- [ ] 3.2 Heaviest suites: cut repeated fixture and fake spawns, keeping every check name and assertion
+- [x] 3.1 `bin/team-lib.sh`, `bin/team-dispatch`: skip the roles check for empty `roles`, create the state directory only when missing, read the lock pid with `read`, plain-input fast paths for `lc` and `clean`, one `jq` in `trusted_actor`
+- [x] 3.2 Team fixtures and fakes: one seed repository per suite, subshell-free fake `gh`, glob-based poll helpers, keeping every check name and assertion
 
-## 4. Proof
-- [ ] 4.1 Every touched suite keeps its check count (sorted `ok` lines diff empty against main)
-- [ ] 4.2 `JOBS=3 ./tests/run-all.sh` passes repeatedly; macOS job under 15 minutes in CI
-- [ ] 4.3 Changelog fragment, `openspec validate fix-47-macos-suite-time --strict` and `--all --strict`
+## 4. Use the idle time
+- [x] 4.1 `ci.yml`: stop Spotlight indexing and `JOBS=4` for the macOS entry of the test matrix, docs in `docs/config.md`
+
+## 5. Proof
+- [x] 5.1 Every touched suite keeps its check count (sorted `ok` lines diff empty against main)
+- [ ] 5.2 macOS job under 15 minutes in CI
+- [ ] 5.3 Changelog fragment, `openspec validate fix-47-macos-suite-time --strict` and `--all --strict`

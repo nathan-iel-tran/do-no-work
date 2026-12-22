@@ -39,6 +39,9 @@ jobs:
         run: |
           echo "DNW_DRIVE_HOME=$RUNNER_TEMP/dnw-drive-runtime" >> "$GITHUB_ENV"
           DNW_DRIVE_HOME="$RUNNER_TEMP/dnw-drive-runtime" DNW_DRIVE_ENGINE=drive bin/dnw-drive setup
+      - name: Stop Spotlight indexing
+        if: runner.os == 'macOS'
+        run: sudo mdutil -a -i off
       - name: Tests
         run: ./tests/run-all.sh
         env:
