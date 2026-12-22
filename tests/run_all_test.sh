@@ -103,4 +103,13 @@ if [ "$RUN_RC" -eq 0 ] && grep -q 'covered: runs inside the test_isolation suite
 run_runner "$COVER" 2 --only 'c*'
 if [ "$RUN_RC" -eq 0 ] && grep -qE '^covered_test.sh +pass' <<<"$RUN_OUT" && [ "$(cat "$T/cover.log")" = ran ]; then ok "--only without the isolation shards still runs the suite"; else bad "--only covered rc=$RUN_RC: $RUN_OUT"; fi
 
+ISO="$REPO/tests/isolation-suites.sh"
+iso_all="$(bash "$ISO" | sort)"
+iso_dealt="$({
+  for k in $(seq "$(bash "$ISO" --shard-count)"); do bash "$ISO" --shard "$k"; done
+  bash "$ISO" --timed
+} | sort)"
+if [ -n "$iso_all" ] && [ "$iso_all" = "$iso_dealt" ] && [ -z "$(sort <<<"$iso_dealt" | uniq -d)" ]; then ok "the isolation shards run every covered suite exactly once"; else bad "isolation shards do not partition the covered suites"; fi
+if [ "$(bash "$ISO" --shards | wc -l | tr -d ' ')" = "$(bash "$ISO" --shard-count)" ] && [ -f "$REPO/tests/$(bash "$ISO" --shards | tail -n 1)" ]; then ok "every isolation shard has a suite file"; else bad "isolation shard files missing"; fi
+
 exit "$fail"

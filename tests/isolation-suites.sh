@@ -1,15 +1,25 @@
 #!/bin/bash
-# The hook suites that the test_isolation*_test.sh shards run under an empty HOME, one tests/<name>_test.sh per line.
-#   (none)         every covered suite
-#   --timed        covered suites with a wall-clock budget ("want under"); a shard runs them alone, after its batch
-#   --untimed      the other covered suites
-#   --shards       the isolation shards themselves, as file names
-#   --shard-count  how many shards there are
-# run-all.sh reads this to run a covered suite once, inside the shards, instead of twice.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 SHARDS=3
+TIMED_SHARD=3
+HEAVY="team_mechanic team_hooks apply doctor team_knowledge stop_typecheck claude_review_floor"
+
+usage() {
+  cat <<'USAGE'
+Usage: tests/isolation-suites.sh [--timed | --untimed | --shard K | --shard-count | --timed-shard | --shards]
+Prints the hook suites the test_isolation shards run under an empty HOME, one tests/<name>_test.sh per line.
+  (none)         every covered suite
+  --timed        covered suites with a wall-clock budget ("want under"); one shard runs them one at a time
+  --untimed      the other covered suites
+  --shard K      the untimed suites shard K runs (the HEAVY suites are dealt out first so the shards balance)
+  --shard-count  how many shards there are
+  --timed-shard  the shard that runs the timed suites
+  --shards       the shard suites themselves, as file names
+run-all.sh reads this so a covered suite runs once, inside the shards.
+USAGE
+}
 
 covered() {
   grep -lF '/claude/hooks' tests/*_test.sh | grep -v '^tests/test_isolation' || true
@@ -36,6 +46,32 @@ $f
   done < <(covered)
 }
 
+heaviest_first() {
+  local f h all
+  all="
+$(untimed)
+"
+  for h in $HEAVY; do
+    f="tests/${h}_test.sh"
+    case "$all" in *"
+$f
+"*) echo "$f" ;; esac
+  done
+  while IFS= read -r f; do
+    h="$(basename "$f" _test.sh)"
+    case " $HEAVY " in *" $h "*) continue ;; esac
+    echo "$f"
+  done < <(untimed)
+}
+
+shard() {
+  local k="$1" i=0 f
+  while IFS= read -r f; do
+    if [ $((i % SHARDS)) -eq $((k - 1)) ]; then echo "$f"; fi
+    i=$((i + 1))
+  done < <(heaviest_first)
+}
+
 shards() {
   local k
   echo test_isolation_test.sh
@@ -46,10 +82,16 @@ case "${1:-}" in
   '') covered ;;
   --timed) timed ;;
   --untimed) untimed ;;
-  --shards) shards ;;
+  --shard)
+    case "${2:-}" in '' | *[!0-9]* | 0) usage >&2; exit 2 ;; esac
+    shard "$2"
+    ;;
   --shard-count) echo "$SHARDS" ;;
+  --timed-shard) echo "$TIMED_SHARD" ;;
+  --shards) shards ;;
+  -h | --help) usage ;;
   *)
-    echo "usage: isolation-suites.sh [--timed|--untimed|--shards|--shard-count]" >&2
+    usage >&2
     exit 2
     ;;
 esac
