@@ -66,6 +66,7 @@
         "Bash(./tests/:*)",
         "Bash(openspec:*)",
         "Bash(dnw-verify:*)",
+        "Bash(pr-size:*)",
         "Bash(ls:*)",
         "Bash(cat:*)",
         "Bash(mkdir:*)"

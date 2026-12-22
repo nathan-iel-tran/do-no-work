@@ -20,7 +20,7 @@ SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=bin/team-lib.sh
 . "$SELF_DIR/team-lib.sh"
 
-DEFAULT_TOOLS='Read Edit Write Glob Grep Bash(git:*) Bash(gh pr create:*) Bash(gh pr view:*) Bash(gh issue view:*) Bash(gh pr checks:*) Bash(npm:*) Bash(npx:*) Bash(go:*) Bash(uv:*) Bash(pytest:*) Bash(make:*) Bash(bash tests/*) Bash(./tests/*) Bash(openspec:*) Bash(dnw-verify:*) Bash(ls:*) Bash(cat:*) Bash(mkdir:*)'
+DEFAULT_TOOLS='Read Edit Write Glob Grep Bash(git:*) Bash(gh pr create:*) Bash(gh pr view:*) Bash(gh issue view:*) Bash(gh pr checks:*) Bash(npm:*) Bash(npx:*) Bash(go:*) Bash(uv:*) Bash(pytest:*) Bash(make:*) Bash(bash tests/*) Bash(./tests/*) Bash(openspec:*) Bash(dnw-verify:*) Bash(pr-size:*) Bash(ls:*) Bash(cat:*) Bash(mkdir:*)'
 ENG_ENV_BASE='CLAUDE_* ANTHROPIC_API_KEY ANTHROPIC_BASE_URL DNW_* XDG_* TEAM_CONFIG_DIR TEAM_STATE_DIR'
 DIFF_LIMIT_BYTES=300000
 export GIT_NO_REPLACE_OBJECTS=1
@@ -1845,6 +1845,7 @@ compose_tools() {
 checks_prompt() {
   jq -r 'if (.checks | length) == 0 then "No checks are declared for this repo: run its own test and lint commands for what you touched and paste their raw output under ## Proof."
     else "Declared checks. Run every one before you open the PR and paste the raw output under ## Proof:\n" + ([.checks[] | "- \(.name): \(.run)"] | join("\n")) end
+    + "\nBefore you open the PR run pr-size local. Exit 1 means the branch is over the repo size limit: do not open the PR, write a question that proposes a split into PRs under the limit and says which piece this issue covers. Never add the large-pr label or edit .github/pr-size.conf to get under the limit."
     + "\nNever bypass a git hook (no --no-verify). When a command you need is denied, write blocked with the exact command instead of working around it."' "$RUNS/$1.declared"
 }
 
