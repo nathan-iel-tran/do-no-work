@@ -13,7 +13,7 @@
 
 #### Scenario: Hold and release
 - **WHEN** a front `gh` hold is set on `search issues` with the name `board`, a tick starts, and the test waits for `$FAKE/e2e/entered/board`
-- **THEN** the marker appears while the tick is still running, the tick finishes only after `$FAKE/e2e/release/board` is written, and a hold that is never released exits 98 after its bound and fails `e2e_offline`
+- **THEN** the marker appears while the tick is still running, the tick finishes only after `$FAKE/e2e/release/board` is written, and a hold that is never released exits 98 after its bound (set to 1 s here with `FAKE_E2E_HOLD_SECONDS`; the default is 120 s) and fails `e2e_offline`
 
 #### Scenario: Setting-sources canary in the wrapper
 - **WHEN** a worktree holds a planted `.claude/settings.local.json` `Stop` hook that writes a canary, and the wrapped `claude` is called there once without `--setting-sources` and once with `--setting-sources ""`
@@ -24,11 +24,15 @@
 - **THEN** every `tests/team_*_test.sh` suite passes with the same `ok` count as before (mined: six suites source `tests/team_dispatch_fixture.sh:1-443`)
 
 ### Requirement: Fake GitHub backed by local bare repos
-The harness SHALL put a front `gh` ahead of the fixture's fake on `PATH`. It SHALL handle `pr create` from a branch pushed to the repo's local bare remote, `pr diff` computed from that remote, `search prs --merged-at`, `issue create`, `issue list`, `label list`, `repo list`, `repo view --json visibility`, and `--jq` on any answer. Every other call SHALL go to the base fake unchanged. `pr create` SHALL refuse a head branch that the bare remote does not hold. The PR record it writes SHALL carry the remote ref's sha as `headRefOid`, `isCrossRepository: false` and `state: OPEN`. `e2e_merge_pr` SHALL advance the bare `main` to the PR head, mark the PR `MERGED` with a `mergedAt` day, and close the issue named by `Closes #<n>`.
+The harness SHALL put a front `gh` ahead of the fixture's fake on `PATH`. It SHALL handle `pr create` from a branch pushed to the repo's local bare remote, `pr diff` computed from that remote, `search prs --merged-at`, `issue create`, `issue list`, `label list`, `repo list`, `repo view --json visibility`, and `--jq` on any answer. Every other call SHALL go to the base fake unchanged. `pr create` SHALL refuse a head branch that the bare remote does not hold. For each call it answers itself, the front `gh` SHALL append one line in the base fake's `calls.log` format, and it SHALL append none for a call it passes through. The PR record it writes SHALL carry the remote ref's sha as `headRefOid`, `isCrossRepository: false` and `state: OPEN`. `e2e_merge_pr` SHALL advance the bare `main` to the PR head, mark the PR `MERGED` with a `mergedAt` day, and close the issue named by `Closes #<n>`.
 
 #### Scenario: PR from a pushed branch
 - **WHEN** a fake engineer pushes `issue-1-hello` to the bare remote of `o/app` and runs `gh pr create --title t --body-file b`
 - **THEN** `prs/o__app__<n>.json` holds the body, `headRefName` `issue-1-hello`, and `headRefOid` equal to the bare ref's sha, and stdout is the PR URL (mined: no fake handles `pr create` today, tests/team_dispatch_fixture.sh:131)
+
+#### Scenario: Front-handled calls are logged once
+- **WHEN** one `gh pr create` and one passed-through `gh issue view` run through the front `gh`
+- **THEN** `ncalls 'pr create'` is 1 and `calls.log` holds exactly one `issue view` line (mined: only the base fake logs today, tests/team_dispatch_fixture.sh:50; tests/team_dispatch_fixture.sh:381)
 
 #### Scenario: Branch never pushed
 - **WHEN** `gh pr create --head missing` runs
@@ -242,7 +246,7 @@ A run whose wrapper died without an exit file SHALL be concluded `failed` `run e
 - **THEN** the record is `failed` with `run ended without an exit status`, the issue has `needs-human`, and there is exactly one hand-off comment. The fake `claude` child is still alive after the third tick, which pins the orphan gap (research.md, Findings). The test then releases it and kills it, and no process from the world is left at exit (mined: bin/team-dispatch:2060-2068 records the wrapper's pid, :1410-1411 concludes without touching the child; unit: none, unverified)
 
 #### Scenario: Tick killed between claim and record
-- **WHEN** a front `gh` hold named `claim` is set on the first `issue view` after the claim edit, a tick starts, the test waits for `entered/claim`, SIGKILLs the tick and its held `gh`, back-dates the lock dir, and two more ticks run
+- **WHEN** a front `gh` hold named `claim` is set on `issue view` with `--after 'gh issue edit 1 -R o/app --add-label claimed:eng --remove-label ready'`, which is the re-read inside `claim_issue`. A tick starts, the test waits for `entered/claim`, SIGKILLs the tick and its held `gh`, back-dates the lock dir, and two more ticks run
 - **THEN** `o/app#1` keeps `claimed:eng` without `ready`. There is no run record and no engineer call. Neither later tick claims, resumes or comments on it, and `team-status` and `team-status --json` have no entry for it. This pins today's stuck claim, so the follow-up that recovers it flips these checks (mined: bin/team-dispatch:2139-2149, :1607-1623; research.md, Findings; unit: none)
 
 #### Scenario: Re-read fails after the claim edit
@@ -250,8 +254,8 @@ A run whose wrapper died without an exit file SHALL be concluded `failed` `run e
 - **THEN** the tick logs `claim abandoned, cannot re-read labels`, and the issue is left with `claimed:eng`, no record and no comment: the same stuck state, reached with no kill (mined: bin/team-dispatch:1614-1617; unit: none)
 
 #### Scenario: Dispatcher killed while the engineer works
-- **WHEN** the engineer step is `hang eng-1` then ships, a tick that has spawned it is held on a later call and then SIGKILLed while it holds the lock, `release/eng-1` lets the engineer finish with a `pr` result, the next tick runs, the lock dir is back-dated, and two more ticks run
-- **THEN** the first tick after the kill exits 3, the next one reaps the run to `pr` with `checks=passed`, and the last one changes nothing: one reviewer comment, one gate run in the checks log, no new comment (mined: bin/team-lib.sh:470-487; unit: tests/team_lib_test.sh:568-616)
+- **WHEN** `concurrency` is 2, `o/app#1` and `#2` are trusted `ready`, `#1`'s engineer step is `hang eng-1` and then `ship`, and a front `gh` hold named `claim2` is set on `issue edit` with `--after 'gh issue edit 1 -R o/app --add-label claimed:eng --remove-label ready'`. That holds `#2`'s claim edit, the first `gh` call after `#1`'s engineer is spawned. With concurrency 1 the tick would make no further `gh` call after the spawn, so there would be nothing to hold. The steps: a tick starts in the background; the test waits for `entered/claim2`; it SIGKILLs the tick and its held `gh`, leaving the engineer's wrapper alive; it writes `release/eng-1` so the engineer finishes with a `pr` result; one tick runs, the lock dir is back-dated, and two more ticks run
+- **THEN** right after the kill `#2` keeps `ready` and has no record. The first tick after the kill exits 3. The next one reaps `#1` to `pr` with `checks=passed` and claims `#2` with the free slot. The last one changes nothing for `#1`: one reviewer comment, one gate run in the checks log, no new comment on `#1`. The two claim edits for `#1` and `#2` are each in `calls.log` once (mined: bin/team-dispatch:2246-2259, :2367-2380; bin/team-lib.sh:10 sets `concurrency` 1 by default) (mined: bin/team-lib.sh:470-487; unit: tests/team_lib_test.sh:568-616)
 
 #### Scenario: Record without a pid file
 - **WHEN** a `running` record has no pid file at the next tick
