@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Flip TODO on merge
-`flip-todo-on-merge.sh` SHALL take the PR number from its argument, else from `gh pr merge <N>` in hook stdin JSON, else from the most recently merged PR. It SHALL derive change IDs from `[id-N]` in the PR title and the leading `id-N` of the branch, falling back to bare IDs in the title. It SHALL change `- [ ]` to `- [x]` on open lines of the repository root `TODO.md` whose first token after the checkbox is one of those IDs, as a whole token, SHALL NOT commit, and SHALL write nothing under `--dry-run`.
+`flip-todo-on-merge.sh` SHALL take the PR number from its argument, else from `gh pr merge <N>` in hook stdin JSON; with neither it flips nothing and exits 0. It SHALL derive change IDs from `[id-N]` in the PR title and the leading `id-N` of the branch, falling back to bare IDs in the title. It SHALL change `- [ ]` to `- [x]` on open lines of the repository root `TODO.md` whose first token after the checkbox is one of those IDs, as a whole token, SHALL NOT commit, and SHALL write nothing under `--dry-run`.
 
 It SHALL NOT change a line that carries the ID only later in its text. It SHALL NOT change a line whose leading ID is followed by `follow-up`, `follow-ups` or `evidence` (case-insensitive, with optional `:` or `,` between), because such lines record work the merged PR did not do.
 
@@ -20,6 +20,10 @@ When `gh pr diff` fails, it SHALL tick nothing, log the reason and exit 0.
 #### Scenario: Diff unavailable
 - **WHEN** `gh pr diff` exits non-zero
 - **THEN** `TODO.md` is unchanged, a log line gives the reason and the exit status is 0
+
+#### Scenario: No PR number
+- **WHEN** the script runs with no argument and the hook JSON holds no `gh pr merge <N>` command
+- **THEN** `TODO.md` is unchanged, no `gh` call is made and the exit status is 0
 
 #### Scenario: Follow-up and evidence lines
 - **WHEN** the PR is `[feat-48]` and `TODO.md` has open lines `feat-48 follow-up: x`, `feat-48 follow-ups (out of scope): z` and `feat-48 evidence: y`
