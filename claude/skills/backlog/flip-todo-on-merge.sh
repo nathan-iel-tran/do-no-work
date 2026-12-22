@@ -12,7 +12,9 @@ Usage:
   echo '{"tool":"Bash","tool_input":{"command":"gh pr merge 154 --merge"}}' | ./flip-todo-on-merge.sh [--dry-run]
 PostToolUse hook: with no PR_NUMBER, reads the gh pr merge command (and its -R) from the hook JSON on stdin.
 With no PR number, or a -R naming another repo than origin, nothing is flipped.
-Lines the merged PR itself added to TODO.md are never flipped; if the PR diff cannot be read, nothing is flipped.
+A line flips only when the change ID is its leading tag (the first token after the checkbox) and is not
+followed by follow-up, follow-ups or evidence. Lines the merged PR itself added to TODO.md are never
+flipped; if the PR diff cannot be read, nothing is flipped.
 USAGE
   exit 1
 }
@@ -137,21 +139,26 @@ apply_flips() {
       while ((getline line < addedfile) > 0) added[line] = 1
       n = split(ids, idlist, " ")
     }
-    function mentions(text, id,    re) {
-      re = "(^|[^[:alnum:]_])" id "([^[:alnum:]_]|$)"
+    function leads(text, id,    re) {
+      re = "^" id "([^[:alnum:]_]|$)"
       return text ~ re
     }
     function hit(text,    i) {
-      for (i = 1; i <= n; i++) if (mentions(text, idlist[i])) return idlist[i]
+      for (i = 1; i <= n; i++) if (leads(text, idlist[i])) return idlist[i]
       return ""
     }
+    function followup(text, id,    re) {
+      re = "^" id "[[:space:]:,]*(follow-ups?|evidence)([^[:alnum:]_]|$)"
+      return tolower(text) ~ re
+    }
     {
-      id = hit($0)
+      if ($0 !~ /^- \[[ x]\]/) { print; next }
+      body = $0
+      sub(/^- \[[ x]\] ?/, "", body)
+      id = hit(body)
       if (id == "") { print; next }
       if ($0 ~ /^- \[x\]/) { print "done " id > events; print; next }
-      if ($0 !~ /^- \[ \]/) { print; next }
-      body = $0
-      sub(/^- \[ \] ?/, "", body)
+      if (followup(body, id)) { print "followup " NR " " id > events; print; next }
       if (body in added) { print "added " NR " " id > events; print; next }
       print "flip " NR " " id > events
       sub(/^- \[ \]/, "- [x]")
@@ -174,6 +181,7 @@ report() {
     case "$line" in
       "flip "*) log "$([[ "$DRY_RUN" == "true" ]] && echo "[DRY-RUN] Would flip" || echo "Flipped") line ${line#flip }" ;;
       "added "*) log "Skipped line added by PR #${PR_NUMBER}: ${line#added }" ;;
+      "followup "*) log "Skipped follow-up/evidence line: ${line#followup }" ;;
     esac
   done < "$events"
   echo ""
@@ -182,6 +190,7 @@ report() {
   echo "[flip-todo] Mode              : ${mode}"
   echo "[flip-todo] Lines flipped      : $(count_events flip "$events")"
   echo "[flip-todo] Skipped (added by PR): $(count_events added "$events")"
+  echo "[flip-todo] Skipped (follow-up/evidence): $(count_events followup "$events")"
   echo "[flip-todo] Already done       : $(count_events "done" "$events")"
   echo "[flip-todo] TODO.md            : ${TODO_FILE}"
 }
