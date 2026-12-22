@@ -303,13 +303,19 @@ write_cfg() { printf '%s\n' "$1" >"$TEAM_CONFIG_DIR/config.json"; }
 cfg() { write_cfg "$(jq -c "$1" <<<"$BASE")"; }
 rkey() { printf '%s__%s__%s' "${1%%/*}" "${1#*/}" "$2"; }
 
+SEED_REMOTE=""
+build_seed_remote() {
+  SEED_REMOTE="$TMP/seed-remote.git"
+  git init -q -b main "$TMP/seed-work"
+  printf 'hello\n' >"$TMP/seed-work/README.md"
+  git -C "$TMP/seed-work" add README.md
+  git -C "$TMP/seed-work" commit -q -m init
+  git clone -q --bare "$TMP/seed-work" "$SEED_REMOTE"
+}
+
 mk_remote() {
-  local k="${1%%/*}__${1#*/}"
-  git init -q -b main "$FAKE/seed/$k"
-  printf 'hello\n' >"$FAKE/seed/$k/README.md"
-  git -C "$FAKE/seed/$k" add README.md
-  git -C "$FAKE/seed/$k" commit -q -m init
-  git clone -q --bare "$FAKE/seed/$k" "$FAKE/remotes/$k.git"
+  [ -n "$SEED_REMOTE" ] || build_seed_remote
+  cp -R "$SEED_REMOTE" "$FAKE/remotes/${1%%/*}__${1#*/}.git"
 }
 
 new_env() {
