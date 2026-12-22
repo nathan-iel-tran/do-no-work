@@ -30,7 +30,6 @@ all="$*"
 . "$FAKE_GH_LIB"
 { printf 'gh'; for a in "$@"; do printf ' %s' "${a//$'\n'/\\n}"; done; printf '\n'; } >>"$G/calls.log"
 fk() { printf '%s__%s' "${1%%/*}" "${1#*/}"; }
-jarr() { printf '%s\n' "$@" | jq -R . | jq -sc 'map(select(length > 0))'; }
 die() { echo "$1" >&2; exit "${2:-1}"; }
 repo="" body="" pos=() add=() del=() kv=()
 while [ $# -gt 0 ]; do
@@ -46,16 +45,24 @@ while [ $# -gt 0 ]; do
     *) pos+=("$1"); shift ;;
   esac
 done
-pk() { printf '%s' "${1#https://github.com/}" | tr '[:upper:]' '[:lower:]' | sed -E 's#^([^/]+)/([^/]+)/pull/([0-9]+)$#\1__\2__\3#'; }
+FKR="${repo%%/*}__${repo#*/}"
+pk() {
+  local s="${1#https://github.com/}"
+  case "$s" in *[[:upper:]]*) s="$(printf '%s' "$s" | tr '[:upper:]' '[:lower:]')" ;; esac
+  if [[ "$s" =~ ^([^/]+)/([^/]+)/pull/([0-9]+)$ ]]; then PK="${BASH_REMATCH[1]}__${BASH_REMATCH[2]}__${BASH_REMATCH[3]}"; else PK="$s"; fi
+}
 case "${pos[0]:-}" in
   issue)
     n="${pos[2]:-}"
-    f="$G/issues/$(fk "$repo")__$n.json"
+    f="$G/issues/${FKR}__$n.json"
     case "${pos[1]:-}" in
       view) cat "$f" || die "gh: Could not resolve to an issue" ;;
       edit)
-        jq -c --argjson add "$(jarr "${add[@]:-}")" --argjson del "$(jarr "${del[@]:-}")" \
-          '.labels = (((.labels | map(select(.name as $x | $del | index($x) | not))) + ($add | map({name: .}))) | unique_by(.name))' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+        ADDL="" DELL=""
+        for l in ${add[@]+"${add[@]}"}; do ADDL="$ADDL$l"$'\n'; done
+        for l in ${del[@]+"${del[@]}"}; do DELL="$DELL$l"$'\n'; done
+        jq -c --arg add "$ADDL" --arg del "$DELL" \
+          '($add | split("\n") | map(select(length > 0))) as $a | ($del | split("\n") | map(select(length > 0))) as $d | .labels = (((.labels | map(select(.name as $x | $d | index($x) | not))) + ($a | map({name: .}))) | unique_by(.name))' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
         ;;
       comment)
         printf 'ISSUE %s#%s: %s\n' "$repo" "$n" "${body//$'\n'/\\n}" >>"$G/comments.log"
@@ -68,11 +75,12 @@ case "${pos[0]:-}" in
   repo)
     case "${pos[1]:-}" in
       view) fake_repo_view "${pos[2]}" ;;
-      *) git clone -q "$FAKE/remotes/$(fk "${pos[2]}").git" "${pos[3]}" || die "gh: clone failed" ;;
+      *) git clone -q "$FAKE/remotes/${pos[2]%%/*}__${pos[2]#*/}.git" "${pos[3]}" || die "gh: clone failed" ;;
     esac
     ;;
   pr)
-    k="$(pk "${pos[2]:-}")"
+    pk "${pos[2]:-}"
+    k="$PK"
     case "${pos[1]:-}" in
       view)
         case "$all" in
@@ -377,8 +385,8 @@ fx_run() {
 }
 
 rec() { jq -r "$2" "$TEAM_STATE_DIR/runs/$1.json"; }
-claude_file() { find "$FAKE/claude/calls" -name "eng.*.$1" | sort | head -1; }
-nclaude() { find "$FAKE/claude/calls" -name "eng.*.args" | wc -l | tr -d ' '; }
+claude_file() { local f; for f in "$FAKE/claude/calls"/eng.*."$1"; do if [ -e "$f" ]; then echo "$f"; return 0; fi; done; }
+nclaude() { local f n=0; for f in "$FAKE/claude/calls"/eng.*.args; do [ ! -e "$f" ] || n=$((n + 1)); done; echo "$n"; }
 comments() { cat "$FAKE/gh/comments.log"; }
 tools_arg() { grep -F 'Bash(git:*)' "$(claude_file args)" | head -n 1; }
 wt1() { printf '%s' "$TEAM_STATE_DIR/worktrees/o__app__1"; }

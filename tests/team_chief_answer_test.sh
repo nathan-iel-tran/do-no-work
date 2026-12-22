@@ -47,7 +47,6 @@ G="$FAKE/gh"
 . "$FAKE_GH_LIB"
 { printf 'gh'; for a in "$@"; do printf ' %s' "${a//$'\n'/\\n}"; done; printf '\n'; } >>"$G/calls.log"
 fk() { printf '%s__%s' "${1%%/*}" "${1#*/}"; }
-jarr() { printf '%s\n' "$@" | jq -R . | jq -sc 'map(select(length > 0))'; }
 die() { echo "$1" >&2; exit "${2:-1}"; }
 repo="" owner="" body="" pos=() add=() del=() kv=()
 while [ $# -gt 0 ]; do
@@ -65,18 +64,22 @@ while [ $# -gt 0 ]; do
     *) pos+=("$1"); shift ;;
   esac
 done
+FKR="${repo%%/*}__${repo#*/}"
 case "${pos[0]:-}" in
   search)
     find "$G/issues" -name '*.json' -exec cat {} + | jq -s --arg o "$owner" '[.[] | select(.state == "OPEN" and ((.repository.nameWithOwner | split("/")[0] | ascii_downcase) == ($o | ascii_downcase)) and any(.labels[]; .name == "ready")) | {repository, number, title, labels, url, createdAt}]'
     ;;
   issue)
     n="${pos[2]:-}"
-    f="$G/issues/$(fk "$repo")__$n.json"
+    f="$G/issues/${FKR}__$n.json"
     case "${pos[1]:-}" in
       view) cat "$f" || die "gh: Could not resolve to an issue" ;;
       edit)
-        jq -c --argjson add "$(jarr "${add[@]:-}")" --argjson del "$(jarr "${del[@]:-}")" \
-          '.labels = (((.labels | map(select(.name as $x | $del | index($x) | not))) + ($add | map({name: .}))) | unique_by(.name))' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+        ADDL="" DELL=""
+        for l in ${add[@]+"${add[@]}"}; do ADDL="$ADDL$l"$'\n'; done
+        for l in ${del[@]+"${del[@]}"}; do DELL="$DELL$l"$'\n'; done
+        jq -c --arg add "$ADDL" --arg del "$DELL" \
+          '($add | split("\n") | map(select(length > 0))) as $a | ($del | split("\n") | map(select(length > 0))) as $d | .labels = (((.labels | map(select(.name as $x | $d | index($x) | not))) + ($a | map({name: .}))) | unique_by(.name))' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
         ;;
       comment)
         case "$body" in "## team answer (chief)"*) [ ! -f "$G/acomment_fail" ] || die "gh: HTTP 500" ;; esac
@@ -94,9 +97,9 @@ case "${pos[0]:-}" in
       view)
         case "$(tail -n 1 "$G/calls.log")" in *"--json url"*) fake_repo_view "${pos[2]}"; exit 0 ;; esac
         [ ! -f "$G/visibility_fail" ] || die "gh: HTTP 502"
-        cat "$G/visibility/$(fk "${pos[2]}")" 2>/dev/null || echo PUBLIC
+        cat "$G/visibility/${pos[2]%%/*}__${pos[2]#*/}" 2>/dev/null || echo PUBLIC
         ;;
-      *) git clone -q "$FAKE/remotes/$(fk "${pos[2]}").git" "${pos[3]}" || die "gh: clone failed" ;;
+      *) git clone -q "$FAKE/remotes/${pos[2]%%/*}__${pos[2]#*/}.git" "${pos[3]}" || die "gh: clone failed" ;;
     esac
     ;;
   api)
@@ -335,9 +338,9 @@ tick() {
 
 calls() { cat "$FAKE/gh/calls.log"; }
 ncalls() { grep -cF -- "$1" "$FAKE/gh/calls.log" || true; }
-nclaude() { find "$FAKE/claude/calls" -name "$1.*.args" | wc -l | tr -d ' '; }
-nclaude_is() { [ "$(nclaude "$1")" = "$2" ]; }
-claude_file() { find "$FAKE/claude/calls" -name "$1.*.$2" | sort | head -1; }
+nclaude() { local f n=0; for f in "$FAKE/claude/calls/$1".*.args; do [ ! -e "$f" ] || n=$((n + 1)); done; echo "$n"; }
+nclaude_is() { local f n=0; for f in "$FAKE/claude/calls/$1".*.args; do [ ! -e "$f" ] || n=$((n + 1)); done; [ "$n" = "$2" ]; }
+claude_file() { local f; for f in "$FAKE/claude/calls/$1".*."$2"; do if [ -e "$f" ]; then echo "$f"; return 0; fi; done; }
 labels_of() { jq -r '[.labels[].name] | sort | join(",")' "$FAKE/gh/issues/$(rkey "$1" "$2").json"; }
 rec() { jq -r "$2" "$TEAM_STATE_DIR/runs/$1.json"; }
 alive_pid() {
