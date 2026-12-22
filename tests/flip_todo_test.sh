@@ -45,13 +45,13 @@ diff --git a/TODO.md b/TODO.md
 +++ b/TODO.md
 @@ -1,2 +1,3 @@
  # Todo
-+- [ ] **[ops] feat-169 apply on host** later
++- [ ] feat-169 apply on host later
  - [ ] unrelated
 DIFF
   cat > "$tmp/repo/TODO.md" <<'TODO'
 # Todo
 - [ ] feat-169 original task
-- [ ] **[ops] feat-169 apply on host** later
+- [ ] feat-169 apply on host later
 - [x] feat-169 already done
 - [ ] feat-1690 other id
 - [ ] unrelated
@@ -64,7 +64,7 @@ line() { sed -n "${1}p" "$tmp/repo/TODO.md"; }
 setup
 out="$(run 7)"
 check "pre-existing line flips" "$(line 2)" "- [x] feat-169 original task"
-check "line added by the PR stays open" "$(line 3)" "- [ ] **[ops] feat-169 apply on host** later"
+check "line added by the PR stays open" "$(line 3)" "- [ ] feat-169 apply on host later"
 check "already ticked line untouched" "$(line 4)" "- [x] feat-169 already done"
 check "longer id not matched" "$(line 5)" "- [ ] feat-1690 other id"
 check "unrelated line untouched" "$(line 6)" "- [ ] unrelated"
@@ -87,7 +87,7 @@ case $out in *"gh pr diff"*"nothing flipped"*) echo "ok   diff failure is logged
 setup
 printf '%s' '{"tool":"Bash","tool_input":{"command":"gh pr merge 7 --squash"}}' | (cd "$tmp/repo" && bash "$SCRIPT" >/dev/null 2>&1)
 check "PR number read from hook stdin" "$(line 2)" "- [x] feat-169 original task"
-check "stdin path still skips added line" "$(line 3)" "- [ ] **[ops] feat-169 apply on host** later"
+check "stdin path still skips added line" "$(line 3)" "- [ ] feat-169 apply on host later"
 
 setup
 printf '%s\n' '{"title":"fix things","headRefName":"misc","number":7}' > "$FAKE_DIR/view.json"

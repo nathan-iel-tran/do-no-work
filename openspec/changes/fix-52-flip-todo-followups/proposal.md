@@ -7,7 +7,7 @@ fix-52 (Closes #122): `flip-todo-on-merge.sh` ticks every open `TODO.md` line th
 - A line is flipped only when its change ID is the leading tag: the first token after `- [ ]`. A line that merely mentions the ID later (`claude-review (feat-29 follow-up): ...`, `feat-46 follow-up (feat-47): ...`) is left alone.
 - A leading-ID line whose next word is `follow-up`, `follow-ups` or `evidence` (case-insensitive, an optional `:` or `,` between) stays open and is reported as `Skipped (follow-up/evidence)` in the summary.
 - The ID boundary is unchanged: `feat-169` still does not match `feat-1690`.
-- Spec delta for the existing `backlog-flip-todo` capability.
+- Spec deltas MODIFY `Flip TODO on merge` (`backlog-flip-todo`, from fix-18) and `Merged TODO flip` (`session-hooks`, from flip-todo-no-fallback): both said "contains" or "mentioning" the ID.
 
 ## Non-goals
 
@@ -19,6 +19,6 @@ fix-52 (Closes #122): `flip-todo-on-merge.sh` ticks every open `TODO.md` line th
 ## Impact
 
 - Touches no guard hook and no deny rule. An agent can do nothing afterwards that it could not before.
-- Specs: `backlog-flip-todo` (added by fix-18, not yet archived) gains one requirement.
+- Specs: `backlog-flip-todo` (added by fix-18) and `session-hooks` (flip-todo-no-fallback) each get one modified requirement. Both changes are unarchived, so archive them before fix-52.
 - Code: `claude/skills/backlog/flip-todo-on-merge.sh`, `tests/flip_todo_test.sh`, `docs/hooks.md`, `claude/skills/backlog/hook-install.md`, `changelog.d/fix-52.md`, `TODO.md` (handoff follow-ups).
 - Installed machines need only `dnw-apply`.
