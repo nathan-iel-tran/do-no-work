@@ -176,6 +176,10 @@ BUILTIN_FLOOR_COUNT=$(jq '.human_floor | length' "$LIB/default-policy.json")
 check "built-in policy: human_floor is a non-empty list and second_check defaults to shadow" "[ \"\$BUILTIN_FLOOR_COUNT\" -gt 0 ] && [ \"\$(printf '%s' \"\$DEFAULTS\" | jq -c '.second_check | [.mode, .model, .resolvable, .chunk_lines, .chunk_bytes, .batch_chunks, .max_batches, .turns_per_chunk, .base_turns]')\" = '[\"shadow\",\"claude-opus-5-5\",[\"t2\",\"unseen\",\"size\"],300,20000,5,16,3,10]' ]"
 check "no policy file: the merged policy has the built-in floor and second_check" "[ \"\$(load main | jq '.human_floor | length')\" = \"\$BUILTIN_FLOOR_COUNT\" ] && [ \"\$(load main | jq -r .second_check.mode)\" = shadow ]"
 
+for p in .github/pr-size.conf .github/workflows/pr-size.yml bin/pr-size; do
+  check "this repo's policy: $p needs a human, not an AI approval" "[ \"\$(floor_flag $p \"\$OWN\")\" = true ]"
+done
+
 commit_policy hf '{"human_floor": ["deploy/**", "Ops/*.sh"]}'
 HF=$(load hf)
 check "policy: a repo human_floor is appended after the built-in list" "[ \"\$(printf '%s' \"\$HF\" | jq -c '.human_floor[-2:]')\" = '[\"deploy/**\",\"Ops/*.sh\"]' ] && [ \"\$(printf '%s' \"\$HF\" | jq '.human_floor | length')\" = \$((BUILTIN_FLOOR_COUNT + 2)) ] && printf '%s' \"\$HF\" | jq -e '.human_floor | index(\"claude/settings.example.json\") != null' >/dev/null"
@@ -217,7 +221,7 @@ check "invalid second_check mode names the problem" "[[ \"\$(load sc_badmode 2>&
 check "an extra second_check key names the key" "[[ \"\$(load sc_extra 2>&1)\" == *'chunk_lines'* ]]"
 check "an invalid human_floor names the key" "[[ \"\$(load hf_string 2>&1)\" == *'human_floor'* ]]"
 
-check "the real own policy still merges with the floor and second_check defaults" "[ \"\$(printf '%s' \"\$OWN\" | jq '.human_floor | length')\" = \"\$BUILTIN_FLOOR_COUNT\" ] && [ \"\$(printf '%s' \"\$OWN\" | jq -r .second_check.mode)\" = shadow ]"
+check "the real own policy adds its floor to the built-in floor and keeps the second_check defaults" "[ \"\$(printf '%s' \"\$OWN\" | jq '.human_floor | length')\" = \"\$((BUILTIN_FLOOR_COUNT + \$(jq '.human_floor | length' '$REPO/.github/review-policy.json')))\" ] && [ \"\$(printf '%s' \"\$OWN\" | jq -r .second_check.mode)\" = shadow ]"
 check "this repo's own policy: the guard helpers and review scripts are floor" "[ \"\$(floor_flag claude/hooks/push-guard.py \"\$OWN\")\" = true ] && [ \"\$(floor_flag scripts/claude-review-collect.sh \"\$OWN\")\" = true ] && [ \"\$(floor_flag claude/hooks/stop-gate.sh \"\$OWN\")\" = false ]"
 NOFLOOR=$(printf '%s' "$DEFAULTS" | jq -c 'del(.human_floor)')
 check "classify_files fails closed when the policy has no human_floor" "! classify_files '[{\"path\":\"src/a.ts\",\"added\":1,\"deleted\":0,\"binary\":false}]' '$NOFLOOR' >/dev/null 2>&1"

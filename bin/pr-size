@@ -6,8 +6,9 @@ usage() {
 Usage: pr-size event <payload.json>   CI: the PR from the GitHub event payload, files and labels from the API
        pr-size local [BASE]           a branch with no PR yet: git diff BASE...HEAD (BASE defaults to origin/HEAD)
 Counts added plus deleted lines. Not counted: changelog.d/*, openspec/changes/* and the `exclude` globs of
-.github/pr-size.conf (or $PR_SIZE_CONF). That file also sets `limit N` (default 500) and `label NAME`
-(default large-pr, the label that overrides the limit; `event` only).
+.github/pr-size.conf as it is at the PR's base commit (BASE for `local`), never as the PR changes it.
+That file also sets `limit N` (default 500) and `label NAME` (default large-pr, the label that overrides the
+limit; `event` only). Labels automation sets (REVIEWED, needs-human, ready, ...) are refused as the override.
 Exit 0 within the limit or overridden, 1 over it, 2 when the PR cannot be counted.
 USAGE
 }
@@ -23,13 +24,8 @@ EXCLUDES=$'changelog.d/*\nopenspec/changes/*'
 COUNTED=0
 SKIPPED=0
 
-load_config() {
-  local conf="${PR_SIZE_CONF:-}" line key val
-  if [ -z "$conf" ]; then
-    conf="$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.github/pr-size.conf"
-    [ -f "$conf" ] || return 0
-  fi
-  [ -f "$conf" ] || die "config $conf does not exist"
+parse_config() {
+  local line key val low
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in '' | '#'*) continue ;; esac
     key="${line%% *}"
@@ -37,32 +33,63 @@ load_config() {
     case "$line" in *' '*) val="${line#* }" ;; esac
     case "$key" in
       limit)
-        case "$val" in '' | *[!0-9]*) die "$conf: limit must be a number, got '$val'" ;; esac
+        case "$val" in '' | *[!0-9]*) die "$2: limit must be a number, got '$val'" ;; esac
         LIMIT="$val"
         ;;
-      label) LABEL="$val" ;;
+      label)
+        low="$(printf '%s' "$val" | tr '[:upper:]' '[:lower:]')"
+        case "$low" in
+          reviewed | needs-human | ready | claimed:eng | question | epic | role:*) die "$2: label '$val' is reserved, automation sets it" ;;
+        esac
+        LABEL="$val"
+        ;;
       exclude) EXCLUDES="$EXCLUDES"$'\n'"$val" ;;
-      *) die "$conf: unknown key '$key'" ;;
+      *) die "$2: unknown key '$key'" ;;
     esac
-  done <"$conf"
+  done <<<"$1"
 }
 
 excluded() {
-  local path="$1" pat
+  local pat
   while IFS= read -r pat; do
     [ -n "$pat" ] || continue
     # shellcheck disable=SC2254 # the config lists globs, so the pattern must stay unquoted
-    case "$path" in $pat) return 0 ;; esac
+    case "$1" in $pat) return 0 ;; esac
   done <<<"$EXCLUDES"
   return 1
 }
 
-tally() {
+add_row() {
+  local a="$1" d="$2"
+  case "$a$d" in *[!0-9]*) a=0 d=0 ;; esac
+  if excluded "$3"; then SKIPPED=$((SKIPPED + a + d)); else COUNTED=$((COUNTED + a + d)); fi
+}
+
+tally_tsv() {
   local a d path
   while IFS=$'\t' read -r a d path; do
     [ -n "$a$d$path" ] || continue
-    case "$a$d" in *[!0-9]*) a=0 d=0 ;; esac
-    if excluded "$path"; then SKIPPED=$((SKIPPED + a + d)); else COUNTED=$((COUNTED + a + d)); fi
+    add_row "$a" "$d" "$path"
+  done <<<"$1"
+}
+
+tally_z() {
+  local rec a d path state=0
+  while IFS= read -r -d $'\037' rec; do
+    case "$state" in
+      0)
+        a="${rec%%$'\t'*}"
+        rec="${rec#*$'\t'}"
+        d="${rec%%$'\t'*}"
+        path="${rec#*$'\t'}"
+        if [ -n "$path" ]; then add_row "$a" "$d" "$path"; else state=1; fi
+        ;;
+      1) state=2 ;;
+      2)
+        add_row "$a" "$d" "$rec"
+        state=0
+        ;;
+    esac
   done <<<"$1"
 }
 
@@ -70,23 +97,31 @@ summary() {
   printf 'pr-size: %s changed lines, limit %s (%s lines in excluded files not counted)\n' "$COUNTED" "$LIMIT" "$SKIPPED"
 }
 
-event_rows() {
-  gh api --paginate "repos/$1/pulls/$2/files" | jq -r '.[] | [.additions, .deletions, .filename] | @tsv'
+event_config() {
+  local out rc=0
+  out="$(gh api -H 'Accept: application/vnd.github.raw' "repos/$1/contents/.github/pr-size.conf?ref=$2" 2>&1)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    case "$out" in *'HTTP 404'*) return 0 ;; esac
+    die "cannot read .github/pr-size.conf at $2: $out"
+  fi
+  parse_config "$out" ".github/pr-size.conf at $2"
 }
 
 run_event() {
-  local payload="${1:-}" repo pr pull changed rows listed
+  local payload="${1:-}" repo pr pull base changed rows listed
   [ -f "$payload" ] || die "event payload '$payload' does not exist"
   repo="$(jq -r '.repository.full_name // empty' "$payload")" || die "cannot read $payload"
   pr="$(jq -r '.pull_request.number // empty' "$payload")" || die "cannot read $payload"
   [ -n "$repo" ] && [ -n "$pr" ] || die "$payload has no repository and pull request number"
-  load_config
   pull="$(gh api "repos/$repo/pulls/$pr")" || die "cannot read $repo#$pr from the API"
+  base="$(jq -r '.base.sha // empty' <<<"$pull")"
+  [ -n "$base" ] || die "$repo#$pr has no base commit in the API answer"
+  event_config "$repo" "$base"
   changed="$(jq -r '.changed_files' <<<"$pull")"
-  rows="$(event_rows "$repo" "$pr")" || die "cannot list the files of $repo#$pr from the API"
+  rows="$(gh api --paginate "repos/$repo/pulls/$pr/files" | jq -r '.[] | [.additions, .deletions, .filename] | @tsv')" || die "cannot list the files of $repo#$pr from the API"
   listed="$(printf '%s\n' "$rows" | grep -c . || true)"
   [ "$listed" -eq "$changed" ] || die "cannot count $repo#$pr: the API listed $listed of $changed files"
-  tally "$rows"
+  tally_tsv "$rows"
   summary
   [ "$COUNTED" -gt "$LIMIT" ] || return 0
   if jq -e --arg l "$LABEL" '[.labels[].name] | index($l) != null' <<<"$pull" >/dev/null; then
@@ -97,32 +132,20 @@ run_event() {
   return 1
 }
 
-local_rows() {
-  git --no-pager diff --numstat -M --no-ext-diff "$1...HEAD" | awk '
-    BEGIN { FS = OFS = "\t" }
-    {
-      p = $3
-      if (match(p, /\{[^}]* => [^}]*\}/)) {
-        m = substr(p, RSTART, RLENGTH)
-        sub(/^\{[^}]* => /, "", m)
-        sub(/\}$/, "", m)
-        p = substr(p, 1, RSTART - 1) m substr(p, RSTART + RLENGTH)
-        gsub(/\/\//, "/", p)
-      } else if ((i = index(p, " => ")) > 0) {
-        p = substr(p, i + 4)
-      }
-      print $1, $2, p
-    }'
+local_config() {
+  git rev-parse --verify -q "$1^{commit}" >/dev/null || die "cannot resolve $1"
+  git cat-file -e "$1:.github/pr-size.conf" 2>/dev/null || return 0
+  parse_config "$(git show "$1:.github/pr-size.conf")" ".github/pr-size.conf at $1"
 }
 
 run_local() {
-  local base="${1:-}" rows
-  load_config
+  local base="${1:-}" raw
   if [ -z "$base" ]; then
     base="$(git symbolic-ref --short -q refs/remotes/origin/HEAD)" || die "no BASE given and no origin/HEAD ref to default to"
   fi
-  rows="$(local_rows "$base")" || die "cannot diff $base...HEAD"
-  tally "$rows"
+  local_config "$base"
+  raw="$(git --no-pager diff --numstat -z -M --no-ext-diff "$base...HEAD" | tr '\0' '\037')" || die "cannot diff $base...HEAD"
+  tally_z "$raw"
   summary
   [ "$COUNTED" -gt "$LIMIT" ] || return 0
   echo "pr-size: $((COUNTED - LIMIT)) lines over. Split: commit the first reviewable piece of about $LIMIT lines as its own PR and list the rest as follow-ups in the PR body, or end the run with a question. Do not edit .github/pr-size.conf to get under the limit."
