@@ -77,4 +77,30 @@ RUN_RC=0
 RUN_OUT="$(SUITE_DIR="$FAILING" JOBS=0 "$RUNNER" 2>&1)" || RUN_RC=$?
 if [ "$RUN_RC" -eq 2 ]; then ok "JOBS=0 rejected"; else bad "JOBS=0 rc=$RUN_RC"; fi
 
+COVER="$T/cover"
+mkdir "$COVER"
+mk_suite "$COVER" "echo ran >>$T/cover.log" covered
+mk_suite "$COVER" "echo ran-shard >>$T/cover.log" shard
+mk_suite "$COVER" "echo ran-plain >>$T/cover.log" plain
+cat >"$COVER/isolation-suites.sh" <<'EOS'
+#!/bin/bash
+case "${1:-}" in
+  --shards) echo shard_test.sh ;;
+  *) echo tests/covered_test.sh ;;
+esac
+EOS
+
+: >"$T/cover.log"
+run_runner "$COVER" 2
+if [ "$RUN_RC" -eq 0 ] && grep -qE '^covered_test.sh +covered' <<<"$RUN_OUT" && grep -qE '^plain_test.sh +pass' <<<"$RUN_OUT" && grep -qE '^shard_test.sh +pass' <<<"$RUN_OUT"; then ok "a suite run by the isolation shards is reported covered"; else bad "covered rows rc=$RUN_RC: $RUN_OUT"; fi
+if [ "$(sort "$T/cover.log" | tr '\n' ' ')" = "ran-plain ran-shard " ]; then ok "a covered suite is not run a second time"; else bad "covered suite ran: $(tr '\n' ' ' <"$T/cover.log")"; fi
+
+: >"$T/cover.log"
+run_runner "$COVER" 1
+if [ "$RUN_RC" -eq 0 ] && grep -q 'covered: runs inside the test_isolation suites' <<<"$RUN_OUT" && [ "$(sort "$T/cover.log" | tr '\n' ' ')" = "ran-plain ran-shard " ]; then ok "JOBS=1 says why a suite did not run"; else bad "JOBS=1 covered rc=$RUN_RC"; fi
+
+: >"$T/cover.log"
+run_runner "$COVER" 2 --only 'c*'
+if [ "$RUN_RC" -eq 0 ] && grep -qE '^covered_test.sh +pass' <<<"$RUN_OUT" && [ "$(cat "$T/cover.log")" = ran ]; then ok "--only without the isolation shards still runs the suite"; else bad "--only covered rc=$RUN_RC: $RUN_OUT"; fi
+
 exit "$fail"
