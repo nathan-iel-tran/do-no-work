@@ -1,1 +1,1 @@
-Cut macOS test time: hook suites already run by the test_isolation shards are no longer run a second time, and the team test fakes spawn fewer processes per call.
+Cut macOS test time: hook suites already run by the test_isolation shards are no longer run a second time, the team test fakes and `team-dispatch` spawn fewer processes, and CI runs four suites at once on the macOS runner with Spotlight indexing off.
