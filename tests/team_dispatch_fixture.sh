@@ -173,7 +173,7 @@ cat >"$FAKEBIN/claude" <<'EOF'
 #!/bin/bash
 set -uo pipefail
 C="$FAKE/claude"
-agent="" prompt="" mode="" nonflag=0
+agent="" prompt="" mode="" nonflag=0 settings="" agents=""
 argv=("$@")
 while [ $# -gt 0 ]; do
   a="$1"; shift
@@ -183,7 +183,9 @@ while [ $# -gt 0 ]; do
     --agent) agent="${1-}"; shift ;;
     --add-dir|--allowedTools|--tools)
       while [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; do shift; done ;;
-    --permission-mode|--settings|--output-format|--max-turns|--json-schema) shift ;;
+    --settings) settings="${1-}"; shift ;;
+    --agents) agents="${1-}"; shift ;;
+    --permission-mode|--setting-sources|--output-format|--max-turns|--json-schema) shift ;;
     -*) ;;
     *) prompt="$a"; nonflag=$((nonflag + 1)) ;;
   esac
@@ -196,7 +198,10 @@ printf '%s' "$prompt" >"$C/calls/$tag.prompt"
 pwd -P >"$C/calls/$tag.cwd"
 echo $$ >"$C/calls/$tag.pid"
 env | grep -E '^(DNW_TEAM_ROLE|TEAM_KEY|DNW_TEAM_IO)=' >"$C/calls/$tag.env" || true
+[ ! -f "$settings" ] || cp "$settings" "$C/calls/$tag.settings"
+[ ! -f "$agents" ] || cp "$agents" "$C/calls/$tag.agents"
 if [ "$agent" = reviewer ]; then
+  cat >"$C/calls/$tag.stdin"
   printf 'REVIEW BODY\nVERDICT: PASS\n'
   exit "${FAKE_REVIEWER_EXIT:-0}"
 fi
@@ -297,6 +302,8 @@ new_env() {
   : >"$T/fake/gh/comments.log"
   cp "$REPO/bin/team-dispatch" "$REPO/bin/team-lib.sh" "$T/bin/"
   cp "$FAKEBIN/swr" "$T/bin/safe-worktree-remove"
+  mkdir -p "$T/home/.claude/agents"
+  cp "$REPO/claude/agents/"*.md "$T/home/.claude/agents/"
   export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"
   export PATH="$FAKEBIN:$ORIG_PATH"
   export FAKE_PR_URL="https://github.com/o/app/pull/34"
