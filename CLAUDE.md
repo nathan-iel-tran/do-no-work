@@ -10,6 +10,18 @@ A public Claude Code setup plus dotfiles: guard hooks, commands, skills, CLI scr
 - Shell must run on bash 3.2 and BSD tools (macOS CI); `tests/portability_test.sh` lists the known breakers.
 - The guard hooks (`autonomy-gate`, `autonomy-toggle`, `gate-self-merge`, `openspec-autonomy`) and the deny rules in `claude/settings.example.json` are a contract: `dnw-apply` alerts the owner when they change. Add the failing test case first.
 
+## Enforced rules
+
+A rule here fails a check; it is not repeated as prose elsewhere. Change the check, not the wording.
+
+| Rule | Check | Where it runs |
+|---|---|---|
+| A PR changes at most 500 lines (added + deleted, minus `changelog.d/`, `openspec/changes/` and the globs in `.github/pr-size.conf`); the `large-pr` label overrides | `bin/pr-size` | CI `pr-size` ([workflow](.github/workflows/pr-size.yml)); engineers run `pr-size local` before opening a PR |
+| One changelog fragment per PR, none edits `CHANGELOG.md` | `scripts/changelog.sh check` | CI `test` job |
+| No personal data in a tracked file | `scripts/public-safety-check.sh` | pre-commit, CI `public-safety` |
+| Shell runs on bash 3.2 and BSD tools | `tests/portability_test.sh` | `tests/run-all.sh`, CI `test` job |
+| Docs links and anchors resolve | `tests/docs_links_test.sh` | `tests/run-all.sh`, CI `test` job |
+
 ## OpenSpec
 
 - `openspec/specs/<capability>/spec.md` is the source of truth for what the code does today (8 capabilities: `installer`, `install-sync`, `agent-guardrails`, `changelog-fragments`, `public-safety`, `pr-tooling`, `session-hooks`, `software-team`). Read the relevant spec before changing behaviour; if code and spec disagree, treat it as a bug in one of them and say which.

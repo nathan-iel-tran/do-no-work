@@ -1,5 +1,9 @@
 # TODO
 
+- [ ] feat-57 follow-up: engineer reviewer pass before push (`reviewer` over its own diff, the dispatcher refuses a branch pushed without it); needs the push moved behind a dispatcher step. See `openspec/changes/feat-57-pr-size-gate/tasks.md` 3.1.
+- [ ] feat-57 follow-up: `finalize_pr` runs `pr-size` over the opened PR and ends the run `blocked` when over the limit, for repos without the CI check; decide which config such a repo gets (3.2).
+- [ ] feat-57 follow-up: roll `pr-size.yml` out as an org reusable workflow next to `comment-check.yml`, then make `pr-size` a required check in branch protection (3.3).
+- [ ] feat-57 follow-up: let the engineer open the first piece as `Part of #n` and file the rest, once the dispatcher can keep an issue open past a merged PR (3.4).
 - [ ] feat-52 follow-up: have `team-dispatch` fail a registry entry that has no `claude/agents/<agent>` file (the mechanic already checks this through feat-50's `team_roles_check` checks).
 - [ ] feat-52 follow-up: `team-mechanic` leaves its worktrees under `$TEAM_STATE_DIR/mechanic/`; remove it with `safe-worktree-remove` once the PR merges (a `--clean` flag).
 - [ ] feat-52 follow-up: when the same failure reason hits two or more runs in 24h, have `team-status` (or the dispatcher) note it in the chief's context and suggest `team-mechanic repair --recent`; not done here because feat-48 and fix-43 are editing `bin/team-dispatch`. Nothing runs the mechanic automatically.

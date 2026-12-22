@@ -272,6 +272,27 @@ Test: `tests/ci_wait_test.sh`.
 
 </details>
 
+### `pr-size`
+
+Counts a PR's changed lines and fails over the limit (500). The CI check and the engineer's pre-PR check are this one script.
+
+| When it runs | CI, as [`pr-size`](config.md#pr-size) on every PR event; `team-dispatch` tells each engineer to run `pr-size local` before it opens a PR |
+|---|---|
+| **Disable** | Delete `.github/workflows/pr-size.yml`; take `Bash(pr-size:*)` out of `eng_allowed_tools` |
+| **Source** | [`bin/pr-size`](../bin/pr-size) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `pr-size event "$GITHUB_EVENT_PATH"` takes the PR number from the event payload and reads the file counts and labels from the API at run time, so a re-run after adding the label sees it. It counts `additions + deletions`, skipping `changelog.d/*`, `openspec/changes/*` and the `exclude` globs of [`.github/pr-size.conf`](config.md#pr-size).
+- `pr-size local [BASE]` counts `git diff BASE...HEAD` the same way, for a branch with no PR yet. `BASE` defaults to `origin/HEAD`.
+- Exit 0 within the limit or overridden by the `large-pr` label, 1 over it, 2 when the PR cannot be counted (API error, file list shorter than `changed_files`, unknown config key). An unreadable PR is never a pass.
+- Config keys: `limit N`, `label NAME`, `exclude GLOB`. A glob is a shell `case` pattern over the whole path, so `*` also matches `/`.
+
+Test: `tests/pr_size_test.sh`.
+
+</details>
+
 ### `fleet`
 
 Lists open PRs across many repos with checks, `REVIEWED` and merge state.

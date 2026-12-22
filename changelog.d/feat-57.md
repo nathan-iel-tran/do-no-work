@@ -1,0 +1,1 @@
+Add `bin/pr-size`, a `pr-size` CI check that fails a PR over 500 changed lines unless it carries `large-pr`, and a pre-PR size check in the engineer prompt that hands an over-limit branch back as a question.

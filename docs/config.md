@@ -32,6 +32,24 @@ Runs the tests, checks and installs on every PR.
 
 </details>
 
+### `pr-size`
+
+Fails a PR over 500 changed lines, so review happens on pieces a person can read before CI spends a run on each.
+
+| When it runs | Pull requests opened, synchronize, reopened, labeled, unlabeled |
+|---|---|
+| **Disable** | Delete the workflow |
+| **Source** | [`.github/workflows/pr-size.yml`](../.github/workflows/pr-size.yml), [`.github/pr-size.conf`](../.github/pr-size.conf) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Runs [`bin/pr-size`](scripts.md#pr-size) on `ubuntu-latest` (a few seconds). A separate workflow, not a `ci` job, so adding the label re-runs only this check and never the macOS tests.
+- The `large-pr` label overrides the limit; the check prints the count and how to override either way.
+- `.github/pr-size.conf` holds `limit`, `label` and one `exclude <glob>` per line for generated files and fixtures. `changelog.d/*` and `openspec/changes/*` are always excluded.
+
+</details>
+
 ### `claude-review`
 
 Reusable workflow: Claude reviews the PR read-only and returns findings; code, not the model, decides whether `REVIEWED` is applied.
@@ -234,7 +252,7 @@ Settings for the [software team](team.md). Lives in your private config director
 | `librarian_at` | `02:30` | Librarian time, local `HH:MM` |
 | `context_window_tokens`, `handoff_ratio` | `200000`, `0.6` | An engineer hands off at ratio times window |
 | `max_run_minutes` | `90` | A run past this is killed and recorded `failed` |
-| `eng_allowed_tools` | `[]` | Replaces the default `--allowedTools` list when non-empty. Keep `Bash(dnw-verify:*)` in a custom list or the engineer cannot make a [verify receipt](team.md#verify-receipts). A repo's [`allow` rules and declared checks](team.md#checks-and-permissions) are added to whichever list is used |
+| `eng_allowed_tools` | `[]` | Replaces the default `--allowedTools` list when non-empty. Keep `Bash(dnw-verify:*)` in a custom list or the engineer cannot make a [verify receipt](team.md#verify-receipts). Keep `Bash(pr-size:*)` too, or the engineer cannot run its pre-PR size check. A repo's [`allow` rules and declared checks](team.md#checks-and-permissions) are added to whichever list is used |
 | `eng_env` | `[]` | Environment variable names the engineer receives from the dispatcher's environment, besides the built-in [allowlist](team.md#checks-and-permissions). Exact names, or a prefix with a trailing `*` (`CLAUDE_*`). Trusted: use it for `GH_TOKEN` or `SSH_AUTH_SOCK` when the host authenticates that way |
 | `allow_unsandboxed_checks` | `false` | Owner only, never read from `.claude/team.json`. The engineer and the proof gate's checks run in a sandbox (`bwrap` and `socat` on Linux and WSL2, `sandbox-exec` on macOS) and refuse to run, ending the run `blocked` with `no sandbox`, when none works. `true` runs them unsandboxed (the gate keeps the scrubbed environment); see [Checks and permissions](team.md#checks-and-permissions). |
 | `eng_sandbox_domains` | `[]` | Owner only. Extra hosts (an optional leading `*.`) the engineer's sandbox may reach, on top of the git host and the npm, PyPI, Go and crates registries. A host outside the list is refused, not asked about. |
