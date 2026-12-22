@@ -59,3 +59,8 @@
 - [ ] fix-49 follow-up: semgrep and osv-scanner are not installed here, so the real scanners were not run against a `.semgrepignore` directory; confirm `semgrep scan` honours only the root ignore file and add a flag-based guard if a documented one appears.
 - [ ] fix-49 follow-up: `neutralise_ignore_files` in `bin/team-security` renames and removes by absolute path, so a repo path whose absolute clone path exceeds PATH_MAX (4096 Linux, 1024 macOS) stops the repo with a recorded error (the old `find -delete` used relative unlinks). Run the step from inside the clone with relative paths (`cd "$dir" && find . ...`). gitleaks and semgrep already fail on such paths.
 - [ ] feat-48 follow-up: branch protection is checked at start and resume only; an engineer with the owner's gh credentials could remove a ruleset mid-run. Re-check protection in `finalize_pr` and flag a removal (`needs-human`).
+- [ ] `team_eng_prompt_test` still has a stale 38-rule constant (not found as a literal in `tests/team_eng_prompt_test.sh` on main; locate it); derive the count instead of hard-coding it.
+- [ ] Cross-repo `$STATE` readability: check that the engineer and the chief can read the dispatcher's `$STATE` for a repo other than the one they run in.
+- [ ] Do a real semgrep run: the fix-49 follow-up above covers `.semgrepignore`, but no real scanner run has been done on a host with semgrep installed.
+- [ ] The guard does not cover non-guard here-strings; add a failing case to the guard tests, then cover it.
+- [ ] Read rules cover only the `~/.config` children present at dispatch time; a child created later has no rule. Generate the rules per run or cover `~/.config` as a whole.

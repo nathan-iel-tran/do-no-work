@@ -1,0 +1,1 @@
+flip-todo-on-merge ticks a TODO.md line only when the merged PR's change ID is its leading tag, and leaves `<id> follow-up:`, `<id> follow-ups` and `<id> evidence:` lines open (they used to be ticked although the PR did not do that work).
