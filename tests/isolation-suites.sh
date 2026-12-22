@@ -4,7 +4,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 SHARDS=3
 TIMED_SHARD=3
-HEAVY="team_mechanic team_hooks apply doctor team_knowledge stop_typecheck claude_review_floor"
+HEAVY="team_hooks team_mechanic team_librarian team_knowledge apply doctor claude_review_floor team_scope stop_typecheck"
 
 usage() {
   cat <<'USAGE'

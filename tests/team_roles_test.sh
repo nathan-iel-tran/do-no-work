@@ -24,11 +24,16 @@ lacks() { ! has "$1" "$2"; }
 TMP="$(mktemp -d)"
 BGPIDS=()
 cleanup() {
-  local p f
+  local p f i
   for p in ${BGPIDS[@]+"${BGPIDS[@]}"}; do kill "$p" 2>/dev/null || true; done
   while IFS= read -r f; do
     kill "$(cat "$f")" 2>/dev/null || true
   done < <(find "$TMP" -name sleep.pid 2>/dev/null)
+  for f in "$TMP"/e*/state/runs/*.pid; do
+    [ -f "$f" ] || continue
+    p="$(cat "$f")"
+    for i in $(seq 1 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.1; done
+  done
   rm -rf "$TMP"
 }
 trap cleanup EXIT
