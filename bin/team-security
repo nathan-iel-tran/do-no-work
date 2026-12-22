@@ -553,18 +553,6 @@ write_pass_settings() {
   jq -n '{disableAllHooks: true, permissions: {blockReadsOutsideWorkingDirectories: true, allow: ["Read(./**)"], deny: ["Read(~/**)", "Read(//etc/**)", "Read(//home/**)", "Read(//Users/**)", "Read(//root/**)", "Read(//var/root/**)", "Read(//private/etc/**)"]}}' >"$SCRATCH/pass-settings.json"
 }
 
-write_pass_agents() {
-  local def="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/agents/security.md"
-  [ -f "$def" ] || return 1
-  awk 'BEGIN { n = 0 } /^---$/ && n < 2 { n++; next } n == 1 { print "meta\t" $0; next } n == 2 { print "body\t" $0 }' "$def" |
-    jq -R -s '
-      def csv: split(",") | map(gsub("^ +| +$"; ""));
-      split("\n") | map(select(length > 0) | split("\t") | {k: .[0], v: (.[1:] | join("\t"))}) as $l
-      | ($l | map(select(.k == "meta") | .v | capture("^(?<key>[A-Za-z]+): *(?<val>.*)$")) | map({(.key): .val}) | add) as $m
-      | {security: {description: $m.description, prompt: ($l | map(select(.k == "body") | .v) | join("\n") | ltrimstr("\n")),
-          tools: ($m.tools | csv), disallowedTools: ($m.disallowedTools | csv), model: $m.model}}' >"$SCRATCH/pass-agents.json"
-}
-
 valid_model_reply() {
   local repo="$1" dir="$2" f
   jq -s -e "$REPLY_CHECK" "$SCRATCH/reply.txt" >/dev/null 2>&1 || {
@@ -584,7 +572,7 @@ run_model() {
     repo_error "$repo: cannot prepare the read-only copy for the model pass"
     return 1
   fi
-  write_pass_agents || {
+  team_pass_agents security "$SCRATCH/pass-agents.json" 2>>"$LOGFILE" || {
     repo_error "$repo: cannot read the security agent definition for the model pass"
     return 1
   }

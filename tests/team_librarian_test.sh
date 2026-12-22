@@ -81,6 +81,12 @@ cat >"$TMP/bin/claude" <<'EOF'
   printf 'cwd=%s\n' "$PWD"
   for a in "$@"; do printf 'arg=%s\n' "$a"; done
 } >>"$FAKE_DIR/claude.log"
+prev=""
+for a in "$@"; do
+  [ "$prev" != --settings ] || printf 'settings=%s\n' "$(jq -c . "$a")" >>"$FAKE_DIR/claude.log"
+  [ "$prev" != --agents ] || printf 'agents=%s\n' "$(jq -c . "$a")" >>"$FAKE_DIR/claude.log"
+  prev="$a"
+done
 if [ -f "$PWD/.librarian-input.md" ]; then cp "$PWD/.librarian-input.md" "$FAKE_DIR/agent-input.md"; fi
 printf '{"type":"result","is_error":false}\n'
 if [ -f "$FAKE_DIR/claude.script" ]; then . "$FAKE_DIR/claude.script"; fi
@@ -119,7 +125,8 @@ claude_args() { grep '^arg=' "$FAKE_DIR/claude.log" | sed 's/^arg=//' | tr '\n' 
 new_world() {
   local patch="${1:-.}"
   rm -rf "$TMP/remote.git" "$SEED_DIR" "$TEAM_CONFIG_DIR" "$TEAM_STATE_DIR" "$FAKE_DIR" "$HOME" "$TMP/daily.md"
-  mkdir -p "$FAKE_DIR/gh" "$HOME/.claude/hooks"
+  mkdir -p "$FAKE_DIR/gh" "$HOME/.claude/hooks" "$HOME/.claude/agents"
+  cp "$REPO/claude/agents/"*.md "$HOME/.claude/agents/"
   export GIT_LOG_OFF=1
   "$REAL_GIT" init -q --bare -b main "$TMP/remote.git"
   "$REAL_GIT" init -q -b main "$SEED_DIR"
@@ -288,6 +295,10 @@ check "claude argv: dontAsk" has "$ARGS" "--permission-mode|dontAsk|"
 check "claude argv: explicit allowlist" file_line "$FAKE_DIR/claude.log" "arg=Read Write Edit Glob Grep"
 check "claude argv: allowlist flag" has "$ARGS" "--allowedTools|Read Write Edit Glob Grep|"
 check "claude argv: json output" has "$ARGS" "--output-format|json|"
+check "claude argv: no setting sources" has "$ARGS" "--setting-sources||--settings|"
+check "claude argv: a script-written agents file" has "$ARGS" "|--agents|"
+check "claude settings: hooks off, reads confined, the guard files denied" bash -c 'grep "^settings=" "$1" | sed "s/^settings=//" | jq -e ".disableAllHooks == true and .permissions.blockReadsOutsideWorkingDirectories == true and (.permissions.deny | index(\"Edit(~/.claude/**)\") and index(\"Edit(~/Github/do-no-work/claude/hooks/**)\"))" >/dev/null' _ "$FAKE_DIR/claude.log"
+check "claude agents: the librarian card with its tools" bash -c 'grep "^agents=" "$1" | sed "s/^agents=//" | jq -e ".librarian.tools | index(\"Write\") and index(\"Edit\")" >/dev/null' _ "$FAKE_DIR/claude.log"
 check "claude argv: no skip-permissions flag" lacks "$ARGS" "dangerously"
 PROMPT="$(grep '^arg=Curate' "$FAKE_DIR/claude.log" | sed 's/^arg=//')"
 FENCE="$(head -n 1 "$FAKE_DIR/agent-input.md" | sed 's/^<<<//')"

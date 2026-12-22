@@ -221,6 +221,7 @@ Any text the host posts is neutralised, with the same function used for chief an
 
 - **Host passes** (reviewer, chief-answer, librarian, miner) take `--setting-sources ""`, a script-written `--settings` and `--agents` from the installed card. `team-security` already does this. Chief-answer already has `--tools ""` and only gains `--setting-sources`.
 - **Reviewer.** It gets the PR diff, fetched by the host from GitHub, fenced on stdin, with `--tools ""`. `--add-dir $io` is dropped, and its cwd is an empty scratch directory.
+- **No-tool passes drop the card's `tools`.** A `tools` line in the `--agents` entry overrides `--tools ""` (checked against Claude Code 2.1.336: an agent with `tools: Read, Grep, Glob` still got Grep and Glob), so the builder omits it for the reviewer, chief-answer and miner, and ends their prompt with a note that the pass has no tools.
 - **Any pass that keeps Read, Grep or Glob** must carry feat-51's confinement: a scratch copy as cwd, `blockReadsOutsideWorkingDirectories`, `disableAllHooks`, and denies for the home directory and system paths.
 - **Engineer runs** keep the owner's user settings until the runner is on (5d), because those settings carry the guard hooks and push-main denies while the engineer still holds credentials. In group 4c, the guard hooks (`autonomy-gate`, `gate-self-merge`, `block-secrets`) and the push deny rules are copied into the script-written `--settings`, so they no longer depend on user settings. The deny rules are read from `claude/settings.example.json` at settings-write time, not duplicated, and a test fails if the push denies there and in the written settings differ. Inside the runner (on from 5d), engineer runs use `--setting-sources ""`.
 - A role's skills come only from its declared `skills` list, mounted read-only.
@@ -229,7 +230,7 @@ Any text the host posts is neutralised, with the same function used for chief an
   - passes `--tools ""` literally (no-tool); or
   - is a registered confined pass carrying the feat-51 set.
 
-  A pass with `Read` is never counted as no-tool.
+  A pass with `Read` is never counted as no-tool. A no-tool pass must also carry `--setting-sources ""`, `--strict-mcp-config`, `--settings` and `--agents`, and none of `--allowedTools`, `--add-dir` or `--mcp-config`. Until the runner and group 6 land, three call sites are listed exceptions, each removed by its group and failing the test when it goes stale: the engineer pass in `team-dispatch` (5d), the librarian (6) and the mechanic (7). Until group 6 the librarian's script-written settings confine its reads to its working directory and deny edits under `~/.claude` and the guard hooks, which is what the owner's user settings gave it before `--setting-sources ""`.
 
 ### D7. The librarian works on a copy
 

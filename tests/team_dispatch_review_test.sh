@@ -35,19 +35,30 @@ check "no review.yml: no label edit beyond the claim" eq "$(ncalls 'issue edit')
 check "no review.yml: no label created beyond the claim" eq "$(ncalls 'label create')" 1
 rargs="$(claude_file reviewer args)"
 rprompt="$(cat "$(claude_file reviewer prompt)")"
+rstdin="$(claude_file reviewer stdin)"
+arg_after() { grep -x -A1 -- "$1" "$2" | tail -n 1; }
 check "reviewer argv: -p --agent reviewer" grep -qx -- 'reviewer' "$rargs"
-check "reviewer argv: dontAsk with read-only tools" grep -qxF -- 'Read Grep Glob' "$rargs"
-rio="$TEAM_STATE_DIR/runs/o__app__1.io"
-check "reviewer argv: --add-dir <io>" grep -qxF -- "$rio" "$rargs"
-check "reviewer argv: --add-dir precedes <io>" eq "$(grep -x -B1 -F -- "$rio" "$rargs" | head -1)" '--add-dir'
-check "reviewer prompt: names the review input file" has "$rprompt" "$rio/review-input.md"
+check "reviewer argv: no tools" eq "$(arg_after --tools "$rargs")" ""
+check "reviewer argv: no setting sources" eq "$(arg_after --setting-sources "$rargs")" ""
+check "reviewer argv: strict MCP, no MCP config" bash -c 'grep -qx -- --strict-mcp-config "$1" && ! grep -qx -- --mcp-config "$1"' _ "$rargs"
+check "reviewer argv: dontAsk" eq "$(arg_after --permission-mode "$rargs")" dontAsk
+check "reviewer argv: no allowed tools and no added directory" bash -c '! grep -qE -- "^--(allowedTools|allowed-tools|add-dir)" "$1"' _ "$rargs"
+check "reviewer argv: a script-written settings file and agents file" bash -c 'grep -qx -- --settings "$1" && grep -qx -- --agents "$1"' _ "$rargs"
+check "reviewer settings: hooks off" jq -e '. == {disableAllHooks: true}' "$(claude_file reviewer settings)"
+check "reviewer agents: the card, without its tools" jq -e '.reviewer | (has("tools") | not) and (.prompt | contains("You review a diff"))' "$(claude_file reviewer agents)"
+check "reviewer argv: the settings file is not in the working directory" bash -c 'f="$(grep -x -A1 -- --settings "$1" | tail -n 1)"; case "$f" in "$(cat "$2")"/*) exit 1 ;; esac; exit 0' _ "$rargs" "$(claude_file reviewer cwd)"
 check "reviewer argv: prompt is the positional after --" grep -qx -- '--' "$rargs"
 check "reviewer prompt: diff text not in the prompt" lacks "$rprompt" 'reviewme'
 check "reviewer prompt: says the diff is untrusted data" has "$rprompt" 'untrusted data'
-check "reviewer input file: holds the fenced diff" grep -qF 'reviewme' "$TEAM_STATE_DIR/runs/o__app__1.io/review-input.md"
+check "reviewer prompt: says the diff is on standard input and there are no tools" bash -c 'p="$1"; [[ "$p" == *"standard input"* && "$p" == *"no tools"* ]]' _ "$rprompt"
+check "reviewer prompt: names no file" lacks "$rprompt" 'review-input.md'
+check "reviewer stdin: holds the fenced diff" grep -qF 'reviewme' "$rstdin"
 rfence="$(sed -n 's/.*<<<\(TEAMDATA-[0-9a-f]*\).*/\1/p' <<<"$rprompt" | head -1)"
-check "reviewer input file: fenced with the prompt's fence" eq "$(head -1 "$TEAM_STATE_DIR/runs/o__app__1.io/review-input.md")" "<<<$rfence"
-check "reviewer runs in the worktree" eq "$(cat "$(claude_file reviewer cwd)")" "$(cd "$TEAM_STATE_DIR/worktrees/o__app__1" && pwd -P)"
+check "reviewer stdin: fenced with the prompt's fence" eq "$(head -1 "$rstdin")" "<<<$rfence"
+check "reviewer: no review file is left in the run directory" test ! -e "$TEAM_STATE_DIR/runs/o__app__1.io/review-input.md"
+check "reviewer runs in a scratch directory, not the worktree" bash -c 'c="$(cat "$1")"; [ "$c" != "$2" ] && case "$c" in "$3"/*) exit 0 ;; esac; exit 1' _ "$(claude_file reviewer cwd)" "$(cd "$TEAM_STATE_DIR/worktrees/o__app__1" && pwd -P)" "$(cd "$TMPDIR" && pwd -P)"
+eargs="$(claude_file eng args)"
+check "engineer argv is unchanged: user settings still load, no agents file" bash -c '! grep -qE -- "^--(setting-sources|agents)$" "$1"' _ "$eargs"
 
 new_env
 trusted_issue o/app 1 ready

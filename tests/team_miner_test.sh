@@ -143,6 +143,12 @@ cat >"$TMP/bin/claude" <<'EOF'
   printf 'cwd=%s\n' "$PWD"
   for a in "$@"; do printf 'arg=%s\n' "$a"; done
 } >>"$FAKE_DIR/claude.log"
+prev=""
+for a in "$@"; do
+  [ "$prev" != --settings ] || printf 'settings=%s\n' "$(jq -c . "$a")" >>"$FAKE_DIR/claude.log"
+  [ "$prev" != --agents ] || printf 'agents=%s\n' "$(jq -c . "$a")" >>"$FAKE_DIR/claude.log"
+  prev="$a"
+done
 cat >"$FAKE_DIR/agent-input.md"
 [ ! -f "$FAKE_DIR/claude-fail" ] || { echo "claude: boom" >&2; exit 1; }
 if [ -f "$FAKE_DIR/reply.raw" ]; then cat "$FAKE_DIR/reply.raw"; exit 0; fi
@@ -277,7 +283,8 @@ SED_PAIR='["~breaks on macOS","~use a suffix like I said"]'
 
 new_world() {
   rm -rf "$HOME" "$TEAM_CONFIG_DIR" "$TEAM_STATE_DIR" "$TEAM_MINER_REPO" "$FAKE_DIR"
-  mkdir -p "$HOME/.claude/hooks" "$FAKE_DIR" "$TEAM_CONFIG_DIR" "$TEAM_STATE_DIR"
+  mkdir -p "$HOME/.claude/hooks" "$HOME/.claude/agents" "$FAKE_DIR" "$TEAM_CONFIG_DIR" "$TEAM_STATE_DIR"
+  cp "$REPO/claude/agents/"*.md "$HOME/.claude/agents/"
   cp -R "$TMP/seed" "$TEAM_MINER_REPO"
   printf '%s\n' "$BASE_CFG" >"$TEAM_CONFIG_DIR/config.json"
   "$REAL_GIT" -C "$TEAM_CONFIG_DIR" init -q -b main
@@ -455,8 +462,10 @@ IN="$FAKE_DIR/agent-input.md"
 FENCE="$(head -n 1 "$IN" | sed 's/^<<<//')"
 check "claude ran once" eq "$(claude_calls)" 1
 ARGS="$(grep '^arg=' "$FAKE_DIR/claude.log" | sed 's/^arg=//' | tr '\n' '|')"
-check "claude argv: print mode, miner agent, dontAsk, no tools, no MCP servers" has "$ARGS" "-p|--agent|miner|--permission-mode|dontAsk|--strict-mcp-config|--tools||--|"
+check "claude argv: print mode, miner agent, dontAsk, no tools, no MCP servers" has "$ARGS" "-p|--agent|miner|--permission-mode|dontAsk|--strict-mcp-config|--tools||--setting-sources||--settings|"
 check "claude argv: no tool is allowed" lacks "$ARGS" "llowedTools"
+check "claude settings: hooks off and nothing else" bash -c 'grep "^settings=" "$1" | sed "s/^settings=//" | jq -e ". == {disableAllHooks: true}" >/dev/null' _ "$FAKE_DIR/claude.log"
+check "claude agents: the miner card with its disallowed tools and no tools key" bash -c 'grep "^agents=" "$1" | sed "s/^agents=//" | jq -e ".miner | (has(\"tools\") | not) and (.disallowedTools | index(\"Read\"))" >/dev/null' _ "$FAKE_DIR/claude.log"
 check "claude argv: no skip-permissions flag" lacks "$ARGS" "dangerously"
 check "claude ran in a scratch directory, not the checkout, config or state dir" bash -c 'd="$(grep "^cwd=" "$1" | sed "s/^cwd=//")"; case "$d" in "$2"* | "$3"* | "$4"*) exit 1 ;; esac; exit 0' _ "$FAKE_DIR/claude.log" "$TEAM_MINER_REPO" "$TEAM_CONFIG_DIR" "$TEAM_STATE_DIR"
 check "fence is a TEAMDATA token" has "$FENCE" "TEAMDATA-"
