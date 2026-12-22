@@ -180,10 +180,21 @@ skip() { team_log "skip $*"; }
 
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
-lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+CLEAN_PLAIN=']abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ._,:;/@#=+%()[{}<>!?&*|~"'"'"'-'
+
+lc() {
+  case "$1" in
+    *[[:upper:]]*) printf '%s' "$1" | tr '[:upper:]' '[:lower:]' ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
 
 clean() {
-  printf '%s' "$1" | tr '\n\r\t' '   ' | tr -d '\000-\037\177' | cut -c1-"${2:-300}"
+  local max="${2:-300}"
+  case "$1" in
+    *[!$CLEAN_PLAIN]*) printf '%s' "$1" | tr '\n\r\t' '   ' | tr -d '\000-\037\177' | cut -c1-"$max" ;;
+    *) printf '%s' "${1:0:max}" ;;
+  esac
 }
 
 gh_run() {
@@ -1469,27 +1480,27 @@ count_live() {
 }
 
 trusted_actor() {
-  local repo="$1" n="$2" parsed actor allowed
+  local repo="$1" n="$2" parsed actor actor_lc allowed
   if ! gh_run api "repos/$repo/issues/$n/events" --paginate; then
     err "$repo#$n: events API failed: $GH_ERR"
     return 2
   fi
-  parsed="$(jq -s -c '[.[][]?] as $ev
+  parsed="$(jq -s -r '[.[][]?] as $ev
     | ($ev | map(select(.event == "labeled" and .label.name == "ready")) | sort_by(.created_at) | last) as $l
     | {actor: ($l.actor.login // ""), at: ($l.created_at // ""),
-       renamed: ($l != null and ($ev | any(.event == "renamed" and .created_at >= $l.created_at)))}' <<<"$GH_OUT")" || {
+       renamed: ($l != null and ($ev | any(.event == "renamed" and .created_at >= $l.created_at)))}
+    | .actor, .at, (if .renamed then 1 else 0 end)' <<<"$GH_OUT")" || {
     err "$repo#$n: cannot parse events"
     return 2
   }
-  actor="$(jq -r '.actor' <<<"$parsed")"
-  LABELED_AT="$(jq -r '.at' <<<"$parsed")"
-  RENAMED_AFTER_LABEL="$(jq -r 'if .renamed then 1 else 0 end' <<<"$parsed")"
+  { IFS= read -r actor && IFS= read -r LABELED_AT && IFS= read -r RENAMED_AFTER_LABEL; } <<<"$parsed"
   if [ -z "$actor" ]; then
     skip "$repo#$n: no ready label event"
     return 1
   fi
+  actor_lc="$(lc "$actor")"
   while IFS= read -r allowed; do
-    [ "$(lc "$allowed")" != "$(lc "$actor")" ] || return 0
+    [ "$(lc "$allowed")" != "$actor_lc" ] || return 0
   done <<<"$(team_cfg '.label_actors[]')"
   skip "$repo#$n: ready was labelled by \"$(clean "$actor" 60)\", who is not in label_actors"
   return 1
