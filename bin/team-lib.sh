@@ -558,6 +558,63 @@ team_fenced_file() {
   mv "$tmp" "$dst"
 }
 
+team_pass_agents() {
+  local name="${1:-}" out="${2:-}" kind="${3:-}" def
+  if [ -z "$name" ] || [ -z "$out" ]; then
+    echo "team: pass: usage: team_pass_agents <agent> <out> [notools]" >&2
+    return 1
+  fi
+  def="${TEAM_AGENTS_DIR:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/agents}/$name.md"
+  [ -f "$def" ] || {
+    echo "team: pass: cannot read the $name agent card $def" >&2
+    return 1
+  }
+  awk 'BEGIN { n = 0 } /^---$/ && n < 2 { n++; next } n == 1 { print "meta\t" $0; next } n == 2 { print "body\t" $0 }' "$def" |
+    jq -R -s --arg name "$name" --arg kind "$kind" '
+      def csv: split(",") | map(gsub("^ +| +$"; ""));
+      split("\n") | map(select(length > 0) | split("\t") | {k: .[0], v: (.[1:] | join("\t"))}) as $l
+      | ($l | map(select(.k == "meta") | .v | capture("^(?<key>[A-Za-z]+): *(?<val>.*)$")) | map({(.key): .val}) | add // {}) as $m
+      | if ($m.description // "") == "" then error("the card has no description") else
+        {($name): ({description: $m.description, prompt: (($l | map(select(.k == "body") | .v) | join("\n") | ltrimstr("\n"))
+            + (if $kind == "notools" then "\n\nThis pass has no tools. Ignore any instruction above to read files, search or run commands, and work only from the input on standard input." else "" end))}
+          + (if $kind != "notools" and $m.tools != null then {tools: ($m.tools | csv)} else {} end)
+          + (if $m.disallowedTools != null then {disallowedTools: ($m.disallowedTools | csv)} else {} end)
+          + (if $m.model != null then {model: $m.model} else {} end))}
+        end' >"$out"
+}
+
+team_pass_settings() {
+  local out="${1:-}" kind="${2:-}"
+  case "$kind" in
+    "") jq -n '{disableAllHooks: true}' >"$out" ;;
+    files)
+      jq -n '{disableAllHooks: true, permissions: {blockReadsOutsideWorkingDirectories: true,
+        deny: ["Edit(~/.claude/**)", "Edit(~/Github/do-no-work/claude/hooks/**)"]}}' >"$out"
+      ;;
+    *)
+      echo "team: pass: usage: team_pass_settings <out> [files]" >&2
+      return 1
+      ;;
+  esac
+}
+
+team_pass_files() {
+  local agent="${1:-}" dir="${2:-}" kind="${3:-}" settings_kind=""
+  case "$kind" in
+    notools) ;;
+    files) settings_kind=files kind="" ;;
+    *)
+      echo "team: pass: usage: team_pass_files <agent> <dir> <notools|files>" >&2
+      return 1
+      ;;
+  esac
+  mkdir -p "$dir" || {
+    echo "team: pass: cannot create $dir" >&2
+    return 1
+  }
+  team_pass_settings "$dir/pass-settings.json" "$settings_kind" && team_pass_agents "$agent" "$dir/pass-agents.json" "$kind"
+}
+
 _team_record_write() {
   local file="$1" tmp="$2" filter="$3"
   shift 3

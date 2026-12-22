@@ -24,10 +24,10 @@
 - [x] 1.6 Implement the four helpers in `bin/team-lib.sh`. Switch the chief-answer `CLAUDE.md` read. Add `team_identity` (name and email, both required when set) to the config validator and `docs/config.md`.
 
 ## 2. Host-pass settings and reviewer confinement
-- [ ] 2.1 Tests: the argv of the chief-answer, librarian and miner passes holds `--setting-sources ""`, a script-written `--settings` and `--agents`. Engineer argv is unchanged in this group.
-- [ ] 2.2 Tests: the reviewer gets the host-fetched diff fenced on stdin, with `--tools ""`, an empty scratch cwd and no `--add-dir`. A run-written `.claude/settings.local.json` and `.mcp.json` are not loaded by the reviewer (escape case 18, reviewer half).
-- [ ] 2.3 Test: `tests/escape_registry_test.sh` fails on a fixture call site with `--allowedTools "Read Grep Glob"` and no confinement, and on one with no `--tools ""`. It passes on the real `bin/` (escape case 20).
-- [ ] 2.4 Implement the flags and a shared `--agents` builder (reusing `team-security`'s). Move the reviewer to stdin.
+- [x] 2.1 Tests: the argv of the chief-answer, librarian and miner passes holds `--setting-sources ""`, a script-written `--settings` and `--agents`. Engineer argv is unchanged in this group.
+- [x] 2.2 Tests: the reviewer gets the host-fetched diff fenced on stdin, with `--tools ""`, an empty scratch cwd and no `--add-dir`. A run-written `.claude/settings.local.json` and `.mcp.json` are not loaded by the reviewer (escape case 18, reviewer half).
+- [x] 2.3 Test: `tests/escape_registry_test.sh` fails on a fixture call site with `--allowedTools "Read Grep Glob"` and no confinement, and on one with no `--tools ""`. It passes on the real `bin/` (escape case 20).
+- [x] 2.4 Implement the flags and a shared `--agents` builder (reusing `team-security`'s). Move the reviewer to stdin.
 
 ## 3. Own clone and cache re-seed
 - [ ] 3.1 Escape tests (real git): a fake engineer plants `core.fsmonitor`, `core.hooksPath`, `core.sshCommand`, `diff.external`, a `filter` with `.gitattributes`, and `post-checkout` and `reference-transaction` hooks in `/work`. The next tick seeds a second issue in the same repo. No canary runs (escape cases 1 to 4).
