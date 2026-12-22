@@ -41,6 +41,8 @@ jobs:
           DNW_DRIVE_HOME="$RUNNER_TEMP/dnw-drive-runtime" DNW_DRIVE_ENGINE=drive bin/dnw-drive setup
       - name: Tests
         run: ./tests/run-all.sh
+        env:
+          JOBS: ${{ matrix.os == 'macos-latest' && '4' || '' }}
       - name: Changelog fragments
         run: ./scripts/changelog.sh check
 
