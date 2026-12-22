@@ -210,6 +210,7 @@ check "argv: default tool list passed" grep -qF -- 'Bash(gh pr create:*)' "$args
 check "argv: default list has Read and Edit" grep -qF -- 'Read Edit Write' "$args"
 tools_arg="$(grep -F 'Bash(git:*)' "$args" | head -n 1)"
 check "allowlist: the default list grants the verify runner" has "$tools_arg" 'Bash(dnw-verify:*)'
+check "allowlist: the default list grants the PR size check" has "$tools_arg" 'Bash(pr-size:*)'
 check "allowlist: the runner is the only dnw- entry" eq "$(printf '%s' "$tools_arg" | grep -o 'dnw-' | wc -l | tr -d ' ')" 1
 check "allowlist: no entry names a skill path" lacks "$tools_arg" '.claude/skills'
 check "allowlist: no entry names a verify skill" lacks "$tools_arg" 'verify-'

@@ -7,7 +7,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fx_init
 
 TEAM_JSON='{"checks":[{"name":"test","run":"go test ./..."},{"name":"lint","run":"golangci-lint run"}],"allow":["Bash(pnpm install:*)"]}'
-DEFAULT_LIST='Read Edit Write Glob Grep Bash(git:*) Bash(gh pr create:*) Bash(gh pr view:*) Bash(gh issue view:*) Bash(gh pr checks:*) Bash(npm:*) Bash(npx:*) Bash(go:*) Bash(uv:*) Bash(pytest:*) Bash(make:*) Bash(bash tests/*) Bash(./tests/*) Bash(openspec:*) Bash(dnw-verify:*) Bash(ls:*) Bash(cat:*) Bash(mkdir:*)'
+DEFAULT_LIST='Read Edit Write Glob Grep Bash(git:*) Bash(gh pr create:*) Bash(gh pr view:*) Bash(gh issue view:*) Bash(gh pr checks:*) Bash(npm:*) Bash(npx:*) Bash(go:*) Bash(uv:*) Bash(pytest:*) Bash(make:*) Bash(bash tests/*) Bash(./tests/*) Bash(openspec:*) Bash(dnw-verify:*) Bash(pr-size:*) Bash(ls:*) Bash(cat:*) Bash(mkdir:*)'
 KEY=o__app__1
 count_in() { grep -oF -- "$2" <<<"$1" | wc -l | tr -d ' '; }
 labels_of() { jq -r '[.labels[].name] | sort | join(",")' "$FAKE/gh/issues/$KEY.json"; }
@@ -353,10 +353,14 @@ check "prompt: the lint check" has "$prompt" '- lint: golangci-lint run'
 check "prompt: paste the raw output under Proof" has "$prompt" '## Proof'
 check "prompt: no hook bypass" has "$prompt" '--no-verify'
 check "prompt: a denied command is reported exactly" has "$prompt" 'exact command'
+check "prompt: the size check runs before the PR opens" has "$prompt" 'Before you open the PR run pr-size local'
+check "prompt: an over-limit branch is handed back, not opened" has "$prompt" 'write a question that proposes a split'
+check "prompt: the override is not the engineer's to add" has "$prompt" 'Never add the large-pr label'
 check "prompt: no issue text" lacks "$prompt" 'Do the thing'
 fx_new_env
 fx_run
 check "prompt: nothing declared is said" has "$(cat "$(claude_file prompt)")" 'No checks are declared'
+check "prompt: the size check needs no declared checks" has "$(cat "$(claude_file prompt)")" 'Before you open the PR run pr-size local'
 
 echo "-- denials: parse"
 . "$REPO/bin/team-lib.sh"
