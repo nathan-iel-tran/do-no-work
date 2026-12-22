@@ -41,121 +41,57 @@ cd "$TMP/cwd"
 files_json() {
   printf '%s\n' "$@" | jq -Rsc 'split("\n") | map(select(length > 0) | split(" ") | {filename: .[2], additions: (.[0] | tonumber), deletions: (.[1] | tonumber)})'
 }
-pull() {
-  jq -nc --argjson l "$1" --argjson c "$2" '{changed_files: $c, labels: ($l | map({name: .})), base: {sha: "BASE0"}, head: {sha: "HEAD0"}}' >"$TMP/gh/pull.json"
-}
-base_conf() { printf '%s\n' "$@" >"$TMP/gh/conf_base"; }
-pr_conf() {
-  printf '%s\n' "$@" >"$TMP/gh/conf_head"
-  printf '%s\n' "$@" >"$TMP/cwd/.github/pr-size.conf"
-}
-setup() {
-  local labels="$1" n="$2"
-  shift 2
-  echo '[]' >"$TMP/gh/files2.json"
-  unset FAKE_GH_FAIL FAKE_CONF_FAIL
-  base_conf
-  pr_conf
-  pull "$labels" "$n"
+conf_file() { printf '%s' "$2" >"$1"; }
+
+ev() {
+  local name="$1" want="$2" pat="$3" labels="$4" n="$5"
+  shift 5
+  if [ -n "${PAGE2-}" ]; then files_json "$PAGE2" >"$TMP/gh/files2.json"; else echo '[]' >"$TMP/gh/files2.json"; fi
+  conf_file "$TMP/gh/conf_base" "${BASE_CONF-}"
+  conf_file "$TMP/gh/conf_head" "${PR_CONF-}"
+  conf_file "$TMP/cwd/.github/pr-size.conf" "${PR_CONF-}"
+  [ -z "${NO_BASE_CONF-}" ] || mv "$TMP/gh/conf_base" "$TMP/conf_base.held"
+  jq -nc --argjson l "$labels" --argjson c "$n" '{changed_files: $c, labels: ($l | map({name: .})), base: {sha: "BASE0"}, head: {sha: "HEAD0"}}' >"$TMP/gh/pull.json"
   files_json "$@" >"$TMP/gh/files1.json"
-}
-event() {
-  local payload_labels="${1:-[]}"
-  jq -nc --argjson l "$payload_labels" '{repository: {full_name: "o/r"}, pull_request: {number: 7, labels: ($l | map({name: .}))}}' >"$TMP/event.json"
+  jq -nc --argjson l "${PAYLOAD_LABELS:-[]}" '{repository: {full_name: "o/r"}, pull_request: {number: 7, labels: ($l | map({name: .}))}}' >"$TMP/event.json"
   rc=0
   out="$("$PRS" event "$TMP/event.json" 2>&1)" || rc=$?
+  check "$name" "[ \$rc -eq $want ] && grep -q -e '$pat' <<<\"\$out\""
 }
 
 echo "-- event: the limit"
-setup '[]' 2 "200 100 bin/x" "0 0 docs/y.md"
-event
-check "300 lines passes" '[ $rc -eq 0 ] && grep -q "^pr-size: 300 changed lines" <<<"$out" && grep -q "limit 500" <<<"$out"'
-setup '[]' 1 "300 200 bin/x"
-event
-check "exactly the limit passes" '[ $rc -eq 0 ]'
-setup '[]' 1 "300 201 bin/x"
-event
-check "one over fails" '[ $rc -eq 1 ] && grep -q "^pr-size: 501 changed lines" <<<"$out"'
-check "the failure says how to split and override" 'grep -q "Split" <<<"$out" && grep -q "large-pr" <<<"$out"'
+ev "300 lines passes" 0 '^pr-size: 300 changed lines, limit 500' '[]' 2 "200 100 bin/x" "0 0 docs/y.md"
+ev "exactly the limit passes" 0 '' '[]' 1 "300 200 bin/x"
+ev "one over fails and says how to split and override" 1 'Split.*large-pr' '[]' 1 "300 201 bin/x"
 
 echo "-- event: excluded paths"
-setup '[]' 5 "50 50 bin/x" "900 0 changelog.d/feat-9.md" "800 100 openspec/changes/c/tasks.md" "300 100 tests/fixtures/big.json" "700 0 changelog.d/café.md"
-base_conf 'exclude tests/fixtures/*'
-event
-check "changelog, openspec change and configured globs are not counted" '[ $rc -eq 0 ] && grep -q "^pr-size: 100 changed lines" <<<"$out" && grep -q "2900 lines" <<<"$out"'
-setup '[]' 2 "10 0 bin/x" "600 0 tests/fixtures/big.json"
-event
-check "an unlisted fixture path counts" '[ $rc -eq 1 ]'
-setup '[]' 2 "10 0 openspec/specs/a/spec.md" "600 0 docs/changelog.d/x.md"
-event
-check "only the listed prefixes are excluded" '[ $rc -eq 1 ] && grep -q "^pr-size: 610 changed lines" <<<"$out"'
+BASE_CONF='exclude tests/fixtures/*' ev "changelog, openspec change, configured globs and non-ASCII paths are not counted" 0 '^pr-size: 100 changed lines.*2900 lines' '[]' 5 "50 50 bin/x" "900 0 changelog.d/feat-9.md" "800 100 openspec/changes/c/tasks.md" "300 100 tests/fixtures/big.json" "700 0 changelog.d/café.md"
+ev "an unlisted fixture path counts" 1 '^pr-size: 610 changed lines' '[]' 2 "10 0 bin/x" "600 0 tests/fixtures/big.json"
+ev "only the listed prefixes are excluded" 1 '^pr-size: 610 changed lines' '[]' 2 "10 0 openspec/specs/a/spec.md" "600 0 docs/changelog.d/x.md"
 
 echo "-- event: override label"
-setup '["large-pr"]' 1 "900 0 bin/x"
-event
-check "label read from the API overrides" '[ $rc -eq 0 ] && grep -q "^pr-size: 900 changed lines" <<<"$out" && grep -qi "overrid" <<<"$out"'
-setup '[]' 1 "900 0 bin/x"
-event '["large-pr"]'
-check "a stale payload label does not override" '[ $rc -eq 1 ]'
-setup '["other"]' 1 "900 0 bin/x"
-event
-check "another label does not override" '[ $rc -eq 1 ]'
+ev "label read from the API overrides" 0 'overrid' '["large-pr"]' 1 "900 0 bin/x"
+PAYLOAD_LABELS='["large-pr"]' ev "a stale payload label does not override" 1 '' '[]' 1 "900 0 bin/x"
+ev "another label does not override" 1 '' '["other"]' 1 "900 0 bin/x"
 
 echo "-- event: config comes from the base commit"
-setup '[]' 1 "150 0 bin/x"
-base_conf '# comment' '' 'limit 100'
-event
-check "limit comes from the base config" '[ $rc -eq 1 ] && grep -q "limit 100" <<<"$out"'
-setup '["big-ok"]' 1 "150 0 bin/x"
-base_conf 'limit 100' 'label big-ok'
-event
-check "label name comes from the base config" '[ $rc -eq 0 ]'
-setup '[]' 1 "900 0 bin/x"
-pr_conf 'exclude *'
-event
-check "a PR that adds 'exclude *' is still counted" '[ $rc -eq 1 ] && grep -q "^pr-size: 900 changed lines" <<<"$out"'
-pr_conf 'limit 99999'
-event
-check "a PR that raises the limit is still held to the base limit" '[ $rc -eq 1 ] && grep -q "limit 500" <<<"$out"'
-setup '["REVIEWED"]' 1 "900 0 bin/x"
-pr_conf 'label REVIEWED'
-event
-check "a PR that names REVIEWED as the override label gets no override" '[ $rc -eq 1 ]'
-for bad in REVIEWED needs-human Needs-Human ready claimed:eng role:design; do
-  setup "[\"$bad\"]" 1 "900 0 bin/x"
-  base_conf "label $bad"
-  event
-  check "a base config that names $bad as the override label is an error" '[ $rc -eq 2 ] && grep -q "reserved" <<<"$out"'
+BASE_CONF=$'# comment\n\nlimit 100' ev "limit comes from the base config" 1 'limit 100' '[]' 1 "150 0 bin/x"
+BASE_CONF=$'limit 100\nlabel big-ok' ev "label name comes from the base config" 0 '' '["big-ok"]' 1 "150 0 bin/x"
+PR_CONF='exclude *' ev "a PR that adds 'exclude *' is still counted" 1 '^pr-size: 900 changed lines' '[]' 1 "900 0 bin/x"
+PR_CONF='limit 99999' ev "a PR that raises the limit is still held to the base limit" 1 'limit 500' '[]' 1 "900 0 bin/x"
+PR_CONF='label REVIEWED' ev "a PR that names REVIEWED as the override label gets no override" 1 '' '["REVIEWED"]' 1 "900 0 bin/x"
+for bad in REVIEWED Needs-Human ready claimed:eng role:design; do
+  BASE_CONF="label $bad" ev "a base config that names $bad as the override label is an error" 2 'reserved' "[\"$bad\"]" 1 "900 0 bin/x"
 done
-setup '[]' 1 "501 0 bin/x"
-mv "$TMP/gh/conf_base" "$TMP/conf_base.held"
-event
-check "no config at the base means the defaults" '[ $rc -eq 1 ] && grep -q "limit 500" <<<"$out"'
-setup '[]' 1 "10 0 bin/x"
-export FAKE_CONF_FAIL=1
-event
-check "a config that cannot be read is an error, not the defaults" '[ $rc -eq 2 ] && grep -q "500" <<<"$out"'
-setup '[]' 1 "10 0 bin/x"
-base_conf 'limt 100'
-event
-check "an unknown config key is an error, not a pass" '[ $rc -eq 2 ] && grep -q "unknown key" <<<"$out"'
-base_conf 'limit lots'
-event
-check "a non-numeric limit is an error" '[ $rc -eq 2 ]'
+NO_BASE_CONF=1 ev "no config at the base means the defaults" 1 'limit 500' '[]' 1 "501 0 bin/x"
+FAKE_CONF_FAIL=1 ev "a config that cannot be read is an error, not the defaults" 2 '500' '[]' 1 "10 0 bin/x"
+BASE_CONF='limt 100' ev "an unknown config key is an error, not a pass" 2 'unknown key' '[]' 1 "10 0 bin/x"
+BASE_CONF='limit lots' ev "a non-numeric limit is an error" 2 'limit must be a number' '[]' 1 "10 0 bin/x"
 
 echo "-- event: reading the PR"
-setup '[]' 2 "300 0 bin/x"
-files_json "300 0 bin/y" >"$TMP/gh/files2.json"
-event
-check "both pages of the file list are counted" '[ $rc -eq 1 ] && grep -q "^pr-size: 600 changed lines" <<<"$out"'
-setup '[]' 5 "10 0 bin/x" "10 0 bin/y"
-event
-check "a short file list is an error, not an undercount" '[ $rc -eq 2 ] && grep -q "cannot count" <<<"$out"'
-setup '[]' 1 "10 0 bin/x"
-export FAKE_GH_FAIL=1
-event
-check "an API failure is an error with its reason" '[ $rc -eq 2 ] && grep -q "502" <<<"$out"'
-unset FAKE_GH_FAIL
+PAGE2="300 0 bin/y" ev "both pages of the file list are counted" 1 '^pr-size: 600 changed lines' '[]' 2 "300 0 bin/x"
+ev "a short file list is an error, not an undercount" 2 'cannot count' '[]' 5 "10 0 bin/x" "10 0 bin/y"
+FAKE_GH_FAIL=1 ev "an API failure is an error with its reason" 2 '502' '[]' 1 "10 0 bin/x"
 echo '{}' >"$TMP/event.json"
 rc=0
 out="$("$PRS" event "$TMP/event.json" 2>&1)" || rc=$?

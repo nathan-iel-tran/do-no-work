@@ -17,10 +17,6 @@ A rule here fails a check; it is not repeated as prose elsewhere. Change the che
 | Rule | Check | Where it runs |
 |---|---|---|
 | A PR changes at most 500 lines (added + deleted, minus `changelog.d/`, `openspec/changes/` and the globs in `.github/pr-size.conf`); the `large-pr` label overrides | `bin/pr-size` | CI `pr-size` ([workflow](.github/workflows/pr-size.yml)); engineers run `pr-size local` before opening a PR |
-| One changelog fragment per PR, none edits `CHANGELOG.md` | `scripts/changelog.sh check` | CI `test` job |
-| No personal data in a tracked file | `scripts/public-safety-check.sh` | pre-commit, CI `public-safety` |
-| Shell runs on bash 3.2 and BSD tools | `tests/portability_test.sh` | `tests/run-all.sh`, CI `test` job |
-| Docs links and anchors resolve | `tests/docs_links_test.sh` | `tests/run-all.sh`, CI `test` job |
 
 ## OpenSpec
 
