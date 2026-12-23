@@ -1,5 +1,6 @@
 # TODO
 
+- [ ] fix-55 follow-up: after merge, confirm the shadow second-check comments report real read counts instead of "batch output missing"; fleet callers pick the fix up with the next `tools-ref` pin bump.
 - [ ] docs-9 follow-up: once feat-59 lands, confirm `bin/review-pass` exists and takes the sha-bound status the autobuild skill's step 4.3 names.
 - [ ] feat-61 follow-up: the engine repo is reached through `owners`; if its owner is ever not in `owners`, add a direct `engine_repo` lookup for the librarian and miner.
 - [ ] feat-171 follow-up: `team-schedule next` has no miner time (no miner timer is installed by `team-schedule`) and no launchd dispatch time (launchd does not expose it); add a miner timer to `team-schedule` and record the last tick time in `team-dispatch` if team-watch needs them.

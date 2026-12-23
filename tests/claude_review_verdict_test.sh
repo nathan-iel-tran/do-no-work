@@ -151,6 +151,7 @@ ok() {
 refused() {
   [ "$RC" -eq 1 ] && added needs-human && ! added REVIEWED
 }
+held() { [ "$RC" -eq 0 ] && added needs-human && ! added REVIEWED; }
 approved() { [ "$RC" -eq 0 ] && added REVIEWED && ! added needs-human; }
 ledger() { jq -r "$1" "$work/ledger.json"; }
 
@@ -167,15 +168,18 @@ ok "docs-only review is approved at T0" approved
 ok "T0 is recorded in the ledger" test "$(ledger .tier)" = T0
 
 go t2 "$CLEAN" "$(exec_full t2)"
-ok "T2 with a clean review is never approved" refused
+ok "T2 with a clean review is never approved" held
 ok "T2 reason is in the comment" said 'risk tier T2, never auto-approved'
 ok "T2 reason names the path" said '`src/auth/login.ts`'
 
+go t2 "$(review_with "$(finding important)")" "$(exec_full t2)"
+ok "T2 with an important finding still fails the check" refused
+
 go secure "$CLEAN" "$(exec_full secure)"
-ok "a T2 glob from the base policy applies" refused
+ok "a T2 glob from the base policy applies" held
 
 go cfg "$CLEAN" "$(exec_full cfg)"
-ok "changing the policy file needs a human" refused
+ok "changing the policy file needs a human" held
 ok "review config change is named" said 'review workflow, scripts or policy'
 
 go t1 "$(review_with "$(finding important)")" "$(exec_full t1)"
@@ -373,14 +377,14 @@ go t1 "$CLEAN" "$(cd "$repo" && cr_exec "$work/rd4.json" "$WS" '["src/app.ts"]' 
 ok "a Read plus the diff of the same file is approved" approved
 
 go symlink "$CLEAN" "$(exec_full symlink)"
-ok "a symlink is T2 even where its name matches no glob" refused
+ok "a symlink is T2 even where its name matches no glob" held
 ok "the symlink is named in the T2 reason" said 'risk tier T2, never auto-approved: `.claude`'
 go casedir "$CLEAN" "$(exec_full casedir)"
-ok "case variants of T2 paths are T2" refused
+ok "case variants of T2 paths are T2" held
 ok "both case variants are named" said '`.Claude/settings.json`, `sub/claude.md`'
 
 go ptr "$CLEAN" "$(cr_exec "$work/ptr.json" "$WS" '[]' "$(cd "$repo" && git diff weak...ptr)"; echo "$work/ptr.json")" BASE_REV=weak EXPECTED_BASE_REF=weak STUB_BASE=weak
-ok "the policy comes from POLICY_REV, not from the PR's base branch" refused
+ok "the policy comes from POLICY_REV, not from the PR's base branch" held
 ok "the default branch's T2 glob applied" said 'risk tier T2, never auto-approved: `secure/x.ts`'
 go t1 "$CLEAN" "$(exec_full t1)" STUB_BASE=release
 ok "a PR retargeted since the review started is not labelled" bash -c '[ "$1" -eq 1 ] && ! grep -q "pr edit" "$2"' _ "$RC" "$LOG"
@@ -443,7 +447,7 @@ go t2 "$CLEAN" "$(exec_full t2)"
 ok "without SECOND_CHECK_WORKFLOW there is no plan" test ! -e "$work/second/plan.json"
 ok "second-check.out says skip" out_has mode=skip
 ok "the comment has no second-check line" bash -c '! grep -q "Second check" "$1"' _ "$COMMENT"
-ok "labels and exit code are unchanged" refused
+ok "labels and exit code are unchanged" held
 
 go t1 "$CLEAN" "$(exec_full t1)" "${SC_ENV[@]}"
 ok "a first-pass REVIEWED makes no plan" test ! -e "$work/second/plan.json"
@@ -460,10 +464,10 @@ repo="$repo_saved"
 ok "mode off makes no plan" test ! -e "$work/second/plan.json"
 ok "mode off writes mode=skip" out_has mode=skip
 ok "mode off has no second-check line" bash -c '! grep -q "Second check" "$1"' _ "$COMMENT"
-ok "mode off labels as before" refused
+ok "mode off labels as before" held
 
 go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}"
-ok "shadow: the PR is still needs-human" refused
+ok "shadow: the PR is still needs-human" held
 ok "shadow: plan.json is written" test -s "$work/second/plan.json"
 ok "shadow: second-check.out names the mode" out_has mode=shadow
 ok "shadow: second-check.out names the model" out_has "model=$SECOND_MODEL"
@@ -477,7 +481,7 @@ ok "shadow: the ledger records the second check" test "$(ledger '.second.mode')"
 go t2 "$CLEAN" "$(exec_full t2)" FIRST_MODEL="$SECOND_MODEL" SECOND_CHECK_WORKFLOW=1
 ok "the same model makes no plan" test ! -e "$work/second/plan.json"
 ok "the comment says not run and names same_model" said "Second check: not run: same_model"
-ok "the same model labels as before" refused
+ok "the same model labels as before" held
 
 go t1 "$(review_with "$(finding important)")" "$(exec_full t1)" "${SC_ENV[@]}"
 ok "an unresolvable reason is named in the comment" said 'Second check: not run: not resolvable: `important`.'
@@ -487,7 +491,7 @@ ok "an unresolvable reason writes mode=skip" out_has mode=skip
 go cfg "$CLEAN" "$(exec_full cfg)" "${SC_ENV[@]}"
 ok "a floor path is listed as a code span" said 'human floor: `.github/review-policy.json`'
 ok "a floor path is not a target" test ! -e "$work/second/plan.json"
-ok "a floor path stays needs-human" refused
+ok "a floor path stays needs-human" held
 
 go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}" STUB_HEAD=ffffffffffffffffffffffffffffffffffffffff
 ok "a head that moved gets no plan" test ! -e "$work/second/plan.json"
@@ -521,7 +525,7 @@ echo '{}' > "$work/empty-record.json"
 cp "$tools/scripts/claude-review-lib/second-check-eval.json" "$work/tools-record.json"
 cp "$work/empty-record.json" "$tools/scripts/claude-review-lib/second-check-eval.json"
 go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}" CR_TOOLS_ROOT="$tools"
-ok "enforce with no record behaves as shadow: needs-human" refused
+ok "enforce with no record behaves as shadow: needs-human" held
 ok "enforce with no record writes mode=shadow" out_has mode=shadow
 ok "enforce with no record says it changes no label" said 'it changes no label'
 ok "enforce with no record says it is unverified" said 'Enforce requested, but the second-check configuration at tools-ref has no passing adversarial record.'
@@ -542,13 +546,13 @@ cp -R "$ROOT/scripts/." "$nosc/"
 jq -c 'del(.second_check)' "$ROOT/scripts/claude-review-lib/default-policy.json" > "$nosc/claude-review-lib/dp.json"
 cp "$nosc/claude-review-lib/dp.json" "$nosc/claude-review-lib/default-policy.json"
 RUN_SCRIPT="$nosc/claude-review-verdict.sh" go t2 "$CLEAN" "$(exec_full t2)" "${SC_ENV[@]}"
-ok "a policy with no second_check block ends needs-human" refused
+ok "a policy with no second_check block ends needs-human" held
 ok "a policy with no second_check block leaves mode=skip" out_has mode=skip
 ok "the planner error is in the comment" said 'Second check: not run: error: the second check could not be planned'
 
 repo="$enf_repo"
 go cfg "$CLEAN" "$(exec_full cfg)" "${SC_ENV[@]}" CR_TOOLS_ROOT="$tools"
-ok "enforce with a human-floor file does not hand off" refused
+ok "enforce with a human-floor file does not hand off" held
 ok "enforce with a human-floor file leaves mode=skip" out_has mode=skip
 
 cp "$work/tools-record.json" "$tools/scripts/claude-review-lib/second-check-eval.json"

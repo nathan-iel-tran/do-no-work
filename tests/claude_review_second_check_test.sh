@@ -72,6 +72,30 @@ eq "facts: a directory the plan does not list is ignored" ok "$(second_merge_fac
 echo '{"schema":1,"head_sha":"x","batches":[]}' > "$work/plan0.json"
 eq "facts: a plan with no batches is missing, never ok" missing "$(second_merge_facts "$work/plan0.json" "$work/b" | jq -r .state)"
 
+echo "# download layout"
+artifact() {
+  mkbatch "$work/art/$1" "$1" "$FACTS_OK" "$CLEAN"
+}
+merge_multiple() {
+  mkdir -p "$2"
+  local a
+  for a in "$1"/*/; do cp -R "$a". "$2"/; done
+}
+rm -rf "$work/art" "$work/dl"
+artifact b1
+merge_multiple "$work/art" "$work/dl"
+echo '{"schema":1,"head_sha":"'"$SHA"'","batches":[{"id":"b1"}]}' > "$work/plan1.json"
+eq "layout: a single batch artifact reads as ok" ok "$(second_merge_facts "$work/plan1.json" "$work/dl" | jq -r .state)"
+rm -rf "$work/art" "$work/dl"
+artifact b1
+artifact b2
+merge_multiple "$work/art" "$work/dl"
+eq "layout: several batch artifacts read as ok" ok "$(second_merge_facts "$work/plan2.json" "$work/dl" | jq -r .state)"
+rm -rf "$work/flat"
+mkdir -p "$work/flat"
+printf '%s' "$FACTS_OK" > "$work/flat/execution-facts.json"
+eq "layout: an artifact unpacked flat is missing, which the workflow must never produce" missing "$(second_merge_facts "$work/plan1.json" "$work/flat" | jq -r .state)"
+
 echo "# second_merge_findings"
 rm -rf "$work/b"
 F1=$(finding a.ts 3 important)
