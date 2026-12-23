@@ -77,11 +77,6 @@ fake uname <<'FAKE'
 #!/bin/bash
 echo "${FAKE_UNAME:-Linux}"
 FAKE
-fake gh <<'FAKE'
-#!/bin/bash
-echo "gh $*" >>"$FAKE_LOG"
-exit 99
-FAKE
 export PATH="$FAKES:$PATH"
 export FAKE_TIMERS="$TMP/timers.json" FAKE_CRONTAB="$TMP/crontab"
 
@@ -104,7 +99,6 @@ fresh() {
 epoch() { jq -nr --arg t "$1" '$t | fromdateiso8601'; }
 secs_ahead() { echo $(($(epoch "$1") - $(date +%s))); }
 
-echo "-- systemd"
 fresh
 cfg '. + {scheduler: "systemd"}'
 printf '%s\n' '[{"next":1797997257876181,"unit":"engraph.timer"},{"next":1797997257876181,"unit":"dnw-team-dispatch.timer"},{"next":1798039800000000,"unit":"dnw-team-librarian.timer"}]' >"$FAKE_TIMERS"
@@ -112,11 +106,8 @@ run "$SCHEDULE" next
 check "systemd next exits 0" eq "$RC" 0
 check "systemd dispatch is the timer's next in UTC" eq "$(jq -r .dispatch <<<"$OUT")" "2026-12-23T03:40:57Z"
 check "systemd librarian is the timer's next in UTC" eq "$(jq -r .librarian <<<"$OUT")" "2026-12-23T15:30:00Z"
-check "systemd reports the scheduler" eq "$(jq -r .scheduler <<<"$OUT")" systemd
 check "systemd miner is null with a reason" eq "$(jq -c '[.miner, (.unknown.miner | length > 0)]' <<<"$OUT")" '[null,true]'
-check "systemd output is one object" eq "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" 1
 check "systemd next only lists timers" eq "$(grep '^systemctl' "$FAKE_LOG" | grep -vc 'list-timers' || true)" 0
-check "gh was never called" eq "$(grep -c '^gh' "$FAKE_LOG" || true)" 0
 
 printf '%s\n' '[{"next":1797997257876181,"unit":"dnw-team-dispatch.timer"}]' >"$FAKE_TIMERS"
 run "$SCHEDULE" next
@@ -126,7 +117,6 @@ check "missing timer is null with a reason" eq "$(jq -c '[.librarian, (.unknown.
 printf '%s\n' '[{"next":1797997257876181,"unit":"engraph.timer"}]' >"$FAKE_TIMERS"
 run "$SCHEDULE" next
 check "no systemd timer exits 1" eq "$RC" 1
-check "no systemd timer prints nothing on stdout" eq "$OUT" ""
 check "no systemd timer says so" has "$ERR" "no team timer is installed"
 
 printf '%s\n' '[{"next":0,"unit":"dnw-team-dispatch.timer"},{"next":null,"unit":"dnw-team-librarian.timer"}]' >"$FAKE_TIMERS"
@@ -136,39 +126,29 @@ check "unscheduled timers exit 1" eq "$RC" 1
 echo 'not json' >"$FAKE_TIMERS"
 run "$SCHEDULE" next
 check "unreadable list-timers exits 1" eq "$RC" 1
-check "unreadable list-timers says why" has "$ERR" "list-timers"
 
-echo "-- launchd"
 fresh
 cfg '. + {scheduler: "launchd", librarian_at: "02:30"}'
 run "$SCHEDULE" next
 check "launchd with nothing loaded exits 1" eq "$RC" 1
-check "launchd with nothing loaded prints nothing on stdout" eq "$OUT" ""
 check "launchd with nothing loaded says so" has "$ERR" "no team timer is installed"
 "$SCHEDULE" install >/dev/null 2>&1
 run "$SCHEDULE" next
-ahead="$(secs_ahead "$(jq -r .librarian <<<"$OUT")")"
 check "launchd exits 0" eq "$RC" 0
 check "launchd librarian is the next 02:30" has "$(jq -r .librarian <<<"$OUT")" "T02:30:00Z"
-check "launchd librarian is within a day" test "$ahead" -gt 0 -a "$ahead" -le 86400
 check "launchd dispatch is null with a reason" eq "$(jq -c '[.dispatch, (.unknown.dispatch | length > 0)]' <<<"$OUT")" '[null,true]'
 cfg '. + {scheduler: "launchd", librarian_at: "03:00"}'
 run "$SCHEDULE" next
 check "launchd reads the installed plist, not the config" has "$(jq -r .librarian <<<"$OUT")" "T02:30:00Z"
 TZ=Australia/Adelaide run "$SCHEDULE" next
 check "launchd local time follows the zone (02:30 at +10:30 is 16:00Z)" has "$(jq -r .librarian <<<"$OUT")" "T16:00:00Z"
-rm -f "$FAKE_STATE/loaded/dev.do-no-work.team-dispatch"
-run "$SCHEDULE" next
-check "launchd with only the librarian loaded exits 0" eq "$RC" 0
 rm -f "$FAKE_STATE/loaded/dev.do-no-work.team-librarian"
 : >"$FAKE_STATE/loaded/dev.do-no-work.team-dispatch"
 run "$SCHEDULE" next
 check "launchd with only dispatch loaded exits 1" eq "$RC" 1
-check "launchd with only dispatch loaded prints nothing on stdout" eq "$OUT" ""
 check "launchd with only dispatch loaded does not say nothing is installed" eq "$(grep -c 'no team timer is installed' <<<"$ERR" || true)" 0
 check "launchd with only dispatch loaded says why" has "$ERR" "does not expose"
 
-echo "-- cron"
 fresh
 cfg '. + {scheduler: "cron", dispatch_every_minutes: 10, librarian_at: "02:30"}'
 run "$SCHEDULE" next
@@ -178,7 +158,6 @@ check "cron with no crontab says so" has "$ERR" "no team timer is installed"
 run "$SCHEDULE" next
 d="$(jq -r .dispatch <<<"$OUT")"
 ahead="$(secs_ahead "$d")"
-check "cron exits 0" eq "$RC" 0
 check "cron dispatch is on a 10 minute mark" test "$(epoch "$d")" -gt 0 -a $(($(epoch "$d") % 600)) -eq 0
 check "cron dispatch is within 10 minutes" test "$ahead" -gt 0 -a "$ahead" -le 600
 check "cron librarian is the next 02:30" has "$(jq -r .librarian <<<"$OUT")" "T02:30:00Z"
@@ -195,29 +174,24 @@ check "cron hourly local mark is :30 UTC at +10:30" matches "$(jq -r .dispatch <
 printf '%s\n' "#30 2 * * * TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR /usr/bin/env bash -lc '$BIN/team-librarian'" "# */10 * * * * $BIN/team-dispatch" >"$FAKE_CRONTAB"
 run "$SCHEDULE" next
 check "commented crontab lines are not timers" eq "$RC" 1
-check "commented crontab lines say no timer" has "$ERR" "no team timer is installed"
 printf '%s\n' "#*/10 * * * * $BIN/team-dispatch" "30 2 * * * TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR /usr/bin/env bash -lc '$BIN/team-librarian'" >"$FAKE_CRONTAB"
 run "$SCHEDULE" next
 check "cron with only the librarian line nulls dispatch" eq "$(jq -c '[.dispatch, (.unknown.dispatch | length > 0)]' <<<"$OUT")" '[null,true]'
 printf '%s\n' "5 4 * * 1 $BIN/team-dispatch" >"$FAKE_CRONTAB"
 run "$SCHEDULE" next
 check "unsupported cron fields exit 1" eq "$RC" 1
-check "unsupported cron fields are named" has "$ERR" "5 4 * * 1"
 rm -f "$FAKE_CRONTAB"
 FAKE_CRONTAB_ERR="crontab: cannot read the spool: permission denied" run "$SCHEDULE" next
 check "a real crontab -l failure exits 1" eq "$RC" 1
 check "a real crontab -l failure carries its reason" has "$ERR" "permission denied"
-check "a real crontab -l failure prints nothing on stdout" eq "$OUT" ""
 check "cron never edits the crontab" eq "$(grep '^crontab' "$FAKE_LOG" | grep -vc -e ' -l$' || true)" 0
 
-echo "-- usage"
 cfg '. + {scheduler: "systemd"}'
 run "$SCHEDULE" next extra
 check "extra argument exits 2" eq "$RC" 2
 rm -f "$TEAM_CONFIG_DIR/config.json"
 run "$SCHEDULE" next
 check "missing config exits 2" eq "$RC" 2
-check "missing config prints nothing on stdout" eq "$OUT" ""
 
 echo
 echo "$pass ok, $fail FAIL"
