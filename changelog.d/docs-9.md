@@ -1,1 +1,1 @@
-List the i-have-adhd output plugin in the install-yourself plugins, with its always-on flag.
+autobuild builders review the local diff before pushing, loop on CI in the background and report once; ci-wait documents the foreground cap
