@@ -272,6 +272,17 @@ pp PRE_COMMIT_TO_REF="$stack_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/stackB
 check "pre-push: with no PR the same branch is counted against origin/HEAD" 'grep -q "^pr-size: 700 changed lines" <<<"$out"'
 pp PRE_COMMIT_TO_REF="$stack_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/stackB FAKE_PRS='{"stackB":[["other"]]}' FAKE_BASES='{"stackB":"gone"}'
 check "pre-push: a PR base with no remote ref is an error" '[ $rc -eq 2 ] && grep -q "origin/gone" <<<"$out"'
+git checkout -q -b labcfg main
+mkdir -p .github
+printf 'label big-ok\n' >.github/pr-size.conf
+git add -A
+git commit -qm labcfg
+git update-ref refs/remotes/origin/labcfg labcfg
+git checkout -q main
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/big FAKE_PRS='{"big":[["big-ok"]]}' FAKE_BASES='{"big":"labcfg"}'
+check "pre-push: the override label comes from the PR base's config" '[ $rc -eq 0 ] && grep -q "big-ok. label" <<<"$out"'
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/big FAKE_PRS='{"big":[["large-pr"]]}' FAKE_BASES='{"big":"labcfg"}'
+check "pre-push: the default label does not override when the base config renames it" '[ $rc -eq 1 ]'
 pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/big FAKE_PRS='{"big":[["large-pr"],["large-pr"]]}'
 check "pre-push: two open PRs for the branch is an error" '[ $rc -eq 2 ] && grep -q "more than one" <<<"$out"'
 pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/big FAKE_PR_ERR=1

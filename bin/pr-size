@@ -158,7 +158,7 @@ local_config() {
 PR_LOOKED=""
 PR_COUNT=0
 PR_BASE=""
-PR_LABELLED=""
+PR_LABELS="[]"
 
 lookup_pr() {
   local branch="$1" out
@@ -170,8 +170,11 @@ lookup_pr() {
   [ "$PR_COUNT" -le 1 ] || die "more than one open PR has $branch as its head, so its label cannot be trusted"
   [ "$PR_COUNT" -eq 1 ] || return 0
   PR_BASE="$(jq -r '.[0].baseRefName' <<<"$out")"
-  jq -e --arg l "$LABEL" '[.[0].labels[].name] | index($l) != null' <<<"$out" >/dev/null && PR_LABELLED=1
-  return 0
+  PR_LABELS="$(jq -c '[.[0].labels[].name]' <<<"$out")" || die "cannot read the labels of the PR for $branch: $out"
+}
+
+pr_labelled() {
+  jq -e --arg l "$LABEL" 'index($l) != null' <<<"$PR_LABELS" >/dev/null
 }
 
 count_local() {
@@ -183,7 +186,7 @@ count_local() {
   ! within_limits || return 0
   over_report
   lookup_pr "$branch"
-  if [ -n "$PR_LABELLED" ]; then
+  if pr_labelled; then
     echo "pr-size: the '$LABEL' label on the PR for $branch overrides the limit"
     return 0
   fi
