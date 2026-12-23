@@ -221,6 +221,7 @@ ctx_has "ci: forbids adding REVIEWED" "$out" 'ever add REVIEWED'
 ctx_has "ci: needs-human takes the independent-review path" "$out" 'needs-human label, spawn one independent reviewer'
 ctx_lacks "ci: needs-human no longer stops for the user" "$out" 'a human merges it'
 label_after_pass "ci" "$out"
+ctx_has "ci: needs-human label command present" "$out" 'gh pr edit 42 --add-label REVIEWED'
 out="$(prc "$tmp/noci")"
 ctx_has "no ci: spawn reviewer" "$out" 'reviewer'
 ctx_lacks "no ci: no longer leaves merge to user" "$out" 'to the user'
@@ -283,6 +284,10 @@ ctx_has "remote without review workflow: no CI review" "$out" 'no CI review'
 out="$(prc_remote "$tmp/plain-none" "$tmp/remote/.github/workflows" 1)"
 ctx_has "remote unreadable: review path unknown" "$out" 'review path is unknown'
 ctx_lacks "remote unreadable: not claimed as no CI review" "$out" 'no CI review'
+ctx_has "remote unreadable: CI path forbids self-label" "$out" 'never add REVIEWED yourself'
+ctx_has "remote unreadable: merge pins the head" "$out" '--match-head-commit <head>'
+ctx_has "remote unreadable: never red, pending or blocked" "$out" 'Never merge red, pending or BLOCKed'
+label_after_pass "remote unreadable" "$out"
 rc=0; jq -n --arg d "$tmp/plain-none" '{cwd:$d}' | bash "$HOOKS/post-pr-create.sh" >/dev/null 2>&1 || rc=$?
 if [ "$rc" = 0 ]; then echo "ok   post-pr-create exits 0 outside a repo"; else echo "FAIL post-pr-create rc=$rc"; fail=1; fi
 

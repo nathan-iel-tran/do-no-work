@@ -9,6 +9,7 @@ The `post-pr-create` PostToolUse hook SHALL tell the session how a new PR gets r
   - CI `claude-review` applies `REVIEWED`
   - wait with `gh pr checks <n> --watch`
   - merge only on `REVIEWED` plus green checks
+  - never add `REVIEWED` yourself to a PR that is not `needs-human`
   - a `needs-human` PR instead takes the independent-review path
 
 #### Scenario: No CI review
