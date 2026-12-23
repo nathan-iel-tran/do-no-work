@@ -68,8 +68,8 @@ candidate if a maintained tool already does it, and put the sources in each agen
 PR's `## Why`.
 
 Pick **at most 3** features, independent enough to build in parallel. For each one, write one line
-on what it does, one on why it matters to the user, and the files it touches. Prefer features that
-touch different modules. Two features in the same formatter mean rebase pain, not a blocker.
+on what it does, one on why it matters to the user, and the files it touches. Never pick two features that
+touch the same files to run in parallel: split them, serialise them or drop one.
 Tell the user the picks in about four lines, then go. Don't wait for approval unless they asked
 to approve.
 
@@ -97,8 +97,10 @@ self-contained and include:
   data is shown as unknown, never invented). Name the files to read first for style, plus one
   existing `openspec/changes/<id>/` as the format reference.
 - The repo rules, verbatim:
-  1. Write the plan, then implement test-first. OpenSpec change first; `openspec validate <id> --strict`
-     clean before code; tick tasks; re-validate before the PR.
+  1. Write the plan, then implement test-first. An independent subagent checks the plan before any code;
+     boundary work (`bin/team-*`, hooks, agent cards, install) also gets an independent review of the
+     design or spec first. OpenSpec change first; `openspec validate <id> --strict` clean before code;
+     tick tasks; re-validate before the PR.
   2. Behaviour tests; functions of 50 lines or fewer, complexity 10 or less, no swallowed errors, default no comments.
      Use the professional instrument the Scout spec named (a real database/model/tool where that is what an expert reaches for, not a markdown-table stand-in), and hit the unreasonable target it set rather than an easy one.
   3. CHANGELOG line (or `changelog.d/<id>.md` fragment) with the assigned ID, TODO follow-ups, README for new commands or config.
@@ -131,8 +133,11 @@ touch the same files at once. For each finished PR, in merge order (smallest bla
    acceptance (the `## Outcome`), never the builder's conclusion. Check for spec scope creep, hidden
    fallbacks, invented data, swallowed errors, output that looks wrong. Fix small issues in that worktree and
    push; a disagreement you can't resolve from the diff goes in the report, not a quiet merge. Skip the judge
-   only for a docs-only or baseline PR.
-3. Once feat-59 lands, run `bin/review-pass` to record the sha-bound pass on the reviewed head.
+   only for a docs-only or baseline PR, except in do-no-work, where every PR gets a final-head reviewer
+   because the gate needs the status.
+3. In do-no-work, once feat-59 lands, run `review-pass <owner/repo> <pr> <full-head-sha> <verdict-file>`
+   (on PATH). The verdict file is the reviewer agent's own output, verbatim: the main session never writes
+   or edits a verdict.
 4. Confirm CI is green on that head (`gh pr checks <N> -R <repo>`; `fleet ready` tracks many PRs). Red means fix, never merge.
 5. The `claude-review` CI check applies `REVIEWED` when it passes; never add the label yourself
    (a repo with a standing self-label grant in `~/CLAUDE.md` is the only exception). Once the
