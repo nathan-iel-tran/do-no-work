@@ -20,23 +20,27 @@
 - **THEN** pr-size exits 1 unless the `large-pr` label is set
 
 ### Requirement: Oversize caught before push
-`.pre-commit-config.yaml` SHALL run `bin/pr-size pre-push` at the `pre-push` stage on every push and list `pre-push` in `default_install_hook_types`. `pre-push` SHALL count the pushed sha (`PRE_COMMIT_TO_REF`) against `origin/HEAD`, count a deleted branch (all-zero sha) as 0, and exit 2 when no sha is given. `local` and `pre-push` SHALL honour the `large-pr` label of the open PR for the branch (read with `gh pr list --head <branch> --state open`; for `pre-push` the branch is the remote branch being updated) when over a cap, treat no open PR as no override, and exit 2 naming the cause on a `gh` failure or when more than one open PR has that head. A non-zero exit SHALL fail the push.
+`.pre-commit-config.yaml` SHALL run `bin/pr-size pre-push` at the `pre-push` stage and list `pre-push` in `default_install_hook_types`. pre-commit runs the hook for the first non-deleted ref of a push only, so `pre-push` SHALL count the one sha in `PRE_COMMIT_TO_REF` and take the PR from `PRE_COMMIT_REMOTE_BRANCH`, using `gh pr list --head <branch> --state open`. With one open PR it SHALL count against that PR's base (`<remote>/<baseRefName>`), honour the `large-pr` label, and exit 1 only when over a cap without the label. With no open PR it SHALL count against `origin/HEAD`, print the over-cap summary as a warning and exit 0, because the label cannot exist before the PR. It SHALL exit 2 naming the cause when no sha is given, `gh` fails, more than one open PR has that head, or the PR's base has no remote ref. `local` SHALL still exit 1 when over a cap without a labelled open PR.
 
-#### Scenario: Oversize push
-- **WHEN** the pushed sha is over a cap and its PR has no `large-pr` label
-- **THEN** the pre-push hook fails
+#### Scenario: Oversize PR without the label
+- **WHEN** the pushed sha is over a cap and its open PR has no `large-pr` label
+- **THEN** the pre-push hook exits 1
 
 #### Scenario: Labelled PR
-- **WHEN** the pushed sha is over a cap and the branch's PR carries `large-pr`
+- **WHEN** the pushed sha is over a cap and the branch's open PR carries `large-pr`
 - **THEN** the hook passes
+
+#### Scenario: First push of an oversize branch
+- **WHEN** the pushed sha is over a cap and the branch has no open PR
+- **THEN** the hook prints a warning with the totals and exits 0
+
+#### Scenario: Stacked PR
+- **WHEN** PR B has PR A's branch as its base and the push is B's head
+- **THEN** the lines are counted against A's branch, not `origin/HEAD`
 
 #### Scenario: Label lookup fails
 - **WHEN** `gh pr list` fails
 - **THEN** pr-size exits 2 with the cause
-
-#### Scenario: Branch deletion
-- **WHEN** the pushed sha is all zeros
-- **THEN** nothing is counted and the hook passes
 
 #### Scenario: Reused branch name
 - **WHEN** the only PR with the branch as its head is closed and carried `large-pr`

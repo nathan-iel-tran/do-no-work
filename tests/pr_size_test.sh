@@ -22,7 +22,7 @@ if [ "${1:-}" = pr ]; then
   src="${FAKE_PRS:-}"
   [ "$state" = open ] || src="${FAKE_PRS_CLOSED:-}"
   [ -n "$src" ] || src='{}'
-  jq -c --arg h "$head" '(.[$h] // []) | map({labels: (. | map({name: .}))})' <<<"$src"
+  jq -c --arg h "$head" --argjson b "${FAKE_BASES:-{\}}" '(.[$h] // []) | map({labels: (. | map({name: .})), baseRefName: ($b[$h] // "main")})' <<<"$src"
   exit 0
 fi
 path="" paginate=""
@@ -240,18 +240,44 @@ FAKE_PR_ERR=1 local_size main
 check "local: within the limits gh is not consulted" '[ $rc -eq 0 ]'
 git checkout -q main
 big_sha="$(git rev-parse big)"
+moved_sha="$(git rev-parse moved)"
 pp() {
   rc=0
   out="$(env "$@" "$PRS" pre-push 2>&1)" || rc=$?
 }
-pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_LOCAL_BRANCH=refs/heads/big
-check "pre-push counts the pushed sha, not the checked out HEAD" '[ $rc -eq 1 ] && grep -q "^pr-size: 600 changed lines" <<<"$out"'
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/big
+check "pre-push: the first push of an over-limit branch with no PR warns and passes" '[ $rc -eq 0 ] && grep -q "^pr-size: 600 changed lines" <<<"$out" && grep -q "warning" <<<"$out" && grep -q "pr-size / check" <<<"$out"'
 pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_LOCAL_BRANCH=wip PRE_COMMIT_REMOTE_BRANCH=refs/heads/big FAKE_PRS='{"big":[["large-pr"]]}'
-check "pre-push looks the PR up by the remote branch (git push origin wip:big)" '[ $rc -eq 0 ]'
-pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_LOCAL_BRANCH=big PRE_COMMIT_REMOTE_BRANCH=refs/heads/other FAKE_PRS='{"big":[["large-pr"]]}'
-check "pre-push ignores a PR on the local branch name when pushing elsewhere" '[ $rc -eq 1 ]'
-pp PRE_COMMIT_TO_REF=0000000000000000000000000000000000000000 PRE_COMMIT_LOCAL_BRANCH=refs/heads/big
-check "pre-push: deleting a branch counts nothing" '[ $rc -eq 0 ] && grep -q "^pr-size: 0 changed lines" <<<"$out"'
+check "pre-push looks the PR up by the remote branch (git push origin wip:big)" '[ $rc -eq 0 ] && grep -q overrid <<<"$out"'
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/other FAKE_PRS='{"big":[["large-pr"]]}'
+check "pre-push ignores a PR on another branch name (no PR, so a warning)" '[ $rc -eq 0 ] && ! grep -q overrid <<<"$out" && grep -q warning <<<"$out"'
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/big FAKE_PRS='{"big":[["other"]]}'
+check "pre-push: an over-limit PR without the label blocks" '[ $rc -eq 1 ] && grep -q Split <<<"$out"'
+pp PRE_COMMIT_TO_REF="$moved_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/moved FAKE_PRS='{"moved":[["other"]]}'
+check "pre-push: a PR within the limits passes" '[ $rc -eq 0 ] && ! grep -q warning <<<"$out"'
+git checkout -q -b stackA main
+seq 1 600 >stackA.txt
+git add -A
+git commit -qm stackA
+git checkout -q -b stackB
+seq 1 100 >stackB.txt
+git add -A
+git commit -qm stackB
+git update-ref refs/remotes/origin/stackA stackA
+stack_sha="$(git rev-parse stackB)"
+git checkout -q main
+pp PRE_COMMIT_TO_REF="$stack_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/stackB FAKE_PRS='{"stackB":[["other"]]}' FAKE_BASES='{"stackB":"stackA"}'
+check "pre-push: a stacked PR is counted against its own base, not origin/HEAD" '[ $rc -eq 0 ] && grep -q "^pr-size: 100 changed lines" <<<"$out" && ! grep -q warning <<<"$out"'
+pp PRE_COMMIT_TO_REF="$stack_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/stackB
+check "pre-push: with no PR the same branch is counted against origin/HEAD" 'grep -q "^pr-size: 700 changed lines" <<<"$out"'
+pp PRE_COMMIT_TO_REF="$stack_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/stackB FAKE_PRS='{"stackB":[["other"]]}' FAKE_BASES='{"stackB":"gone"}'
+check "pre-push: a PR base with no remote ref is an error" '[ $rc -eq 2 ] && grep -q "origin/gone" <<<"$out"'
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/big FAKE_PRS='{"big":[["large-pr"],["large-pr"]]}'
+check "pre-push: two open PRs for the branch is an error" '[ $rc -eq 2 ] && grep -q "more than one" <<<"$out"'
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/big FAKE_PR_ERR=1
+check "pre-push: a gh failure is an error, never a pass" '[ $rc -eq 2 ] && grep -q 502 <<<"$out"'
+pp PRE_COMMIT_TO_REF=0000000000000000000000000000000000000000 PRE_COMMIT_REMOTE_BRANCH=refs/heads/big
+check "pre-push: an all-zero sha is an error" '[ $rc -eq 2 ]'
 pp PRE_COMMIT_LOCAL_BRANCH=refs/heads/big
 check "pre-push without the pushed sha is an error" '[ $rc -eq 2 ] && grep -q PRE_COMMIT_TO_REF <<<"$out"'
 git checkout -q big

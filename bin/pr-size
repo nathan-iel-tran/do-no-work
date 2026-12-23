@@ -5,7 +5,7 @@ usage() {
   cat <<'USAGE'
 Usage: pr-size event <payload.json>   CI: the PR from the event payload, files and labels from the API
        pr-size local [BASE]           a branch: git diff BASE...HEAD (BASE defaults to origin/HEAD)
-       pr-size pre-push               the pre-push hook: the pushed sha (PRE_COMMIT_TO_REF) against origin/HEAD
+       pr-size pre-push               the pre-push hook: the pushed sha (PRE_COMMIT_TO_REF) against its open PR's base, else origin/HEAD (warns, exit 0, when over with no PR)
 Counts added plus deleted lines, not changelog.d/*, openspec/changes/* or the `exclude` globs of
 .github/pr-size.conf (`limit N`, `label NAME`) as it is at the PR's base commit. Lines in files matching a
 `test` glob (default tests/*_test.sh) are counted apart against `test_limit N` (default 1000); any other
@@ -155,25 +155,40 @@ local_config() {
   parse_config "$(git show "$1:.github/pr-size.conf")" ".github/pr-size.conf at $1"
 }
 
-pr_has_label() {
-  local branch="$1" out count
-  [ -n "$branch" ] || return 1
-  out="$(gh pr list --head "$branch" --state open --json labels 2>&1)" || die "cannot list the open PRs for $branch: $out"
-  count="$(jq 'length' <<<"$out")" || die "cannot read the PR list for $branch: $out"
-  [ "$count" -le 1 ] || die "more than one open PR has $branch as its head, so its label cannot be trusted"
-  jq -e --arg l "$LABEL" '[.[].labels[].name] | index($l) != null' <<<"$out" >/dev/null
+PR_LOOKED=""
+PR_COUNT=0
+PR_BASE=""
+PR_LABELLED=""
+
+lookup_pr() {
+  local branch="$1" out
+  [ -z "$PR_LOOKED" ] || return 0
+  PR_LOOKED=1
+  [ -n "$branch" ] || return 0
+  out="$(gh pr list --head "$branch" --state open --json labels,baseRefName 2>&1)" || die "cannot list the open PRs for $branch: $out"
+  PR_COUNT="$(jq 'length' <<<"$out")" || die "cannot read the PR list for $branch: $out"
+  [ "$PR_COUNT" -le 1 ] || die "more than one open PR has $branch as its head, so its label cannot be trusted"
+  [ "$PR_COUNT" -eq 1 ] || return 0
+  PR_BASE="$(jq -r '.[0].baseRefName' <<<"$out")"
+  jq -e --arg l "$LABEL" '[.[0].labels[].name] | index($l) != null' <<<"$out" >/dev/null && PR_LABELLED=1
+  return 0
 }
 
 count_local() {
-  local base="$1" head="$2" branch="$3" raw
+  local base="$1" head="$2" branch="$3" on_no_pr="$4" raw
   local_config "$base"
   raw="$(git --no-pager diff --numstat -z -M --no-ext-diff "$base...$head" | tr '\0' '\037')" || die "cannot diff $base...$head"
   tally_z "$raw"
   summary
   ! within_limits || return 0
   over_report
-  if pr_has_label "$branch"; then
+  lookup_pr "$branch"
+  if [ -n "$PR_LABELLED" ]; then
     echo "pr-size: the '$LABEL' label on the PR for $branch overrides the limit"
+    return 0
+  fi
+  if [ "$on_no_pr" = warn ] && [ "$PR_COUNT" -eq 0 ]; then
+    echo "pr-size: warning: over the limit, but $branch has no open PR yet, so the push goes through. The 'pr-size / check' CI check gates the PR once it exists; split it or label it '$LABEL' before then."
     return 0
   fi
   echo "pr-size: Split: commit the first reviewable piece of about $LIMIT lines as its own PR and list the rest as follow-ups in the PR body, or end the run with a question. Do not edit .github/pr-size.conf to get under the limit."
@@ -184,24 +199,26 @@ default_base() {
   git symbolic-ref --short -q refs/remotes/origin/HEAD || die "no BASE given and no origin/HEAD ref to default to"
 }
 
+pr_base_ref() {
+  local ref="${PRE_COMMIT_REMOTE_NAME:-origin}/$PR_BASE"
+  git rev-parse --verify -q "$ref^{commit}" >/dev/null || die "the PR's base branch has no remote ref $ref here; run git fetch"
+  echo "$ref"
+}
+
 run_local() {
   local base="${1:-}" branch=""
   [ -n "$base" ] || base="$(default_base)"
   branch="$(git symbolic-ref --short -q HEAD)" || branch=""
-  count_local "$base" HEAD "$branch"
+  count_local "$base" HEAD "$branch" block
 }
 
 run_pre_push() {
-  local head="${PRE_COMMIT_TO_REF:-}" branch="${PRE_COMMIT_REMOTE_BRANCH:-}"
+  local head="${PRE_COMMIT_TO_REF:-}" branch="${PRE_COMMIT_REMOTE_BRANCH:-}" base
   [ -n "$head" ] || die "pre-push needs PRE_COMMIT_TO_REF, the sha being pushed (run it from the pre-commit pre-push hook)"
-  case "$head" in
-    *[!0]*) ;;
-    *)
-      summary
-      return 0
-      ;;
-  esac
-  count_local "$(default_base)" "$head" "${branch#refs/heads/}"
+  branch="${branch#refs/heads/}"
+  lookup_pr "$branch"
+  if [ "$PR_COUNT" -eq 1 ]; then base="$(pr_base_ref)"; else base="$(default_base)"; fi
+  count_local "$base" "$head" "$branch" warn
 }
 
 case "${1:-}" in
