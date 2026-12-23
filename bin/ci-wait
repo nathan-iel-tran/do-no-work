@@ -3,8 +3,11 @@
 #
 # Usage: ci-wait <pr-number> [-R owner/repo]
 #
+# A foreground Bash call is capped at 10 minutes, below the 1200 s default timeout. Run it with
+# run_in_background (the exit code arrives when it finishes), or in the foreground with CI_WAIT_TIMEOUT=570.
+#
 # Env:
-#   CI_WAIT_TIMEOUT      overall timeout in seconds (default 1200)
+#   CI_WAIT_TIMEOUT      overall timeout in seconds (default 1200; use 570 in a foreground call)
 #   CI_WAIT_INTERVAL     poll interval in seconds (default 15)
 #   CI_WAIT_EMPTY_GRACE  seconds to keep retrying while no checks exist yet (default 60)
 # Passing conclusions: success, skipped, neutral.

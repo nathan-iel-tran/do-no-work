@@ -8,7 +8,7 @@
 
 - [x] 2.2 `claude/skills/tighten/tests/preflight_test.sh` compared a logical path with git's resolved one; it now uses `pwd -P` (the one latent bug the symlinked `TMPDIR` showed; only Linux runs this suite)
 - [x] 2.3 `tests/bootstrap_test.sh` then `bin/repo-bootstrap`: an existing `merge_queue` rule survives a rerun
-- [ ] 2.4 After #132 merges: merge origin/main and make `claude/skills/autobuild/SKILL.md` sections 4 and 5 wait for MERGED after `gh pr merge`
+- [x] 2.4 After #132 merges: merge origin/main and make `claude/skills/autobuild/SKILL.md` sections 4 and 5 wait for MERGED after `gh pr merge`
 
 ## 3. Proof
 
@@ -19,3 +19,7 @@
 
 - [x] 4.1 `docs/operations.md` CI section: merge queue owner steps
 - [x] 4.2 `changelog.d/feat-60.md`, `TODO.md`, `PLAN.md` current state
+
+## 5. Open (not fixed here)
+
+- 14 suites fail when `TMPDIR` contains a space (`team_knowledge`, `escape_host_pass`, `worktree_guard`, `team_mechanic` under `test_isolation*`, `claude_review_ledger`, `review_eval_run`, `run_all`, `team_gate_sandbox`, `team_git_guard`, `team_proof_gate`, `team_schedule*`); the Ubuntu wrapper uses a symlinked trailing-slash `TMPDIR` until they are fixed.

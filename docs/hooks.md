@@ -11,7 +11,7 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 | Hook | Runs on | Does |
 |---|---|---|
 | [`autonomy-gate`](#autonomy-gate) | PreToolUse: `Bash` | Guard the dial, the hooks, `main` and git hook bypasses (deny, ask) |
-| [`gate-self-merge`](#gate-self-merge) | PreToolUse: `Bash`, `if: Bash(gh pr merge:*)` | Merge only with `REVIEWED` and green checks (allow, ask) |
+| [`gate-self-merge`](#gate-self-merge) | PreToolUse: `Bash`, `if: Bash(gh pr:*)` | Merge only with `REVIEWED` and green checks (allow, ask) |
 | [`block-secrets`](#block-secrets) | PreToolUse: `Bash\|Write\|Edit\|MultiEdit\|NotebookEdit\|mcp__.*` | Deny a literal credential in any tool input (deny) |
 | [`openspec-autonomy`](#openspec-autonomy) | PreToolUse: `Bash` | Skip prompts for reversible commands in OpenSpec repos (allow, else no opinion) |
 | [`protect-lint-config`](#protect-lint-config) | PreToolUse: `Edit\|Write\|MultiEdit` | Ask before lint, format or type-check config changes (ask) |
@@ -85,6 +85,7 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 |---|---|
 | Write to `~/.claude/autonomy-level` | deny |
 | Write to `~/.claude/hooks/` or this repo's `claude/hooks/` | ask |
+| `gh api` write to a `statuses/` path (`-f`, `-F`, `-X`, `--input`), only when nothing above denies | ask (rule `status-write`) |
 | Push or merge to `main`/`master`, including `git update-ref` | deny at every level |
 | Git hook bypass: `--no-verify` and its abbreviations, `commit -n`, `core.hooksPath` by any spelling, `SKIP=`/`HUSKY=` before a git command | deny at every level |
 | Any push or merge while the dial is `less` | deny |
@@ -120,9 +121,9 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 
 ### `gate-self-merge`
 
-Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is green.
+Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is green (and, for a `needs-human` do-no-work PR, an independent review bound to its head).
 
-| When it runs | PreToolUse on Bash, filtered to `gh pr merge` by the settings `if` |
+| When it runs | PreToolUse on Bash, filtered to `gh pr` by the settings `if`; the script itself acts only on `gh pr merge` |
 |---|---|
 | **Disable** | Remove the entry. Merges go back to the normal prompt |
 | **Source** | [`gate-self-merge.sh`](../claude/hooks/gate-self-merge.sh) |
@@ -132,6 +133,7 @@ Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is gr
 
 - Reads the PR's labels and the latest run of each check.
 - Allows only when `REVIEWED` is present, there is at least one check, and none failed or are pending. Everything else asks.
+- For `nathan-iel-tran/do-no-work` only, a PR with the `needs-human` label needs more, on top of `REVIEWED` and green checks (a red check always asks): the PR is named by a literal number; the merge segment has exactly one `--match-head-commit <full head sha>` and no `--auto`; and the newest `independent-review` status on the head is `success` and was created by the user `gh api user` returns (a bot or app never counts). Without those it asks. A PR without `needs-human`, and every other repo, keep the plain rule. `-R` is read from the `gh pr merge` segment only. `gh pr -R o/r merge 5` (flags before `merge`) is gated like `gh pr merge`. [`review-pass`](scripts.md#review-pass) posts the status.
 - The script also exits early for other commands. It ignores `gh pr merge` that only appears inside a data heredoc body.
 - It does not check the merge method. Squash comes from the review prompt and repo settings.
 - No env vars. Needs `gh` and `jq`.
@@ -562,9 +564,15 @@ The repo comes from the PR URL, not the hook cwd. Local workflows are used when 
 - CI reviews and applies `REVIEWED`.
 - Wait with `gh pr checks <N> --watch --interval 20`.
 - Merge with `gh pr merge <N> --squash --delete-branch` only when labelled and green.
-- Never add `REVIEWED` itself. A review block is a red check to fix. A `needs-human` label means stop: a human merges.
+- Never add `REVIEWED` itself to a PR without the `needs-human` label. A review block is a red check to fix. A `needs-human` PR takes the independent-review path below.
 
-**Otherwise:** spawn one `reviewer` agent with the diff, report findings, and leave `REVIEWED` and the merge to you.
+**Otherwise:**
+
+- Spawn one independent reviewer agent on the final head.
+- On `VERDICT: PASS` with every check green, save the verdict to a file. In do-no-work, run `review-pass <owner/repo> <N> <head> <verdict-file>` to post the `independent-review` status the gate needs.
+- Then add `REVIEWED` with `gh pr edit <N>` in one call.
+- Then merge in a separate call with `gh pr merge <N> --squash --match-head-commit <head>`.
+- Never merge red, pending or BLOCKed. A push after the review needs a re-review. Implementation agents never label or merge.
 
 - Silent for every other Bash call, even when the `if` filter lets one through (loops, `ssh '...'`, heredocs that mention `gh pr create`) or a create fails.
 

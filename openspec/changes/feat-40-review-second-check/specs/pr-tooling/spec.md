@@ -124,7 +124,7 @@ The built-in `second_check.mode` SHALL be `shadow`. A repository's `.github/revi
 
 #### Scenario: Default
 - **WHEN** a repo has no `second_check` in its policy and a PR is T2 only
-- **THEN** the second check runs in shadow, the first pass labels `needs-human` and exits 1 as before, and the second check posts its would-be decision without touching labels
+- **THEN** the second check runs in shadow, the first pass labels `needs-human` and exits as before, and the second check posts its would-be decision without touching labels
 
 #### Scenario: One-line switch
 - **WHEN** the default branch's policy file holds `"second_check": {"mode": "enforce"}` and the record matches the current configuration

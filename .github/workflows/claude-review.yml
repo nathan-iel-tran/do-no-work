@@ -451,14 +451,16 @@ jobs:
           STRUCTURED_OUTPUT: ${{ steps.second-claude.outputs.structured_output }}
           EXECUTION_FILE: ${{ steps.second-claude.outputs.execution_file }}
           WORKSPACE: ${{ github.workspace }}
-        run: bash .claude-review-tools/scripts/claude-review-collect.sh "$RUNNER_TEMP/claude-review-second-findings"
+        run: |
+          mkdir -p "$RUNNER_TEMP/claude-review-second-upload"
+          bash .claude-review-tools/scripts/claude-review-collect.sh "$RUNNER_TEMP/claude-review-second-upload/claude-review-second-batch-${{ github.event.pull_request.head.sha }}-${{ matrix.batch.id }}"
 
       - name: Upload the second-check batch findings
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: claude-review-second-batch-${{ github.event.pull_request.head.sha }}-${{ matrix.batch.id }}
-          path: ${{ runner.temp }}/claude-review-second-findings
+          path: ${{ runner.temp }}/claude-review-second-upload
           retention-days: 1
           if-no-files-found: error
 
@@ -505,6 +507,7 @@ jobs:
         with:
           pattern: claude-review-second-batch-${{ github.event.pull_request.head.sha }}-*
           path: ${{ runner.temp }}/claude-review-second-batches
+          merge-multiple: true
 
       - name: Decide the second check
         env:
