@@ -257,6 +257,20 @@ JOBS=1 ./tests/run-all.sh           # serial, live output (default: one suite pe
 
 Details: [`ci`](config.md#ci).
 
+### Merge queue
+
+`ci.yml` also runs on `merge_group`, so every required check reports for a queued merge. The ruleset is yours to change; after this PR is on `main`, in Settings, Rules, `protect-main`:
+
+1. Turn on "Require merge queue": squash, build concurrency 1, group size 1, "Only merge non-failing pull requests", check timeout 60 minutes.
+2. Turn off "Require branches to be up to date before merging". The queue tests each PR on top of main and the PRs ahead of it, so no branch needs a main merge (13 of 16 PRs had one, 29 in all, each rerunning CI and the review).
+3. Required checks, exactly: `test (ubuntu-latest)`, `test (macos-latest)`, `gitleaks`, `public-safety`. Never require `pr-size`, `comment-check` or `pr-template`: they run on `pull_request` only, never report for a merge group, and would stall the queue until it times out.
+4. The `REVIEWED` label stays a pull request gate, checked before a PR enters the queue.
+5. With the queue on, `gh pr merge N --squash` only enqueues the PR. Before rebasing other branches or verifying live, run `pr-wait-merged owner/repo N`: exit 0 means merged, 1 means the PR was closed or dequeued and is still OPEN (GitHub leaves a failed PR open: report it, do not requeue blindly), 2 means a timeout (60 minutes, the queue's check timeout) or an error.
+
+Warning: `repo-bootstrap` rewrites `protect-main`. It carries an existing `merge_queue` rule over unchanged and always writes "require up to date" off, so a rerun no longer removes the queue. It does not create the queue: turn it on by hand (steps above). Any other hand-added rule of the ruleset is still dropped by a rerun.
+
+A merge group's macOS job runs on hosted `macos-latest`, not the Mini: the Mini's job hook allows only a push to `main` and a same-repo pull request. The Linux test step runs under `setsid -w` with stdin from `/dev/null` and a `TMPDIR` that is a symlink with a trailing slash (the shape of macOS's `/var/folders/.../T/`), so a suite that needs a terminal or a plain temp path fails on Ubuntu.
+
 ### Approving a fork PR run
 
 The repository requires approval for all external contributors, so a fork's workflows wait for you. Routing the macOS job to `macos-latest` for forks is not what protects the Mini: a fork's pull request runs its own copy of `.github/workflows/`, so it can name `[self-hosted, mini]` itself. Never approve a fork PR's workflow run without reading its diff of `.github/workflows/` (and any script a workflow calls) first. If a workflow file changes `runs-on`, adds a workflow, or runs code from the PR on a self-hosted label, do not approve it. The Mini's job-started hook, which refuses any job that is not a push to `main` or a same-repo PR of `ci.yml`, is a second boundary installed from `mac-mini-setup`; until it is installed, your approval is the only one.

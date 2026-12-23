@@ -9,20 +9,10 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: pr-size-${{ github.event.pull_request.number }}
+  group: pr-size-${{ github.event.pull_request.number }}${{ contains(fromJSON('["labeled","unlabeled"]'), github.event.action) && github.event.label.name != 'large-pr' && '-label' || '' }}
   cancel-in-progress: true
 
 jobs:
   pr-size:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: bin/pr-size
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - name: PR size
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bin/pr-size event "$GITHUB_EVENT_PATH"
+    if: ${{ !contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || github.event.label.name == 'large-pr' }}
+    uses: ./.github/workflows/pr-size-check.yml

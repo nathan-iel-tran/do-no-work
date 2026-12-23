@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   comment-check:
+    if: ${{ !contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || github.event.label.name == 'comments-ok' }}
     uses: nathan-iel-tran/.github/.github/workflows/comment-check.yml@31d67eda2898d85b9c94afdd310cb2d1dc2864f8
     with:
       ref: 31d67eda2898d85b9c94afdd310cb2d1dc2864f8

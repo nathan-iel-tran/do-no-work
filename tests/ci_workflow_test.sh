@@ -101,9 +101,11 @@ ok "fork pull request by a user: macOS stays hosted" test "$(runs_on macos-lates
 ok "pull request with no head repository (deleted fork): macOS stays hosted" test "$(runs_on macos-latest pull_request null)" = "macos-latest"
 ok "pull request with no head data at all: macOS stays hosted" test "$(runs_on macos-latest pull_request none)" = "macos-latest"
 ok "an event the workflow does not list: macOS stays hosted" test "$(runs_on macos-latest workflow_dispatch none)" = "macos-latest"
+ok "merge queue group: macOS stays hosted, the Mini's job hook would refuse it" test "$(runs_on macos-latest merge_group none)" = "macos-latest"
 ok "ubuntu on push" test "$(runs_on ubuntu-latest push none)" = "ubuntu-latest"
 ok "ubuntu on a same-repo pull request" test "$(runs_on ubuntu-latest pull_request o/r)" = "ubuntu-latest"
 ok "ubuntu on a fork pull request" test "$(runs_on ubuntu-latest pull_request someone/r)" = "ubuntu-latest"
+ok "ubuntu on a merge queue group" test "$(runs_on ubuntu-latest merge_group none)" = "ubuntu-latest"
 ok "ubuntu on a Dependabot pull request" test "$(runs_on ubuntu-latest pull_request o/r 'Bot:dependabot[bot]')" = "ubuntu-latest"
 OTHERS="$(job public-safety; job windows; job gitleaks)"
 ok "no other job in ci.yml names a self-hosted label" lacks 'self-hosted' "$OTHERS"
@@ -118,6 +120,17 @@ OTHER_RUNS_ON="$(for f in "$WF_DIR"/*.yml; do [ "$f" = "$WF" ] || grep -hE '^ +r
 ok "no other workflow sets a runs-on or runs_on that is not hosted or an input" test -z "$OTHER_RUNS_ON"
 CALLER_DEFAULT="$(awk '/^      runs-on:$/ { on = 1; next } on && /default:/ { print; exit }' "$WF_DIR/claude-review.yml")"
 ok "the claude-review runs-on input defaults to a hosted label" test "$CALLER_DEFAULT" = "        default: '\"ubuntu-latest\"'"
+
+echo "-- merge queue"
+TRIGGERS="$(awk '/^on:/ { on = 1; next } on && /^[a-z]/ { exit } on' "$WF")"
+ok "ci.yml runs on pull_request" has '^  pull_request:' "$TRIGGERS"
+ok "ci.yml runs on push to main" has '^  push:' "$TRIGGERS"
+ok "ci.yml runs on merge_group" has '^  merge_group:' "$TRIGGERS"
+for required in test public-safety gitleaks; do
+  ok "required check job $required is in ci.yml" test -n "$(job "$required")"
+done
+ok "public-safety takes its base from the merge group, not the merge commit" has 'ref: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.merge_group\.base_sha \|\| github\.sha \}\}' "$(job public-safety)"
+ok "no job is limited to pull_request events, so every check reports for a merge group" lacks "github.event_name == 'pull_request'" "$(job gitleaks; job public-safety; job windows)"
 
 echo "-- steps that cannot run on the Mini"
 SUDO_UNGUARDED="$(steps_of | awk -v RS='\036' '/sudo / && !/if: .*runner\.environment == .github-hosted./')"
@@ -143,6 +156,17 @@ ok "that step comes before the Tests step" before "$(step_index 'name: Keep temp
 CACHE_STEP="$(step_with 'name: Restore drive runtime')"
 ok "the drive runtime cache key is split by runner environment" has 'key: dnw-drive-.*runner\.environment' "$CACHE_STEP"
 ok "the drive runtime cache key is split by architecture" has 'key: dnw-drive-.*runner\.arch' "$CACHE_STEP"
+
+echo "-- Linux tests run without a terminal"
+LINUX_TESTS="$(step_with 'name: Tests without a terminal')"
+ok "the Linux Tests step is Linux only" has "if: runner.os == 'Linux'" "$LINUX_TESTS"
+ok "the other Tests step is not Linux" has "if: runner.os != 'Linux'" "$(step_with 'name: Tests')"
+ok "run-all.sh runs under setsid -w, with no controlling terminal" has 'setsid -w \./tests/run-all\.sh' "$LINUX_TESTS"
+ok "stdin is /dev/null" has '</dev/null' "$LINUX_TESTS"
+ok "TMPDIR is a symlink to the real directory, as /var is on macOS" has 'ln -s "\$real" "\$real\.link"' "$LINUX_TESTS"
+ok "TMPDIR is outside the runner's home, which team-security refuses as a scratch directory" has 'mktemp -d /tmp/' "$LINUX_TESTS"
+ok "TMPDIR has a trailing slash, as on macOS, and is set for the run" has 'TMPDIR="\$real\.link/" setsid' "$LINUX_TESTS"
+ok "the Linux Tests step is before the changelog check" before "$(step_index 'name: Tests without a terminal')" "$(step_index 'name: Changelog fragments')"
 
 echo "-- JOBS"
 ok "Ubuntu leaves JOBS to the core count" test "$(jobs_value ubuntu-latest github-hosted)" = ""

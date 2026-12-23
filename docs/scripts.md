@@ -294,13 +294,38 @@ Test: `tests/ci_wait_test.sh`.
 
 </details>
 
+### `pr-wait-merged`
+
+Waits until a PR is merged. With a merge queue, `gh pr merge` only enqueues the PR.
+
+| When it runs | You or an agent run it after `gh pr merge` on a repo with a merge queue |
+|---|---|
+| **Disable** | Don't call it |
+| **Source** | [`bin/pr-wait-merged`](../bin/pr-wait-merged) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `pr-wait-merged owner/repo 42` polls GraphQL (`state`, `isInMergeQueue`) and prints `owner/repo#42 merged`.
+- Exit 0 merged. Exit 1 closed, or dequeued and still OPEN (GitHub leaves an ejected PR open): report it, never count it as merged. Exit 2 on usage errors, a `gh` failure, a missing PR or the timeout.
+
+| Env | Default |
+|---|---|
+| `PR_WAIT_TIMEOUT` | 3600 s, the queue's check timeout |
+| `PR_WAIT_INTERVAL` | 15 s |
+| `PR_WAIT_DEQUEUE_GRACE` | 30 s an OPEN PR may stay out of the queue before it counts as dequeued |
+
+Test: `tests/pr_wait_merged_test.sh`.
+
+</details>
+
 ### `pr-size`
 
 Counts a PR's changed lines and fails over the limit (500 code lines, 1000 test lines). The CI check, the engineer's pre-PR check and the `pre-push` hook are this one script.
 
-| When it runs | CI, as [`pr-size`](config.md#pr-size) on every PR event; `team-dispatch` tells each engineer to run `pr-size local` before it opens a PR |
+| When it runs | CI, as `pr-size / check` ([`pr-size`](config.md#pr-size)) on every PR event; `team-dispatch` tells each engineer to run `pr-size local` before it opens a PR |
 |---|---|
-| **Disable** | Delete `.github/workflows/pr-size.yml`; take `Bash(pr-size:*)` out of `eng_allowed_tools` |
+| **Disable** | Delete `.github/workflows/pr-size.yml` and `pr-size-check.yml`; take `Bash(pr-size:*)` out of `eng_allowed_tools` |
 | **Source** | [`bin/pr-size`](../bin/pr-size) |
 
 <details>
@@ -964,6 +989,7 @@ Writes the PR title, body and commit messages to fenced files the reviewer reads
 <summary>Details and examples</summary>
 
 - `claude-review-inputs.sh <out-dir>` writes `pr-title.txt`, `pr-body.md` and `commit-messages.txt`.
+- Also writes `changed-files.txt`: every changed path (`BASE_REV...HEAD_SHA`, no rename detection), one per line. The prompt makes it the reviewer's checklist: every listed file, docs, specs and changelog fragments included, must be shown with `claude-review-show.sh diff` before the answer. Coverage stays strict; a listed file the model did not show is `unseen` and sends the PR to a human. Coverage comes from the model's own tool calls, so nothing is pre-shown or counted for it.
 - Each file is wrapped in `<<<UNTRUSTED-DATA <fence> BEGIN>>>` and `END` lines. The fence is a random per-run value, printed as `fence=` to `GITHUB_OUTPUT` and named in the prompt, so a body cannot forge the closing line.
 - Title and body arrive through env, never through the shell line or the prompt.
 - Recreates `<out-dir>` first, so a symlink the PR committed there is never written through.
