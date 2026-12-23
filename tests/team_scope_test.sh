@@ -144,7 +144,7 @@ check "dispatcher dry run exits 0" eq "$RC" 0
 check "dispatcher keeps the topic repos only" eq "$(dispatch_repos)" "o/app p/api"
 run "$LIBRARIAN" --dry-run
 check "librarian dry run exits 0" eq "$RC" 0
-check "librarian keeps the topic repos only" eq "$(librarian_repos)" "o/app p/api"
+check "librarian learns from the topic repos and the engine repo" eq "$(librarian_repos)" "o/app o/engine p/api"
 hook
 check "chief hook exits 0" eq "$RC" 0
 check "chief board keeps the topic repos only" eq "$(hook_repos)" "o/app p/api"
@@ -155,6 +155,34 @@ check "status exits 0" eq "$RC" 0
 check "status lists the same repos" eq "$(status_repos)" "o/app p/api"
 check "status names the topic" has "$OUT" "scope  topic claude-team  2 in scope"
 check "no consumer ran claude" no_claude
+
+echo "-- learn scope is dispatch scope plus the engine repo"
+learn() { local rc=0; bash -c 'source "$1"; team_config_load >/dev/null; team_scope_init "$2" >/dev/null; "$3" "$4"' _ "$REPO/bin/team-lib.sh" "$TMP/tmp" "$1" "$2" || rc=$?; echo "$rc"; }
+world
+check "dispatch scope never holds the engine repo" eq "$(learn team_repo_allowed o/engine)" 1
+check "learn scope holds the engine repo" eq "$(learn team_repo_learnable o/engine)" 0
+check "learn scope holds the engine repo in any letter case" eq "$(learn team_repo_learnable O/ENGINE)" 0
+check "learn scope needs no topic for the engine repo" eq "$(learn team_repo_learnable o/engine)" 0
+check "learn scope keeps the topic rule for other repos" eq "$(learn team_repo_learnable o/other)" 1
+check "learn scope holds a topic repo" eq "$(learn team_repo_learnable o/app)" 0
+check "learn scope still drops deny_repos" eq "$(learn team_repo_learnable o/secrets)" 1
+check "learn scope drops a repo allow_repos does not allow" eq "$(learn team_repo_learnable z/app)" 1
+world "$(jq -c '.deny_repos += ["o/engine"]' <<<"$BASE_CFG")"
+check "learn scope drops the engine repo when it is denied" eq "$(learn team_repo_learnable o/engine)" 1
+world
+git -C "$TEAM_CONFIG_DIR" remote add origin https://github.com/o/team-config.git
+check "learn scope drops the private config repo" eq "$(learn team_repo_learnable o/team-config)" 1
+world
+: >"$W/repos-fail-o"
+check "a failed topic search does not hide the engine repo" eq "$(learn team_repo_learnable o/engine)" 0
+check "a failed topic search fails other repos closed" eq "$(learn team_repo_learnable o/app)" 2
+world
+run "$DISPATCH" --dry-run
+check "the engine repo is still never dispatched" lacks "$(dispatch_repos)" "o/engine"
+hook
+check "the chief board never holds the engine repo" lacks "$(hook_repos)" "o/engine"
+run "$STATUS"
+check "status never lists the engine repo in scope" lacks "$(status_repos)" "o/engine"
 
 echo "-- the topic search is bounded"
 world
@@ -173,7 +201,7 @@ world '{"owners":["o","p"],"allow_repos":["o/*","p/*"],"deny_repos":["o/secrets"
 run "$DISPATCH" --dry-run
 check "unset: dispatcher lists every allowed repo" eq "$(dispatch_repos)" "o/app o/old o/other p/api"
 run "$LIBRARIAN" --dry-run
-check "unset: librarian lists every allowed repo" eq "$(librarian_repos)" "o/app o/old o/other p/api"
+check "unset: librarian lists every allowed repo and the engine repo" eq "$(librarian_repos)" "o/app o/engine o/old o/other p/api"
 hook
 check "unset: chief board lists every allowed repo" eq "$(hook_repos)" "o/app o/old o/other p/api"
 check "unset: chief config has no scope lines" lacks "$CTX" "scope topic"

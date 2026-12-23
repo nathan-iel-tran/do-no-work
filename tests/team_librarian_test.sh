@@ -326,7 +326,7 @@ check "input carries the PR title" file_has "$IN" "Fix cache key"
 check "input stops at the next ## heading" file_lacks "$IN" "AFTER-LESSON"
 check "input stops at the next ## heading (risk)" file_lacks "$IN" "FOOTER-TEXT"
 check "input excludes deny_repos lessons" file_lacks "$IN" "DENIED-LESSON"
-check "input excludes the engine repo" file_lacks "$IN" "ENGINE-LESSON"
+check "input includes the engine repo" file_has "$IN" "ENGINE-LESSON"
 check "input excludes PRs without a Lessons section" file_lacks "$IN" "NOLESSON-BODY"
 check "input excludes none-only PRs" file_lacks "$IN" "pull/6"
 check "input has no carriage returns" bash -c '! grep -q "$(printf "\r")" "$1"' _ "$IN"
@@ -337,7 +337,7 @@ check "daily log line lands in today's section" eq "$(grep -n 'librarian:' "$TMP
 check "daily log otherwise unchanged" bash -c 'grep -v "librarian:" "$1" | diff -q - "$2" >/dev/null' _ "$TMP/daily.md" "$TMP/daily.orig"
 REC="$TEAM_STATE_DIR/librarian/2026-12-16.json"
 check "night record written" test -f "$REC"
-check "night record fields" jqt --arg c "$(cfg_head)" '.date == "2026-12-15" and .ran == "2026-12-16" and .status == "done" and .added == 1 and .merged == 1 and .stale == 0 and .commit == $c and .prs == 4' "$REC"
+check "night record fields" jqt --arg c "$(cfg_head)" '.date == "2026-12-15" and .ran == "2026-12-16" and .status == "done" and .added == 1 and .merged == 1 and .stale == 0 and .commit == $c and .prs == 5' "$REC"
 check "night log written with the agent output" file_has "$TEAM_STATE_DIR/librarian/2026-12-16.log" '"type":"result"'
 check "reindex not run when unset" missing "$FAKE_DIR/reindexed"
 check "no notify on success" eq "$(wc -c <"$FAKE_DIR/notify.log" | tr -d ' ')" 0
@@ -873,7 +873,7 @@ check "exit 0" eq "$RC" 0
 check "lists the PRs with lessons" has "$OUT" "https://github.com/o/app/pull/1"
 check "lists the second owner's PR" has "$OUT" "https://github.com/p/lib/pull/8"
 check "omits denied repos" lacks "$OUT" "pull/3"
-check "omits the engine repo" lacks "$OUT" "pull/4"
+check "lists the engine repo" has "$OUT" "https://github.com/o/engine/pull/4"
 check "omits PRs without lessons" lacks "$OUT" "pull/5"
 check "says nothing was done" has "$OUT" "dry run"
 check "reports the stale count" has "$OUT" "dry run: 0 lessons would be flagged stale"
@@ -936,7 +936,7 @@ check "topic: exit 0" eq "$RC" 0
 check "topic: a topic repo's lessons reach the agent" file_has "$FAKE_DIR/agent-input.md" "SECRET-LESSON-ONE"
 check "topic: a second owner's repo without the topic is dropped" file_lacks "$FAKE_DIR/agent-input.md" "SECOND-OWNER-LESSON"
 check "topic: deny_repos beats the topic" file_lacks "$FAKE_DIR/agent-input.md" "DENIED-LESSON"
-check "topic: the engine repo beats the topic" file_lacks "$FAKE_DIR/agent-input.md" "ENGINE-LESSON"
+check "topic: the engine repo needs no topic" file_has "$FAKE_DIR/agent-input.md" "ENGINE-LESSON"
 check "topic: one repo search per owner" eq "$(repo_searches)" 2
 check "topic: the search asks for the topic" file_has "$FAKE_DIR/gh.log" "search repos --owner o --topic claude-team --json fullName,isArchived --limit 1000"
 check "topic: the commit is pushed" eq "$(remote_head)" "$(cfg_head)"
@@ -952,8 +952,8 @@ check "topic: archived: no lesson of the archived repo reaches the agent" file_l
 new_world '. + {allow_topic: "claude-team"}'
 add_standard_prs
 run_lib
-check "topic: no repo carries it, so no lessons" has "$ERR" "no lessons"
-check "topic: no repo carries it, so the agent is not run" eq "$(claude_calls)" 0
+check "topic: no repo carries it, so only the engine repo's lessons remain" file_has "$FAKE_DIR/agent-input.md" "ENGINE-LESSON"
+check "topic: no repo carries it, so no other lesson reaches the agent" file_lacks "$FAKE_DIR/agent-input.md" "CRLF-LESSON"
 check "topic: no repo carries it, so exit 0" eq "$RC" 0
 
 new_world '. + {allow_topic: "claude-team"}'
