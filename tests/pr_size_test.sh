@@ -22,7 +22,9 @@ if [ "${1:-}" = pr ]; then
   src="${FAKE_PRS:-}"
   [ "$state" = open ] || src="${FAKE_PRS_CLOSED:-}"
   [ -n "$src" ] || src='{}'
-  jq -c --arg h "$head" --argjson b "${FAKE_BASES:-{\}}" '(.[$h] // []) | map({labels: (. | map({name: .})), baseRefName: ($b[$h] // "main")})' <<<"$src"
+  bases="${FAKE_BASES:-}"
+  [ -n "$bases" ] || bases='{}'
+  jq -c --arg h "$head" --argjson b "$bases" '(.[$h] // []) | map({labels: (. | map({name: .})), baseRefName: ($b[$h] // "main")})' <<<"$src"
   exit 0
 fi
 path="" paginate=""
