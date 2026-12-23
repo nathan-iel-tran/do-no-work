@@ -401,8 +401,10 @@ check "blocked and failed run reasons in the window are candidates, others are n
 check "tokens are redacted in the cache" file_lacks "$MINER/candidates.ndjson" "${TOKEN_HEAD}p_xxxxxxxxxxxxxxxxxxxx"
 check "ids and instance ids are assigned" jqt -s 'all(.[]; (.id | test("^c[0-9]{3}$")) and (.iid | test("^[0-9a-f]{12}$"))) and (map(.id) | unique | length) == length' "$MINER/candidates.ndjson"
 check "the cache is private to the owner" eq "$(find "$MINER/candidates.ndjson" -perm -077 | wc -l | tr -d ' ')" 0
-check "only active allowed repos were read" eq "$(gcount '^api repos/')" 4
-check "denied, quiet, archived and engine repos were not read" bash -c '! grep -E "api repos/o/(secret|quiet|old|engine)/" "$1"' _ "$FAKE_DIR/gh.log"
+check "only active learnable repos were read, the engine repo included" eq "$(gcount '^api repos/')" 6
+check "denied, quiet and archived repos were not read" bash -c '! grep -E "api repos/o/(secret|quiet|old)/" "$1"' _ "$FAKE_DIR/gh.log"
+check "the engine repo comments are read" grep -q "^api repos/o/engine/pulls/comments" "$FAKE_DIR/gh.log"
+check "the engine repo is not a filing target" bash -c '! grep -q "o/engine" <(grep "^targets:" "$1")' _ "$IN"
 check "review-eval mine ran once for the active allowed repos, with a private home" bash -c '[ "$(grep -c . "$1")" = 1 ] && grep -q "home=$2/review-eval args=mine --since 2026-12-09 .*--repo o/app" "$1" && grep -q -- "--repo o/web" "$1"' _ "$FAKE_DIR/mine.log" "$MINER"
 touch "$MINER/review-eval/dataset/stale"
 run_miner
