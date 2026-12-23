@@ -1,0 +1,57 @@
+#!/bin/bash
+# Record an independent reviewer PASS on a PR's head commit.
+#
+# Usage: review-pass <owner/repo> <pr> <sha> <verdict-file>
+#
+# Posts the verdict file as a PR comment and a success commit status `independent-review` on <sha>.
+# Refuses unless the file's last VERDICT line is PASS and <sha> is the PR's current head.
+# Never posts a failure: a missing status means unreviewed. Exit 1 refused, 2 usage or gh error.
+set -uo pipefail
+
+die() { echo "review-pass: $*" >&2; exit "${2:-2}"; }
+
+parse_args() {
+  [ $# -eq 4 ] || die "usage: review-pass <owner/repo> <pr> <sha> <verdict-file>"
+  REPO=$1 PR=$2 SHA=$3 FILE=$4
+  [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "bad repo: $REPO"
+  [[ "$PR" =~ ^[0-9]+$ ]] || die "bad PR number: $PR"
+  [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "sha must be the full 40 hex characters"
+  [ -r "$FILE" ] || die "cannot read verdict file: $FILE"
+}
+
+last_verdict() {
+  grep -E '^[[:space:]]*VERDICT:?[[:space:]]+(PASS|BLOCK)[[:space:]]*$' "$FILE" | tail -n 1 | awk '{print $NF}'
+}
+
+require_pass() {
+  local v
+  v=$(last_verdict)
+  [ "$v" = PASS ] || die "last VERDICT is '${v:-missing}', not PASS: nothing posted" 1
+}
+
+require_head() {
+  local head
+  head=$(gh pr view "$PR" -R "$REPO" --json headRefOid -q .headRefOid) || die "cannot read the head of $REPO#$PR"
+  [ "$head" = "$SHA" ] || die "$SHA is not the head of $REPO#$PR (head is ${head:-unknown}): nothing posted" 1
+}
+
+post_comment() {
+  { printf 'Independent review PASS on %s\n\n' "${SHA:0:12}"; cat "$FILE"; } |
+    gh pr comment "$PR" -R "$REPO" --body-file - >/dev/null || die "could not comment on $REPO#$PR"
+}
+
+post_status() {
+  gh api "repos/$REPO/statuses/$SHA" -f state=success -f context=independent-review \
+    -f description="independent reviewer PASS on ${SHA:0:12}" >/dev/null || die "could not post the status on $SHA"
+}
+
+main() {
+  parse_args "$@"
+  require_pass
+  require_head
+  post_comment
+  post_status
+  echo "independent-review success on $REPO@${SHA:0:12} (#$PR)"
+}
+
+main "$@"

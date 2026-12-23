@@ -382,6 +382,57 @@ merge_case not-repo ask "" "$tmp" "cd $tmp/notrepo && gh pr merge 5"
 merge_case two-cd ask "" "$tmp" "cd $tmp/mr-ssh && cd $tmp/mr-https && gh pr merge 5"
 merge_case pushd ask "" "$tmp" "pushd $tmp/mr-ssh && gh pr merge 5"
 
+echo "-- gate-self-merge: independent review on do-no-work"
+irgh="$tmp/irgh"; mkdir -p "$irgh" "$tmp/ir"
+cat > "$irgh/gh" <<'GH'
+#!/bin/bash
+printf '%s\n' "$*" >> "$GH_LOG"
+case "$1 $2" in
+  "pr view") cat "$IR_DIR/pr.json" ;;
+  "api repos/o/do-no-work/rules/branches/main") [ -z "${IR_RULES_FAIL:-}" ] || exit 1; cat "$IR_DIR/rules.json" ;;
+  "api repos/o/do-no-work/commits/"*) [ -z "${IR_STATUS_FAIL:-}" ] || exit 1; f="$IR_DIR/status-$(basename "$(dirname "$2")").json"; [ -f "$f" ] && cat "$f" || echo '{"statuses":[]}' ;;
+  *) exit 1 ;;
+esac
+GH
+chmod +x "$irgh/gh"
+HEADSHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+OLDSHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+ir_pr() {
+  jq -nc --arg head "$HEADSHA" --argjson labels "$1" --argjson checks "$2" '{headRefOid:$head,labels:($labels|map({name:.})),statusCheckRollup:$checks}' > "$tmp/ir/pr.json"
+}
+ir_rules() { jq -nc --argjson c "$1" '[{type:"deletion"},{type:"required_status_checks",parameters:{required_status_checks:($c|map({context:.}))}}]' > "$tmp/ir/rules.json"; }
+ir_status() { jq -nc --arg ctx "$2" --arg st "$3" '{statuses:[{context:$ctx,state:$st}]}' > "$tmp/ir/status-$1.json"; }
+okc='{"name":"test","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"1"}'
+redc='{"name":"claude-review","status":"COMPLETED","conclusion":"FAILURE","startedAt":"1"}'
+redreq='{"name":"test","status":"COMPLETED","conclusion":"FAILURE","startedAt":"1"}'
+pendc='{"name":"test","status":"IN_PROGRESS","conclusion":"","startedAt":"1"}'
+ir_reset() { rm -f "$tmp"/ir/status-*.json; unset IR_RULES_FAIL IR_STATUS_FAIL; ir_rules '["test"]'; ir_status "$HEADSHA" independent-review success; ir_pr '["REVIEWED"]' "[$okc,$redc]"; }
+ir_case() {
+  local name=$1 want=$2 repo=${3:-o/do-no-work} got
+  export GH_LOG="$tmp/gh-ir-$name.log" IR_DIR="$tmp/ir"; : > "$GH_LOG"
+  got=$(jq -nc --arg c "gh pr merge 7 -R $repo --squash" '{tool_input:{command:$c},cwd:"/tmp"}' | CLAUDE_GUARD_LOG=/dev/null PATH="$irgh:$PATH" bash "$HOOKS/gate-self-merge.sh" | jq -r '.hookSpecificOutput.permissionDecision // "none"')
+  if [ "$got" = "$want" ]; then echo "ok   gate-self-merge.sh [ir-$name] -> $want"; else echo "FAIL gate-self-merge.sh [ir-$name] -> $got (want $want)"; fail=1; fi
+}
+ir_reset; ir_case needs-human-reviewed allow
+ir_reset; ir_pr '["REVIEWED"]' "[$okc]"; ir_case all-green-no-status allow
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$redc,$pendc]"; ir_rules '["test"]'; ir_pr '["REVIEWED"]' "[$okc,$redc,{\"name\":\"lint\",\"status\":\"IN_PROGRESS\",\"conclusion\":\"\",\"startedAt\":\"1\"}]"; ir_case nonrequired-pending allow
+ir_reset; ir_pr '[]' "[$okc,$redc]"; ir_case no-reviewed-label ask
+ir_reset; rm -f "$tmp/ir/status-$HEADSHA.json"; ir_status "$OLDSHA" independent-review success; ir_case status-on-other-sha ask
+ir_reset; rm -f "$tmp/ir/status-$HEADSHA.json"; ir_case no-status ask
+ir_reset; ir_status "$HEADSHA" independent-review failure; ir_case status-failure ask
+ir_reset; ir_status "$HEADSHA" other-context success; ir_case status-other-context ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$redc,{\"name\":\"independent-review\",\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\",\"startedAt\":\"1\"}]"; rm -f "$tmp/ir/status-$HEADSHA.json"; ir_case check-run-named-independent-review ask
+ir_reset; ir_pr '["REVIEWED"]' "[$redreq,$redc]"; ir_case required-red ask
+ir_reset; ir_pr '["REVIEWED"]' "[$pendc,$redc]"; ir_case required-pending ask
+ir_reset; ir_rules '["test","gitleaks"]'; ir_case required-absent ask
+ir_reset; ir_rules '[]'; ir_case no-required-contexts ask
+ir_reset; echo '[]' > "$tmp/ir/rules.json"; ir_case no-status-rule ask
+ir_reset; export IR_RULES_FAIL=1; ir_case ruleset-gh-error ask
+ir_reset; export IR_STATUS_FAIL=1; ir_case status-gh-error ask
+ir_reset; echo 'not json' > "$tmp/ir/rules.json"; ir_case ruleset-bad-json ask
+ir_reset; ir_pr '["REVIEWED"]' "[$redc]"; ir_case required-missing-only-red ask
+ir_reset; ir_case other-repo-unchanged ask o/other
+
 echo "-- protect-lint-config without temp disk"
 lint_nodisk() {
   local name=$1 want=$2 input=$3 got
