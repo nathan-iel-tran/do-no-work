@@ -116,8 +116,11 @@ check "launchd dispatch is null with a reason" eq "$(jq -c '[.dispatch, (.unknow
 cfg '. + {scheduler: "launchd", librarian_at: "03:00"}'
 run "$SCHEDULE" next
 check "launchd reads the installed plist, not the config" has "$(jq -r .librarian <<<"$OUT")" "T02:30:00Z"
-TZ=Australia/Adelaide run "$SCHEDULE" next
+TZ='<+1030>-10:30' run "$SCHEDULE" next
 check "launchd local time follows the zone (02:30 at +10:30 is 16:00Z)" has "$(jq -r .librarian <<<"$OUT")" "T16:00:00Z"
+rm -f "$FAKE_STATE/loaded/dev.do-no-work.team-dispatch"
+run "$SCHEDULE" next
+check "launchd with only the librarian loaded says the dispatch agent is not loaded" has "$(jq -r .unknown.dispatch <<<"$OUT")" "dispatch agent is not loaded"
 rm -f "$FAKE_STATE/loaded/dev.do-no-work.team-librarian"
 : >"$FAKE_STATE/loaded/dev.do-no-work.team-dispatch"
 run "$SCHEDULE" next
@@ -140,7 +143,7 @@ check "cron reads the installed lines, not the config (librarian)" has "$(jq -r 
 check "cron reads the installed lines, not the config (dispatch)" test $(($(epoch "$d") % 600)) -eq 0
 cfg '. + {scheduler: "cron", dispatch_every_minutes: 60, librarian_at: "02:30"}'
 "$SCHEDULE" print >"$FAKE_CRONTAB"
-TZ=Australia/Adelaide run "$SCHEDULE" next
+TZ='<+1030>-10:30' run "$SCHEDULE" next
 check "cron local time follows the zone (02:30 at +10:30 is 16:00Z)" has "$(jq -r .librarian <<<"$OUT")" "T16:00:00Z"
 check "cron hourly local mark is :30 UTC at +10:30" matches "$(jq -r .dispatch <<<"$OUT")" 'T[0-9]{2}:30:00Z'
 printf '%s\n' "#30 2 * * * TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR /usr/bin/env bash -lc '$BIN/team-librarian'" "# */10 * * * * $BIN/team-dispatch" >"$FAKE_CRONTAB"

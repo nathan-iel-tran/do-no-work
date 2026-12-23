@@ -467,9 +467,9 @@ status_cron() {
 
 next_aligned() {
   local period="$1" offset="$2" hh mm ss now sod rem
-  IFS=: read -r hh mm ss < <(date +%H:%M:%S)
-  sod=$((10#$hh * 3600 + 10#$mm * 60 + 10#$ss))
   now="$(date +%s)"
+  IFS=: read -r hh mm ss < <(jq -nr --argjson n "$now" '$n | strflocaltime("%H:%M:%S")')
+  sod=$((10#$hh * 3600 + 10#$mm * 60 + 10#$ss))
   rem=$(((sod - offset) % period))
   [ "$rem" -ge 0 ] || rem=$((rem + period))
   printf '%s\n' "$((now + period - rem))"
@@ -523,7 +523,7 @@ plist_int() {
 }
 
 next_launchd() {
-  local dir plist hour minute l="" d="" dloaded=0 lloaded=0
+  local dir plist hour minute dwhy l="" d="" dloaded=0 lloaded=0
   need_cmd launchctl || return 1
   launchd_loaded dev.do-no-work.team-dispatch && dloaded=1
   launchd_loaded dev.do-no-work.team-librarian && lloaded=1
@@ -550,7 +550,8 @@ next_launchd() {
     say "only the dispatch agent is loaded and launchd does not expose when its StartInterval job fires next; no time is known"
     return 1
   fi
-  finish_next "$d" "$l" "launchd does not expose when a StartInterval job fires next" "dev.do-no-work.team-librarian is not loaded"
+  [ "$dloaded" -eq 0 ] && dwhy="the dispatch agent is not loaded" || dwhy="launchd does not expose when a StartInterval job fires next"
+  finish_next "$d" "$l" "$dwhy" "dev.do-no-work.team-librarian is not loaded"
 }
 
 cron_line() {

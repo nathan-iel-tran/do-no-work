@@ -26,7 +26,7 @@ export TMPDIR="$TMP/tmp"
 unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_CFG
 mkdir -p "$HOME" "$TEAM_CONFIG_DIR" "$TMPDIR"
 FAKES="$TMP/fakes"
-export FAKE_LOG="$TMP/gh.log"
+export FAKE_LOG="$TMP/gh.log" FAKE_SLOW_PIDS="$TMP/slow.pids"
 mkdir -p "$FAKES"
 cat >"$FAKES/gh" <<'FAKE'
 #!/bin/bash
@@ -40,7 +40,7 @@ done
 case "$owner" in
   o) printf '%s\n' '[{"fullName":"o/web","isArchived":false},{"fullName":"o/app","isArchived":false},{"fullName":"o/old","isArchived":true}]' ;;
   big) jq -nc '[range(1000) | {fullName: "big/r\(.)", isArchived: false}]' ;;
-  slow) sleep 5; echo '[]' ;;
+  slow) echo $$ >>"$FAKE_SLOW_PIDS"; exec sleep 7 ;;
   bad) echo "HTTP 502" >&2; exit 1 ;;
   *) echo '[]' ;;
 esac
@@ -79,11 +79,21 @@ cfg '["o","slow"]' claude-team
 TEAM_STATUS_GH_TIMEOUT=1 run "$STATUS" --scope-json
 check "timed out search exits 1" eq "$RC" 1
 check "timed out search names the owner and the limit" has "$ERR" "slow: gh search repos timed out after 1s"
+cfg '["slow","o"]' claude-team
+start=$(date +%s)
+TEAM_STATUS_GH_TIMEOUT=20 TEAM_STATUS_DEADLINE=2 run "$STATUS" --scope-json
+check "the whole run is capped by the deadline" test $(($(date +%s) - start)) -le 4
+check "a spent deadline exits 1 with the reason" eq "$RC" 1
+cfg '["slow","o"]' claude-team
+: >"$FAKE_SLOW_PIDS"
 TEAM_STATUS_GH_TIMEOUT=20 "$STATUS" --scope-json >/dev/null 2>&1 &
 pid=$!
 sleep 1
+start=$(date +%s)
 kill -TERM "$pid"
 wait "$pid" 2>/dev/null || true
+check "TERM stops the run at once" test $(($(date +%s) - start)) -le 1
+check "TERM leaves no gh behind" eq "$(while read -r p; do kill -0 "$p" 2>/dev/null && echo alive; done <"$FAKE_SLOW_PIDS")" ""
 check "a killed run leaves no scratch dir" eq "$(find "$TMPDIR" -mindepth 1 | wc -l | tr -d ' ')" 0
 cfg '["o"]' ""
 run "$STATUS" --scope-json
