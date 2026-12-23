@@ -13,8 +13,16 @@ cat >"$TMP/bin/gh" <<'FAKE'
 [ -z "${FAKE_GH_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
 if [ "${1:-}" = pr ]; then
   [ -z "${FAKE_PR_ERR:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
-  [ -n "${FAKE_PR_LABELS:-}" ] || { echo 'no pull requests found for branch "x"' >&2; exit 1; }
-  jq -nc --argjson l "$FAKE_PR_LABELS" '{labels: ($l | map({name: .}))}'
+  [ "$2" = list ] || { echo "gh: unexpected call: $*" >&2; exit 1; }
+  head="" state=""
+  while [ $# -gt 0 ]; do
+    case "$1" in --head) head="$2" ;; --state) state="$2" ;; esac
+    shift
+  done
+  src="${FAKE_PRS:-}"
+  [ "$state" = open ] || src="${FAKE_PRS_CLOSED:-}"
+  [ -n "$src" ] || src='{}'
+  jq -c --arg h "$head" '(.[$h] // []) | map({labels: (. | map({name: .}))})' <<<"$src"
   exit 0
 fi
 path="" paginate=""
@@ -208,14 +216,25 @@ git checkout -q big
 local_size
 check "the base defaults to origin/HEAD" '[ $rc -eq 1 ] && grep -q "^pr-size: 600 changed lines" <<<"$out"'
 git checkout -q big
-FAKE_PR_LABELS='["large-pr"]' local_size main
+FAKE_PRS='{"big":[["large-pr"]]}' local_size main
 check "local: the large-pr label on the branch's PR overrides" '[ $rc -eq 0 ] && grep -q overrid <<<"$out"'
-FAKE_PR_LABELS='["other"]' local_size main
+FAKE_PRS='{"big":[["other"]]}' local_size main
 check "local: a PR without the label stays over" '[ $rc -eq 1 ]'
 local_size main
 check "local: no PR for the branch stays over" '[ $rc -eq 1 ] && grep -q Split <<<"$out"'
 FAKE_PR_ERR=1 local_size main
 check "local: a gh failure fails closed and names the cause" '[ $rc -eq 2 ] && grep -q 502 <<<"$out"'
+FAKE_PRS_CLOSED='{"big":[["large-pr"]]}' local_size main
+check "local: a closed PR carrying the label on a reused branch does not override" '[ $rc -eq 1 ]'
+FAKE_PRS='{"big":[["large-pr"],["large-pr"]]}' local_size main
+check "local: two open PRs for the branch is an error" '[ $rc -eq 2 ] && grep -q "more than one" <<<"$out"'
+git checkout -q -b 120
+FAKE_PRS='{"big":[["large-pr"]]}' local_size main
+check "local: a numeric branch name is a branch, never a PR number" '[ $rc -eq 1 ]'
+FAKE_PRS='{"120":[["large-pr"]]}' local_size main
+check "local: a numeric branch name finds its own PR" '[ $rc -eq 0 ]'
+git checkout -q big
+git branch -q -D 120
 git checkout -q moved
 FAKE_PR_ERR=1 local_size main
 check "local: within the limits gh is not consulted" '[ $rc -eq 0 ]'
@@ -227,8 +246,10 @@ pp() {
 }
 pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_LOCAL_BRANCH=refs/heads/big
 check "pre-push counts the pushed sha, not the checked out HEAD" '[ $rc -eq 1 ] && grep -q "^pr-size: 600 changed lines" <<<"$out"'
-pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_LOCAL_BRANCH=refs/heads/big FAKE_PR_LABELS='["large-pr"]'
-check "pre-push honours the label of the pushed branch's PR" '[ $rc -eq 0 ]'
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_LOCAL_BRANCH=wip PRE_COMMIT_REMOTE_BRANCH=refs/heads/big FAKE_PRS='{"big":[["large-pr"]]}'
+check "pre-push looks the PR up by the remote branch (git push origin wip:big)" '[ $rc -eq 0 ]'
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_LOCAL_BRANCH=big PRE_COMMIT_REMOTE_BRANCH=refs/heads/other FAKE_PRS='{"big":[["large-pr"]]}'
+check "pre-push ignores a PR on the local branch name when pushing elsewhere" '[ $rc -eq 1 ]'
 pp PRE_COMMIT_TO_REF=0000000000000000000000000000000000000000 PRE_COMMIT_LOCAL_BRANCH=refs/heads/big
 check "pre-push: deleting a branch counts nothing" '[ $rc -eq 0 ] && grep -q "^pr-size: 0 changed lines" <<<"$out"'
 pp PRE_COMMIT_LOCAL_BRANCH=refs/heads/big

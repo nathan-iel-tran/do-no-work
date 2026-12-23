@@ -156,14 +156,12 @@ local_config() {
 }
 
 pr_has_label() {
-  local branch="$1" out rc=0
+  local branch="$1" out count
   [ -n "$branch" ] || return 1
-  out="$(gh pr view "$branch" --json labels 2>&1)" || rc=$?
-  if [ "$rc" -ne 0 ]; then
-    case "$out" in *'no pull requests found'*) return 1 ;; esac
-    die "cannot read the labels of the PR for $branch: $out"
-  fi
-  jq -e --arg l "$LABEL" '[.labels[].name] | index($l) != null' <<<"$out" >/dev/null
+  out="$(gh pr list --head "$branch" --state open --json labels 2>&1)" || die "cannot list the open PRs for $branch: $out"
+  count="$(jq 'length' <<<"$out")" || die "cannot read the PR list for $branch: $out"
+  [ "$count" -le 1 ] || die "more than one open PR has $branch as its head, so its label cannot be trusted"
+  jq -e --arg l "$LABEL" '[.[].labels[].name] | index($l) != null' <<<"$out" >/dev/null
 }
 
 count_local() {
@@ -194,7 +192,7 @@ run_local() {
 }
 
 run_pre_push() {
-  local head="${PRE_COMMIT_TO_REF:-}" branch="${PRE_COMMIT_LOCAL_BRANCH:-}"
+  local head="${PRE_COMMIT_TO_REF:-}" branch="${PRE_COMMIT_REMOTE_BRANCH:-}"
   [ -n "$head" ] || die "pre-push needs PRE_COMMIT_TO_REF, the sha being pushed (run it from the pre-commit pre-push hook)"
   case "$head" in
     *[!0]*) ;;
