@@ -46,7 +46,7 @@ CANARY=CANARYSECRETVALUE
 FAKE_GH="gh""o_0123456789abcdefghijklmnopqrstuvwxyz01"
 FAKE_AWS="AK""IAIOSFODNN7EXAMPLE"
 mkdir -p "$TMP/bin" "$TMP/tools"
-for t in bash env jq git awk sed grep cat head tail tr sort cut paste mktemp rm mv cp mkdir date od find wc id uname sha256sum shasum cksum timeout gtimeout tar nohup pkill seq basename dirname readlink touch chmod ls cmp xargs tee kill sleep ln uniq diff dd; do
+for t in bash env jq git awk sed grep cat head tail tr sort cut paste mktemp rm mv cp mkdir date od find wc id uname sha256sum shasum cksum timeout gtimeout tar nohup pkill seq basename dirname readlink touch chmod ls cmp xargs tee kill sleep ln uniq diff dd perl; do
   p="$(command -v "$t" 2>/dev/null || true)"
   case "$p" in /*) ln -sf "$p" "$TMP/tools/$t" ;; esac
 done
@@ -62,6 +62,15 @@ done
 exec "$TMP/tools/tar" "\$@"
 TAREOF
 chmod +x "$TMP/bin/tar"
+cat >"$TMP/bin/nohup" <<'NOHUPEOF'
+#!/bin/bash
+echo "nohup: can't detach from console: Inappropriate ioctl for device" >&2
+exit 1
+NOHUPEOF
+chmod +x "$TMP/bin/nohup"
+mkdir -p "$TMP/failperl"
+printf '#!/bin/bash\ncase "$*" in *setsid*) echo "setsid: Operation not permitted" >&2; exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v perl)" >"$TMP/failperl/perl"
+chmod +x "$TMP/failperl/perl"
 
 cat >"$TMP/bin/gh" <<'GHEOF'
 #!/bin/bash
@@ -891,8 +900,16 @@ run_sec --detach o/app
 check "detach exits 0 at once" eq "$RC" 0
 check "detach says it started and points at team-status" has "$OUT" "started; see team-status"
 for _ in $(seq 1 500); do jq -e '.status == "done"' "$SEC/single/2026-12-16-o__app.json" >/dev/null 2>&1 && break; sleep 0.4; done
+jqt '.status == "done"' "$SEC/single/2026-12-16-o__app.json" || sed 's/^/detached.out: /' "$SEC/detached.out" 2>&1
 check "the detached run finishes and writes its record" jqt '.status == "done"' "$SEC/single/2026-12-16-o__app.json"
 check "the detached run cloned only the repo" eq "$(clones)" "o/app"
+check "detach does not use nohup, which fails under a launchd daemon on macOS" lacks "$(cat "$SEC/detached.out" 2>/dev/null)" "can't detach from console"
+new_world
+PATH="$TMP/failperl:$PATH" run_sec --detach o/app
+check "a detach whose launcher cannot start exits 1" eq "$RC" 1
+check "it does not say the run started" lacks "$OUT$ERR" "started"
+check "it shows why the launcher failed" has "$ERR" "Operation not permitted"
+check "nothing ran" eq "$(clones)" ""
 new_world
 run_sec --detach o/engine
 check "detach refuses an out-of-scope repo before starting" eq "$RC" 2
