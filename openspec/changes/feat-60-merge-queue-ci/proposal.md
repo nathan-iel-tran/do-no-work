@@ -10,9 +10,10 @@ feat-60, from the 23 Dec 2026 audit of PRs #99 to #131:
 - `ci.yml` also triggers on `merge_group` (type `checks_requested`). Every required check reports for it: `test (ubuntu-latest)`, `test (macos-latest)`, `gitleaks` and `public-safety` are jobs of `ci.yml`, so one trigger covers them.
 - On `merge_group` the macOS leg stays on hosted `macos-latest`: the `runs-on` expression is unchanged and a merge group is neither a push nor a pull request, so the Mini is not chosen. The Mini's job-started hook allows only a push to `main` and a same-repository pull request of `ci.yml`, and would refuse the job.
 - `public-safety` takes the checker script from the merge group's base SHA (`github.event.merge_group.base_sha`), not from the merge commit that contains the PR, so a PR cannot weaken the check that gates it.
-- On Linux the `Tests` step runs `tests/run-all.sh` under `setsid -w`, stdin from `/dev/null`, with `TMPDIR` set to a trailing-slash path through a symlink. `setsid` leaves the job without a controlling terminal; a suite that assumes a terminal, or a plain temp path, fails on Ubuntu instead of on the Mini.
+- On Linux a separate `Tests without a terminal` step replaces the `Tests` step (which now runs on other OSes only) and runs `tests/run-all.sh` under `setsid -w`, stdin from `/dev/null`, with `TMPDIR` set to a trailing-slash path through a symlink. `setsid` leaves the job without a controlling terminal; a suite that assumes a terminal, or a plain temp path, fails on Ubuntu instead of on the Mini.
 - `tests/ci_workflow_test.sh` evaluates the real `runs-on` expression for `merge_group` (macOS hosted, Ubuntu hosted), asserts the trigger, that all four required checks are jobs of `ci.yml`, that `public-safety` reads its base from the merge group, and that the Linux Tests step has the no-terminal wrapper and the odd `TMPDIR`.
-- `docs/operations.md` (CI section): the exact owner steps to turn on the merge queue.
+- `docs/operations.md` (CI section): the exact owner steps to turn on the merge queue, including waiting for MERGED after `gh pr merge`.
+- `bin/repo-bootstrap` keeps an existing `merge_queue` rule when it rewrites `protect-main` (it already writes "require up to date" off), tested with a fake `gh`.
 
 ## Owner steps (the ruleset is not changed by this PR)
 

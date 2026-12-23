@@ -21,3 +21,10 @@ On Linux the `Tests` step of `ci.yml` SHALL run `tests/run-all.sh` with no contr
 #### Scenario: Wrapper present
 - **WHEN** `ci.yml` is read
 - **THEN** the Linux Tests step runs `run-all.sh` under `setsid -w` with stdin `/dev/null` and a symlinked, trailing-slash `TMPDIR`
+
+### Requirement: Bootstrap keeps the merge queue
+`bin/repo-bootstrap` SHALL carry an existing `merge_queue` rule of `protect-main` over unchanged when it rewrites the ruleset, and SHALL write "require up to date" off.
+
+#### Scenario: Rerun with the queue on
+- **WHEN** `protect-main` has a `merge_queue` rule and `repo-bootstrap` runs again
+- **THEN** the ruleset it writes holds the same `merge_queue` rule
