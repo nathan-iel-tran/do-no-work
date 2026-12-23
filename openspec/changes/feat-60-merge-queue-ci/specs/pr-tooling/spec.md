@@ -28,3 +28,18 @@ On Linux the `Tests` step of `ci.yml` SHALL run `tests/run-all.sh` with no contr
 #### Scenario: Rerun with the queue on
 - **WHEN** `protect-main` has a `merge_queue` rule and `repo-bootstrap` runs again
 - **THEN** the ruleset it writes holds the same `merge_queue` rule
+
+### Requirement: Wait for a queued merge
+`bin/pr-wait-merged <owner/repo> <n>` SHALL poll the PR's `state` and `isInMergeQueue` and exit 0 when the state is MERGED. It SHALL exit 1 when the PR is CLOSED, or is OPEN and has been out of the merge queue for longer than `PR_WAIT_DEQUEUE_GRACE` seconds (GitHub leaves a dequeued PR open). It SHALL exit 2 on a usage error, a `gh` failure, a missing PR, or after `PR_WAIT_TIMEOUT` seconds (default 3600).
+
+#### Scenario: Merged
+- **WHEN** the PR is in the queue and then its state becomes MERGED
+- **THEN** it exits 0
+
+#### Scenario: Dequeued
+- **WHEN** the PR is OPEN and not in the queue past the grace period
+- **THEN** it exits 1 and says it was dequeued and is still open
+
+#### Scenario: Timeout
+- **WHEN** the PR stays queued past `PR_WAIT_TIMEOUT`
+- **THEN** it exits 2

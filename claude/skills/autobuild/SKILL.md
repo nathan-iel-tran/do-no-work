@@ -143,8 +143,9 @@ touch the same files at once. For each finished PR, in merge order (smallest bla
    (a repo with a standing self-label grant in `~/CLAUDE.md` is the only exception). Once the
    label is on and every check is green, merge with one literal PR number:
    `gh pr merge <N> -R <repo> --squash --delete-branch`, then run `dnw-apply` where the repo's grant says so.
-   A repo with a merge queue only enqueues the PR: wait until `gh pr view <N> -R <repo> --json state --jq .state`
-   is `MERGED` before step 6 or `dnw-apply` (`CLOSED` means the queue ejected it: read why, fix, requeue).
+   A repo with a merge queue only enqueues the PR: run `pr-wait-merged <repo> <N>` before step 6 or `dnw-apply`.
+   Exit 0 is merged; exit 1 (closed, or dequeued and still OPEN) or 2 (timeout, error) goes in the report with the
+   PR link, never counted as merged.
    A `claude-review` finding is a red check: fix and push. A `needs-human` label (T2 paths, a diff over
    the cap, files the reviewer did not open) means a human merges: report the PR and move on.
 6. Next PR: merge the new origin/main in, keep both sides of CHANGELOG/README/TODO conflicts, combine code
@@ -155,7 +156,7 @@ what's next, then wait.
 
 ## 5. Verify live and close out
 
-- Check every PR is `MERGED`, not just enqueued, then update the run checkout (`git checkout --detach origin/main` in the run worktree) and run
+- Check every PR is merged, not just enqueued (`pr-wait-merged`), then update the run checkout (`git checkout --detach origin/main` in the run worktree) and run
   each feature once against real data, read-only where possible. Respect the repo skill's
   volume and notification rules. Compare the output with
   what you expected. Anything surprising goes in the report, not a quiet follow-up.

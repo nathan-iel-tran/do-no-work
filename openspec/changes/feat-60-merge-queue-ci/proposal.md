@@ -12,8 +12,9 @@ feat-60, from the 23 Dec 2026 audit of PRs #99 to #131:
 - `public-safety` takes the checker script from the merge group's base SHA (`github.event.merge_group.base_sha`), not from the merge commit that contains the PR, so a PR cannot weaken the check that gates it.
 - On Linux a separate `Tests without a terminal` step replaces the `Tests` step (which now runs on other OSes only) and runs `tests/run-all.sh` under `setsid -w`, stdin from `/dev/null`, with `TMPDIR` set to a trailing-slash path through a symlink. `setsid` leaves the job without a controlling terminal; a suite that assumes a terminal, or a plain temp path, fails on Ubuntu instead of on the Mini.
 - `tests/ci_workflow_test.sh` evaluates the real `runs-on` expression for `merge_group` (macOS hosted, Ubuntu hosted), asserts the trigger, that all four required checks are jobs of `ci.yml`, that `public-safety` reads its base from the merge group, and that the Linux Tests step has the no-terminal wrapper and the odd `TMPDIR`.
-- `docs/operations.md` (CI section): the exact owner steps to turn on the merge queue, including waiting for MERGED after `gh pr merge`.
+- `docs/operations.md` (CI section): the exact owner steps to turn on the merge queue, including `pr-wait-merged` after `gh pr merge`.
 - `bin/repo-bootstrap` keeps an existing `merge_queue` rule when it rewrites `protect-main` (it already writes "require up to date" off), tested with a fake `gh`.
+- `bin/pr-wait-merged <owner/repo> <n>` (new, tested with a fake `gh`) waits for the merge through GraphQL `state` and `isInMergeQueue`. A PR the queue ejects stays OPEN (it does not become CLOSED), so exit 1 covers closed and dequeued-but-open, exit 2 covers errors and a 60 minute timeout (the queue's check timeout). `docs/operations.md` and the autobuild skill call it. Both installers copy `bin/*`, so no installer change.
 
 ## Owner steps (the ruleset is not changed by this PR)
 

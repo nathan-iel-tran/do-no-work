@@ -265,7 +265,7 @@ Details: [`ci`](config.md#ci).
 2. Turn off "Require branches to be up to date before merging". The queue tests each PR on top of main and the PRs ahead of it, so no branch needs a main merge (13 of 16 PRs had one, 29 in all, each rerunning CI and the review).
 3. Required checks, exactly: `test (ubuntu-latest)`, `test (macos-latest)`, `gitleaks`, `public-safety`. Never require `pr-size`, `comment-check` or `pr-template`: they run on `pull_request` only, never report for a merge group, and would stall the queue until it times out.
 4. The `REVIEWED` label stays a pull request gate, checked before a PR enters the queue.
-5. With the queue on, `gh pr merge N --squash` only enqueues the PR. Before rebasing other branches or verifying live, wait for the merge: `until [ "$(gh pr view N --json state --jq .state)" = MERGED ]; do sleep 20; done` (stop and look if the state becomes CLOSED: the queue ejected it).
+5. With the queue on, `gh pr merge N --squash` only enqueues the PR. Before rebasing other branches or verifying live, run `pr-wait-merged owner/repo N`: exit 0 means merged, 1 means the PR was closed or dequeued and is still OPEN (GitHub leaves a failed PR open: report it, do not requeue blindly), 2 means a timeout (60 minutes, the queue's check timeout) or an error.
 
 Warning: `repo-bootstrap` rewrites `protect-main`. It carries an existing `merge_queue` rule over unchanged and always writes "require up to date" off, so a rerun no longer removes the queue. It does not create the queue: turn it on by hand (steps above). Any other hand-added rule of the ruleset is still dropped by a rerun.
 

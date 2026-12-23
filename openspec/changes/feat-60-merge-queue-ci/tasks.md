@@ -9,6 +9,7 @@
 - [x] 2.2 `claude/skills/tighten/tests/preflight_test.sh` compared a logical path with git's resolved one; it now uses `pwd -P` (the one latent bug the symlinked `TMPDIR` showed; only Linux runs this suite)
 - [x] 2.3 `tests/bootstrap_test.sh` then `bin/repo-bootstrap`: an existing `merge_queue` rule survives a rerun
 - [x] 2.4 After #132 merges: merge origin/main and make `claude/skills/autobuild/SKILL.md` sections 4 and 5 wait for MERGED after `gh pr merge`
+- [x] 2.5 `tests/pr_wait_merged_test.sh` then `bin/pr-wait-merged`; `docs/operations.md`, autobuild `SKILL.md`, `docs/scripts.md`, `docs/REFERENCE.md` call or list it (review: a dequeued PR stays OPEN, it is not CLOSED)
 
 ## 3. Proof
 
