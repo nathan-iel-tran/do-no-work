@@ -257,6 +257,12 @@ pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/big FAKE_PRS
 check "pre-push: an over-limit PR without the label blocks" '[ $rc -eq 1 ] && grep -q Split <<<"$out"'
 pp PRE_COMMIT_TO_REF="$moved_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/moved FAKE_PRS='{"moved":[["other"]]}'
 check "pre-push: a PR within the limits passes" '[ $rc -eq 0 ] && ! grep -q warning <<<"$out"'
+pp PRE_COMMIT_TO_REF="$moved_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/moved FAKE_PR_ERR=1
+check "pre-push: a branch within the limits passes without a working gh" '[ $rc -eq 0 ] && ! grep -q 502 <<<"$out" && grep -q "^pr-size: 2 changed lines" <<<"$out"'
+mkdir "$TMP/nogh"
+for t in git jq tr; do ln -s "$(command -v $t)" "$TMP/nogh/$t"; done
+pp PATH="$TMP/nogh" PRE_COMMIT_TO_REF="$moved_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/moved
+check "pre-push: a branch within the limits passes with gh not installed" '[ $rc -eq 0 ] && grep -q "^pr-size: 2 changed lines" <<<"$out"'
 git checkout -q -b stackA main
 seq 1 600 >stackA.txt
 git add -A

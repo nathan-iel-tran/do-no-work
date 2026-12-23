@@ -19,14 +19,18 @@ die() {
   exit 2
 }
 
-LIMIT=500
-LABEL=large-pr
-EXCLUDES=$'changelog.d/*\nopenspec/changes/*'
-TEST_LIMIT=1000
-TEST_GLOBS='tests/*_test.sh'
-COUNTED=0
-TESTS=0
-SKIPPED=0
+reset_counts() {
+  LIMIT=500
+  LABEL=large-pr
+  EXCLUDES=$'changelog.d/*\nopenspec/changes/*'
+  TEST_LIMIT=1000
+  TEST_GLOBS='tests/*_test.sh'
+  COUNTED=0
+  TESTS=0
+  SKIPPED=0
+}
+
+reset_counts
 
 parse_config() {
   local line key val low
@@ -177,11 +181,16 @@ pr_labelled() {
   jq -e --arg l "$LABEL" 'index($l) != null' <<<"$PR_LABELS" >/dev/null
 }
 
-count_local() {
-  local base="$1" head="$2" branch="$3" on_no_pr="$4" raw
+measure() {
+  local base="$1" head="$2" raw
+  reset_counts
   local_config "$base"
   raw="$(git --no-pager diff --numstat -z -M --no-ext-diff "$base...$head" | tr '\0' '\037')" || die "cannot diff $base...$head"
   tally_z "$raw"
+}
+
+report_over() {
+  local branch="$1" on_no_pr="$2"
   summary
   ! within_limits || return 0
   over_report
@@ -212,16 +221,22 @@ run_local() {
   local base="${1:-}" branch=""
   [ -n "$base" ] || base="$(default_base)"
   branch="$(git symbolic-ref --short -q HEAD)" || branch=""
-  count_local "$base" HEAD "$branch" block
+  measure "$base" HEAD
+  report_over "$branch" block
 }
 
 run_pre_push() {
-  local head="${PRE_COMMIT_TO_REF:-}" branch="${PRE_COMMIT_REMOTE_BRANCH:-}" base
+  local head="${PRE_COMMIT_TO_REF:-}" branch="${PRE_COMMIT_REMOTE_BRANCH:-}"
   [ -n "$head" ] || die "pre-push needs PRE_COMMIT_TO_REF, the sha being pushed (run it from the pre-commit pre-push hook)"
   branch="${branch#refs/heads/}"
+  measure "$(default_base)" "$head"
+  if within_limits; then
+    summary
+    return 0
+  fi
   lookup_pr "$branch"
-  if [ "$PR_COUNT" -eq 1 ]; then base="$(pr_base_ref)"; else base="$(default_base)"; fi
-  count_local "$base" "$head" "$branch" warn
+  if [ "$PR_COUNT" -eq 1 ]; then measure "$(pr_base_ref)" "$head"; fi
+  report_over "$branch" warn
 }
 
 case "${1:-}" in
