@@ -1,7 +1,7 @@
-## MODIFIED Requirements
+## ADDED Requirements
 
 ### Requirement: Review verdict exit status
-`scripts/claude-review-verdict.sh` SHALL exit 0 when it applied `REVIEWED`, and also when it applied `needs-human` solely because of policy holds: every reason code is `t2`, `review_config` or `human_floor`. It SHALL never apply `REVIEWED` for those. It SHALL exit 1 when any other reason is present (an important finding, an error, a coverage gap, the size cap, an unreadable result) and on a failed second-check hand-off.
+`scripts/claude-review-verdict.sh` SHALL, as an exception to any rule that only an applied `REVIEWED` exits 0, exit 0 when it applied `REVIEWED`, and also when it applied `needs-human` solely because of policy holds: every reason code is `t2`, `review_config` or `human_floor`. It SHALL never apply `REVIEWED` for those. It SHALL exit 1 when any other reason is present (an important finding, an error, a coverage gap, the size cap, an unreadable result) and on a failed second-check hand-off.
 
 #### Scenario: T2 with no findings
 - **WHEN** the PR changes a T2 path and the result has no findings
