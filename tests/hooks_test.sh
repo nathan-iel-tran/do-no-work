@@ -437,6 +437,10 @@ ir_reset; ir_pr '["REVIEWED","needs-human"]' "[$okc,$redc]"; ir_case red-with-va
 ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_run no-needs-human-no-status-no-pin allow /tmp "gh pr merge 7 -R $IRREPO --squash"
 ir_reset; ir_pr '["REVIEWED"]' "[$okc,$redc]"; ir_run no-needs-human-red-asks ask /tmp "gh pr merge 7 -R $IRREPO --squash"
 ir_reset; ir_pr '["needs-human"]' "[$okc,$grnrev]"; ir_case needs-human-without-reviewed ask
+ir_reset; ir_pr '["REVIEWED","Needs-Human"]' "[$okc,$grnrev]"; ir_nostatus; ir_case mixed-case-needs-human-no-status ask
+ir_reset; ir_pr '["REVIEWED","NEEDS-HUMAN"]' "[$okc,$grnrev]"; ir_run upper-case-needs-human-no-pin ask /tmp "gh pr merge 7 -R $IRREPO --squash"
+ir_reset; ir_pr '["reviewed","Needs-Human"]' "[$okc,$grnrev]"; ir_case mixed-case-labels-bound allow
+ir_reset; ir_pr '["Reviewed"]' "[$okc,$grnrev]"; ir_nostatus; ir_run mixed-case-reviewed-plain allow /tmp "gh pr merge 7 -R $IRREPO --squash"
 ir_reset; ir_pr '[]' "[$okc,$grnrev]"; ir_case no-labels ask
 ir_reset; ir_run no-match-head-commit ask /tmp "gh pr merge 7 -R $IRREPO --squash"
 ir_reset; ir_run match-head-other-sha ask /tmp "gh pr merge 7 -R $IRREPO --squash --match-head-commit $OLDSHA"

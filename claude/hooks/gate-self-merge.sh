@@ -45,7 +45,7 @@ fi
 [ -n "$num" ] || decision ask "no PR number parsed: run one gh pr merge per command with a literal PR number and -R repo (no loops or shell variables) so REVIEWED + CI can be checked" no-pr-number
 data=$(gh pr view "$num" -R "$repo" --json labels,statusCheckRollup,headRefOid 2>/dev/null)
 [ -n "$data" ] || decision ask "gh pr view failed for #$num" gh-view-failed
-rev=$(printf '%s' "$data" | jq -r '[.labels[].name] | index("REVIEWED") // empty')
+rev=$(printf '%s' "$data" | jq -r '[.labels[].name | ascii_downcase] | index("reviewed") // empty')
 checks=$(printf '%s' "$data" | jq -c '[.statusCheckRollup[]? | {n:(.name // .context), t:(.startedAt // .createdAt // ""), c:((.conclusion // .state // "") | ascii_upcase), s:((.status // "COMPLETED") | ascii_upcase)}] | group_by(.n) | map(max_by(.t))') || decision ask "could not parse checks for #$num" checks-parse
 total=$(printf '%s' "$checks" | jq 'length')
 fail=$(printf '%s' "$checks" | jq '[.[] | select(.c=="FAILURE" or .c=="CANCELLED" or .c=="TIMED_OUT" or .c=="STARTUP_FAILURE" or .c=="ERROR" or .c=="ACTION_REQUIRED")] | length')
@@ -53,7 +53,7 @@ pend=$(printf '%s' "$checks" | jq '[.[] | select(.s!="COMPLETED" or .c=="" or .c
 DNW_REPO=nathan-iel-tran/do-no-work
 needs_head_bound_review() {
   [ "$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')" = "$DNW_REPO" ] || return 1
-  printf '%s' "$data" | jq -e '[.labels[].name] | index("needs-human") != null' >/dev/null 2>&1
+  printf '%s' "$data" | jq -e '[.labels[].name | ascii_downcase] | index("needs-human") != null' >/dev/null 2>&1
 }
 head_bound_review_ok() {
   [ "$ref_used" = 0 ] || return 1
