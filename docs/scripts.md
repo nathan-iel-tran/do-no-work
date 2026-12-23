@@ -962,6 +962,7 @@ Writes the PR title, body and commit messages to fenced files the reviewer reads
 <summary>Details and examples</summary>
 
 - `claude-review-inputs.sh <out-dir>` writes `pr-title.txt`, `pr-body.md` and `commit-messages.txt`.
+- Also writes `changed-files.txt`: every changed path (`BASE_REV...HEAD_SHA`, no rename detection), one per line. The prompt makes it the reviewer's checklist: every listed file, docs, specs and changelog fragments included, must be shown with `claude-review-show.sh diff` before the answer. Coverage stays strict; a listed file the model did not show is `unseen` and sends the PR to a human. Coverage comes from the model's own tool calls, so nothing is pre-shown or counted for it.
 - Each file is wrapped in `<<<UNTRUSTED-DATA <fence> BEGIN>>>` and `END` lines. The fence is a random per-run value, printed as `fence=` to `GITHUB_OUTPUT` and named in the prompt, so a body cannot forge the closing line.
 - Title and body arrive through env, never through the shell line or the prompt.
 - Recreates `<out-dir>` first, so a symlink the PR committed there is never written through.
