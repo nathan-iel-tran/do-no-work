@@ -13,6 +13,8 @@ Files: `tests/prepush_fast_test.sh`, `scripts/prepush-fast.sh`, `.pre-commit-con
 Files: `claude/skills/autobuild/SKILL.md`.
 - [x] 3.1 Refresh cases, one push per round, red head gets a fix
 
+- [x] 3.2 `tests/autobuild_rules_test.sh` pins the skill text
+
 ## 4. Docs
 Files: `docs/hooks.md`, `docs/skills.md`, `docs/config.md`, `docs/scripts.md`, `docs/REFERENCE.md`, `changelog.d/feat-62.md`.
 - [x] 4.1 Card pages, catalogue and changelog fragment

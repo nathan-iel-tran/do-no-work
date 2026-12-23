@@ -21,3 +21,11 @@ Timed on WSL, one run each, serial, cold file cache not forced:
 ## Fail closed
 
 A listed suite that does not exist is a failure, not a skip: a rename would otherwise silently shrink the check. The script clears `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE`, which git sets for hooks, because suites build their own repos.
+
+## Working checkout, not the pushed ref
+
+The hook runs in the checkout, so it sees staged and untracked files and not the commit being pushed. Testing the ref would need a temporary checkout of it per push. That is left out; the docs state the limit.
+
+## Why a rerun without `--failed`
+
+In `claude-review.yml` the model runs in job `analyze` and coverage is scored in job `review` from its artifact. A coverage-only red is `analyze` green and `review` red, so `--failed` only re-scores the same findings. A plain `gh run rerun <review-run>` runs the model again, and also works for the older single-job layout.

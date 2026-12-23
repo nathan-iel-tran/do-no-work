@@ -1082,7 +1082,7 @@ Each PR adds `changelog.d/<type-N>.md` holding one line, with no ID. Types: `fea
 
 ### `prepush-fast.sh`
 
-Runs the fast static checks before a push, so a red head caused by one of them never reaches CI.
+Runs the fast static checks before a push, so the seconds-long reds (a portability breaker, a broken link, a missing help flag) are caught before the push. It checks the working checkout, staged and untracked files included, not the commit being pushed, so a clean checkout of a different state than the push can still pass here and fail in CI.
 
 | When it runs | The `prepush-fast` pre-push hook of [`.pre-commit-config.yaml`](../.pre-commit-config.yaml), beside `pr-size`; by hand with `scripts/prepush-fast.sh` |
 |---|---|

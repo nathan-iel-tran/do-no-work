@@ -6,6 +6,8 @@ fail=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
 TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+export TMPDIR="$TMP"
 mkdir "$TMP/bin" "$TMP/home" "$TMP/fx"
 export HOME="$TMP/home"
 unset FLEET_FILE BOOTSTRAP_REVIEW_SRC

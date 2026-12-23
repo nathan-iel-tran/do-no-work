@@ -61,9 +61,39 @@ rc=0; run changelog X=1 || rc=$?
 check "a changelog failure exits 1" "[ $rc -eq 1 ]"
 
 mkroot gitenv
-printf '#!/bin/bash\n[ -z "${GIT_DIR:-}" ] || { echo "GIT_DIR leaked"; exit 1; }\n' > "$TMP/gitenv/tests/ci_workflow_test.sh"
-rc=0; run gitenv GIT_DIR=/nonexistent || rc=$?
-check "GIT_DIR is cleared for the suites" "[ $rc -eq 0 ]"
+printf '#!/bin/bash\nfor v in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; do eval "x=\\${$v:-}"; [ -z "$x" ] || { echo "$v leaked"; exit 1; }; done\n' > "$TMP/gitenv/tests/ci_workflow_test.sh"
+for v in GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; do
+  rc=0; run gitenv "$v=/nonexistent" || rc=$?
+  check "$v is cleared for the suites" "[ $rc -eq 0 ]"
+done
+
+for where in install.sh tests/extra_test.sh claude/hooks/bad.sh bin/bad; do
+  d="syn_$(echo "$where" | tr '/.' '__')"
+  mkroot "$d"
+  printf '#!/bin/bash\nif then\n' > "$TMP/$d/$where"
+  rc=0; run "$d" X=1 || rc=$?
+  check "syntax error in $where fails" "[ $rc -eq 1 ] && grep -q '$where' '$TMP/out'"
+done
+
+mkroot clean
+mkdir "$TMP/clean_tmp"
+rc=0; (cd "$TMP" && TMPDIR="$TMP/clean_tmp" bash "$TMP/clean/scripts/prepush-fast.sh") > "$TMP/out" 2>&1 || rc=$?
+check "temp dir is removed after a normal run" "[ $rc -eq 0 ] && [ -z \"\$(ls -A '$TMP/clean_tmp')\" ]"
+
+for sig in TERM INT; do
+  mkroot "sig$sig"
+  mkdir "$TMP/sig${sig}_tmp"
+  printf '#!/bin/bash\nsleep 20\n' > "$TMP/sig$sig/tests/help_flags_test.sh"
+  (cd "$TMP" && TMPDIR="$TMP/sig${sig}_tmp" exec bash "$TMP/sig$sig/scripts/prepush-fast.sh") > "$TMP/out" 2>&1 &
+  pid=$!
+  n=0
+  while [ -z "$(ls -A "$TMP/sig${sig}_tmp")" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+  sleep 0.3
+  kill -"$sig" "$pid"
+  rc=0; wait "$pid" || rc=$?
+  check "SIG$sig exits non-zero" "[ $rc -ne 0 ]"
+  check "temp dir is removed after SIG$sig" "[ -z \"\$(ls -A '$TMP/sig${sig}_tmp')\" ]"
+done
 
 check "hook runs at pre-push beside pr-size" "grep -q 'entry: scripts/prepush-fast.sh' '$REPO/.pre-commit-config.yaml'"
 hook_block="$(sed -n '/id: prepush-fast/,/always_run/p' "$REPO/.pre-commit-config.yaml")"

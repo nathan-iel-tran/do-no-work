@@ -123,7 +123,7 @@ self-contained and include:
      Refresh a review by what changed. Body changed and the repo's review workflow lists `edited` (check
      `.github/workflows`; do-no-work does): the edit alone reruns it, so never close, reopen or rerun. Body
      changed and `edited` is not listed: close and reopen the PR, because a rerun replays the old payload and
-     reads the old body. Body unchanged and red only on coverage: `gh run rerun <review-run> --failed`.
+     reads the old body. Body unchanged and red only on coverage: `gh run rerun <review-run>`.
   8. Never rm, push main, merge or label. Don't hit live or external services. A read-only run
      against a *copy* of real state is fine and makes the best Proof.
 - Loop until done. Report once, at the end: PR number, head SHA, test count, example output, what's left open.

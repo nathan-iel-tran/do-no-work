@@ -566,7 +566,7 @@ The repo comes from the PR URL, not the hook cwd. Local workflows are used when 
 - Wait with `gh pr checks <N> --watch --interval 20`.
 - Merge with `gh pr merge <N> --squash --delete-branch` only when labelled and green.
 - Never add `REVIEWED` itself to a PR without the `needs-human` label. A review block is a red check to fix. A `needs-human` PR takes the independent-review path below.
-- To refresh the review: body changed and the review workflow lists `edited`, the edit alone does it; body changed and `edited` is not listed, close and reopen (a rerun replays the old body); body unchanged and red only on coverage, `gh run rerun <review-run> --failed`. The unknown-path message carries the same rule.
+- To refresh the review: body changed and the review workflow lists `edited`, the edit alone does it; body changed and `edited` is not listed, close and reopen (a rerun replays the old body); body unchanged and red only on coverage, `gh run rerun <review-run>`. The unknown-path message carries the same rule.
 
 **Otherwise:**
 
