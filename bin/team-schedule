@@ -520,31 +520,92 @@ timer_next() {
     | if ($n | type) == "number" and $n > 0 then ($n / 1000000 | floor) else empty end' <<<"$1"
 }
 
+plist_int() {
+  awk -v key="$2" '$0 ~ "<key>" key "</key>" { found = 1; next } found && /<integer>/ { gsub(/[^0-9]/, ""); print; exit }' "$1"
+}
+
 next_launchd() {
-  local label l="" d="" loaded=0
+  local dir plist hour minute l="" d="" dloaded=0 lloaded=0
   need_cmd launchctl || return 1
-  for label in "${LAUNCHD_LABELS[@]}"; do
-    launchd_loaded "$label" && loaded=1
-  done
-  [ "$loaded" -eq 1 ] || {
+  launchd_loaded dev.do-no-work.team-dispatch && dloaded=1
+  launchd_loaded dev.do-no-work.team-librarian && lloaded=1
+  [ $((dloaded + lloaded)) -gt 0 ] || {
     say "no team timer is installed or scheduled for launchd; run team-schedule install"
     return 1
   }
-  if launchd_loaded dev.do-no-work.team-librarian; then l="$(epoch_iso "$(next_aligned 86400 $(($(hour_of) * 3600 + $(minute_of) * 60)))")" || return 1; fi
+  if [ "$lloaded" -eq 1 ]; then
+    dir="$(launchd_dir)"
+    plist="$dir/dev.do-no-work.team-librarian.plist"
+    [ -r "$plist" ] || {
+      say "dev.do-no-work.team-librarian is loaded but $plist is not readable"
+      return 1
+    }
+    hour="$(plist_int "$plist" Hour)"
+    minute="$(plist_int "$plist" Minute)"
+    [ -n "$hour" ] && [ -n "$minute" ] || {
+      say "$plist has no StartCalendarInterval Hour and Minute"
+      return 1
+    }
+    l="$(epoch_iso "$(next_aligned 86400 $((hour * 3600 + minute * 60)))")" || return 1
+  fi
+  if [ -z "$l" ]; then
+    say "only the dispatch agent is loaded and launchd does not expose when its StartInterval job fires next; no time is known"
+    return 1
+  fi
   finish_next "$d" "$l" "launchd does not expose when a StartInterval job fires next" "dev.do-no-work.team-librarian is not loaded"
 }
 
+cron_line() {
+  grep -v '^[[:space:]]*#' <<<"$1" | grep -F -m 1 "$2" || true
+}
+
+cron_line_epoch() {
+  local m h dom mon dow rest period offset
+  read -r m h dom mon dow rest <<<"$1"
+  if [ "$dom$mon$dow" != "***" ]; then
+    say "crontab line is not a daily or interval schedule: $1"
+    return 1
+  fi
+  offset=0
+  case "$m $h" in
+    '*/'[0-9]*' *')
+      period=$((${m#*/} * 60))
+      [ "$period" -gt 0 ] || period=""
+      ;;
+    '0 *') period=3600 ;;
+    '0 */'[0-9]*)
+      period=$((${h#*/} * 3600))
+      [ "$period" -gt 0 ] || period=""
+      ;;
+    *)
+      case "$m$h" in '' | *[!0-9]*) period="" ;; *)
+        period=86400
+        offset=$((10#$h * 3600 + 10#$m * 60))
+        ;;
+      esac
+      ;;
+  esac
+  if [ -z "$period" ]; then
+    say "cannot read the schedule fields of the crontab line: $1"
+    return 1
+  fi
+  epoch_iso "$(next_aligned "$period" "$offset")"
+}
+
 next_cron() {
-  local tab d="" l="" dwhy="no team-dispatch line in the crontab" lwhy="no team-librarian line in the crontab"
+  local tab line d="" l="" dwhy="no team-dispatch line in the crontab" lwhy="no team-librarian line in the crontab"
   need_cmd crontab || return 1
-  tab="$(crontab -l 2>/dev/null)" || tab=""
-  if grep -qF "$BIN_DIR/team-dispatch" <<<"$tab"; then
-    cron_dispatch_fields >/dev/null || return $?
-    d="$(epoch_iso "$(next_aligned $((EVERY * 60)) 0)")" || return 1
-  fi
-  if grep -qF "$BIN_DIR/team-librarian" <<<"$tab"; then
-    l="$(epoch_iso "$(next_aligned 86400 $(($(hour_of) * 3600 + $(minute_of) * 60)))")" || return 1
-  fi
+  tab="$(crontab -l 2>&1)" || case "$tab" in
+    *"no crontab for"*) tab="" ;;
+    *)
+      say "crontab -l failed: $tab"
+      return 1
+      ;;
+  esac
+  line="$(cron_line "$tab" "$BIN_DIR/team-dispatch")"
+  if [ -n "$line" ]; then d="$(cron_line_epoch "$line")" || return 1; fi
+  line="$(cron_line "$tab" "$BIN_DIR/team-librarian")"
+  if [ -n "$line" ]; then l="$(cron_line_epoch "$line")" || return 1; fi
   finish_next "$d" "$l" "$dwhy" "$lwhy"
 }
 

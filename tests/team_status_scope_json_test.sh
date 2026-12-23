@@ -46,6 +46,7 @@ done
 case "$owner" in
   o) printf '%s\n' '[{"fullName":"o/web","isArchived":false},{"fullName":"o/app","isArchived":false},{"fullName":"o/old","isArchived":true}]' ;;
   big) jq -nc '[range(1000) | {fullName: "big/r\(.)", isArchived: false}]' ;;
+  slow) sleep 5; echo '[]' ;;
   bad) echo "HTTP 502" >&2; exit 1 ;;
   *) echo '[]' ;;
 esac
@@ -96,6 +97,19 @@ run "$STATUS" --scope-json
 check "failed search exits 1" eq "$RC" 1
 check "failed search prints nothing on stdout" eq "$OUT" ""
 check "failed search names the owner" has "$ERR" "bad"
+
+cfg '["o","slow"]' claude-team
+TEAM_STATUS_GH_TIMEOUT=1 run "$STATUS" --scope-json
+check "timed out search exits 1" eq "$RC" 1
+check "timed out search names the owner and the limit" has "$ERR" "slow: gh search repos timed out after 1s"
+check "timed out search leaves no scratch dir" eq "$(find "$TMPDIR" -mindepth 1 | wc -l | tr -d ' ')" 0
+
+TEAM_STATUS_GH_TIMEOUT=20 "$STATUS" --scope-json >/dev/null 2>&1 &
+pid=$!
+sleep 1
+kill -TERM "$pid"
+wait "$pid" 2>/dev/null || true
+check "a killed run leaves no scratch dir" eq "$(find "$TMPDIR" -mindepth 1 | wc -l | tr -d ' ')" 0
 
 cfg '["o"]' ""
 run "$STATUS" --scope-json

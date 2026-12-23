@@ -17,6 +17,7 @@ check() {
 }
 
 eq() { [ "$1" = "$2" ]; }
+matches() { printf '%s\n' "$1" | grep -Eq -- "$2"; }
 has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 
 TMP="$(mktemp -d)"
@@ -35,6 +36,10 @@ export FAKE_LOG="$TMP/fake.log"
 export FAKE_STATE="$TMP/fake-state"
 mkdir -p "$BIN" "$FAKES" "$FAKE_STATE"
 cp "$REPO/bin/team-schedule" "$REPO/bin/team-lib.sh" "$BIN/"
+for tool in team-dispatch team-librarian; do
+  printf '#!/bin/bash\nexit 0\n' >"$BIN/$tool"
+  chmod +x "$BIN/$tool"
+done
 SCHEDULE="$BIN/team-schedule"
 
 fake() {
@@ -54,12 +59,19 @@ FAKE
 fake launchctl <<'FAKE'
 #!/bin/bash
 echo "launchctl $*" >>"$FAKE_LOG"
-[ "$1" = print ] && [ -e "$FAKE_STATE/loaded/${2##*/}" ]
+case "$1" in
+  print) [ -e "$FAKE_STATE/loaded/${2##*/}" ] ;;
+  bootstrap) : >"$FAKE_STATE/loaded/$(basename "$3" .plist)" ;;
+  bootout) rm -f "$FAKE_STATE/loaded/${2##*/}" ;;
+esac
 FAKE
 fake crontab <<'FAKE'
 #!/bin/bash
 echo "crontab $*" >>"$FAKE_LOG"
-[ "$1" = "-l" ] && [ -f "$FAKE_CRONTAB" ] && cat "$FAKE_CRONTAB"
+[ "$1" = "-l" ] || exit 2
+if [ -f "$FAKE_CRONTAB" ]; then cat "$FAKE_CRONTAB"; exit 0; fi
+echo "${FAKE_CRONTAB_ERR:-crontab: no crontab for tester}" >&2
+exit 1
 FAKE
 fake uname <<'FAKE'
 #!/bin/bash
@@ -86,7 +98,8 @@ fresh() {
   rm -rf "$HOME" "$FAKE_STATE" "$FAKE_TIMERS" "$FAKE_CRONTAB"
   mkdir -p "$HOME" "$FAKE_STATE/loaded"
   : >"$FAKE_LOG"
-  unset FAKE_UNAME
+  unset FAKE_UNAME FAKE_CRONTAB_ERR
+  export TZ=UTC
 }
 epoch() { jq -nr --arg t "$1" '$t | fromdateiso8601'; }
 secs_ahead() { echo $(($(epoch "$1") - $(date +%s))); }
@@ -131,14 +144,29 @@ cfg '. + {scheduler: "launchd", librarian_at: "02:30"}'
 run "$SCHEDULE" next
 check "launchd with nothing loaded exits 1" eq "$RC" 1
 check "launchd with nothing loaded prints nothing on stdout" eq "$OUT" ""
-: >"$FAKE_STATE/loaded/dev.do-no-work.team-dispatch"
-: >"$FAKE_STATE/loaded/dev.do-no-work.team-librarian"
+check "launchd with nothing loaded says so" has "$ERR" "no team timer is installed"
+"$SCHEDULE" install >/dev/null 2>&1
 run "$SCHEDULE" next
 ahead="$(secs_ahead "$(jq -r .librarian <<<"$OUT")")"
 check "launchd exits 0" eq "$RC" 0
 check "launchd librarian is the next 02:30" has "$(jq -r .librarian <<<"$OUT")" "T02:30:00Z"
 check "launchd librarian is within a day" test "$ahead" -gt 0 -a "$ahead" -le 86400
 check "launchd dispatch is null with a reason" eq "$(jq -c '[.dispatch, (.unknown.dispatch | length > 0)]' <<<"$OUT")" '[null,true]'
+cfg '. + {scheduler: "launchd", librarian_at: "03:00"}'
+run "$SCHEDULE" next
+check "launchd reads the installed plist, not the config" has "$(jq -r .librarian <<<"$OUT")" "T02:30:00Z"
+TZ=Australia/Adelaide run "$SCHEDULE" next
+check "launchd local time follows the zone (02:30 at +10:30 is 16:00Z)" has "$(jq -r .librarian <<<"$OUT")" "T16:00:00Z"
+rm -f "$FAKE_STATE/loaded/dev.do-no-work.team-dispatch"
+run "$SCHEDULE" next
+check "launchd with only the librarian loaded exits 0" eq "$RC" 0
+rm -f "$FAKE_STATE/loaded/dev.do-no-work.team-librarian"
+: >"$FAKE_STATE/loaded/dev.do-no-work.team-dispatch"
+run "$SCHEDULE" next
+check "launchd with only dispatch loaded exits 1" eq "$RC" 1
+check "launchd with only dispatch loaded prints nothing on stdout" eq "$OUT" ""
+check "launchd with only dispatch loaded does not say nothing is installed" eq "$(grep -c 'no team timer is installed' <<<"$ERR" || true)" 0
+check "launchd with only dispatch loaded says why" has "$ERR" "does not expose"
 
 echo "-- cron"
 fresh
@@ -146,7 +174,7 @@ cfg '. + {scheduler: "cron", dispatch_every_minutes: 10, librarian_at: "02:30"}'
 run "$SCHEDULE" next
 check "cron with no crontab exits 1" eq "$RC" 1
 check "cron with no crontab says so" has "$ERR" "no team timer is installed"
-printf '%s\n' "*/10 * * * * TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR /usr/bin/env bash -lc '$BIN/team-dispatch'" "30 2 * * * TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR /usr/bin/env bash -lc '$BIN/team-librarian'" >"$FAKE_CRONTAB"
+"$SCHEDULE" print >"$FAKE_CRONTAB"
 run "$SCHEDULE" next
 d="$(jq -r .dispatch <<<"$OUT")"
 ahead="$(secs_ahead "$d")"
@@ -154,9 +182,32 @@ check "cron exits 0" eq "$RC" 0
 check "cron dispatch is on a 10 minute mark" test "$(epoch "$d")" -gt 0 -a $(($(epoch "$d") % 600)) -eq 0
 check "cron dispatch is within 10 minutes" test "$ahead" -gt 0 -a "$ahead" -le 600
 check "cron librarian is the next 02:30" has "$(jq -r .librarian <<<"$OUT")" "T02:30:00Z"
-printf '%s\n' "30 2 * * * TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR /usr/bin/env bash -lc '$BIN/team-librarian'" >"$FAKE_CRONTAB"
+cfg '. + {scheduler: "cron", dispatch_every_minutes: 20, librarian_at: "03:00"}'
+run "$SCHEDULE" next
+d="$(jq -r .dispatch <<<"$OUT")"
+check "cron reads the installed lines, not the config (librarian)" has "$(jq -r .librarian <<<"$OUT")" "T02:30:00Z"
+check "cron reads the installed lines, not the config (dispatch)" test $(($(epoch "$d") % 600)) -eq 0 -a "$(secs_ahead "$d")" -le 600
+cfg '. + {scheduler: "cron", dispatch_every_minutes: 60, librarian_at: "02:30"}'
+"$SCHEDULE" print >"$FAKE_CRONTAB"
+TZ=Australia/Adelaide run "$SCHEDULE" next
+check "cron local time follows the zone (02:30 at +10:30 is 16:00Z)" has "$(jq -r .librarian <<<"$OUT")" "T16:00:00Z"
+check "cron hourly local mark is :30 UTC at +10:30" matches "$(jq -r .dispatch <<<"$OUT")" 'T[0-9]{2}:30:00Z'
+printf '%s\n' "#30 2 * * * TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR /usr/bin/env bash -lc '$BIN/team-librarian'" "# */10 * * * * $BIN/team-dispatch" >"$FAKE_CRONTAB"
+run "$SCHEDULE" next
+check "commented crontab lines are not timers" eq "$RC" 1
+check "commented crontab lines say no timer" has "$ERR" "no team timer is installed"
+printf '%s\n' "#*/10 * * * * $BIN/team-dispatch" "30 2 * * * TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR /usr/bin/env bash -lc '$BIN/team-librarian'" >"$FAKE_CRONTAB"
 run "$SCHEDULE" next
 check "cron with only the librarian line nulls dispatch" eq "$(jq -c '[.dispatch, (.unknown.dispatch | length > 0)]' <<<"$OUT")" '[null,true]'
+printf '%s\n' "5 4 * * 1 $BIN/team-dispatch" >"$FAKE_CRONTAB"
+run "$SCHEDULE" next
+check "unsupported cron fields exit 1" eq "$RC" 1
+check "unsupported cron fields are named" has "$ERR" "5 4 * * 1"
+rm -f "$FAKE_CRONTAB"
+FAKE_CRONTAB_ERR="crontab: cannot read the spool: permission denied" run "$SCHEDULE" next
+check "a real crontab -l failure exits 1" eq "$RC" 1
+check "a real crontab -l failure carries its reason" has "$ERR" "permission denied"
+check "a real crontab -l failure prints nothing on stdout" eq "$OUT" ""
 check "cron never edits the crontab" eq "$(grep '^crontab' "$FAKE_LOG" | grep -vc -e ' -l$' || true)" 0
 
 echo "-- usage"

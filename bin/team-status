@@ -369,14 +369,12 @@ scope_json() {
     echo "team-status: cannot create a scratch directory" >&2
     exit 1
   }
-  team_scope_init "$tmp" || {
-    rm -rf "$tmp"
-    exit 1
-  }
+  trap 'rm -rf "$tmp"' EXIT
+  trap 'exit 143' TERM INT HUP
+  team_scope_init "$tmp" "${TEAM_STATUS_GH_TIMEOUT:-8}" || exit 1
   repos="$(team_scope_repos)" || rc=$?
   failed="$(team_scope_failed)" || rc=$?
   truncated="$(cat "$TEAM_SCOPE_DIR/truncated.txt" 2>/dev/null)" || truncated=""
-  rm -rf "$tmp"
   bad="$(awk 'NR == FNR { cut[$0] = 1; next } NF && !($0 in cut)' <(printf '%s\n' "$truncated") <(printf '%s\n' "$failed"))"
   if [ "$rc" -gt 1 ] || [ -n "$bad" ]; then
     echo "team-status: cannot resolve the scope${bad:+ for: $(printf '%s' "$bad" | paste -sd' ' -)}" >&2
