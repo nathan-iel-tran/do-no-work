@@ -22,5 +22,5 @@ Archive order: archive `feat-38-parallel-ci-tests` before `fix-54-macos-ci-on-mi
 
 ## 5. Proof
 
-- [ ] 5.1 `openspec validate fix-54-macos-ci-on-mini --strict` and `--all --strict`, `./tests/run-all.sh` on WSL
-- [ ] 5.2 `gh pr checks` shows `test (ubuntu-latest)` and `test (macos-latest)`; the macOS job's `runner_name` is `mini-1` and its duration is compared with the 12-13 minute hosted baseline
+- [x] 5.1 `openspec validate fix-54-macos-ci-on-mini --strict` and `--all --strict`, `./tests/run-all.sh` on WSL
+- [x] 5.2 `gh pr checks` shows `test (ubuntu-latest)` and `test (macos-latest)`; the macOS job's `runner_name` is `mini-1` and its duration is compared with the 12-13 minute hosted baseline
