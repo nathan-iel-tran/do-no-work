@@ -131,9 +131,11 @@ _team_roles_problems() {
 }
 
 team_roles_check() {
-  local problems line
+  local problems line roles="${1:-}"
   _team_need_cfg || return 2
-  problems="$(_team_roles_problems "$(jq -c '.roles' <<<"$TEAM_CFG")" "$DENY_RULES")" || return 2
+  if [ -z "$roles" ]; then roles="$(jq -c '.roles' <<<"$TEAM_CFG")" || return 2; fi
+  [ "$roles" != '{}' ] || return 0
+  problems="$(_team_roles_problems "$roles" "$DENY_RULES")" || return 2
   [ -n "$problems" ] || return 0
   while IFS= read -r line; do
     echo "team: config: $line" >&2
@@ -163,7 +165,7 @@ _team_config_dir() {
 }
 
 team_config_load() {
-  local dir file err rc=0 line problems
+  local dir file err rc=0 line problems merged
   unset TEAM_CFG
   dir="$(_team_config_dir)" || return 1
   TEAM_CONFIG_DIR="$dir"
@@ -186,9 +188,10 @@ team_config_load() {
     done <<<"$problems"
     return 2
   fi
-  TEAM_CFG="$(jq -c --argjson defaults "$_TEAM_CFG_DEFAULTS" '$defaults * .' "$file")" || return 1
+  merged="$(jq -c --argjson defaults "$_TEAM_CFG_DEFAULTS" '$defaults * . | ., .roles' "$file")" || return 1
+  TEAM_CFG="${merged%%$'\n'*}"
   export TEAM_CFG
-  team_roles_check || { unset TEAM_CFG; return 2; }
+  team_roles_check "${merged#*$'\n'}" || { unset TEAM_CFG; return 2; }
 }
 
 team_cfg() {
@@ -280,7 +283,7 @@ team_scope_init() {
   fi
   TEAM_SCOPE_DIR="$dir/scope"
   TEAM_SCOPE_TIMEOUT="$limit"
-  rm -rf "$TEAM_SCOPE_DIR" || return 1
+  if [ -e "$TEAM_SCOPE_DIR" ] || [ -L "$TEAM_SCOPE_DIR" ]; then rm -rf "$TEAM_SCOPE_DIR" || return 1; fi
   mkdir -p "$TEAM_SCOPE_DIR" || {
     echo "team: scope: cannot create $TEAM_SCOPE_DIR" >&2
     return 1
@@ -426,12 +429,13 @@ team_state_path() {
 }
 
 team_state_dir() {
-  local dir err
-  dir="$(team_state_path)" || return 1
-  err="$(mkdir -p "$dir" 2>&1)" || {
-    echo "team: cannot create state dir $dir: $err" >&2
-    return 1
-  }
+  local dir="${TEAM_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/do-no-work/team}" err
+  if [ ! -d "$dir" ]; then
+    err="$(mkdir -p "$dir" 2>&1)" || {
+      echo "team: cannot create state dir $dir: $err" >&2
+      return 1
+    }
+  fi
   printf '%s\n' "$dir"
 }
 
@@ -461,8 +465,8 @@ _team_lock_claim() {
 }
 
 _team_lock_live() {
-  local pid
-  pid="$(cat "$1/pid" 2>/dev/null || true)"
+  local pid=""
+  { IFS= read -r pid <"$1/pid"; } 2>/dev/null || true
   case "$pid" in '' | *[!0-9]*) return 1 ;; esac
   kill -0 "$pid" 2>/dev/null
 }
@@ -500,7 +504,8 @@ team_lock_release() {
   local lock pid
   lock="$(team_state_dir)/lock" || return 1
   [ -d "$lock" ] || return 0
-  pid="$(cat "$lock/pid" 2>/dev/null || true)"
+  pid=""
+  { IFS= read -r pid <"$lock/pid"; } 2>/dev/null || true
   if [ "$pid" != "$$" ]; then
     echo "team: lock not held by this process ($lock)" >&2
     return 1
