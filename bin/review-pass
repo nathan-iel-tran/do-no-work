@@ -20,13 +20,13 @@ parse_args() {
 }
 
 last_verdict() {
-  grep -E '^[[:space:]]*VERDICT:?[[:space:]]+(PASS|BLOCK)[[:space:]]*$' "$FILE" | tail -n 1 | awk '{print $NF}'
+  grep -E '^[[:space:]]*VERDICT([: ]|$)' "$FILE" | tail -n 1
 }
 
 require_pass() {
   local v
   v=$(last_verdict)
-  [ "$v" = PASS ] || die "last VERDICT is '${v:-missing}', not PASS: nothing posted" 1
+  [ "$v" = "VERDICT: PASS" ] || die "last verdict line is '${v:-missing}', not exactly 'VERDICT: PASS': nothing posted" 1
 }
 
 require_head() {

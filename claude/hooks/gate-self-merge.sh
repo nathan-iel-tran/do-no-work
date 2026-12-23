@@ -12,8 +12,9 @@ decision() { [ "$1" = allow ] || guard_log gate-self-merge "$3" "$1" "${cmd:-$in
 cmd=$(printf '%s' "$input" | python3 "$(dirname "$0")/push-guard.py" --strip) || decision ask "gate-self-merge: push-guard --strip failed" strip-failed
 case "$cmd" in *"gh pr merge"*) ;; *) exit 0 ;; esac
 [ "$(printf '%s' "$cmd" | grep -oE 'gh[[:space:]]+pr[[:space:]]+merge' | wc -l)" -eq 1 ] || decision ask "one gh pr merge per command" multi-merge
-num=$(printf '%s' "$cmd" | grep -oE 'merge[[:space:]]+[0-9]+' | grep -oE '[0-9]+' | awk 'NR == 1')
-repo=$(printf '%s' "$cmd" | grep -oE '(-R|--repo)[[:space:]=]+[^[:space:];&|]+' | awk 'NR == 1' | sed -E 's/^(-R|--repo)[[:space:]=]+//')
+seg=$(printf '%s' "$cmd" | python3 -c 'import re,sys; m=re.search(r"gh\s+pr\s+merge[^;&|\n]*", sys.stdin.read()); print(m.group(0) if m else "")')
+num=$(printf '%s' "$seg" | grep -oE 'merge[[:space:]]+[0-9]+' | grep -oE '[0-9]+' | awk 'NR == 1')
+repo=$(printf '%s' "$seg" | grep -oE '(-R|--repo)[[:space:]=]+[^[:space:];&|]+' | awk 'NR == 1' | sed -E 's/^(-R|--repo)[[:space:]=]+//')
 if [ -z "$repo" ]; then
   pre=$(printf '%s' "$cmd" | python3 -c 'import re,sys; print(re.split(r"gh\s+pr\s+merge", sys.stdin.read(), maxsplit=1)[0])')
   printf '%s' "$pre" | grep_drain -Eq '(^|[;&|[:space:]])pushd[[:space:]]'
@@ -30,9 +31,10 @@ if [ -z "$repo" ]; then
   repo=$(printf '%s' "$url" | sed -nE 's#^(https://|ssh://)?([^@/]+@)?github\.com[:/]([^/]+/[^/]+)$#\3#p' | sed -E 's/\.git$//')
   [ -n "$repo" ] || decision ask "could not resolve the GitHub repo for gh pr merge in $dir: pass -R owner/repo" repo-unresolved
 fi
+ref_used=0
 if [ -z "$num" ]; then
-  ref=$(printf '%s' "$cmd" | grep -oE 'pr[[:space:]]+merge([[:space:]]+[^[:space:];&|]+)*' | tr -s ' \t' '\n' | tail -n +3 | grep -vE '^-' | awk 'NR == 1')
-  [ -n "$ref" ] && num=$(gh pr view "$ref" -R "$repo" --json number -q .number 2>/dev/null)
+  ref=$(printf '%s' "$seg" | tr -s ' \t' '\n' | tail -n +4 | grep -vE '^-' | awk 'NR == 1')
+  [ -n "$ref" ] && ref_used=1 && num=$(gh pr view "$ref" -R "$repo" --json number -q .number 2>/dev/null)
 fi
 [ -n "$num" ] || decision ask "no PR number parsed: run one gh pr merge per command with a literal PR number and -R repo (no loops or shell variables) so REVIEWED + CI can be checked" no-pr-number
 data=$(gh pr view "$num" -R "$repo" --json labels,statusCheckRollup,headRefOid,baseRefName 2>/dev/null)
@@ -42,15 +44,20 @@ checks=$(printf '%s' "$data" | jq -c '[.statusCheckRollup[]? | {n:(.name // .con
 total=$(printf '%s' "$checks" | jq 'length')
 fail=$(printf '%s' "$checks" | jq '[.[] | select(.c=="FAILURE" or .c=="CANCELLED" or .c=="TIMED_OUT" or .c=="STARTUP_FAILURE" or .c=="ERROR" or .c=="ACTION_REQUIRED")] | length')
 pend=$(printf '%s' "$checks" | jq '[.[] | select(.s!="COMPLETED" or .c=="" or .c=="PENDING" or .c=="EXPECTED")] | length')
+DNW_REPO=nathan-iel-tran/do-no-work
 independent_review_ok() {
-  case "$repo" in */do-no-work) ;; *) return 1 ;; esac
-  local head base status req unmet
+  [ "$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')" = "$DNW_REPO" ] || return 1
+  [ "$ref_used" = 0 ] || return 1
+  local head base status req unmet me
   base=$(printf '%s' "$data" | jq -r '.baseRefName // empty') || return 1
   [ "$base" = main ] || return 1
   head=$(printf '%s' "$data" | jq -r '.headRefOid // empty') || return 1
   [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
-  status=$(gh api "repos/$repo/commits/$head/status" 2>/dev/null) || return 1
-  printf '%s' "$status" | jq -e '[.statuses[]? | select(.context=="independent-review" and .state=="success")] | length > 0' >/dev/null 2>&1 || return 1
+  printf '%s' "$seg" | grep -Eq -- "--match-head-commit[[:space:]=]+$head([[:space:]]|\$)" || return 1
+  me=$(gh api user 2>/dev/null | jq -r '.login // empty') || return 1
+  [ -n "$me" ] || return 1
+  status=$(gh api "repos/$repo/commits/$head/statuses?per_page=100" 2>/dev/null) || return 1
+  printf '%s' "$status" | jq -e --arg me "$me" '[.[] | select(.context=="independent-review")] | sort_by(.id) | last | (.state=="success" and .creator.login==$me and .creator.type=="User")' >/dev/null 2>&1 || return 1
   req=$(gh api "repos/$repo/rules/branches/$base" 2>/dev/null | jq -c '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique') || return 1
   [ "$(printf '%s' "$req" | jq 'length' 2>/dev/null)" -gt 0 ] 2>/dev/null || return 1
   unmet=$(printf '%s' "$checks" | jq --argjson req "$req" '[$req[] as $r | select(([.[] | select(.n==$r and .s=="COMPLETED" and (.c=="SUCCESS" or .c=="SKIPPED" or .c=="NEUTRAL"))] | length) == 0)] | length') || return 1

@@ -233,6 +233,14 @@ def emit(decision, reason, rule):
     sys.exit(0)
 
 
+STATUS_WRITE = re.compile(r"\bgh\s+api\b[^;&|\n]*\bstatuses/[^;&|\n]*")
+STATUS_WRITE_FLAGS = re.compile(r"(^|\s)(-f|-F|--field|--raw-field|--input|-X|--method)([\s=]|$)")
+
+
+def writes_commit_status(cmd):
+    return any(STATUS_WRITE_FLAGS.search(m.group(0)) for m in STATUS_WRITE.finditer(cmd))
+
+
 def load_module(name, filename=None):
     import importlib.util
     spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, filename or name + ".py"))
@@ -265,6 +273,8 @@ def main():
         if "autonomy-level" in cmd or "$HOME" in cmd or "${HOME}" in cmd:
             emit("deny", "autonomy-gate: refusing to WRITE the autonomy dial from Bash. The user flips it with 'go less' / 'go full'.", "dial-write")
         emit("ask", "autonomy-gate: this writes a guard hook. Approve only if you asked for this hook change.", "hook-write")
+    if writes_commit_status(scmd):
+        emit("ask", "autonomy-gate: this writes a commit status through gh api. Only bin/review-pass may post independent-review.", "status-write")
     f = os.path.join(os.environ.get("HOME", ""), ".claude/autonomy-level")
     level = "full"
     if os.path.exists(f):

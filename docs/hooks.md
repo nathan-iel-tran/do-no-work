@@ -85,6 +85,7 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 |---|---|
 | Write to `~/.claude/autonomy-level` | deny |
 | Write to `~/.claude/hooks/` or this repo's `claude/hooks/` | ask |
+| `gh api` write to a `statuses/` path (`-f`, `-F`, `-X`, `--input`) | ask (rule `status-write`) |
 | Push or merge to `main`/`master`, including `git update-ref` | deny at every level |
 | Git hook bypass: `--no-verify` and its abbreviations, `commit -n`, `core.hooksPath` by any spelling, `SKIP=`/`HUSKY=` before a git command | deny at every level |
 | Any push or merge while the dial is `less` | deny |
@@ -132,7 +133,7 @@ Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is gr
 
 - Reads the PR's labels and the latest run of each check.
 - Allows only when `REVIEWED` is present, there is at least one check, and none failed or are pending. Everything else asks.
-- For a repo named `do-no-work` only, a red or pending check does not ask when `REVIEWED` is present, the current head has an `independent-review` success status (posted by [`review-pass`](scripts.md#review-pass)), the PR targets `main`, and every context the `main` ruleset requires is a finished green check. Any `gh` or `jq` error, an unreadable or empty ruleset, or another base branch asks.
+- For `nathan-iel-tran/do-no-work` only, a red or pending check does not ask when all of these hold: `REVIEWED` is present; the PR is named by a literal number and the merge segment has `--match-head-commit <full head sha>`; the newest `independent-review` status on the head is `success` and was created by the user `gh api user` returns (a bot or app never counts); the PR targets `main`; and every context the `main` ruleset requires is a finished green check. A `gh` or `jq` error, an unreadable or empty ruleset, a URL or branch ref, or another base asks. `-R` is read from the `gh pr merge` segment only. [`review-pass`](scripts.md#review-pass) posts the status.
 - The script also exits early for other commands. It ignores `gh pr merge` that only appears inside a data heredoc body.
 - It does not check the merge method. Squash comes from the review prompt and repo settings.
 - No env vars. Needs `gh` and `jq`.

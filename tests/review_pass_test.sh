@@ -56,6 +56,15 @@ verdict 'I would say VERDICT: PASS maybe\n'
 run o/r 5 $HEAD "$TMP/v.md"
 check "a verdict mid-sentence does not count" "[ $rc -eq 1 ]"
 
+for bad in 'VERDICT PASS' ' VERDICT: PASS' 'VERDICT: PASS ' 'VERDICT:PASS' 'verdict: PASS' 'VERDICT: PASS maybe'; do
+  verdict "$bad\n"
+  run o/r 5 $HEAD "$TMP/v.md"
+  check "refuses the form '$bad'" "[ $rc -eq 1 ] && ! grep -qE 'api|comment' '$GH_LOG'"
+done
+verdict 'VERDICT: PASS\nVERDICT PASS\n'
+run o/r 5 $HEAD "$TMP/v.md"
+check "a later malformed verdict line refuses" "[ $rc -eq 1 ]"
+
 echo "-- stale sha"
 verdict 'VERDICT: PASS\n'
 run o/r 5 $OLD "$TMP/v.md"
