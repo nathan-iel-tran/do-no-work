@@ -426,6 +426,28 @@ team_repo_allowed() {
   return 2
 }
 
+team_repo_learnable() {
+  local repo="${1:-}" rc=0 cfgrepo
+  team_repo_allowed "$repo" || rc=$?
+  [ "$rc" -eq 1 ] || return "$rc"
+  cfgrepo="$(_team_config_repo)" || return 2
+  rc=0
+  jq -e --arg repo "$repo" --arg cfgrepo "$cfgrepo" '
+    ($repo | ascii_downcase) as $r
+    | def hit($e):
+        ($e | ascii_downcase) as $e
+        | if ($e | endswith("/*")) then ($r | split("/")[0]) == ($e | split("/")[0]) else $r == $e end;
+      ((.engine_repo | ascii_downcase) == $r)
+      and ((any(.deny_repos[]; hit(.))) | not)
+      and (($cfgrepo == "") or ($cfgrepo != $r))
+  ' <<<"$TEAM_CFG" >/dev/null || rc=$?
+  case "$rc" in
+    0 | 1) return "$rc" ;;
+  esac
+  echo "team: learn check failed for $repo (jq exit $rc)" >&2
+  return 2
+}
+
 team_state_path() {
   printf '%s\n' "${TEAM_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/do-no-work/team}"
 }

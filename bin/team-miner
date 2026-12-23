@@ -319,6 +319,10 @@ find_checkout() {
   CFG_REPO="$(_team_config_repo)" || fail "cannot read the origin of $TEAM_CONFIG_DIR"
 }
 
+is_engine_repo() {
+  [ "$(lower "$1")" = "$(lower "$(team_cfg .engine_repo)")" ]
+}
+
 list_repos() {
   local owners owner repo private archived pushed rc
   : >"$SCRATCH/vis.tsv"
@@ -335,9 +339,9 @@ list_repos() {
       printf '%s\t%s\n' "$repo" "$private" >>"$SCRATCH/vis.tsv"
       [ "$archived" = false ] || continue
       rc=0
-      team_repo_allowed "$repo" || rc=$?
+      team_repo_learnable "$repo" || rc=$?
       case "$rc" in 0) ;; 1) continue ;; *) fail "cannot check whether $repo is allowed" ;; esac
-      printf '%s\n' "$repo" >>"$SCRATCH/targets.txt"
+      is_engine_repo "$repo" || printf '%s\n' "$repo" >>"$SCRATCH/targets.txt"
       ! [[ "$pushed" < "$SINCE" ]] || continue
       printf '%s\n' "$repo" >>"$SCRATCH/active.txt"
     done <"$SCRATCH/repos.tsv"
