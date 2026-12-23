@@ -17,6 +17,8 @@ EXTRA=(
 
 SLOWEST_FIRST=(
   test_isolation_test.sh
+  test_isolation_2_test.sh
+  test_isolation_3_test.sh
   team_dispatch_handoff_test.sh
   team_dispatch_answer_test.sh
   team_dispatch_finalise_test.sh
@@ -33,6 +35,7 @@ ONLY="*"
 LIST=0
 NAMES=()
 FAILED=0
+COVERED=""
 
 default_jobs() {
   local n
@@ -122,6 +125,29 @@ skip_suite() {
   echo "skip|0" >"$WORK_DIR/$2.res"
 }
 
+find_covered() {
+  local f s
+  COVERED=""
+  [ -f "$SUITE_DIR/isolation-suites.sh" ] || return 0
+  for s in $(bash "$SUITE_DIR/isolation-suites.sh" --shards); do
+    [ -f "$SUITE_DIR/$s" ] || return 0
+    # shellcheck disable=SC2254 # $ONLY is an intended glob
+    case "$s" in $ONLY) ;; *) return 0 ;; esac
+  done
+  for f in $(bash "$SUITE_DIR/isolation-suites.sh"); do
+    COVERED="$COVERED $(basename "$f") "
+  done
+}
+
+mark_covered() {
+  local idx="$1" name="$2"
+  if [ "$JOBS" -le 1 ]; then
+    echo "== $name"
+    echo "covered: runs inside the test_isolation suites"
+  fi
+  echo "covered|0" >"$WORK_DIR/$idx.res"
+}
+
 launch() {
   local idx="$1"
   shift
@@ -190,12 +216,16 @@ main() {
   JOBS="${JOBS:-$(default_jobs)}"
   case "$JOBS" in ''|*[!0-9]*|0) echo "JOBS must be a positive integer" >&2; exit 2 ;; esac
   local f name e idx=0
+  find_covered
   for f in $(ordered_suites); do
     name="$(basename "$f")"
     # shellcheck disable=SC2254 # $ONLY is an intended glob
     case "$name" in $ONLY) ;; *) continue ;; esac
     NAMES+=("$name")
-    launch "$idx" run_suite "$idx" "$name" "$REPO" bash "$f"
+    case "$COVERED" in
+      *" $name "*) mark_covered "$idx" "$name" ;;
+      *) launch "$idx" run_suite "$idx" "$name" "$REPO" bash "$f" ;;
+    esac
     idx=$((idx + 1))
   done
   if [ "$SUITE_DIR" = tests ]; then

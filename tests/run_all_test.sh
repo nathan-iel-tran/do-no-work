@@ -77,4 +77,60 @@ RUN_RC=0
 RUN_OUT="$(SUITE_DIR="$FAILING" JOBS=0 "$RUNNER" 2>&1)" || RUN_RC=$?
 if [ "$RUN_RC" -eq 2 ]; then ok "JOBS=0 rejected"; else bad "JOBS=0 rc=$RUN_RC"; fi
 
+COVER="$T/cover"
+mkdir "$COVER"
+mk_suite "$COVER" "echo ran >>$T/cover.log" covered
+mk_suite "$COVER" "echo ran-shard >>$T/cover.log" shard
+mk_suite "$COVER" "echo ran-plain >>$T/cover.log" plain
+cat >"$COVER/isolation-suites.sh" <<'EOS'
+#!/bin/bash
+case "${1:-}" in
+  --shards) echo shard_test.sh ;;
+  *) echo tests/covered_test.sh ;;
+esac
+EOS
+
+: >"$T/cover.log"
+run_runner "$COVER" 2
+if [ "$RUN_RC" -eq 0 ] && grep -qE '^covered_test.sh +covered' <<<"$RUN_OUT" && grep -qE '^plain_test.sh +pass' <<<"$RUN_OUT" && grep -qE '^shard_test.sh +pass' <<<"$RUN_OUT"; then ok "a suite run by the isolation shards is reported covered"; else bad "covered rows rc=$RUN_RC: $RUN_OUT"; fi
+if [ "$(sort "$T/cover.log" | tr '\n' ' ')" = "ran-plain ran-shard " ]; then ok "a covered suite is not run a second time"; else bad "covered suite ran: $(tr '\n' ' ' <"$T/cover.log")"; fi
+
+: >"$T/cover.log"
+run_runner "$COVER" 1
+if [ "$RUN_RC" -eq 0 ] && grep -q 'covered: runs inside the test_isolation suites' <<<"$RUN_OUT" && [ "$(sort "$T/cover.log" | tr '\n' ' ')" = "ran-plain ran-shard " ]; then ok "JOBS=1 says why a suite did not run"; else bad "JOBS=1 covered rc=$RUN_RC"; fi
+
+: >"$T/cover.log"
+run_runner "$COVER" 2 --only 'c*'
+if [ "$RUN_RC" -eq 0 ] && grep -qE '^covered_test.sh +pass' <<<"$RUN_OUT" && [ "$(cat "$T/cover.log")" = ran ]; then ok "--only without the isolation shards still runs the suite"; else bad "--only covered rc=$RUN_RC: $RUN_OUT"; fi
+
+ISO="$REPO/tests/isolation-suites.sh"
+iso_all="$(bash "$ISO" | sort)"
+iso_dealt="$({
+  for k in $(seq "$(bash "$ISO" --shard-count)"); do bash "$ISO" --shard "$k"; done
+  bash "$ISO" --timed
+} | sort)"
+if [ -n "$iso_all" ] && [ "$iso_all" = "$iso_dealt" ] && [ -z "$(sort <<<"$iso_dealt" | uniq -d)" ]; then ok "the isolation shards run every covered suite exactly once"; else bad "isolation shards do not partition the covered suites"; fi
+if [ "$(bash "$ISO" --shards | wc -l | tr -d ' ')" = "$(bash "$ISO" --shard-count)" ] && [ -f "$REPO/tests/$(bash "$ISO" --shards | tail -n 1)" ]; then ok "every isolation shard has a suite file"; else bad "isolation shard files missing"; fi
+
+mkdir -p "$T/npmhome/.npm" "$T/npmsuite"
+cat >"$T/npmsuite/seen_test.sh" <<'SUITE'
+#!/bin/bash
+printf '%s|%s\n' "$HOME" "${npm_config_cache:-unset}" >"$OUT_FILE"
+SUITE
+cat >"$T/npmsuite/skipper_test.sh" <<'SUITE'
+#!/bin/bash
+echo "ok   inner check"
+echo "skip real tsc (not installable)"
+SUITE
+iso_probe() {
+  env -u npm_config_cache ${1:+npm_config_cache="$1"} HOME="$T/npmhome" OUT_FILE="$T/npm.seen" \
+    bash -c ". \"\$1\"; ISO_TMP=\"\$2\"; mkdir -p \"\$ISO_TMP\"; iso_run_one \"\$3\"" _ "$REPO/tests/isolation_lib.sh" "$T/isotmp" "$T/npmsuite/seen_test.sh"
+  cat "$T/npm.seen"
+}
+if [ "$(iso_probe)" = "$T/isotmp/seen-home|$T/npmhome/.npm" ]; then ok "an isolated suite gets the caller's npm cache under its empty HOME"; else bad "isolated suite npm cache: $(iso_probe)"; fi
+if [ "$(iso_probe /custom/cache)" = "$T/isotmp/seen-home|/custom/cache" ]; then ok "an isolated suite keeps a configured npm cache"; else bad "isolated suite configured npm cache: $(iso_probe /custom/cache)"; fi
+probe_out="$(HOME="$T/npmhome" ISOLATION_LOG_DIR="$T/isologs" bash -c '. "$1"; ISO_TMP="$2"; mkdir -p "$ISO_TMP"; iso_run_one "$3"; iso_report "$3"' _ "$REPO/tests/isolation_lib.sh" "$T/isotmp2" "$T/npmsuite/skipper_test.sh")"
+if grep -q '^note skipper: skip real tsc (not installable)$' <<<"$probe_out" && grep -q '^ok   skipper passes under a fresh HOME$' <<<"$probe_out"; then ok "a skip line inside an isolated suite is printed as a note"; else bad "isolated skip note: $probe_out"; fi
+if grep -q '^ok   inner check$' "$T/isologs/skipper.out"; then ok "ISOLATION_LOG_DIR keeps the isolated suite output"; else bad "ISOLATION_LOG_DIR missing the suite output"; fi
+
 exit "$fail"
