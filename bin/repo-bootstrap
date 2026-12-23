@@ -101,8 +101,8 @@ setup_label() {
 }
 
 ruleset_body() {
-  local checks="$1"
-  jq -n --arg name "$RULESET_NAME" --arg checks "$checks" '
+  local checks="$1" queue="${2:-}"
+  jq -n --arg name "$RULESET_NAME" --arg checks "$checks" --arg queue "${queue:-null}" '
     {name: $name, target: "branch", enforcement: "active",
      conditions: {ref_name: {include: ["~DEFAULT_BRANCH"], exclude: []}},
      rules: ([{type: "deletion"}, {type: "non_fast_forward"},
@@ -114,15 +114,25 @@ ruleset_body() {
           [{type: "required_status_checks", parameters: {
             strict_required_status_checks_policy: false,
             required_status_checks: ($checks | split(",") | map(select(. != "") | {context: .}))}}]
-          end))}'
+          end)
+       + (if $queue == "null" then [] else [$queue | fromjson] end))}'
+}
+
+existing_merge_queue() {
+  gh api "repos/$REPO/rulesets/$1" | jq -c '[.rules[] | select(.type == "merge_queue")][0] // empty'
 }
 
 setup_ruleset() {
-  local existing id body
+  local existing id body queue
   [ -n "${BOOTSTRAP_CHECKS:-}" ] || echo "skip required_status_checks: BOOTSTRAP_CHECKS not set"
-  body=$(ruleset_body "${BOOTSTRAP_CHECKS:-}")
   existing=$(gh api "repos/$REPO/rulesets") || die "failed to list rulesets"
   id=$(jq -r --arg n "$RULESET_NAME" '[.[] | select(.name == $n) | .id][0] // empty' <<<"$existing")
+  queue=""
+  if [ -n "$id" ]; then
+    queue=$(existing_merge_queue "$id") || die "failed to read ruleset $id"
+    if [ -n "$queue" ]; then echo "ok   keeping the merge queue rule of ruleset $id"; fi
+  fi
+  body=$(ruleset_body "${BOOTSTRAP_CHECKS:-}" "$queue")
   if [ -n "$id" ]; then
     apply "ruleset $RULESET_NAME updated (id $id)" PUT "repos/$REPO/rulesets/$id" --input - <<<"$body"
   else

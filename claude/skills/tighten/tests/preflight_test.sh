@@ -2,7 +2,7 @@
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 PREFLIGHT="$HERE/../scripts/preflight.sh"
-TMP=$(mktemp -d)
+TMP=$(cd "$(mktemp -d)" && pwd -P)
 trap 'mv "$TMP" "${TMPDIR:-/tmp}/tighten-preflight-test-$$" 2>/dev/null' EXIT
 pass=0 fail=0
 

@@ -294,6 +294,31 @@ Test: `tests/ci_wait_test.sh`.
 
 </details>
 
+### `pr-wait-merged`
+
+Waits until a PR is merged. With a merge queue, `gh pr merge` only enqueues the PR.
+
+| When it runs | You or an agent run it after `gh pr merge` on a repo with a merge queue |
+|---|---|
+| **Disable** | Don't call it |
+| **Source** | [`bin/pr-wait-merged`](../bin/pr-wait-merged) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `pr-wait-merged owner/repo 42` polls GraphQL (`state`, `isInMergeQueue`) and prints `owner/repo#42 merged`.
+- Exit 0 merged. Exit 1 closed, or dequeued and still OPEN (GitHub leaves an ejected PR open): report it, never count it as merged. Exit 2 on usage errors, a `gh` failure, a missing PR or the timeout.
+
+| Env | Default |
+|---|---|
+| `PR_WAIT_TIMEOUT` | 3600 s, the queue's check timeout |
+| `PR_WAIT_INTERVAL` | 15 s |
+| `PR_WAIT_DEQUEUE_GRACE` | 30 s an OPEN PR may stay out of the queue before it counts as dequeued |
+
+Test: `tests/pr_wait_merged_test.sh`.
+
+</details>
+
 ### `pr-size`
 
 Counts a PR's changed lines and fails over the limit (500). The CI check and the engineer's pre-PR check are this one script.

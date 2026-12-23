@@ -92,6 +92,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`dnw-apply`](scripts.md#dnw-apply) | Install merged main; alert on guard changes |
 | [`review-pass`](scripts.md#review-pass) | Post an independent reviewer PASS as a head-bound commit status |
 | [`ci-wait`](scripts.md#ci-wait) | Block until a PR's checks finish |
+| [`pr-wait-merged`](scripts.md#pr-wait-merged) | Wait until a queued PR is merged, or report it dequeued |
 | [`pr-size`](scripts.md#pr-size) | Count a PR's changed lines against the 500-line limit |
 | [`fleet`](scripts.md#fleet) | Open PRs across many repos |
 | [`callrec`](scripts.md#callrec) | OBS call recording from WSL |

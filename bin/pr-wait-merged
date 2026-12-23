@@ -1,0 +1,83 @@
+#!/bin/bash
+# Wait until a PR is merged. With a merge queue, `gh pr merge` only enqueues the PR.
+#
+# Usage: pr-wait-merged <owner/repo> <pr-number>
+#
+# Exit 0: the PR is MERGED.
+# Exit 1: it is CLOSED, or still OPEN but no longer in the merge queue (GitHub dequeues a failed
+#         group and leaves the PR OPEN). Report this, never treat it as success.
+# Exit 2: usage error, gh failure, missing PR, or the timeout.
+#
+# Env:
+#   PR_WAIT_TIMEOUT        overall timeout in seconds (default 3600, the queue's check timeout)
+#   PR_WAIT_INTERVAL       poll interval in seconds (default 15)
+#   PR_WAIT_DEQUEUE_GRACE  seconds an OPEN PR may stay out of the queue before it counts as
+#                          dequeued (default 30; the queue can lag just after `gh pr merge`)
+set -euo pipefail
+
+TIMEOUT="${PR_WAIT_TIMEOUT:-3600}"
+INTERVAL="${PR_WAIT_INTERVAL:-15}"
+GRACE="${PR_WAIT_DEQUEUE_GRACE:-30}"
+QUERY="query(\$o:String!,\$n:String!,\$p:Int!){repository(owner:\$o,name:\$n){pullRequest(number:\$p){state isInMergeQueue}}}"
+
+die() { echo "pr-wait-merged: $*" >&2; exit 2; }
+
+parse_args() {
+  [ $# -eq 2 ] || die "usage: pr-wait-merged <owner/repo> <pr-number>"
+  [[ "$1" =~ ^[^/[:space:]]+/[^/[:space:]]+$ ]] || die "usage: pr-wait-merged <owner/repo> <pr-number>"
+  [[ "$2" =~ ^[0-9]+$ ]] || die "usage: pr-wait-merged <owner/repo> <pr-number>"
+  OWNER="${1%%/*}"
+  NAME="${1#*/}"
+  PR="$2"
+}
+
+fetch() {
+  local out err
+  err="$(mktemp)"
+  out=$(gh api graphql -f query="$QUERY" -f o="$OWNER" -f n="$NAME" -F p="$PR" 2>"$err") || {
+    cat "$err" >&2
+    rm -f "$err"
+    die "gh api graphql failed for $OWNER/$NAME#$PR"
+  }
+  rm -f "$err"
+  jq -ce '.data.repository.pullRequest | select(. != null) | {state, queued: .isInMergeQueue}' <<<"$out" \
+    || die "$OWNER/$NAME#$PR not found"
+}
+
+wait_loop() {
+  local start now pr state queued out_since=""
+  start=$(date +%s)
+  while :; do
+    pr=$(fetch)
+    now=$(date +%s)
+    state=$(jq -r .state <<<"$pr")
+    queued=$(jq -r .queued <<<"$pr")
+    case "$state" in
+      MERGED) echo "pr-wait-merged: $OWNER/$NAME#$PR merged"; exit 0 ;;
+      CLOSED) echo "pr-wait-merged: $OWNER/$NAME#$PR was closed without merging" >&2; exit 1 ;;
+    esac
+    if [ "$queued" = true ]; then
+      out_since=""
+    else
+      [ -n "$out_since" ] || out_since=$now
+      if [ $((now - out_since)) -ge "$GRACE" ]; then
+        echo "pr-wait-merged: $OWNER/$NAME#$PR was dequeued and is still open (not merged)" >&2
+        exit 1
+      fi
+    fi
+    if [ $((now - start)) -ge "$TIMEOUT" ]; then
+      echo "pr-wait-merged: timed out after ${TIMEOUT}s, $OWNER/$NAME#$PR is $state" >&2
+      exit 2
+    fi
+    sleep "$INTERVAL"
+  done
+}
+
+main() {
+  parse_args "$@"
+  command -v gh >/dev/null || die "gh not found"
+  command -v jq >/dev/null || die "jq not found"
+  wait_loop
+}
+
+main "$@"
