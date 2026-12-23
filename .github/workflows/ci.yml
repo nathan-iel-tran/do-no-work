@@ -34,6 +34,15 @@ jobs:
             echo "npm_config_cache=$RUNNER_TEMP/npm-cache"
             echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache"
           } >> "$GITHUB_ENV"
+      - name: Runner facts (temporary)
+        run: |
+          echo "env=$RUNNER_ENVIRONMENT name=$RUNNER_NAME user=$(id -un) arch=$(uname -m) os=$(sw_vers -productVersion 2>/dev/null)"
+          echo "HOME=$HOME TMPDIR=${TMPDIR:-unset} LANG=${LANG:-unset} SHELL=${SHELL:-unset}"
+          echo "PATH=$PATH"
+          echo "ncpu=$(sysctl -n hw.ncpu 2>/dev/null || nproc) load=$(uptime | sed 's/.*load averages*: //')"
+          for t in bash uv node npm zstd tar gtimeout shellcheck gitleaks jq perl python3 git; do printf '%s=%s\n' "$t" "$(command -v "$t" || echo missing)"; done
+          bash --version | head -1
+          echo "npm_config_cache=${npm_config_cache:-unset} UV_CACHE_DIR=${UV_CACHE_DIR:-unset}"
       - name: Shell syntax
         run: for f in install.sh tests/*.sh bin/* claude/hooks/*.sh; do head -1 "$f" | grep -q bash && bash -n "$f"; done
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
