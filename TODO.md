@@ -1,5 +1,6 @@
 # TODO
 
+- [ ] feat-171 follow-up: `team-schedule next` has no miner time (no miner timer is installed by `team-schedule`) and no launchd dispatch time (launchd does not expose it); add a miner timer to `team-schedule` and record the last tick time in `team-dispatch` if team-watch needs them.
 - [ ] feat-57 follow-up: engineer reviewer pass before push (`reviewer` over its own diff, the dispatcher refuses a branch pushed without it); needs the push moved behind a dispatcher step. See `openspec/changes/feat-57-pr-size-gate/tasks.md` 3.1.
 - [ ] feat-57 follow-up: `finalize_pr` runs `pr-size` over the opened PR and ends the run `blocked` when over the limit, for repos without the CI check; decide which config such a repo gets (3.2).
 - [ ] feat-57 follow-up: roll `pr-size.yml` out as an org reusable workflow next to `comment-check.yml`, then make `pr-size` a required check in branch protection (3.3).

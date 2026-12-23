@@ -2,8 +2,10 @@
 # Zero-token view of the software team's runs. Reads local state files only and never
 # calls claude or writes; the gh calls are the read-only searches behind the scope and --coverage sections.
 #
-# Usage: team-status [--json] [--all] [--coverage]
+# Usage: team-status [--json] [--all] [--coverage] | --scope-json
 #
+#   --scope-json  alone: print the topic scope as one JSON object {topic, owners, repos, truncated,
+#   truncated_owners}; one gh search per owner; exit 1 with the reason on stderr when it cannot
 #   with an allow_topic in config.json, a final scope section lists the in-scope repos;
 #   --json, no config.json and an unset allow_topic never call gh
 #   --coverage adds a verify coverage section: each in-scope repo with, without or unknown
@@ -30,16 +32,20 @@ set -uo pipefail
 JSON=0
 ALL=0
 COVERAGE=0
+SCOPE_JSON=0
 STATE=""
 BAD=0
 RECORDS=""
 
 usage() {
   cat <<'USAGE'
-Usage: team-status [--json] [--all] [--coverage]
+Usage: team-status [--json] [--all] [--coverage] | --scope-json
 Zero-token view of software team runs, read from the state directory only.
   --json      print the run records as one JSON array, each with an "alive" boolean
   --all       list every pr run, not just the last 10
+  --scope-json  alone: print the topic scope as one JSON object (topic, owners, repos, truncated,
+              truncated_owners); one read-only gh search per owner; exit 1 and a reason on stderr
+              when the scope cannot be resolved
   --coverage  add a verify coverage section: each in-scope repo with, without or unknown
               verify skill (read-only gh calls; needs the team config; not with --json)
 Exit 0 ok, 1 unreadable record or an unknown coverage answer, 2 usage error, no state
@@ -62,12 +68,14 @@ parse_args() {
       --json) JSON=1 ;;
       --all) ALL=1 ;;
       --coverage) COVERAGE=1 ;;
+      --scope-json) SCOPE_JSON=1 ;;
       -*) die "unknown flag: $1 (see --help)" ;;
       *) die "unexpected argument: $1 (see --help)" ;;
     esac
     shift
   done
   if [ "$COVERAGE" -eq 1 ] && [ "$JSON" -eq 1 ]; then die "--coverage cannot be combined with --json"; fi
+  if [ "$SCOPE_JSON" -eq 1 ] && [ $((JSON + ALL + COVERAGE)) -gt 0 ]; then die "--scope-json cannot be combined with other flags"; fi
 }
 
 pid_alive() {
@@ -349,9 +357,44 @@ print_coverage() {
   printf '%s\n' "$report" | awk -F'\t' "$COVERAGE_PROGRAM"
 }
 
+scope_json() {
+  local tmp repos rc=0 failed truncated bad owners topic
+  team_config_load || exit 2
+  topic="$(team_cfg .allow_topic)" || exit 2
+  if [ -z "$topic" ]; then
+    echo "team-status: allow_topic is not set, so the scope is every repo allow_repos allows" >&2
+    exit 1
+  fi
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/team-status.XXXXXX")" || {
+    echo "team-status: cannot create a scratch directory" >&2
+    exit 1
+  }
+  team_scope_init "$tmp" || {
+    rm -rf "$tmp"
+    exit 1
+  }
+  repos="$(team_scope_repos)" || rc=$?
+  failed="$(team_scope_failed)" || rc=$?
+  truncated="$(cat "$TEAM_SCOPE_DIR/truncated.txt" 2>/dev/null)" || truncated=""
+  rm -rf "$tmp"
+  bad="$(awk 'NR == FNR { cut[$0] = 1; next } NF && !($0 in cut)' <(printf '%s\n' "$truncated") <(printf '%s\n' "$failed"))"
+  if [ "$rc" -gt 1 ] || [ -n "$bad" ]; then
+    echo "team-status: cannot resolve the scope${bad:+ for: $(printf '%s' "$bad" | paste -sd' ' -)}" >&2
+    exit 1
+  fi
+  owners="$(team_cfg '.owners' )" || exit 2
+  jq -nc --arg topic "$topic" --argjson owners "$owners" --arg repos "$repos" --arg trunc "$truncated" '
+    ($trunc | split("\n") | map(select(. != ""))) as $t
+    | {topic: $topic, owners: $owners,
+       repos: ($repos | split("\n") | map(select(. != ""))),
+       truncated: ($t | length > 0), truncated_owners: $t}' || exit 1
+  exit 0
+}
+
 main() {
   local selected
   parse_args "$@"
+  if [ "$SCOPE_JSON" -eq 1 ]; then scope_json; fi
   STATE="$(team_state_path)" || exit 1
   [ -d "$STATE" ] || die "state dir $STATE does not exist"
   if [ "$COVERAGE" -eq 1 ]; then team_config_load || exit 2; fi
