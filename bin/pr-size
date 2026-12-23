@@ -4,12 +4,13 @@ set -euo pipefail
 usage() {
   cat <<'USAGE'
 Usage: pr-size event <payload.json>   CI: the PR from the event payload, files and labels from the API
-       pr-size local [BASE]           a branch with no PR yet: git diff BASE...HEAD (BASE defaults to origin/HEAD)
+       pr-size local [BASE]           a branch: git diff BASE...HEAD (BASE defaults to origin/HEAD)
+       pr-size pre-push               the pre-push hook: the pushed sha (PRE_COMMIT_TO_REF) against origin/HEAD
 Counts added plus deleted lines, not changelog.d/*, openspec/changes/* or the `exclude` globs of
 .github/pr-size.conf (`limit N`, `label NAME`) as it is at the PR's base commit. Lines in files matching a
 `test` glob (default tests/*_test.sh) are counted apart against `test_limit N` (default 1000); any other
-path counts as code against `limit`. Exit 0 within both limits or overridden by the label (`event` only),
-1 over either, 2 when the PR cannot be counted.
+path counts as code against `limit`. Exit 0 within both limits or overridden by the label (`event`; `local` and `pre-push` when the
+branch has an open PR carrying it), 1 over either, 2 when the PR cannot be counted.
 USAGE
 }
 
@@ -154,25 +155,62 @@ local_config() {
   parse_config "$(git show "$1:.github/pr-size.conf")" ".github/pr-size.conf at $1"
 }
 
-run_local() {
-  local base="${1:-}" raw
-  if [ -z "$base" ]; then
-    base="$(git symbolic-ref --short -q refs/remotes/origin/HEAD)" || die "no BASE given and no origin/HEAD ref to default to"
+pr_has_label() {
+  local branch="$1" out rc=0
+  [ -n "$branch" ] || return 1
+  out="$(gh pr view "$branch" --json labels 2>&1)" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    case "$out" in *'no pull requests found'*) return 1 ;; esac
+    die "cannot read the labels of the PR for $branch: $out"
   fi
+  jq -e --arg l "$LABEL" '[.labels[].name] | index($l) != null' <<<"$out" >/dev/null
+}
+
+count_local() {
+  local base="$1" head="$2" branch="$3" raw
   local_config "$base"
-  raw="$(git --no-pager diff --numstat -z -M --no-ext-diff "$base...HEAD" | tr '\0' '\037')" || die "cannot diff $base...HEAD"
+  raw="$(git --no-pager diff --numstat -z -M --no-ext-diff "$base...$head" | tr '\0' '\037')" || die "cannot diff $base...$head"
   tally_z "$raw"
   summary
   ! within_limits || return 0
   over_report
+  if pr_has_label "$branch"; then
+    echo "pr-size: the '$LABEL' label on the PR for $branch overrides the limit"
+    return 0
+  fi
   echo "pr-size: Split: commit the first reviewable piece of about $LIMIT lines as its own PR and list the rest as follow-ups in the PR body, or end the run with a question. Do not edit .github/pr-size.conf to get under the limit."
   return 1
+}
+
+default_base() {
+  git symbolic-ref --short -q refs/remotes/origin/HEAD || die "no BASE given and no origin/HEAD ref to default to"
+}
+
+run_local() {
+  local base="${1:-}" branch=""
+  [ -n "$base" ] || base="$(default_base)"
+  branch="$(git symbolic-ref --short -q HEAD)" || branch=""
+  count_local "$base" HEAD "$branch"
+}
+
+run_pre_push() {
+  local head="${PRE_COMMIT_TO_REF:-}" branch="${PRE_COMMIT_LOCAL_BRANCH:-}"
+  [ -n "$head" ] || die "pre-push needs PRE_COMMIT_TO_REF, the sha being pushed (run it from the pre-commit pre-push hook)"
+  case "$head" in
+    *[!0]*) ;;
+    *)
+      summary
+      return 0
+      ;;
+  esac
+  count_local "$(default_base)" "$head" "${branch#refs/heads/}"
 }
 
 case "${1:-}" in
   -h | --help) usage ;;
   event) run_event "${2:-}" ;;
   local) run_local "${2:-}" ;;
+  pre-push) run_pre_push ;;
   *)
     usage >&2
     exit 2

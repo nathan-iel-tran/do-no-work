@@ -1,3 +1,4 @@
+default_install_hook_types: [pre-commit, pre-push]
 repos:
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.21.2
@@ -13,7 +14,7 @@ repos:
       - id: pr-size
         name: pr-size
         entry: bin/pr-size
-        args: [local]
+        args: [pre-push]
         language: script
         stages: [pre-push]
         pass_filenames: false

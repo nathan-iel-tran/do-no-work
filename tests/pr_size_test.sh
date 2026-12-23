@@ -11,6 +11,12 @@ mkdir -p "$TMP/bin" "$TMP/gh" "$TMP/cwd/.github"
 cat >"$TMP/bin/gh" <<'FAKE'
 #!/bin/bash
 [ -z "${FAKE_GH_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+if [ "${1:-}" = pr ]; then
+  [ -z "${FAKE_PR_ERR:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+  [ -n "${FAKE_PR_LABELS:-}" ] || { echo 'no pull requests found for branch "x"' >&2; exit 1; }
+  jq -nc --argjson l "$FAKE_PR_LABELS" '{labels: ($l | map({name: .}))}'
+  exit 0
+fi
 path="" paginate=""
 for a in "$@"; do
   case "$a" in
@@ -201,6 +207,33 @@ git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 git checkout -q big
 local_size
 check "the base defaults to origin/HEAD" '[ $rc -eq 1 ] && grep -q "^pr-size: 600 changed lines" <<<"$out"'
+git checkout -q big
+FAKE_PR_LABELS='["large-pr"]' local_size main
+check "local: the large-pr label on the branch's PR overrides" '[ $rc -eq 0 ] && grep -q overrid <<<"$out"'
+FAKE_PR_LABELS='["other"]' local_size main
+check "local: a PR without the label stays over" '[ $rc -eq 1 ]'
+local_size main
+check "local: no PR for the branch stays over" '[ $rc -eq 1 ] && grep -q Split <<<"$out"'
+FAKE_PR_ERR=1 local_size main
+check "local: a gh failure fails closed and names the cause" '[ $rc -eq 2 ] && grep -q 502 <<<"$out"'
+git checkout -q moved
+FAKE_PR_ERR=1 local_size main
+check "local: within the limits gh is not consulted" '[ $rc -eq 0 ]'
+git checkout -q main
+big_sha="$(git rev-parse big)"
+pp() {
+  rc=0
+  out="$(env "$@" "$PRS" pre-push 2>&1)" || rc=$?
+}
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_LOCAL_BRANCH=refs/heads/big
+check "pre-push counts the pushed sha, not the checked out HEAD" '[ $rc -eq 1 ] && grep -q "^pr-size: 600 changed lines" <<<"$out"'
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_LOCAL_BRANCH=refs/heads/big FAKE_PR_LABELS='["large-pr"]'
+check "pre-push honours the label of the pushed branch's PR" '[ $rc -eq 0 ]'
+pp PRE_COMMIT_TO_REF=0000000000000000000000000000000000000000 PRE_COMMIT_LOCAL_BRANCH=refs/heads/big
+check "pre-push: deleting a branch counts nothing" '[ $rc -eq 0 ] && grep -q "^pr-size: 0 changed lines" <<<"$out"'
+pp PRE_COMMIT_LOCAL_BRANCH=refs/heads/big
+check "pre-push without the pushed sha is an error" '[ $rc -eq 2 ] && grep -q PRE_COMMIT_TO_REF <<<"$out"'
+git checkout -q big
 local_size nope
 check "an unknown base is an error" '[ $rc -eq 2 ]'
 rc=0
@@ -208,5 +241,9 @@ rc=0
 check "an unknown mode exits 2" '[ $rc -eq 2 ]'
 
 cd "$REPO"
+hook="$(awk '/- id: pr-size/{f=1;next} f&&/^      - id:/{f=0} f' .pre-commit-config.yaml)"
+check "the pre-push hook entry runs pr-size pre-push at the pre-push stage" 'grep -q "entry: bin/pr-size" <<<"$hook" && grep -q "args: \[pre-push\]" <<<"$hook" && grep -q "stages: \[pre-push\]" <<<"$hook"'
+check "the pre-push hook runs on every push without filenames" 'grep -q "always_run: true" <<<"$hook" && grep -q "pass_filenames: false" <<<"$hook"'
+check "pre-push hook types are installed by default" 'grep -q "^default_install_hook_types: \[pre-commit, pre-push\]" .pre-commit-config.yaml'
 mv "$TMP" "$HOME/.trash/pr_size_test.$$" 2>/dev/null || true
 exit $fail

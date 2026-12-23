@@ -20,8 +20,20 @@
 - **THEN** pr-size exits 1 unless the `large-pr` label is set
 
 ### Requirement: Oversize caught before push
-`.pre-commit-config.yaml` SHALL run `bin/pr-size local` at the `pre-push` stage. A non-zero exit, including exit 2 when the diff cannot be counted, SHALL fail the push.
+`.pre-commit-config.yaml` SHALL run `bin/pr-size pre-push` at the `pre-push` stage on every push and list `pre-push` in `default_install_hook_types`. `pre-push` SHALL count the pushed sha (`PRE_COMMIT_TO_REF`) against `origin/HEAD`, count a deleted branch (all-zero sha) as 0, and exit 2 when no sha is given. `local` and `pre-push` SHALL honour the `large-pr` label of the open PR for the branch (read with `gh pr view`) when over a cap, treat "no pull request" as no override, and exit 2 naming the cause on any other `gh` failure. A non-zero exit SHALL fail the push.
 
 #### Scenario: Oversize push
-- **WHEN** the branch is over a cap
+- **WHEN** the pushed sha is over a cap and its PR has no `large-pr` label
 - **THEN** the pre-push hook fails
+
+#### Scenario: Labelled PR
+- **WHEN** the pushed sha is over a cap and the branch's PR carries `large-pr`
+- **THEN** the hook passes
+
+#### Scenario: Label lookup fails
+- **WHEN** `gh pr view` fails for a reason other than no pull request
+- **THEN** pr-size exits 2 with the cause
+
+#### Scenario: Branch deletion
+- **WHEN** the pushed sha is all zeros
+- **THEN** nothing is counted and the hook passes
