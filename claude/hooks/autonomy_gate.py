@@ -233,6 +233,14 @@ def emit(decision, reason, rule):
     sys.exit(0)
 
 
+STATUS_WRITE = re.compile(r"\bgh\s+api\b[^;&|\n]*\bstatuses/[^;&|\n]*")
+STATUS_WRITE_FLAGS = re.compile(r"(^|\s)(-f\S*|-F\S*|-X\S*|--field|--raw-field|--input|--method)([\s=]|$)")
+
+
+def writes_commit_status(cmd):
+    return any(STATUS_WRITE_FLAGS.search(m.group(0)) for m in STATUS_WRITE.finditer(cmd))
+
+
 def load_module(name, filename=None):
     import importlib.util
     spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, filename or name + ".py"))
@@ -243,6 +251,10 @@ def load_module(name, filename=None):
 
 def load_guard():
     return load_module("push_guard", "push-guard.py")
+
+
+def ask_status_write():
+    emit("ask", "autonomy-gate: this writes a commit status through gh api. Only bin/review-pass may post independent-review.", "status-write")
 
 
 def main():
@@ -273,11 +285,15 @@ def main():
         except OSError:
             emit("ask", "autonomy-gate: state file unreadable — prompting.", "state-unreadable")
     flat = scmd.translate({ord(c): None for c in "\"'\\"})
+    status_write = writes_commit_status(flat)
     if "$'" not in scmd and not KEYWORDS.search(flat):
+        if status_write: ask_status_write()
         return
     v = g.verdict(scmd, d.get("cwd"), level == "less")
     kind, _, why = v.partition("\t")
-    if kind == "OK": return
+    if kind == "OK":
+        if status_write: ask_status_write()
+        return
     if kind == "MAIN": emit("deny", f"autonomy-gate: {why}. Never push or merge to main/master; open a PR.", "push-main")
     if kind == "HOOK": emit("deny", f"autonomy-gate: {why}. Git hooks (gitleaks, commit-msg) must run; fix what they flag instead.", "git-hook-bypass")
     if kind == "PUSH": emit("deny", f"autonomy=less: PUSH blocked ({why}). The user pushes manually in less mode. Say 'go full' to restore.", "less-push")
