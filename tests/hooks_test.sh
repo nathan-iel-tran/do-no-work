@@ -410,6 +410,7 @@ case "$1 $2" in
   "pr view") cat "$IR_DIR/pr.json" ;;
   "api user") [ -z "${IR_USER_FAIL:-}" ] || exit 1; echo '{"login":"owner"}' ;;
   "api repos/nathan-iel-tran/do-no-work/commits/"*) [ -z "${IR_STATUS_FAIL:-}" ] || exit 1; sha=${2#*commits/}; f="$IR_DIR/status-${sha%%/*}.json"; [ -f "$f" ] && cat "$f" || echo '[]' ;;
+  "api repos/nathan-iel-tran/do-no-work/actions/runs/"*) [ -z "${IR_RUN_FAIL:-}" ] || exit 1; f="$IR_DIR/run-${2##*/}.json"; [ -f "$f" ] && cat "$f" || exit 1 ;;
   *) exit 1 ;;
 esac
 GH
@@ -483,6 +484,43 @@ check_log() { if grep -q -- "$2" "$GH_LOG" && ! grep -q -- "$3" "$GH_LOG"; then 
 check_log chained-R-ignored "pr view 7 -R o/other" "-R $IRREPO"
 ir_reset; ir_run url-for-other-repo ask /tmp "gh pr merge https://github.com/o/other/pull/7 -R $IRREPO --squash --match-head-commit $HEADSHA"
 ir_reset; ir_run branch-ref ask /tmp "gh pr merge feature-x -R $IRREPO --squash --match-head-commit $HEADSHA"
+echo "-- gate-self-merge: cancelled checks superseded by a later green run"
+sck() {
+  local url="https://github.com/$IRREPO/actions/runs/$3/job/9"
+  [ "$3" != none ] || url=""
+  jq -nc --arg n "$1" --arg w "$2" --arg u "$url" --arg c "$4" --arg s "${5:-COMPLETED}" --arg t "${6:-1}" '{name:$n,workflowName:$w,detailsUrl:$u,conclusion:$c,status:$s,startedAt:$t}'
+}
+sup_run() { jq -nc --argjson id "$1" --arg st "$2" --arg c "$3" --argjson wf "$4" --arg h "${5:-$HEADSHA}" '{id:$id,status:$st,conclusion:$c,workflow_id:$wf,head_sha:$h}' > "$tmp/ir/run-$1.json"; }
+sup_case() {
+  ir_reset; ir_pr '["REVIEWED"]' "$3"
+  rm -f "$tmp"/ir/run-*.json
+  sup_run 10 completed cancelled 1; sup_run 11 completed success 1; sup_run 12 completed cancelled 1
+  eval "${4:-:}"
+  ir_run "sup-$1" "$2" /tmp "gh pr merge 7 -R $IRREPO --squash"
+}
+oldc=$(sck second-analyze claude-review 10 CANCELLED COMPLETED 1)
+newgreen="$(sck review claude-review 11 SUCCESS COMPLETED 2),$(sck 'second-analyze (b1, 16)' claude-review 11 SUCCESS COMPLETED 2),$(sck gate claude-review 11 SKIPPED COMPLETED 2)"
+sup_case cancelled-then-green-run allow "[$oldc,$newgreen]"
+sup_case newer-run-in-progress-listed-green ask "[$oldc,$newgreen]" 'sup_run 11 in_progress "" 1'
+sup_case newer-run-concluded-failure ask "[$oldc,$newgreen]" 'sup_run 11 completed failure 1'
+sup_case newer-run-different-workflow-id ask "[$oldc,$newgreen]" 'sup_run 11 completed success 2'
+sup_case newer-run-different-head-sha ask "[$oldc,$newgreen]" "sup_run 11 completed success 1 $OLDSHA"
+sup_case run-api-fails ask "[$oldc,$newgreen]" 'export IR_RUN_FAIL=1'
+sup_case older-run-api-missing ask "[$oldc,$newgreen]" 'rm -f "$tmp/ir/run-10.json"'
+sup_case newer-run-api-missing ask "[$oldc,$newgreen]" 'rm -f "$tmp/ir/run-11.json"'
+unset IR_RUN_FAIL
+sup_case cancelled-no-newer-run ask "[$oldc,$(sck review claude-review 10 SUCCESS COMPLETED 1)]"
+sup_case newer-run-has-red-job ask "[$oldc,$newgreen,$(sck x claude-review 11 FAILURE COMPLETED 2)]"
+sup_case newer-run-has-cancelled-job ask "[$oldc,$newgreen,$(sck x claude-review 11 CANCELLED COMPLETED 2)]"
+sup_case newer-run-pending ask "[$oldc,$newgreen,$(sck x claude-review 11 '' IN_PROGRESS 2)]"
+sup_case newer-run-other-workflow ask "[$oldc,$(sck review other 11 SUCCESS COMPLETED 2)]"
+sup_case newer-run-is-older-id ask "[$(sck second-analyze claude-review 12 CANCELLED COMPLETED 3),$newgreen]"
+sup_case cancelled-without-run-id ask "[$(sck second-analyze claude-review none CANCELLED COMPLETED 1),$newgreen]"
+sup_case cancelled-without-workflow ask "[$(sck second-analyze '' 10 CANCELLED COMPLETED 1),$(sck review '' 11 SUCCESS COMPLETED 2)]"
+sup_case failure-with-green-later-run ask "[$(sck second-analyze claude-review 10 FAILURE COMPLETED 1),$newgreen]"
+sup_case timed-out-with-green-later-run ask "[$(sck second-analyze claude-review 10 TIMED_OUT COMPLETED 1),$newgreen]"
+sup_case action-required-with-green-later-run ask "[$(sck second-analyze claude-review 10 ACTION_REQUIRED COMPLETED 1),$newgreen]"
+sup_case malformed-run-id ask "[$(jq -nc '{name:"a",workflowName:"claude-review",detailsUrl:{},conclusion:"CANCELLED",status:"COMPLETED",startedAt:"1"}'),$newgreen]"
 expect autonomy-gate.sh ask  'gh api repos/nathan-iel-tran/do-no-work/statuses/abc -f state=success -f context=independent-review'
 expect autonomy-gate.sh ask  'gh api -X POST repos/o/r/statuses/abc'
 expect autonomy-gate.sh ask  'gh api --method=POST /repos/o/r/statuses/abc --input body.json'
