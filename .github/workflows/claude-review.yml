@@ -160,6 +160,13 @@ jobs:
             that is not a lockfile, generated, vendored or binary file must have all its changed lines
             shown; a file you did not fully see sends the pull request to a human.
 
+            Checklist. Every path the pull request changes is listed, one per line, in
+            `.claude-review-input/changed-files.txt` (fenced like the other input files). Show every file
+            listed there with `diff` before you answer, and tick them off as you go. Documentation,
+            specifications, changelog fragments and other prose files are part of the review: never skip a
+            file because it is not code. They are checked against the code they describe, and wrong or unsafe
+            instructions in them are findings of category logic or security.
+
             Check for: correctness bugs (category logic or crash), security issues (category security),
             and violations of the repo's CLAUDE.md if one exists (category rule). Missing tests for
             changed behaviour is a logic finding. Ignore style nits.

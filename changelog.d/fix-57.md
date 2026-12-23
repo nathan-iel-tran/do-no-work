@@ -1,0 +1,1 @@
+`gate-self-merge` ignores a cancelled check when a later run of the same workflow on the head finished green, so a PR body edit no longer shows a stale "failing check" (OpenSpec fix-57-gate-superseded-checks).

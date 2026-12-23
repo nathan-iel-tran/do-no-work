@@ -65,6 +65,12 @@ has "the model must see every changed line of a file" 'all its changed lines sho
 has "the model is told the wrapper is the only command it can run" 'only command you can run is .\.claude-review-tools/scripts/claude-review-show\.sh'
 has "the wrapper takes only changed file paths" 'only changed file paths, no options and no revisions'
 has "a Read never credits a line over 2000 characters" 'not for a line over 2000 characters'
+has "the changed-file checklist is named" '\.claude-review-input/changed-files\.txt'
+has "docs, specs and changelog fragments are part of the review" 'documentation, specifications, changelog fragments.*part of the review'
+has "prose is checked against the code it describes" 'checked against the code they describe'
+has "every listed file is shown before answering" 'show every file listed.*before you answer'
+has "no file is skipped for not being code" 'not code.*still shown|never skip a file because it is not code'
+lacks "the prompt does not exempt prose from coverage" 'prose.*(need not|may skip|can skip|not required)'
 lacks "the prompt no longer hands the model a free-form git command" 'git diff --text|git diff origin|git log '
 
 has "the model is told to run git commands on their own" 'on its own: a command with a pipe'
