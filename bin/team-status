@@ -366,7 +366,7 @@ scope_json() {
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/team-status.XXXXXX")" || exit 1
   trap 'pkill -P $$ >/dev/null 2>&1; rm -rf "$tmp"' EXIT
   trap 'exit 143' TERM INT HUP
-  TEAM_DEADLINE=$(($(date +%s) + ${TEAM_STATUS_DEADLINE:-20}))
+  export TEAM_DEADLINE=$(($(date +%s) + ${TEAM_STATUS_DEADLINE:-20}))
   team_scope_init "$tmp" "${TEAM_STATUS_GH_TIMEOUT:-8}" || exit 1
   team_scope_resolve || rc=$?
   repos="$(team_scope_repos)" || rc=$?
