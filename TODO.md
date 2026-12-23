@@ -71,4 +71,3 @@
 - [ ] Do a real semgrep run: the fix-49 follow-up above covers `.semgrepignore`, but no real scanner run has been done on a host with semgrep installed.
 - [ ] The guard does not cover non-guard here-strings; add a failing case to the guard tests, then cover it.
 - [ ] Read rules cover only the `~/.config` children present at dispatch time; a child created later has no rule. Generate the rules per run or cover `~/.config` as a whole.
-- [ ] fix-56 follow-up: `pre-commit install --hook-type pre-push` in the installer so the pr-size hook is active on fresh clones.
