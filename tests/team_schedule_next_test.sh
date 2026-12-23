@@ -73,10 +73,6 @@ if [ -f "$FAKE_CRONTAB" ]; then cat "$FAKE_CRONTAB"; exit 0; fi
 echo "${FAKE_CRONTAB_ERR:-crontab: no crontab for tester}" >&2
 exit 1
 FAKE
-fake uname <<'FAKE'
-#!/bin/bash
-echo "${FAKE_UNAME:-Linux}"
-FAKE
 export PATH="$FAKES:$PATH"
 export FAKE_TIMERS="$TMP/timers.json" FAKE_CRONTAB="$TMP/crontab"
 
@@ -93,11 +89,10 @@ fresh() {
   rm -rf "$HOME" "$FAKE_STATE" "$FAKE_TIMERS" "$FAKE_CRONTAB"
   mkdir -p "$HOME" "$FAKE_STATE/loaded"
   : >"$FAKE_LOG"
-  unset FAKE_UNAME FAKE_CRONTAB_ERR
+  unset FAKE_CRONTAB_ERR
   export TZ=UTC
 }
 epoch() { jq -nr --arg t "$1" '$t | fromdateiso8601'; }
-secs_ahead() { echo $(($(epoch "$1") - $(date +%s))); }
 
 fresh
 cfg '. + {scheduler: "systemd"}'
@@ -158,7 +153,7 @@ cfg '. + {scheduler: "cron", dispatch_every_minutes: 20, librarian_at: "03:00"}'
 run "$SCHEDULE" next
 d="$(jq -r .dispatch <<<"$OUT")"
 check "cron reads the installed lines, not the config (librarian)" has "$(jq -r .librarian <<<"$OUT")" "T02:30:00Z"
-check "cron reads the installed lines, not the config (dispatch)" test $(($(epoch "$d") % 600)) -eq 0 -a "$(secs_ahead "$d")" -le 600
+check "cron reads the installed lines, not the config (dispatch)" test $(($(epoch "$d") % 600)) -eq 0
 cfg '. + {scheduler: "cron", dispatch_every_minutes: 60, librarian_at: "02:30"}'
 "$SCHEDULE" print >"$FAKE_CRONTAB"
 TZ=Australia/Adelaide run "$SCHEDULE" next

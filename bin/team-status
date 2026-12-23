@@ -4,8 +4,6 @@
 #
 # Usage: team-status [--json] [--all] [--coverage] | --scope-json
 #
-#   --scope-json  alone: print the topic scope as one JSON object {topic, owners, repos, truncated,
-#   truncated_owners}; one gh search per owner; exit 1 with the reason on stderr when it cannot
 #   with an allow_topic in config.json, a final scope section lists the in-scope repos;
 #   --json, no config.json and an unset allow_topic never call gh
 #   --coverage adds a verify coverage section: each in-scope repo with, without or unknown
@@ -365,16 +363,13 @@ scope_json() {
     echo "team-status: allow_topic is not set, so the scope is every repo allow_repos allows" >&2
     exit 1
   fi
-  tmp="$(mktemp -d "${TMPDIR:-/tmp}/team-status.XXXXXX")" || {
-    echo "team-status: cannot create a scratch directory" >&2
-    exit 1
-  }
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/team-status.XXXXXX")" || exit 1
   trap 'rm -rf "$tmp"' EXIT
   trap 'exit 143' TERM INT HUP
   team_scope_init "$tmp" "${TEAM_STATUS_GH_TIMEOUT:-8}" || exit 1
   repos="$(team_scope_repos)" || rc=$?
   failed="$(team_scope_failed)" || rc=$?
-  truncated="$(cat "$TEAM_SCOPE_DIR/truncated.txt" 2>/dev/null)" || truncated=""
+  truncated="$(cat "$TEAM_SCOPE_DIR/truncated.txt")" || exit 1
   bad="$(awk 'NR == FNR { cut[$0] = 1; next } NF && !($0 in cut)' <(printf '%s\n' "$truncated") <(printf '%s\n' "$failed"))"
   if [ "$rc" -gt 1 ] || [ -n "$bad" ]; then
     echo "team-status: cannot resolve the scope${bad:+ for: $(printf '%s' "$bad" | paste -sd' ' -)}" >&2
@@ -385,8 +380,8 @@ scope_json() {
     ($trunc | split("\n") | map(select(. != ""))) as $t
     | {topic: $topic, owners: $owners,
        repos: ($repos | split("\n") | map(select(. != ""))),
-       truncated: ($t | length > 0), truncated_owners: $t}' || exit 1
-  exit 0
+       truncated: ($t | length > 0), truncated_owners: $t}'
+  exit
 }
 
 main() {
