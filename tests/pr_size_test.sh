@@ -74,6 +74,20 @@ ev "label read from the API overrides" 0 'overrid' '["large-pr"]' 1 "900 0 bin/x
 PAYLOAD_LABELS='["large-pr"]' ev "a stale payload label does not override" 1 '' '[]' 1 "900 0 bin/x"
 ev "another label does not override" 1 '' '["other"]' 1 "900 0 bin/x"
 
+echo "-- event: test lines have their own cap"
+ev "a test-heavy PR under the code cap passes and shows both totals" 0 '^pr-size: 300 changed lines, limit 500, 900 test lines, test limit 1000' '[]' 2 "300 0 bin/x" "800 100 tests/x_test.sh"
+ev "a code-heavy PR still fails" 1 'Split.*large-pr' '[]' 2 "501 0 bin/x" "10 0 tests/x_test.sh"
+ev "a helper under tests/ counts as code" 1 '^pr-size: 600 changed lines' '[]' 2 "400 0 tests/x_lib.sh" "200 0 bin/x"
+ev "a fixture script and the runner under tests/ count as code" 1 '^pr-size: 600 changed lines' '[]' 2 "300 0 tests/x_fixture.sh" "300 0 tests/run-all.sh"
+ev "tests over their own cap fail" 1 'test lines.*over' '[]' 1 "1001 0 tests/x_test.sh"
+ev "tests exactly at their cap pass" 0 '' '[]' 1 "1000 0 tests/x_test.sh"
+ev "the override label lifts the test cap" 0 'overrid' '["large-pr"]' 1 "2000 0 tests/x_test.sh"
+ev "the override label lifts the code cap with tests present" 0 'overrid' '["large-pr"]' 2 "900 0 bin/x" "10 0 tests/x_test.sh"
+BASE_CONF=$'test lib/*_spec.sh\ntest_limit 50' ev "test globs and test_limit come from the base config" 1 'test limit 50' '[]' 2 "60 0 lib/a_spec.sh" "10 0 bin/x"
+PR_CONF='test_limit 99999' ev "a PR that raises the test limit is still held to the base" 1 'test limit 1000' '[]' 1 "1500 0 tests/x_test.sh"
+PR_CONF='test *' ev "a PR that declares every path a test is still counted as code" 1 '^pr-size: 900 changed lines' '[]' 1 "900 0 bin/x"
+BASE_CONF='test_limit lots' ev "a non-numeric test limit is an error" 2 'test_limit must be a number' '[]' 1 "10 0 bin/x"
+
 echo "-- event: config comes from the base commit"
 BASE_CONF=$'# comment\n\nlimit 100' ev "limit comes from the base config" 1 'limit 100' '[]' 1 "150 0 bin/x"
 BASE_CONF=$'limit 100\nlabel big-ok' ev "label name comes from the base config" 0 '' '["big-ok"]' 1 "150 0 bin/x"
@@ -129,6 +143,21 @@ git commit -qm big
 local_size main
 check "counts the added lines, not the excluded paths (non-ASCII names included)" '[ $rc -eq 1 ] && grep -q "^pr-size: 600 changed lines" <<<"$out"'
 check "local over the limit says to split" 'grep -q "Split" <<<"$out"'
+git checkout -q main
+git checkout -q -b testheavy
+mkdir -p tests
+seq 1 900 >tests/a_test.sh
+seq 1 100 >src.txt
+git add -A
+git commit -qm testheavy
+local_size main
+check "local counts tests apart and passes a test-heavy branch" '[ $rc -eq 0 ] && grep -q "^pr-size: 100 changed lines, limit 500, 900 test lines" <<<"$out"'
+seq 1 400 >tests/a_lib.sh
+seq 1 450 >src.txt
+git add -A
+git commit -qm helper
+local_size main
+check "local counts a tests/ helper as code" '[ $rc -eq 1 ] && grep -q "^pr-size: 850 changed lines" <<<"$out"'
 git checkout -q main
 git checkout -q -b moved
 git mv old.txt new.txt

@@ -47,7 +47,7 @@ Fails a PR over 500 changed lines, so review happens on pieces a person can read
 
 - Runs [`bin/pr-size`](scripts.md#pr-size) on `ubuntu-latest` (a few seconds). A separate workflow, not a `ci` job, so adding the label re-runs only this check and never the macOS tests.
 - The `large-pr` label overrides the limit; the check prints the count and how to override either way.
-- `.github/pr-size.conf` holds `limit`, `label` and one `exclude <glob>` per line for generated files and fixtures. `changelog.d/*` and `openspec/changes/*` are always excluded. The check reads it at the PR's base commit and the file is on the review policy's `human_floor` with the workflow and `bin/pr-size`, so a PR cannot widen its own limit and an edit to any of them needs a human.
+- `.github/pr-size.conf` holds `limit`, `test_limit`, `label`, one `test <glob>` per test-only path pattern and one `exclude <glob>` per line for generated files and fixtures. `changelog.d/*` and `openspec/changes/*` are always excluded. The check reads it at the PR's base commit and the file is on the review policy's `human_floor` with the workflow and `bin/pr-size`, so a PR cannot widen its own limit and an edit to any of them needs a human.
 
 </details>
 

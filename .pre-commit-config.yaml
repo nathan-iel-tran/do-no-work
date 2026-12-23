@@ -10,3 +10,11 @@ repos:
         entry: scripts/public-safety-check.sh
         language: script
         pass_filenames: true
+      - id: pr-size
+        name: pr-size
+        entry: bin/pr-size
+        args: [local]
+        language: script
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true

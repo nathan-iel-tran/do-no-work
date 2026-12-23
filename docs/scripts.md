@@ -274,7 +274,7 @@ Test: `tests/ci_wait_test.sh`.
 
 ### `pr-size`
 
-Counts a PR's changed lines and fails over the limit (500). The CI check and the engineer's pre-PR check are this one script.
+Counts a PR's changed lines and fails over the limit (500 code lines, 1000 test lines). The CI check, the engineer's pre-PR check and the `pre-push` hook are this one script.
 
 | When it runs | CI, as [`pr-size`](config.md#pr-size) on every PR event; `team-dispatch` tells each engineer to run `pr-size local` before it opens a PR |
 |---|---|
@@ -285,9 +285,10 @@ Counts a PR's changed lines and fails over the limit (500). The CI check and the
 <summary>Details and examples</summary>
 
 - `pr-size event "$GITHUB_EVENT_PATH"` takes the PR number from the event payload and reads the file counts and labels from the API at run time, so a re-run after adding the label sees it. It counts `additions + deletions`, skipping `changelog.d/*`, `openspec/changes/*` and the `exclude` globs of [`.github/pr-size.conf`](config.md#pr-size) as it is at the PR's base commit, so a PR cannot loosen its own check.
-- `pr-size local [BASE]` counts `git diff -z BASE...HEAD` the same way (config at `BASE`), for a branch with no PR yet. `BASE` defaults to `origin/HEAD`.
+- `pr-size local [BASE]` counts `git diff -z BASE...HEAD` the same way (config at `BASE`), for a branch with no PR yet. `BASE` defaults to `origin/HEAD`. `.pre-commit-config.yaml` runs it at the `pre-push` stage (install with `pre-commit install --hook-type pre-push`), so an oversize branch or an uncountable diff (exit 2, for example no `origin/HEAD`) fails the push.
+- Lines in files matching a `test` glob (default `tests/*_test.sh`) are counted apart against `test_limit` (default 1000) and both totals are printed. Anything else under `tests/` (`*_lib.sh`, `*_fixture.sh`, `run-all.sh`) counts as code. The `large-pr` label lifts either cap.
 - Exit 0 within the limit or overridden by the `large-pr` label, 1 over it, 2 when the PR cannot be counted (API error, file list shorter than `changed_files`, unknown config key). An unreadable PR is never a pass.
-- Config keys: `limit N`, `label NAME`, `exclude GLOB`. A glob is a shell `case` pattern over the whole path, so `*` also matches `/`. `label` cannot be `REVIEWED`, `needs-human`, `ready`, `claimed:eng`, `question`, `epic` or `role:*` (any case): automation sets those.
+- Config keys: `limit N`, `test_limit N`, `test GLOB`, `label NAME`, `exclude GLOB`. A glob is a shell `case` pattern over the whole path, so `*` also matches `/`. `label` cannot be `REVIEWED`, `needs-human`, `ready`, `claimed:eng`, `question`, `epic` or `role:*` (any case): automation sets those.
 
 Test: `tests/pr_size_test.sh`.
 
