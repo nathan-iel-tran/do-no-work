@@ -213,18 +213,27 @@ prc() {
 }
 ctx_has() { case "$2" in *$3*) echo "ok   post-pr-create $1"; ;; *) echo "FAIL post-pr-create $1"; fail=1 ;; esac; }
 ctx_lacks() { case "$2" in *$3*) echo "FAIL post-pr-create $1"; fail=1 ;; *) echo "ok   post-pr-create $1" ;; esac; }
+label_after_pass() { local before="${2%%gh pr edit*}"; case "$before" in *"VERDICT: PASS"*) echo "ok   post-pr-create $1: label only after PASS" ;; *) echo "FAIL post-pr-create $1: label only after PASS"; fail=1 ;; esac; }
 out="$(prc "$tmp/ci")"
 ctx_has "ci: names claude-review" "$out" 'claude-review'
 ctx_has "ci: watch command with PR number" "$out" 'gh pr checks 42 --watch --interval 20'
 ctx_has "ci: merge command" "$out" 'gh pr merge 42 --squash --delete-branch'
-ctx_has "ci: forbids adding REVIEWED" "$out" 'ever add REVIEWED'
-ctx_has "ci: needs-human means stop and leave the merge to the user" "$out" 'needs-human label, stop'
-ctx_lacks "ci: no gh pr edit instruction" "$out" 'gh pr edit'
+ctx_has "ci: forbids adding REVIEWED to a PR without needs-human" "$out" 'ever add REVIEWED yourself to a PR without the needs-human label'
+ctx_has "ci: needs-human takes the independent-review path" "$out" 'needs-human label, spawn one independent reviewer'
+ctx_lacks "ci: needs-human no longer stops for the user" "$out" 'a human merges it'
+label_after_pass "ci" "$out"
+ctx_has "ci: needs-human label command present" "$out" 'gh pr edit 42 --add-label REVIEWED'
+ctx_has "ci: needs-human posts the review status first" "$out" 'review-pass <owner/repo> 42 <head> <verdict-file>'
 out="$(prc "$tmp/noci")"
 ctx_has "no ci: spawn reviewer" "$out" 'reviewer'
-ctx_has "no ci: leaves merge to user" "$out" 'to the user'
-ctx_lacks "no ci: no merge command" "$out" 'gh pr merge'
-ctx_lacks "no ci: no gh pr edit instruction" "$out" 'gh pr edit'
+ctx_lacks "no ci: no longer leaves merge to user" "$out" 'to the user'
+ctx_has "no ci: label after PASS on final head" "$out" 'VERDICT: PASS on the final head'
+ctx_has "no ci: label is its own call" "$out" 'gh pr edit 42 --add-label REVIEWED'
+ctx_has "no ci: merge pins the head" "$out" 'gh pr merge 42 --squash --match-head-commit <head>'
+ctx_has "no ci: never red, pending or blocked" "$out" 'Never merge red, pending or BLOCKed'
+ctx_has "no ci: agents never label or merge" "$out" 'Implementation agents never label or merge'
+ctx_has "no ci: do-no-work posts the review status first" "$out" 'review-pass <owner/repo> 42 <head> <verdict-file>'
+label_after_pass "no ci" "$out"
 prc_raw() {
   jq -n --arg d "$tmp/ci" --arg c "$1" --arg o "$2" '{cwd:$d,tool_input:{command:$c},tool_response:{stdout:$o}}' |
     bash "$HOOKS/post-pr-create.sh" 2>/dev/null
@@ -278,6 +287,11 @@ ctx_has "remote without review workflow: no CI review" "$out" 'no CI review'
 out="$(prc_remote "$tmp/plain-none" "$tmp/remote/.github/workflows" 1)"
 ctx_has "remote unreadable: review path unknown" "$out" 'review path is unknown'
 ctx_lacks "remote unreadable: not claimed as no CI review" "$out" 'no CI review'
+ctx_has "remote unreadable: CI path forbids self-label" "$out" 'never add REVIEWED yourself to a PR without the needs-human label'
+ctx_has "remote unreadable: posts the review status first" "$out" 'review-pass <owner/repo> 29 <head> <verdict-file>'
+ctx_has "remote unreadable: merge pins the head" "$out" '--match-head-commit <head>'
+ctx_has "remote unreadable: never red, pending or blocked" "$out" 'Never merge red, pending or BLOCKed'
+label_after_pass "remote unreadable" "$out"
 rc=0; jq -n --arg d "$tmp/plain-none" '{cwd:$d}' | bash "$HOOKS/post-pr-create.sh" >/dev/null 2>&1 || rc=$?
 if [ "$rc" = 0 ]; then echo "ok   post-pr-create exits 0 outside a repo"; else echo "FAIL post-pr-create rc=$rc"; fail=1; fi
 
