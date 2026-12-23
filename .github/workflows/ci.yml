@@ -29,20 +29,13 @@ jobs:
       - name: Keep temp files and package caches inside the job
         if: runner.environment == 'self-hosted'
         run: |
+          jobtmp="$(mktemp -d "$(getconf DARWIN_USER_TEMP_DIR)dnw-ci.XXXXXX")"
           {
-            echo "TMPDIR=$RUNNER_TEMP"
+            echo "TMPDIR=$jobtmp"
+            echo "DNW_JOB_TMP=$jobtmp"
             echo "npm_config_cache=$RUNNER_TEMP/npm-cache"
             echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache"
           } >> "$GITHUB_ENV"
-      - name: Runner facts (temporary)
-        run: |
-          echo "env=$RUNNER_ENVIRONMENT name=$RUNNER_NAME user=$(id -un) arch=$(uname -m) os=$(sw_vers -productVersion 2>/dev/null)"
-          echo "HOME=$HOME TMPDIR=${TMPDIR:-unset} LANG=${LANG:-unset} SHELL=${SHELL:-unset}"
-          echo "PATH=$PATH"
-          echo "ncpu=$(sysctl -n hw.ncpu 2>/dev/null || nproc) load=$(uptime | sed 's/.*load averages*: //')"
-          for t in bash uv node npm zstd tar gtimeout shellcheck gitleaks jq perl python3 git; do printf '%s=%s\n' "$t" "$(command -v "$t" || echo missing)"; done
-          bash --version | head -1
-          echo "npm_config_cache=${npm_config_cache:-unset} UV_CACHE_DIR=${UV_CACHE_DIR:-unset}"
       - name: Shell syntax
         run: for f in install.sh tests/*.sh bin/* claude/hooks/*.sh; do head -1 "$f" | grep -q bash && bash -n "$f"; done
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -66,6 +59,10 @@ jobs:
           JOBS: ${{ runner.environment == 'self-hosted' && '6' || matrix.os == 'macos-latest' && '4' || '' }}
       - name: Changelog fragments
         run: ./scripts/changelog.sh check
+      - name: Remove the job temp directory
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          if [ -n "${DNW_JOB_TMP:-}" ]; then rm -rf "$DNW_JOB_TMP"; fi
 
   public-safety:
     runs-on: ubuntu-latest

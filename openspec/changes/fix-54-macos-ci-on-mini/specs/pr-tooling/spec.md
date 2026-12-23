@@ -22,7 +22,7 @@
 ## ADDED Requirements
 
 ### Requirement: macOS test leg runner
-The `test` job of `.github/workflows/ci.yml` SHALL be named `test (<matrix.os>)`, so its two checks are exactly `test (ubuntu-latest)` and `test (macos-latest)`, the names branch protection requires. Its `macos-latest` entry SHALL run on `[self-hosted, macOS, ARM64, mini]` when the event is a push or when the pull request's head repository is the repository itself, and on `macos-latest` in every other case, including a fork and a head repository that cannot be read. Its `ubuntu-latest` entry SHALL run on `ubuntu-latest`. No other job SHALL use a self-hosted label. A step that needs `sudo` SHALL run on GitHub-hosted runners only. On a self-hosted runner a step SHALL point `TMPDIR`, the npm cache and the uv cache into `RUNNER_TEMP` before any test runs. The drive runtime cache key SHALL include `runner.environment` and `runner.arch`.
+The `test` job of `.github/workflows/ci.yml` SHALL be named `test (<matrix.os>)`, so its two checks are exactly `test (ubuntu-latest)` and `test (macos-latest)`, the names branch protection requires. Its `macos-latest` entry SHALL run on `[self-hosted, macOS, ARM64, mini]` when the event is a push or when the pull request's head repository is the repository itself, and on `macos-latest` in every other case, including a fork and a head repository that cannot be read. Its `ubuntu-latest` entry SHALL run on `ubuntu-latest`. No other job SHALL use a self-hosted label. A step that needs `sudo` SHALL run on GitHub-hosted runners only. On a self-hosted runner a step SHALL, before any test runs, set `TMPDIR` to a fresh directory in the user's per-user temp directory (never under `RUNNER_TEMP` or any home directory) and point the npm cache and the uv cache into `RUNNER_TEMP`, and a last step that runs even when the job failed or was cancelled SHALL remove that directory. The drive runtime cache key SHALL include `runner.environment` and `runner.arch`.
 
 #### Scenario: Push to main
 - **WHEN** the event is a push and the matrix entry is `macos-latest`
@@ -47,6 +47,10 @@ The `test` job of `.github/workflows/ci.yml` SHALL be named `test (<matrix.os>)`
 #### Scenario: Required check names
 - **WHEN** the two matrix entries are named
 - **THEN** the names are `test (ubuntu-latest)` and `test (macos-latest)`
+
+#### Scenario: Temp directory outside the runner's home
+- **WHEN** the macOS leg runs on the self-hosted runner
+- **THEN** `TMPDIR` is a directory under the per-user temp directory, not under `/Users/ci`, and is removed at the end of the job
 
 #### Scenario: Spotlight step is hosted only
 - **WHEN** the macOS leg runs on the self-hosted runner

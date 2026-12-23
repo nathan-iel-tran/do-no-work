@@ -25,9 +25,7 @@ step_index() { steps_of | awk -v RS='\036' -v pat="$1" 'index($0, pat) { print N
 setting() { job test | sed -n "s/^    $1: //p" | head -1; }
 expr_of() { sed -n 's/^.*[$]{{ \(.*\) }}.*$/\1/p' <<< "$1" | head -1; }
 
-# A small interpreter for the GitHub expressions the workflow uses: && and || return their
-# operands, a missing property is null, null is falsy, fromJSON parses.
-PY='
+EXPRESSION_INTERPRETER_PY='
 import json, sys
 
 class Null:
@@ -56,7 +54,7 @@ except Exception as e:
 if out is NULL: out = ""
 print(",".join(out) if isinstance(out, list) else out)
 '
-evaluate() { python3 -I -c "$PY" "$1" "$2"; }
+evaluate() { python3 -I -c "$EXPRESSION_INTERPRETER_PY" "$1" "$2"; }
 
 MINI='self-hosted,macOS,ARM64,mini'
 RUNS_ON="$(expr_of "$(setting runs-on)")"
@@ -108,7 +106,15 @@ ok "the Spotlight step is still there for hosted macOS" has 'sudo mdutil -a -i o
 echo "-- no state left on a self-hosted runner"
 ENV_STEP="$(step_with 'name: Keep temp files and package caches inside the job')"
 ok "a self-hosted-only step sets the job-local locations" has "if: runner.environment == 'self-hosted'" "$ENV_STEP"
-ok "TMPDIR is under RUNNER_TEMP" has 'TMPDIR=\$RUNNER_TEMP"' "$ENV_STEP"
+ok "the job gets its own temp directory in the per-user temp directory, as on a hosted runner" has 'jobtmp="\$\(mktemp -d "\$\(getconf DARWIN_USER_TEMP_DIR\)dnw-ci\.XXXXXX"\)"' "$ENV_STEP"
+ok "TMPDIR points at it" has 'TMPDIR=\$jobtmp"' "$ENV_STEP"
+ok "TMPDIR is not under RUNNER_TEMP, which is inside the runner user's home (team-security refuses a scratch directory there)" lacks 'TMPDIR=\$RUNNER_TEMP' "$ENV_STEP"
+ok "its path is exported for the cleanup step" has 'DNW_JOB_TMP=\$jobtmp"' "$ENV_STEP"
+CLEAN_STEP="$(step_with 'name: Remove the job temp directory')"
+ok "a final self-hosted step removes it even when the job failed or was cancelled" has "if: always\\(\\) && runner.environment == 'self-hosted'" "$CLEAN_STEP"
+ok "it removes only the directory this job made" has 'rm -rf "\$DNW_JOB_TMP"' "$CLEAN_STEP"
+ok "it never runs when DNW_JOB_TMP is unset" has '\[ -n "\$\{DNW_JOB_TMP:-\}" \]' "$CLEAN_STEP"
+ok "it is the last step" before "$(step_index 'name: Changelog fragments')" "$(step_index 'name: Remove the job temp directory')"
 ok "the npm cache is under RUNNER_TEMP" has 'npm_config_cache=\$RUNNER_TEMP/' "$ENV_STEP"
 ok "the uv cache is under RUNNER_TEMP" has 'UV_CACHE_DIR=\$RUNNER_TEMP/' "$ENV_STEP"
 ok "that step comes after setup-uv, so nothing setup-uv exports overrides it" before "$(step_index 'astral-sh/setup-uv')" "$(step_index 'name: Keep temp files')"
