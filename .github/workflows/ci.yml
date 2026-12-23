@@ -14,17 +14,26 @@ concurrency:
 
 jobs:
   test:
+    name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON('["self-hosted","macOS","ARM64","mini"]') || matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - name: Keep temp files and package caches inside the job
+        if: runner.environment == 'self-hosted'
+        run: |
+          {
+            echo "TMPDIR=$RUNNER_TEMP"
+            echo "npm_config_cache=$RUNNER_TEMP/npm-cache"
+            echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache"
+          } >> "$GITHUB_ENV"
       - name: Shell syntax
         run: for f in install.sh tests/*.sh bin/* claude/hooks/*.sh; do head -1 "$f" | grep -q bash && bash -n "$f"; done
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -34,18 +43,18 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/dnw-drive-runtime
-          key: dnw-drive-${{ runner.os }}-${{ hashFiles('drive/package-lock.json') }}
+          key: dnw-drive-${{ runner.os }}-${{ runner.arch }}-${{ runner.environment }}-${{ hashFiles('drive/package-lock.json') }}
       - name: Build drive runtime
         run: |
           echo "DNW_DRIVE_HOME=$RUNNER_TEMP/dnw-drive-runtime" >> "$GITHUB_ENV"
           DNW_DRIVE_HOME="$RUNNER_TEMP/dnw-drive-runtime" DNW_DRIVE_ENGINE=drive bin/dnw-drive setup
       - name: Stop Spotlight indexing
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && runner.environment == 'github-hosted'
         run: sudo mdutil -a -i off
       - name: Tests
         run: ./tests/run-all.sh
         env:
-          JOBS: ${{ matrix.os == 'macos-latest' && '4' || '' }}
+          JOBS: ${{ runner.environment == 'self-hosted' && '6' || matrix.os == 'macos-latest' && '4' || '' }}
       - name: Changelog fragments
         run: ./scripts/changelog.sh check
 

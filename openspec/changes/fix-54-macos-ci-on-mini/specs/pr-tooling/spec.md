@@ -1,0 +1,53 @@
+## MODIFIED Requirements
+
+### Requirement: Test discovery and CI
+`tests/run-all.sh` SHALL run every `tests/*_test.sh` plus the skill suites it lists, each with a timeout of `TEST_TIMEOUT` seconds (default 300), print a result table in suite order, and exit non-zero when any suite fails. It SHALL run at most `JOBS` suites at once (default: the online core count, else 4); each suite's output goes to its own log, and after the table the log of every failed suite is printed. `JOBS=1` SHALL run the suites one at a time with live output. `SUITE_DIR` (default `tests`) names the directory searched for `*_test.sh`. A suite whose required tool is missing, or that is Linux-only on another OS, SHALL be reported as skipped. `--list` SHALL print the suite names, `--only <glob>` SHALL run only suites whose name matches, and an unknown option SHALL exit 2. `.github/workflows/ci.yml` SHALL run on pull requests and pushes to `main`: the shell-syntax check, `tests/run-all.sh`, the public-safety check and the changelog check on `ubuntu-latest` and on macOS (on `macos-latest`, or on the owner's self-hosted runner as the requirement "macOS test leg runner" says); `install.ps1 -NoDeps` into a throwaway home on `windows-latest`; and gitleaks. Every job other than the macOS test leg SHALL run on a GitHub-hosted runner. It SHALL NOT name individual test files, so a new `tests/*_test.sh` runs without a workflow change.
+
+#### Scenario: New test is picked up
+- **WHEN** a file `tests/new_test.sh` is added
+- **THEN** `tests/run-all.sh --list` includes `new_test.sh` and `ci.yml` needs no change
+
+#### Scenario: Filtered run
+- **WHEN** the user runs `tests/run-all.sh --only 'ci_discovery*'`
+- **THEN** only that suite runs and the table lists it
+
+#### Scenario: Unknown option
+- **WHEN** the user runs `tests/run-all.sh --bogus`
+- **THEN** it prints `unknown option: --bogus` and exits 2
+
+#### Scenario: Suites run concurrently
+- **WHEN** four suites that each sleep one second run with `JOBS=4`
+- **THEN** the run finishes in well under four seconds and the table lists all four in order
+
+## ADDED Requirements
+
+### Requirement: macOS test leg runner
+The `test` job of `.github/workflows/ci.yml` SHALL be named `test (<matrix.os>)`, so its two checks are exactly `test (ubuntu-latest)` and `test (macos-latest)`, the names branch protection requires. Its `macos-latest` entry SHALL run on `[self-hosted, macOS, ARM64, mini]` when the event is a push or when the pull request's head repository is the repository itself, and on `macos-latest` in every other case, including a fork and a head repository that cannot be read. Its `ubuntu-latest` entry SHALL run on `ubuntu-latest`. No other job SHALL use a self-hosted label. A step that needs `sudo` SHALL run on GitHub-hosted runners only. On a self-hosted runner a step SHALL point `TMPDIR`, the npm cache and the uv cache into `RUNNER_TEMP` before any test runs. The drive runtime cache key SHALL include `runner.environment` and `runner.arch`.
+
+#### Scenario: Push to main
+- **WHEN** the event is a push and the matrix entry is `macos-latest`
+- **THEN** the job runs on `self-hosted, macOS, ARM64, mini`
+
+#### Scenario: Pull request from a branch of this repository
+- **WHEN** the event is a pull request whose head repository is this repository and the entry is `macos-latest`
+- **THEN** the job runs on `self-hosted, macOS, ARM64, mini`
+
+#### Scenario: Pull request from a fork
+- **WHEN** the event is a pull request whose head repository is another repository and the entry is `macos-latest`
+- **THEN** the job runs on `macos-latest`, and no step of that run reaches a self-hosted runner
+
+#### Scenario: Head repository unreadable
+- **WHEN** the event is a pull request with no head repository (a deleted fork)
+- **THEN** the job runs on `macos-latest`
+
+#### Scenario: Ubuntu leg
+- **WHEN** the matrix entry is `ubuntu-latest`, for any event
+- **THEN** the job runs on `ubuntu-latest`
+
+#### Scenario: Required check names
+- **WHEN** the two matrix entries are named
+- **THEN** the names are `test (ubuntu-latest)` and `test (macos-latest)`
+
+#### Scenario: Spotlight step is hosted only
+- **WHEN** the macOS leg runs on the self-hosted runner
+- **THEN** the `sudo mdutil` step is skipped

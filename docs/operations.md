@@ -250,7 +250,7 @@ JOBS=1 ./tests/run-all.sh           # serial, live output (default: one suite pe
 
 **What CI runs**
 
-- the tests on GitHub-hosted Ubuntu and macOS, plus the skill test suites and gitleaks
+- the tests on GitHub-hosted Ubuntu and on macOS (the owner's Mac Mini runner for pushes and same-repo PRs, hosted `macos-latest` for fork PRs), plus the skill test suites and gitleaks
 - `scripts/public-safety-check.sh`, also a pre-commit hook
 - a `windows` job: `install.ps1 -NoDeps` on `windows-latest` into a throwaway home, checking the hook and bin script landed
 

@@ -1,0 +1,129 @@
+#!/bin/bash
+set -uo pipefail
+
+cd "$(dirname "$0")/.." || exit 1
+WF="${WF:-.github/workflows/ci.yml}"
+failures=0
+
+ok() {
+  if "${@:2}"; then
+    echo "ok   - $1"
+  else
+    echo "FAIL - $1"
+    failures=$((failures + 1))
+  fi
+}
+
+has() { grep -qE -- "$1" <<< "$2"; }
+lacks() { ! has "$@"; }
+before() { [ -n "$1" ] && [ -n "$2" ] && [ "$1" -lt "$2" ]; }
+
+job() { awk -v head="  $1:" '$0 == head { on = 1; next } on && /^  [a-z][a-z-]*:/ { exit } on' "$WF"; }
+steps_of() { job test | awk '/^      - / { if (n) printf "%s\036", cur; cur = ""; n = 1 } n { cur = cur $0 "\n" } END { if (n) printf "%s\036", cur }'; }
+step_with() { steps_of | awk -v RS='\036' -v pat="$1" 'index($0, pat) { printf "%s", $0; exit }'; }
+step_index() { steps_of | awk -v RS='\036' -v pat="$1" 'index($0, pat) { print NR; exit }'; }
+setting() { job test | sed -n "s/^    $1: //p" | head -1; }
+expr_of() { sed -n 's/^.*[$]{{ \(.*\) }}.*$/\1/p' <<< "$1" | head -1; }
+
+# A small interpreter for the GitHub expressions the workflow uses: && and || return their
+# operands, a missing property is null, null is falsy, fromJSON parses.
+PY='
+import json, sys
+
+class Null:
+    def __getattr__(self, k): return NULL
+    def __bool__(self): return False
+    def __eq__(self, o): return o is NULL or o is None
+    def __ne__(self, o): return not self.__eq__(o)
+    def __hash__(self): return 0
+
+NULL = Null()
+
+class Ctx:
+    def __init__(self, d): self._d = d
+    def __getattr__(self, k):
+        v = self._d.get(k)
+        if v is None: return NULL
+        return Ctx(v) if isinstance(v, dict) else v
+
+env = {k: Ctx(v) for k, v in json.loads(sys.argv[2]).items()}
+env["fromJSON"] = json.loads
+env["__builtins__"] = {}
+try:
+    out = eval(sys.argv[1].replace("&&", " and ").replace("||", " or "), env)
+except Exception as e:
+    print("ERROR %s: %s" % (type(e).__name__, e)); sys.exit(0)
+if out is NULL: out = ""
+print(",".join(out) if isinstance(out, list) else out)
+'
+evaluate() { python3 -I -c "$PY" "$1" "$2"; }
+
+MINI='self-hosted,macOS,ARM64,mini'
+RUNS_ON="$(expr_of "$(setting runs-on)")"
+JOBS_EXPR="$(expr_of "$(step_with 'name: Tests' | sed -n 's/^ *JOBS: /JOBS: /p')")"
+
+runs_on() {
+  local os="$1" event="$2" head="$3" pr
+  case "$head" in
+    none) pr='{}' ;;
+    null) pr='{"pull_request":{"head":{"repo":null}}}' ;;
+    *) pr="{\"pull_request\":{\"head\":{\"repo\":{\"full_name\":\"$head\"}}}}" ;;
+  esac
+  evaluate "$RUNS_ON" "{\"github\":{\"event_name\":\"$event\",\"repository\":\"o/r\",\"event\":$pr},\"matrix\":{\"os\":\"$os\"}}"
+}
+
+jobs_value() {
+  evaluate "$JOBS_EXPR" "{\"matrix\":{\"os\":\"$1\"},\"runner\":{\"environment\":\"$2\"}}"
+}
+
+echo "-- check names"
+NAME="$(setting name)"
+names=""
+for os in $(job test | sed -n 's/^        os: \[\(.*\)\]$/\1/p' | tr -d ','); do
+  names="$names|$(sed "s/[\$]{{ matrix.os }}/$os/" <<< "$NAME")"
+done
+ok "the test job has an explicit name" test -n "$NAME"
+ok "the two checks are exactly test (ubuntu-latest) and test (macos-latest)" test "$names" = "|test (ubuntu-latest)|test (macos-latest)"
+
+echo "-- runs-on"
+ok "runs-on is an expression" test -n "$RUNS_ON"
+ok "push to main: macOS runs on the Mini" test "$(runs_on macos-latest push none)" = "$MINI"
+ok "same-repo pull request: macOS runs on the Mini" test "$(runs_on macos-latest pull_request o/r)" = "$MINI"
+ok "fork pull request: macOS stays hosted" test "$(runs_on macos-latest pull_request someone/r)" = "macos-latest"
+ok "pull request with no head repository (deleted fork): macOS stays hosted" test "$(runs_on macos-latest pull_request null)" = "macos-latest"
+ok "pull request with no head data at all: macOS stays hosted" test "$(runs_on macos-latest pull_request none)" = "macos-latest"
+ok "an event the workflow does not list: macOS stays hosted" test "$(runs_on macos-latest workflow_dispatch none)" = "macos-latest"
+ok "ubuntu on push" test "$(runs_on ubuntu-latest push none)" = "ubuntu-latest"
+ok "ubuntu on a same-repo pull request" test "$(runs_on ubuntu-latest pull_request o/r)" = "ubuntu-latest"
+ok "ubuntu on a fork pull request" test "$(runs_on ubuntu-latest pull_request someone/r)" = "ubuntu-latest"
+OTHERS="$(job public-safety; job windows; job gitleaks)"
+ok "no other job names a self-hosted label" lacks 'self-hosted' "$OTHERS"
+ok "the other jobs run on hosted runners" test "$(grep -c 'runs-on: \(ubuntu\|windows\)-latest' <<< "$OTHERS")" = 3
+
+echo "-- steps that cannot run on the Mini"
+SUDO_UNGUARDED="$(steps_of | awk -v RS='\036' '/sudo / && !/if: .*runner\.environment == .github-hosted./')"
+ok "every step that runs sudo is hosted-only" test -z "$SUDO_UNGUARDED"
+ok "the Spotlight step is still there for hosted macOS" has 'sudo mdutil -a -i off' "$(steps_of)"
+
+echo "-- no state left on a self-hosted runner"
+ENV_STEP="$(step_with 'name: Keep temp files and package caches inside the job')"
+ok "a self-hosted-only step sets the job-local locations" has "if: runner.environment == 'self-hosted'" "$ENV_STEP"
+ok "TMPDIR is under RUNNER_TEMP" has 'TMPDIR=\$RUNNER_TEMP"' "$ENV_STEP"
+ok "the npm cache is under RUNNER_TEMP" has 'npm_config_cache=\$RUNNER_TEMP/' "$ENV_STEP"
+ok "the uv cache is under RUNNER_TEMP" has 'UV_CACHE_DIR=\$RUNNER_TEMP/' "$ENV_STEP"
+ok "that step comes after setup-uv, so nothing setup-uv exports overrides it" before "$(step_index 'astral-sh/setup-uv')" "$(step_index 'name: Keep temp files')"
+ok "that step comes before the Tests step" before "$(step_index 'name: Keep temp files')" "$(step_index 'name: Tests')"
+CACHE_STEP="$(step_with 'name: Restore drive runtime')"
+ok "the drive runtime cache key is split by runner environment" has 'key: dnw-drive-.*runner\.environment' "$CACHE_STEP"
+ok "the drive runtime cache key is split by architecture" has 'key: dnw-drive-.*runner\.arch' "$CACHE_STEP"
+
+echo "-- JOBS"
+ok "Ubuntu leaves JOBS to the core count" test "$(jobs_value ubuntu-latest github-hosted)" = ""
+ok "hosted macOS runs 4 suites at once (3 cores)" test "$(jobs_value macos-latest github-hosted)" = "4"
+ok "the Mini runs 6 suites at once (10 cores shared with the owner's services)" test "$(jobs_value macos-latest self-hosted)" = "6"
+
+if [ "$failures" -ne 0 ]; then
+  echo "$failures check(s) failed"
+  exit 1
+fi
+echo "all ci workflow checks passed"

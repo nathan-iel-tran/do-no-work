@@ -39,7 +39,9 @@ context: |
               (not @playwright/test), tests with node:test. Packages are pinned exactly in
               drive/package-lock.json and installed outside the repo by `dnw-drive setup`
               (npm ci --ignore-scripts); no package is imported outside drive/src/runtime-deps.mjs.
-    CI:       GitHub-hosted runners only, because the repo is public: ubuntu-latest and macos-latest
+    CI:       GitHub-hosted runners, except the macOS test leg: for pushes and same-repo PRs it runs on
+              the owner's self-hosted Mac Mini runner (unprivileged ci user, no sudo), and fork PRs stay
+              on macos-latest so untrusted code never reaches it. ubuntu-latest and that macOS leg
               build the drive runtime (cached by drive/package-lock.json) and run the tests,
               windows-latest runs install.ps1 -NoDeps into a throwaway home, then dnw-drive setup and
               doctor, plus gitleaks.

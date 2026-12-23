@@ -1,0 +1,1 @@
+The macOS test leg runs on the owner's self-hosted Mac Mini runner for pushes and same-repo PRs (fork PRs stay on hosted `macos-latest`), with the required check names unchanged and no sudo step, temp file or package cache left on the Mini.
