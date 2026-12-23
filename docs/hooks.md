@@ -569,7 +569,8 @@ The repo comes from the PR URL, not the hook cwd. Local workflows are used when 
 **Otherwise:**
 
 - Spawn one independent reviewer agent on the final head.
-- On `VERDICT: PASS` with every check green, add `REVIEWED` with `gh pr edit <N>` in one call.
+- On `VERDICT: PASS` with every check green, save the verdict to a file. In do-no-work, run `review-pass <owner/repo> <N> <head> <verdict-file>` to post the `independent-review` status the gate needs.
+- Then add `REVIEWED` with `gh pr edit <N>` in one call.
 - Then merge in a separate call with `gh pr merge <N> --squash --match-head-commit <head>`.
 - Never merge red, pending or BLOCKed. A push after the review needs a re-review. Implementation agents never label or merge.
 

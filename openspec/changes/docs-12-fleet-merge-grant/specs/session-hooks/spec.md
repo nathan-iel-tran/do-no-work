@@ -15,6 +15,7 @@ The `post-pr-create` PostToolUse hook SHALL tell the session how a new PR gets r
 #### Scenario: No CI review
 - **WHEN** the workflows are readable and none reference `claude-review`
 - **THEN** the context tells the session to spawn one reviewer agent on the final head
+- **AND** on PASS with every check green, in do-no-work it first runs `review-pass` to post the `independent-review` status
 - **AND** on PASS with every check green, it adds `REVIEWED` and merges in separate calls with `--match-head-commit`
 - **AND** it never merges a PR that is red, pending or BLOCKed
 
