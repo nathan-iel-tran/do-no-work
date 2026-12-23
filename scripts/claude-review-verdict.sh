@@ -262,6 +262,10 @@ second_handoff_failed() {
   fail "second-check hand-off failed, labelled needs-human"
 }
 
+policy_hold_only() {
+  printf '%s' "$LEDGER" | jq -e '[.outcome.reasons[].code] | all(. == "t2" or . == "review_config" or . == "human_floor")' > /dev/null
+}
+
 apply_labels() {
   local decision
   decision=$(printf '%s' "$LEDGER" | jq -r '.outcome.decision')
@@ -282,6 +286,11 @@ apply_labels() {
     return 0
   fi
   mark_needs_human "$PR_STATE"
+  if policy_hold_only; then
+    FINISHED=1
+    echo "Held ${REPO}#${PR} for a human, labelled needs-human: $(printf '%s' "$LEDGER" | jq -r '[.outcome.reasons[].code] | join(", ")')"
+    return 0
+  fi
   fail "not auto-approved, labelled needs-human: $(printf '%s' "$LEDGER" | jq -r '[.outcome.reasons[].code] | join(", ")')"
 }
 
