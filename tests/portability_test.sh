@@ -28,7 +28,7 @@ else
 fi
 scan "no grep -P in scripts, hooks or the settings example (BSD grep lacks it)" 'grep +-[a-zA-Z]*P'
 scan "no string compare on wc -l (BSD wc pads)" '"\$\(wc -l[^)]*\)" *!?= '
-scan "no escaped quotes inside \${var:-default} (bash 3.2 keeps the backslashes)" '\$\{[A-Za-z_]+:-[^}]*\\"'
+scan "no escaped quotes inside \${var:-default} (bash 3.2 keeps the backslashes)" '\$\{[A-Za-z_0-9]+:-[^}]*\\"'
 scan "no case statement inside \$( ) (bash 3.2 reads the pattern's ) as the end of the substitution)" '\$\( *case '
 TAR_PIPE='(^|[^|])\|[^|]*(^|[[:space:](])tar +(([^|]* )?-[a-zA-Z]*x[a-zA-Z]*|[a-zA-Z]*x[a-zA-Z]*)( |$|\))'
 tar_pipe_fixture() {

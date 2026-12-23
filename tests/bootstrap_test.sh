@@ -13,7 +13,7 @@ if [[ "$*" == *"--input -"* ]]; then cat >> "$GH_BODY"; echo >> "$GH_BODY"; fi
 case "$*" in
   *"-X "*) echo '{}' ;;
   *"/rulesets") echo "${FAKE_RULESETS:-[]}" ;;
-  *"/rulesets/77") echo "${FAKE_RULESET_77:-{\"rules\":[]\}}" ;;
+  *"/rulesets/77") if [ -n "${FAKE_RULESET_77:-}" ]; then echo "$FAKE_RULESET_77"; else echo '{"rules":[]}'; fi ;;
   *"/labels?"*) echo "${FAKE_LABELS:-[]}" ;;
   *"contents/.github/workflows/"*) cat "$FAKE_WORKFLOW" ;;
   *"contents/.github/workflows") echo '[{"name":"ci.yml"},{"name":"README.md"}]' ;;
