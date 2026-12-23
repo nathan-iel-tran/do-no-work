@@ -12,6 +12,7 @@
 
 - [x] 3.1 `docs/config.md` `pr-size` section; `changelog.d/fix-59.md`
 
-## 4. Follow-ups (owner decision)
+## 4. Real check name
 
-- [ ] 4.1 Move the `pr-size` work into a called workflow so a skipped label event cannot replace an earlier failing `pr-size` result (renames the check to `pr-size / check`)
+- [x] 4.1 Test first: a failing real check followed by a skipped caller run still makes `gate-self-merge.sh` ask (failed on the single-job `pr-size.yml`)
+- [x] 4.2 `pr-size` work moved into `pr-size-check.yml` (real check `pr-size / check`); `human_floor`, policy test, `CLAUDE.md`, `docs/config.md`, `docs/scripts.md` and `docs/team.md` updated

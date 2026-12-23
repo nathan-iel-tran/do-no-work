@@ -84,6 +84,52 @@ ok "an unlabel of a non-override label is in a different group from a push" test
 ok "the override label shares the push group" test "$(eval_at "$GROUP" labeled large-pr)" = "$sync_group"
 ok "the group is per PR" test "$(python3 -I -c "$EVAL_PY" "$GROUP" synchronize "" 8)" != "$sync_group"
 
+first_job() { awk '/^jobs:/ { on = 1; next } on && /^  [a-z][a-z-]*:$/ { sub(/^  /, ""); sub(/:$/, ""); print; exit }' "$1"; }
+uses_of() { sed -n 's/^    uses: //p' "$1" | head -1; }
+
+real_check_name() {
+  local wf="$1" caller uses called
+  caller="$(first_job "$wf")"
+  uses="$(uses_of "$wf")"
+  case "$uses" in
+    ./*) called="$(first_job "${uses#./}")" ;;
+    "") printf '%s' "$caller"; return ;;
+    *) called="check" ;;
+  esac
+  printf '%s / %s' "$caller" "$called"
+}
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/bin"
+cat > "$TMP/bin/gh" <<'FAKE'
+#!/bin/bash
+case "$1 $2" in
+  "pr view") cat "$FAKE_ROLLUP" ;;
+  *) exit 1 ;;
+esac
+FAKE
+chmod +x "$TMP/bin/gh"
+
+gate_decision() {
+  local real="$1" skipped="$2"
+  jq -nc --arg real "$real" --arg skipped "$skipped" '{labels: [{name: "REVIEWED"}], headRefOid: "0000000000000000000000000000000000000000", statusCheckRollup: [
+    {name: $real, conclusion: "FAILURE", status: "COMPLETED", startedAt: "2026-12-23T09:12:26Z", workflowName: "w", detailsUrl: "https://github.com/o/r/actions/runs/1/job/1"},
+    {name: $skipped, conclusion: "SKIPPED", status: "COMPLETED", startedAt: "2026-12-23T09:24:33Z", workflowName: "w", detailsUrl: "https://github.com/o/r/actions/runs/2/job/2"}]}' > "$TMP/rollup.json"
+  jq -nc '{tool_input: {command: "gh pr merge 5 -R o/r"}, cwd: "/tmp"}' |
+    PATH="$TMP/bin:$PATH" FAKE_ROLLUP="$TMP/rollup.json" CLAUDE_GUARD_LOG=/dev/null bash claude/hooks/gate-self-merge.sh |
+    jq -r '.hookSpecificOutput.permissionDecision // "none"'
+}
+
+echo "-- a skipped label event cannot replace a failing result"
+for wf in pr-size comment-check; do
+  file=".github/workflows/$wf.yml"
+  real="$(real_check_name "$file")"
+  skipped="$(first_job "$file")"
+  ok "$wf: the real check ($real) is not named like the skippable job ($skipped)" test "$real" != "$skipped"
+  ok "$wf: a failing $real followed by a skipped $skipped still blocks the merge gate" test "$(gate_decision "$real" "$skipped")" = ask
+done
+
 echo "-- review.yml"
 ok "review.yml does not trigger on label events" test -z "$(grep -E '^    types:.*labeled' .github/workflows/review.yml)"
 

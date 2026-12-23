@@ -1,1 +1,1 @@
-`pr-size` and Comment check rerun on a label event only for their own override label (`large-pr`, `comments-ok`), so adding `REVIEWED` no longer leaves two pending checks that stop the merge gate
+`pr-size` and Comment check rerun on a label event only for their own override label (`large-pr`, `comments-ok`), so adding `REVIEWED` no longer leaves two pending checks that stop the merge gate; the size check is now reported as `pr-size / check` so a skipped run cannot replace a failing result

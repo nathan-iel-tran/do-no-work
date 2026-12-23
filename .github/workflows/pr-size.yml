@@ -15,15 +15,4 @@ concurrency:
 jobs:
   pr-size:
     if: ${{ !contains(fromJSON('["labeled","unlabeled"]'), github.event.action) || github.event.label.name == 'large-pr' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: bin/pr-size
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - name: PR size
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bin/pr-size event "$GITHUB_EVENT_PATH"
+    uses: ./.github/workflows/pr-size-check.yml

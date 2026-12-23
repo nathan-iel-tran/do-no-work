@@ -40,13 +40,13 @@ Fails a PR over 500 changed lines, so review happens on pieces a person can read
 | When it runs | Pull requests opened, synchronize, reopened, labeled, unlabeled |
 |---|---|
 | **Disable** | Delete the workflow |
-| **Source** | [`.github/workflows/pr-size.yml`](../.github/workflows/pr-size.yml), [`.github/pr-size.conf`](../.github/pr-size.conf) |
+| **Source** | [`.github/workflows/pr-size.yml`](../.github/workflows/pr-size.yml), [`.github/workflows/pr-size-check.yml`](../.github/workflows/pr-size-check.yml), [`.github/pr-size.conf`](../.github/pr-size.conf) |
 
 <details>
 <summary>Details and examples</summary>
 
 - Runs [`bin/pr-size`](scripts.md#pr-size) on `ubuntu-latest` (a few seconds). A separate workflow, not a `ci` job, so adding the label re-runs only this check and never the macOS tests.
-- The `large-pr` label overrides the limit; the check prints the count and how to override either way. Only adding or removing `large-pr` reruns the check; any other label (`REVIEWED`, `needs-human`) skips the job, so it is never pending. The Comment check workflow does the same for `comments-ok`. A skipped `pr-size` run is the latest `pr-size` result and the merge gate reads it as passing.
+- The `large-pr` label overrides the limit; the check prints the count and how to override either way. Only adding or removing `large-pr` reruns the check; any other label (`REVIEWED`, `needs-human`) skips the job, so it is never pending. The Comment check workflow does the same for `comments-ok`. The real check is `pr-size / check`: `pr-size.yml` is a thin caller job named `pr-size` that calls `pr-size-check.yml`, so a skipped caller run is a separate check and never replaces an earlier failing `pr-size / check` result in the merge gate.
 - `.github/pr-size.conf` holds `limit`, `label` and one `exclude <glob>` per line for generated files and fixtures. `changelog.d/*` and `openspec/changes/*` are always excluded. The check reads it at the PR's base commit and the file is on the review policy's `human_floor` with the workflow and `bin/pr-size`, so a PR cannot widen its own limit and an edit to any of them needs a human.
 
 </details>
