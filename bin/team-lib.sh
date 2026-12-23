@@ -515,6 +515,16 @@ team_lock_release() {
   rm -rf "$lock"
 }
 
+team_spawn_detached() {
+  local log="$1"
+  shift
+  command -v perl >/dev/null 2>&1 || {
+    echo "team: perl is needed to start a detached run and was not found" >&2
+    return 1
+  }
+  perl -MPOSIX -e 'my $log = shift; POSIX::setsid() != -1 or die "team: setsid: $!\n"; open(my $in, "<", "/dev/null") or die "team: /dev/null: $!\n"; open(my $out, ">>", $log) or die "team: $log: $!\n"; defined(my $pid = fork) or die "team: fork: $!\n"; exit 0 if $pid; $SIG{HUP} = "IGNORE"; open(STDIN, "<&", $in) and open(STDOUT, ">&", $out) and open(STDERR, ">&", $out) or die "team: redirect: $!\n"; exec @ARGV or die "team: exec $ARGV[0]: $!\n"' -- "$log" "$@"
+}
+
 team_fence() {
   local hex
   if [ -n "${TEAM_FENCE:-}" ]; then

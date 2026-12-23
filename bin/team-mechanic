@@ -820,7 +820,7 @@ cleanup() {
 }
 
 spawn_detached() {
-  local out starter="" args
+  local out args
   lock_check
   out="$(team_state_dir)/mechanic/detached.out"
   mkdir -p "$(dirname "$out")" || exit 1
@@ -828,12 +828,10 @@ spawn_detached() {
     build) args=(build --name "$ROLE" "$DESCRIPTION") ;;
     *) args=(repair "$TARGET") ;;
   esac
-  command -v setsid >/dev/null 2>&1 && starter=setsid
-  (
-    cd / || exit 1
-    # shellcheck disable=SC2086 # the starter is empty or one word
-    TEAM_MECHANIC_NOTIFY=1 nohup $starter env -u CLAUDECODE "$SELF" "${args[@]}" >>"$out" 2>&1 </dev/null &
-  )
+  (cd / && team_spawn_detached "$out" env -u CLAUDECODE TEAM_MECHANIC_NOTIFY=1 "$SELF" "${args[@]}") || {
+    echo "team-mechanic: could not start the $MODE run in the background (the reason is above)" >&2
+    exit 1
+  }
   echo "team-mechanic: started $MODE in the background; the owner gets a DM when it ends (log $out)"
   exit 0
 }
