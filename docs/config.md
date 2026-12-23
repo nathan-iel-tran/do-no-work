@@ -87,7 +87,7 @@ Findings are `{path, start_line, end_line, category, severity, trigger, rule_quo
 | `REVIEWED` | Applied by the script only; removed on every push |
 | `needs-human` | Not auto-approved; created on first use, removed on every push |
 
-- Only an applied `REVIEWED` exits 0. A `needs-human` outcome exits 1, so `claude-review / review` is red for T2 PRs and large diffs; a human merges those.
+- An applied `REVIEWED` exits 0, and so does a `needs-human` outcome caused only by policy (T2, review-config change, human-floor file): `claude-review / review` is green and a human merges. Findings, coverage gaps, large diffs and errors exit 1, so a red check is always a real problem.
 - The comment shows the outcome, tier, coverage (`41/43 files covered, 12 read; 2 skipped: lockfile, fixture`), reasons, findings and findings outside the diff, with model text in code spans.
 - `ledger.json` records per file `path`, `tier`, `lines_changed`, `status` (`skipped`, `diff_seen`, `read`, `unseen`), plus findings and a summary.
 

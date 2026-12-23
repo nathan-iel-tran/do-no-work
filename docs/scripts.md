@@ -247,6 +247,27 @@ Needs the `claude-notify` env file for DMs. Test: `tests/apply_test.sh`.
 
 </details>
 
+### `review-pass`
+
+Records an independent reviewer PASS on a PR's head commit so `gate-self-merge` can allow a do-no-work merge.
+
+| When it runs | By hand, after an independent reviewer agent passes the final head |
+|---|---|
+| **Disable** | Don't run it; the gate then asks as before |
+| **Source** | [`bin/review-pass`](../bin/review-pass) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `review-pass <owner/repo> <pr> <sha> <verdict-file>`; `<sha>` is the full 40-character head.
+- Refuses (exit 1, posts nothing) unless the file's last line starting `VERDICT` is exactly `VERDICT: PASS` and `<sha>` is the PR's current head. Bad usage or a failed `gh` call exits 2.
+- Posts the verdict file as a PR comment, then a `success` commit status `independent-review` on `<sha>`. It never posts a failure; a missing status means unreviewed.
+- Merge afterwards: add `REVIEWED`, then `gh pr merge <pr> -R <repo> --squash --match-head-commit <sha>`; the gate asks without `--match-head-commit`. The status is accepted only when your own `gh` login created it, and `autonomy-gate` asks on a hand-posted `gh api .../statuses/` write (a tripwire, not a boundary). See [Operations](operations.md).
+
+Test: `tests/review_pass_test.sh`.
+
+</details>
+
 ### `ci-wait`
 
 Blocks until a PR's checks finish, and exits 1 on any failure.
@@ -261,6 +282,7 @@ Blocks until a PR's checks finish, and exits 1 on any failure.
 
 - Polls and prints each result: `ci-wait 42 -R owner/repo` prints `test (ubuntu-latest): success` and so on.
 - Exit 0 only if all passed (success, skipped, neutral). Exit 1 on failure, timeout or no checks. Exit 2 on bad usage.
+- A foreground Bash call is capped at 10 minutes, below the 1200 s default: run `ci-wait <PR>` with `run_in_background`, or `CI_WAIT_TIMEOUT=570 ci-wait <PR>` in the foreground.
 
 | Env | Default |
 |---|---|
@@ -923,7 +945,7 @@ Computes the review outcome in code and applies `REVIEWED` or `needs-human`. The
 - `REVIEWED` only when the tier is not T2, no in-diff finding is `important`, the ledger is complete, the diff is under the cap and the PR leaves the review workflow, scripts and policy alone. Otherwise it removes `REVIEWED`, creates and applies `needs-human`, and lists every reason in the comment.
 - Reads `GH_TOKEN` once and hands it only to `gh`; every `git` call runs with fsmonitor, hooks, attributes file and external diff neutralised.
 - Fails closed with `needs-human` and exit 1 on a malformed or missing result, a failed model job, an unreadable policy, missing or malformed execution facts, or an unexpected error. A PR head that moved, a base branch that changed since the run started, or a PR that cannot be read, is a `needs-human` outcome in the comment and ledger, but the labels are left alone and it exits 1. Model text in the comment cannot forge the hidden marker.
-- Exit 0 only when `REVIEWED` was applied.
+- Exit 0 when `REVIEWED` was applied, and when `needs-human` was applied only for policy holds (every reason is T2, a review-config change or a human-floor file): those are policy, not failures, and never get `REVIEWED`. Any other reason (an important finding, an error, a coverage gap, the size cap, a failed hand-off) exits 1.
 - Env: `REPO`, `PR`, `EXPECTED_SHA`, `BASE_REV`, `POLICY_REV`, `EXPECTED_BASE_REF`, `STRUCTURED_OUTPUT_FILE`, `EXECUTION_FACTS_FILE`, `REVIEW_JOB_RESULT`, `POLICY_PATH`, `LEDGER_OUT`. `GH` overrides the gh binary for tests.
 - Tests: `tests/claude_review_verdict_test.sh` (end to end), `claude_review_policy_test.sh`, `claude_review_ledger_test.sh`, `claude_review_outcome_test.sh`, `claude_review_workflow_test.sh`, `claude_review_prompt_test.sh`.
 

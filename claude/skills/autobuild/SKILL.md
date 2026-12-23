@@ -68,8 +68,8 @@ candidate if a maintained tool already does it, and put the sources in each agen
 PR's `## Why`.
 
 Pick **at most 3** features, independent enough to build in parallel. For each one, write one line
-on what it does, one on why it matters to the user, and the files it touches. Prefer features that
-touch different modules. Two features in the same formatter mean rebase pain, not a blocker.
+on what it does, one on why it matters to the user, and the files it touches. Never pick two features that
+touch the same files to run in parallel: split them, serialise them or drop one.
 Tell the user the picks in about four lines, then go. Don't wait for approval unless they asked
 to approve.
 
@@ -97,58 +97,56 @@ self-contained and include:
   data is shown as unknown, never invented). Name the files to read first for style, plus one
   existing `openspec/changes/<id>/` as the format reference.
 - The repo rules, verbatim:
-  1. OpenSpec change first; `openspec validate <id> --strict` clean before code; tick tasks;
-     re-validate before the PR.
-  2. TDD with behaviour tests; functions of 50 lines or fewer, complexity 10 or less, no swallowed errors, default no comments.
+  1. Write the plan, then implement test-first. An independent subagent checks the plan before any code;
+     boundary work (`bin/team-*`, hooks, agent cards, install) also gets an independent review of the
+     design or spec first. OpenSpec change first; `openspec validate <id> --strict` clean before code;
+     tick tasks; re-validate before the PR.
+  2. Behaviour tests; functions of 50 lines or fewer, complexity 10 or less, no swallowed errors, default no comments.
      Use the professional instrument the Scout spec named (a real database/model/tool where that is what an expert reaches for, not a markdown-table stand-in), and hit the unreasonable target it set rather than an easy one.
-  3. Lint, format check and the full test suite green (the repo's commands from REPOS.md).
-  4. CHANGELOG line (or `changelog.d/<id>.md` fragment) with the assigned ID, TODO follow-ups, README for new commands or config.
-  5. Commit `[NO-TICKET] feat: ...` with no co-author or footer. Push, and open the PR with the fleet template
-     sections `## What` `## Why` `## Proof` (pasted output) `## Risk + rollback`
-     `## Checklist`. Proof is raw, never paraphrased: for every tool the summary line names, paste
-     `$ <command>`, its full output and `(exit N)`; the summary claims only what that output shows,
+  3. CHANGELOG line (or `changelog.d/<id>.md` fragment) with the assigned ID, TODO follow-ups, README for new commands or config.
+  4. Commit `[NO-TICKET] feat: ...` with no co-author or footer.
+  5. Before pushing, in parallel: the targeted suites and lint (commands from REPOS.md), `pr-size local`, and one
+     independent `reviewer` agent on the local diff (the diff and the feature's `## Outcome`, never your own
+     conclusion). Fix what they find and rerun. Push only after the review passes.
+  6. Open the PR with the fleet template sections `## What` `## Why` `## Proof` (pasted output)
+     `## Risk + rollback` `## Checklist`. Proof is raw, never paraphrased: for every tool the summary names,
+     paste `$ <command>`, its full output and `(exit N)`; the summary claims only what that output shows,
      and notes counts that differ under root (CI runs as root). Resolve tool paths first
      (`~/go/bin` for golangci-lint). The CI reviewer blocks on any mismatch (the-factory #197, 7 Dec 2026).
-  6. Never rm, push main, merge or label. Don't hit live or external services. A read-only run
+  7. Wait for CI in the background: `ci-wait <PR>` with `run_in_background`, or `CI_WAIT_TIMEOUT=570 ci-wait <PR>`
+     in the foreground (a foreground Bash call is capped at 10 minutes). Fix and push until every required
+     check is green. Merge origin/main in when main moves.
+  8. Never rm, push main, merge or label. Don't hit live or external services. A read-only run
      against a *copy* of real state is fine and makes the best Proof.
-- What to report: PR number, test count, example output, what's left open.
+- Loop until done. Report once, at the end: PR number, head SHA, test count, example output, what's left open.
+  Report early only if blocked on the user or a hard rule, or 3 rounds fail on the same check.
 
 While they run, don't touch their files. Report the launch in a few lines.
 
-## 4. Review and merge (you, one PR at a time)
+## 4. Final review and merge (you, one PR at a time)
 
-The post-create review hook skips PRs opened by sub-agents, so you are the reviewer.
-
-For each PR, in merge order (smallest blast radius first):
-1. Read the diff: `git diff origin/main --stat`, then the core module. Check for:
-   - spec scope creep
-   - hidden fallbacks
-   - invented data
-   - swallowed errors
-   - output that looks wrong. Example: a snippet cut mid-word in the agent's own example is a real bug, so fix it.
-
-   Fix small issues yourself in that worktree, then commit and push.
-   Before reviewing, run `git status --short` in the worktree: agents leave uncommitted edits
-   (twice so far: TODO items ticked that were still open). Inspect and discard them; never let
-   a later `commit -a` sweep them in.
-
-   **Outside judge (don't let the builder grade itself).** The builder wrote its own Proof, so
-   before you label, spawn one independent `reviewer` agent per PR. Give it the diff and the
-   feature's acceptance (the `## Outcome` it was meant to move), never the builder's own
-   conclusion. Act on real bugs it finds; a disagreement you can't resolve from the diff goes in
-   the report, not a quiet merge. Skip the judge only for a docs-only or baseline PR.
-2. CI: to track every PR across repos at once, run `fleet watch --head '<branch-glob>'` and take merge candidates from `fleet ready` (needs a repo list: `--repos` or `fleet.txt`). Per PR, wait about 25 s after a push before `gh pr checks <N> -R <repo> --watch --interval 15`.
-   Checks show "no checks reported" right after a push. Red means fix, never merge.
-3. The `claude-review` CI check applies `REVIEWED` when it passes; never add the label yourself
+The post-create review hook skips PRs opened by sub-agents, so you gate them. Never run two PRs that
+touch the same files at once. For each finished PR, in merge order (smallest blast radius first):
+1. Run `git status --short` in the worktree: agents leave uncommitted edits. Inspect and discard them;
+   never let a later `commit -a` sweep them in.
+2. Final-head independent review: spawn one `reviewer` agent on the PR's head diff and the feature's
+   acceptance (the `## Outcome`), never the builder's conclusion. Check for spec scope creep, hidden
+   fallbacks, invented data, swallowed errors, output that looks wrong. Fix small issues in that worktree and
+   push; a disagreement you can't resolve from the diff goes in the report, not a quiet merge. Skip the judge
+   only for a docs-only or baseline PR, except in do-no-work, where every PR gets a final-head reviewer
+   because the gate needs the status.
+3. In do-no-work, once feat-59 lands, run `review-pass <owner/repo> <pr> <full-head-sha> <verdict-file>`
+   (on PATH). The verdict file is the reviewer agent's own output, verbatim: the main session never writes
+   or edits a verdict.
+4. Confirm CI is green on that head (`gh pr checks <N> -R <repo>`; `fleet ready` tracks many PRs). Red means fix, never merge.
+5. The `claude-review` CI check applies `REVIEWED` when it passes; never add the label yourself
    (a repo with a standing self-label grant in `~/CLAUDE.md` is the only exception). Once the
    label is on and every check is green, merge with one literal PR number:
-   `gh pr merge <N> -R <repo> --squash --delete-branch`. A `claude-review` finding is a red check:
-   fix and push. A `needs-human` label (T2 paths, a diff over the cap, files the reviewer did not
-   open) means a human merges: report the PR and move on, never wait for `REVIEWED`.
-4. Rebase the next PR onto the new main:
-   - Resolve CHANGELOG, README and TODO conflicts by keeping both sides.
-   - Resolve code conflicts by combining both features, never by dropping one.
-   - Re-run the full suite, force-push with `--force-with-lease`, and wait for CI again.
+   `gh pr merge <N> -R <repo> --squash --delete-branch`, then run `dnw-apply` where the repo's grant says so.
+   A `claude-review` finding is a red check: fix and push. A `needs-human` label (T2 paths, a diff over
+   the cap, files the reviewer did not open) means a human merges: report the PR and move on.
+6. Next PR: merge the new origin/main in, keep both sides of CHANGELOG/README/TODO conflicts, combine code
+   conflicts, rerun the suites, push, and wait for CI again.
 
 If the user interrupts or rejects a tool call, stop the loop. Report state as PRs, CI and
 what's next, then wait.
