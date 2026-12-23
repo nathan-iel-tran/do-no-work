@@ -2,6 +2,7 @@ name: ci
 
 on:
   pull_request:
+  merge_group:
   push:
     branches: [main]
 
@@ -54,9 +55,16 @@ jobs:
         if: runner.os == 'macOS' && runner.environment == 'github-hosted'
         run: sudo mdutil -a -i off
       - name: Tests
+        if: runner.os != 'Linux'
         run: ./tests/run-all.sh
         env:
           JOBS: ${{ runner.environment == 'self-hosted' && '6' || matrix.os == 'macos-latest' && '4' || '' }}
+      - name: Tests without a terminal
+        if: runner.os == 'Linux'
+        run: |
+          real="$(mktemp -d "$RUNNER_TEMP/real.XXXXXX")"
+          ln -s "$real" "$RUNNER_TEMP/tmplink"
+          TMPDIR="$RUNNER_TEMP/tmplink/" setsid -w ./tests/run-all.sh </dev/null
       - name: Changelog fragments
         run: ./scripts/changelog.sh check
       - name: Remove the job temp directory
@@ -74,7 +82,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.sha }}
           path: base
           sparse-checkout: scripts/public-safety-check.sh
           sparse-checkout-cone-mode: false
