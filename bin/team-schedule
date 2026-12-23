@@ -465,13 +465,11 @@ status_cron() {
   echo "cron is not managed by team-schedule; see 'crontab -l' for the do-no-work team lines"
 }
 
-now_epoch() { date +%s; }
-
 next_aligned() {
   local period="$1" offset="$2" hh mm ss now sod rem
   IFS=: read -r hh mm ss < <(date +%H:%M:%S)
   sod=$((10#$hh * 3600 + 10#$mm * 60 + 10#$ss))
-  now="$(now_epoch)"
+  now="$(date +%s)"
   rem=$(((sod - offset) % period))
   [ "$rem" -ge 0 ] || rem=$((rem + period))
   printf '%s\n' "$((now + period - rem))"
@@ -497,8 +495,6 @@ finish_next() {
   emit_next "$1" "$2" "$3" "$4"
 }
 
-iso_or_empty() { if [ -n "$1" ]; then epoch_iso "$1"; fi; }
-
 next_systemd() {
   local out d="" l="" dwhy="dnw-team-dispatch.timer has no next run" lwhy="dnw-team-librarian.timer has no next run"
   need_cmd systemctl || return 1
@@ -512,7 +508,9 @@ next_systemd() {
   }
   d="$(timer_next "$out" dnw-team-dispatch.timer)" || return 1
   l="$(timer_next "$out" dnw-team-librarian.timer)" || return 1
-  finish_next "$(iso_or_empty "$d")" "$(iso_or_empty "$l")" "$dwhy" "$lwhy"
+  [ -z "$d" ] || d="$(epoch_iso "$d")"
+  [ -z "$l" ] || l="$(epoch_iso "$l")"
+  finish_next "$d" "$l" "$dwhy" "$lwhy"
 }
 
 timer_next() {

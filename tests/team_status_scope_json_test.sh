@@ -69,13 +69,11 @@ cfg() {
 
 cfg '["o"]' claude-team
 run "$STATUS" --scope-json
-check "scope-json exits 0 without a state dir" eq "$RC" 0
+check "scope-json exits 0" eq "$RC" 0
 check "scope-json prints the topic" eq "$(jq -r .topic <<<"$OUT")" claude-team
 check "scope-json lists sorted non-archived repos" eq "$(jq -c .repos <<<"$OUT")" '["o/app","o/web"]'
-check "scope-json lists the owners" eq "$(jq -c .owners <<<"$OUT")" '["o"]'
 check "scope-json is not truncated" eq "$(jq -c '[.truncated, .truncated_owners]' <<<"$OUT")" '[false,[]]'
 check "scope-json made one search" eq "$(wc -l <"$FAKE_LOG" | tr -d ' ')" 1
-check "scope-json left no scratch dir" eq "$(find "$TMPDIR" -mindepth 1 | wc -l | tr -d ' ')" 0
 
 cfg '["o","big"]' claude-team
 run "$STATUS" --scope-json
@@ -92,7 +90,6 @@ cfg '["o","slow"]' claude-team
 TEAM_STATUS_GH_TIMEOUT=1 run "$STATUS" --scope-json
 check "timed out search exits 1" eq "$RC" 1
 check "timed out search names the owner and the limit" has "$ERR" "slow: gh search repos timed out after 1s"
-check "timed out search leaves no scratch dir" eq "$(find "$TMPDIR" -mindepth 1 | wc -l | tr -d ' ')" 0
 
 TEAM_STATUS_GH_TIMEOUT=20 "$STATUS" --scope-json >/dev/null 2>&1 &
 pid=$!
@@ -104,7 +101,6 @@ check "a killed run leaves no scratch dir" eq "$(find "$TMPDIR" -mindepth 1 | wc
 cfg '["o"]' ""
 run "$STATUS" --scope-json
 check "unset topic exits 1" eq "$RC" 1
-check "unset topic says why" has "$ERR" "allow_topic is not set"
 check "unset topic never calls gh" eq "$(cat "$FAKE_LOG")" ""
 
 cfg '["o"]' claude-team

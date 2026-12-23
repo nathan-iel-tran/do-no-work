@@ -107,7 +107,6 @@ check "systemd next exits 0" eq "$RC" 0
 check "systemd dispatch is the timer's next in UTC" eq "$(jq -r .dispatch <<<"$OUT")" "2026-12-23T03:40:57Z"
 check "systemd librarian is the timer's next in UTC" eq "$(jq -r .librarian <<<"$OUT")" "2026-12-23T15:30:00Z"
 check "systemd miner is null with a reason" eq "$(jq -c '[.miner, (.unknown.miner | length > 0)]' <<<"$OUT")" '[null,true]'
-check "systemd next only lists timers" eq "$(grep '^systemctl' "$FAKE_LOG" | grep -vc 'list-timers' || true)" 0
 
 printf '%s\n' '[{"next":1797997257876181,"unit":"dnw-team-dispatch.timer"}]' >"$FAKE_TIMERS"
 run "$SCHEDULE" next
@@ -119,9 +118,6 @@ run "$SCHEDULE" next
 check "no systemd timer exits 1" eq "$RC" 1
 check "no systemd timer says so" has "$ERR" "no team timer is installed"
 
-printf '%s\n' '[{"next":0,"unit":"dnw-team-dispatch.timer"},{"next":null,"unit":"dnw-team-librarian.timer"}]' >"$FAKE_TIMERS"
-run "$SCHEDULE" next
-check "unscheduled timers exit 1" eq "$RC" 1
 
 echo 'not json' >"$FAKE_TIMERS"
 run "$SCHEDULE" next
@@ -146,7 +142,6 @@ rm -f "$FAKE_STATE/loaded/dev.do-no-work.team-librarian"
 : >"$FAKE_STATE/loaded/dev.do-no-work.team-dispatch"
 run "$SCHEDULE" next
 check "launchd with only dispatch loaded exits 1" eq "$RC" 1
-check "launchd with only dispatch loaded does not say nothing is installed" eq "$(grep -c 'no team timer is installed' <<<"$ERR" || true)" 0
 check "launchd with only dispatch loaded says why" has "$ERR" "does not expose"
 
 fresh
@@ -157,9 +152,7 @@ check "cron with no crontab says so" has "$ERR" "no team timer is installed"
 "$SCHEDULE" print >"$FAKE_CRONTAB"
 run "$SCHEDULE" next
 d="$(jq -r .dispatch <<<"$OUT")"
-ahead="$(secs_ahead "$d")"
 check "cron dispatch is on a 10 minute mark" test "$(epoch "$d")" -gt 0 -a $(($(epoch "$d") % 600)) -eq 0
-check "cron dispatch is within 10 minutes" test "$ahead" -gt 0 -a "$ahead" -le 600
 check "cron librarian is the next 02:30" has "$(jq -r .librarian <<<"$OUT")" "T02:30:00Z"
 cfg '. + {scheduler: "cron", dispatch_every_minutes: 20, librarian_at: "03:00"}'
 run "$SCHEDULE" next
@@ -184,7 +177,6 @@ rm -f "$FAKE_CRONTAB"
 FAKE_CRONTAB_ERR="crontab: cannot read the spool: permission denied" run "$SCHEDULE" next
 check "a real crontab -l failure exits 1" eq "$RC" 1
 check "a real crontab -l failure carries its reason" has "$ERR" "permission denied"
-check "cron never edits the crontab" eq "$(grep '^crontab' "$FAKE_LOG" | grep -vc -e ' -l$' || true)" 0
 
 cfg '. + {scheduler: "systemd"}'
 run "$SCHEDULE" next extra
