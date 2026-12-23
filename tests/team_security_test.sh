@@ -891,6 +891,7 @@ run_sec --detach o/app
 check "detach exits 0 at once" eq "$RC" 0
 check "detach says it started and points at team-status" has "$OUT" "started; see team-status"
 for _ in $(seq 1 500); do jq -e '.status == "done"' "$SEC/single/2026-12-16-o__app.json" >/dev/null 2>&1 && break; sleep 0.4; done
+jqt '.status == "done"' "$SEC/single/2026-12-16-o__app.json" || sed 's/^/detached.out: /' "$SEC/detached.out" 2>&1
 check "the detached run finishes and writes its record" jqt '.status == "done"' "$SEC/single/2026-12-16-o__app.json"
 check "the detached run cloned only the repo" eq "$(clones)" "o/app"
 new_world

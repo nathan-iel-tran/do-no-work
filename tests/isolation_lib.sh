@@ -21,7 +21,10 @@ iso_report() {
   rc=$(cat "$ISO_TMP/$s.rc")
   if [ "$rc" = 0 ]; then echo "ok   $s passes under a fresh HOME"; else echo "FAIL $s passes under a fresh HOME"; ISO_FAIL=1; fi
   if [ ! -e "$home/.claude/guard-log.jsonl" ]; then echo "ok   $s leaves no guard log under a fresh HOME"; else echo "FAIL $s leaves no guard log under a fresh HOME"; ISO_FAIL=1; fi
-  [ "$rc" = 0 ] || tail -5 "$ISO_TMP/$s.out"
+  if [ "$rc" != 0 ]; then
+    grep -E '^FAIL' "$ISO_TMP/$s.out" | sed "s/^/failed $s: /" || true
+    tail -5 "$ISO_TMP/$s.out"
+  fi
   grep -E '^skip' "$ISO_TMP/$s.out" | sed "s/^/note $s: /" || true
   if [ -n "${ISOLATION_LOG_DIR:-}" ]; then
     mkdir -p "$ISOLATION_LOG_DIR" && cp "$ISO_TMP/$s.out" "$ISOLATION_LOG_DIR/$s.out"

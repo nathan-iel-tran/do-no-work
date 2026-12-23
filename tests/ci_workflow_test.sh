@@ -61,11 +61,18 @@ RUNS_ON="$(expr_of "$(setting runs-on)")"
 JOBS_EXPR="$(expr_of "$(step_with 'name: Tests' | sed -n 's/^ *JOBS: /JOBS: /p')")"
 
 runs_on() {
-  local os="$1" event="$2" head="$3" pr
+  local os="$1" event="$2" head="$3" author="${4:-User}" repo user pr
   case "$head" in
     none) pr='{}' ;;
-    null) pr='{"pull_request":{"head":{"repo":null}}}' ;;
-    *) pr="{\"pull_request\":{\"head\":{\"repo\":{\"full_name\":\"$head\"}}}}" ;;
+    *)
+      case "$head" in null) repo=null ;; *) repo="{\"full_name\":\"$head\"}" ;; esac
+      case "$author" in
+        none) user=null ;;
+        *:*) user="{\"type\":\"${author%%:*}\",\"login\":\"${author#*:}\"}" ;;
+        *) user="{\"type\":\"$author\",\"login\":\"someone\"}" ;;
+      esac
+      pr="{\"pull_request\":{\"head\":{\"repo\":$repo},\"user\":$user}}"
+      ;;
   esac
   evaluate "$RUNS_ON" "{\"github\":{\"event_name\":\"$event\",\"repository\":\"o/r\",\"event\":$pr},\"matrix\":{\"os\":\"$os\"}}"
 }
@@ -86,17 +93,31 @@ ok "the two checks are exactly test (ubuntu-latest) and test (macos-latest)" tes
 echo "-- runs-on"
 ok "runs-on is an expression" test -n "$RUNS_ON"
 ok "push to main: macOS runs on the Mini" test "$(runs_on macos-latest push none)" = "$MINI"
-ok "same-repo pull request: macOS runs on the Mini" test "$(runs_on macos-latest pull_request o/r)" = "$MINI"
-ok "fork pull request: macOS stays hosted" test "$(runs_on macos-latest pull_request someone/r)" = "macos-latest"
+ok "same-repo pull request by a user: macOS runs on the Mini" test "$(runs_on macos-latest pull_request o/r User:owner)" = "$MINI"
+ok "Dependabot pull request (same repo, a bot): macOS stays hosted" test "$(runs_on macos-latest pull_request o/r 'Bot:dependabot[bot]')" = "macos-latest"
+ok "another bot's same-repo pull request: macOS stays hosted" test "$(runs_on macos-latest pull_request o/r Bot:some-app)" = "macos-latest"
+ok "same-repo pull request with no readable author: macOS stays hosted" test "$(runs_on macos-latest pull_request o/r none)" = "macos-latest"
+ok "fork pull request by a user: macOS stays hosted" test "$(runs_on macos-latest pull_request someone/r User:outsider)" = "macos-latest"
 ok "pull request with no head repository (deleted fork): macOS stays hosted" test "$(runs_on macos-latest pull_request null)" = "macos-latest"
 ok "pull request with no head data at all: macOS stays hosted" test "$(runs_on macos-latest pull_request none)" = "macos-latest"
 ok "an event the workflow does not list: macOS stays hosted" test "$(runs_on macos-latest workflow_dispatch none)" = "macos-latest"
 ok "ubuntu on push" test "$(runs_on ubuntu-latest push none)" = "ubuntu-latest"
 ok "ubuntu on a same-repo pull request" test "$(runs_on ubuntu-latest pull_request o/r)" = "ubuntu-latest"
 ok "ubuntu on a fork pull request" test "$(runs_on ubuntu-latest pull_request someone/r)" = "ubuntu-latest"
+ok "ubuntu on a Dependabot pull request" test "$(runs_on ubuntu-latest pull_request o/r 'Bot:dependabot[bot]')" = "ubuntu-latest"
 OTHERS="$(job public-safety; job windows; job gitleaks)"
-ok "no other job names a self-hosted label" lacks 'self-hosted' "$OTHERS"
+ok "no other job in ci.yml names a self-hosted label" lacks 'self-hosted' "$OTHERS"
 ok "the other jobs run on hosted runners" test "$(grep -c 'runs-on: \(ubuntu\|windows\)-latest' <<< "$OTHERS")" = 3
+
+echo "-- the self-hosted label appears once"
+WF_DIR="$(dirname "$WF")"
+LABEL_LINES="$(grep -n 'self-hosted' "$WF_DIR"/*.yml | grep -v "runner\.environment == 'self-hosted'")"
+ok "exactly one workflow line names the self-hosted label" test "$(grep -c . <<< "$LABEL_LINES")" = 1
+ok "that line is the runs-on of the test job in ci.yml" has "^$WF_DIR/$(basename "$WF"):[0-9]+:    runs-on: " "$LABEL_LINES"
+OTHER_RUNS_ON="$(for f in "$WF_DIR"/*.yml; do [ "$f" = "$WF" ] || grep -hE '^ +runs[-_]on: .+' "$f"; done | grep -vE "ubuntu-latest|fromJSON\(inputs\.runs-on\)")"
+ok "no other workflow sets a runs-on or runs_on that is not hosted or an input" test -z "$OTHER_RUNS_ON"
+CALLER_DEFAULT="$(awk '/^      runs-on:$/ { on = 1; next } on && /default:/ { print; exit }' "$WF_DIR/claude-review.yml")"
+ok "the claude-review runs-on input defaults to a hosted label" test "$CALLER_DEFAULT" = "        default: '\"ubuntu-latest\"'"
 
 echo "-- steps that cannot run on the Mini"
 SUDO_UNGUARDED="$(steps_of | awk -v RS='\036' '/sudo / && !/if: .*runner\.environment == .github-hosted./')"

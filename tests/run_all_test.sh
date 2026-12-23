@@ -133,4 +133,14 @@ probe_out="$(HOME="$T/npmhome" ISOLATION_LOG_DIR="$T/isologs" bash -c '. "$1"; I
 if grep -q '^note skipper: skip real tsc (not installable)$' <<<"$probe_out" && grep -q '^ok   skipper passes under a fresh HOME$' <<<"$probe_out"; then ok "a skip line inside an isolated suite is printed as a note"; else bad "isolated skip note: $probe_out"; fi
 if grep -q '^ok   inner check$' "$T/isologs/skipper.out"; then ok "ISOLATION_LOG_DIR keeps the isolated suite output"; else bad "ISOLATION_LOG_DIR missing the suite output"; fi
 
+cat >"$T/npmsuite/failer_test.sh" <<'SUITE'
+#!/bin/bash
+echo "ok   inner fine"
+echo "FAIL inner broke"
+echo "ok   inner fine again"
+exit 1
+SUITE
+fail_out="$(HOME="$T/npmhome" bash -c '. "$1"; ISO_TMP="$2"; mkdir -p "$ISO_TMP"; iso_run_one "$3"; iso_report "$3"' _ "$REPO/tests/isolation_lib.sh" "$T/isotmp3" "$T/npmsuite/failer_test.sh")"
+if grep -q '^failed failer: FAIL inner broke$' <<<"$fail_out" && grep -q '^FAIL failer passes under a fresh HOME$' <<<"$fail_out"; then ok "a failing isolated suite has every FAIL line printed, not only its last five lines"; else bad "isolated failure lines: $fail_out"; fi
+
 exit "$fail"

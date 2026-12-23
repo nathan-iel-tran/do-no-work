@@ -244,14 +244,18 @@ JOBS=1 ./tests/run-all.sh           # serial, live output (default: one suite pe
 
 - Suites run in parallel, `JOBS` at a time; each writes to its own log, and the log of every failed suite is printed after the table. `JOBS=1` streams output as it runs. Suites must not share state: use `mktemp`, never a fixed `/tmp` path or port.
 
-- `run-all.sh` exports a temp `CLAUDE_GUARD_LOG`, so tests never write `~/.claude/guard-log.jsonl`; the three `tests/test_isolation*_test.sh` shards fail if a hook suite does. They run every hook suite (`tests/isolation-suites.sh` lists them) under an empty `HOME`, so `run-all.sh` shows those suites as `covered` and runs each once, inside the shards; a filter that leaves a shard out (`--only 'hooks*'`) runs the suite directly. The shards hand each suite your npm cache (`npm_config_cache`, else `~/.npm`) so the real-tsc checks of `stop_typecheck_test.sh` still run under the empty `HOME`, print a `note` for every `skip` line a covered suite prints, and keep each suite's output in `ISOLATION_LOG_DIR` when it is set.
+- `run-all.sh` exports a temp `CLAUDE_GUARD_LOG`, so tests never write `~/.claude/guard-log.jsonl`; the three `tests/test_isolation*_test.sh` shards fail if a hook suite does. They run every hook suite (`tests/isolation-suites.sh` lists them) under an empty `HOME`, so `run-all.sh` shows those suites as `covered` and runs each once, inside the shards; a filter that leaves a shard out (`--only 'hooks*'`) runs the suite directly. The shards hand each suite your npm cache (`npm_config_cache`, else `~/.npm`) so the real-tsc checks of `stop_typecheck_test.sh` still run under the empty `HOME`, print a `note` for every `skip` line a covered suite prints and a `failed <suite>:` line for every `FAIL` line of a covered suite that fails, and keep each suite's output in `ISOLATION_LOG_DIR` when it is set.
 - Name new tests `tests/<x>_test.sh`. CI picks them up; don't edit `ci.yml`.
 - `tests/docs_links_test.sh` fails on any broken relative link or `#anchor` in `README.md` and `docs/*.md`.
 
 **What CI runs**
 
-- the tests on GitHub-hosted Ubuntu and on macOS (the owner's Mac Mini runner for pushes and same-repo PRs, hosted `macos-latest` for fork PRs), plus the skill test suites and gitleaks
+- the tests on GitHub-hosted Ubuntu and on macOS (the owner's Mac Mini runner for pushes and same-repo PRs by a user, hosted `macos-latest` for fork and bot PRs), plus the skill test suites and gitleaks
 - `scripts/public-safety-check.sh`, also a pre-commit hook
 - a `windows` job: `install.ps1 -NoDeps` on `windows-latest` into a throwaway home, checking the hook and bin script landed
 
 Details: [`ci`](config.md#ci).
+
+### Approving a fork PR run
+
+The repository requires approval for all external contributors, so a fork's workflows wait for you. Routing the macOS job to `macos-latest` for forks is not what protects the Mini: a fork's pull request runs its own copy of `.github/workflows/`, so it can name `[self-hosted, mini]` itself. Never approve a fork PR's workflow run without reading its diff of `.github/workflows/` (and any script a workflow calls) first. If a workflow file changes `runs-on`, adds a workflow, or runs code from the PR on a self-hosted label, do not approve it. The Mini's job-started hook, which refuses any job that is not a push to `main` or a same-repo PR of `ci.yml`, is a second boundary installed from `mac-mini-setup`; until it is installed, your approval is the only one.
