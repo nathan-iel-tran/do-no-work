@@ -32,21 +32,22 @@ step_syntax() {
 }
 
 main() {
-  local work start name i rc=0 s
+  local start name i rc=0 s
   local names=() pids=()
-  work="$(mktemp -d)"
+  WORK="$(mktemp -d)"
+  trap 'rm -rf "$WORK"' EXIT
   start=$(date +%s)
 
   for s in $SUITES; do
     names+=("$s")
-    step_suite "$s" >"$work/$s.log" 2>&1 &
+    step_suite "$s" >"$WORK/$s.log" 2>&1 &
     pids+=("$!")
   done
   names+=("changelog")
-  step_changelog >"$work/changelog.log" 2>&1 &
+  step_changelog >"$WORK/changelog.log" 2>&1 &
   pids+=("$!")
   names+=("syntax")
-  step_syntax >"$work/syntax.log" 2>&1 &
+  step_syntax >"$WORK/syntax.log" 2>&1 &
   pids+=("$!")
 
   for i in "${!names[@]}"; do
@@ -55,7 +56,7 @@ main() {
       echo "ok   $name"
     else
       echo "FAIL $name"
-      sed 's/^/     /' "$work/$name.log"
+      sed 's/^/     /' "$WORK/$name.log"
       rc=1
     fi
   done
