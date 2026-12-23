@@ -19,3 +19,10 @@ repos:
         stages: [pre-push]
         pass_filenames: false
         always_run: true
+      - id: prepush-fast
+        name: prepush-fast
+        entry: scripts/prepush-fast.sh
+        language: script
+        stages: [pre-push]
+        pass_filenames: false
+        always_run: true

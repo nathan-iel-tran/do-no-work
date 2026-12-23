@@ -367,7 +367,7 @@ Third-party skills installed from their own repos, plus a list of plugins to ins
 
 | File | What |
 |---|---|
-| [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) | gitleaks, the public-safety check and the `pr-size` pre-push hook |
+| [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) | gitleaks, the public-safety check and the `pr-size` and [`prepush-fast`](scripts.md#prepush-fastsh) pre-push hooks |
 | [`home/`](../home) | `gitconfig` (identity in `~/.gitconfig.local`), `gitignore_global`, oh-my-posh theme, `bashrc.d/dotfiles.sh` (brew, PATH, prompt, `pass`-backed secrets) |
 | [`docs/diagrams/`](diagrams) | HTML sources and SVGs for the diagrams, indexed in [diagrams.md](diagrams.md); `.diagram-design` selects the style profile |
 | [`docs/workflow-research.md`](workflow-research.md) | What was adopted and what to try next |

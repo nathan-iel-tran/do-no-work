@@ -1080,6 +1080,26 @@ Each PR adds `changelog.d/<type-N>.md` holding one line, with no ID. Types: `fea
 
 </details>
 
+### `prepush-fast.sh`
+
+Runs the fast static checks before a push, so a red head caused by one of them never reaches CI.
+
+| When it runs | The `prepush-fast` pre-push hook of [`.pre-commit-config.yaml`](../.pre-commit-config.yaml), beside `pr-size`; by hand with `scripts/prepush-fast.sh` |
+|---|---|
+| **Disable** | Remove the hook from `.pre-commit-config.yaml`; not installed, not part of CI |
+| **Source** | [`scripts/prepush-fast.sh`](../scripts/prepush-fast.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Runs in parallel: `portability`, `docs_links`, `help_flags`, `review_pin_bump` and `ci_workflow` suites, `changelog.sh check`, and `bash -n` over `install.sh`, `tests/*.sh`, `bin/*` and `claude/hooks/*.sh` whose first line names bash (the CI syntax step).
+- Prints `ok <step>` or `FAIL <step>` and the step's output, then `prepush-fast: <N>s`. Exit 1 when any step failed. A listed suite that is missing fails the step.
+- No network and no `gh`. Clears `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE`, which git sets for hooks.
+- Not in the hook: `bootstrap_test`, `pr_size_test`, `team_lib_test` and other suites that read bash 3.2 or BSD tool behaviour; only macOS CI shows those.
+- Test: `tests/prepush_fast_test.sh`.
+
+</details>
+
 ### `review-eval`
 
 Measures a `claude-review` configuration on this fleet's own history: replays it on PRs that were later reverted or fixed (recall) and on clean PRs (precision, by hand).
