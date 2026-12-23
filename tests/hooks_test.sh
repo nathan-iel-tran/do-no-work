@@ -195,6 +195,7 @@ expect autonomy-gate.sh deny 'git push origin feat-1'
 expect autonomy-gate.sh deny 'git -c a=b push origin feat-1'
 expect autonomy-gate.sh deny 'gh pr merge 5 --squash'
 expect autonomy-gate.sh none 'git push-all'
+expect autonomy-gate.sh deny 'gh api repos/o/r/statuses/abc -f state=success; git push origin feat-1'
 expect autonomy-gate.sh none 'git status'
 echo full > "$HOME/.claude/autonomy-level"
 
@@ -313,6 +314,7 @@ wired "stop-gate baseline under PreToolUse" '[.hooks.PreToolUse[].hooks[] | sele
 wired "precommit-install under SessionStart" '[.hooks.SessionStart[].hooks[] | select(.command | test("precommit-install.sh"))] | length' '1'
 wired "auto-ff-pull under SessionStart" '[.hooks.SessionStart[].hooks[] | select(.command | test("auto-ff-pull.sh"))] | length' '1'
 wired "autonomy-gate onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("autonomy-gate.sh")) | .onFailure] | first' 'block'
+wired "gate-self-merge if covers gh pr with flags before merge" '[.hooks.PreToolUse[].hooks[] | select(.command | test("gate-self-merge.sh")) | .if] | first' 'Bash(gh pr:*)'
 wired "gate-self-merge onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("gate-self-merge.sh")) | .onFailure] | first' 'block'
 wired "block-secrets matcher" '[.hooks.PreToolUse[] | select(.hooks[].command | test("block-secrets.sh")) | .matcher] | first' 'Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__.*'
 wired "block-secrets onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("block-secrets.sh")) | .onFailure] | first' 'block'
@@ -389,9 +391,116 @@ merge_nodisk() {
 head -c 200000 /dev/zero | tr '\0' a > "$tmp/pad"
 merge_nodisk big-command-no-temp-disk allow "$tmp/notrepo" "gh pr merge 5 -R o/r" o/r
 merge_nodisk big-command-pushd-no-temp-disk ask "$tmp/mr-ssh" "pushd $tmp/mr-https && gh pr merge 5" ""
+merge_case global-flag-R allow o/r "$tmp/notrepo" "gh pr -R o/r merge 5 --squash"
+merge_case global-flag-repo-eq allow o/r "$tmp/notrepo" "gh pr --repo=o/r merge 5"
+merge_case global-flag-repo-from-cwd allow o/r2 "$tmp/mr-https" "gh pr --some-flag merge 5"
 merge_case not-repo ask "" "$tmp" "cd $tmp/notrepo && gh pr merge 5"
 merge_case two-cd ask "" "$tmp" "cd $tmp/mr-ssh && cd $tmp/mr-https && gh pr merge 5"
 merge_case pushd ask "" "$tmp" "pushd $tmp/mr-ssh && gh pr merge 5"
+
+echo "-- gate-self-merge: needs-human review bound to the head on do-no-work"
+irgh="$tmp/irgh"; mkdir -p "$irgh" "$tmp/ir"
+cat > "$irgh/gh" <<'GH'
+#!/bin/bash
+printf '%s\n' "$*" >> "$GH_LOG"
+case "$1 $2" in
+  "pr view") cat "$IR_DIR/pr.json" ;;
+  "api user") [ -z "${IR_USER_FAIL:-}" ] || exit 1; echo '{"login":"owner"}' ;;
+  "api repos/nathan-iel-tran/do-no-work/commits/"*) [ -z "${IR_STATUS_FAIL:-}" ] || exit 1; sha=${2#*commits/}; f="$IR_DIR/status-${sha%%/*}.json"; [ -f "$f" ] && cat "$f" || echo '[]' ;;
+  *) exit 1 ;;
+esac
+GH
+chmod +x "$irgh/gh"
+HEADSHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+OLDSHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+IRREPO=nathan-iel-tran/do-no-work
+ir_pr() {
+  jq -nc --arg head "$HEADSHA" --argjson labels "$1" --argjson checks "$2" '{headRefOid:$head,labels:($labels|map({name:.})),statusCheckRollup:$checks}' > "$tmp/ir/pr.json"
+}
+ir_status() {
+  local f="$tmp/ir/status-$1.json" cur='[]'
+  [ -f "$f" ] && cur=$(cat "$f")
+  printf '%s' "$cur" | jq -c --arg ctx "$2" --arg st "$3" --arg who "${4:-owner}" --arg type "${5:-User}" --argjson id "$(( $(printf '%s' "$cur" | jq length) + 1 ))" '. + [{id:$id,context:$ctx,state:$st,creator:{login:$who,type:$type}}]' > "$f.new" && mv "$f.new" "$f"
+}
+okc='{"name":"test","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"1"}'
+grnrev='{"name":"claude-review","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"1"}'
+redc='{"name":"claude-review","status":"COMPLETED","conclusion":"FAILURE","startedAt":"1"}'
+redreq='{"name":"test","status":"COMPLETED","conclusion":"FAILURE","startedAt":"1"}'
+pendc='{"name":"test","status":"IN_PROGRESS","conclusion":"","startedAt":"1"}'
+ir_reset() { rm -f "$tmp"/ir/status-*.json; unset IR_STATUS_FAIL IR_USER_FAIL; ir_status "$HEADSHA" independent-review success; ir_pr '["REVIEWED","needs-human"]' "[$okc,$grnrev]"; }
+ir_nostatus() { rm -f "$tmp/ir/status-$HEADSHA.json"; }
+ir_run() {
+  local name=$1 want=$2 cwd=$3 cmd=$4 got
+  export GH_LOG="$tmp/gh-ir-$name.log" IR_DIR="$tmp/ir"; : > "$GH_LOG"
+  got=$(jq -nc --arg c "$cmd" --arg d "$cwd" '{tool_input:{command:$c},cwd:$d}' | CLAUDE_GUARD_LOG=/dev/null PATH="$irgh:$PATH" bash "$HOOKS/gate-self-merge.sh" | jq -r '.hookSpecificOutput.permissionDecision // "none"')
+  if [ "$got" = "$want" ]; then echo "ok   gate-self-merge.sh [ir-$name] -> $want"; else echo "FAIL gate-self-merge.sh [ir-$name] -> $got (want $want)"; fail=1; fi
+}
+ir_case() { ir_run "$1" "$2" /tmp "gh pr merge 7 -R ${3:-$IRREPO} --squash --match-head-commit $HEADSHA"; }
+ir_reset; ir_case needs-human-reviewed-bound allow
+ir_reset; ir_run match-head-equals-form allow /tmp "gh pr merge 7 -R $IRREPO --squash --match-head-commit=$HEADSHA"
+ir_reset; ir_run global-flags-before-merge allow /tmp "gh pr -R $IRREPO merge 7 --squash --match-head-commit $HEADSHA"
+ir_reset; ir_run global-flags-before-merge-no-pin ask /tmp "gh pr -R $IRREPO merge 7 --squash"
+ir_reset; ir_run global-flags-auto ask /tmp "gh pr --repo=$IRREPO merge 7 --auto --match-head-commit $HEADSHA"
+ir_reset; ir_pr '["REVIEWED","needs-human"]' "[$okc,$redc]"; ir_case red-nonrequired-check-still-asks ask
+ir_reset; ir_pr '["REVIEWED","needs-human"]' "[$redreq,$grnrev]"; ir_case red-required-check-asks ask
+ir_reset; ir_pr '["REVIEWED","needs-human"]' "[$pendc,$grnrev]"; ir_case pending-check-asks ask
+ir_reset; ir_pr '["REVIEWED","needs-human"]' "[$okc,$redc]"; ir_case red-with-valid-status-asks ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_run no-needs-human-no-status-no-pin allow /tmp "gh pr merge 7 -R $IRREPO --squash"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$redc]"; ir_run no-needs-human-red-asks ask /tmp "gh pr merge 7 -R $IRREPO --squash"
+ir_reset; ir_pr '["needs-human"]' "[$okc,$grnrev]"; ir_case needs-human-without-reviewed ask
+ir_reset; ir_pr '["REVIEWED","Needs-Human"]' "[$okc,$grnrev]"; ir_nostatus; ir_case mixed-case-needs-human-no-status ask
+ir_reset; ir_pr '["REVIEWED","NEEDS-HUMAN"]' "[$okc,$grnrev]"; ir_run upper-case-needs-human-no-pin ask /tmp "gh pr merge 7 -R $IRREPO --squash"
+ir_reset; ir_pr '["reviewed","Needs-Human"]' "[$okc,$grnrev]"; ir_case mixed-case-labels-bound allow
+ir_reset; ir_pr '["Reviewed"]' "[$okc,$grnrev]"; ir_nostatus; ir_run mixed-case-reviewed-plain allow /tmp "gh pr merge 7 -R $IRREPO --squash"
+ir_reset; ir_pr '[]' "[$okc,$grnrev]"; ir_case no-labels ask
+ir_reset; ir_run no-match-head-commit ask /tmp "gh pr merge 7 -R $IRREPO --squash"
+ir_reset; ir_run match-head-other-sha ask /tmp "gh pr merge 7 -R $IRREPO --squash --match-head-commit $OLDSHA"
+ir_reset; ir_run match-head-short-sha ask /tmp "gh pr merge 7 -R $IRREPO --squash --match-head-commit ${HEADSHA:0:12}"
+ir_reset; ir_run match-head-in-earlier-command ask /tmp "echo --match-head-commit $HEADSHA && gh pr merge 7 -R $IRREPO --squash"
+ir_reset; ir_run auto-flag ask /tmp "gh pr merge 7 -R $IRREPO --squash --auto --match-head-commit $HEADSHA"
+ir_reset; ir_run duplicate-match-head-same ask /tmp "gh pr merge 7 -R $IRREPO --match-head-commit $HEADSHA --match-head-commit $HEADSHA"
+ir_reset; ir_run duplicate-match-head-last-wins ask /tmp "gh pr merge 7 -R $IRREPO --match-head-commit $HEADSHA --match-head-commit $OLDSHA"
+ir_reset; ir_run duplicate-match-head-first-other ask /tmp "gh pr merge 7 -R $IRREPO --match-head-commit=$OLDSHA --match-head-commit=$HEADSHA"
+ir_reset; ir_nostatus; ir_status "$OLDSHA" independent-review success; ir_case status-on-other-sha ask
+ir_reset; ir_nostatus; ir_case no-status ask
+ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review failure; ir_case status-failure ask
+ir_reset; ir_nostatus; ir_status "$HEADSHA" other-context success; ir_case status-other-context ask
+ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review success github-actions[bot] Bot; ir_case bot-created-status ask
+ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review success someone-else User; ir_case other-user-status ask
+ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review success owner Bot; ir_case owner-login-but-bot-type ask
+ir_reset; ir_status "$HEADSHA" independent-review success github-actions[bot] Bot; ir_case later-bot-status-over-owner ask
+ir_reset; ir_status "$HEADSHA" independent-review failure owner User; ir_case later-failure-over-success ask
+ir_reset; export IR_USER_FAIL=1; ir_case user-lookup-error ask
+ir_reset; export IR_STATUS_FAIL=1; ir_case status-gh-error ask
+ir_reset; ir_pr '["REVIEWED","needs-human"]' "[$okc,$grnrev,{\"name\":\"independent-review\",\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\",\"startedAt\":\"1\"}]"; ir_nostatus; ir_case check-run-named-independent-review ask
+ir_reset; ir_pr '["REVIEWED","needs-human"]' "[$okc,$grnrev]"; ir_nostatus; ir_case other-repo-needs-human-unchanged allow o/other
+ir_reset; ir_case lookalike-repo-name-unchanged allow o/do-no-work
+ir_reset; mkdir -p "$tmp/ir-other" && mkrepo "$tmp/ir-other" git@github.com:o/other.git; ir_run chained-R-from-earlier-command allow "$tmp/ir-other" "echo -R $IRREPO && gh pr merge 7 --squash --match-head-commit $HEADSHA"
+check_log() { if grep -q -- "$2" "$GH_LOG" && ! grep -q -- "$3" "$GH_LOG"; then echo "ok   gate-self-merge.sh [$1]"; else echo "FAIL gate-self-merge.sh [$1] gh log: $(cat "$GH_LOG")"; fail=1; fi; }
+check_log chained-R-ignored "pr view 7 -R o/other" "-R $IRREPO"
+ir_reset; ir_run url-for-other-repo ask /tmp "gh pr merge https://github.com/o/other/pull/7 -R $IRREPO --squash --match-head-commit $HEADSHA"
+ir_reset; ir_run branch-ref ask /tmp "gh pr merge feature-x -R $IRREPO --squash --match-head-commit $HEADSHA"
+expect autonomy-gate.sh ask  'gh api repos/nathan-iel-tran/do-no-work/statuses/abc -f state=success -f context=independent-review'
+expect autonomy-gate.sh ask  'gh api -X POST repos/o/r/statuses/abc'
+expect autonomy-gate.sh ask  'gh api --method=POST /repos/o/r/statuses/abc --input body.json'
+expect autonomy-gate.sh ask  'cd x && gh api repos/o/r/statuses/abc -F state=success'
+expect autonomy-gate.sh none 'gh api repos/o/r/commits/abc/statuses'
+expect autonomy-gate.sh none 'review-pass nathan-iel-tran/do-no-work 5 abc v.md'
+expect autonomy-gate.sh none 'gh api repos/o/r/pulls/5 -f title=x'
+expect autonomy-gate.sh deny 'gh api repos/o/r/statuses/x -f a=b; git push origin HEAD:main'
+expect autonomy-gate.sh deny 'gh api repos/o/r/statuses/x -f a=b && git commit --no-verify -m x'
+expect autonomy-gate.sh deny 'gh api repos/o/r/statuses/x -f a=b && git push --force origin main'
+expect autonomy-gate.sh ask  'gh api repos/o/r/stat"uses"/abc -f state=success'
+expect autonomy-gate.sh ask  "gh api repos/o/r/stat'uses'/abc -f state=success"
+expect autonomy-gate.sh ask  'gh api repos/o/r/statuses/abc -fstate=success'
+expect autonomy-gate.sh ask  'gh api repos/o/r/statuses/abc -FX=1'
+expect autonomy-gate.sh ask  'gh api repos/o/r/statuses/abc -XPOST'
+expect autonomy-gate.sh ask  'gh api repos/o/r/statuses/abc --method=POST'
+expect autonomy-gate.sh ask  'gh api repos/o/r/statuses/abc --field state=success'
+expect gate-self-merge.sh none 'gh pr view 5 --json mergeable'
+expect gate-self-merge.sh none 'gh pr comment 5 -b "ready to merge"'
+expect gate-self-merge.sh ask  'gh pr -R o/r merge 5 && gh pr merge 6'
+expect gate-self-merge.sh ask  'gh pr --repo=o/r merge 5 && gh pr -R o/r merge 6'
 
 echo "-- protect-lint-config without temp disk"
 lint_nodisk() {
