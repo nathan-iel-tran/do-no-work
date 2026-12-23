@@ -121,7 +121,7 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 
 ### `gate-self-merge`
 
-Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is green (or, on do-no-work, an independent review on the head and every required check is green).
+Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is green (and, for a `needs-human` do-no-work PR, an independent review bound to its head).
 
 | When it runs | PreToolUse on Bash, filtered to `gh pr` by the settings `if`; the script itself acts only on `gh pr merge` |
 |---|---|
@@ -133,7 +133,7 @@ Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is gr
 
 - Reads the PR's labels and the latest run of each check.
 - Allows only when `REVIEWED` is present, there is at least one check, and none failed or are pending. Everything else asks.
-- For `nathan-iel-tran/do-no-work` only, a red or pending check does not ask when all of these hold: `REVIEWED` is present; the PR is named by a literal number and the merge segment has exactly one `--match-head-commit <full head sha>` and no `--auto`; the newest `independent-review` status on the head is `success` and was created by the user `gh api user` returns (a bot or app never counts); the PR targets `main`; and every context the `main` ruleset requires is a finished green check. A `gh` or `jq` error, an unreadable or empty ruleset, a URL or branch ref, or another base asks. `-R` is read from the `gh pr merge` segment only. `gh pr -R o/r merge 5` (flags before `merge`) is gated like `gh pr merge`. [`review-pass`](scripts.md#review-pass) posts the status.
+- For `nathan-iel-tran/do-no-work` only, a PR with the `needs-human` label needs more, on top of `REVIEWED` and green checks (a red check always asks): the PR is named by a literal number; the merge segment has exactly one `--match-head-commit <full head sha>` and no `--auto`; and the newest `independent-review` status on the head is `success` and was created by the user `gh api user` returns (a bot or app never counts). Without those it asks. A PR without `needs-human`, and every other repo, keep the plain rule. `-R` is read from the `gh pr merge` segment only. `gh pr -R o/r merge 5` (flags before `merge`) is gated like `gh pr merge`. [`review-pass`](scripts.md#review-pass) posts the status.
 - The script also exits early for other commands. It ignores `gh pr merge` that only appears inside a data heredoc body.
 - It does not check the merge method. Squash comes from the review prompt and repo settings.
 - No env vars. Needs `gh` and `jq`.

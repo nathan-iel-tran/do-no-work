@@ -43,7 +43,7 @@ if [ -z "$num" ]; then
   [ -n "$ref" ] && ref_used=1 && num=$(gh pr view "$ref" -R "$repo" --json number -q .number 2>/dev/null)
 fi
 [ -n "$num" ] || decision ask "no PR number parsed: run one gh pr merge per command with a literal PR number and -R repo (no loops or shell variables) so REVIEWED + CI can be checked" no-pr-number
-data=$(gh pr view "$num" -R "$repo" --json labels,statusCheckRollup,headRefOid,baseRefName 2>/dev/null)
+data=$(gh pr view "$num" -R "$repo" --json labels,statusCheckRollup,headRefOid 2>/dev/null)
 [ -n "$data" ] || decision ask "gh pr view failed for #$num" gh-view-failed
 rev=$(printf '%s' "$data" | jq -r '[.labels[].name] | index("REVIEWED") // empty')
 checks=$(printf '%s' "$data" | jq -c '[.statusCheckRollup[]? | {n:(.name // .context), t:(.startedAt // .createdAt // ""), c:((.conclusion // .state // "") | ascii_upcase), s:((.status // "COMPLETED") | ascii_upcase)}] | group_by(.n) | map(max_by(.t))') || decision ask "could not parse checks for #$num" checks-parse
@@ -51,12 +51,13 @@ total=$(printf '%s' "$checks" | jq 'length')
 fail=$(printf '%s' "$checks" | jq '[.[] | select(.c=="FAILURE" or .c=="CANCELLED" or .c=="TIMED_OUT" or .c=="STARTUP_FAILURE" or .c=="ERROR" or .c=="ACTION_REQUIRED")] | length')
 pend=$(printf '%s' "$checks" | jq '[.[] | select(.s!="COMPLETED" or .c=="" or .c=="PENDING" or .c=="EXPECTED")] | length')
 DNW_REPO=nathan-iel-tran/do-no-work
-independent_review_ok() {
+needs_head_bound_review() {
   [ "$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')" = "$DNW_REPO" ] || return 1
+  printf '%s' "$data" | jq -e '[.labels[].name] | index("needs-human") != null' >/dev/null 2>&1
+}
+head_bound_review_ok() {
   [ "$ref_used" = 0 ] || return 1
-  local head base status req unmet me
-  base=$(printf '%s' "$data" | jq -r '.baseRefName // empty') || return 1
-  [ "$base" = main ] || return 1
+  local head status me
   head=$(printf '%s' "$data" | jq -r '.headRefOid // empty') || return 1
   [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
   printf '%s' "$seg" | grep -Eq -- '(^|[[:space:]])--auto([[:space:]=]|$)' && return 1
@@ -65,18 +66,14 @@ independent_review_ok() {
   me=$(gh api user 2>/dev/null | jq -r '.login // empty') || return 1
   [ -n "$me" ] || return 1
   status=$(gh api "repos/$repo/commits/$head/statuses?per_page=100" 2>/dev/null) || return 1
-  printf '%s' "$status" | jq -e --arg me "$me" '[.[] | select(.context=="independent-review")] | sort_by(.id) | last | (.state=="success" and .creator.login==$me and .creator.type=="User")' >/dev/null 2>&1 || return 1
-  req=$(gh api "repos/$repo/rules/branches/$base" 2>/dev/null | jq -c '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique') || return 1
-  [ "$(printf '%s' "$req" | jq 'length' 2>/dev/null)" -gt 0 ] 2>/dev/null || return 1
-  unmet=$(printf '%s' "$checks" | jq --argjson req "$req" '[$req[] as $r | select(([.[] | select(.n==$r and .s=="COMPLETED" and (.c=="SUCCESS" or .c=="SKIPPED" or .c=="NEUTRAL"))] | length) == 0)] | length') || return 1
-  [ "$unmet" = "0" ] || return 1
-  IR_HEAD=$head
+  printf '%s' "$status" | jq -e --arg me "$me" '[.[] | select(.context=="independent-review")] | sort_by(.id) | last | (.state=="success" and .creator.login==$me and .creator.type=="User")' >/dev/null 2>&1
 }
 [ -n "$rev" ] || decision ask "PR #$num lacks REVIEWED label" not-reviewed
 [ "${total:-0}" -gt 0 ] || decision ask "PR #$num has no CI checks" no-checks
-if [ "${fail:-1}" != "0" ] || [ "${pend:-1}" != "0" ]; then
-  independent_review_ok && decision allow "PR #$num REVIEWED + independent review on ${IR_HEAD:0:12} + required checks green"
-  [ "${fail:-1}" = "0" ] || decision ask "PR #$num has ${fail:-?} failing check(s)" failing-checks
-  decision ask "PR #$num has ${pend:-?} pending check(s); wait for CI" pending-checks
+[ "${fail:-1}" = "0" ] || decision ask "PR #$num has ${fail:-?} failing check(s)" failing-checks
+[ "${pend:-1}" = "0" ] || decision ask "PR #$num has ${pend:-?} pending check(s); wait for CI" pending-checks
+if needs_head_bound_review; then
+  head_bound_review_ok || decision ask "PR #$num is needs-human: it needs an owner-created independent-review success on its head, exactly one --match-head-commit <head> and no --auto" no-head-bound-review
+  decision allow "PR #$num REVIEWED + independent review bound to its head + CI green"
 fi
 decision allow "PR #$num REVIEWED + CI green"

@@ -1,1 +1,1 @@
-Add review-pass and let gate-self-merge allow an independently reviewed do-no-work PR with green required checks
+Add review-pass; gate-self-merge needs an owner-created independent-review status on the head and a pinned --match-head-commit for a needs-human do-no-work PR
