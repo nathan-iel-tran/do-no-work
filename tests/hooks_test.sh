@@ -212,18 +212,24 @@ prc() {
 }
 ctx_has() { case "$2" in *$3*) echo "ok   post-pr-create $1"; ;; *) echo "FAIL post-pr-create $1"; fail=1 ;; esac; }
 ctx_lacks() { case "$2" in *$3*) echo "FAIL post-pr-create $1"; fail=1 ;; *) echo "ok   post-pr-create $1" ;; esac; }
+label_after_pass() { local before="${2%%gh pr edit*}"; case "$before" in *"VERDICT: PASS"*) echo "ok   post-pr-create $1: label only after PASS" ;; *) echo "FAIL post-pr-create $1: label only after PASS"; fail=1 ;; esac; }
 out="$(prc "$tmp/ci")"
 ctx_has "ci: names claude-review" "$out" 'claude-review'
 ctx_has "ci: watch command with PR number" "$out" 'gh pr checks 42 --watch --interval 20'
 ctx_has "ci: merge command" "$out" 'gh pr merge 42 --squash --delete-branch'
 ctx_has "ci: forbids adding REVIEWED" "$out" 'ever add REVIEWED'
-ctx_has "ci: needs-human means stop and leave the merge to the user" "$out" 'needs-human label, stop'
-ctx_lacks "ci: no gh pr edit instruction" "$out" 'gh pr edit'
+ctx_has "ci: needs-human takes the independent-review path" "$out" 'needs-human label, spawn one independent reviewer'
+ctx_lacks "ci: needs-human no longer stops for the user" "$out" 'a human merges it'
+label_after_pass "ci" "$out"
 out="$(prc "$tmp/noci")"
 ctx_has "no ci: spawn reviewer" "$out" 'reviewer'
-ctx_has "no ci: leaves merge to user" "$out" 'to the user'
-ctx_lacks "no ci: no merge command" "$out" 'gh pr merge'
-ctx_lacks "no ci: no gh pr edit instruction" "$out" 'gh pr edit'
+ctx_lacks "no ci: no longer leaves merge to user" "$out" 'to the user'
+ctx_has "no ci: label after PASS on final head" "$out" 'VERDICT: PASS on the final head'
+ctx_has "no ci: label is its own call" "$out" 'gh pr edit 42 --add-label REVIEWED'
+ctx_has "no ci: merge pins the head" "$out" 'gh pr merge 42 --squash --match-head-commit <head>'
+ctx_has "no ci: never red, pending or blocked" "$out" 'Never merge red, pending or BLOCKed'
+ctx_has "no ci: agents never label or merge" "$out" 'Implementation agents never label or merge'
+label_after_pass "no ci" "$out"
 prc_raw() {
   jq -n --arg d "$tmp/ci" --arg c "$1" --arg o "$2" '{cwd:$d,tool_input:{command:$c},tool_response:{stdout:$o}}' |
     bash "$HOOKS/post-pr-create.sh" 2>/dev/null
