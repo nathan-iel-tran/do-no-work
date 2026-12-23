@@ -276,7 +276,7 @@ search_owner() {
 
 allowed_repo() {
   local rc=0
-  team_repo_allowed "$1" || rc=$?
+  team_repo_learnable "$1" || rc=$?
   case "$rc" in
     0) return 0 ;;
     1) return 1 ;;
