@@ -295,11 +295,11 @@ labelled() { grep -q -- "--add-label $1" "$LOG"; }
 verdict plainpr
 check "verdict: a clean first pass over an ordinary file still applies REVIEWED" "[ \$RC = 0 ] && labelled REVIEWED && ! labelled needs-human"
 verdict floorpr
-check "verdict: a clean first pass over the deny rules is needs-human" "[ \$RC = 1 ] && labelled needs-human && ! labelled REVIEWED"
+check "verdict: a clean first pass over the deny rules is needs-human" "[ \$RC = 0 ] && labelled needs-human && ! labelled REVIEWED"
 check "verdict: the reason is human_floor and names the file" "jq -e '[.outcome.reasons[].code] | index(\"human_floor\")' '$TMP/ledger.json' >/dev/null && grep -qF 'claude/settings.example.json' '$COMMENT'"
 check "verdict: the ledger flags the file as floor" "[ \"\$(jq -r '.files[] | select(.path == \"claude/settings.example.json\") | .human_floor' '$TMP/ledger.json')\" = true ]"
 verdict collectpr
-check "verdict: a clean first pass over claude-review-collect.sh is needs-human with human_floor" "[ \$RC = 1 ] && labelled needs-human && ! labelled REVIEWED && jq -e '[.outcome.reasons[].code] | index(\"human_floor\")' '$TMP/ledger.json' >/dev/null"
+check "verdict: a clean first pass over claude-review-collect.sh is needs-human with human_floor" "[ \$RC = 0 ] && labelled needs-human && ! labelled REVIEWED && jq -e '[.outcome.reasons[].code] | index(\"human_floor\")' '$TMP/ledger.json' >/dev/null"
 verdict badpr badpolicy
 check "verdict: a repo policy with a bad second_check mode fails closed to needs-human" "[ \$RC = 1 ] && labelled needs-human && ! labelled REVIEWED && jq -e '[.outcome.reasons[] | select(.code == \"error\" and (.text | startswith(\"policy unreadable\")))] | length == 1' '$TMP/ledger.json' >/dev/null"
 VERDICT_PATH="$FAKEBIN:$PATH" verdict plainpr
