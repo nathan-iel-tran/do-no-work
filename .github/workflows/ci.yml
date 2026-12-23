@@ -62,9 +62,9 @@ jobs:
       - name: Tests without a terminal
         if: runner.os == 'Linux'
         run: |
-          real="$(mktemp -d "$RUNNER_TEMP/real.XXXXXX")"
-          ln -s "$real" "$RUNNER_TEMP/tmplink"
-          TMPDIR="$RUNNER_TEMP/tmplink/" setsid -w ./tests/run-all.sh </dev/null
+          real="$(mktemp -d /tmp/dnw-ci.XXXXXX)"
+          ln -s "$real" "$real.link"
+          TMPDIR="$real.link/" setsid -w ./tests/run-all.sh </dev/null
       - name: Changelog fragments
         run: ./scripts/changelog.sh check
       - name: Remove the job temp directory

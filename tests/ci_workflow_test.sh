@@ -163,8 +163,9 @@ ok "the Linux Tests step is Linux only" has "if: runner.os == 'Linux'" "$LINUX_T
 ok "the other Tests step is not Linux" has "if: runner.os != 'Linux'" "$(step_with 'name: Tests')"
 ok "run-all.sh runs under setsid -w, with no controlling terminal" has 'setsid -w \./tests/run-all\.sh' "$LINUX_TESTS"
 ok "stdin is /dev/null" has '</dev/null' "$LINUX_TESTS"
-ok "TMPDIR is a symlink to the real directory, as /var is on macOS" has 'ln -s "\$real" "\$RUNNER_TEMP/tmplink"' "$LINUX_TESTS"
-ok "TMPDIR has a trailing slash, as on macOS, and is set for the run" has 'TMPDIR="\$RUNNER_TEMP/tmplink/" setsid' "$LINUX_TESTS"
+ok "TMPDIR is a symlink to the real directory, as /var is on macOS" has 'ln -s "\$real" "\$real\.link"' "$LINUX_TESTS"
+ok "TMPDIR is outside the runner's home, which team-security refuses as a scratch directory" has 'mktemp -d /tmp/' "$LINUX_TESTS"
+ok "TMPDIR has a trailing slash, as on macOS, and is set for the run" has 'TMPDIR="\$real\.link/" setsid' "$LINUX_TESTS"
 ok "the Linux Tests step is before the changelog check" before "$(step_index 'name: Tests without a terminal')" "$(step_index 'name: Changelog fragments')"
 
 echo "-- JOBS"
