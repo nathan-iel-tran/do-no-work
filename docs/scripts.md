@@ -247,6 +247,27 @@ Needs the `claude-notify` env file for DMs. Test: `tests/apply_test.sh`.
 
 </details>
 
+### `review-pass`
+
+Records an independent reviewer PASS on a PR's head commit so `gate-self-merge` can allow a do-no-work merge.
+
+| When it runs | By hand, after an independent reviewer agent passes the final head |
+|---|---|
+| **Disable** | Don't run it; the gate then asks as before |
+| **Source** | [`bin/review-pass`](../bin/review-pass) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `review-pass <owner/repo> <pr> <sha> <verdict-file>`; `<sha>` is the full 40-character head.
+- Refuses (exit 1, posts nothing) unless the file's last `VERDICT: PASS|BLOCK` line is PASS and `<sha>` is the PR's current head. Bad usage or a failed `gh` call exits 2.
+- Posts the verdict file as a PR comment, then a `success` commit status `independent-review` on `<sha>`. It never posts a failure; a missing status means unreviewed.
+- Merge afterwards: add `REVIEWED`, then `gh pr merge <pr> -R <repo> --squash --match-head-commit <sha>`. See [Operations](operations.md).
+
+Test: `tests/review_pass_test.sh`.
+
+</details>
+
 ### `ci-wait`
 
 Blocks until a PR's checks finish, and exits 1 on any failure.

@@ -90,6 +90,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`dnw-doctor`](scripts.md#dnw-doctor) | Read-only drift check of the live install |
 | [`dnw-guard-stats`](scripts.md#dnw-guard-stats) | Count guard deny/ask decisions by hook and rule |
 | [`dnw-apply`](scripts.md#dnw-apply) | Install merged main; alert on guard changes |
+| [`review-pass`](scripts.md#review-pass) | Post an independent reviewer PASS as a head-bound commit status |
 | [`ci-wait`](scripts.md#ci-wait) | Block until a PR's checks finish |
 | [`pr-size`](scripts.md#pr-size) | Count a PR's changed lines against the 500-line limit |
 | [`fleet`](scripts.md#fleet) | Open PRs across many repos |

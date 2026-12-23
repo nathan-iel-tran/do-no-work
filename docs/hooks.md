@@ -120,7 +120,7 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 
 ### `gate-self-merge`
 
-Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is green.
+Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is green (or, on do-no-work, an independent review on the head and every required check is green).
 
 | When it runs | PreToolUse on Bash, filtered to `gh pr merge` by the settings `if` |
 |---|---|
@@ -132,6 +132,7 @@ Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is gr
 
 - Reads the PR's labels and the latest run of each check.
 - Allows only when `REVIEWED` is present, there is at least one check, and none failed or are pending. Everything else asks.
+- For a repo named `do-no-work` only, a red or pending check does not ask when `REVIEWED` is present, the current head has an `independent-review` success status (posted by [`review-pass`](scripts.md#review-pass)), the PR targets `main`, and every context the `main` ruleset requires is a finished green check. Any `gh` or `jq` error, an unreadable or empty ruleset, or another base branch asks.
 - The script also exits early for other commands. It ignores `gh pr merge` that only appears inside a data heredoc body.
 - It does not check the merge method. Squash comes from the review prompt and repo settings.
 - No env vars. Needs `gh` and `jq`.

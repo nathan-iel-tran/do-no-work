@@ -9,6 +9,7 @@ Rows apply in order. Only a `*/do-no-work` repo reaches the independent-review r
 | 3 | any | yes | all green | any | any | any | allow (as today) |
 | 4 | not do-no-work | yes | red or pending | any | not read | not read | ask `failing-checks` / `pending-checks` |
 | 5 | do-no-work | yes | red or pending | gh error or absent or not success or on another sha | any | any | ask `failing-checks` / `pending-checks` |
+| 5b | do-no-work | yes | red or pending | success on head | PR base is not `main` or unknown | any | ask (original reason) |
 | 6 | do-no-work | yes | red or pending | success on head | gh or jq error, or empty | any | ask (original reason) |
 | 7 | do-no-work | yes | red or pending | success on head | non-empty | any required context red, pending or absent | ask (original reason) |
 | 8 | do-no-work | yes | red or pending | success on head | non-empty | all green | allow `independent review` |
@@ -16,7 +17,7 @@ Rows apply in order. Only a `*/do-no-work` repo reaches the independent-review r
 - Non-required red or pending checks (for example `claude-review` on a T2 PR) reach row 8 and do not ask.
 - A required context counts as green on `success`, `skipped` or `neutral` once completed.
 - The status is read from `gh api repos/<repo>/commits/<head-sha>/status` with the head sha from `gh pr view --json headRefOid`, so a status on any other commit never counts. A check run named `independent-review` is not a status and never counts.
-- Required contexts come from the `required_status_checks` rule in `gh api repos/<repo>/rules/branches/main`, not a hard-coded list.
+- Required contexts come from the `required_status_checks` rule in `gh api repos/<repo>/rules/branches/<base>`, read only when the PR's `baseRefName` is `main`, not a hard-coded list.
 - Every denial on the new path is an `ask` with the original reason, never an allow: failures cannot widen what is allowed.
 - The merge itself is not pinned to the sha by the gate; the main session passes `--match-head-commit <sha>` so a push between the check and the merge fails the merge.
 

@@ -35,7 +35,7 @@ if [ -z "$num" ]; then
   [ -n "$ref" ] && num=$(gh pr view "$ref" -R "$repo" --json number -q .number 2>/dev/null)
 fi
 [ -n "$num" ] || decision ask "no PR number parsed: run one gh pr merge per command with a literal PR number and -R repo (no loops or shell variables) so REVIEWED + CI can be checked" no-pr-number
-data=$(gh pr view "$num" -R "$repo" --json labels,statusCheckRollup,headRefOid 2>/dev/null)
+data=$(gh pr view "$num" -R "$repo" --json labels,statusCheckRollup,headRefOid,baseRefName 2>/dev/null)
 [ -n "$data" ] || decision ask "gh pr view failed for #$num" gh-view-failed
 rev=$(printf '%s' "$data" | jq -r '[.labels[].name] | index("REVIEWED") // empty')
 checks=$(printf '%s' "$data" | jq -c '[.statusCheckRollup[]? | {n:(.name // .context), t:(.startedAt // .createdAt // ""), c:((.conclusion // .state // "") | ascii_upcase), s:((.status // "COMPLETED") | ascii_upcase)}] | group_by(.n) | map(max_by(.t))') || decision ask "could not parse checks for #$num" checks-parse
@@ -44,12 +44,14 @@ fail=$(printf '%s' "$checks" | jq '[.[] | select(.c=="FAILURE" or .c=="CANCELLED
 pend=$(printf '%s' "$checks" | jq '[.[] | select(.s!="COMPLETED" or .c=="" or .c=="PENDING" or .c=="EXPECTED")] | length')
 independent_review_ok() {
   case "$repo" in */do-no-work) ;; *) return 1 ;; esac
-  local head status req unmet
+  local head base status req unmet
+  base=$(printf '%s' "$data" | jq -r '.baseRefName // empty') || return 1
+  [ "$base" = main ] || return 1
   head=$(printf '%s' "$data" | jq -r '.headRefOid // empty') || return 1
   [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
   status=$(gh api "repos/$repo/commits/$head/status" 2>/dev/null) || return 1
   printf '%s' "$status" | jq -e '[.statuses[]? | select(.context=="independent-review" and .state=="success")] | length > 0' >/dev/null 2>&1 || return 1
-  req=$(gh api "repos/$repo/rules/branches/main" 2>/dev/null | jq -c '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique') || return 1
+  req=$(gh api "repos/$repo/rules/branches/$base" 2>/dev/null | jq -c '[.[] | select(.type=="required_status_checks") | .parameters.required_status_checks[].context] | unique') || return 1
   [ "$(printf '%s' "$req" | jq 'length' 2>/dev/null)" -gt 0 ] 2>/dev/null || return 1
   unmet=$(printf '%s' "$checks" | jq --argjson req "$req" '[$req[] as $r | select(([.[] | select(.n==$r and .s=="COMPLETED" and (.c=="SUCCESS" or .c=="SKIPPED" or .c=="NEUTRAL"))] | length) == 0)] | length') || return 1
   [ "$unmet" = "0" ] || return 1

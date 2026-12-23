@@ -398,7 +398,7 @@ chmod +x "$irgh/gh"
 HEADSHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 OLDSHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 ir_pr() {
-  jq -nc --arg head "$HEADSHA" --argjson labels "$1" --argjson checks "$2" '{headRefOid:$head,labels:($labels|map({name:.})),statusCheckRollup:$checks}' > "$tmp/ir/pr.json"
+  jq -nc --arg head "$HEADSHA" --arg base "${IR_BASE:-main}" --argjson labels "$1" --argjson checks "$2" '{headRefOid:$head,baseRefName:$base,labels:($labels|map({name:.})),statusCheckRollup:$checks}' > "$tmp/ir/pr.json"
 }
 ir_rules() { jq -nc --argjson c "$1" '[{type:"deletion"},{type:"required_status_checks",parameters:{required_status_checks:($c|map({context:.}))}}]' > "$tmp/ir/rules.json"; }
 ir_status() { jq -nc --arg ctx "$2" --arg st "$3" '{statuses:[{context:$ctx,state:$st}]}' > "$tmp/ir/status-$1.json"; }
@@ -406,7 +406,7 @@ okc='{"name":"test","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"1"}
 redc='{"name":"claude-review","status":"COMPLETED","conclusion":"FAILURE","startedAt":"1"}'
 redreq='{"name":"test","status":"COMPLETED","conclusion":"FAILURE","startedAt":"1"}'
 pendc='{"name":"test","status":"IN_PROGRESS","conclusion":"","startedAt":"1"}'
-ir_reset() { rm -f "$tmp"/ir/status-*.json; unset IR_RULES_FAIL IR_STATUS_FAIL; ir_rules '["test"]'; ir_status "$HEADSHA" independent-review success; ir_pr '["REVIEWED"]' "[$okc,$redc]"; }
+ir_reset() { rm -f "$tmp"/ir/status-*.json; unset IR_RULES_FAIL IR_STATUS_FAIL IR_BASE; ir_rules '["test"]'; ir_status "$HEADSHA" independent-review success; ir_pr '["REVIEWED"]' "[$okc,$redc]"; }
 ir_case() {
   local name=$1 want=$2 repo=${3:-o/do-no-work} got
   export GH_LOG="$tmp/gh-ir-$name.log" IR_DIR="$tmp/ir"; : > "$GH_LOG"
@@ -431,6 +431,8 @@ ir_reset; export IR_RULES_FAIL=1; ir_case ruleset-gh-error ask
 ir_reset; export IR_STATUS_FAIL=1; ir_case status-gh-error ask
 ir_reset; echo 'not json' > "$tmp/ir/rules.json"; ir_case ruleset-bad-json ask
 ir_reset; ir_pr '["REVIEWED"]' "[$redc]"; ir_case required-missing-only-red ask
+ir_reset; IR_BASE=release ir_pr '["REVIEWED"]' "[$okc,$redc]"; ir_case base-not-main ask
+ir_reset; jq 'del(.baseRefName)' "$tmp/ir/pr.json" > "$tmp/ir/pr2.json" && mv "$tmp/ir/pr2.json" "$tmp/ir/pr.json"; ir_case base-unknown ask
 ir_reset; ir_case other-repo-unchanged ask o/other
 
 echo "-- protect-lint-config without temp disk"
