@@ -483,6 +483,28 @@ check_log() { if grep -q -- "$2" "$GH_LOG" && ! grep -q -- "$3" "$GH_LOG"; then 
 check_log chained-R-ignored "pr view 7 -R o/other" "-R $IRREPO"
 ir_reset; ir_run url-for-other-repo ask /tmp "gh pr merge https://github.com/o/other/pull/7 -R $IRREPO --squash --match-head-commit $HEADSHA"
 ir_reset; ir_run branch-ref ask /tmp "gh pr merge feature-x -R $IRREPO --squash --match-head-commit $HEADSHA"
+echo "-- gate-self-merge: cancelled checks superseded by a later green run"
+sck() {
+  local url="https://github.com/$IRREPO/actions/runs/$3/job/9"
+  [ "$3" != none ] || url=""
+  jq -nc --arg n "$1" --arg w "$2" --arg u "$url" --arg c "$4" --arg s "${5:-COMPLETED}" --arg t "${6:-1}" '{name:$n,workflowName:$w,detailsUrl:$u,conclusion:$c,status:$s,startedAt:$t}'
+}
+sup_case() { ir_reset; ir_pr '["REVIEWED"]' "$3"; ir_run "sup-$1" "$2" /tmp "gh pr merge 7 -R $IRREPO --squash"; }
+oldc=$(sck second-analyze claude-review 10 CANCELLED COMPLETED 1)
+newgreen="$(sck review claude-review 11 SUCCESS COMPLETED 2),$(sck 'second-analyze (b1, 16)' claude-review 11 SUCCESS COMPLETED 2),$(sck gate claude-review 11 SKIPPED COMPLETED 2)"
+sup_case cancelled-then-green-run allow "[$oldc,$newgreen]"
+sup_case cancelled-no-newer-run ask "[$oldc,$(sck review claude-review 10 SUCCESS COMPLETED 1)]"
+sup_case newer-run-has-red-job ask "[$oldc,$newgreen,$(sck x claude-review 11 FAILURE COMPLETED 2)]"
+sup_case newer-run-has-cancelled-job ask "[$oldc,$newgreen,$(sck x claude-review 11 CANCELLED COMPLETED 2)]"
+sup_case newer-run-pending ask "[$oldc,$newgreen,$(sck x claude-review 11 '' IN_PROGRESS 2)]"
+sup_case newer-run-other-workflow ask "[$oldc,$(sck review other 11 SUCCESS COMPLETED 2)]"
+sup_case newer-run-is-older-id ask "[$(sck second-analyze claude-review 12 CANCELLED COMPLETED 3),$newgreen]"
+sup_case cancelled-without-run-id ask "[$(sck second-analyze claude-review none CANCELLED COMPLETED 1),$newgreen]"
+sup_case cancelled-without-workflow ask "[$(sck second-analyze '' 10 CANCELLED COMPLETED 1),$(sck review '' 11 SUCCESS COMPLETED 2)]"
+sup_case failure-with-green-later-run ask "[$(sck second-analyze claude-review 10 FAILURE COMPLETED 1),$newgreen]"
+sup_case timed-out-with-green-later-run ask "[$(sck second-analyze claude-review 10 TIMED_OUT COMPLETED 1),$newgreen]"
+sup_case action-required-with-green-later-run ask "[$(sck second-analyze claude-review 10 ACTION_REQUIRED COMPLETED 1),$newgreen]"
+sup_case malformed-run-id ask "[$(jq -nc '{name:"a",workflowName:"claude-review",detailsUrl:{},conclusion:"CANCELLED",status:"COMPLETED",startedAt:"1"}'),$newgreen]"
 expect autonomy-gate.sh ask  'gh api repos/nathan-iel-tran/do-no-work/statuses/abc -f state=success -f context=independent-review'
 expect autonomy-gate.sh ask  'gh api -X POST repos/o/r/statuses/abc'
 expect autonomy-gate.sh ask  'gh api --method=POST /repos/o/r/statuses/abc --input body.json'
