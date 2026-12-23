@@ -1,11 +1,11 @@
 ## ADDED Requirements
 
 ### Requirement: CI reports for the merge queue
-`.github/workflows/ci.yml` SHALL also run on `merge_group` events. Every required check (`test (ubuntu-latest)`, `test (macos-latest)`, `gitleaks`, `public-safety`) SHALL be a job of `ci.yml`, so each reports for a merge group. On a merge group the `macos-latest` entry SHALL run on `macos-latest`, never on the self-hosted runner, and the other routing rules SHALL NOT change. `public-safety` SHALL take its checker script from the merge group's base SHA. No required check SHALL be a job that runs on `pull_request` only. `docs/operations.md` SHALL list the owner steps that turn the merge queue on.
+`.github/workflows/ci.yml` SHALL also run on `merge_group` events. Every required check (`test (ubuntu-latest)`, `test (macos-latest)`, `gitleaks`, `public-safety`) SHALL be a job of `ci.yml`, so each reports for a merge group. On a merge group the `macos-latest` entry SHALL be routed as the requirement "Merge group macOS leg runs on the Mini" (change `fix-60-merge-group-mini`) says, and the other routing rules SHALL NOT change. `public-safety` SHALL take its checker script from the merge group's base SHA. No required check SHALL be a job that runs on `pull_request` only. `docs/operations.md` SHALL list the owner steps that turn the merge queue on.
 
 #### Scenario: Merge group on macOS
 - **WHEN** the event is `merge_group` and the matrix entry is `macos-latest`
-- **THEN** the job runs on `macos-latest`
+- **THEN** the job runs on the Mini (`self-hosted, macOS, ARM64, mini`)
 
 #### Scenario: Merge group on Ubuntu
 - **WHEN** the event is `merge_group` and the matrix entry is `ubuntu-latest`
