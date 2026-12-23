@@ -2,12 +2,14 @@
 # Render, install, remove or show the timers that run the software team's
 # dispatcher (every dispatch_every_minutes) and nightly librarian (librarian_at).
 #
-# Usage: team-schedule <print|install|remove|status>
+# Usage: team-schedule <print|install|remove|status|next>
 #
 #   print    write the units to stdout; changes nothing
 #   install  write the units and enable the timers (cron: print the lines)
 #   remove   disable the timers and delete the units (cron: nothing to do)
 #   status   show the timers and, on systemd, whether lingering is on
+#   next     print the next dispatcher tick and librarian run as one JSON object (ISO-8601 UTC);
+#            read-only; exit 1 with the reason on stderr when no team timer is installed
 #
 # The `scheduler` key of $TEAM_CONFIG_DIR/config.json picks the host type:
 #   systemd  user units under ${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user (primary)
@@ -35,13 +37,14 @@ AT=""
 
 usage() {
   cat <<'USAGE'
-Usage: team-schedule <print|install|remove|status>
+Usage: team-schedule <print|install|remove|status|next>
 Render, install, remove or show the timers for the team dispatcher and librarian.
 The scheduler (systemd, launchd, cron or auto) and the intervals come from config.json.
   print    write the units to stdout; changes nothing
   install  write the units and enable the timers (cron: print the lines)
   remove   disable the timers and delete the units
   status   show the timers
+  next     print the next dispatcher tick and librarian run as JSON (read-only; exit 1 if no timer)
 Exit 0 ok, 1 failure, 2 usage or config error.
 USAGE
 }
@@ -54,7 +57,7 @@ parse_args() {
       usage
       exit 0
       ;;
-    print | install | remove | status) CMD="$1" ;;
+    print | install | remove | status | next) CMD="$1" ;;
     "")
       usage >&2
       exit 2
@@ -462,8 +465,154 @@ status_cron() {
   echo "cron is not managed by team-schedule; see 'crontab -l' for the do-no-work team lines"
 }
 
+next_aligned() {
+  local period="$1" offset="$2" hh mm ss now sod rem
+  now="$(date +%s)"
+  IFS=: read -r hh mm ss < <(jq -nr --argjson n "$now" '$n | strflocaltime("%H:%M:%S")')
+  sod=$((10#$hh * 3600 + 10#$mm * 60 + 10#$ss))
+  rem=$(((sod - offset) % period))
+  [ "$rem" -ge 0 ] || rem=$((rem + period))
+  printf '%s\n' "$((now + period - rem))"
+}
+
+epoch_iso() { jq -nr --argjson e "$1" '$e | todate'; }
+
+emit_next() {
+  jq -nc --arg scheduler "$SCHEDULER" --arg dispatch "$1" --arg librarian "$2" \
+    --arg dispatch_why "$3" --arg librarian_why "$4" '
+    def t: if . == "" then null else . end;
+    {scheduler: $scheduler, dispatch: ($dispatch | t), librarian: ($librarian | t), miner: null,
+     unknown: ({miner: "team-schedule installs no miner timer"}
+       + (if $dispatch == "" then {dispatch: $dispatch_why} else {} end)
+       + (if $librarian == "" then {librarian: $librarian_why} else {} end))}'
+}
+
+finish_next() {
+  if [ -z "$1$2" ]; then
+    say "no team timer is installed or scheduled for $SCHEDULER; run team-schedule install"
+    return 1
+  fi
+  emit_next "$1" "$2" "$3" "$4"
+}
+
+next_systemd() {
+  local out d="" l="" dwhy="dnw-team-dispatch.timer has no next run" lwhy="dnw-team-librarian.timer has no next run"
+  need_cmd systemctl || return 1
+  out="$(systemctl --user --no-pager list-timers --all --output=json 'dnw-team-*' 2>&1)" || {
+    say "systemctl --user list-timers failed: $out"
+    return 1
+  }
+  jq -e 'type == "array"' <<<"$out" >/dev/null 2>&1 || {
+    say "systemctl --user list-timers --output=json gave no JSON array (needs systemd 250 or newer): $out"
+    return 1
+  }
+  d="$(timer_next "$out" dnw-team-dispatch.timer)" || return 1
+  l="$(timer_next "$out" dnw-team-librarian.timer)" || return 1
+  [ -z "$d" ] || d="$(epoch_iso "$d")"
+  [ -z "$l" ] || l="$(epoch_iso "$l")"
+  finish_next "$d" "$l" "$dwhy" "$lwhy"
+}
+
+timer_next() {
+  jq -r --arg u "$2" '(map(select(.unit == $u) | .next) | first) as $n
+    | if ($n | type) == "number" and $n > 0 then ($n / 1000000 | floor) else empty end' <<<"$1"
+}
+
+plist_int() {
+  awk -v key="$2" '$0 ~ "<key>" key "</key>" { found = 1; next } found && /<integer>/ { gsub(/[^0-9]/, ""); print; exit }' "$1"
+}
+
+next_launchd() {
+  local dir plist hour minute dwhy l="" d="" dloaded=0 lloaded=0
+  need_cmd launchctl || return 1
+  launchd_loaded dev.do-no-work.team-dispatch && dloaded=1
+  launchd_loaded dev.do-no-work.team-librarian && lloaded=1
+  [ $((dloaded + lloaded)) -gt 0 ] || {
+    say "no team timer is installed or scheduled for launchd; run team-schedule install"
+    return 1
+  }
+  if [ "$lloaded" -eq 1 ]; then
+    dir="$(launchd_dir)"
+    plist="$dir/dev.do-no-work.team-librarian.plist"
+    [ -r "$plist" ] || {
+      say "dev.do-no-work.team-librarian is loaded but $plist is not readable"
+      return 1
+    }
+    hour="$(plist_int "$plist" Hour)"
+    minute="$(plist_int "$plist" Minute)"
+    [ -n "$hour" ] && [ -n "$minute" ] || {
+      say "$plist has no StartCalendarInterval Hour and Minute"
+      return 1
+    }
+    l="$(epoch_iso "$(next_aligned 86400 $((hour * 3600 + minute * 60)))")" || return 1
+  fi
+  if [ -z "$l" ]; then
+    say "only the dispatch agent is loaded and launchd does not expose when its StartInterval job fires next; no time is known"
+    return 1
+  fi
+  [ "$dloaded" -eq 0 ] && dwhy="the dispatch agent is not loaded" || dwhy="launchd does not expose when a StartInterval job fires next"
+  finish_next "$d" "$l" "$dwhy" "dev.do-no-work.team-librarian is not loaded"
+}
+
+cron_line() {
+  grep -v '^[[:space:]]*#' <<<"$1" | grep -F -m 1 "$2" || true
+}
+
+cron_line_epoch() {
+  local m h dom mon dow rest period offset
+  read -r m h dom mon dow rest <<<"$1"
+  if [ "$dom$mon$dow" != "***" ]; then
+    say "crontab line is not a daily or interval schedule: $1"
+    return 1
+  fi
+  offset=0
+  case "$m $h" in
+    '*/'[0-9]*' *')
+      period=$((${m#*/} * 60))
+      [ "$period" -gt 0 ] || period=""
+      ;;
+    '0 *') period=3600 ;;
+    '0 */'[0-9]*)
+      period=$((${h#*/} * 3600))
+      [ "$period" -gt 0 ] || period=""
+      ;;
+    *)
+      case "$m$h" in '' | *[!0-9]*) period="" ;; *)
+        period=86400
+        offset=$((10#$h * 3600 + 10#$m * 60))
+        ;;
+      esac
+      ;;
+  esac
+  if [ -z "$period" ]; then
+    say "cannot read the schedule fields of the crontab line: $1"
+    return 1
+  fi
+  epoch_iso "$(next_aligned "$period" "$offset")"
+}
+
+next_cron() {
+  local tab line d="" l="" dwhy="no team-dispatch line in the crontab" lwhy="no team-librarian line in the crontab"
+  need_cmd crontab || return 1
+  tab="$(crontab -l 2>&1)" || case "$tab" in
+    *"no crontab for"*) tab="" ;;
+    *)
+      say "crontab -l failed: $tab"
+      return 1
+      ;;
+  esac
+  line="$(cron_line "$tab" "$BIN_DIR/team-dispatch")"
+  if [ -n "$line" ]; then d="$(cron_line_epoch "$line")" || return 1; fi
+  line="$(cron_line "$tab" "$BIN_DIR/team-librarian")"
+  if [ -n "$line" ]; then l="$(cron_line_epoch "$line")" || return 1; fi
+  finish_next "$d" "$l" "$dwhy" "$lwhy"
+}
+
 run_action() {
   case "$CMD $SCHEDULER" in
+    "next systemd") next_systemd ;;
+    "next launchd") next_launchd ;;
+    "next cron") next_cron ;;
     "print systemd") print_systemd ;;
     "install systemd") install_systemd ;;
     "remove systemd") remove_systemd ;;

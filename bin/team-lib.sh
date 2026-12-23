@@ -318,6 +318,7 @@ _team_scope_search() {
     return
   }
   if [ "$count" -ge "$_TEAM_SCOPE_LIMIT" ]; then
+    printf '%s\n' "$owner" | tr '[:upper:]' '[:lower:]' >>"$TEAM_SCOPE_DIR/truncated.txt"
     _team_scope_fail "$owner" "gh search repos returned $count results, the search limit; the list may be cut off"
     return
   fi
@@ -339,6 +340,7 @@ team_scope_resolve() {
   fi
   : >"$TEAM_SCOPE_DIR/repos.raw"
   : >"$TEAM_SCOPE_DIR/failed.txt"
+  : >"$TEAM_SCOPE_DIR/truncated.txt"
   owners="$(team_cfg '.owners[]')" || return 2
   while IFS= read -r owner; do
     _team_scope_search "$owner" "$topic" && continue
