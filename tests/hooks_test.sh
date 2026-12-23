@@ -218,7 +218,7 @@ out="$(prc "$tmp/ci")"
 ctx_has "ci: names claude-review" "$out" 'claude-review'
 ctx_has "ci: watch command with PR number" "$out" 'gh pr checks 42 --watch --interval 20'
 ctx_has "ci: merge command" "$out" 'gh pr merge 42 --squash --delete-branch'
-ctx_has "ci: forbids adding REVIEWED" "$out" 'ever add REVIEWED'
+ctx_has "ci: forbids adding REVIEWED to a PR without needs-human" "$out" 'ever add REVIEWED yourself to a PR without the needs-human label'
 ctx_has "ci: needs-human takes the independent-review path" "$out" 'needs-human label, spawn one independent reviewer'
 ctx_lacks "ci: needs-human no longer stops for the user" "$out" 'a human merges it'
 label_after_pass "ci" "$out"
@@ -287,7 +287,8 @@ ctx_has "remote without review workflow: no CI review" "$out" 'no CI review'
 out="$(prc_remote "$tmp/plain-none" "$tmp/remote/.github/workflows" 1)"
 ctx_has "remote unreadable: review path unknown" "$out" 'review path is unknown'
 ctx_lacks "remote unreadable: not claimed as no CI review" "$out" 'no CI review'
-ctx_has "remote unreadable: CI path forbids self-label" "$out" 'never add REVIEWED yourself'
+ctx_has "remote unreadable: CI path forbids self-label" "$out" 'never add REVIEWED yourself to a PR without the needs-human label'
+ctx_has "remote unreadable: posts the review status first" "$out" 'review-pass <owner/repo> 29 <head> <verdict-file>'
 ctx_has "remote unreadable: merge pins the head" "$out" '--match-head-commit <head>'
 ctx_has "remote unreadable: never red, pending or blocked" "$out" 'Never merge red, pending or BLOCKed'
 label_after_pass "remote unreadable" "$out"

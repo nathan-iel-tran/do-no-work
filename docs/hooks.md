@@ -564,7 +564,7 @@ The repo comes from the PR URL, not the hook cwd. Local workflows are used when 
 - CI reviews and applies `REVIEWED`.
 - Wait with `gh pr checks <N> --watch --interval 20`.
 - Merge with `gh pr merge <N> --squash --delete-branch` only when labelled and green.
-- Never add `REVIEWED` itself. A review block is a red check to fix. A `needs-human` PR takes the independent-review path below.
+- Never add `REVIEWED` itself to a PR without the `needs-human` label. A review block is a red check to fix. A `needs-human` PR takes the independent-review path below.
 
 **Otherwise:**
 
