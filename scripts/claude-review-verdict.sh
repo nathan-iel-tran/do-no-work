@@ -263,7 +263,7 @@ second_handoff_failed() {
 }
 
 policy_hold_only() {
-  printf '%s' "$LEDGER" | jq -e '[.outcome.reasons[].code] | all(. == "t2" or . == "review_config" or . == "human_floor")' > /dev/null
+  printf '%s' "$LEDGER" | jq -e '[.outcome.reasons[].code] | length > 0 and all(. == "t2" or . == "review_config" or . == "human_floor")' > /dev/null
 }
 
 apply_labels() {
