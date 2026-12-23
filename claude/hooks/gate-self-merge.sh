@@ -52,7 +52,7 @@ supersede_pairs=$(printf '%s' "$rawchecks" | jq -r '
   . as $all
   | [.[] | select(.c == "CANCELLED" and .w != "" and .r != null) as $x
     | $all | map(select(.w == $x.w and .r != null and .r > $x.r)) | group_by(.r)[] | select(all(.[]; green)) | [$x.r, .[0].r]]
-  | unique | .[] | "\(.[0]) \(.[1])"') || decision ask "could not parse checks for #$num" checks-parse
+  | unique | .[] | "\(.[0]):\(.[1])"') || decision ask "could not parse checks for #$num" checks-parse
 run_supersedes() {
   local old new head
   head=$(printf '%s' "$data" | jq -r '.headRefOid // empty') || return 1
@@ -62,10 +62,11 @@ run_supersedes() {
   jq -n -e --argjson o "$old" --argjson n "$new" --arg h "$head" '$o.workflow_id != null and $n.status == "completed" and $n.conclusion == "success" and $n.workflow_id == $o.workflow_id and $n.head_sha == $h' >/dev/null 2>&1
 }
 superseded='[]'
-while read -r old new; do
-  [ -n "$old" ] || continue
+for pair in $supersede_pairs; do
+  old=${pair%%:*}
+  new=${pair##*:}
   run_supersedes "$old" "$new" && superseded=$(printf '%s' "$superseded" | jq -c --argjson o "$old" --argjson n "$new" '. + [[$o, $n]]')
-done <<< "$supersede_pairs"
+done
 checks=$(printf '%s' "$rawchecks" | jq -c --argjson ok "$superseded" '
   map(. as $x | select(($x.c == "CANCELLED" and any($ok[]; .[0] == $x.r)) | not))
   | group_by(.n) | map(max_by(.t))') || decision ask "could not parse checks for #$num" checks-parse
