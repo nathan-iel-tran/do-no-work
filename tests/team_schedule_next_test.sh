@@ -3,7 +3,6 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 pass=0
 fail=0
-
 check() {
   local name="$1"
   shift
@@ -15,21 +14,17 @@ check() {
     echo "FAIL $name"
   fi
 }
-
 eq() { [ "$1" = "$2" ]; }
 matches() { printf '%s\n' "$1" | grep -Eq -- "$2"; }
 has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
-
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-
 export TZ=UTC
 export HOME="$TMP/home"
 export TEAM_CONFIG_DIR="$TMP/cfg"
 export TEAM_STATE_DIR="$TMP/state"
 unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_CFG
 mkdir -p "$HOME" "$TEAM_CONFIG_DIR"
-
 BIN="$TMP/bin"
 FAKES="$TMP/fakes"
 export FAKE_LOG="$TMP/fake.log"
@@ -41,12 +36,10 @@ for tool in team-dispatch team-librarian; do
   chmod +x "$BIN/$tool"
 done
 SCHEDULE="$BIN/team-schedule"
-
 fake() {
   cat >"$FAKES/$1"
   chmod +x "$FAKES/$1"
 }
-
 fake systemctl <<'FAKE'
 #!/bin/bash
 echo "systemctl $*" >>"$FAKE_LOG"
@@ -75,14 +68,12 @@ exit 1
 FAKE
 export PATH="$FAKES:$PATH"
 export FAKE_TIMERS="$TMP/timers.json" FAKE_CRONTAB="$TMP/crontab"
-
 OUT="" ERR="" RC=0
 run() {
   RC=0
   OUT="$("$@" 2>"$TMP/err")" || RC=$?
   ERR="$(cat "$TMP/err")"
 }
-
 MIN='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["o"],"engine_repo":"o/engine"}'
 cfg() { jq -c "$1" <<<"$MIN" >"$TEAM_CONFIG_DIR/config.json"; }
 fresh() {
@@ -93,7 +84,6 @@ fresh() {
   export TZ=UTC
 }
 epoch() { jq -nr --arg t "$1" '$t | fromdateiso8601'; }
-
 fresh
 cfg '. + {scheduler: "systemd"}'
 printf '%s\n' '[{"next":1797997257876181,"unit":"engraph.timer"},{"next":1797997257876181,"unit":"dnw-team-dispatch.timer"},{"next":1798039800000000,"unit":"dnw-team-librarian.timer"}]' >"$FAKE_TIMERS"
@@ -102,22 +92,17 @@ check "systemd next exits 0" eq "$RC" 0
 check "systemd dispatch is the timer's next in UTC" eq "$(jq -r .dispatch <<<"$OUT")" "2026-12-23T03:40:57Z"
 check "systemd librarian is the timer's next in UTC" eq "$(jq -r .librarian <<<"$OUT")" "2026-12-23T15:30:00Z"
 check "systemd miner is null with a reason" eq "$(jq -c '[.miner, (.unknown.miner | length > 0)]' <<<"$OUT")" '[null,true]'
-
 printf '%s\n' '[{"next":1797997257876181,"unit":"dnw-team-dispatch.timer"}]' >"$FAKE_TIMERS"
 run "$SCHEDULE" next
 check "one systemd timer missing still exits 0" eq "$RC" 0
 check "missing timer is null with a reason" eq "$(jq -c '[.librarian, (.unknown.librarian | length > 0)]' <<<"$OUT")" '[null,true]'
-
 printf '%s\n' '[{"next":1797997257876181,"unit":"engraph.timer"}]' >"$FAKE_TIMERS"
 run "$SCHEDULE" next
 check "no systemd timer exits 1" eq "$RC" 1
 check "no systemd timer says so" has "$ERR" "no team timer is installed"
-
-
 echo 'not json' >"$FAKE_TIMERS"
 run "$SCHEDULE" next
 check "unreadable list-timers exits 1" eq "$RC" 1
-
 fresh
 cfg '. + {scheduler: "launchd", librarian_at: "02:30"}'
 run "$SCHEDULE" next
@@ -138,7 +123,6 @@ rm -f "$FAKE_STATE/loaded/dev.do-no-work.team-librarian"
 run "$SCHEDULE" next
 check "launchd with only dispatch loaded exits 1" eq "$RC" 1
 check "launchd with only dispatch loaded says why" has "$ERR" "does not expose"
-
 fresh
 cfg '. + {scheduler: "cron", dispatch_every_minutes: 10, librarian_at: "02:30"}'
 run "$SCHEDULE" next
@@ -172,7 +156,6 @@ rm -f "$FAKE_CRONTAB"
 FAKE_CRONTAB_ERR="crontab: cannot read the spool: permission denied" run "$SCHEDULE" next
 check "a real crontab -l failure exits 1" eq "$RC" 1
 check "a real crontab -l failure carries its reason" has "$ERR" "permission denied"
-
 cfg '. + {scheduler: "systemd"}'
 run "$SCHEDULE" next extra
 check "extra argument exits 2" eq "$RC" 2
