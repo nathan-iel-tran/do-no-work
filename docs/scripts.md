@@ -323,9 +323,9 @@ Test: `tests/pr_wait_merged_test.sh`.
 
 Counts a PR's changed lines and fails over the limit (500). The CI check and the engineer's pre-PR check are this one script.
 
-| When it runs | CI, as [`pr-size`](config.md#pr-size) on every PR event; `team-dispatch` tells each engineer to run `pr-size local` before it opens a PR |
+| When it runs | CI, as `pr-size / check` ([`pr-size`](config.md#pr-size)) on every PR event; `team-dispatch` tells each engineer to run `pr-size local` before it opens a PR |
 |---|---|
-| **Disable** | Delete `.github/workflows/pr-size.yml`; take `Bash(pr-size:*)` out of `eng_allowed_tools` |
+| **Disable** | Delete `.github/workflows/pr-size.yml` and `pr-size-check.yml`; take `Bash(pr-size:*)` out of `eng_allowed_tools` |
 | **Source** | [`bin/pr-size`](../bin/pr-size) |
 
 <details>

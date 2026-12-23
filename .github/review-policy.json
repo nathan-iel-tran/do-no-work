@@ -16,6 +16,7 @@
   "human_floor": [
     ".github/pr-size.conf",
     ".github/workflows/pr-size.yml",
+    ".github/workflows/pr-size-check.yml",
     "bin/pr-size"
   ]
 }

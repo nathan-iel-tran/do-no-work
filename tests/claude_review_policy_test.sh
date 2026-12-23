@@ -176,7 +176,7 @@ BUILTIN_FLOOR_COUNT=$(jq '.human_floor | length' "$LIB/default-policy.json")
 check "built-in policy: human_floor is a non-empty list and second_check defaults to shadow" "[ \"\$BUILTIN_FLOOR_COUNT\" -gt 0 ] && [ \"\$(printf '%s' \"\$DEFAULTS\" | jq -c '.second_check | [.mode, .model, .resolvable, .chunk_lines, .chunk_bytes, .batch_chunks, .max_batches, .turns_per_chunk, .base_turns]')\" = '[\"shadow\",\"claude-opus-5-5\",[\"t2\",\"unseen\",\"size\"],300,20000,5,16,3,10]' ]"
 check "no policy file: the merged policy has the built-in floor and second_check" "[ \"\$(load main | jq '.human_floor | length')\" = \"\$BUILTIN_FLOOR_COUNT\" ] && [ \"\$(load main | jq -r .second_check.mode)\" = shadow ]"
 
-for p in .github/pr-size.conf .github/workflows/pr-size.yml bin/pr-size; do
+for p in .github/pr-size.conf .github/workflows/pr-size.yml .github/workflows/pr-size-check.yml bin/pr-size; do
   check "this repo's policy: $p needs a human, not an AI approval" "[ \"\$(floor_flag $p \"\$OWN\")\" = true ]"
 done
 
