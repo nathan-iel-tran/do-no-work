@@ -304,19 +304,16 @@ start_run() {
 }
 
 spawn_detached() {
-  local starter=""
   SEC_DIR="$(team_state_dir)/security" || exit 1
   mkdir -p "$SEC_DIR" || exit 1
   if lock_live; then
     echo "team-security: already running (pid $(cat "$SEC_DIR/lock/pid"))" >&2
     exit 3
   fi
-  command -v setsid >/dev/null 2>&1 && starter=setsid
-  (
-    cd / || exit 1
-    # shellcheck disable=SC2086 # the starter is empty or one word
-    nohup $starter env -u CLAUDECODE "$SELF" ${ONLY_REPO:+"$ONLY_REPO"} >>"$SEC_DIR/detached.out" 2>&1 </dev/null &
-  )
+  (cd / && team_spawn_detached "$SEC_DIR/detached.out" env -u CLAUDECODE "$SELF" ${ONLY_REPO:+"$ONLY_REPO"}) || {
+    echo "team-security: could not start the detached run (the reason is above)" >&2
+    exit 1
+  }
   echo "team-security: started; see team-status"
   exit 0
 }

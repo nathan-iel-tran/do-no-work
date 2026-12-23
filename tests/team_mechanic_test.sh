@@ -42,6 +42,15 @@ unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_FENCE TEAM_CFG DNW_TEAM_ROLE DNW_MECHA
 mkdir -p "$HOME/.local/bin" "$HOME/.claude" "$TEAM_CONFIG_DIR" "$TMP/bin" "$FAKE_DIR"
 ln -s "$REPO/bin/team-lib.sh" "$HOME/.local/bin/team-lib.sh"
 export PATH="$TMP/bin:$PATH"
+cat >"$TMP/bin/nohup" <<'NOHUPEOF'
+#!/bin/bash
+echo "nohup: can't detach from console: Inappropriate ioctl for device" >&2
+exit 1
+NOHUPEOF
+chmod +x "$TMP/bin/nohup"
+mkdir -p "$TMP/failperl"
+printf '#!/bin/bash\ncase "$*" in *setsid*) echo "setsid: Operation not permitted" >&2; exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v perl)" >"$TMP/failperl/perl"
+chmod +x "$TMP/failperl/perl"
 printf '{"owners":["o"],"allow_repos":["o/*"],"label_actors":["o"],"engine_repo":"o/engine"}\n' >"$TEAM_CONFIG_DIR/config.json"
 
 # shellcheck source=../bin/team-lib.sh
@@ -891,6 +900,12 @@ check "the detached run finishes" wait_idle
 check "the detached run opened the PR" eq "$(rcreate)" 1
 check "the detached run notified the owner" notified
 check "the notice names the PR" file_has "$FAKE_DIR/notify.log" "pull/99"
+reset
+PATH="$TMP/failperl:$PATH" run build --detach 'a designer that reviews UI screenshots'
+check "a detach whose launcher cannot start exits 1" eq "$RC" 1
+check "it does not say the run started" lacks "$OUT$ERR" "started"
+check "it shows why the launcher failed" has "$ERR" "Operation not permitted"
+check "a failed launch creates no worktree" no_worktree
 reset
 run build --detach 'the bot should run gh pr merge when green'
 check "a refused description is refused before detaching" eq "$RC" 2
