@@ -46,12 +46,28 @@ fi
 data=$(gh pr view "$num" -R "$repo" --json labels,statusCheckRollup,headRefOid 2>/dev/null)
 [ -n "$data" ] || decision ask "gh pr view failed for #$num" gh-view-failed
 rev=$(printf '%s' "$data" | jq -r '[.labels[].name | ascii_downcase] | index("reviewed") // empty')
-checks=$(printf '%s' "$data" | jq -c '
+rawchecks=$(printf '%s' "$data" | jq -c '[.statusCheckRollup[]? | {n:(.name // .context), w:((.workflowName // "") | tostring), r:([try ((.detailsUrl // "") | capture("/actions/runs/(?<i>[0-9]+)/").i | tonumber) catch empty] | .[0]), t:(.startedAt // .createdAt // ""), c:((.conclusion // .state // "") | ascii_upcase), s:((.status // "COMPLETED") | ascii_upcase)}]') || decision ask "could not parse checks for #$num" checks-parse
+supersede_pairs=$(printf '%s' "$rawchecks" | jq -r '
   def green: .s == "COMPLETED" and (.c == "SUCCESS" or .c == "SKIPPED");
-  [.statusCheckRollup[]? | {n:(.name // .context), w:((.workflowName // "") | tostring), r:([try ((.detailsUrl // "") | capture("/actions/runs/(?<i>[0-9]+)/").i | tonumber) catch empty] | .[0]), t:(.startedAt // .createdAt // ""), c:((.conclusion // .state // "") | ascii_upcase), s:((.status // "COMPLETED") | ascii_upcase)}]
-  | . as $all
-  | map(. as $x | select(($x.c == "CANCELLED" and $x.w != "" and $x.r != null
-      and ([$all[] | select(.w == $x.w and .r != null and .r > $x.r)] | group_by(.r) | any(.[]; all(.[]; green)))) | not))
+  . as $all
+  | [.[] | select(.c == "CANCELLED" and .w != "" and .r != null) as $x
+    | $all | map(select(.w == $x.w and .r != null and .r > $x.r)) | group_by(.r)[] | select(all(.[]; green)) | [$x.r, .[0].r]]
+  | unique | .[] | "\(.[0]) \(.[1])"') || decision ask "could not parse checks for #$num" checks-parse
+run_supersedes() {
+  local old new head
+  head=$(printf '%s' "$data" | jq -r '.headRefOid // empty') || return 1
+  [ -n "$head" ] || return 1
+  old=$(gh api "repos/$repo/actions/runs/$1" 2>/dev/null) || return 1
+  new=$(gh api "repos/$repo/actions/runs/$2" 2>/dev/null) || return 1
+  jq -n -e --argjson o "$old" --argjson n "$new" --arg h "$head" '$o.workflow_id != null and $n.status == "completed" and $n.conclusion == "success" and $n.workflow_id == $o.workflow_id and $n.head_sha == $h' >/dev/null 2>&1
+}
+superseded='[]'
+while read -r old new; do
+  [ -n "$old" ] || continue
+  run_supersedes "$old" "$new" && superseded=$(printf '%s' "$superseded" | jq -c --argjson o "$old" --argjson n "$new" '. + [[$o, $n]]')
+done <<< "$supersede_pairs"
+checks=$(printf '%s' "$rawchecks" | jq -c --argjson ok "$superseded" '
+  map(. as $x | select(($x.c == "CANCELLED" and any($ok[]; .[0] == $x.r)) | not))
   | group_by(.n) | map(max_by(.t))') || decision ask "could not parse checks for #$num" checks-parse
 total=$(printf '%s' "$checks" | jq 'length')
 fail=$(printf '%s' "$checks" | jq '[.[] | select(.c=="FAILURE" or .c=="CANCELLED" or .c=="TIMED_OUT" or .c=="STARTUP_FAILURE" or .c=="ERROR" or .c=="ACTION_REQUIRED")] | length')
