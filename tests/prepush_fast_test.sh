@@ -83,9 +83,11 @@ check "temp dir is removed after a normal run" "[ $rc -eq 0 ] && [ -z \"\$(ls -A
 for sig in TERM INT; do
   mkroot "sig$sig"
   mkdir "$TMP/sig${sig}_tmp"
-  printf '#!/bin/bash\nsleep 20\n' > "$TMP/sig$sig/tests/help_flags_test.sh"
+  printf '#!/bin/bash\nsleep 4\n' > "$TMP/sig$sig/tests/help_flags_test.sh"
+  set -m
   (cd "$TMP" && TMPDIR="$TMP/sig${sig}_tmp" exec bash "$TMP/sig$sig/scripts/prepush-fast.sh") > "$TMP/out" 2>&1 &
   pid=$!
+  set +m
   n=0
   while [ -z "$(ls -A "$TMP/sig${sig}_tmp")" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
   sleep 0.3

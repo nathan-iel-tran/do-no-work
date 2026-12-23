@@ -2,6 +2,7 @@
 # Fast static checks before a push: the suites that have turned CI red for seconds-long reasons.
 # Run by the pre-push hook in .pre-commit-config.yaml. No network, no gh.
 # It checks the working checkout (staged and untracked files included), not the ref being pushed.
+# An interrupt removes the temp dir but does not stop a step already running; each ends within seconds.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -13,8 +14,6 @@ WORK=""
 PIDS=()
 
 cleanup() {
-  local p
-  for p in ${PIDS[@]+"${PIDS[@]}"}; do kill "$p" 2>/dev/null || true; done
   [ -z "$WORK" ] || rm -rf "$WORK"
 }
 trap cleanup EXIT

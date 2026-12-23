@@ -1094,7 +1094,7 @@ Runs the fast static checks before a push, so the seconds-long reds (a portabili
 
 - Runs in parallel: `portability`, `docs_links`, `help_flags`, `review_pin_bump` and `ci_workflow` suites, `changelog.sh check`, and `bash -n` over `install.sh`, `tests/*.sh`, `bin/*` and `claude/hooks/*.sh` whose first line names bash (the CI syntax step).
 - Prints `ok <step>` or `FAIL <step>` and the step's output, then `prepush-fast: <N>s`. Exit 1 when any step failed. A listed suite that is missing fails the step.
-- No network and no `gh`. Clears `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE`, which git sets for hooks.
+- No network and no `gh`. Clears `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE`, which git sets for hooks. Removes its temp dir on exit, SIGINT and SIGTERM; a step already running is not stopped, it ends within seconds.
 - Not in the hook: `bootstrap_test`, `pr_size_test`, `team_lib_test` and other suites that read bash 3.2 or BSD tool behaviour; only macOS CI shows those.
 - Test: `tests/prepush_fast_test.sh`.
 
