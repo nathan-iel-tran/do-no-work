@@ -195,6 +195,7 @@ expect autonomy-gate.sh deny 'git push origin feat-1'
 expect autonomy-gate.sh deny 'git -c a=b push origin feat-1'
 expect autonomy-gate.sh deny 'gh pr merge 5 --squash'
 expect autonomy-gate.sh none 'git push-all'
+expect autonomy-gate.sh deny 'gh api repos/o/r/statuses/abc -f state=success; git push origin feat-1'
 expect autonomy-gate.sh none 'git status'
 echo full > "$HOME/.claude/autonomy-level"
 
@@ -302,6 +303,7 @@ wired "stop-gate baseline under PreToolUse" '[.hooks.PreToolUse[].hooks[] | sele
 wired "precommit-install under SessionStart" '[.hooks.SessionStart[].hooks[] | select(.command | test("precommit-install.sh"))] | length' '1'
 wired "auto-ff-pull under SessionStart" '[.hooks.SessionStart[].hooks[] | select(.command | test("auto-ff-pull.sh"))] | length' '1'
 wired "autonomy-gate onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("autonomy-gate.sh")) | .onFailure] | first' 'block'
+wired "gate-self-merge if covers gh pr with flags before merge" '[.hooks.PreToolUse[].hooks[] | select(.command | test("gate-self-merge.sh")) | .if] | first' 'Bash(gh pr:*)'
 wired "gate-self-merge onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("gate-self-merge.sh")) | .onFailure] | first' 'block'
 wired "block-secrets matcher" '[.hooks.PreToolUse[] | select(.hooks[].command | test("block-secrets.sh")) | .matcher] | first' 'Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__.*'
 wired "block-secrets onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("block-secrets.sh")) | .onFailure] | first' 'block'
@@ -378,6 +380,9 @@ merge_nodisk() {
 head -c 200000 /dev/zero | tr '\0' a > "$tmp/pad"
 merge_nodisk big-command-no-temp-disk allow "$tmp/notrepo" "gh pr merge 5 -R o/r" o/r
 merge_nodisk big-command-pushd-no-temp-disk ask "$tmp/mr-ssh" "pushd $tmp/mr-https && gh pr merge 5" ""
+merge_case global-flag-R allow o/r "$tmp/notrepo" "gh pr -R o/r merge 5 --squash"
+merge_case global-flag-repo-eq allow o/r "$tmp/notrepo" "gh pr --repo=o/r merge 5"
+merge_case global-flag-repo-from-cwd allow o/r2 "$tmp/mr-https" "gh pr --some-flag merge 5"
 merge_case not-repo ask "" "$tmp" "cd $tmp/notrepo && gh pr merge 5"
 merge_case two-cd ask "" "$tmp" "cd $tmp/mr-ssh && cd $tmp/mr-https && gh pr merge 5"
 merge_case pushd ask "" "$tmp" "pushd $tmp/mr-ssh && gh pr merge 5"
@@ -454,6 +459,13 @@ ir_reset; jq 'del(.baseRefName)' "$tmp/ir/pr.json" > "$tmp/ir/pr2.json" && mv "$
 ir_reset; ir_case other-repo-unchanged ask o/other
 ir_reset; ir_case lookalike-repo-name ask o/do-no-work
 ir_reset; mkdir -p "$tmp/ir-other" && mkrepo "$tmp/ir-other" git@github.com:o/other.git; ir_run chained-R-from-earlier-command ask "$tmp/ir-other" "echo -R $IRREPO && gh pr merge 7 --squash --match-head-commit $HEADSHA"
+ir_reset; ir_run auto-flag ask /tmp "gh pr merge 7 -R $IRREPO --squash --auto --match-head-commit $HEADSHA"
+ir_reset; ir_run duplicate-match-head-same ask /tmp "gh pr merge 7 -R $IRREPO --match-head-commit $HEADSHA --match-head-commit $HEADSHA"
+ir_reset; ir_run duplicate-match-head-last-wins ask /tmp "gh pr merge 7 -R $IRREPO --match-head-commit $HEADSHA --match-head-commit $OLDSHA"
+ir_reset; ir_run duplicate-match-head-first-other ask /tmp "gh pr merge 7 -R $IRREPO --match-head-commit=$OLDSHA --match-head-commit=$HEADSHA"
+ir_reset; ir_run global-flags-before-merge allow /tmp "gh pr -R $IRREPO merge 7 --squash --match-head-commit $HEADSHA"
+ir_reset; ir_run global-flags-before-merge-no-pin ask /tmp "gh pr -R $IRREPO merge 7 --squash"
+ir_reset; ir_run global-flags-auto ask /tmp "gh pr --repo=$IRREPO merge 7 --auto --match-head-commit $HEADSHA"
 ir_reset; ir_run url-for-other-repo ask /tmp "gh pr merge https://github.com/o/other/pull/7 -R $IRREPO --squash --match-head-commit $HEADSHA"
 ir_reset; ir_run branch-ref ask /tmp "gh pr merge feature-x -R $IRREPO --squash --match-head-commit $HEADSHA"
 expect autonomy-gate.sh ask  'gh api repos/nathan-iel-tran/do-no-work/statuses/abc -f state=success -f context=independent-review'
@@ -463,6 +475,20 @@ expect autonomy-gate.sh ask  'cd x && gh api repos/o/r/statuses/abc -F state=suc
 expect autonomy-gate.sh none 'gh api repos/o/r/commits/abc/statuses'
 expect autonomy-gate.sh none 'review-pass nathan-iel-tran/do-no-work 5 abc v.md'
 expect autonomy-gate.sh none 'gh api repos/o/r/pulls/5 -f title=x'
+expect autonomy-gate.sh deny 'gh api repos/o/r/statuses/x -f a=b; git push origin HEAD:main'
+expect autonomy-gate.sh deny 'gh api repos/o/r/statuses/x -f a=b && git commit --no-verify -m x'
+expect autonomy-gate.sh deny 'gh api repos/o/r/statuses/x -f a=b && git push --force origin main'
+expect autonomy-gate.sh ask  'gh api repos/o/r/stat"uses"/abc -f state=success'
+expect autonomy-gate.sh ask  "gh api repos/o/r/stat'uses'/abc -f state=success"
+expect autonomy-gate.sh ask  'gh api repos/o/r/statuses/abc -fstate=success'
+expect autonomy-gate.sh ask  'gh api repos/o/r/statuses/abc -FX=1'
+expect autonomy-gate.sh ask  'gh api repos/o/r/statuses/abc -XPOST'
+expect autonomy-gate.sh ask  'gh api repos/o/r/statuses/abc --method=POST'
+expect autonomy-gate.sh ask  'gh api repos/o/r/statuses/abc --field state=success'
+expect gate-self-merge.sh none 'gh pr view 5 --json mergeable'
+expect gate-self-merge.sh none 'gh pr comment 5 -b "ready to merge"'
+expect gate-self-merge.sh ask  'gh pr -R o/r merge 5 && gh pr merge 6'
+expect gate-self-merge.sh ask  'gh pr --repo=o/r merge 5 && gh pr -R o/r merge 6'
 
 echo "-- protect-lint-config without temp disk"
 lint_nodisk() {

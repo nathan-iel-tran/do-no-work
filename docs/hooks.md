@@ -11,7 +11,7 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 | Hook | Runs on | Does |
 |---|---|---|
 | [`autonomy-gate`](#autonomy-gate) | PreToolUse: `Bash` | Guard the dial, the hooks, `main` and git hook bypasses (deny, ask) |
-| [`gate-self-merge`](#gate-self-merge) | PreToolUse: `Bash`, `if: Bash(gh pr merge:*)` | Merge only with `REVIEWED` and green checks (allow, ask) |
+| [`gate-self-merge`](#gate-self-merge) | PreToolUse: `Bash`, `if: Bash(gh pr:*)` | Merge only with `REVIEWED` and green checks (allow, ask) |
 | [`block-secrets`](#block-secrets) | PreToolUse: `Bash\|Write\|Edit\|MultiEdit\|NotebookEdit\|mcp__.*` | Deny a literal credential in any tool input (deny) |
 | [`openspec-autonomy`](#openspec-autonomy) | PreToolUse: `Bash` | Skip prompts for reversible commands in OpenSpec repos (allow, else no opinion) |
 | [`protect-lint-config`](#protect-lint-config) | PreToolUse: `Edit\|Write\|MultiEdit` | Ask before lint, format or type-check config changes (ask) |
@@ -85,7 +85,7 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 |---|---|
 | Write to `~/.claude/autonomy-level` | deny |
 | Write to `~/.claude/hooks/` or this repo's `claude/hooks/` | ask |
-| `gh api` write to a `statuses/` path (`-f`, `-F`, `-X`, `--input`) | ask (rule `status-write`) |
+| `gh api` write to a `statuses/` path (`-f`, `-F`, `-X`, `--input`), only when nothing above denies | ask (rule `status-write`) |
 | Push or merge to `main`/`master`, including `git update-ref` | deny at every level |
 | Git hook bypass: `--no-verify` and its abbreviations, `commit -n`, `core.hooksPath` by any spelling, `SKIP=`/`HUSKY=` before a git command | deny at every level |
 | Any push or merge while the dial is `less` | deny |
@@ -123,7 +123,7 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 
 Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is green (or, on do-no-work, an independent review on the head and every required check is green).
 
-| When it runs | PreToolUse on Bash, filtered to `gh pr merge` by the settings `if` |
+| When it runs | PreToolUse on Bash, filtered to `gh pr` by the settings `if`; the script itself acts only on `gh pr merge` |
 |---|---|
 | **Disable** | Remove the entry. Merges go back to the normal prompt |
 | **Source** | [`gate-self-merge.sh`](../claude/hooks/gate-self-merge.sh) |
@@ -133,7 +133,7 @@ Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is gr
 
 - Reads the PR's labels and the latest run of each check.
 - Allows only when `REVIEWED` is present, there is at least one check, and none failed or are pending. Everything else asks.
-- For `nathan-iel-tran/do-no-work` only, a red or pending check does not ask when all of these hold: `REVIEWED` is present; the PR is named by a literal number and the merge segment has `--match-head-commit <full head sha>`; the newest `independent-review` status on the head is `success` and was created by the user `gh api user` returns (a bot or app never counts); the PR targets `main`; and every context the `main` ruleset requires is a finished green check. A `gh` or `jq` error, an unreadable or empty ruleset, a URL or branch ref, or another base asks. `-R` is read from the `gh pr merge` segment only. [`review-pass`](scripts.md#review-pass) posts the status.
+- For `nathan-iel-tran/do-no-work` only, a red or pending check does not ask when all of these hold: `REVIEWED` is present; the PR is named by a literal number and the merge segment has exactly one `--match-head-commit <full head sha>` and no `--auto`; the newest `independent-review` status on the head is `success` and was created by the user `gh api user` returns (a bot or app never counts); the PR targets `main`; and every context the `main` ruleset requires is a finished green check. A `gh` or `jq` error, an unreadable or empty ruleset, a URL or branch ref, or another base asks. `-R` is read from the `gh pr merge` segment only. `gh pr -R o/r merge 5` (flags before `merge`) is gated like `gh pr merge`. [`review-pass`](scripts.md#review-pass) posts the status.
 - The script also exits early for other commands. It ignores `gh pr merge` that only appears inside a data heredoc body.
 - It does not check the merge method. Squash comes from the review prompt and repo settings.
 - No env vars. Needs `gh` and `jq`.
