@@ -320,6 +320,27 @@ Test: `tests/pr_wait_merged_test.sh`.
 
 </details>
 
+### `pr-proof`
+
+Runs a test command, or reads a saved output file, and prints the PR body's Proof block: one summary line with the real counts and the head SHA, then the full output folded in `<details>`. Never type the counts by hand.
+
+| When it runs | By hand or by the `implementer` and `eng` agents, on the final head, before the PR body is written |
+|---|---|
+| **Disable** | Stop calling it; nothing else depends on it |
+| **Source** | [`bin/pr-proof`](../bin/pr-proof) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `pr-proof -- ./tests/run-all.sh` prints `80 ok, 0 FAIL, exit 0, head 1571ba7aa12c`, a blank line, then `<details><summary>Full output</summary>` holding the command, the output and a footer `pr-proof: <the summary line>`. `-C DIR` runs the command and reads the head in `DIR`; `--sha SHA` overrides the head; `--file FILE` reads saved output (no `exit` field).
+- Counts come from the output, in this order: the result rows of a `run-all.sh` table (`pass` and `covered` are ok, `skip` is ignored), a pytest or jest summary, `ok` / `FAIL` lines. Output with none of these prints nothing and exits 2.
+- A dirty tree is marked `(dirty tree)` after the head. Output over 40000 bytes keeps its first 100 and last 400 lines and says how many it elided.
+- Exit status is the command's, or 1 when the output counts a failure.
+
+Test: `tests/pr_proof_test.sh`.
+
+</details>
+
 ### `pr-size`
 
 Counts a PR's changed lines and fails over the limit (500 code lines, 1000 test lines). The CI check, the engineer's pre-PR check and the `pre-push` hook are this one script.

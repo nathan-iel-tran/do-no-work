@@ -136,6 +136,7 @@ if [ -f "$CARD" ]; then
   check "after push: the failed log is read for the named repo" section_says "$CARD" 'After the push' 'gh run view <run> -R <owner/repo> --log-failed'
   check "after push: a review after a red check names the last reviewed head even with no open finding" section_says "$CARD" 'After the push' 'names the last reviewed head even when no finding is open'
   check "review: a re-review round writes a new full diff file" section_says "$CARD" 'Review before the first push' 'write the delta file.*and a new full diff file'
+  check "after push: Proof is made with pr-proof on the final head" section_says "$CARD" 'After the push' 'pr-proof -- <test command>. on the final head'
   check "after push: Proof is one summary line then folded raw output" section_says "$CARD" 'After the push' 'Proof.*one summary line.*raw output.*details'
   check "after push: waits for CI in the foreground with the repo's tool" section_says "$CARD" 'After the push' 'foreground.*ci-wait.*calling it again until every required check has settled'
   check "after push: never a background wait, sleep or monitor" section_says "$CARD" 'After the push' 'never wait in the background.*sleep. or Monitor'

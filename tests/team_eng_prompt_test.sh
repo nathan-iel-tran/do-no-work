@@ -29,6 +29,7 @@ check "runs every declared check" mentions_re 'declared checks.*Run every one|Ru
 check "runs them after the last commit" mentions_re 'Checks, after your last commit'
 check "pastes raw output under Proof" mentions_re 'raw output.*## Proof|## Proof.*raw output'
 check "never a summary" mentions 'never a summary'
+check "runs checks through pr-proof where allowed" mentions 'Where `pr-proof` is allowed, run each check as `pr-proof -- <command>`'
 check "a denied command ends blocked with the exact command" mentions_re 'denied.*write `blocked` with the exact command'
 check "never swaps in another command" mentions_re 'never swap in another command'
 check "gives the denied example" mentions 'denied: Bash(pnpm test:*)'

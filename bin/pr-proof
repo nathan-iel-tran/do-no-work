@@ -1,0 +1,128 @@
+#!/bin/bash
+set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+Usage: pr-proof [-C DIR] [--sha SHA] -- CMD [ARG...]   run CMD in DIR and print the PR Proof block
+       pr-proof [-C DIR] [--sha SHA] --file FILE       the same from a saved output file
+Counts come from the output: the result rows of a tests/run-all.sh table, else a pytest or jest summary,
+else lines that begin with `ok` or `FAIL`. Prints `N ok, M FAIL, exit E, head SHA`, then the full output
+folded in <details>, ending with a footer line that repeats the summary. Exit: the command's status,
+2 when no counts are found, there is no head SHA or the arguments are wrong (no block is printed).
+USAGE
+}
+
+die() {
+  echo "pr-proof: $*" >&2
+  exit 2
+}
+
+DIR=.
+FILE=""
+SHA=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h | --help) usage; exit 0 ;;
+    -C) [ $# -ge 2 ] || die "-C needs a directory"; DIR="$2"; shift 2 ;;
+    --file) [ $# -ge 2 ] || die "--file needs a path"; FILE="$2"; shift 2 ;;
+    --sha) [ $# -ge 2 ] || die "--sha needs a value"; SHA="$2"; shift 2 ;;
+    --) shift; break ;;
+    *) die "unknown option: $1" ;;
+  esac
+done
+
+if [ -n "$FILE" ] && [ $# -gt 0 ]; then die "give a command or --file, not both"; fi
+if [ -z "$FILE" ] && [ $# -eq 0 ]; then die "give a command after -- or --file FILE"; fi
+if [ -n "$FILE" ] && [ ! -f "$FILE" ]; then die "cannot read $FILE"; fi
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+RAW="$WORK/raw"
+CLEAN="$WORK/clean"
+CMDLINE=""
+RC=""
+
+if [ -n "$FILE" ]; then
+  cp "$FILE" "$RAW"
+else
+  CMDLINE="$(printf '%q ' "$@")"
+  CMDLINE="${CMDLINE% }"
+  RC=0
+  (cd "$DIR" && "$@") >"$RAW" 2>&1 </dev/null || RC=$?
+fi
+
+ESC="$(printf '\033')"
+CR="$(printf '\r')"
+sed -e "s/${ESC}\\[[0-9;]*[A-Za-z]//g" -e "s/${CR}\$//" "$RAW" >"$CLEAN"
+
+COUNTS="$(awk '
+function grab(line, word,    s, n) {
+  if (match(line, "[0-9]+ " word)) { s = substr(line, RSTART, RLENGTH); sub(/ .*/, "", s); return s + 0 }
+  return 0
+}
+$1 ~ /^[A-Za-z0-9_.+-]+$/ && NF == 3 && $2 ~ /^(pass|FAIL|skip|covered)$/ && $3 ~ /^[0-9]+$/ {
+  table = 1
+  if ($2 == "FAIL") tf++
+  else if ($2 != "skip") to++
+}
+/^Tests:/ && /(passed|failed)/ { sum = 1; so = grab($0, "passed"); sf = grab($0, "failed") }
+/[0-9]+ (passed|failed|errors?)/ && / in [0-9.]+s/ {
+  sum = 1; so = grab($0, "passed"); sf = grab($0, "failed") + grab($0, "errors?")
+}
+/^(ok|FAIL)[ \t]/ { if ($1 == "ok") lo++; else lf++; lines = 1 }
+END {
+  if (table) print to + 0, tf + 0
+  else if (sum) print so, sf
+  else if (lines) print lo + 0, lf + 0
+}' "$CLEAN")"
+
+[ -n "$COUNTS" ] || die "no counts found in the output (run-all table, pytest or jest summary, or ok/FAIL lines)"
+OK="${COUNTS% *}"
+NFAIL="${COUNTS#* }"
+
+if [ -z "$SHA" ]; then
+  SHA="$(git -C "$DIR" rev-parse --short=12 HEAD 2>/dev/null)" || die "no head SHA in $DIR; pass --sha"
+  if [ -n "$(git -C "$DIR" status --porcelain 2>/dev/null)" ]; then SHA="$SHA (dirty tree)"; fi
+fi
+
+SUMMARY="$OK ok, $NFAIL FAIL"
+if [ -n "$RC" ]; then SUMMARY="$SUMMARY, exit $RC"; fi
+SUMMARY="$SUMMARY, head $SHA"
+
+BYTES="$(wc -c <"$CLEAN" | tr -d ' ')"
+TOTAL="$(wc -l <"$CLEAN" | tr -d ' ')"
+if [ "$BYTES" -gt 40000 ] && [ "$TOTAL" -gt 500 ]; then
+  {
+    head -n 100 "$CLEAN"
+    echo "[pr-proof: $((TOTAL - 500)) lines elided]"
+    tail -n 400 "$CLEAN"
+  } >"$WORK/body"
+else
+  cp "$CLEAN" "$WORK/body"
+fi
+
+FENCED="$WORK/fenced"
+{
+  if [ -n "$CMDLINE" ]; then echo "\$ $CMDLINE"; fi
+  cat "$WORK/body"
+  echo "pr-proof: $SUMMARY"
+} >"$FENCED"
+
+FENCE="$(awk '{
+  s = $0
+  while (match(s, /`+/)) { if (RLENGTH > m) m = RLENGTH; s = substr(s, RSTART + RLENGTH) }
+} END { f = ""; for (i = 0; i < (m < 3 ? 3 : m + 1); i++) f = f "`"; print f }' "$FENCED")"
+
+echo "$SUMMARY"
+echo
+echo "<details>"
+echo "<summary>Full output</summary>"
+echo
+echo "$FENCE"
+cat "$FENCED"
+echo "$FENCE"
+echo
+echo "</details>"
+
+if [ "$NFAIL" -gt 0 ] && { [ -z "$RC" ] || [ "$RC" -eq 0 ]; }; then exit 1; fi
+exit "${RC:-0}"
