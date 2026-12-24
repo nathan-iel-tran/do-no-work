@@ -19,9 +19,9 @@
 - **WHEN** `--part 3/2`, `--part 0/2`, `--part 1`, or `--check-parts 0` is given
 - **THEN** run-all exits 2
 
-#### Scenario: A name the split cannot carry
-- **WHEN** a suite file name contains a space
-- **THEN** `--check-parts` exits 1 and names the suite
+#### Scenario: A part drops or repeats a suite
+- **WHEN** the split assigns a suite to no part, to two parts, or a name that is not in `--list`, or leaves a part empty
+- **THEN** `--check-parts` exits 1 and prints `missing from every part:`, `in more than one part:`, `not a suite:` or `part <i>/<n> is empty` with the name
 
 ### Requirement: CI runs the tests in parts
 In `.github/workflows/ci.yml` a matrix job `shard` SHALL run one job per operating system and part, named `shard (<os> <i>/<n>)`, each running `tests/run-all.sh --check-parts <n>` and then `tests/run-all.sh --part <i>/<n>`. The rows of each operating system SHALL be exactly parts 1 to n of the same n. A job `test` named `test (<os>)` for `ubuntu-latest` and `macos-latest` SHALL run on a GitHub-hosted runner, need `shard`, and fail unless the result of `shard` is `success`, so the required checks stay `test (ubuntu-latest)` and `test (macos-latest)`. On the self-hosted runner `JOBS` SHALL be sized so that the parts that run at once together use the machine's cores once. The runner routing of the shard jobs SHALL be the routing the `test` job had.
