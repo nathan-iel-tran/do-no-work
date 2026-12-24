@@ -212,10 +212,10 @@ Designs and builds UI in a normal session: sizes the job as a tweak, feature or 
 <summary>Details and examples</summary>
 
 - Tools: Read, Edit, Write, Glob, Grep, Bash, Skill and the `chrome-devtools` MCP server. Model: sonnet.
-- Not the headless [`designer`](#designer): that one runs under [`team-dispatch`](scripts.md#team-dispatch) with a fenced issue and a result file. Rules 1 to 4 and the two verify bullets of rule 5 of the design rules are word for word the same in both; `tests/design_agents_test.sh` fails when one is edited alone.
+- Not the headless [`designer`](#designer): that one runs under [`team-dispatch`](scripts.md#team-dispatch) with a fenced issue and a result file. Rules 1 to 4 and the two verify bullets of rule 5 of the design rules (the second up to "Do not loop further") are word for word the same in both; `tests/design_agents_test.sh` fails when one is edited alone.
 - Its first line names the size. For a direction (no approved reference, a new look, layout model or navigation, or a rejected look) it edits nothing and returns 2 or 3 standalone mockups and one `options.png`, then waits for the owner's pick. The pick is copied to `design/refs/` and logged in `## Decisions` with each rejected option.
 - After a direction build it saves `build-vs-ref.png` (build beside the reference at 390x844 and 1440x900) and ends its report with "needs owner look". The main session holds the merge until the owner says yes. A feature or tweak asks the owner nothing.
-- It adds a dated `## Decisions` line only from what the owner said or picked, and only when it would bind the next job. One fix batch, one confirm round.
+- It adds a dated `## Decisions` line only from what the owner said or picked, and only when it would bind the next job, except the owner's no at a direction look, which always gets its line. One fix batch, one confirm round.
 - Loads skills by size: `impeccable` alone for a tweak, plus the `no-ai-design-slop` gates for a feature or direction, motion skills only when motion changes. It may open one skill from the MengTo library for a specific technique and works without them, saying so. Setup: [the designer host setup](team.md#the-designer-host-setup).
 - Browser: the MCP tools, else an installed headless browser from a script, else it says the UI was not verified.
 

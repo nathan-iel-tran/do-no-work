@@ -113,6 +113,8 @@ done
 
 check "designer: stays marked as not for interactive use" describes "$HEADLESS" 'not for interactive use'
 
+check "docs: the shared rules claim stops at Do not loop further" doc_says ui-designer 'second up to .Do not loop further.'
+check "docs: ui-designer card says the owner's no always gets its Decisions line" doc_says ui-designer "except the owner.s no at a direction look, which always gets its line"
 check "docs: the design workflow section exists" test -n "$(workflow_doc)"
 check "docs: both cards link to the workflow" bash -c '[ "$(grep -c "(#design-workflow)" "$1")" -ge 2 ]' _ "$SKILLS_DOC"
 check "docs: stage table has the three sizes" workflow_says 'Stage.*Tweak.*Feature.*Direction'
