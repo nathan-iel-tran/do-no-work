@@ -11,12 +11,19 @@ fi
 decision() { [ "$1" = allow ] || guard_log gate-self-merge "$3" "$1" "${cmd:-$input}" "$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null)"; jq -nc --arg d "$1" --arg r "$2" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:$d,permissionDecisionReason:$r}}'; exit 0; }
 cmd=$(printf '%s' "$input" | python3 "$(dirname "$0")/push-guard.py" --strip) || decision ask "gate-self-merge: push-guard --strip failed" strip-failed
 MERGE_FLAG='-{1,2}[A-Za-z][A-Za-z0-9-]*(=[^[:space:];&|]+|[[:space:]]+[^-[:space:];&|][^[:space:];&|]*)?'
+VERB=merge
 MERGE_BODY="gh[[:space:]]+pr([[:space:]]+$MERGE_FLAG)*[[:space:]]+merge"
 printf '%s' "$cmd" | grep_drain -Eq "$MERGE_BODY([[:space:]]|\$)"
 merge_rc=$?
+if [ "$merge_rc" -eq 1 ]; then
+  VERB=edit
+  MERGE_BODY="gh[[:space:]]+pr([[:space:]]+$MERGE_FLAG)*[[:space:]]+edit"
+  printf '%s' "$cmd" | grep_drain -Eiq "$MERGE_BODY([[:space:]][^;&|]*)?[[:space:]]--add-label[[:space:]=]+['\"]?([^[:space:];&|,]*,['\"]?)*reviewed([,'\"[:space:];&|]|\$)"
+  merge_rc=$?
+fi
 [ "$merge_rc" -ne 1 ] || exit 0
-[ "$merge_rc" -eq 0 ] || decision ask "gate-self-merge: grep failed scanning for gh pr merge" scan-failed
-[ "$(printf '%s' "$cmd" | grep -oE "$MERGE_BODY([[:space:]]|\$)" | wc -l)" -eq 1 ] || decision ask "one gh pr merge per command" multi-merge
+[ "$merge_rc" -eq 0 ] || decision ask "gate-self-merge: grep failed scanning for gh pr $VERB" scan-failed
+[ "$(printf '%s' "$cmd" | grep -oE "$MERGE_BODY([[:space:]]|\$)" | wc -l)" -eq 1 ] || decision ask "one gh pr $VERB per command" multi-merge
 seg=$(printf '%s' "$cmd" | grep -oE "$MERGE_BODY([[:space:]][^;&|]*)?" | awk 'NR == 1')
 after=$(printf '%s' "$seg" | sed -E "s/^gh[[:space:]]+pr([[:space:]]+$MERGE_FLAG)*[[:space:]]+merge//")
 num=$(printf '%s' "$after" | grep -oE '^[[:space:]]+[0-9]+' | grep -oE '[0-9]+' | awk 'NR == 1')
@@ -43,6 +50,33 @@ if [ -z "$num" ]; then
   [ -n "$ref" ] && ref_used=1 && num=$(gh pr view "$ref" -R "$repo" --json number -q .number 2>/dev/null)
 fi
 [ -n "$num" ] || decision ask "no PR number parsed: run one gh pr merge per command with a literal PR number and -R repo (no loops or shell variables) so REVIEWED + CI can be checked" no-pr-number
+OWNER_ONLY_REPO=nathan-iel-tran/do-no-work
+OWNER_ONLY_CI_BOT='github-actions[bot]'
+owner_only_reason() {
+  local policy files branch
+  policy=$(gh api "repos/$repo/contents/.github/review-policy.json" -H 'Accept: application/vnd.github.raw' 2>/dev/null) || return 2
+  files=$(gh api "repos/$repo/pulls/$num/files?per_page=100" --paginate --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null) || return 2
+  branch=$(gh api "repos/$repo/pulls/$num" --jq '.head.ref' 2>/dev/null) || return 2
+  printf '%s' "$policy" | jq -r --arg files "$files" --arg branch "$branch" '
+    def globs($k): (.[$k] // []) | if type == "array" and all(.[]; type == "string") then . else error($k + " must be an array of strings") end;
+    def rx: gsub("(?<c>[.+^${}()|\\[\\]\\\\])"; "\\" + .c) | gsub("\\*+"; ".*") | gsub("\\?"; ".");
+    def hit($s; $gs): [$gs[] as $g | select($s | test("^" + ($g | rx) + "$"; "i")) | $g] | first // empty;
+    ([($files | split("\n")[] | select(length > 0)) as $f | hit($f; globs("owner_only")) as $g | "\($f) matches owner_only \($g)"] | first // empty),
+    (hit($branch; globs("owner_only_branches")) as $g | "branch \($branch) matches owner_only_branches \($g)")' 2>/dev/null
+}
+ci_applied_reviewed() {
+  gh api "repos/$repo/issues/$num/events?per_page=100" --paginate 2>/dev/null | jq -s -e --arg bot "$OWNER_ONLY_CI_BOT" 'add // [] | map(select((.event == "labeled" or .event == "unlabeled") and ((.label.name // "") | ascii_downcase) == "reviewed")) | last | . != null and .event == "labeled" and .actor.login == $bot and .actor.type == "Bot"' >/dev/null 2>&1
+}
+if [ "$(printf '%s' "$repo" | tr '[:upper:]' '[:lower:]')" = "$OWNER_ONLY_REPO" ]; then
+  owner_reason=$(owner_only_reason)
+  owner_rc=$?
+  [ "$owner_rc" -eq 0 ] || decision ask "PR #$num: could not read the owner-only list, the changed files or the head branch" owner-only-unreadable
+  if [ -n "$owner_reason" ]; then
+    [ "$VERB" = merge ] || decision ask "PR #$num is owner-only ($owner_reason): only the owner labels it REVIEWED" owner-only-label
+    ci_applied_reviewed || decision ask "PR #$num is owner-only ($owner_reason): only the owner merges it unless CI applied REVIEWED" owner-only-merge
+  fi
+fi
+[ "$VERB" = merge ] || exit 0
 data=$(gh pr view "$num" -R "$repo" --json labels,statusCheckRollup,headRefOid 2>/dev/null)
 [ -n "$data" ] || decision ask "gh pr view failed for #$num" gh-view-failed
 rev=$(printf '%s' "$data" | jq -r '[.labels[].name | ascii_downcase] | index("reviewed") // empty')

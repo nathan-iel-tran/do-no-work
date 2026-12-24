@@ -18,5 +18,38 @@
     ".github/workflows/pr-size.yml",
     ".github/workflows/pr-size-check.yml",
     "bin/pr-size"
+  ],
+  "owner_only": [
+    ".github/workflows/**",
+    ".github/review-policy.json",
+    ".github/pr-size.conf",
+    "claude/settings.example.json",
+    "claude/hooks/autonomy-gate.sh",
+    "claude/hooks/autonomy_gate.py",
+    "claude/hooks/autonomy-toggle.sh",
+    "claude/hooks/gate-self-merge.sh",
+    "claude/hooks/openspec-autonomy.sh",
+    "claude/hooks/push-guard.py",
+    "claude/hooks/block-secrets.sh",
+    "claude/hooks/protect-lint-config.sh",
+    "claude/hooks/worktree-guard.sh",
+    "claude/hooks/rules-gate.sh",
+    "claude/hooks/rules_gate.py",
+    "claude/hooks/guard-log.sh",
+    "claude/hooks/guard_log.py",
+    "claude/hooks/stop-gate.sh",
+    "claude/hooks/post-pr-create.sh",
+    "claude/hooks/team-chief-write-guard.sh",
+    "claude/hooks/team-mechanic-write-guard.sh",
+    "claude/hooks/team-context-budget.sh",
+    "bin/review-pass",
+    "bin/pr-size",
+    "bin/team-mechanic",
+    "scripts/claude-review-*.sh",
+    "scripts/claude-review-lib/**"
+  ],
+  "owner_only_branches": [
+    "mechanic-fix-*",
+    "role-*"
   ]
 }

@@ -152,9 +152,13 @@ commit_policy zeromax '{"max_changed_lines": 0}'
 commit_policy badt2 '{"t2": "src/**"}'
 commit_policy badskip '{"skip": {"fixture": "x"}}'
 commit_policy array '[]'
-for b in notjson unknownkey badmax zeromax badt2 badskip array; do
+commit_policy badowner '{"owner_only": "claude/hooks/**"}'
+commit_policy badownerbranch '{"owner_only_branches": [1]}'
+commit_policy owner '{"owner_only": ["claude/hooks/**"], "owner_only_branches": ["role-*"]}'
+for b in notjson unknownkey badmax zeromax badt2 badskip array badowner badownerbranch; do
   check "invalid policy fails closed: $b" "! load $b >/dev/null 2>&1"
 done
+check "policy: owner_only and owner_only_branches load and leave the tiers alone" "[ \"\$(load owner | jq -r .policy_version)\" != builtin ] && tier_is T2 src/auth/x.ts \"\$(load owner)\" && tier_is T1 tests/hooks_test.sh \"\$(load owner)\""
 check "unresolvable base revision fails closed" "! load nosuchbranch >/dev/null 2>&1"
 FAKEBIN="$TMP/failing-ls-tree"
 mkdir -p "$FAKEBIN"

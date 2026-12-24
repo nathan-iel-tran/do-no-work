@@ -132,6 +132,7 @@ Path in the caller repo: `.github/review-policy.json`. JSON, because the scripts
 - Built-in skip reasons: `lockfile`, `generated`, `vendored` and `binary`. A T2 file is never skipped.
 - A PR that changes the review workflow, scripts or policy file always gets `needs-human`, even if every other rule passes.
 - This repo's own policy adds `claude/settings.example.json` (deny rules), `claude/rules.d/**`, `claude/skills/**`, `claude/commands/**`, `claude/agents/**`, `bin/**`, `home/**`, the installers (`install.sh`, `install.ps1`, `scripts/install-manifest.sh`, `scripts/overlay-lib.sh`) and `.github/dependabot.yml` to T2, since they steer or run with what an unattended agent may do on the owner's machine.
+- `owner_only` (path globs) and `owner_only_branches` (head-branch globs) are read by [`gate-self-merge`](hooks.md#gate-self-merge), not by the review: a do-no-work PR that matches either is merged and labelled `REVIEWED` by the owner alone, unless CI applied the label. The loader accepts both keys and ignores them. Here they cover workflows, the review policy and pr-size config, `claude/settings.example.json`, the guard hooks, `bin/review-pass`, `bin/pr-size`, `bin/team-mechanic` (the engineer sandbox runner), `scripts/claude-review-*.sh` and `scripts/claude-review-lib/**`, and the branches `mechanic-fix-*` and `role-*`. Agent cards, skills and other `bin/` scripts are T2 for the review but not owner-only.
 
 </details>
 
