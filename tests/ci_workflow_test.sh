@@ -19,10 +19,10 @@ lacks() { ! has "$@"; }
 before() { [ -n "$1" ] && [ -n "$2" ] && [ "$1" -lt "$2" ]; }
 
 job() { awk -v head="  $1:" '$0 == head { on = 1; next } on && /^  [a-z][a-z-]*:/ { exit } on' "$WF"; }
-steps_of() { job test | awk '/^      - / { if (n) printf "%s\036", cur; cur = ""; n = 1 } n { cur = cur $0 "\n" } END { if (n) printf "%s\036", cur }'; }
+steps_of() { job shard | awk '/^      - / { if (n) printf "%s\036", cur; cur = ""; n = 1 } n { cur = cur $0 "\n" } END { if (n) printf "%s\036", cur }'; }
 step_with() { steps_of | awk -v RS='\036' -v pat="$1" 'index($0, pat) { printf "%s", $0; exit }'; }
 step_index() { steps_of | awk -v RS='\036' -v pat="$1" 'index($0, pat) { print NR; exit }'; }
-setting() { job test | sed -n "s/^    $1: //p" | head -1; }
+setting() { job "${2:-shard}" | sed -n "s/^    $1: //p" | head -1; }
 expr_of() { sed -n 's/^.*[$]{{ \(.*\) }}.*$/\1/p' <<< "$1" | head -1; }
 
 EXPRESSION_INTERPRETER_PY='
@@ -44,17 +44,29 @@ class Ctx:
         if v is None: return NULL
         return Ctx(v) if isinstance(v, dict) else v
 
-env = {k: Ctx(v) for k, v in json.loads(sys.argv[2]).items()}
+contexts = json.loads(sys.argv[2])
+cancelled = bool(contexts.pop("__cancelled", False))
+env = {k: Ctx(v) for k, v in contexts.items()}
 env["fromJSON"] = json.loads
+env["cancelled"] = lambda: cancelled
 env["__builtins__"] = {}
 try:
-    out = eval(sys.argv[1].replace("&&", " and ").replace("||", " or "), env)
+    out = eval(sys.argv[1].replace("!cancelled()", "(not cancelled())").replace("&&", " and ").replace("||", " or "), env)
 except Exception as e:
     print("ERROR %s: %s" % (type(e).__name__, e)); sys.exit(0)
 if out is NULL: out = ""
 print(",".join(out) if isinstance(out, list) else out)
 '
 evaluate() { python3 -I -c "$EXPRESSION_INTERPRETER_PY" "$1" "$2"; }
+
+ROWS="$(job shard | sed -n 's/^ *- { os: \([a-z-]*\), part: \([0-9]*\), parts: \([0-9]*\) }$/\1 \2 \3/p')"
+parts_of() { awk -v os="$1" '$1 == os { print $3; exit }' <<< "$ROWS"; }
+incomplete() { ! rows_complete "$@"; }
+rows_complete() {
+  awk -v os="$1" '
+    $1 == os { n++; if (P == "") P = $3; if ($3 != P || $2 != n) bad = 1 }
+    END { exit (bad || n == 0 || n != P) ? 1 : 0 }' <<< "$ROWS"
+}
 
 MINI='self-hosted,macOS,ARM64,mini'
 RUNS_ON="$(expr_of "$(setting runs-on)")"
@@ -82,7 +94,7 @@ jobs_value() {
 }
 
 echo "-- check names"
-NAME="$(setting name)"
+NAME="$(setting name test)"
 names=""
 for os in $(job test | sed -n 's/^        os: \[\(.*\)\]$/\1/p' | tr -d ','); do
   names="$names|$(sed "s/[\$]{{ matrix.os }}/$os/" <<< "$NAME")"
@@ -132,6 +144,40 @@ done
 ok "public-safety takes its base from the merge group, not the merge commit" has 'ref: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.merge_group\.base_sha \|\| github\.sha \}\}' "$(job public-safety)"
 ok "no job is limited to pull_request events, so every check reports for a merge group" lacks "github.event_name == 'pull_request'" "$(job gitleaks; job public-safety; job windows)"
 
+echo "-- the tests run in parts"
+ok "the shard job has a matrix row for every OS the required checks name" test "$(awk '{ print $1 }' <<< "$ROWS" | sort -u | tr '\n' ' ')" = "macos-latest ubuntu-latest "
+ok "ubuntu-latest rows are parts 1 to n of the same n" rows_complete ubuntu-latest
+ok "macos-latest rows are parts 1 to n of the same n" rows_complete macos-latest
+ROWS_SAVED="$ROWS"
+ROWS="$(sed '$d' <<< "$ROWS_SAVED")"
+ok "a missing last row is caught" incomplete macos-latest
+ROWS="$(sed 's/^macos-latest 2 2$/macos-latest 2 3/' <<< "$ROWS_SAVED")"
+ok "a row whose n disagrees is caught" incomplete macos-latest
+ROWS="$(sed 's/^ubuntu-latest 2 2$/ubuntu-latest 1 2/' <<< "$ROWS_SAVED")"
+ok "a repeated part is caught" incomplete ubuntu-latest
+ROWS="$ROWS_SAVED"
+ok "no job is named like a required check except the aggregator" test "$(grep -c '^    name: test (' "$WF")" = 1
+ok "the shard job is not named test" lacks '^    name: test' "$(job shard)"
+ok "the shard job name carries the part" has '^    name: shard \(\$\{\{ matrix\.os \}\} \$\{\{ matrix\.part \}\}/\$\{\{ matrix\.parts \}\}\)$' "$(job shard)"
+CHECK_STEP="$(step_with 'name: Check the parts cover every suite')"
+ok "every shard checks that the parts cover every suite" has 'run-all\.sh --check-parts \$\{\{ matrix\.parts \}\}' "$CHECK_STEP"
+ok "that check comes before the tests" before "$(step_index 'name: Check the parts')" "$(step_index 'name: Tests')"
+ok "the Tests step runs only its part" has 'run-all\.sh --part "\$PART"' "$(step_with 'name: Tests' | head -4)"
+ok "the Linux Tests step runs only its part" has 'setsid -w \./tests/run-all\.sh --part "\$PART" </dev/null' "$(step_with 'name: Tests without a terminal')"
+ok "PART is the matrix part over the part count (Tests)" has 'PART: \$\{\{ matrix\.part \}\}/\$\{\{ matrix\.parts \}\}' "$(step_with 'name: Tests')"
+ok "PART is the matrix part over the part count (Linux)" has 'PART: \$\{\{ matrix\.part \}\}/\$\{\{ matrix\.parts \}\}' "$(step_with 'name: Tests without a terminal')"
+AGG="$(job test)"
+AGG_IF="$(expr_of "$(setting if test)")"
+agg_runs() { evaluate "$AGG_IF" "{\"__cancelled\":$1}"; }
+ok "the required checks come from one job named test (<os>) over exactly the two OSes" test "$(sed -n 's/^        os: \[\(.*\)\]$/\1/p' <<< "$AGG")" = "ubuntu-latest, macos-latest"
+ok "test (<os>) needs the shard job" has '^    needs: shard$' "$AGG"
+ok "test (<os>) runs on a hosted Ubuntu runner" has '^    runs-on: ubuntu-latest$' "$AGG"
+ok "test (<os>) reads the result of the shard job" has 'SHARDS: \$\{\{ needs\.shard\.result \}\}' "$AGG"
+ok "test (<os>) fails unless every shard job succeeded" has '"\$SHARDS" != success' "$AGG"
+ok "test (<os>) still runs when a shard failed, so a red shard is a red check and never a skipped one" test "$(agg_runs false)" = True
+ok "test (<os>) does not run in a cancelled run" test "$(agg_runs true)" = False
+ok "test (<os>) is not skipped by the default success() condition" lacks '^    if: success\(\)' "$AGG"
+
 echo "-- steps that cannot run on the Mini"
 SUDO_UNGUARDED="$(steps_of | awk -v RS='\036' '/sudo / && !/if: .*runner\.environment == .github-hosted./')"
 ok "every step that runs sudo is hosted-only" test -z "$SUDO_UNGUARDED"
@@ -170,12 +216,13 @@ ok "the Linux Tests step is before the changelog check" before "$(step_index 'na
 
 echo "-- steps do not depend on the event"
 ok "no step of the test job reads github.event_name, so a merge group on the Mini gets the same steps as a push" lacks 'github\.event_name' "$(steps_of)"
-ok "the Mini runs 6 suites at once for a merge group too" test "$(jobs_value macos-latest self-hosted)" = "6"
+ok "the Mini runs 5 suites at once for a merge group too" test "$(jobs_value macos-latest self-hosted)" = "5"
 
 echo "-- JOBS"
 ok "Ubuntu leaves JOBS to the core count" test "$(jobs_value ubuntu-latest github-hosted)" = ""
 ok "hosted macOS runs 4 suites at once (3 cores)" test "$(jobs_value macos-latest github-hosted)" = "4"
-ok "the Mini runs 6 suites at once (10 cores shared with the owner's services)" test "$(jobs_value macos-latest self-hosted)" = "6"
+ok "the Mini runs 5 suites at once per part" test "$(jobs_value macos-latest self-hosted)" = "5"
+ok "the macOS parts that run at once together use the Mini's 10 cores once" test "$(( $(jobs_value macos-latest self-hosted) * $(parts_of macos-latest) ))" -le 10
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures check(s) failed"

@@ -1,0 +1,43 @@
+## ADDED Requirements
+
+### Requirement: Test parts
+`tests/run-all.sh --part <i>/<n>` SHALL run only the suites of part i of n (1 <= i <= n). The split SHALL deal the suites out longest first, each to the part with the least recorded seconds so far and, on a tie, the lowest part number, with ties between equal seconds broken by suite name, using the seconds in `tests/suite-seconds.txt` (one `<suite> <seconds>` per line, `#` lines ignored) and 5 seconds for a suite with no entry. The same inputs SHALL give the same split on every call and on every OS. `--list --part <i>/<n>` SHALL print that part's suite names. `--part` SHALL combine with `--only` (both must match). `--check-parts <n>` SHALL print one line per part and exit 0 only when every suite of `--list` is in exactly one of the n parts, no part is empty and no part holds a name that is not in `--list`; otherwise it SHALL name the problem and exit 1. A malformed `--part` or `--check-parts` value SHALL exit 2. A suite SHALL never be left out of every part: a new `tests/*_test.sh` with no entry in `tests/suite-seconds.txt` lands in a part.
+
+#### Scenario: Parts cover the suite list
+- **WHEN** the suites of parts 1 to n of n are listed, for n from 1 to 5
+- **THEN** together they are exactly the `--list` set and no suite appears twice
+
+#### Scenario: Balanced on the recorded seconds
+- **WHEN** the recorded seconds of the two parts of 2 are summed
+- **THEN** the larger is at most 1.2 times the smaller
+
+#### Scenario: New suite
+- **WHEN** a suite has no entry in `tests/suite-seconds.txt`
+- **THEN** it counts as 5 seconds and is in exactly one part
+
+#### Scenario: Bad value
+- **WHEN** `--part 3/2`, `--part 0/2`, `--part 1`, or `--check-parts 0` is given
+- **THEN** run-all exits 2
+
+#### Scenario: A name the split cannot carry
+- **WHEN** a suite file name contains a space
+- **THEN** `--check-parts` exits 1 and names the suite
+
+### Requirement: CI runs the tests in parts
+In `.github/workflows/ci.yml` a matrix job `shard` SHALL run one job per operating system and part, named `shard (<os> <i>/<n>)`, each running `tests/run-all.sh --check-parts <n>` and then `tests/run-all.sh --part <i>/<n>`. The rows of each operating system SHALL be exactly parts 1 to n of the same n. A job `test` named `test (<os>)` for `ubuntu-latest` and `macos-latest` SHALL run on a GitHub-hosted runner, need `shard`, and fail unless the result of `shard` is `success`, so the required checks stay `test (ubuntu-latest)` and `test (macos-latest)`. On the self-hosted runner `JOBS` SHALL be sized so that the parts that run at once together use the machine's cores once. The runner routing of the shard jobs SHALL be the routing the `test` job had.
+
+#### Scenario: Required checks unchanged
+- **WHEN** the jobs of `ci.yml` are listed
+- **THEN** the checks named `test (ubuntu-latest)` and `test (macos-latest)` exist and no other job has either name
+
+#### Scenario: A shard fails
+- **WHEN** any shard job fails or is cancelled
+- **THEN** both `test (<os>)` checks fail once every shard job has finished
+
+#### Scenario: A shard row is missing
+- **WHEN** the matrix has parts 1 and 2 of 2 for one operating system but only part 1 for another
+- **THEN** `tests/ci_workflow_test.sh` fails
+
+#### Scenario: Part count disagrees
+- **WHEN** a row names part 1 of 2 and another row of the same operating system names part 2 of 3
+- **THEN** `tests/ci_workflow_test.sh` fails

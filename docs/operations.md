@@ -241,17 +241,20 @@ gh secret set PUBLIC_SAFETY_DENY_LIST -R nathan-iel-tran/do-no-work < ~/.config/
 ./tests/run-all.sh --only 'hooks*'  # one test by glob
 ./tests/run-all.sh --list           # what would run
 JOBS=1 ./tests/run-all.sh           # serial, live output (default: one suite per core)
+./tests/run-all.sh --part 1/2       # half the suites, as one CI shard job runs them (--list --part 1/2 prints them)
+./tests/run-all.sh --check-parts 2  # fails unless the two parts are exactly the --list set
 ```
 
 - Suites run in parallel, `JOBS` at a time; each writes to its own log, and the log of every failed suite is printed after the table. `JOBS=1` streams output as it runs. Suites must not share state: use `mktemp`, never a fixed `/tmp` path or port.
 
 - `run-all.sh` exports a temp `CLAUDE_GUARD_LOG`, so tests never write `~/.claude/guard-log.jsonl`; the three `tests/test_isolation*_test.sh` shards fail if a hook suite does. They run every hook suite (`tests/isolation-suites.sh` lists them) under an empty `HOME`, so `run-all.sh` shows those suites as `covered` and runs each once, inside the shards; a filter that leaves a shard out (`--only 'hooks*'`) runs the suite directly. The shards hand each suite your npm cache (`npm_config_cache`, else `~/.npm`) so the real-tsc checks of `stop_typecheck_test.sh` still run under the empty `HOME`, print a `note` for every `skip` line a covered suite prints and a `failed <suite>:` line for every `FAIL` line of a covered suite that fails, and keep each suite's output in `ISOLATION_LOG_DIR` when it is set.
+- CI runs each OS in two parts (`--part i/2`, see [`ci`](config.md#ci)). The split is longest suite first by the seconds in `tests/suite-seconds.txt`; a suite with no line counts 5 s, so a new test needs no edit there. When the parts drift apart (`tests/run_all_parts_test.sh` fails above 20%), refresh the file from the summary tables of recent green CI runs: the mean of the `seconds` column of both legs. Every suite is in exactly one part: each shard job runs `--check-parts 2` before its tests, `tests/ci_workflow_test.sh` fails on a missing matrix row, and `test (<os>)` fails unless every shard job succeeded.
 - Name new tests `tests/<x>_test.sh`. CI picks them up; don't edit `ci.yml`.
 - `tests/docs_links_test.sh` fails on any broken relative link or `#anchor` in `README.md` and `docs/*.md`.
 
 **What CI runs**
 
-- the tests on GitHub-hosted Ubuntu and on macOS (the owner's Mac Mini runner for pushes, merge queue groups and same-repo PRs by a user, hosted `macos-latest` for fork and bot PRs), plus the skill test suites and gitleaks
+- the tests, in two parts per OS, on GitHub-hosted Ubuntu and on macOS (the owner's Mac Mini runner for pushes, merge queue groups and same-repo PRs by a user, hosted `macos-latest` for fork and bot PRs), plus the skill test suites and gitleaks
 - `scripts/public-safety-check.sh`, also a pre-commit hook
 - a `windows` job: `install.ps1 -NoDeps` on `windows-latest` into a throwaway home, checking the hook and bin script landed
 

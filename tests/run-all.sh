@@ -4,9 +4,9 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 TEST_TIMEOUT="${TEST_TIMEOUT:-300}"
 SUITE_DIR="${SUITE_DIR:-tests}"
-WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "$WORK_DIR"' EXIT
-export CLAUDE_GUARD_LOG="$WORK_DIR/guard-log.jsonl"
+SUITE_SECONDS="${SUITE_SECONDS:-$REPO/tests/suite-seconds.txt}"
+DEFAULT_SECONDS=5
+WORK_DIR=""
 
 EXTRA=(
   "wanderlog|python3|0|claude/skills/wanderlog|python3 -m unittest -q test_wl"
@@ -33,6 +33,10 @@ SLOWEST_FIRST=(
 
 ONLY="*"
 LIST=0
+PART_INDEX=""
+PART_COUNT=""
+PART_NAMES=""
+CHECK_PARTS=""
 NAMES=()
 FAILED=0
 COVERED=""
@@ -53,11 +57,32 @@ timeout_cmd() {
 
 usage() {
   cat <<'USAGE'
-Usage: tests/run-all.sh [--list] [--only <glob>]
+Usage: tests/run-all.sh [--list] [--only <glob>] [--part <i>/<n>] [--check-parts <n>]
 Runs every tests/*_test.sh plus the skill suites listed in EXTRA. TEST_TIMEOUT seconds each (default 300).
 JOBS=<n> runs up to n suites at once (default: core count); JOBS=1 runs them serially with live output.
 SUITE_DIR=<dir> runs the *_test.sh files in another directory and skips the skill suites.
+--part <i>/<n> runs part i of n: suites are dealt out longest first, each to the part with the least recorded
+  time so far, from the seconds in tests/suite-seconds.txt (SUITE_SECONDS=<file> to use another; a suite with no
+  entry counts 5). With --list it prints that part.
+--check-parts <n> exits 1 unless the n parts are together exactly the --list set, each suite in one part, none empty.
 USAGE
+}
+
+positive_int() {
+  case "$1" in ''|*[!0-9]*|0*) return 1 ;; esac
+}
+
+parse_part() {
+  if ! [[ "$1" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]]; then
+    echo "--part needs <i>/<n> with 1 <= i <= n, got: $1" >&2
+    exit 2
+  fi
+  PART_INDEX="${BASH_REMATCH[1]}"
+  PART_COUNT="${BASH_REMATCH[2]}"
+  if [ "$PART_INDEX" -gt "$PART_COUNT" ]; then
+    echo "--part needs <i>/<n> with 1 <= i <= n, got: $1" >&2
+    exit 2
+  fi
 }
 
 parse_args() {
@@ -68,6 +93,17 @@ parse_args() {
       --only)
         [ $# -ge 2 ] || { echo "--only needs a glob" >&2; exit 2; }
         ONLY="$2"
+        shift
+        ;;
+      --part)
+        [ $# -ge 2 ] || { echo "--part needs <i>/<n>" >&2; exit 2; }
+        parse_part "$2"
+        shift
+        ;;
+      --check-parts)
+        [ $# -ge 2 ] || { echo "--check-parts needs a count" >&2; exit 2; }
+        positive_int "$2" || { echo "--check-parts needs a positive integer, got: $2" >&2; exit 2; }
+        CHECK_PARTS="$2"
         shift
         ;;
       *) echo "unknown option: $1" >&2; exit 2 ;;
@@ -98,6 +134,73 @@ ordered_suites() {
     done
     echo "$f"
   done
+}
+
+weigh() {
+  awk -F '\t' -v def="$DEFAULT_SECONDS" -v wf="$SUITE_SECONDS" '
+    BEGIN {
+      while ((getline line < wf) > 0) {
+        if (split(line, f, " ") >= 2 && f[1] !~ /^#/ && f[2] ~ /^[0-9]+$/) w[f[1]] = f[2]
+      }
+    }
+    { printf "%d\t%s\n", ($0 in w) ? w[$0] : def, $0 }'
+}
+
+assign_parts() {
+  local tab
+  tab="$(printf '\t')"
+  list_names | weigh | LC_ALL=C sort -t "$tab" -k1,1nr -k2,2 | awk -F '\t' -v n="$1" '
+    BEGIN { for (i = 1; i <= n; i++) load[i] = 0 }
+    {
+      best = 1
+      for (i = 2; i <= n; i++) if (load[i] < load[best]) best = i
+      load[best] += $1
+      printf "%d\t%s\n", best, $2
+    }'
+}
+
+part_names() {
+  assign_parts "$2" | awk -F '\t' -v i="$1" '$1 == i { print $2 }'
+}
+
+in_part() {
+  [ -z "$PART_COUNT" ] && return 0
+  case "$PART_NAMES" in *"
+$1
+"*) return 0 ;; esac
+  return 1
+}
+
+check_parts() {
+  local n="$1" i names count secs all union problems=0
+  local seen=""
+  all="$(list_names | LC_ALL=C sort)"
+  for ((i = 1; i <= n; i++)); do
+    names="$(part_names "$i" "$n")"
+    count="$(printf '%s\n' "$names" | grep -c . || true)"
+    secs="$(printf '%s\n' "$names" | grep . | weigh | awk -F '\t' '{ s += $1 } END { print s + 0 }' || true)"
+    echo "part $i/$n: $count suites, ${secs:-0} s recorded"
+    if [ "$count" -eq 0 ]; then
+      echo "part $i/$n is empty" >&2
+      problems=1
+    fi
+    seen="$seen$names"$'\n'
+  done
+  union="$(printf '%s' "$seen" | grep . | LC_ALL=C sort || true)"
+  problems=$((problems + $(report_diff "missing from every part" "$(LC_ALL=C comm -23 <(printf '%s\n' "$all") <(printf '%s\n' "$union"))")))
+  problems=$((problems + $(report_diff "in more than one part" "$(printf '%s\n' "$union" | uniq -d)")))
+  problems=$((problems + $(report_diff "not a suite" "$(LC_ALL=C comm -13 <(printf '%s\n' "$all") <(printf '%s\n' "$union"))")))
+  [ "$problems" -eq 0 ]
+}
+
+report_diff() {
+  local label="$1" list="$2" name found=0
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    echo "$label: $name" >&2
+    found=1
+  done <<<"$list"
+  echo "$found"
 }
 
 run_suite() {
@@ -166,6 +269,7 @@ launch_extra() {
   IFS='|' read -r name tool linux dir cmd <<<"$2"
   # shellcheck disable=SC2254 # $ONLY is an intended glob
   case "$name" in $ONLY) ;; *) return 0 ;; esac
+  in_part "$name" || return 0
   NAMES+=("$name")
   if [ "$linux" = 1 ] && [ "$(uname -s)" != Linux ]; then
     launch "$idx" skip_suite "$name" "$idx" "skip (non-Linux)"
@@ -209,18 +313,30 @@ print_failed_logs() {
 
 main() {
   parse_args "$@"
+  if [ -n "$CHECK_PARTS" ]; then
+    check_parts "$CHECK_PARTS"
+    return
+  fi
   if [ "$LIST" = 1 ]; then
-    list_names
+    if [ -n "$PART_COUNT" ]; then part_names "$PART_INDEX" "$PART_COUNT"; else list_names; fi
     return 0
   fi
   JOBS="${JOBS:-$(default_jobs)}"
   case "$JOBS" in ''|*[!0-9]*|0) echo "JOBS must be a positive integer" >&2; exit 2 ;; esac
+  WORK_DIR="$(mktemp -d)"
+  trap 'rm -rf "$WORK_DIR"' EXIT
+  export CLAUDE_GUARD_LOG="$WORK_DIR/guard-log.jsonl"
   local f name e idx=0
+  if [ -n "$PART_COUNT" ]; then
+    PART_NAMES=$'\n'"$(part_names "$PART_INDEX" "$PART_COUNT")"$'\n'
+    echo "part $PART_INDEX/$PART_COUNT: $(printf '%s' "$PART_NAMES" | grep -c . || true) suites"
+  fi
   find_covered
   for f in $(ordered_suites); do
     name="$(basename "$f")"
     # shellcheck disable=SC2254 # $ONLY is an intended glob
     case "$name" in $ONLY) ;; *) continue ;; esac
+    in_part "$name" || continue
     NAMES+=("$name")
     case "$COVERED" in
       *" $name "*) mark_covered "$idx" "$name" ;;
@@ -240,4 +356,6 @@ main() {
   return "$FAILED"
 }
 
-main "$@"
+if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+  main "$@"
+fi
