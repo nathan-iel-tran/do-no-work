@@ -62,7 +62,7 @@ check "it writes the same two lines to GITHUB_OUTPUT" 'grep -qx "skip=true" "$TM
 check "the reason names the run" 'reason | grep -q 101'
 check "it asked for merge_group runs of the workflow on this SHA" 'grep -q "actions/workflows/ci.yml/runs?" "$FAKE/calls.log" && grep -q "event=merge_group" "$FAKE/calls.log" && grep -q "head_sha=$SHA" "$FAKE/calls.log"'
 check "it read the jobs of that run" 'grep -q "actions/runs/101/jobs" "$FAKE/calls.log"'
-check "nothing but the two lines goes to stdout" '[ "$(wc -l < "$TMP/out" | tr -d " ")" = 2 ]'
+check "nothing but the two lines goes to stdout" '[ "$(grep -c . "$TMP/out")" = 2 ]'
 
 echo "-- an unnamed job (windows) is still running"
 reset
