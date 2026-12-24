@@ -30,6 +30,9 @@
 - [x] 2e.1 The unreadable-`gh api` ask must not replace a merge deny (substitution after a merge endpoint or query): tests first
 - [x] 2e.2 A REST merge method hidden in a short-flag cluster, backtick, `$VAR` or brace expansion: cluster parsed, extra words ask (tests first)
 
+## 2f. Review round 5 findings
+- [x] 2f.1 Redirections are not extra `gh api` words: `2>/dev/null`, `> file`, `--input - <<EOF` make no decision, a redirection before the endpoint does not hide it (tests first)
+
 ## 3. Docs
 - [x] 3.1 `docs/hooks.md` (autonomy-gate, gate-self-merge, post-pr-create), `docs/scripts.md` (`review-pass`), `docs/operations.md` (merge section), `docs/REFERENCE.md`
 - [x] 3.2 `changelog.d/fix-63.md`

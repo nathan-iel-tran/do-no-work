@@ -35,7 +35,7 @@ def norm_ep(ep):
     return posixpath.normpath("/" + ep)[1:].lower()
 
 
-def shell_expansion(raw):
+def shell_chars(raw):
     quote, i = None, 0
     while i < len(raw):
         c = raw[i]
@@ -47,12 +47,29 @@ def shell_expansion(raw):
             quote = "'"
         elif c == '"':
             quote = None if quote == '"' else '"'
-        elif c == "`" or (quote is None and c in "{*?["):
-            return True
-        elif c == "$" and (i + 1 == len(raw) or EXPANSION_NEXT.match(raw[i + 1])):
-            return True
+        else:
+            yield i, c, quote
         i += 1
+
+
+def shell_expansion(raw):
+    for i, c, quote in shell_chars(raw):
+        if c == "`" or (quote is None and c in "{*?["):
+            return True
+        if c == "$" and (i + 1 == len(raw) or EXPANSION_NEXT.match(raw[i + 1])):
+            return True
     return False
+
+
+def redirect_words(raw):
+    n, last = 0, -2
+    for i, c, quote in shell_chars(raw):
+        if quote is None and c in "<>":
+            n += last != i - 1
+            last = i
+    return n - (last == len(raw.rstrip()) - 1)
+
+
 CUR = "__CUR__"
 
 
@@ -374,9 +391,10 @@ def do_gh(args, env, ctx, depth):
         return
     if not pos or pos[0] != "api":
         return
-    if len(pos) != 2 or ctx.cut == "`" or ctx.raw.rstrip().endswith("$") or (re.search(r"[*?\[]", pos[1]) and "=" not in pos[1]):
+    target = next((w for w in pos[1:] if not re.match(r"\d*[<>]", w)), "")
+    if len(pos) - redirect_words(ctx.raw) != 2 or ctx.cut == "`" or ctx.raw.rstrip().endswith("$") or (re.search(r"[*?\[]", target) and "=" not in target):
         ctx.add("ASK", "gh api call the hook cannot read (a command substitution, a glob, no endpoint or words it cannot place) could be a merge route")
-    ep = norm_ep(pos[1] if len(pos) > 1 else "")
+    ep = norm_ep(target)
     mut = (method.upper() != "GET") if method else bool(fields or inp)
     if GQL_EP.fullmatch(ep):
         text = " ".join(args)
