@@ -5,7 +5,8 @@ cd "$REPO"
 TEST_TIMEOUT="${TEST_TIMEOUT:-300}"
 SUITE_DIR="${SUITE_DIR:-tests}"
 WORK_DIR="$(mktemp -d)"
-trap 'rm -rf "$WORK_DIR"' EXIT
+SLOTS_ON=0
+trap 'release_all_slots; rm -rf "$WORK_DIR"' EXIT
 export CLAUDE_GUARD_LOG="$WORK_DIR/guard-log.jsonl"
 
 EXTRA=(
@@ -56,6 +57,7 @@ usage() {
 Usage: tests/run-all.sh [--list] [--only <glob>]
 Runs every tests/*_test.sh plus the skill suites listed in EXTRA. TEST_TIMEOUT seconds each (default 300).
 JOBS=<n> runs up to n suites at once (default: core count); JOBS=1 runs them serially with live output.
+DNW_HOST_SLOTS=<n> caps the suites running at once across every run-all.sh on the host (default: half the cores, 0 turns it off; ignored when GITHUB_ACTIONS is set).
 SUITE_DIR=<dir> runs the *_test.sh files in another directory and skips the skill suites.
 USAGE
 }
@@ -148,17 +150,89 @@ mark_covered() {
   echo "covered|0" >"$WORK_DIR/$idx.res"
 }
 
+slots_init() {
+  SLOTS_ON=0
+  if [ -n "${GITHUB_ACTIONS:-}" ] || [ -n "${DNW_SLOTS_HELD:-}" ]; then return 0; fi
+  SLOTS="${DNW_HOST_SLOTS:-$(($(default_jobs) / 2))}"
+  case "$SLOTS" in ''|*[!0-9]*) echo "DNW_HOST_SLOTS must be a non-negative integer" >&2; exit 2 ;; esac
+  if [ "$SLOTS" -eq 0 ]; then return 0; fi
+  SLOTS_DIR="${DNW_SLOTS_DIR:-${XDG_RUNTIME_DIR:-$HOME/.cache/do-no-work}/test-slots}"
+  mkdir -p "$SLOTS_DIR"
+  SLOTS_ON=1
+  export DNW_SLOTS_HELD=1
+}
+
+pid_alive() {
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  kill -0 "$1" 2>/dev/null
+}
+
+slot_reclaim() {
+  local k="$1" dead="$2" guard="$SLOTS_DIR/reclaim" cur
+  if ! ln -s "$$" "$guard" 2>/dev/null; then
+    cur="$(readlink "$guard" 2>/dev/null || true)"
+    if ! pid_alive "$cur"; then rm -f "$guard"; fi
+    return 0
+  fi
+  cur="$(readlink "$SLOTS_DIR/slot.$k" 2>/dev/null || true)"
+  if [ "$cur" = "$dead" ]; then rm -f "$SLOTS_DIR/slot.$k"; fi
+  rm -f "$guard"
+}
+
+slot_try() {
+  local k="$1" owner
+  if ln -s "$$" "$SLOTS_DIR/slot.$k" 2>/dev/null; then return 0; fi
+  owner="$(readlink "$SLOTS_DIR/slot.$k" 2>/dev/null || true)"
+  if ! pid_alive "$owner"; then slot_reclaim "$k" "$owner"; fi
+  return 1
+}
+
+acquire_slot() {
+  SLOT=""
+  if [ "$SLOTS_ON" -ne 1 ]; then return 0; fi
+  local k
+  while :; do
+    k=1
+    while [ "$k" -le "$SLOTS" ]; do
+      if slot_try "$k"; then SLOT="$k"; return 0; fi
+      k=$((k + 1))
+    done
+    sleep 0.2
+  done
+}
+
+release_slot() {
+  if [ -n "$1" ]; then rm -f "$SLOTS_DIR/slot.$1"; fi
+}
+
+release_all_slots() {
+  local l
+  if [ "${SLOTS_ON:-0}" -ne 1 ]; then return 0; fi
+  for l in "$SLOTS_DIR"/slot.*; do
+    if [ "$(readlink "$l" 2>/dev/null || true)" = "$$" ]; then rm -f "$l"; fi
+  done
+}
+
 launch() {
-  local idx="$1"
+  local idx="$1" rc
   shift
   if [ "$JOBS" -le 1 ]; then
-    "$@"
-    return 0
+    acquire_slot
+    rc=0
+    "$@" || rc=$?
+    release_slot "$SLOT"
+    return "$rc"
   fi
   while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do
     sleep 0.2
   done
-  "$@" >"$WORK_DIR/$idx.log" 2>&1 &
+  acquire_slot
+  (
+    rc=0
+    "$@" >"$WORK_DIR/$idx.log" 2>&1 || rc=$?
+    release_slot "$SLOT"
+    exit "$rc"
+  ) &
 }
 
 launch_extra() {
@@ -216,6 +290,7 @@ main() {
   JOBS="${JOBS:-$(default_jobs)}"
   case "$JOBS" in ''|*[!0-9]*|0) echo "JOBS must be a positive integer" >&2; exit 2 ;; esac
   local f name e idx=0
+  slots_init
   find_covered
   for f in $(ordered_suites); do
     name="$(basename "$f")"
