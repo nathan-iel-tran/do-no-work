@@ -93,7 +93,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`review-pass`](scripts.md#review-pass) | Post an independent reviewer PASS as a head-bound commit status |
 | [`ci-wait`](scripts.md#ci-wait) | Block until a PR's checks finish |
 | [`pr-wait-merged`](scripts.md#pr-wait-merged) | Wait until a queued PR is merged, or report it dequeued |
-| [`pr-size`](scripts.md#pr-size) | Count a PR's changed lines against the 500-line limit |
+| [`pr-size`](scripts.md#pr-size) | Count a PR's changed lines against the 500-line code and 1000-line test limits |
 | [`fleet`](scripts.md#fleet) | Open PRs across many repos |
 | [`callrec`](scripts.md#callrec) | OBS call recording from WSL |
 | [`transcribe`](scripts.md#transcribe) | Local Parakeet transcription |
@@ -132,7 +132,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | Workflow | Purpose |
 |---|---|
 | [`ci`](config.md#ci) | Tests, checks and installs on every PR |
-| [`pr-size`](config.md#pr-size) | Fails a PR over 500 changed lines unless it carries `large-pr` |
+| [`pr-size`](config.md#pr-size) | Fails a PR over 500 code or 1000 test changed lines unless it carries `large-pr` |
 | [`claude-review`](config.md#claude-review) | Reusable Claude review; a coded policy applies `REVIEWED` or `needs-human` |
 | [`review-policy.json`](config.md#review-policyjson) | Optional per-repo risk tiers and size cap, read from the base branch |
 | [`review`](config.md#review) | This repo's caller of `claude-review` |

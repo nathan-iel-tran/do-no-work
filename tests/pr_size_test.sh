@@ -11,6 +11,22 @@ mkdir -p "$TMP/bin" "$TMP/gh" "$TMP/cwd/.github"
 cat >"$TMP/bin/gh" <<'FAKE'
 #!/bin/bash
 [ -z "${FAKE_GH_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+if [ "${1:-}" = pr ]; then
+  [ -z "${FAKE_PR_ERR:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+  [ "$2" = list ] || { echo "gh: unexpected call: $*" >&2; exit 1; }
+  head="" state=""
+  while [ $# -gt 0 ]; do
+    case "$1" in --head) head="$2" ;; --state) state="$2" ;; esac
+    shift
+  done
+  src="${FAKE_PRS:-}"
+  [ "$state" = open ] || src="${FAKE_PRS_CLOSED:-}"
+  [ -n "$src" ] || src='{}'
+  bases="${FAKE_BASES:-}"
+  [ -n "$bases" ] || bases='{}'
+  jq -c --arg h "$head" --argjson b "$bases" '(.[$h] // []) | map({labels: (. | map({name: .})), baseRefName: ($b[$h] // "main")})' <<<"$src"
+  exit 0
+fi
 path="" paginate=""
 for a in "$@"; do
   case "$a" in
@@ -74,6 +90,20 @@ ev "label read from the API overrides" 0 'overrid' '["large-pr"]' 1 "900 0 bin/x
 PAYLOAD_LABELS='["large-pr"]' ev "a stale payload label does not override" 1 '' '[]' 1 "900 0 bin/x"
 ev "another label does not override" 1 '' '["other"]' 1 "900 0 bin/x"
 
+echo "-- event: test lines have their own cap"
+ev "a test-heavy PR under the code cap passes and shows both totals" 0 '^pr-size: 300 changed lines, limit 500, 900 test lines, test limit 1000' '[]' 2 "300 0 bin/x" "800 100 tests/x_test.sh"
+ev "a code-heavy PR still fails" 1 'Split.*large-pr' '[]' 2 "501 0 bin/x" "10 0 tests/x_test.sh"
+ev "a helper under tests/ counts as code" 1 '^pr-size: 600 changed lines' '[]' 2 "400 0 tests/x_lib.sh" "200 0 bin/x"
+ev "a fixture script and the runner under tests/ count as code" 1 '^pr-size: 600 changed lines' '[]' 2 "300 0 tests/x_fixture.sh" "300 0 tests/run-all.sh"
+ev "tests over their own cap fail" 1 'test lines.*over' '[]' 1 "1001 0 tests/x_test.sh"
+ev "tests exactly at their cap pass" 0 '' '[]' 1 "1000 0 tests/x_test.sh"
+ev "the override label lifts the test cap" 0 'overrid' '["large-pr"]' 1 "2000 0 tests/x_test.sh"
+ev "the override label lifts the code cap with tests present" 0 'overrid' '["large-pr"]' 2 "900 0 bin/x" "10 0 tests/x_test.sh"
+BASE_CONF=$'test lib/*_spec.sh\ntest_limit 50' ev "test globs and test_limit come from the base config" 1 'test limit 50' '[]' 2 "60 0 lib/a_spec.sh" "10 0 bin/x"
+PR_CONF='test_limit 99999' ev "a PR that raises the test limit is still held to the base" 1 'test limit 1000' '[]' 1 "1500 0 tests/x_test.sh"
+PR_CONF='test *' ev "a PR that declares every path a test is still counted as code" 1 '^pr-size: 900 changed lines' '[]' 1 "900 0 bin/x"
+BASE_CONF='test_limit lots' ev "a non-numeric test limit is an error" 2 'test_limit must be a number' '[]' 1 "10 0 bin/x"
+
 echo "-- event: config comes from the base commit"
 BASE_CONF=$'# comment\n\nlimit 100' ev "limit comes from the base config" 1 'limit 100' '[]' 1 "150 0 bin/x"
 BASE_CONF=$'limit 100\nlabel big-ok' ev "label name comes from the base config" 0 '' '["big-ok"]' 1 "150 0 bin/x"
@@ -130,6 +160,21 @@ local_size main
 check "counts the added lines, not the excluded paths (non-ASCII names included)" '[ $rc -eq 1 ] && grep -q "^pr-size: 600 changed lines" <<<"$out"'
 check "local over the limit says to split" 'grep -q "Split" <<<"$out"'
 git checkout -q main
+git checkout -q -b testheavy
+mkdir -p tests
+seq 1 900 >tests/a_test.sh
+seq 1 100 >src.txt
+git add -A
+git commit -qm testheavy
+local_size main
+check "local counts tests apart and passes a test-heavy branch" '[ $rc -eq 0 ] && grep -q "^pr-size: 100 changed lines, limit 500, 900 test lines" <<<"$out"'
+seq 1 400 >tests/a_lib.sh
+seq 1 450 >src.txt
+git add -A
+git commit -qm helper
+local_size main
+check "local counts a tests/ helper as code" '[ $rc -eq 1 ] && grep -q "^pr-size: 850 changed lines" <<<"$out"'
+git checkout -q main
 git checkout -q -b moved
 git mv old.txt new.txt
 git mv "naïve.txt" "ünï.txt"
@@ -172,6 +217,89 @@ git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 git checkout -q big
 local_size
 check "the base defaults to origin/HEAD" '[ $rc -eq 1 ] && grep -q "^pr-size: 600 changed lines" <<<"$out"'
+git checkout -q big
+FAKE_PRS='{"big":[["large-pr"]]}' local_size main
+check "local: the large-pr label on the branch's PR overrides" '[ $rc -eq 0 ] && grep -q overrid <<<"$out"'
+FAKE_PRS='{"big":[["other"]]}' local_size main
+check "local: a PR without the label stays over" '[ $rc -eq 1 ]'
+local_size main
+check "local: no PR for the branch stays over" '[ $rc -eq 1 ] && grep -q Split <<<"$out"'
+FAKE_PR_ERR=1 local_size main
+check "local: a gh failure fails closed and names the cause" '[ $rc -eq 2 ] && grep -q 502 <<<"$out"'
+FAKE_PRS_CLOSED='{"big":[["large-pr"]]}' local_size main
+check "local: a closed PR carrying the label on a reused branch does not override" '[ $rc -eq 1 ]'
+FAKE_PRS='{"big":[["large-pr"],["large-pr"]]}' local_size main
+check "local: two open PRs for the branch is an error" '[ $rc -eq 2 ] && grep -q "more than one" <<<"$out"'
+git checkout -q -b 120
+FAKE_PRS='{"big":[["large-pr"]]}' local_size main
+check "local: a numeric branch name is a branch, never a PR number" '[ $rc -eq 1 ]'
+FAKE_PRS='{"120":[["large-pr"]]}' local_size main
+check "local: a numeric branch name finds its own PR" '[ $rc -eq 0 ]'
+git checkout -q big
+git branch -q -D 120
+git checkout -q moved
+FAKE_PR_ERR=1 local_size main
+check "local: within the limits gh is not consulted" '[ $rc -eq 0 ]'
+git checkout -q main
+big_sha="$(git rev-parse big)"
+moved_sha="$(git rev-parse moved)"
+pp() {
+  rc=0
+  out="$(env "$@" "$PRS" pre-push 2>&1)" || rc=$?
+}
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/big
+check "pre-push: the first push of an over-limit branch with no PR warns and passes" '[ $rc -eq 0 ] && grep -q "^pr-size: 600 changed lines" <<<"$out" && grep -q "warning" <<<"$out" && grep -q "pr-size / check" <<<"$out"'
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_LOCAL_BRANCH=wip PRE_COMMIT_REMOTE_BRANCH=refs/heads/big FAKE_PRS='{"big":[["large-pr"]]}'
+check "pre-push looks the PR up by the remote branch (git push origin wip:big)" '[ $rc -eq 0 ] && grep -q overrid <<<"$out"'
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/other FAKE_PRS='{"big":[["large-pr"]]}'
+check "pre-push ignores a PR on another branch name (no PR, so a warning)" '[ $rc -eq 0 ] && ! grep -q overrid <<<"$out" && grep -q warning <<<"$out"'
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/big FAKE_PRS='{"big":[["other"]]}'
+check "pre-push: an over-limit PR without the label blocks" '[ $rc -eq 1 ] && grep -q Split <<<"$out"'
+pp PRE_COMMIT_TO_REF="$moved_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/moved FAKE_PRS='{"moved":[["other"]]}'
+check "pre-push: a PR within the limits passes" '[ $rc -eq 0 ] && ! grep -q warning <<<"$out"'
+pp PRE_COMMIT_TO_REF="$moved_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/moved FAKE_PR_ERR=1
+check "pre-push: a branch within the limits passes without a working gh" '[ $rc -eq 0 ] && ! grep -q 502 <<<"$out" && grep -q "^pr-size: 2 changed lines" <<<"$out"'
+mkdir "$TMP/nogh"
+for t in git jq tr; do ln -s "$(command -v $t)" "$TMP/nogh/$t"; done
+pp PATH="$TMP/nogh" PRE_COMMIT_TO_REF="$moved_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/moved
+check "pre-push: a branch within the limits passes with gh not installed" '[ $rc -eq 0 ] && grep -q "^pr-size: 2 changed lines" <<<"$out"'
+git checkout -q -b stackA main
+seq 1 600 >stackA.txt
+git add -A
+git commit -qm stackA
+git checkout -q -b stackB
+seq 1 100 >stackB.txt
+git add -A
+git commit -qm stackB
+git update-ref refs/remotes/origin/stackA stackA
+stack_sha="$(git rev-parse stackB)"
+git checkout -q main
+pp PRE_COMMIT_TO_REF="$stack_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/stackB FAKE_PRS='{"stackB":[["other"]]}' FAKE_BASES='{"stackB":"stackA"}'
+check "pre-push: a stacked PR is counted against its own base, not origin/HEAD" '[ $rc -eq 0 ] && grep -q "^pr-size: 100 changed lines" <<<"$out" && ! grep -q warning <<<"$out"'
+pp PRE_COMMIT_TO_REF="$stack_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/stackB
+check "pre-push: with no PR the same branch is counted against origin/HEAD" 'grep -q "^pr-size: 700 changed lines" <<<"$out"'
+pp PRE_COMMIT_TO_REF="$stack_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/stackB FAKE_PRS='{"stackB":[["other"]]}' FAKE_BASES='{"stackB":"gone"}'
+check "pre-push: a PR base with no remote ref is an error" '[ $rc -eq 2 ] && grep -q "origin/gone" <<<"$out"'
+git checkout -q -b labcfg main
+mkdir -p .github
+printf 'label big-ok\n' >.github/pr-size.conf
+git add -A
+git commit -qm labcfg
+git update-ref refs/remotes/origin/labcfg labcfg
+git checkout -q main
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/big FAKE_PRS='{"big":[["big-ok"]]}' FAKE_BASES='{"big":"labcfg"}'
+check "pre-push: the override label comes from the PR base's config" '[ $rc -eq 0 ] && grep -q "big-ok. label" <<<"$out"'
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/big FAKE_PRS='{"big":[["large-pr"]]}' FAKE_BASES='{"big":"labcfg"}'
+check "pre-push: the default label does not override when the base config renames it" '[ $rc -eq 1 ]'
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/big FAKE_PRS='{"big":[["large-pr"],["large-pr"]]}'
+check "pre-push: two open PRs for the branch is an error" '[ $rc -eq 2 ] && grep -q "more than one" <<<"$out"'
+pp PRE_COMMIT_TO_REF="$big_sha" PRE_COMMIT_REMOTE_BRANCH=refs/heads/big FAKE_PR_ERR=1
+check "pre-push: a gh failure is an error, never a pass" '[ $rc -eq 2 ] && grep -q 502 <<<"$out"'
+pp PRE_COMMIT_TO_REF=0000000000000000000000000000000000000000 PRE_COMMIT_REMOTE_BRANCH=refs/heads/big
+check "pre-push: an all-zero sha is an error" '[ $rc -eq 2 ]'
+pp PRE_COMMIT_LOCAL_BRANCH=refs/heads/big
+check "pre-push without the pushed sha is an error" '[ $rc -eq 2 ] && grep -q PRE_COMMIT_TO_REF <<<"$out"'
+git checkout -q big
 local_size nope
 check "an unknown base is an error" '[ $rc -eq 2 ]'
 rc=0
@@ -179,5 +307,9 @@ rc=0
 check "an unknown mode exits 2" '[ $rc -eq 2 ]'
 
 cd "$REPO"
+hook="$(awk '/- id: pr-size/{f=1;next} f&&/^      - id:/{f=0} f' .pre-commit-config.yaml)"
+check "the pre-push hook entry runs pr-size pre-push at the pre-push stage" 'grep -q "entry: bin/pr-size" <<<"$hook" && grep -q "args: \[pre-push\]" <<<"$hook" && grep -q "stages: \[pre-push\]" <<<"$hook"'
+check "the pre-push hook runs on every push without filenames" 'grep -q "always_run: true" <<<"$hook" && grep -q "pass_filenames: false" <<<"$hook"'
+check "pre-push hook types are installed by default" 'grep -q "^default_install_hook_types: \[pre-commit, pre-push\]" .pre-commit-config.yaml'
 mv "$TMP" "$HOME/.trash/pr_size_test.$$" 2>/dev/null || true
 exit $fail

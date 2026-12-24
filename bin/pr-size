@@ -4,10 +4,13 @@ set -euo pipefail
 usage() {
   cat <<'USAGE'
 Usage: pr-size event <payload.json>   CI: the PR from the event payload, files and labels from the API
-       pr-size local [BASE]           a branch with no PR yet: git diff BASE...HEAD (BASE defaults to origin/HEAD)
+       pr-size local [BASE]           a branch: git diff BASE...HEAD (BASE defaults to origin/HEAD)
+       pr-size pre-push               the pre-push hook: the pushed sha (PRE_COMMIT_TO_REF) against its open PR's base, else origin/HEAD (warns, exit 0, when over with no PR)
 Counts added plus deleted lines, not changelog.d/*, openspec/changes/* or the `exclude` globs of
-.github/pr-size.conf (`limit N`, `label NAME`) as it is at the PR's base commit. Exit 0 within the limit or
-overridden by the label (`event` only), 1 over it, 2 when the PR cannot be counted.
+.github/pr-size.conf (`limit N`, `label NAME`) as it is at the PR's base commit. Lines in files matching a
+`test` glob (default tests/*_test.sh) are counted apart against `test_limit N` (default 1000); any other
+path counts as code against `limit`. Exit 0 within both limits or overridden by the label (`event`; `local` and `pre-push` when the
+branch has an open PR carrying it), 1 over either, 2 when the PR cannot be counted.
 USAGE
 }
 
@@ -16,11 +19,18 @@ die() {
   exit 2
 }
 
-LIMIT=500
-LABEL=large-pr
-EXCLUDES=$'changelog.d/*\nopenspec/changes/*'
-COUNTED=0
-SKIPPED=0
+reset_counts() {
+  LIMIT=500
+  LABEL=large-pr
+  EXCLUDES=$'changelog.d/*\nopenspec/changes/*'
+  TEST_LIMIT=1000
+  TEST_GLOBS='tests/*_test.sh'
+  COUNTED=0
+  TESTS=0
+  SKIPPED=0
+}
+
+reset_counts
 
 parse_config() {
   local line key val low
@@ -34,6 +44,11 @@ parse_config() {
         case "$val" in '' | *[!0-9]*) die "$2: limit must be a number, got '$val'" ;; esac
         LIMIT="$val"
         ;;
+      test_limit)
+        case "$val" in '' | *[!0-9]*) die "$2: test_limit must be a number, got '$val'" ;; esac
+        TEST_LIMIT="$val"
+        ;;
+      test) TEST_GLOBS="$TEST_GLOBS"$'\n'"$val" ;;
       label)
         low="$(printf '%s' "$val" | tr '[:upper:]' '[:lower:]')"
         case "$low" in
@@ -47,20 +62,26 @@ parse_config() {
   done <<<"$1"
 }
 
-excluded() {
+matches_any() {
   local pat
   while IFS= read -r pat; do
     [ -n "$pat" ] || continue
     # shellcheck disable=SC2254 # the config lists globs, so the pattern must stay unquoted
     case "$1" in $pat) return 0 ;; esac
-  done <<<"$EXCLUDES"
+  done <<<"$2"
   return 1
 }
 
 add_row() {
   local a="$1" d="$2"
   case "$a$d" in *[!0-9]*) a=0 d=0 ;; esac
-  if excluded "$3"; then SKIPPED=$((SKIPPED + a + d)); else COUNTED=$((COUNTED + a + d)); fi
+  if matches_any "$3" "$EXCLUDES"; then
+    SKIPPED=$((SKIPPED + a + d))
+  elif matches_any "$3" "$TEST_GLOBS"; then
+    TESTS=$((TESTS + a + d))
+  else
+    COUNTED=$((COUNTED + a + d))
+  fi
 }
 
 tally_z() {
@@ -84,7 +105,16 @@ tally_z() {
 }
 
 summary() {
-  printf 'pr-size: %s changed lines, limit %s (%s lines in excluded files not counted)\n' "$COUNTED" "$LIMIT" "$SKIPPED"
+  printf 'pr-size: %s changed lines, limit %s, %s test lines, test limit %s (%s lines in excluded files not counted)\n' "$COUNTED" "$LIMIT" "$TESTS" "$TEST_LIMIT" "$SKIPPED"
+}
+
+over_report() {
+  [ "$COUNTED" -le "$LIMIT" ] || echo "pr-size: $((COUNTED - LIMIT)) code lines over the limit of $LIMIT."
+  [ "$TESTS" -le "$TEST_LIMIT" ] || echo "pr-size: $((TESTS - TEST_LIMIT)) test lines over the test limit of $TEST_LIMIT."
+}
+
+within_limits() {
+  [ "$COUNTED" -le "$LIMIT" ] && [ "$TESTS" -le "$TEST_LIMIT" ]
 }
 
 event_config() {
@@ -113,12 +143,13 @@ run_event() {
   [ "$listed" -eq "$changed" ] || die "cannot count $repo#$pr: the API listed $listed of $changed files"
   tally_z "$rows"
   summary
-  [ "$COUNTED" -gt "$LIMIT" ] || return 0
+  ! within_limits || return 0
   if jq -e --arg l "$LABEL" '[.labels[].name] | index($l) != null' <<<"$pull" >/dev/null; then
     echo "pr-size: the '$LABEL' label overrides the limit"
     return 0
   fi
-  echo "pr-size: $((COUNTED - LIMIT)) lines over. Split this into PRs of about $LIMIT lines, each reviewed before CI runs. If one PR really is the right size, add the '$LABEL' label; this check re-runs when a label changes."
+  over_report
+  echo "pr-size: Split this into PRs of about $LIMIT code lines, each reviewed before CI runs. If one PR really is the right size, add the '$LABEL' label; this check re-runs when a label changes."
   return 1
 }
 
@@ -128,24 +159,91 @@ local_config() {
   parse_config "$(git show "$1:.github/pr-size.conf")" ".github/pr-size.conf at $1"
 }
 
-run_local() {
-  local base="${1:-}" raw
-  if [ -z "$base" ]; then
-    base="$(git symbolic-ref --short -q refs/remotes/origin/HEAD)" || die "no BASE given and no origin/HEAD ref to default to"
-  fi
+PR_LOOKED=""
+PR_COUNT=0
+PR_BASE=""
+PR_LABELS="[]"
+
+lookup_pr() {
+  local branch="$1" out
+  [ -z "$PR_LOOKED" ] || return 0
+  PR_LOOKED=1
+  [ -n "$branch" ] || return 0
+  out="$(gh pr list --head "$branch" --state open --json labels,baseRefName 2>&1)" || die "cannot list the open PRs for $branch: $out"
+  PR_COUNT="$(jq 'length' <<<"$out")" || die "cannot read the PR list for $branch: $out"
+  [ "$PR_COUNT" -le 1 ] || die "more than one open PR has $branch as its head, so its label cannot be trusted"
+  [ "$PR_COUNT" -eq 1 ] || return 0
+  PR_BASE="$(jq -r '.[0].baseRefName' <<<"$out")"
+  PR_LABELS="$(jq -c '[.[0].labels[].name]' <<<"$out")" || die "cannot read the labels of the PR for $branch: $out"
+}
+
+pr_labelled() {
+  jq -e --arg l "$LABEL" 'index($l) != null' <<<"$PR_LABELS" >/dev/null
+}
+
+measure() {
+  local base="$1" head="$2" raw
+  reset_counts
   local_config "$base"
-  raw="$(git --no-pager diff --numstat -z -M --no-ext-diff "$base...HEAD" | tr '\0' '\037')" || die "cannot diff $base...HEAD"
+  raw="$(git --no-pager diff --numstat -z -M --no-ext-diff "$base...$head" | tr '\0' '\037')" || die "cannot diff $base...$head"
   tally_z "$raw"
+}
+
+report_over() {
+  local branch="$1" on_no_pr="$2"
   summary
-  [ "$COUNTED" -gt "$LIMIT" ] || return 0
-  echo "pr-size: $((COUNTED - LIMIT)) lines over. Split: commit the first reviewable piece of about $LIMIT lines as its own PR and list the rest as follow-ups in the PR body, or end the run with a question. Do not edit .github/pr-size.conf to get under the limit."
+  ! within_limits || return 0
+  over_report
+  lookup_pr "$branch"
+  if pr_labelled; then
+    echo "pr-size: the '$LABEL' label on the PR for $branch overrides the limit"
+    return 0
+  fi
+  if [ "$on_no_pr" = warn ] && [ "$PR_COUNT" -eq 0 ]; then
+    echo "pr-size: warning: over the limit, but $branch has no open PR yet, so the push goes through. The 'pr-size / check' CI check gates the PR once it exists; split it or label it '$LABEL' before then."
+    return 0
+  fi
+  echo "pr-size: Split: commit the first reviewable piece of about $LIMIT lines as its own PR and list the rest as follow-ups in the PR body, or end the run with a question. Do not edit .github/pr-size.conf to get under the limit."
   return 1
+}
+
+default_base() {
+  git symbolic-ref --short -q refs/remotes/origin/HEAD || die "no BASE given and no origin/HEAD ref to default to"
+}
+
+pr_base_ref() {
+  local ref="${PRE_COMMIT_REMOTE_NAME:-origin}/$PR_BASE"
+  git rev-parse --verify -q "$ref^{commit}" >/dev/null || die "the PR's base branch has no remote ref $ref here; run git fetch"
+  echo "$ref"
+}
+
+run_local() {
+  local base="${1:-}" branch=""
+  [ -n "$base" ] || base="$(default_base)"
+  branch="$(git symbolic-ref --short -q HEAD)" || branch=""
+  measure "$base" HEAD
+  report_over "$branch" block
+}
+
+run_pre_push() {
+  local head="${PRE_COMMIT_TO_REF:-}" branch="${PRE_COMMIT_REMOTE_BRANCH:-}"
+  [ -n "$head" ] || die "pre-push needs PRE_COMMIT_TO_REF, the sha being pushed (run it from the pre-commit pre-push hook)"
+  branch="${branch#refs/heads/}"
+  measure "$(default_base)" "$head"
+  if within_limits; then
+    summary
+    return 0
+  fi
+  lookup_pr "$branch"
+  if [ "$PR_COUNT" -eq 1 ]; then measure "$(pr_base_ref)" "$head"; fi
+  report_over "$branch" warn
 }
 
 case "${1:-}" in
   -h | --help) usage ;;
   event) run_event "${2:-}" ;;
   local) run_local "${2:-}" ;;
+  pre-push) run_pre_push ;;
   *)
     usage >&2
     exit 2

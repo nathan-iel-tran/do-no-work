@@ -35,7 +35,7 @@ Runs the tests, checks and installs on every PR.
 
 ### `pr-size`
 
-Fails a PR over 500 changed lines, so review happens on pieces a person can read before CI spends a run on each.
+Fails a PR over 500 code lines or 1000 test lines, so review happens on pieces a person can read before CI spends a run on each.
 
 | When it runs | Pull requests opened, synchronize, reopened, labeled, unlabeled |
 |---|---|
@@ -46,8 +46,8 @@ Fails a PR over 500 changed lines, so review happens on pieces a person can read
 <summary>Details and examples</summary>
 
 - Runs [`bin/pr-size`](scripts.md#pr-size) on `ubuntu-latest` (a few seconds). A separate workflow, not a `ci` job, so adding the label re-runs only this check and never the macOS tests.
-- The `large-pr` label overrides the limit; the check prints the count and how to override either way. Only adding or removing `large-pr` reruns the check; any other label (`REVIEWED`, `needs-human`) skips the job, so it is never pending. The Comment check workflow does the same for `comments-ok`. The real check is `pr-size / check`: `pr-size.yml` is a thin caller job named `pr-size` that calls `pr-size-check.yml`, so a skipped caller run is a separate check and never replaces an earlier failing `pr-size / check` result in the merge gate.
-- `.github/pr-size.conf` holds `limit`, `label` and one `exclude <glob>` per line for generated files and fixtures. `changelog.d/*` and `openspec/changes/*` are always excluded. The check reads it at the PR's base commit and the file is on the review policy's `human_floor` with the workflow and `bin/pr-size`, so a PR cannot widen its own limit and an edit to any of them needs a human.
+- The `large-pr` label overrides either limit; the check prints the count and how to override either way. Only adding or removing `large-pr` reruns the check; any other label (`REVIEWED`, `needs-human`) skips the job, so it is never pending. The Comment check workflow does the same for `comments-ok`. The real check is `pr-size / check`: `pr-size.yml` is a thin caller job named `pr-size` that calls `pr-size-check.yml`, so a skipped caller run is a separate check and never replaces an earlier failing `pr-size / check` result in the merge gate.
+- `.github/pr-size.conf` holds `limit`, `test_limit`, `label`, one `test <glob>` per test-only path pattern and one `exclude <glob>` per line for generated files and fixtures. `changelog.d/*` and `openspec/changes/*` are always excluded. The check reads it at the PR's base commit and the file is on the review policy's `human_floor` with the workflow and `bin/pr-size`, so a PR cannot widen its own limit and an edit to any of them needs a human.
 
 </details>
 
@@ -367,7 +367,7 @@ Third-party skills installed from their own repos, plus a list of plugins to ins
 
 | File | What |
 |---|---|
-| [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) | gitleaks and the public-safety check |
+| [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) | gitleaks, the public-safety check and the `pr-size` pre-push hook |
 | [`home/`](../home) | `gitconfig` (identity in `~/.gitconfig.local`), `gitignore_global`, oh-my-posh theme, `bashrc.d/dotfiles.sh` (brew, PATH, prompt, `pass`-backed secrets) |
 | [`docs/diagrams/`](diagrams) | HTML sources and SVGs for the diagrams, indexed in [diagrams.md](diagrams.md); `.diagram-design` selects the style profile |
 | [`docs/workflow-research.md`](workflow-research.md) | What was adopted and what to try next |

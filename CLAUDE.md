@@ -16,7 +16,7 @@ A rule here fails a check; it is not repeated as prose elsewhere. Change the che
 
 | Rule | Check | Where it runs |
 |---|---|---|
-| A PR changes at most 500 lines (added + deleted, minus `changelog.d/`, `openspec/changes/` and the globs in `.github/pr-size.conf`); the `large-pr` label overrides | `bin/pr-size` | CI `pr-size / check` ([workflow](.github/workflows/pr-size-check.yml)); engineers run `pr-size local` before opening a PR |
+| A PR changes at most 500 code lines and 1000 test lines (added + deleted; `tests/*_test.sh` count as tests; minus `changelog.d/`, `openspec/changes/` and the globs in `.github/pr-size.conf`); the `large-pr` label overrides | `bin/pr-size` | CI `pr-size / check` ([workflow](.github/workflows/pr-size-check.yml)); engineers run `pr-size local` before opening a PR |
 
 ## OpenSpec
 

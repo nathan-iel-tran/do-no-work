@@ -321,7 +321,7 @@ Test: `tests/pr_wait_merged_test.sh`.
 
 ### `pr-size`
 
-Counts a PR's changed lines and fails over the limit (500). The CI check and the engineer's pre-PR check are this one script.
+Counts a PR's changed lines and fails over the limit (500 code lines, 1000 test lines). The CI check, the engineer's pre-PR check and the `pre-push` hook are this one script.
 
 | When it runs | CI, as `pr-size / check` ([`pr-size`](config.md#pr-size)) on every PR event; `team-dispatch` tells each engineer to run `pr-size local` before it opens a PR |
 |---|---|
@@ -332,9 +332,11 @@ Counts a PR's changed lines and fails over the limit (500). The CI check and the
 <summary>Details and examples</summary>
 
 - `pr-size event "$GITHUB_EVENT_PATH"` takes the PR number from the event payload and reads the file counts and labels from the API at run time, so a re-run after adding the label sees it. It counts `additions + deletions`, skipping `changelog.d/*`, `openspec/changes/*` and the `exclude` globs of [`.github/pr-size.conf`](config.md#pr-size) as it is at the PR's base commit, so a PR cannot loosen its own check.
-- `pr-size local [BASE]` counts `git diff -z BASE...HEAD` the same way (config at `BASE`), for a branch with no PR yet. `BASE` defaults to `origin/HEAD`.
-- Exit 0 within the limit or overridden by the `large-pr` label, 1 over it, 2 when the PR cannot be counted (API error, file list shorter than `changed_files`, unknown config key). An unreadable PR is never a pass.
-- Config keys: `limit N`, `label NAME`, `exclude GLOB`. A glob is a shell `case` pattern over the whole path, so `*` also matches `/`. `label` cannot be `REVIEWED`, `needs-human`, `ready`, `claimed:eng`, `question`, `epic` or `role:*` (any case): automation sets those.
+- `pr-size local [BASE]` counts `git diff -z BASE...HEAD` the same way (config at `BASE`), for a branch with no PR yet. `BASE` defaults to `origin/HEAD`. On a branch that has an open PR, `local` also reads the labels of the open PR whose head is that branch (`gh pr list --head BRANCH --state open`, so a numeric branch name is never taken as a PR number and a closed or merged PR never counts) and honours `large-pr`; no open PR means no override, and a `gh` failure or more than one open PR exits 2 (never a pass).
+- `pr-size pre-push` is the hook: `.pre-commit-config.yaml` runs it at the `pre-push` stage and lists `pre-push` in `default_install_hook_types`, so the `precommit-install` session hook installs it. pre-commit runs hooks for the first non-deleted ref of a push only and does not forward the pre-push stdin, so it counts the one sha in `PRE_COMMIT_TO_REF` and takes the PR from `PRE_COMMIT_REMOTE_BRANCH` (the branch the push updates, so `git push origin wip:feature-x` looks up `feature-x`). It counts against `origin/HEAD` first and exits 0 without calling `gh` when within both limits, so a small push needs no GitHub login. Only when over a limit does it look up the PR: with one open PR it recounts against that PR's base (`origin/<baseRefName>`, as CI does, so a stacked PR is not charged for its parent), honours `large-pr`, and fails the push only when over a limit without the label. With no open PR yet it counts against `origin/HEAD`, prints the over-limit summary as a warning and lets the push through, because the label cannot exist before the PR; `pr-size / check` gates the PR once opened. Exit 2 (push fails): no sha, a `gh` failure, two open PRs for the branch, or a PR base with no remote ref.
+- Lines in files matching a `test` glob (default `tests/*_test.sh`) are counted apart against `test_limit` (default 1000) and both totals are printed. Anything else under `tests/` (`*_lib.sh`, `*_fixture.sh`, `run-all.sh`) counts as code. The `large-pr` label lifts either cap.
+- Exit 0 within both limits or overridden by the `large-pr` label, 1 over either, 2 when the PR cannot be counted (API error, file list shorter than `changed_files`, unknown config key). An unreadable PR is never a pass.
+- Config keys: `limit N`, `test_limit N`, `test GLOB`, `label NAME`, `exclude GLOB`. A glob is a shell `case` pattern over the whole path, so `*` also matches `/`. `label` cannot be `REVIEWED`, `needs-human`, `ready`, `claimed:eng`, `question`, `epic` or `role:*` (any case): automation sets those.
 
 Test: `tests/pr_size_test.sh`.
 
