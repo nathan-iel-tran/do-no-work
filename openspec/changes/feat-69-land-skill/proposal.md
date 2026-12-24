@@ -5,7 +5,7 @@
 ## What Changes
 - New skill `claude/skills/land/` with `SKILL.md` and a deterministic `land.sh`.
 - `land.sh check <owner/repo> <pr> [--verdict <file>]` reads the head sha, labels, checks, mergeability, head branch and changed files (renamed-from paths included) in one read. It refuses on a red or pending check, no checks, a draft, a closed PR, a merge state other than clean, behind or has-hooks, a reviewer verdict that is not PASS or that names another head. It answers owner merge, with the PR link, for an owner-only path or branch. The owner-only list is a built-in fleet list plus `owner_only` and `owner_only_branches` from the repo's `.github/review-policy.json` on the default branch when that file exists.
-- When CI applied `REVIEWED` (the newest `REVIEWED` label event is by a bot) it needs no verdict. Otherwise it needs a reviewer verdict file whose `Reviewed head:` line equals the head sha.
+- When CI applied `REVIEWED` (the newest `REVIEWED` label event is by `github-actions[bot]` and no unlabel followed it) it needs no verdict. Otherwise it needs a reviewer verdict file whose `Reviewed head:` line equals the head sha.
 - It never labels, posts or merges. On success it prints the commands to run, one per line, each as its own call: `review-pass` (do-no-work, `needs-human`), `gh pr edit --add-label REVIEWED` (when the label is missing), `gh pr merge --match-head-commit <sha>` with `--squash` only when the base branch has no merge queue, then `land.sh after`. The session runs them itself so `gate-self-merge` still sees the literal label and merge commands.
 - `land.sh after <owner/repo> <pr>` waits with `pr-wait-merged`, prints the merge commit, and for do-no-work runs `dnw-apply` and prints its last line.
 

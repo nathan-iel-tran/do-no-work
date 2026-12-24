@@ -16,6 +16,7 @@ cat > "$tmp/bin/gh" <<'GH'
 echo "gh $*" >> "$FAKE_DIR/calls"
 case "$1 $2" in
   "pr view")
+    [ -f "$FAKE_DIR/view.fail" ] && { echo "HTTP 502" >&2; exit 1; }
     case "$*" in *mergeCommit*) echo 'aaaabbbbccccddddeeeeffff0000111122223333' ;; *) cat "$FAKE_DIR/view.json" ;; esac
     exit 0 ;;
   "pr edit"|"pr merge"|"pr comment") echo "WRITE $*" >> "$FAKE_DIR/writes"; exit 0 ;;
@@ -26,6 +27,7 @@ case "$*" in
   *pulls/*/files*) cat "$FAKE_DIR/files.json" ;;
   *issues/*/events*) cat "$FAKE_DIR/events.json" ;;
   *contents/.github/review-policy.json*)
+    [ -f "$FAKE_DIR/policy.500" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
     [ -f "$FAKE_DIR/policy.json" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     cat "$FAKE_DIR/policy.json" ;;
   *) echo "WRITE $*" >> "$FAKE_DIR/writes"; exit 1 ;;
@@ -43,6 +45,7 @@ cat > "$tmp/bin/dnw-apply" <<'A'
 echo "dnw-apply $*" >> "$FAKE_DIR/calls"
 echo "fast-forwarded"
 echo "dnw-doctor: 41 ok, 0 fail"
+exit "$(cat "$FAKE_DIR/apply.code" 2>/dev/null || echo 0)"
 A
 chmod +x "$tmp/bin/gh" "$tmp/bin/pr-wait-merged" "$tmp/bin/dnw-apply"
 
@@ -180,6 +183,38 @@ run check o/r 7
 code "unreadable policy: refused" 1
 
 reset
+touch "$FAKE_DIR/policy.500"
+run check o/r 7
+code "policy server error: refused, not treated as missing" 1
+
+reset
+files '[{"filename":"Claude/Hooks/gate-self-merge.sh"}]'
+run check o/r 7
+code "mixed-case hook path: owner merge" 4
+
+reset
+echo '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"mergify[bot]","type":"Bot"}}]' > "$FAKE_DIR/events.json"
+run check o/r 7
+code "REVIEWED by another bot: needs review" 3
+
+reset
+echo '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"github-actions[bot]","type":"Bot"}},{"event":"unlabeled","label":{"name":"REVIEWED"},"actor":{"login":"github-actions[bot]","type":"Bot"}},{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"me","type":"User"}}]' > "$FAKE_DIR/events.json"
+run check o/r 7
+code "CI label removed, then hand-added: needs review" 3
+
+for ms in BEHIND HAS_HOOKS; do
+  reset
+  view '["REVIEWED"]' "$GREEN" "$ms"
+  run check o/r 7
+  code "merge state $ms: ready" 0
+done
+
+reset
+touch "$FAKE_DIR/view.fail"
+run check o/r 7
+code "pr view failure: exit 2" 2
+
+reset
 files '[{"filename":"claude/skills/land/SKILL.md"},{"filename":"bin/fleet"},{"filename":"claude/agents/eng.md"}]'
 run check o/r 7
 code "skills, other bin, agent cards: not owner-only" 0
@@ -222,5 +257,17 @@ run after acme/do-no-work 7
 code "after dequeued: exit 1" 1
 has "after dequeued: NOT-MERGED" "NOT-MERGED"
 grep -q dnw-apply "$FAKE_DIR/calls" && bad "dequeued: no dnw-apply" "ran" || ok "dequeued: no dnw-apply"
+
+reset
+echo 2 > "$FAKE_DIR/wait.code"
+run after o/r 7
+code "after timeout: exit 2" 2
+has "after timeout: WAIT-FAILED, not NOT-MERGED" "WAIT-FAILED"
+
+reset
+echo 1 > "$FAKE_DIR/apply.code"
+run after acme/do-no-work 7
+code "dnw-apply failure: its exit status" 1
+has "dnw-apply failure: last line shown" "dnw-apply: dnw-doctor: 41 ok, 0 fail"
 
 exit $fail

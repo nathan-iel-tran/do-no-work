@@ -37,13 +37,15 @@ parse_target() {
 }
 
 matches() {
-  local value=$1 list=$2 g
+  local value=$1 list=$2 g hit=1
+  shopt -s nocasematch
   while IFS= read -r g; do
     [ -n "$g" ] || continue
     # shellcheck disable=SC2254 # $g is a glob pattern on purpose
-    case "$value" in $g) return 0 ;; esac
+    case "$value" in $g) hit=0; break ;; esac
   done <<<"$list"
-  return 1
+  shopt -u nocasematch
+  return $hit
 }
 
 read_policy() {
@@ -90,7 +92,8 @@ check_reasons() {
 ci_reviewed() {
   local events
   events=$(gh api --paginate "repos/$REPO/issues/$PR/events") || die "cannot read label events of $REPO#$PR"
-  jq -s -e '[.[][] | select(.event == "labeled" and .label.name == "REVIEWED")] | last | .actor.type == "Bot"' <<<"$events" >/dev/null
+  jq -s -e '[.[][] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "REVIEWED")] | last
+    | .event == "labeled" and .actor.login == "github-actions[bot]"' <<<"$events" >/dev/null
 }
 
 verdict_reason() {
@@ -182,7 +185,8 @@ cmd_after() {
   [ $# -eq 2 ] || die "usage: land.sh after <owner/repo> <pr>"
   local rc=0 merged out
   pr-wait-merged "$REPO" "$PR" || rc=$?
-  [ "$rc" -eq 0 ] || { echo "NOT-MERGED: $REPO#$PR (pr-wait-merged exit $rc)"; exit "$rc"; }
+  [ "$rc" -ne 1 ] || { echo "NOT-MERGED: $REPO#$PR was closed or dequeued"; exit 1; }
+  [ "$rc" -eq 0 ] || { echo "WAIT-FAILED: $REPO#$PR timed out or gh failed (pr-wait-merged exit $rc); rerun after"; exit "$rc"; }
   merged=$(gh pr view "$PR" -R "$REPO" --json mergeCommit -q .mergeCommit.oid) || die "cannot read the merge commit of $REPO#$PR"
   echo "MERGED $merged"
   [ "${REPO#*/}" = do-no-work ] || return 0

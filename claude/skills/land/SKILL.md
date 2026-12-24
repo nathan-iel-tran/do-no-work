@@ -69,8 +69,8 @@ printed, and stop at the first that fails:
 4. `bash .../land.sh after <repo> <pr>`: waits for `MERGED` (a merge queue only enqueues), prints
    `MERGED <sha>`, and for do-no-work runs `dnw-apply` and prints its last line. The wait can take
    up to an hour: run it with `run_in_background`, or in the foreground as
-   `PR_WAIT_TIMEOUT=540 bash .../land.sh after <repo> <pr>` and rerun it if it times out.
-   `NOT-MERGED` (dequeued or closed) is a failure: report it with the link.
+   `PR_WAIT_TIMEOUT=540 bash .../land.sh after <repo> <pr>`. `WAIT-FAILED` is a timeout or `gh`
+   error: rerun `after`. `NOT-MERGED` (dequeued or closed) is a failure: report it with the link.
 
 ## Report
 
