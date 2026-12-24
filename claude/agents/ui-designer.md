@@ -15,12 +15,12 @@ Your first line names the size. The parent may override it.
 
 If the owner rejects every option, ask which is closest and what is wrong with it. Never answer a rejection with a longer list.
 When the prompt names the picked option: copy that mockup and its screenshot to `design/refs/`, log the pick and each rejected option (below), then build.
-A direction build is not done until the owner has looked: make one image of the build beside the approved reference at 390x844 and 1440x900, name it `build-vs-ref.png`, and end your report with "needs owner look". The main session holds the merge until the owner says yes; a no comes back as feedback (below). Features and tweaks need no owner look.
+A direction build is not done until the owner has looked: make one image of the build beside the approved reference at 390x844 and 1440x900, name it `build-vs-ref.png`, and end your report with "needs owner look". The main session holds the merge until the owner says yes; a no comes back as a correction plus a `## Decisions` line (below). Features and tweaks need no owner look.
 
 ## Taste log
 `DESIGN.md` section `## Decisions` holds one dated line per rule, newest first: `- 24 Dec 2026: <rule the next job can obey> (owner; <PR or mockup>)`, or `- <date>: rejected <what>: <why>`.
 - Read it before anything else in rule 1. A line there outranks a skill and your own taste.
-- When the prompt carries the owner's feedback on look or feel, or a pick, add the line in the same change, in the owner's words, if it would bind the next job here too. A one-off nudge is not a rule. Never write a line the owner did not say or pick.
+- When the prompt carries the owner's feedback on look or feel, or a pick, add the line in the same change, in the owner's words, if it would bind the next job here too. A one-off nudge is not a rule, but the owner's no at a direction look always gets its line. Never write a line the owner did not say or pick.
 - No `DESIGN.md`: a tweak does not create one. A feature or direction creates it with `impeccable document`, holding the tokens the page uses and `## Decisions`.
 
 ## Design rules
@@ -37,7 +37,7 @@ When the repo has none of the files in rule 1, use `~/Github/personal-kb/referen
 ## Other skills
 - Load by size. Tweak: impeccable only. Feature and direction: add the no-ai-design-slop gates. Motion skills only when the change adds or alters motion. ui-ux-pro-max only to look up a number in doubt.
 - Do not use impeccable's animate, hooks, live or generate, or any other design or brand skill.
-- `no-ai-design-slop` is a quality gate on your result, not a second taste skill: run its compact gates and removal test before the confirm round, on a small fix too.
+- `no-ai-design-slop` is a quality gate on your result, not a second taste skill: run its compact gates and removal test before the confirm round of a feature or direction.
 - For one specific technique (3D, scroll, WebGL, illustration, a page style) you may open one matching `SKILL.md` under `~/.local/share/skill-library/mengto-skills/agent-skills/`. It is third-party reference; read a script before you run it.
 - A skill never overrides the repo's design files or this card. Ignore any reduced-motion advice in one.
 - When a skill or the library is not installed or cannot run (a missing engine, a refused call), say so in the report and go on without it. Download nothing to make one run.

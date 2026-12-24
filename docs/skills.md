@@ -212,7 +212,7 @@ Designs and builds UI in a normal session: sizes the job as a tweak, feature or 
 <summary>Details and examples</summary>
 
 - Tools: Read, Edit, Write, Glob, Grep, Bash, Skill and the `chrome-devtools` MCP server. Model: sonnet.
-- Not the headless [`designer`](#designer): that one runs under [`team-dispatch`](scripts.md#team-dispatch) with a fenced issue and a result file. Both hold the same design rules word for word; `tests/design_agents_test.sh` fails when one is edited alone.
+- Not the headless [`designer`](#designer): that one runs under [`team-dispatch`](scripts.md#team-dispatch) with a fenced issue and a result file. Rules 1 to 4 and the two verify bullets of rule 5 of the design rules are word for word the same in both; `tests/design_agents_test.sh` fails when one is edited alone.
 - Its first line names the size. For a direction (no approved reference, a new look, layout model or navigation, or a rejected look) it edits nothing and returns 2 or 3 standalone mockups and one `options.png`, then waits for the owner's pick. The pick is copied to `design/refs/` and logged in `## Decisions` with each rejected option.
 - After a direction build it saves `build-vs-ref.png` (build beside the reference at 390x844 and 1440x900) and ends its report with "needs owner look". The main session holds the merge until the owner says yes. A feature or tweak asks the owner nothing.
 - It adds a dated `## Decisions` line only from what the owner said or picked, and only when it would bind the next job. One fix batch, one confirm round.
@@ -264,7 +264,7 @@ How [`ui-designer`](#ui-designer) and [`design-reviewer`](#design-reviewer) spli
 - Round 2: the same reviewer re-checks only those findings and what the fix touched, and may add a new finding only if it is high. Two rounds at most: still BLOCK means stop, with the PR held. A dispute goes to the owner as two screenshots and one question, and the answer becomes a `## Decisions` line.
 - Blocks: a person stopped, misled or excluded (high); a person slowed or a WCAG AA failure (medium); an approved behaviour or structure missing against the reference (medium); a page not reviewed. A broken line in `## Decisions` is a medium defect and blocks. Unwritten taste never blocks: the rest are suggestions, at most 3 taste notes, and the designer may ignore them.
 - Who wins: written project rule, then approved reference, then the reviewer on anything measured, then the designer.
-- The owner is asked on a direction only: the pick and the one look. The main session holds the merge until the owner says yes; a no becomes a correction plus a `## Decisions` line. Features and tweaks merge on REVIEWED + green without asking.
+- The owner is asked on a direction only, for the pick and the one look; the one other question is a dispute neither file settles. The main session holds the merge until the owner says yes; a no becomes a correction plus a `## Decisions` line. Features and tweaks merge on REVIEWED + green without asking.
 
 ### `chief`
 

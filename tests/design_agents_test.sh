@@ -162,6 +162,10 @@ if [ -f "$DESIGNER" ]; then
   check "ui-designer: a one-off nudge is not a rule" says_re "$DESIGNER" 'one-off nudge is not a rule'
   check "ui-designer: a tweak does not create DESIGN.md" says_re "$DESIGNER" 'a tweak does not create one'
   check "ui-designer: loads skills by size" says_re "$DESIGNER" 'Load by size.*Tweak: impeccable only.*no-ai-design-slop.*Motion skills only when the change adds or alters motion'
+  check "ui-designer: the slop gates run for a feature or direction, never on a tweak" says_re "$DESIGNER" 'compact gates and removal test before the confirm round of a feature or direction'
+  check "ui-designer: no slop gates on a small fix" not says_re "$DESIGNER" 'small fix'
+  check "ui-designer: the owner's no at the look becomes a correction and a Decisions line" says_re "$DESIGNER" 'a no comes back as a correction plus a .## Decisions. line'
+  check "ui-designer: that no always gets its line" says_re "$DESIGNER" "owner.s no at a direction look always gets its line"
   check "ui-designer: avoids impeccable animate, hooks, live and generate" says_re "$DESIGNER" 'Do not use impeccable.s animate, hooks, live or generate'
   check "ui-designer: compares the build with the approved reference" says_re "$DESIGNER" 'design/refs/. holds the approved reference.*screenshot it at the same two sizes'
   check "ui-designer: a missing reference behaviour is a defect" says_re "$DESIGNER" 'behaviour the reference has and the build lacks.*is a defect'
