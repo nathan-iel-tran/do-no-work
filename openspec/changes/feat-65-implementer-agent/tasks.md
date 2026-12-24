@@ -12,3 +12,7 @@
 - [x] 3.1 Nesting probes: a spawned agent spawns a `reviewer` and resumes it by agent ID; one level down the reply reaches the sender only while it keeps making tool calls
 - [x] 3.2 Trial the card on a docs-only task and on a seeded BLOCK in throwaway worktrees, not pushed: review before push, fresh reviewer per round, six-line hand-back; fix the card for what the trials show
 - [ ] 3.3 Independent review of the diff to PASS; full suite, and the card suite on bash 3.2
+
+## 4. Follow-ups, not in this PR
+- [ ] 4.1 `claude/hooks/openspec-autonomy.sh` auto-allows `git <sub>` and `cd`, not `git -C <dir> <sub>`, `env -C` or `diff --output=`, the forms the card mandates; check whether a hands-off `implementer` gets prompted or denied in an unattended session and widen the allow list with its failing test first (guard hook contract: the owner is alerted)
+- [ ] 4.2 After #145 lands, fold autobuild rules 5 and 7 into the card so the precedence sentence can go

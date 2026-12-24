@@ -126,6 +126,10 @@ if [ -f "$CARD" ]; then
   check "after push: opens the PR with the fleet template sections" section_says "$CARD" 'After the push' '## What.*## Why.*## Proof.*## Risk \+ rollback.*## Checklist'
   check "after push: gh pr create runs under env -C" section_says "$CARD" 'After the push' 'env -C <worktree> gh pr create'
   check "after push: the CI wait names the repo" section_says "$CARD" 'After the push' 'ci-wait <PR> -R <owner/repo>'
+  check "after push: gh pr create has a title" section_says "$CARD" 'After the push' 'gh pr create --title .* --body-file'
+  check "after push: the failed log is read for the named repo" section_says "$CARD" 'After the push' 'gh run view <run> -R <owner/repo> --log-failed'
+  check "after push: a review after a red check names the last reviewed head even with no open finding" section_says "$CARD" 'After the push' 'names the last reviewed head even when no finding is open'
+  check "review: a re-review round writes a new full diff file" section_says "$CARD" 'Review before the first push' 'write the delta file.*and a new full diff file'
   check "after push: Proof is one summary line then folded raw output" section_says "$CARD" 'After the push' 'Proof.*one summary line.*raw output.*details'
   check "after push: waits for CI in the foreground with the repo's tool" section_says "$CARD" 'After the push' 'foreground.*ci-wait.*calling it again until every required check has settled'
   check "after push: never a background wait, sleep or monitor" section_says "$CARD" 'After the push' 'never wait in the background.*sleep. or Monitor'
@@ -206,6 +210,9 @@ check "docs: the card says it never labels or merges" doc_says 'never labels or 
 check "docs: the card states the nesting fallback" doc_says 'needs review'
 check "docs: the autobuild card names the implementer" bash -c 'awk "\$0 == \"### \`autobuild\`\" { on = 1; next } /^### / { on = 0 } on { print }" "$1" | grep -qF "implementer"' _ "$SKILLS_DOC"
 check "docs: catalogue row" grep -qF '| [`implementer`](skills.md#implementer) |' "$REPO/docs/REFERENCE.md"
+agent_count_in_catalogue() { sed -n 's/^| \[skills\.md\](skills\.md) | [0-9]* skills and \([0-9]*\) agents |$/\1/p' "$REPO/docs/REFERENCE.md"; }
+agent_cards() { find "$REPO/claude/agents" -maxdepth 1 -name '*.md' | wc -l | tr -d ' '; }
+check "docs: the catalogue's agent count matches claude/agents" eq "$(agent_count_in_catalogue)" "$(agent_cards)"
 check "docs: listed in the README" grep -qF '`implementer`' "$REPO/README.md"
 check "docs: listed in the install map" grep -qF '`implementer`' "$REPO/docs/install.md"
 check "docs: the global template names the implementer" grep -qF '`implementer`' "$REPO/claude/CLAUDE.md.example"

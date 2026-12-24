@@ -216,7 +216,7 @@ Implements one task in its own worktree, has an independent reviewer pass the di
 - Takes an OpenSpec change id or a brief. Works in a worktree (git with `-C`, because the shell directory resets between calls), writes the test first, then runs the repo's targeted tests, full suite and lint.
 - Before its first push it spawns one [`reviewer`](#reviewer) on the diff, written to a file outside the worktree, and fixes until `VERDICT: PASS`. Each later round is a fresh reviewer given the earlier findings word for word and the delta file: a re-review covers only the diff since the last reviewed head, and a finding outside it counts only if high. The implementer never resumes a reviewer.
 - After the push it waits for CI in the foreground (`ci-wait`), fixes red, and reviews each fix before pushing it.
-- Hands back once, with six lines: `PR`, `Head`, `CI`, `Review`, `Tests`, `Open`. It hands back early only when blocked on the owner, when a hard rule would break, or after three failed rounds on one check.
+- Hands back once, with six lines: `PR`, `Head`, `CI`, `Review`, `Tests`, `Open`. It reports early only when blocked on the owner, when a hard rule would break, or after three failed rounds on one check; `needs review` below is a hand-back before any push, not a report.
 - Never labels or merges. The parent still runs a fresh final-head review, `review-pass` and the merge.
 - With no Agent tool it does not push: it hands back `needs review` with its diff file, and the parent, which spawned the reviewer and so receives its replies, runs it and resumes that same reviewer for later rounds, sending the last reviewed head, the delta file and each earlier finding with its status.
 - For one GitHub issue on an unattended run use [`eng`](#eng).
