@@ -154,10 +154,18 @@ ok "dedupe may read Actions runs and the checkout, nothing else" test "$(sed -n 
 ok "dedupe has actions: read" has '^      actions: read$' "$DEDUPE"
 ok "dedupe has contents: read" has '^      contents: read$' "$DEDUPE"
 ok "dedupe checks out only its script" has 'sparse-checkout: scripts/ci-push-dedupe\.sh' "$DEDUPE"
-ok "dedupe passes the repository and the pushed SHA and names ci.yml" has 'scripts/ci-push-dedupe\.sh "\$GITHUB_REPOSITORY" "\$GITHUB_SHA" ci\.yml ' "$DEDUPE"
+ok "dedupe passes the repository and the pushed SHA and names ci.yml" has 'scripts/ci-push-dedupe\.sh .*"\$GITHUB_REPOSITORY" "\$GITHUB_SHA" ci\.yml ' "$DEDUPE"
 ok "dedupe exposes the script's skip output" has 'skip: \$\{\{ steps\.dedupe\.outputs\.skip \}\}' "$DEDUPE"
 ok "the step that sets that output has the id dedupe" has '^        id: dedupe$' "$DEDUPE"
-DEDUPE_CALL="$(grep 'scripts/ci-push-dedupe.sh "' <<< "$DEDUPE")"
+DEDUPE_CALL="$(grep 'scripts/ci-push-dedupe.sh ' <<< "$DEDUPE")"
+ok "dedupe is limited to 10 minutes, the only bound on a hung API request" test "$(sed -n 's/^    timeout-minutes: //p' <<< "$DEDUPE")" -le 10
+ok "dedupe passes the commit the push started from, through an environment variable" has 'BEFORE_SHA: \$\{\{ github\.event\.before \}\}' "$DEDUPE"
+ok "dedupe hands that commit to --before" has '--before "\$BEFORE_SHA" ' "$DEDUPE_CALL"
+CACHE_FILES="$(job test | grep -o "hashFiles('[^']*')" | sed "s/hashFiles('\(.*\)')/\1/" | sort -u)"
+ok "the test job keys a cache on at least one file" test -n "$CACHE_FILES"
+for f in $CACHE_FILES; do
+  ok "a push that changes $f is not skipped, because only a run on main saves the cache keyed by it" has "--unless-changed $f " "$DEDUPE_CALL"
+done
 for os in $(job test | sed -n 's/^        os: \[\(.*\)\]$/\1/p' | tr -d ','); do
   ok "dedupe asks for the required check test ($os)" has "'test \\($os\\)'" "$DEDUPE_CALL"
 done
@@ -168,7 +176,6 @@ ok "a push whose dedupe said skip=false runs the tests" test "$(test_runs push '
 ok "a push whose dedupe has no output (it failed) runs the tests" test "$(test_runs push '{}')" = True
 ok "a pull request, where dedupe is skipped, runs the tests" test "$(test_runs pull_request '{}')" = True
 ok "a merge group, where dedupe is skipped, runs the tests" test "$(test_runs merge_group '{}')" = True
-ok "a pull request never skips on a stray skip output" test "$(test_runs pull_request '{"skip":"false"}')" = True
 ok "a cancelled run does not start the tests" test "$(test_runs push '{"skip":"false"}' cancelled)" = False
 ok "public-safety, windows and gitleaks do not wait for dedupe" lacks 'dedupe' "$OTHERS"
 

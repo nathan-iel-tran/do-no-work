@@ -33,7 +33,8 @@ jobs:
         id: dedupe
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/ci-push-dedupe.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'
+          BEFORE_SHA: ${{ github.event.before }}
+        run: scripts/ci-push-dedupe.sh --before "$BEFORE_SHA" --unless-changed drive/package-lock.json "$GITHUB_REPOSITORY" "$GITHUB_SHA" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'
 
   test:
     name: test (${{ matrix.os }})

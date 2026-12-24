@@ -22,6 +22,10 @@ case "$2" in
     [ ! -f "$FAKE/runs.fail" ] || { echo "gh: HTTP 502 Bad Gateway" >&2; exit 1; }
     cat "$FAKE/runs.json"
     ;;
+  */compare/*)
+    [ ! -f "$FAKE/compare.fail" ] || { echo "gh: HTTP 404 Not Found" >&2; exit 1; }
+    cat "$FAKE/compare.json"
+    ;;
   *) echo "fake gh: unexpected path: $2" >&2; exit 64 ;;
 esac
 FAKE
@@ -47,6 +51,15 @@ run() {
   rc=0
   GITHUB_OUTPUT="$TMP/gho" "$DD" o/r "$SHA" ci.yml "$UBU" "$MAC" > "$TMP/out" 2> "$TMP/err" || rc=$?
 }
+LOCK=drive/package-lock.json
+BEFORE=3333333333333333333333333333333333333333
+compare_put() {
+  printf '%s\n' "$@" | jq -R -s '{status: "ahead", files: (split("\n") | map(select(length > 0)) | map(split(">") | {filename: .[-1], previous_filename: (if length > 1 then .[0] else null end)}))}' > "$FAKE/compare.json"
+}
+run_watch() {
+  rc=0
+  GITHUB_OUTPUT="$TMP/gho" "$DD" --before "$BEFORE" --unless-changed "$LOCK" o/r "$SHA" ci.yml "$UBU" "$MAC" > "$TMP/out" 2> "$TMP/err" || rc=$?
+}
 skip() { sed -n 's/^skip=//p' "$TMP/out"; }
 reason() { sed -n 's/^reason=//p' "$TMP/out"; }
 decided() { [ "$rc" -eq 0 ] && [ "$(grep -c '^skip=' "$TMP/out")" = 1 ] && [ "$(grep -c '^reason=' "$TMP/out")" = 1 ]; }
@@ -62,6 +75,7 @@ check "it writes the same two lines to GITHUB_OUTPUT" 'grep -qx "skip=true" "$TM
 check "the reason names the run" 'reason | grep -q 101'
 check "it asked for merge_group runs of the workflow on this SHA" 'grep -q "actions/workflows/ci.yml/runs?" "$FAKE/calls.log" && grep -q "event=merge_group" "$FAKE/calls.log" && grep -q "head_sha=$SHA" "$FAKE/calls.log"'
 check "it read the jobs of that run" 'grep -q "actions/runs/101/jobs" "$FAKE/calls.log"'
+check "it read only the latest attempt, so an old green attempt of a rerun does not count" 'grep -q "actions/runs/101/jobs?filter=latest" "$FAKE/calls.log"'
 check "nothing but the two lines goes to stdout" '[ "$(grep -c . "$TMP/out")" = 2 ]'
 
 echo "-- an unnamed job (windows) is still running"
@@ -263,6 +277,61 @@ PATH="$TMP/nojq" GITHUB_OUTPUT="$TMP/gho" /bin/bash "$DD" o/r "$SHA" ci.yml "$UB
 check "jq is not installed: skip=false, exit 0, warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
 check "it did not call the API either" '[ ! -f "$FAKE/calls.log" ]'
 
+echo "-- a push that changes a file only a run on main caches"
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success"
+compare_put "README.md" "tests/x_test.sh" "$LOCK.bak"
+run_watch
+check "unrelated files: skip=true" '[ "$(skip)" = true ] && decided'
+check "it compared the pushed range" 'grep -q "repos/o/r/compare/$BEFORE...$SHA" "$FAKE/calls.log"'
+check "without --before it never asked for a change list" ': > "$FAKE/calls.log"; run; [ "$(skip)" = true ] && ! grep -q compare "$FAKE/calls.log"'
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success"
+compare_put "README.md" "$LOCK"
+run_watch
+check "the lockfile changed: skip=false and the reason names it" '[ "$(skip)" = false ] && decided && reason | grep -q "$LOCK"'
+check "that is a decision, not a warning" '! grep -q "^::warning" "$TMP/err"'
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success"
+compare_put "$LOCK>drive/renamed-lock.json"
+run_watch
+check "the lockfile was renamed away: skip=false" '[ "$(skip)" = false ] && reason | grep -q "$LOCK"'
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success"
+: > "$FAKE/compare.fail"
+run_watch
+check "the change list cannot be read: skip=false with a warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
+for body in '' '   ' 'not json' '{"message":"Not Found"}' '{"files":"x"}'; do
+  reset
+  runs_put "101 merge_group $SHA completed"
+  jobs_put 101 "$UBU=success" "$MAC=success"
+  printf '%s\n' "$body" > "$FAKE/compare.json"
+  run_watch
+  check "change list body '$body': skip=false with a warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
+done
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success"
+compare_put $(seq -f "src/f%g.txt" 1 100)
+run_watch
+check "100 files in the change list may be cut off: skip=false with a warning" '[ "$(skip)" = false ] && grep -q "^::warning" "$TMP/err"'
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success"
+compare_put $(seq -f "src/f%g.txt" 1 99)
+run_watch
+check "99 files, none watched: skip=true" '[ "$(skip)" = true ]'
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=failure"
+compare_put "README.md"
+run_watch
+check "a red merge group: skip=false and no change list was fetched" '[ "$(skip)" = false ] && ! grep -q compare "$FAKE/calls.log"'
+
 echo "-- arguments"
 reset
 rc=0; "$DD" > "$TMP/out" 2> "$TMP/err" || rc=$?
@@ -275,6 +344,18 @@ rc=0; "$DD" 'o/r;x' "$SHA" ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
 check "a repo that is not owner/name: exit 2" '[ "$rc" -eq 2 ]'
 rc=0; "$DD" o/r "$SHA" 'ci.yml?x=1' "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
 check "a workflow file with a query string: exit 2" '[ "$rc" -eq 2 ]'
+rc=0; "$DD" --before "$BEFORE" o/r "$SHA" ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "--before without --unless-changed: exit 2" '[ "$rc" -eq 2 ] && ! grep -q "^skip=" "$TMP/out"'
+rc=0; "$DD" --unless-changed "$LOCK" o/r "$SHA" ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "--unless-changed without --before: exit 2" '[ "$rc" -eq 2 ]'
+rc=0; "$DD" --before abc --unless-changed "$LOCK" o/r "$SHA" ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "--before that is not 40 hex characters: exit 2" '[ "$rc" -eq 2 ]'
+rc=0; "$DD" --before "$BEFORE" --unless-changed 'a b;c' o/r "$SHA" ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "a path with a space or a semicolon: exit 2" '[ "$rc" -eq 2 ]'
+rc=0; "$DD" --before > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "--before with no value: exit 2" '[ "$rc" -eq 2 ]'
+rc=0; "$DD" --bogus o/r "$SHA" ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "an unknown option: exit 2" '[ "$rc" -eq 2 ]'
 check "none of those called the API" '[ ! -f "$FAKE/calls.log" ]'
 
 if [ "$fail" -ne 0 ]; then

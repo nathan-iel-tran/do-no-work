@@ -3,7 +3,9 @@
 ### Requirement: A push to main does not repeat the tests a merge group passed
 `scripts/ci-push-dedupe.sh <owner/repo> <sha> <workflow-file> <job-name>...` SHALL query the GitHub API for runs of the workflow with `event=merge_group` and `head_sha=<sha>`, read the jobs of the latest attempt of each, and print `skip=true` only when, in one run whose event is `merge_group` and whose `head_sha` equals `<sha>`, every named job has the conclusion `success`. In every other case it SHALL print `skip=false` and a `reason` line: no such run, a named job missing, not `success` (failed, skipped, cancelled or still running), a run of another event or SHA, an API error or unreadable output. It SHALL NOT print `skip=true` unless it read the answer from the API and counted one `success` job for each named job. An API error, an empty or unreadable answer, a missing `jq` or a temporary directory that cannot be made SHALL print `skip=false`, write a `::warning::` naming the failure, and exit 0. It SHALL print the two lines to `$GITHUB_OUTPUT` when that is set, and exit 2 only for wrong arguments. A request that hangs ends at the job's timeout, which fails `dedupe`; the `test` jobs still run.
 
-In `.github/workflows/ci.yml` a `dedupe` job SHALL run only on `push`, on a GitHub-hosted runner, with `actions: read`, and run the script for `github.sha` with the names `test (ubuntu-latest)` and `test (macos-latest)`. The `test` job SHALL need `dedupe` and run unless `dedupe` ran and output `skip` equal to `true`; `!cancelled()` SHALL be part of its `if`, so a skipped or failed `dedupe` never skips the tests. The job name `test (<matrix.os>)` SHALL NOT change, so the required checks stay `test (ubuntu-latest)` and `test (macos-latest)`. `public-safety`, `windows` and `gitleaks` SHALL NOT depend on `dedupe`.
+With `--before <sha>` and one or more `--unless-changed <path>`, it SHALL also print `skip=false` when the compare API's change list for `<before>...<sha>` names one of the paths (as `filename` or `previous_filename`), and when that change list cannot be read, is empty or unparsable, or has 100 files or more (it may be cut off); it SHALL not request the change list when no merge group run qualified. `--before` without `--unless-changed`, the reverse, a `--before` that is not 40 hex characters, a path with characters outside letters, digits and `._@/-`, and an unknown option SHALL exit 2.
+
+In `.github/workflows/ci.yml` a `dedupe` job SHALL run only on `push`, on a GitHub-hosted runner, with `actions: read` and a timeout of at most 10 minutes, and run the script for `github.sha` with the names `test (ubuntu-latest)` and `test (macos-latest)`, `--before` set to `github.event.before` (through an environment variable) and one `--unless-changed` for every file that a cache key of the `test` job is hashed from (today `drive/package-lock.json`), because only a run on `main` saves a cache that every branch can restore. The `test` job SHALL need `dedupe` and run unless `dedupe` ran and output `skip` equal to `true`; `!cancelled()` SHALL be part of its `if`, so a skipped or failed `dedupe` never skips the tests. The job name `test (<matrix.os>)` SHALL NOT change, so the required checks stay `test (ubuntu-latest)` and `test (macos-latest)`. `public-safety`, `windows` and `gitleaks` SHALL NOT depend on `dedupe`.
 
 #### Scenario: Merge group passed the same SHA
 - **WHEN** a push to `main` has a `merge_group` run of `ci.yml` on the same SHA whose `test (ubuntu-latest)` and `test (macos-latest)` jobs succeeded
@@ -40,6 +42,14 @@ In `.github/workflows/ci.yml` a `dedupe` job SHALL run only on `push`, on a GitH
 #### Scenario: Dedupe job failed
 - **WHEN** `dedupe` fails and has no `skip` output
 - **THEN** the `test` jobs run
+
+#### Scenario: Push that changes a cached file
+- **WHEN** the merge group run passed both test jobs and the push from `before` to `sha` changes `drive/package-lock.json`
+- **THEN** the script prints `skip=false` with a reason naming the file, and the `test` jobs run and save the cache for `main`
+
+#### Scenario: Change list cannot be trusted
+- **WHEN** the compare request fails, its answer is empty or not JSON, or it lists 100 files or more
+- **THEN** the script prints `skip=false`, writes a `::warning::`, and the `test` jobs run
 
 #### Scenario: Empty answer
 - **WHEN** the runs list or the jobs list comes back empty or only whitespace
