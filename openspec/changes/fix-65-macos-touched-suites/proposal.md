@@ -30,11 +30,11 @@ Expected saving: about 20 min per PR (8.4 to about 4.2 per push) and about three
 
 ## Why "touched" is a lookup, not a path filter
 
-A path filter on `test` would skip the job. A hand-kept table of file to suite would rot. The script reads the tests themselves: a suite is touched when it is the changed file, names a changed file, or globs its directory, and a suite that names a script that names the changed file is touched too (a hook that calls a Python helper). When the lookup finds nothing it cannot know, so it runs everything; the cost of a miss is a full run, the cost of a wrong narrow list is a merge queue ejection.
+A path filter on `test` would skip the job. A hand-kept table of file to suite would rot. The script reads the tests themselves: a suite is touched when it is the changed file, names a changed file, or globs its directory, and a suite that names a script that names the changed file is touched too (a script that runs a Python helper). When the lookup finds nothing it cannot know, so it runs everything; the cost of a miss is a full run, the cost of a wrong narrow list is a merge queue ejection.
 
 What a narrow list can still miss: a suite that exercises a changed file only through something the script cannot see (a file name built at run time, a data file read through a variable, a script two scripts away, a config file or a sourced library that names it). Following those would pull in most of the suite: for the implementer-agent PR (a87e074) the list is 22 suites with no hop, 26 one script away, 36 following scripts without limit and 48 following libraries too. Round 3 measured 0 of 56 macOS-only reds outside the touched suites, and the merge group runs the full suite on the same tree before it lands on `main`.
 
-Most pull requests of the last two weeks run everything anyway: 24 of the last 40 merged touched `bin/team-lib.sh` (13), `ci.yml` (7), the test runner (2), an installer (1) or a file no suite names (1). The estimate of 20 min per PR assumed a narrow list on every push; on that mix the macOS suite time falls by about a quarter (mean 0.735 of the full suite's recorded seconds), and by two thirds on the 16 that narrow. The Proof of the PR gives the numbers.
+Most pull requests of the last two weeks run everything anyway: 25 of the last 40 merged touched `bin/team-lib.sh` (13), `ci.yml` (7), the test runner (2), an installer (1), a Python hook module (1) or a skill with its own unit tests (1). The estimate of 20 min per PR assumed a narrow list on every push; on that mix the macOS suite time falls by about a quarter (mean 0.755 of the full suite's recorded seconds), and by about two thirds on the 15 that narrow. The Proof of the PR gives the numbers.
 
 ## Safety
 

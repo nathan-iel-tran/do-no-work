@@ -295,7 +295,7 @@ run_scope_step() {
   : > "$WORKT/out"
   : > "$WORKT/stdin"
   STEP_RC=0
-  (cd "$WORKT/pr" && GITHUB_OUTPUT="$WORKT/out" STUB_STDIN="$WORKT/stdin" bash -e -c "$SCOPE_RUN" > /dev/null 2>&1) || STEP_RC=$?
+  (cd "$WORKT/pr" && PATH="${STEP_BIN:+$STEP_BIN:}$PATH" GITHUB_OUTPUT="$WORKT/out" STUB_STDIN="$WORKT/stdin" bash -e -c "$SCOPE_RUN" > /dev/null 2>&1) || STEP_RC=$?
 }
 STUB_OK='#!/bin/bash
 cat > "$STUB_STDIN"
@@ -313,6 +313,12 @@ ok "run on a checkout that is not a merge commit, the step fails and sets no out
 build_pr_repo "$STUB_FAIL"
 run_scope_step
 ok "when the script fails the step fails and sets no output" test "$([ "$STEP_RC" -ne 0 ] && echo failed):$(cat "$WORKT/out")" = "failed:"
+build_pr_repo "$STUB_OK"
+mkdir -p "$WORKT/failing-diff"
+printf '#!/bin/bash\nif [ "$1" = diff ]; then exit 1; fi\nexec %s "$@"\n' "$(command -v git)" > "$WORKT/failing-diff/git"
+chmod +x "$WORKT/failing-diff/git"
+STEP_BIN="$WORKT/failing-diff" run_scope_step
+ok "when the diff fails the step fails and sets no output" test "$([ "$STEP_RC" -ne 0 ] && echo failed):$(cat "$WORKT/out")" = "failed:"
 ok "the Linux Tests step never takes a list, so Ubuntu runs the whole suite on every event" lacks 'only|SUITES' "$LINUX_TESTS"
 ok "the test job's if reads no matrix value, so each leg reports under its own name" lacks 'matrix' "$(setting if)"
 ok "the test job's if does not read the event, so no pull request skips a leg" lacks 'github\.event_name' "$(setting if)"
