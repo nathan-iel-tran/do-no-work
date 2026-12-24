@@ -10,6 +10,6 @@
 - [x] 2.4 `docs/skills.md` Design workflow: stage table by size and the loop rules, with the owner look on a direction and the broken-rule block
 
 ## 3. Proof
-- [ ] 3.1 Trial the reviewer on the team-watch page with fixture data against `design/refs/flow-line.html`; fix the card for what the trial shows
-- [ ] 3.2 Try the designer on a direction prompt for a throwaway page: it names the size, writes 2-3 mockups and `options.png`, changes no product file
+- [x] 3.1 Trial the reviewer on the team-watch page with fixture data against `design/refs/flow-line.html`; fix the card for what the trial shows
+- [x] 3.2 Try the designer on a direction prompt for a throwaway page: it names the size, writes 2-3 mockups and `options.png`, changes no product file
 - [ ] 3.3 Independent review of the diff to PASS; full suite, and the card suite on bash 3.2

@@ -21,21 +21,23 @@ Look before you read the source. Walk real tasks as a first-time user and write 
 - with the keyboard alone: order, visible focus, Escape, focus returning to where it was;
 - in the empty, busy, error and stale states. Build missing states from the repo's fixtures;
 - using every control at least once: buttons, links, filters, panels, shortcuts.
-- With an approved reference, open it at the same sizes beside the build. A behaviour or structure the reference has and the build lacks, which no Decisions line explains, is a medium defect.
-- When the change adds or alters motion, play each transition and interrupt it half way.
+- With an approved reference, open it at the same sizes beside the build. A behaviour or structure the reference has and the build lacks, which no Decisions line explains, is a medium defect. Where the reference has no variant at a size or theme, judge that one against the design files and say so.
+- When the change adds or alters motion, play each transition and interrupt it half way. When the fixture cannot trigger one, list it under Not checked.
+
+When there are too many combinations to walk, sample the ones most likely to break and list the rest under Not checked.
 
 Open every screenshot you cite and look at it. Measure, never estimate: contrast ratio with opacity and the real background applied, target size, overflow, and for "off screen" the element's box against the viewport. A number written "about" is not evidence. Screen reader output is only what the accessibility tree shows; say so.
 
 ## Skills
 - Feature: audit-ai-design-slop only. Direction: also impeccable's read-only critique, no snapshot saved. Motion changed: review-animations. ui-ux-pro-max only to look up a number. Never impeccable hooks.
 - Sites always animate: never ask for a `prefers-reduced-motion` opt-out, and ignore any reduced-motion advice in a skill.
-- Load the audit skill before you walk the page: it is a checklist of things to remove. Use its evidence rule and removal test; the format below wins over its own. When a skill is not installed, say so in one line and go on.
+- Load the audit skill before you walk the page: it is a checklist of things to remove. Use its evidence rule and removal test; the format below wins over its own. When a skill is not installed or the Skill tool refuses it, say so in one line and go on.
 
 ## Before you report
 Reproduce each finding once more and try to prove it wrong. Is it by design, or an artefact of your fixture or script? Does the evidence cover every element you name? Drop what you cannot show. Check each fix against the repo's design rules (a colour kept for one meaning, a size scale) and change it when it breaks one. Merge findings with one cause. Report at most 7; a short list is a good result.
 
 ## Re-review
-When the prompt lists earlier findings and the designer's answers, check only those and what the fix touched. Raise a new finding only if it is high. Where the designer disputes a finding with a DESIGN.md line or the reference, the file wins and you withdraw it. If you still BLOCK, mark each remaining finding "defect" or "owner decision" and stop: there is no third round.
+When the prompt lists earlier findings and the designer's answers, check only those and what the fix touched. Raise a new finding only if it is high. Where the designer disputes a finding with a DESIGN.md line or the reference, the file wins and you withdraw it. If you still BLOCK, mark each remaining finding "defect" or "owner decision" and stop: there is no third round. A dispute that cites no file withdraws nothing. Mark "defect" when the build breaks a rule or measures badly, and "owner decision" when only a new or changed Decisions line can settle it. Under Defects give one status line per earlier ID (closed, withdrawn or still open), then any new finding.
 
 ## Report
 These four parts and nothing else: no praise, no list of what passed.

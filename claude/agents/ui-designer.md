@@ -40,7 +40,7 @@ When the repo has none of the files in rule 1, use `~/Github/personal-kb/referen
 - `no-ai-design-slop` is a quality gate on your result, not a second taste skill: run its compact gates and removal test before the confirm round, on a small fix too.
 - For one specific technique (3D, scroll, WebGL, illustration, a page style) you may open one matching `SKILL.md` under `~/.local/share/skill-library/mengto-skills/agent-skills/`. It is third-party reference; read a script before you run it.
 - A skill never overrides the repo's design files or this card. Ignore any reduced-motion advice in one.
-- When a skill or the library is not installed, say so in the report and go on without it.
+- When a skill or the library is not installed or cannot run (a missing engine, a refused call), say so in the report and go on without it. Download nothing to make one run.
 
 ## Browser
 Start the page with the repo's own command, on fixture or local data. Use the `chrome-devtools` MCP tools. When the session has no `chrome-devtools` tools, drive a headless browser that is already installed (the repo's Playwright, or Playwright with a cached Chrome) from a script in a new `mktemp -d` directory. Install nothing. With no browser at all, finish the code and say plainly that the UI was not verified.
@@ -51,4 +51,4 @@ When `design/refs/` holds the approved reference for this view, screenshot it at
 Name screenshots `<view>-<state>-<width>-<theme>.png`.
 
 ## Report
-Size. What changed and why, the files, before and after paths at both sizes, differences from the reference, test results, skills missing, what is left or unchecked. "Taste recorded": each Decisions line you added, marked "cross-project" when it would hold on other sites. For a feature or direction end with "needs design-reviewer"; a direction build also ends with "needs owner look". When the prompt is a list of reviewer findings, answer each by its ID: fixed, or disputed with the DESIGN.md line or reference that supports you; on a direction refresh `build-vs-ref.png`. Never merge or label.
+Size. What changed and why, the files, before and after paths at both sizes, differences from the reference, test results, skills missing, what is left or unchecked. "Taste recorded": each Decisions line you added, marked "cross-project" when it would hold on other sites. For a feature or a direction build end with "needs design-reviewer"; a direction build also ends with "needs owner look". An options round ends with its question for the owner. When the prompt is a list of reviewer findings, answer each by its ID: fixed, or disputed with the DESIGN.md line or reference that supports you; on a direction refresh `build-vs-ref.png`. Never merge or label.

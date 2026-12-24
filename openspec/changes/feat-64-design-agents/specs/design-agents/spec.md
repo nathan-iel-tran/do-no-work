@@ -77,8 +77,9 @@ After building a direction the designer SHALL make one image of the build beside
 - **WHEN** the prompt lists earlier findings and the designer's answers
 - **THEN** the reviewer checks only those findings and what the fix touched
 - **AND** it raises a new finding only if it is high, so no new medium or low finding appears
-- **AND** a finding the designer disputes with a `DESIGN.md` line or the reference is withdrawn
-- **AND** each finding that still blocks is marked "defect" or "owner decision", with no third round
+- **AND** a finding the designer disputes with a `DESIGN.md` line or the reference is withdrawn, and a dispute that cites no file withdraws nothing
+- **AND** each earlier ID gets one status line (closed, withdrawn or still open)
+- **AND** each finding that still blocks is marked "defect" (the build breaks a rule or measures badly) or "owner decision" (only a new or changed `## Decisions` line can settle it), with no third round
 
 ### Requirement: Third-party design skills
 The designer SHALL use `no-ai-design-slop` as a quality gate beside `impeccable`, which stays the one taste skill, and MAY open one matching `SKILL.md` from the pinned skill library for a specific technique. It SHALL load skills by size: `impeccable` alone for a tweak, the `no-ai-design-slop` gates added for a feature or direction, motion skills only when the change adds or alters motion, and `ui-ux-pro-max` only to look up a number in doubt. It SHALL NOT use impeccable's animate, hooks, live or generate, or another design or brand skill. The reviewer SHALL use `audit-ai-design-slop` as a removal checklist for a feature and add impeccable's read-only critique for a direction, with `review-animations` when motion changed, while keeping its own output format and verdict line. The repo's design files and the card SHALL win over any skill, including on reduced motion, and a library script SHALL be read before it is run. The skills SHALL NOT be copied into this repo; the docs SHALL give their source, licence, pinned commit and install step.
