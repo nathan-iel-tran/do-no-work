@@ -66,6 +66,11 @@ route comment-does-not-hide-the-command MAIN deny "git push origin main # ship i
 deny dup-redirect-then-push-main "git push origin main 2>&1"
 deny and-redirect-then-push-main "git push origin main &> /dev/null"
 deny and-and-then-push-main "true && git push origin main"
+deny escaped-angle-then-background-then-push-main 'echo \>& git push origin main'
+deny spaced-and-redirect-then-push-main "git push origin main >& out.log"
+deny rest-put-merge-spaced-and-redirect-before-the-endpoint "gh api >& /dev/null repos/o/r/pulls/5/merge -X PUT"
+left_alone rest-read-spaced-and-redirect "gh api repos/o/r/pulls/5 >& out.json"
+left_alone rest-read-spaced-dup-redirect-before-a-flag "gh api repos/o/r/pulls/5 2>& 1 --jq .title"
 deny rest-put-merge-pull-number-in-a-variable 'gh api -X PUT repos/o/r/pulls/$N/merge'
 deny rest-put-merge-repo-and-number-in-variables 'gh api -X PUT "repos/$REPO/pulls/${N}/merge" -f merge_method=squash'
 ask rest-write-endpoint-in-a-variable 'gh api -X PUT "repos/o/r/contents/$F" -f message=x'

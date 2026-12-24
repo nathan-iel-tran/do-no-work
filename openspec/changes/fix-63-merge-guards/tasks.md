@@ -39,6 +39,10 @@
 ## 2h. Review round 7 findings
 - [x] 2h.1 `2>&1`, `&>file`, `>&file` no longer cut the segment, so flags after them are still read as the `gh` call (tests first)
 
+## 2i. Review round 8 findings
+- [x] 2i.1 `>& file`, `<& 3`, `2>& 1` with a space: the `&` belongs to the operator; an escaped `\>` before a `&` still cuts (tests first)
+- [x] 2i.2 A mutating call whose endpoint holds `$VAR` denies when the endpoint is a merge or protection route with the variables read as placeholders, and still asks otherwise (tests first)
+
 ## 3. Docs
 - [x] 3.1 `docs/hooks.md` (autonomy-gate, gate-self-merge, post-pr-create), `docs/scripts.md` (`review-pass`), `docs/operations.md` (merge section), `docs/REFERENCE.md`
 - [x] 3.2 `changelog.d/fix-63.md`

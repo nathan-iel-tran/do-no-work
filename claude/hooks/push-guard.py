@@ -110,6 +110,8 @@ def strip_redirects(seg):
                 j += 1
             if seg[i:j] == "<<" and seg[j:j + 1] == "-":
                 j += 1
+            if seg[j:j + 1] == "&":
+                j += 1
             while j < len(seg) and seg[j].isspace():
                 j += 1
             i = skip_word(seg, j)
@@ -144,7 +146,7 @@ def git_out(cwd, gitdir, *a):
 
 
 def split_segments(s):
-    segs, cur, q, i = [], [], None, 0
+    segs, cur, q, i, op = [], [], None, 0, -2
     while i < len(s):
         c = s[i]
         if q:
@@ -157,12 +159,14 @@ def split_segments(s):
             cur.append(c); cur.append(s[i + 1]); i += 1
         elif c in "'\"":
             q = c; cur.append(c)
-        elif c == "&" and (s[i - 1:i] in ("<", ">") or s[i + 1:i + 2] == ">"):
+        elif c == "&" and (op == i - 1 or s[i + 1:i + 2] == ">"):
             cur.append(c)
         elif c in ";&|()\n`":
             segs.append(("".join(cur), c)); cur = []
         else:
             cur.append(c)
+            if c in "<>":
+                op = i
         i += 1
     if q:
         raise ValueError("unterminated quote")
