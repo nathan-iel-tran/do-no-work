@@ -52,6 +52,7 @@ check "the JWT signature is nowhere the dispatcher writes" eq "$(where "${jwt##*
 check "no byte of the key is anywhere the dispatcher writes" eq "$(where "$(key_line "$FAKE_APP_KEY_FILE")")" ""
 check "the key is in no environment" lacks "$env_text" "$(key_line "$FAKE_APP_KEY_FILE")"
 check "the log says a token was minted, without it" has "$(errall)" 'engineer token for o/app'
+check "the scratch listing ran while the requests were made" has "$(cat "$(app)/scratch.log")" jwt-input
 check "the key command saw no secret file in the dispatcher's scratch directory" lacks "$(cat "$(app)/scratch.log")" app-secret
 check "the requests saw no response file there" lacks "$(cat "$(app)/scratch.log")" app-response
 check "no file in the scratch directory held the key while the requests ran" eq "$(cat "$(app)/scratch-key-files.log")" ""
@@ -142,8 +143,8 @@ blocked "junk key" 'eng_app_key_command did not print a private key'
 
 fx_new_env
 fx_cfg '. + {eng_app_key_command: "sleep 30"}'
-TEAM_APP_COMMAND_SECS=1 fx_run
-blocked "slow key command" 'eng_app_key_command timed out after 1s'
+TEAM_APP_COMMAND_SECS=4 fx_run
+blocked "slow key command" 'eng_app_key_command timed out after 4s'
 
 fx_new_env
 fx_cfg '. + {eng_app_key_command: "echo x PRIVATE KEY-----"}'
