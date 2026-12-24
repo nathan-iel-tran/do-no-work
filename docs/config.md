@@ -247,7 +247,7 @@ Settings for the [software team](team.md). Lives in your private config director
 | `allow_topic` | unset | A GitHub topic such as `claude-team`. When set, a repo is also in scope only if it carries that topic and is not archived; see [Choose the repos](team.md#choose-the-repos) |
 | `deny_repos` | `[]` | Never dispatched, even when allowed |
 | `engine_repo` | required | This repo's fork or clone; never dispatched. The private config repo is also never dispatched |
-| `label_actors` | required | Logins whose `ready` label is trusted |
+| `label_actors` | required | Logins whose `ready` label is trusted, and whose merged PRs the librarian learns from |
 | `concurrency` | `1` | Engineer runs at once |
 | `scheduler` | `auto` | `auto`, `systemd`, `launchd` or `cron` |
 | `dispatch_every_minutes` | `10` | Dispatch timer interval |
@@ -263,6 +263,7 @@ Settings for the [software team](team.md). Lives in your private config director
 | `memory_index`, `daily_log` | empty | Files the chief hook reads and the librarian appends to; `~/` is expanded |
 | `chief_answers` | `true` | The chief of staff answers engineer questions first and escalates only what it cannot or must not settle. `false` restores the old flow: every question goes to you; see [Questions](team.md#day-to-day) |
 | `chief_answer_seconds` | `300` | Wall-clock cap for one chief answer pass, separate from `max_run_minutes`; a pass that runs over is killed and the question is escalated |
+| `librarian_timeout_seconds` | `1800` | Wall-clock cap (1 to 86400) for the librarian agent run; a run that goes over is killed and the night fails, leaving the watermark for the next run |
 | `roles` | `{}` | Extra engineer roles chosen by an `role:<name>` issue label: `{agent, label, allowed_tools?, mcp_servers?, proof?}` per role; `eng` is implicit. See [Engineer roles](team.md#engineer-roles) |
 | `reindex_command` | empty | Run by the librarian after a push, with `bash -c` |
 | `knowledge` | all empty | The chief's notes: `read_paths`, `write_paths`, `staging_file`, `search_mcp`, `after_write`; see below and [Knowledge](team.md#knowledge) |
