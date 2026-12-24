@@ -4,7 +4,7 @@ fix-62, from the 24 Dec 2026 CI speed audit of the week 17 to 24 Dec:
 
 - What is left per push once the macOS leg moved to the Mini is the test job: 6.3 min median on hosted Ubuntu (1,347 suite-seconds on 4 cores, longest suite 120 s) and 5.9 min on the Mini (7.2 min when both Mini runners are busy). A pull request is pushed 5.4 times on average and then runs again in its merge group, so a merged PR pays for about 5.8 test runs per leg.
 - Caching is not a lever (setup is under 20 s); the Tests step is 95% of the job.
-- A CI wall is the longer of the two legs, so splitting Ubuntu alone moves nothing: both legs have to be split. Ubuntu in two parts should finish in about 3.2 min. The Mini was only ever measured with two full suites at once (3,330 suite-seconds in 8.0 min, which puts one PR's 1,665 at about 4.0 min across both runners), so the macOS half needs a timing run before it is trusted.
+- A CI wall is the longer of the two legs, so splitting Ubuntu alone moves nothing: both legs have to be split. Ubuntu in two parts should finish in about 3.2 min. The Mini was only ever measured with two full suites at once (3,330 suite-seconds in 8.0 min, which puts one PR's 1,665 at about 4.0 min across both runners), so the macOS half got its own timing runs, below, with 1, 2 and 3 runs at once now that the queue builds 3 groups.
 
 ## What Changes
 
@@ -16,7 +16,19 @@ fix-62, from the 24 Dec 2026 CI speed audit of the week 17 to 24 Dec:
 
 ## Measurement (Mini, two runners)
 
-Recorded in the PR's Proof from real CI runs on `mini-1` and `mini-2`: the unsharded test job alone, the two shards alone, and both again with a second run in flight (the owner is raising merge-queue build concurrency to 2, so two merge groups can share the two Mini runners). If the Mini half does not save time, the macOS leg ships as one part and the PR says why; the Ubuntu leg is split either way.
+Taken on 24 Dec 2026 from real CI runs on `mini-1` and `mini-2` (draft scratch PRs on empty commits, closed afterwards; no other job ran on the Mini in the window). Wall is from the first macOS job queued to the `test (macos-latest)` check finishing, so it includes the aggregator. The owner has since set the merge queue to build 3 groups at once and merge up to 3 PRs together, so runs were started 1, 2 and 3 at a time:
+
+| Runs started together | Unsharded (one job, `JOBS=6`) | Sharded (two jobs, `JOBS=5` each) |
+|---|---|---|
+| 1, Mini idle | 353, 354, 356 s | 307, 317, 300 s |
+| 2 | 523, 524 s (makespan 524) | 300, 587 s (makespan 587, mean 444) |
+| 3 | 526, 524, 874 s (makespan 882, mean 641) | 307, 586, 879 s (makespan 887, mean 590) |
+
+A sharded run takes both Mini runners for about 285 s, so concurrent runs queue behind each other instead of sharing cores: the first lands early, the last no later. The unsharded job leaves cores idle when alone (6 of 10) and the sharded pair uses all 10. Reading: the macOS half saves 46 s (13%) for a run with the Mini to itself and lowers the mean wall per run by 15% (two runs) and 8% (three); the Mini's throughput does not rise (makespan +12% for two runs, +0.6% for three, the cost being a second checkout and setup). It ships for those reasons, with the numbers in the PR; moving the macOS rows to one part (`parts: 1`, `JOBS` back to 6) is a two-line change if the owner prefers throughput.
+
+Ubuntu, hosted, same runs: the unsharded job took 474 to 490 s (396 s on 24 Dec in a quieter hour) and a part takes 184 to 268 s, about 4 min less per run. The CI wall is the longer leg, which is the Mini, so Ubuntu alone moves the wall by the Ubuntu margin over macOS only when the Mini is idle.
+
+One contended unsharded run (2 at once, attempt 3) failed `team_gate_sandbox_test.sh` on "doublefork timeout: the orphaned sleep is gone" at 85 s: a timing assertion that does not hold when the Mini is saturated. No sharded run failed. It is not changed here.
 
 ## Safety
 
