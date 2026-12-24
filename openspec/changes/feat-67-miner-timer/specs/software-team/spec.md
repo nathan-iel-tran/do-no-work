@@ -28,12 +28,12 @@
 - **THEN** it exits 1 naming that script, writes no unit and enables no timer
 
 ### Requirement: Next scheduled run
-`bin/team-schedule next` SHALL print the next dispatcher tick, the next librarian run and the next miner run as exactly one JSON object on stdout: `scheduler` (`systemd`, `launchd` or `cron`), `dispatch`, `librarian` and `miner` (ISO-8601 UTC strings ending in `Z`, or null) and `unknown` (an object giving a reason for each null). It SHALL read the installed schedule itself, never `config.json`: systemd `list-timers`, the `StartCalendarInterval` of a loaded launchd agent's plist (`Hour` and `Minute`, and `Weekday` for the miner), or the schedule fields of an uncommented `crontab -l` line (a crontab that does not exist is empty; any other `crontab -l` failure exits 1 with its reason). The miner time SHALL be the next local time that falls on the installed weekday. Every null time SHALL carry its reason under `unknown.<key>`, so a consumer can always show why a time is missing. It SHALL change nothing, and SHALL NOT guess a time: when no team timer is installed it SHALL print nothing on stdout, say so on stderr and exit 1. On launchd `dispatch` SHALL be null because launchd does not expose the next interval fire; when only the dispatch agent is loaded no time is known and it SHALL exit 1 saying so, not that nothing is installed. Local times (`librarian_at`, `miner_at`, cron hours) SHALL be converted from the host's zone to UTC.
+`bin/team-schedule next` SHALL print the next dispatcher tick, the next librarian run and the next miner run as exactly one JSON object on stdout: `scheduler` (`systemd`, `launchd` or `cron`), `dispatch`, `librarian` and `miner` (ISO-8601 UTC strings ending in `Z`, or null) and `unknown` (an object giving a reason for each null). It SHALL read the installed schedule itself, never `config.json`: systemd `list-timers`, the `StartCalendarInterval` of a loaded launchd agent's plist (`Hour` and `Minute`, and `Weekday` for the miner), or the schedule fields of an uncommented `crontab -l` line (a crontab that does not exist is empty; any other `crontab -l` failure exits 1 with its reason). The miner time SHALL be the next local time of day on the installed weekday, still on that local time across a daylight-saving change. Every null time SHALL carry its reason under `unknown.<key>`, so a consumer can always show why a time is missing. It SHALL change nothing, and SHALL NOT guess a time: when no team timer is installed it SHALL print nothing on stdout, say so on stderr and exit 1. On launchd `dispatch` SHALL be null because launchd does not expose the next interval fire; when only the dispatch agent is loaded no time is known and it SHALL exit 1 saying so, not that nothing is installed. Local times (`librarian_at`, `miner_at`, cron hours) SHALL be converted from the host's zone to UTC.
 
 Example:
 
 ```json
-{"scheduler":"systemd","dispatch":"2026-12-23T03:40:00Z","librarian":"2026-12-23T15:30:00Z","miner":"2026-12-27T16:30:00Z","unknown":{}}
+{"scheduler":"systemd","dispatch":"2026-12-23T03:40:00Z","librarian":"2026-12-23T15:30:00Z","miner":"2026-12-26T16:30:00Z","unknown":{}}
 ```
 
 #### Scenario: systemd timers installed
@@ -67,6 +67,14 @@ Example:
 #### Scenario: Non-UTC host
 - **WHEN** the host zone is UTC+10:30 and the librarian line is `30 2 * * *`
 - **THEN** `librarian` ends in `T16:00:00Z`
+
+#### Scenario: Daylight saving on the miner's day
+- **WHEN** the zone springs forward at 02:00 on a Sunday, the miner line is `30 23 * * 0` and now is the Wednesday before
+- **THEN** `miner` is that Sunday at 23:30 local time, not skipped to the Monday
+
+#### Scenario: Miner agent not loaded
+- **WHEN** only the dispatch and librarian agents are loaded
+- **THEN** `miner` is null and `unknown.miner` says the miner agent is not loaded
 
 ## ADDED Requirements
 

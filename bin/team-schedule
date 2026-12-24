@@ -486,6 +486,7 @@ EOF
 }
 
 install_cron() {
+  need_scripts || return 1
   print_cron || return $?
   say "scheduler cron: team-schedule never edits the crontab; add these lines with 'crontab -e'"
 }
@@ -498,11 +499,16 @@ status_cron() {
   echo "cron is not managed by team-schedule; see 'crontab -l' for the do-no-work team lines"
 }
 
+local_sod() {
+  local hh mm ss
+  IFS=: read -r hh mm ss < <(jq -nr --argjson n "$1" '$n | strflocaltime("%H:%M:%S")')
+  printf '%s\n' "$((10#$hh * 3600 + 10#$mm * 60 + 10#$ss))"
+}
+
 next_aligned() {
-  local period="$1" offset="$2" hh mm ss now sod rem
+  local period="$1" offset="$2" now sod rem
   now="$(date +%s)"
-  IFS=: read -r hh mm ss < <(jq -nr --argjson n "$now" '$n | strflocaltime("%H:%M:%S")')
-  sod=$((10#$hh * 3600 + 10#$mm * 60 + 10#$ss))
+  sod="$(local_sod "$now")" || return 1
   rem=$(((sod - offset) % period))
   [ "$rem" -ge 0 ] || rem=$((rem + period))
   printf '%s\n' "$((now + period - rem))"
@@ -510,8 +516,20 @@ next_aligned() {
 
 local_weekday() { jq -nr --argjson e "$1" '$e | strflocaltime("%w")'; }
 
+snap_local() {
+  local t="$1" offset="$2" sod d
+  sod="$(local_sod "$t")" || return 1
+  d=$((offset - sod))
+  if [ "$d" -gt 43200 ]; then
+    d=$((d - 86400))
+  elif [ "$d" -le -43200 ]; then
+    d=$((d + 86400))
+  fi
+  printf '%s\n' "$((t + d))"
+}
+
 next_weekly() {
-  local offset="$1" wday="$2" t i
+  local offset="$1" wday="$2" t w now
   if [ "$wday" = 7 ]; then wday=0; fi
   case "$wday" in
     [0-6]) ;;
@@ -520,16 +538,13 @@ next_weekly() {
       return 1
       ;;
   esac
+  now="$(date +%s)"
   t="$(next_aligned 86400 "$offset")" || return 1
-  for i in 0 1 2 3 4 5 6; do
-    if [ "$(local_weekday "$t")" = "$wday" ]; then
-      printf '%s\n' "$t"
-      return 0
-    fi
-    t=$((t + 86400))
-  done
-  say "no local day falls on day of week $wday"
-  return 1
+  t="$(snap_local "$t" "$offset")" || return 1
+  w="$(local_weekday "$t")" || return 1
+  t="$(snap_local "$((t + ((wday - w + 7) % 7) * 86400))" "$offset")" || return 1
+  if [ "$t" -le "$now" ]; then t="$(snap_local "$((t + 604800))" "$offset")" || return 1; fi
+  printf '%s\n' "$t"
 }
 
 epoch_iso() { jq -nr --argjson e "$1" '$e | todate'; }

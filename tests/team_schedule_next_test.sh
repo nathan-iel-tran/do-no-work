@@ -66,6 +66,17 @@ if [ -f "$FAKE_CRONTAB" ]; then cat "$FAKE_CRONTAB"; exit 0; fi
 echo "${FAKE_CRONTAB_ERR:-crontab: no crontab for tester}" >&2
 exit 1
 FAKE
+fake date <<'FAKE'
+#!/bin/bash
+if [ "$*" = "+%s" ] && [ -n "${FAKE_NOW:-}" ]; then
+  echo "$FAKE_NOW"
+  exit 0
+fi
+for real in /bin/date /usr/bin/date; do
+  [ -x "$real" ] && exec "$real" "$@"
+done
+exit 127
+FAKE
 export PATH="$FAKES:$PATH"
 export FAKE_TIMERS="$TMP/timers.json" FAKE_CRONTAB="$TMP/crontab"
 OUT="" ERR="" RC=0
@@ -207,6 +218,20 @@ check "day-of-week 8 is unsupported and exits 1" eq "$RC" 1
 printf '%s\n' "5 4 1 * * $BIN/team-dispatch" >"$FAKE_CRONTAB"
 run "$SCHEDULE" next
 check "unsupported cron fields exit 1" eq "$RC" 1
+DST_ZONE='AEST-10AEDT,M10.1.0,M4.1.0/3'
+printf '%s\n' "30 23 * * 0 $BIN/team-miner" >"$FAKE_CRONTAB"
+FAKE_NOW="$(epoch 2026-09-30T02:00:00Z)" TZ="$DST_ZONE" run "$SCHEDULE" next
+check "weekly next skips no Sunday when spring-forward falls on it (Sun 23:30 AEDT)" eq "$(jq -r .miner <<<"$OUT")" "2026-10-04T12:30:00Z"
+printf '%s\n' "30 0 * * 1 $BIN/team-miner" >"$FAKE_CRONTAB"
+FAKE_NOW="$(epoch 2026-04-04T01:00:00Z)" TZ="$DST_ZONE" run "$SCHEDULE" next
+check "weekly next is not a day late across fall-back (Mon 00:30 AEST)" eq "$(jq -r .miner <<<"$OUT")" "2026-04-05T14:30:00Z"
+printf '%s\n' "30 3 * * 0 $BIN/team-miner" >"$FAKE_CRONTAB"
+FAKE_NOW="$(epoch 2026-12-27T03:00:00Z)" TZ=UTC run "$SCHEDULE" next
+check "weekly next on the day, before the time, is today" eq "$(jq -r .miner <<<"$OUT")" "2026-12-27T03:30:00Z"
+FAKE_NOW="$(epoch 2026-12-27T03:30:01Z)" TZ=UTC run "$SCHEDULE" next
+check "weekly next just after the time is a week on" eq "$(jq -r .miner <<<"$OUT")" "2027-01-03T03:30:00Z"
+FAKE_NOW="$(epoch 2026-12-27T03:29:59Z)" TZ=UTC run "$SCHEDULE" next
+check "weekly next one second before the time is that second" eq "$(jq -r .miner <<<"$OUT")" "2026-12-27T03:30:00Z"
 rm -f "$FAKE_CRONTAB"
 FAKE_CRONTAB_ERR="crontab: cannot read the spool: permission denied" run "$SCHEDULE" next
 check "a real crontab -l failure exits 1" eq "$RC" 1

@@ -63,7 +63,7 @@ setup() {
 
 run_apply() {
   rc=0
-  out="$(env -u DOTFILES_OVERLAY -u XDG_STATE_HOME -u XDG_DATA_HOME -u DNW_DRIVE_HOME -u DNW_DRIVE_ENGINE \
+  out="$(env -u DOTFILES_OVERLAY -u XDG_STATE_HOME -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u TEAM_CONFIG_DIR -u DNW_DRIVE_HOME -u DNW_DRIVE_ENGINE \
     HOME="$home" PATH="${EXTRA_PATH:+$EXTRA_PATH:}$PATH" CAP="$cap" CURL="$base/fakebin/curl" \
     CLAUDE_NOTIFY_ENV="$home/.config/claude-notify/env" GIT_NAME=T GIT_EMAIL=t@example.com \
     "$clone/bin/dnw-apply" --repo "$clone" "$@" </dev/null 2>&1)" || rc=$?

@@ -224,10 +224,10 @@ check_team() {
   [ -f "$cfg" ] && [ -x "$sched" ] || return 0
   errf="$(mktemp)"
   out="$("$sched" next 2>"$errf")" || rc=$?
-  err="$(head -n 1 "$errf")"
+  err="$(grep -v -E '^team-schedule: scheduler [a-z]+ \(auto\)$' "$errf" | head -n 1 || true)"
   rm -f "$errf"
   if [ "$rc" -ne 0 ]; then
-    [ "$rc" -ne 1 ] || fix="team-schedule install"
+    case "$err" in *"no team timer is installed"*) fix="team-schedule install" ;; esac
     emit warn team "cannot read the team timers: ${err:-team-schedule next exited $rc}" "$fix"
     return 0
   fi

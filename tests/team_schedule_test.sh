@@ -574,6 +574,14 @@ FAKE_BOOTSTRAP_RC=5 run "$SCHEDULE" install
 check "a failing bootstrap fails the install" eq "$RC" 1
 check "the failing agent is named" has "$ERR" "dev.do-no-work.team-dispatch"
 check "launchctl output is not swallowed" has "$ERR" "Bootstrap failed"
+fresh
+mv "$BIN/team-miner" "$BIN/team-miner.off"
+run "$SCHEDULE" install
+check "launchd install refuses when team-miner is missing" eq "$RC" 1
+check "launchd refusal names the missing miner script" has "$ERR" "$BIN/team-miner"
+check "launchd refusal writes no plist" eq "$(files_under "$HOME")" ""
+check "launchd refusal bootstraps nothing" eq "$(calls launchctl | grep -c '^launchctl bootstrap')" 0
+mv "$BIN/team-miner.off" "$BIN/team-miner"
 
 echo "-- cron"
 fresh
@@ -585,6 +593,12 @@ check "install cron prints the weekly miner line" has "$OUT" "30 3 * * 0 TEAM_CO
 check "install cron says it does not edit the crontab" has "$ERR" "never edits the crontab"
 check "install cron writes no files" eq "$(files_under "$HOME")" ""
 check "install cron leaves the crontab alone" test ! -e "$FAKE_INVOKED"
+mv "$BIN/team-miner" "$BIN/team-miner.off"
+run "$SCHEDULE" install
+check "cron install refuses when team-miner is missing" eq "$RC" 1
+check "cron refusal names the missing miner script" has "$ERR" "$BIN/team-miner"
+check "cron refusal prints no crontab line" eq "$OUT" ""
+mv "$BIN/team-miner.off" "$BIN/team-miner"
 run "$SCHEDULE" remove
 check "remove cron exits 0" eq "$RC" 0
 check "remove cron tells the owner to edit the crontab" has "$OUT" "crontab"
