@@ -7,7 +7,11 @@ home=""
 out=""
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
-doctor() { env -u DNW_DRIVE_HOME -u DNW_DRIVE_ENGINE -u XDG_DATA_HOME HOME="$home" "$DOC" "$@" </dev/null; }
+doctor() {
+  local tc=(-u TEAM_CONFIG_DIR)
+  [ -z "${DOC_TEAM_CONFIG_DIR:-}" ] || tc=(TEAM_CONFIG_DIR="$DOC_TEAM_CONFIG_DIR")
+  env -u DNW_DRIVE_HOME -u DNW_DRIVE_ENGINE -u XDG_DATA_HOME -u XDG_CONFIG_HOME "${tc[@]}" HOME="$home" "$DOC" "$@" </dev/null
+}
 has() { grep -Eq -- "$1" <<<"$out"; }
 snap() { out="$(doctor "$@" || true)"; }
 install_home() {
@@ -122,6 +126,79 @@ check "the check builds nothing" '[ ! -e "$drive_rt/browsers" ]'
 snap --json
 check "json: drive runtime is a tools finding" 'jq -e "any(.[]; .area == \"tools\" and (.detail | startswith(\"drive runtime \")))" <<<"$out" >/dev/null'
 check "json: a drive finding is never fail" 'jq -e "all(.[] | select(.detail | startswith(\"drive runtime \")); .status != \"fail\")" <<<"$out" >/dev/null'
+
+echo "-- team timers"
+install_home
+write_settings .
+stub_dir="$(mktemp -d)"
+export STUB_DIR="$stub_dir"
+cat >"$stub_dir/team-schedule" <<'STUB'
+#!/bin/bash
+touch "$STUB_DIR/called"
+[ "${1:-}" = next ] || exit 2
+cat "$STUB_DIR/stdout"
+cat "$STUB_DIR/stderr" >&2
+exit "$(cat "$STUB_DIR/rc")"
+STUB
+chmod +x "$stub_dir/team-schedule"
+ln -sfn "$stub_dir/team-schedule" "$home/.local/bin/team-schedule"
+stub_next() { printf '%s\n' "$1" >"$stub_dir/stdout"; printf '%s\n' "$2" >"$stub_dir/stderr"; printf '%s\n' "$3" >"$stub_dir/rc"; }
+team_cfg_dir="$home/.config/do-no-work/team"
+stub_next '{"scheduler":"systemd","dispatch":null,"librarian":"2026-12-26T15:30:00Z","miner":"2026-12-27T16:30:00Z","unknown":{}}' "team-schedule: scheduler systemd (auto)" 0
+snap
+check "no team config: no team finding" '! has "^(ok|warn|fail) +team "'
+check "no team config: team-schedule is never run" '[ ! -e "$stub_dir/called" ]'
+mkdir -p "$team_cfg_dir"
+printf '%s\n' '{}' >"$team_cfg_dir/config.json"
+snap
+check "both timers scheduled: ok with both times" 'has "^ok +team +next librarian 2026-12-26T15:30:00Z, miner 2026-12-27T16:30:00Z$"'
+check "both timers scheduled: no team warning" '! has "^warn +team "'
+check "both timers scheduled: the doctor ran team-schedule next" '[ -e "$stub_dir/called" ]'
+stub_next '{"scheduler":"systemd","dispatch":"2026-12-26T03:40:00Z","librarian":"2026-12-26T15:30:00Z","miner":null,"unknown":{"miner":"dnw-team-miner.timer has no next run"}}' "" 0
+snap
+check "miner missing: warns naming the miner" 'has "^warn +team +no next run for: miner$"'
+check "miner missing: the fix is team-schedule install" 'has "fix: team-schedule install"'
+check "miner missing: no ok team line" '! has "^ok +team "'
+check "miner missing: exit stays 0" 'doctor >/dev/null'
+stub_next '{"scheduler":"launchd","dispatch":null,"librarian":null,"miner":null,"unknown":{}}' "" 0
+snap
+check "librarian and miner missing: both are named" 'has "^warn +team +no next run for: librarian, miner$"'
+check "dispatch is never reported" '! has "^warn +team .*dispatch"'
+stub_next "" "team-schedule: scheduler systemd (auto)
+team-schedule: no team timer is installed or scheduled for systemd; run team-schedule install" 1
+snap
+check "no timer installed: warns with the reason, not the auto notice" 'has "^warn +team +cannot read the team timers: team-schedule: no team timer is installed" && ! has "scheduler systemd \(auto\)"'
+check "no timer installed: the fix is team-schedule install" 'has "fix: team-schedule install"'
+check "no timer installed: exit stays 0" 'doctor >/dev/null'
+stub_next "" "team-schedule: only the dispatch agent is loaded and launchd does not expose when its StartInterval job fires next; no time is known; run team-schedule install" 1
+snap
+check "only the dispatch agent loaded: the fix is team-schedule install" 'has "^warn +team +cannot read the team timers: team-schedule: only the dispatch agent is loaded" && has "fix: team-schedule install"'
+stub_next "" "team-schedule: scheduler systemd (auto)
+team-schedule: systemctl --user list-timers --output=json gave no JSON array (needs systemd 250 or newer): x" 1
+snap
+check "an old systemd warns with its reason and no install fix" 'has "^warn +team +cannot read the team timers: team-schedule: systemctl --user list-timers --output=json gave no JSON array" && has "fix: team-schedule next" && ! has "fix: team-schedule install"'
+stub_next "" "team-schedule: team: config: bad key" 2
+snap
+check "a config error warns with the reason and no install fix" 'has "^warn +team +cannot read the team timers: team-schedule: team: config: bad key" && has "fix: team-schedule next" && ! has "fix: team-schedule install"'
+stub_next "" "" 3
+snap
+check "a failure with no message names the exit code" 'has "^warn +team +cannot read the team timers: team-schedule next exited 3"'
+stub_next '{"scheduler":"systemd","dispatch":null,"librarian":null,"miner":null,"unknown":{}}' "" 0
+out="$(doctor --json || true)"
+check "json: the team finding has the team area and a fix" 'jq -e "any(.[]; .area == \"team\" and .status == \"warn\" and (.fix | length > 0))" <<<"$out" >/dev/null'
+ln -sfn /nonexistent/team-schedule "$home/.local/bin/team-schedule"
+rm -f "$stub_dir/called"
+snap
+check "team-schedule not installed: no team finding" '! has "^(ok|warn|fail) +team "'
+ln -sfn "$stub_dir/team-schedule" "$home/.local/bin/team-schedule"
+alt_cfg="$(mktemp -d)"
+printf '%s\n' '{}' >"$alt_cfg/config.json"
+rm -f "$team_cfg_dir/config.json"
+stub_next '{"scheduler":"systemd","dispatch":null,"librarian":"2026-12-26T15:30:00Z","miner":"2026-12-27T16:30:00Z","unknown":{}}' "" 0
+snap
+check "no config at the default path: nothing runs" '! has "^(ok|warn|fail) +team "'
+DOC_TEAM_CONFIG_DIR="$alt_cfg" snap
+check "TEAM_CONFIG_DIR picks the config" 'has "^ok +team +next librarian"'
 
 echo "-- stale copy"
 install_home --copy

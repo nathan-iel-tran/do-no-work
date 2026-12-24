@@ -7,7 +7,7 @@ _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"eng_sandbox_domains":[],"eng_sandbox_allow_read":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"team_identity":null,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"librarian_timeout_seconds":1800,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","miner_at":"03:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"eng_sandbox_domains":[],"eng_sandbox_allow_read":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"team_identity":null,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"librarian_timeout_seconds":1800,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -63,6 +63,7 @@ def security_problems:
     bad("handoff_ratio"; type == "number" and . > 0 and . <= 1; "must be a number above 0 and at most 1"),
     bad("scheduler"; . as $s | ["auto","systemd","launchd","cron"] | any(.[]; . == $s); "must be one of auto, systemd, launchd, cron"),
     bad("librarian_at"; type == "string" and test("^([01][0-9]|2[0-3]):[0-5][0-9]$"); "must be a HH:MM time"),
+    bad("miner_at"; type == "string" and test("^([01][0-9]|2[0-3]):[0-5][0-9]$"); "must be a HH:MM time"),
     bad("eng_allowed_tools"; strs and all(.[]; length > 0); "must be an array of non-empty strings"),
     bad("eng_env"; strs and all(.[]; test("^[A-Za-z_][A-Za-z0-9_]*\\*?$")); "must be an array of environment variable names, each with an optional trailing *"),
     bad("allow_unsandboxed_checks"; type == "boolean"; "must be true or false"),

@@ -56,7 +56,7 @@ check "skill test ignored too" "! has 'overlay\$' && grep -q 'tier_test.sh' '$er
 HOME="$home2" DOTFILES_OVERLAY="$ovm" GIT_NAME=T GIT_EMAIL=t@example.com DOTFILES_SKIP_UPSTREAM=1 \
   "$REPO/install.sh" --no-deps >/dev/null 2>&1 </dev/null
 check "installed hook links to repo" "[ \"\$(readlink '$home2/.claude/hooks/autonomy-gate.sh')\" = '$REPO/claude/hooks/autonomy-gate.sh' ]"
-out="$(HOME="$home2" DOTFILES_OVERLAY="$ovm" "$REPO/bin/dnw-doctor" </dev/null || true)"
+out="$(env -u XDG_CONFIG_HOME -u TEAM_CONFIG_DIR HOME="$home2" DOTFILES_OVERLAY="$ovm" "$REPO/bin/dnw-doctor" </dev/null || true)"
 check "doctor reports ignored overlay hook" "has '^warn +overlay +ignored: claude/hooks/autonomy-gate.sh \\(not overlayable\\)'"
 
 echo "-- an overlay cannot replace the engine's lockfile"
@@ -76,7 +76,7 @@ for mode in "" --copy; do
     "$REPO/install.sh" --no-deps $mode >/dev/null 2>&1 </dev/null
   check "installed engine keeps the repo lockfile${mode:+ ($mode)}" "cmp -s '$REPO/drive/package-lock.json' '$home5/.local/share/do-no-work/drive/package-lock.json' && [ ! -e '$home5/.local/share/do-no-work/drive/src/extra.mjs' ]"
 done
-out="$(env -u DNW_DRIVE_HOME -u DNW_DRIVE_ENGINE HOME="$home5" DOTFILES_OVERLAY="$ovd" "$REPO/bin/dnw-doctor" </dev/null || true)"
+out="$(env -u DNW_DRIVE_HOME -u DNW_DRIVE_ENGINE -u XDG_CONFIG_HOME -u TEAM_CONFIG_DIR HOME="$home5" DOTFILES_OVERLAY="$ovd" "$REPO/bin/dnw-doctor" </dev/null || true)"
 check "doctor reports the ignored engine file" "has '^warn +overlay +ignored: drive/package-lock.json \\(not overlayable\\)'"
 echo '# local edit' >> "$home5/.local/share/do-no-work/drive/package.json"
 ovs2="$(mktemp -d)/ov"
@@ -96,7 +96,7 @@ echo 'personal log' > "$ovp/claude/commands/log.md"
 HOME="$home3" DOTFILES_OVERLAY="$ovp" "$cp_repo/install.sh" --record-overlay >/dev/null 2>&1 </dev/null
 HOME="$home3" DOTFILES_OVERLAY="$ovp" GIT_NAME=T GIT_EMAIL=t@example.com DOTFILES_SKIP_UPSTREAM=1 \
   "$cp_repo/install.sh" --no-deps >/dev/null 2>&1 </dev/null
-doc() { out="$(HOME="$home3" DOTFILES_OVERLAY="$ovp" "$cp_repo/bin/dnw-doctor" --repo "$cp_repo" </dev/null || true)"; }
+doc() { out="$(env -u XDG_CONFIG_HOME -u TEAM_CONFIG_DIR HOME="$home3" DOTFILES_OVERLAY="$ovp" "$cp_repo/bin/dnw-doctor" --repo "$cp_repo" </dev/null || true)"; }
 doc
 check "unchanged repo: no staleness warning" "! has 'shadows a repo file'"
 old7="$(git hash-object "$cp_repo/claude/commands/hc.md" | cut -c1-7)"
@@ -114,12 +114,12 @@ mkdir -p "$ovr/claude/commands" "$ovr/claude/hooks"
 echo 'p' > "$ovr/claude/commands/hc.md"
 echo 'p' > "$ovr/claude/commands/brand-new.md"
 echo 'x' > "$ovr/claude/hooks/go-check.sh"
-out="$(HOME="$home4" DOTFILES_OVERLAY="$ovr" "$REPO/bin/dnw-doctor" </dev/null || true)"
+out="$(env -u XDG_CONFIG_HOME -u TEAM_CONFIG_DIR HOME="$home4" DOTFILES_OVERLAY="$ovr" "$REPO/bin/dnw-doctor" </dev/null || true)"
 check "doctor warns once, suggests --record-overlay" "has 'warn +overlay .*no provenance' && has 'install.sh --record-overlay'"
 HOME="$home4" DOTFILES_OVERLAY="$ovr" GIT_NAME=T GIT_EMAIL=t@example.com DOTFILES_SKIP_UPSTREAM=1 \
   "$REPO/install.sh" --no-deps >/dev/null 2>&1 </dev/null
 check "plain install records no provenance (legacy files stay flagged)" "[ ! -e '$ovr/.provenance' ]"
-out="$(HOME="$home4" DOTFILES_OVERLAY="$ovr" "$REPO/bin/dnw-doctor" </dev/null || true)"
+out="$(env -u XDG_CONFIG_HOME -u TEAM_CONFIG_DIR HOME="$home4" DOTFILES_OVERLAY="$ovr" "$REPO/bin/dnw-doctor" </dev/null || true)"
 check "doctor still warns after a plain install" "has 'warn +overlay .*no provenance'"
 mv "$home4/.claude" "$home4/.claude.installed"
 mv "$home4/.local" "$home4/.local.installed" 2>/dev/null || true
@@ -127,6 +127,6 @@ out="$(HOME="$home4" DOTFILES_OVERLAY="$ovr" "$REPO/install.sh" --record-overlay
 check "records the shadowing file" "grep -q '^claude/commands/hc.md	' '$ovr/.provenance'"
 check "skips overlay-only and non-overlayable" "! grep -q 'brand-new\\|go-check' '$ovr/.provenance'"
 check "copies nothing and installs nothing" "[ ! -e '$home4/.claude' ] && [ \"\$(find '$ovr' -type f | wc -l)\" -eq 4 ]"
-out="$(HOME="$home4" DOTFILES_OVERLAY="$ovr" "$REPO/bin/dnw-doctor" </dev/null || true)"
+out="$(env -u XDG_CONFIG_HOME -u TEAM_CONFIG_DIR HOME="$home4" DOTFILES_OVERLAY="$ovr" "$REPO/bin/dnw-doctor" </dev/null || true)"
 check "doctor no longer warns about missing rows" "! has 'no provenance'"
 exit $fail
