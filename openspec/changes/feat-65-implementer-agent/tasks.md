@@ -9,6 +9,6 @@
 - [x] 2.3 `changelog.d/feat-65.md`
 
 ## 3. Proof
-- [ ] 3.1 Nesting probe: a spawned agent spawns a `reviewer` and resumes it by agent ID
-- [ ] 3.2 Trial the card on a docs-only task in a throwaway worktree, not pushed: review before push, same reviewer resumed, six-line hand-back; fix the card for what the trial shows
+- [x] 3.1 Nesting probes: a spawned agent spawns a `reviewer` and resumes it by agent ID; one level down the reply reaches the sender only while it keeps making tool calls
+- [x] 3.2 Trial the card on a docs-only task and on a seeded BLOCK in throwaway worktrees, not pushed: review before push, fresh reviewer per round, six-line hand-back; fix the card for what the trials show
 - [ ] 3.3 Independent review of the diff to PASS; full suite, and the card suite on bash 3.2

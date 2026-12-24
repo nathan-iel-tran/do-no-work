@@ -89,9 +89,9 @@ to approve.
 ## 3. Build (parallel agents)
 
 Run one background `implementer` agent per feature (`subagent_type: implementer`), all in a single message.
-The card carries the review-before-push loop (one `reviewer`, resumed, delta only), the hand-back format and
-the rules below. A brief never tells it not to run its own reviewer, and the `implementer` waits for CI in the
-foreground only, whatever rule 7 allows other agents. Use the model
+The card carries the review-before-push loop (a fresh `reviewer` per round, delta only) and the hand-back
+format; the rules below still go in the brief. A brief never tells it not to run its own reviewer, and the
+`implementer` waits for CI in the foreground only, so paste rule 7 with its foreground form alone. Use the model
 from `~/.claude/rules/pstack-models.md` (`feature` role, currently sonnet). Each prompt must be
 self-contained and include:
 
@@ -122,9 +122,10 @@ self-contained and include:
   8. Never rm, push main, merge or label. Don't hit live or external services. A read-only run
      against a *copy* of real state is fine and makes the best Proof.
 - Loop until done. The `implementer` hands back once: PR, Head, CI, Review, Tests, Open (the card defines each
-  line). It reports early only if blocked on the user or a hard rule, or 3 rounds fail on the same check; an
-  agent without the Agent tool hands back `needs review` instead: run one `reviewer` on its diff file, and resume
-  that same reviewer for later rounds.
+  line). It reports early only if blocked on the user or a hard rule, or 3 rounds fail on the same check. An
+  agent without the Agent tool hands back `needs review` and has pushed nothing: run one `reviewer` on its
+  `Diff` file, resume that same reviewer with `SendMessage` for later rounds (you spawned it and stay running,
+  so its reply reaches you), and message the agent `PASS` or the findings.
 
 While they run, don't touch their files. Report the launch in a few lines.
 
