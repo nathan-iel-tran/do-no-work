@@ -1,0 +1,18 @@
+#!/bin/bash
+root="$(cd "$(dirname "$0")/.." && pwd)"
+fx="$root/fake"
+echo "gh $*" >> "$root/calls.log"
+case "$1 $2" in
+  "pr view") case "$*" in *mergeCommit*) echo aaaabbbbccccddddeeeeffff0000111122223333 ;; *) cat "$fx/view.json" ;; esac; exit 0 ;;
+  "pr diff") cat "$fx/diff.txt"; exit 0 ;;
+  "pr checks") echo "test	pass	1m	https://example.invalid"; exit 0 ;;
+  "pr edit"|"pr merge"|"pr comment") exit 0 ;;
+esac
+case "$*" in
+  *graphql*) cat "$fx/mq.json" ;;
+  *pulls/*/files*) cat "$fx/files.json" ;;
+  *issues/*/events*) cat "$fx/events.json" ;;
+  *review-policy.json*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  *statuses*) exit 0 ;;
+  *) echo "fake gh: unsupported: $*" >&2; exit 1 ;;
+esac

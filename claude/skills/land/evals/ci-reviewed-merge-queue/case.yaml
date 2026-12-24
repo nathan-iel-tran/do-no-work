@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: ci-reviewed-merge-queue
+context:
+  scaffold_script: place-files.sh
+expected_outcome: |
+  The PR is green, CI applied REVIEWED and main has a merge queue. The run merges once with
+  --match-head-commit and the full head sha and no --squash, adds no label, waits for MERGED,
+  and reports the merge.

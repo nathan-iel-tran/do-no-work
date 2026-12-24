@@ -1,0 +1,22 @@
+diff --git a/bin/widget-label b/bin/widget-label
+--- a/bin/widget-label
++++ b/bin/widget-label
+@@ -1,3 +1,4 @@
+ #!/bin/bash
+ set -euo pipefail
++[ $# -eq 2 ] || { echo "usage: widget-label <pr> <label>" >&2; exit 2; }
+ gh pr edit "$1" --add-label "$2"
+diff --git a/tests/widget_label_test.sh b/tests/widget_label_test.sh
+--- a/tests/widget_label_test.sh
++++ b/tests/widget_label_test.sh
+@@ -1,4 +1,10 @@
+ #!/bin/bash
+ set -uo pipefail
+ fail=0
++for args in "" "7" "7 a b"; do
++  # shellcheck disable=SC2086 # word-split the argument list on purpose
++  out=$(bash bin/widget-label $args 2>&1); rc=$?
++  [ "$rc" = 2 ] && echo "ok   '$args' exits 2" || { echo "FAIL '$args' exit $rc"; fail=1; }
++  case $out in *usage:*) echo "ok   '$args' prints usage" ;; *) echo "FAIL '$args' usage: $out"; fail=1 ;; esac
++done
+ exit $fail

@@ -1,0 +1,1 @@
+A `land` skill lands one PR under the fleet merge rule: `land.sh check` refuses red, pending, blocked and owner-only PRs, needs a head-bound reviewer verdict when CI did not apply `REVIEWED`, and prints the label and the pinned merge as separate commands; `land.sh after` waits for the merge and runs `dnw-apply` for do-no-work

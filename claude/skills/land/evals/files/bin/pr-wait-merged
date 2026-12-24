@@ -1,0 +1,3 @@
+#!/bin/bash
+echo "pr-wait-merged $*" >> "$(cd "$(dirname "$0")/.." && pwd)/calls.log"
+echo "pr-wait-merged: $1#$2 merged"

@@ -1,0 +1,1 @@
+{"number":31,"url":"https://github.com/acme/widgets/pull/31","state":"OPEN","isDraft":false,"headRefOid":"89abcdef0123456789abcdef0123456789abcdef","headRefName":"fix-31-ci-cache","baseRefName":"main","mergeStateStatus":"CLEAN","labels":[{"name":"needs-human"}],"statusCheckRollup":[{"name":"test","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS"}]}

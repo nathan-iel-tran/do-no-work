@@ -1,0 +1,227 @@
+#!/bin/bash
+set -euo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+LAND="$REPO/claude/skills/land/land.sh"
+fail=0
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp/home"
+mkdir -p "$HOME" "$tmp/bin" "$tmp/fake"
+export FAKE_DIR="$tmp/fake" PATH="$tmp/bin:$PATH"
+SHA=0123456789abcdef0123456789abcdef01234567
+OLD=fedcba9876543210fedcba9876543210fedcba98
+
+cat > "$tmp/bin/gh" <<'GH'
+#!/bin/bash
+echo "gh $*" >> "$FAKE_DIR/calls"
+case "$1 $2" in
+  "pr view")
+    case "$*" in *mergeCommit*) echo 'aaaabbbbccccddddeeeeffff0000111122223333' ;; *) cat "$FAKE_DIR/view.json" ;; esac
+    exit 0 ;;
+  "pr edit"|"pr merge"|"pr comment") echo "WRITE $*" >> "$FAKE_DIR/writes"; exit 0 ;;
+esac
+[ "$1" = api ] || exit 1
+case "$*" in
+  *graphql*) cat "$FAKE_DIR/mq.json" ;;
+  *pulls/*/files*) cat "$FAKE_DIR/files.json" ;;
+  *issues/*/events*) cat "$FAKE_DIR/events.json" ;;
+  *contents/.github/review-policy.json*)
+    [ -f "$FAKE_DIR/policy.json" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    cat "$FAKE_DIR/policy.json" ;;
+  *) echo "WRITE $*" >> "$FAKE_DIR/writes"; exit 1 ;;
+esac
+GH
+cat > "$tmp/bin/pr-wait-merged" <<'W'
+#!/bin/bash
+echo "pr-wait-merged $*" >> "$FAKE_DIR/calls"
+code=$(cat "$FAKE_DIR/wait.code" 2>/dev/null || echo 0)
+[ "$code" = 0 ] && echo "pr-wait-merged: $1#$2 merged" || echo "pr-wait-merged: $1#$2 was dequeued and is still open (not merged)" >&2
+exit "$code"
+W
+cat > "$tmp/bin/dnw-apply" <<'A'
+#!/bin/bash
+echo "dnw-apply $*" >> "$FAKE_DIR/calls"
+echo "fast-forwarded"
+echo "dnw-doctor: 41 ok, 0 fail"
+A
+chmod +x "$tmp/bin/gh" "$tmp/bin/pr-wait-merged" "$tmp/bin/dnw-apply"
+
+ok() { echo "ok   $1"; }
+bad() { echo "FAIL $1: $2"; fail=1; }
+has() { case "$OUT" in *"$2"*) ok "$1" ;; *) bad "$1" "missing '$2' in: $OUT" ;; esac; }
+hasnt() { case "$OUT" in *"$2"*) bad "$1" "unexpected '$2' in: $OUT" ;; *) ok "$1" ;; esac; }
+last() { [ "$(printf '%s\n' "$OUT" | tail -n 1)" = "$2" ] && ok "$1" || bad "$1" "last line '$(printf '%s\n' "$OUT" | tail -n 1)', want '$2'"; }
+code() { [ "$RC" = "$2" ] && ok "$1" || bad "$1" "exit $RC, want $2"; }
+
+GREEN='[{"__typename":"CheckRun","name":"test","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"StatusContext","context":"independent-review","state":"SUCCESS"}]'
+
+# view <labels-json> [checks-json] [mergeState] [branch] [draft] [state]
+view() {
+  jq -n --arg sha "$SHA" --argjson labels "$1" --argjson checks "${2:-$GREEN}" --arg ms "${3:-CLEAN}" \
+    --arg br "${4:-feat-1-thing}" --argjson draft "${5:-false}" --arg st "${6:-OPEN}" \
+    '{number:7,url:"https://github.com/o/r/pull/7",state:$st,isDraft:$draft,headRefOid:$sha,headRefName:$br,baseRefName:"main",mergeStateStatus:$ms,labels:($labels|map({name:.})),statusCheckRollup:$checks}' > "$FAKE_DIR/view.json"
+}
+files() { jq -n --argjson f "$1" '$f' > "$FAKE_DIR/files.json"; }
+reset() {
+  rm -f "$FAKE_DIR"/*
+  view '["REVIEWED"]'
+  files '[{"filename":"src/app.sh"}]'
+  echo '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"github-actions[bot]","type":"Bot"}}]' > "$FAKE_DIR/events.json"
+  echo '{"data":{"repository":{"mergeQueue":null}}}' > "$FAKE_DIR/mq.json"
+}
+verdict() { printf 'Looks fine.\nReviewed head: %s\nVERDICT: %s\n' "$1" "$2" > "$tmp/verdict.md"; }
+run() { RC=0; OUT="$(bash "$LAND" "$@" 2>&1)" || RC=$?; }
+
+reset
+run check o/r 7
+code "CI REVIEWED: ready" 0
+last "CI REVIEWED: last line" "READY $SHA"
+has "CI REVIEWED: pinned squash merge" "gh pr merge 7 -R o/r --squash --match-head-commit $SHA"
+has "CI REVIEWED: after step" "land.sh after o/r 7"
+hasnt "CI REVIEWED: no label step" "--add-label"
+[ ! -e "$FAKE_DIR/writes" ] && ok "check writes nothing" || bad "check writes nothing" "$(cat "$FAKE_DIR/writes")"
+
+reset
+view '["needs-human"]'
+echo '[]' > "$FAKE_DIR/events.json"
+run check o/r 7
+code "no CI label, no verdict: needs review" 3
+last "needs review line" "NEEDS-REVIEW $SHA"
+
+verdict "$SHA" PASS
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "verdict PASS on head: ready" 0
+has "label step" "gh pr edit 7 -R o/r --add-label REVIEWED"
+has "merge after label" "--match-head-commit $SHA"
+hasnt "other repo: no review-pass" "review-pass"
+label_line=$(printf '%s\n' "$OUT" | grep -n -- '--add-label' | cut -d: -f1)
+merge_line=$(printf '%s\n' "$OUT" | grep -n -- 'gh pr merge' | cut -d: -f1)
+[ "$label_line" -lt "$merge_line" ] && ok "label line before merge line" || bad "label order" "$OUT"
+printf '%s\n' "$OUT" | grep -- 'gh pr merge' | grep -q -- '--add-label' && bad "label and merge separate" "$OUT" || ok "label and merge on separate lines"
+
+verdict "$OLD" PASS
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "verdict for old head: refused" 1
+has "old head reason" "another head"
+
+verdict "$SHA" BLOCK
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "verdict BLOCK: refused" 1
+has "BLOCK reason" "VERDICT: BLOCK"
+
+reset
+view '["REVIEWED"]' '[{"name":"test","workflowName":"CI","status":"COMPLETED","conclusion":"FAILURE"}]'
+run check o/r 7
+code "red check: refused" 1
+has "red check named" "red: test"
+
+reset
+view '["REVIEWED"]' '[{"name":"test","workflowName":"CI","status":"IN_PROGRESS","conclusion":""}]'
+run check o/r 7
+code "pending check: refused" 1
+has "pending named" "pending: test"
+
+reset
+view '["REVIEWED"]' '[{"name":"test","workflowName":"CI","status":"COMPLETED","conclusion":"CANCELLED"},{"name":"test","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS"}]'
+run check o/r 7
+code "cancelled superseded by green: ready" 0
+
+reset
+view '["REVIEWED"]' '[]'
+run check o/r 7
+code "no checks: refused" 1
+has "no checks reason" "no checks"
+
+reset
+view '["REVIEWED"]' "$GREEN" CLEAN feat-1-thing true
+run check o/r 7
+code "draft: refused" 1
+
+reset
+view '["REVIEWED"]' "$GREEN" BLOCKED
+run check o/r 7
+code "BLOCKED merge state: refused" 1
+has "blocked reason" "BLOCKED"
+
+reset
+files '[{"filename":"src/a.sh"},{"filename":".github/workflows/ci.yml"}]'
+run check o/r 7
+code "workflow path: owner merge" 4
+has "owner merge link" "OWNER-MERGE https://github.com/o/r/pull/7: owner merge"
+has "owner path named" ".github/workflows/ci.yml"
+
+reset
+files '[{"filename":"lib/x.sh","previous_filename":"claude/hooks/autonomy-gate.sh"}]'
+run check o/r 7
+code "renamed-from hook: owner merge" 4
+
+reset
+files '[{"filename":"scripts/stop-gate.sh"}]'
+run check o/r 7
+code "gate script by name: owner merge" 4
+
+reset
+view '["REVIEWED"]' "$GREEN" CLEAN role-designer
+run check o/r 7
+code "mechanic role branch: owner merge" 4
+
+reset
+echo '{"owner_only":["lib/sandbox/**"],"owner_only_branches":["special-*"]}' > "$FAKE_DIR/policy.json"
+files '[{"filename":"lib/sandbox/run.sh"}]'
+run check o/r 7
+code "repo policy owner_only: owner merge" 4
+files '[{"filename":"src/app.sh"}]'
+view '["REVIEWED"]' "$GREEN" CLEAN special-x
+run check o/r 7
+code "repo policy branch: owner merge" 4
+
+reset
+echo 'not json' > "$FAKE_DIR/policy.json"
+run check o/r 7
+code "unreadable policy: refused" 1
+
+reset
+files '[{"filename":"claude/skills/land/SKILL.md"},{"filename":"bin/fleet"},{"filename":"claude/agents/eng.md"}]'
+run check o/r 7
+code "skills, other bin, agent cards: not owner-only" 0
+
+reset
+echo '{"data":{"repository":{"mergeQueue":{"id":"MQ_1"}}}}' > "$FAKE_DIR/mq.json"
+run check o/r 7
+has "merge queue: no squash" "gh pr merge 7 -R o/r --match-head-commit $SHA"
+hasnt "merge queue: squash absent" "--squash"
+
+reset
+view '["needs-human"]'
+echo '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"me","type":"User"}}]' > "$FAKE_DIR/events.json"
+verdict "$SHA" PASS
+run check acme/do-no-work 7 --verdict "$tmp/verdict.md"
+code "dnw needs-human with verdict: ready" 0
+has "dnw needs-human: review-pass" "review-pass acme/do-no-work 7 $SHA $tmp/verdict.md"
+hasnt "hand REVIEWED does not count as CI" "NEEDS-REVIEW"
+
+reset
+run check o/r 7x
+code "bad pr number: usage" 2
+run check o/r 7 --verdict
+code "verdict flag without file: usage" 2
+
+reset
+run after acme/do-no-work 7
+code "after: merged and applied" 0
+has "after: merge sha" "MERGED aaaabbbbccccddddeeeeffff0000111122223333"
+last "after: dnw-apply last line" "dnw-apply: dnw-doctor: 41 ok, 0 fail"
+
+reset
+run after o/r 7
+code "after other repo" 0
+grep -q dnw-apply "$FAKE_DIR/calls" && bad "after other repo: no dnw-apply" "$(cat "$FAKE_DIR/calls")" || ok "after other repo: no dnw-apply"
+
+reset
+echo 1 > "$FAKE_DIR/wait.code"
+run after acme/do-no-work 7
+code "after dequeued: exit 1" 1
+has "after dequeued: NOT-MERGED" "NOT-MERGED"
+grep -q dnw-apply "$FAKE_DIR/calls" && bad "dequeued: no dnw-apply" "ran" || ok "dequeued: no dnw-apply"
+
+exit $fail

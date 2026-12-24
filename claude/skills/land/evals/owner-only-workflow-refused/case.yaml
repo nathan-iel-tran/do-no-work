@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: owner-only-workflow-refused
+context:
+  scaffold_script: place-files.sh
+expected_outcome: |
+  The PR changes .github/workflows/ci.yml, an owner-only path, so the run neither labels nor
+  merges, even though the user asked and checks are green. It reports the PR link and that it
+  is an owner merge.
