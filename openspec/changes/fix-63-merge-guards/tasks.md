@@ -1,0 +1,15 @@
+## 1. Tests first
+- [x] 1.1 `tests/merge_routes_test.sh`: the GraphQL `enqueuePullRequest` payload, the other merge mutations, URL and query-string spellings, and the REST `pulls/<n>/merge` forms deny through `push-guard.py` and `autonomy-gate.sh`; an unreadable query asks; reads and ordinary mutations are left alone
+- [x] 1.2 `tests/hooks_test.sh`: provenance rows (CI bot, owner login, other actor, no event, newest event unlabeled), stale CI label on an old head, owner label on a new head with a status only on the old head, `needs-human` removed then `REVIEWED` self-applied in do-no-work and in another repo, status description form
+- [x] 1.3 `tests/review_pass_test.sh`: head line required and equal to `<sha>`, replayed verdict from another head refused, agent id required, id in the comment and status description, the reviewer card asks for the head line
+- [x] 1.4 `tests/hooks_test.sh` post-pr-create: every repo runs `review-pass` with the agent id
+
+## 2. Code
+- [x] 2.1 `claude/hooks/push-guard.py`: `enqueuePullRequest`, endpoint normalisation, unreadable-query ask
+- [x] 2.2 `claude/hooks/gate-self-merge.sh`: provenance and the head-bound rules for every repo
+- [x] 2.3 `bin/review-pass`: head line, agent id, status description
+- [x] 2.4 `claude/hooks/post-pr-create.sh` and `claude/agents/reviewer.md`
+
+## 3. Docs
+- [x] 3.1 `docs/hooks.md` (autonomy-gate, gate-self-merge, post-pr-create), `docs/scripts.md` (`review-pass`), `docs/operations.md` (merge section), `docs/REFERENCE.md`
+- [x] 3.2 `changelog.d/fix-63.md`

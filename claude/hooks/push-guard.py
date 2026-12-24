@@ -22,8 +22,14 @@ KNOWN = set("add am archive bisect blame branch bundle checkout cherry-pick clea
 CUR_SUBST = re.compile(r"\$\(\s*git\s+(branch\s+--show-current|rev-parse\s+--abbrev-ref\s+HEAD)\s*\)")
 API_PAT = [re.compile(p) for p in (r"/merges$", r"/pulls/[^/]+/merge$", r"/pulls/[^/]+/update-branch$",
                                    r"/branches/[^/]+/(rename|merge)", r"/protection|/rulesets")]
-GQL_DENY = re.compile(r"mergePullRequest|mergeBranch|enablePullRequestAutoMerge")
+GQL_DENY = re.compile(r"mergePullRequest|mergeBranch|enablePullRequestAutoMerge|enqueuePullRequest")
 GQL_ASK = re.compile(r"createCommitOnBranch|updateRef|deleteRef")
+GQL_OPAQUE = re.compile(r"\$\(|\$\{|`|(^|\s)query=\$")
+GQL_EP = re.compile(r"(api/)?graphql")
+
+
+def norm_ep(ep):
+    return re.sub(r"^https?://[^/]+/", "", ep.strip()).split("?", 1)[0].strip("/").lower()
 CUR = "__CUR__"
 
 
@@ -337,15 +343,18 @@ def do_gh(args, env, ctx, depth):
         return
     if not pos or pos[0] != "api":
         return
-    ep = (pos[1] if len(pos) > 1 else "").lstrip("/").lower()
+    ep = norm_ep(pos[1] if len(pos) > 1 else "")
     mut = (method.upper() != "GET") if method else bool(fields or inp)
-    if ep == "graphql":
+    if GQL_EP.fullmatch(ep):
         text = " ".join(args)
-        if GQL_DENY.search(text):
+        deny, ask = GQL_DENY.search(text), GQL_ASK.search(text)
+        if deny:
             ctx.add("MAIN", "gh api graphql merge mutation bypasses REVIEWED/CI gate")
-        elif GQL_ASK.search(text):
+        elif ask:
             ctx.add("ASK", "gh api graphql ref/commit mutation")
-        if ctx.less and (GQL_DENY.search(text) or GQL_ASK.search(text)):
+        elif inp or GQL_OPAQUE.search(text) or any(v.startswith("@") for v in fields.values()):
+            ctx.add("ASK", "gh api graphql query the hook cannot read (--input, @file or a shell expansion) could hold a merge mutation")
+        if ctx.less and (deny or ask):
             ctx.add("MERGE", "gh api graphql mutation")
         return
     if ctx.less and ("merge" in ep or (mut and re.search(r"/(contents|git/refs)", ep))):

@@ -19,6 +19,8 @@ Report only:
 
 Each finding: `file:line`, what is wrong, and a concrete failure scenario (input or sequence that breaks it). Drop style nits, taste, and anything you cannot tie to a failure scenario. Do not repeat what the diff already does correctly.
 
+When the prompt gives the head sha you are reviewing, write one line `Reviewed head: <that full 40-character sha, copied exactly>` just before the verdict. `review-pass` refuses a verdict without it, so a verdict cannot be reused on another head.
+
 End with exactly one line: `VERDICT: PASS` (no findings) or `VERDICT: BLOCK` (any finding).
 
 ## Re-review

@@ -249,7 +249,7 @@ Needs the `claude-notify` env file for DMs. Test: `tests/apply_test.sh`.
 
 ### `review-pass`
 
-Records an independent reviewer PASS on a PR's head commit so `gate-self-merge` can allow a do-no-work merge.
+Records an independent reviewer PASS on a PR's head commit so `gate-self-merge` can allow a merge of a PR whose `REVIEWED` label did not come from CI.
 
 | When it runs | By hand, after an independent reviewer agent passes the final head |
 |---|---|
@@ -259,10 +259,11 @@ Records an independent reviewer PASS on a PR's head commit so `gate-self-merge` 
 <details>
 <summary>Details and examples</summary>
 
-- `review-pass <owner/repo> <pr> <sha> <verdict-file>`; `<sha>` is the full 40-character head.
-- Refuses (exit 1, posts nothing) unless the file's last line starting `VERDICT` is exactly `VERDICT: PASS` and `<sha>` is the PR's current head. Bad usage or a failed `gh` call exits 2.
-- Posts the verdict file as a PR comment, then a `success` commit status `independent-review` on `<sha>`. It never posts a failure; a missing status means unreviewed.
-- Merge afterwards: add `REVIEWED`, then `gh pr merge <pr> -R <repo> --squash --match-head-commit <sha>`; the gate asks without `--match-head-commit`. The status is accepted only when your own `gh` login created it, and `autonomy-gate` asks on a hand-posted `gh api .../statuses/` write (a tripwire, not a boundary). See [Operations](operations.md).
+- `review-pass <owner/repo> <pr> <sha> <verdict-file> <reviewer-agent-id>`; `<sha>` is the full 40-character head and the id is the one the Agent tool returned for the reviewer (6 to 64 letters, digits, `_` or `-`).
+- Refuses (exit 1, posts nothing) unless the file's last line starting `VERDICT` is exactly `VERDICT: PASS`, the file's last line starting `Reviewed head` is exactly `Reviewed head: <sha>` (the `reviewer` card writes it from the sha in its prompt), and `<sha>` is the PR's current head. A verdict written for another head therefore cannot be reused. Bad usage, a bad id or a failed `gh` call exits 2.
+- Posts the verdict file as a PR comment whose first line names the head and the id, then a `success` commit status `independent-review` on `<sha>` with the description `independent reviewer PASS on <first 12 of sha> by <id>`. It never posts a failure; a missing status means unreviewed.
+- What it cannot prove: that a reviewer ran. The id and the head line are text the caller supplies, and the status is created by the login the gate trusts, which is the session's own. They leave a record to check afterwards (the id against the session's subagent transcripts) and stop a real verdict from being reused on another head.
+- Merge afterwards: add `REVIEWED`, then `gh pr merge <pr> -R <repo> --squash --match-head-commit <sha>`; the gate asks without `--match-head-commit`. The status is accepted only when your own `gh` login created it and its description has the id, and `autonomy-gate` asks on a hand-posted `gh api .../statuses/` write (a tripwire, not a boundary). See [Operations](operations.md).
 
 Test: `tests/review_pass_test.sh`.
 

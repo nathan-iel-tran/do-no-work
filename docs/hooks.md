@@ -87,6 +87,8 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 | Write to `~/.claude/hooks/` or this repo's `claude/hooks/` | ask |
 | `gh api` write to a `statuses/` path (`-f`, `-F`, `-X`, `--input`), only when nothing above denies | ask (rule `status-write`) |
 | Push or merge to `main`/`master`, including `git update-ref` | deny at every level |
+| A merge by another route than `gh pr merge`: `gh api graphql` naming `mergePullRequest`, `mergeBranch`, `enablePullRequestAutoMerge` or `enqueuePullRequest`, or a mutating `gh api` call to `pulls/<n>/merge`, `merges` or `pulls/<n>/update-branch` (the endpoint is read without scheme, host, query string and trailing slash) | deny at every level |
+| `gh api graphql` with a query the hook cannot read: `--input`, a `-f`/`-F` value starting `@`, `$(`, `${`, a backtick, or `query=$...` | ask |
 | Git hook bypass: `--no-verify` and its abbreviations, `commit -n`, `core.hooksPath` by any spelling, `SKIP=`/`HUSKY=` before a git command | deny at every level |
 | Any push or merge while the dial is `less` | deny |
 | Missing `jq` or `python3` | ask |
@@ -121,7 +123,7 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 
 ### `gate-self-merge`
 
-Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is green (and, for a `needs-human` do-no-work PR, an independent review bound to its head).
+Lets `gh pr merge` through only when the PR has `REVIEWED`, every check is green, and the label came from CI for this head or the head has an independent review.
 
 | When it runs | PreToolUse on Bash, filtered to `gh pr` by the settings `if`; the script itself acts only on `gh pr merge` |
 |---|---|
@@ -134,7 +136,13 @@ Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is gr
 - Reads the PR's labels and the latest run of each check.
 - Allows only when `REVIEWED` is present, there is at least one check, and none failed or are pending. Everything else asks.
 - A `cancelled` check is ignored only when a later run (higher run id from the details URL) of the same workflow name lists every job `success` or `skipped` and `gh api repos/<repo>/actions/runs/<id>` confirms it is `completed` with conclusion `success`, the same `workflow_id` as the cancelled check's run and `head_sha` equal to the PR head (the rollup omits jobs not yet created, and workflow names are not unique). The API is called only when a cancelled check exists; any failure keeps the check failing. This covers a PR body edit that restarts `claude-review` and cancels the old run, whose job names a renamed matrix job never replaces. A cancelled check with no such run, no workflow name or no run id still asks; `failure`, `timed_out`, `action_required` and pending always ask.
-- For `nathan-iel-tran/do-no-work` only, a PR with the `needs-human` label needs more, on top of `REVIEWED` and green checks (a red check always asks): the PR is named by a literal number; the merge segment has exactly one `--match-head-commit <full head sha>` and no `--auto`; and the newest `independent-review` status on the head is `success` and was created by the user `gh api user` returns (a bot or app never counts). Without those it asks. A PR without `needs-human`, and every other repo, keep the plain rule. `-R` is read from the `gh pr merge` segment only. `gh pr -R o/r merge 5` (flags before `merge`) is gated like `gh pr merge`. [`review-pass`](scripts.md#review-pass) posts the status.
+- In every repo, once labels and checks pass, it reads who applied the newest `REVIEWED` label event (`gh api repos/<repo>/issues/<n>/events`). The owner's login cannot be told from a session's `gh`, so the label alone proves nothing unless CI applied it.
+  - `github-actions[bot]` (type `Bot`), on a PR without `needs-human`, with the event created at or after the earliest check start on the head: allow. The bot's label from before the head moved, and a bot label on a `needs-human` PR, fall to the next rule.
+  - Your own login, or the bot as above: the PR is named by a literal number; the merge segment has exactly one `--match-head-commit <full head sha>` and no `--auto`; and the newest `independent-review` status on the head is `success`, was created by the user `gh api user` returns (a bot or app never counts), and its description is `independent reviewer PASS on <first 12 of the head> by <reviewer id>`. Without those it asks.
+  - Any other actor, no `REVIEWED` label event, a newest event that is an unlabel, or a failed or unreadable events call: ask.
+  - It reads history, not the labels now on the PR, so removing `needs-human` and adding `REVIEWED` yourself gains nothing.
+  - A red check always asks. `-R` is read from the `gh pr merge` segment only. `gh pr -R o/r merge 5` (flags before `merge`) is gated like `gh pr merge`. [`review-pass`](scripts.md#review-pass) posts the status. A PR the owner labels by hand (a fork or Dependabot PR, which `claude-review` skips) asks in a session unless `review-pass` ran: merge it yourself or approve the prompt.
+  - It does not prove the CI bot is `claude-review`: any workflow in the repo using `GITHUB_TOKEN` writes the same actor.
 - The script also exits early for other commands. It ignores `gh pr merge` that only appears inside a data heredoc body.
 - It does not check the merge method. Squash comes from the review prompt and repo settings.
 - No env vars. Needs `gh` and `jq`.
@@ -570,7 +578,7 @@ The repo comes from the PR URL, not the hook cwd. Local workflows are used when 
 **Otherwise:**
 
 - Spawn one independent reviewer agent on the final head.
-- On `VERDICT: PASS` with every check green, save the verdict to a file. In do-no-work, run `review-pass <owner/repo> <N> <head> <verdict-file>` to post the `independent-review` status the gate needs.
+- On `VERDICT: PASS` with every check green, save the verdict to a file; it must carry the reviewer's line `Reviewed head: <head>`. In any repo, run `review-pass <owner/repo> <N> <head> <verdict-file> <reviewer-agent-id>` (the id the Agent tool returned) to post the `independent-review` status the gate needs.
 - Then add `REVIEWED` with `gh pr edit <N>` in one call.
 - Then merge in a separate call with `gh pr merge <N> --squash --match-head-commit <head>`.
 - Never merge red, pending or BLOCKed. A push after the review needs a re-review. Implementation agents never label or merge.

@@ -1,0 +1,85 @@
+#!/bin/bash
+set -uo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HOOKS="$REPO/claude/hooks"
+fail=0
+tmp="$(mktemp -d)"
+export HOME="$tmp/home"
+export CLAUDE_GUARD_LOG=/dev/null
+mkdir -p "$HOME/.claude"
+echo full > "$HOME/.claude/autonomy-level"
+
+guard_kind() { jq -nc --arg c "$1" --arg d "$tmp" '{tool_input:{command:$c},cwd:$d}' | python3 "$HOOKS/push-guard.py" | cut -f1; }
+gate_decision() {
+  local got
+  got=$(jq -nc --arg c "$1" --arg d "$tmp" '{tool_input:{command:$c},cwd:$d}' | bash "$HOOKS/autonomy-gate.sh" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecision // empty')
+  echo "${got:-none}"
+}
+
+route() {
+  local name=$1 want_guard=$2 want_gate=$3 cmd=$4 g d
+  g=$(guard_kind "$cmd")
+  d=$(gate_decision "$cmd")
+  if [ "$g" = "$want_guard" ] && [ "$d" = "$want_gate" ]; then echo "ok   [$name] push-guard $g, autonomy-gate $d"; else echo "FAIL [$name] push-guard $g (want $want_guard), autonomy-gate $d (want $want_gate)"; fail=1; fi
+}
+deny() { route "$1" MAIN deny "$2"; }
+ask() { route "$1" ASK ask "$2"; }
+left_alone() { route "$1" OK none "$2"; }
+
+ENQ='mutation { enqueuePullRequest(input: {pullRequestId: "PR_kwDOabc"}) { clientMutationId } }'
+MERGE='mutation { mergePullRequest(input: {pullRequestId: "PR_kwDOabc", expectedHeadOid: "abc"}) { clientMutationId } }'
+BRANCH='mutation { mergeBranch(input: {repositoryId: "R_x", base: "main", head: "x"}) { clientMutationId } }'
+AUTO='mutation { enablePullRequestAutoMerge(input: {pullRequestId: "PR_kwDOabc"}) { clientMutationId } }'
+ENQ_VARS='mutation($id: ID!) { enqueuePullRequest(input: {pullRequestId: $id}) { clientMutationId } }'
+
+echo "-- GraphQL merge mutations"
+deny enqueue-payload "gh api graphql -f query='$ENQ'"
+deny enqueue-with-variables "gh api graphql -f query='$ENQ_VARS' -f id=PR_kwDOabc"
+deny enqueue-raw-field "gh api graphql --raw-field query='$ENQ'"
+deny enqueue-slash-graphql "gh api /graphql -f query='$ENQ'"
+deny enqueue-full-url "gh api https://api.github.com/graphql -f query='$ENQ'"
+deny enqueue-query-string "gh api 'graphql?x=1' -f query='$ENQ'"
+deny enqueue-after-cd "cd /tmp && gh api graphql -f query='$ENQ'"
+deny enqueue-in-bash-c "bash -c 'gh api graphql -f query=\"$ENQ_VARS\" -f id=PR_x'"
+deny enqueue-with-env "GH_TOKEN=x gh api graphql -f query='$ENQ'"
+deny merge-pull-request "gh api graphql -f query='$MERGE'"
+deny merge-pull-request-full-url "gh api https://api.github.com/graphql -f query='$MERGE'"
+deny merge-branch "gh api graphql -f query='$BRANCH'"
+deny enable-auto-merge "gh api graphql -f query='$AUTO'"
+
+echo "-- REST merge"
+deny rest-put-merge "gh api -X PUT repos/o/r/pulls/5/merge -f merge_method=squash"
+deny rest-put-merge-method-flag "gh api --method PUT repos/o/r/pulls/5/merge"
+deny rest-put-merge-method-eq "gh api --method=PUT repos/o/r/pulls/5/merge"
+deny rest-put-merge-lowercase "gh api -X put repos/o/r/pulls/5/merge"
+deny rest-put-merge-query-string "gh api -X PUT 'repos/o/r/pulls/5/merge?merge_method=squash'"
+deny rest-put-merge-trailing-slash "gh api -X PUT repos/o/r/pulls/5/merge/"
+deny rest-put-merge-full-url "gh api -X PUT https://api.github.com/repos/o/r/pulls/5/merge"
+deny rest-put-merge-leading-slash "gh api -X PUT /repos/o/r/pulls/5/merge"
+deny rest-merge-by-field-only "gh api repos/o/r/pulls/5/merge -f merge_method=squash"
+deny rest-branch-merge "gh api repos/o/r/merges -f base=main -f head=x"
+deny rest-update-branch "gh api -X PUT 'repos/o/r/pulls/5/update-branch?x=1'"
+
+echo "-- a query the hook cannot read asks"
+ask graphql-input-file "gh api graphql --input q.json"
+ask graphql-input-eq "gh api graphql --input=q.json"
+ask graphql-input-heredoc $'gh api graphql --input - <<\'EOF\'\n{"query":"mutation { enqueuePullRequest(input: {pullRequestId: \\"PR_x\\"}) { clientMutationId } }"}\nEOF'
+ask graphql-field-from-file "gh api graphql -F query=@q.graphql"
+ask graphql-field-from-stdin "gh api graphql -F query=@-"
+ask graphql-command-substitution "gh api graphql -f query=\"\$(cat q.graphql)\""
+ask graphql-backtick "gh api graphql -f query=\"\`cat q.graphql\`\""
+ask graphql-brace-expansion "gh api graphql -f query=\"\${Q}\""
+ask graphql-query-is-a-variable "gh api graphql -f query=\"\$Q\""
+ask graphql-full-url-input "gh api https://api.github.com/graphql --input q.json"
+
+echo "-- reads and unrelated calls are left alone"
+left_alone graphql-read-with-variable "gh api graphql -f query='query(\$n: Int!) { viewer { login } }' -F n=1"
+left_alone graphql-read-plain "gh api graphql -f query='query { viewer { login } }'"
+left_alone graphql-other-mutation "gh api graphql -f query='mutation { addComment(input: {subjectId: \"x\", body: \"y\"}) { clientMutationId } }'"
+left_alone rest-merge-state-read "gh api repos/o/r/pulls/5/merge"
+left_alone rest-merge-state-read-query "gh api 'repos/o/r/pulls/5/merge?x=1'"
+left_alone rest-pull-read "gh api repos/o/r/pulls/5"
+left_alone rest-pull-edit "gh api repos/o/r/pulls/5 -f title=x"
+left_alone pr-merge-left-to-the-gate "gh pr merge 5 --squash"
+
+exit $fail

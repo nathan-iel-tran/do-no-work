@@ -1,21 +1,25 @@
 #!/bin/bash
 # Record an independent reviewer PASS on a PR's head commit.
 #
-# Usage: review-pass <owner/repo> <pr> <sha> <verdict-file>
+# Usage: review-pass <owner/repo> <pr> <sha> <verdict-file> <reviewer-agent-id>
 #
 # Posts the verdict file as a PR comment and a success commit status `independent-review` on <sha>.
-# Refuses unless the file's last VERDICT line is PASS and <sha> is the PR's current head.
+# Refuses unless the file's last VERDICT line is PASS, its last `Reviewed head: <sha>` line names <sha>,
+# and <sha> is the PR's current head. The reviewer agent id and the head go into the comment and the
+# status description. That records who is accountable; it does not prove a reviewer ran, because the id
+# and the head line are text the caller supplies.
 # Never posts a failure: a missing status means unreviewed. Exit 1 refused, 2 usage or gh error.
 set -uo pipefail
 
 die() { echo "review-pass: $*" >&2; exit "${2:-2}"; }
 
 parse_args() {
-  [ $# -eq 4 ] || die "usage: review-pass <owner/repo> <pr> <sha> <verdict-file>"
-  REPO=$1 PR=$2 SHA=$3 FILE=$4
+  [ $# -eq 5 ] || die "usage: review-pass <owner/repo> <pr> <sha> <verdict-file> <reviewer-agent-id>"
+  REPO=$1 PR=$2 SHA=$3 FILE=$4 AGENT=$5
   [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "bad repo: $REPO"
   [[ "$PR" =~ ^[0-9]+$ ]] || die "bad PR number: $PR"
   [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "sha must be the full 40 hex characters"
+  [[ "$AGENT" =~ ^[A-Za-z0-9_-]{6,64}$ ]] || die "bad reviewer agent id: use the id the Agent tool returned (6 to 64 letters, digits, _ or -)"
   [ -r "$FILE" ] || die "cannot read verdict file: $FILE"
 }
 
@@ -23,10 +27,20 @@ last_verdict() {
   grep -E '^[[:space:]]*VERDICT([: ]|$)' "$FILE" | tail -n 1
 }
 
+last_head_line() {
+  grep -E '^[[:space:]]*Reviewed head([: ]|$)' "$FILE" | tail -n 1
+}
+
 require_pass() {
   local v
   v=$(last_verdict)
   [ "$v" = "VERDICT: PASS" ] || die "last verdict line is '${v:-missing}', not exactly 'VERDICT: PASS': nothing posted" 1
+}
+
+require_reviewed_head() {
+  local l
+  l=$(last_head_line)
+  [ "$l" = "Reviewed head: $SHA" ] || die "last 'Reviewed head' line is '${l:-missing}', not exactly 'Reviewed head: $SHA': the verdict was not written for this head, nothing posted" 1
 }
 
 require_head() {
@@ -36,22 +50,23 @@ require_head() {
 }
 
 post_comment() {
-  { printf 'Independent review PASS on %s\n\n' "${SHA:0:12}"; cat "$FILE"; } |
+  { printf 'Independent review PASS on %s by reviewer %s\n\n' "${SHA:0:12}" "$AGENT"; cat "$FILE"; } |
     gh pr comment "$PR" -R "$REPO" --body-file - >/dev/null || die "could not comment on $REPO#$PR"
 }
 
 post_status() {
   gh api "repos/$REPO/statuses/$SHA" -f state=success -f context=independent-review \
-    -f description="independent reviewer PASS on ${SHA:0:12}" >/dev/null || die "could not post the status on $SHA"
+    -f description="independent reviewer PASS on ${SHA:0:12} by $AGENT" >/dev/null || die "could not post the status on $SHA"
 }
 
 main() {
   parse_args "$@"
   require_pass
+  require_reviewed_head
   require_head
   post_comment
   post_status
-  echo "independent-review success on $REPO@${SHA:0:12} (#$PR)"
+  echo "independent-review success on $REPO@${SHA:0:12} (#$PR) by reviewer $AGENT"
 }
 
 main "$@"
