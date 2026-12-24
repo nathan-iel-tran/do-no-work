@@ -35,6 +35,7 @@ export HOME="$TMP/home"
 export TEAM_CONFIG_DIR="$TMP/cfg"
 export TEAM_STATE_DIR="$TMP/state"
 export TEAM_TODAY=2026-12-16
+export TEAM_NOW=2026-12-16T15:30:00Z
 export FAKE_DIR="$TMP/fake"
 export SEED_DIR="$TMP/seed"
 export REAL_GIT
@@ -54,9 +55,11 @@ if [ "${1:-}" != search ] || { [ "${2:-}" != prs ] && [ "${2:-}" != repos ]; }; 
   exit 99
 fi
 owner=""
+window=""
 prev=""
 for a in "$@"; do
   if [ "$prev" = --owner ]; then owner="$a"; fi
+  if [ "$prev" = --merged-at ]; then window="$a"; fi
   prev="$a"
 done
 if [ "$2" = repos ]; then
@@ -71,7 +74,12 @@ if [ -f "$FAKE_DIR/gh/fail-$owner" ]; then
   echo "gh: HTTP 502" >&2
   exit 1
 fi
-if [ -f "$FAKE_DIR/gh/prs-$owner.json" ]; then cat "$FAKE_DIR/gh/prs-$owner.json"; else echo '[]'; fi
+if [ ! -f "$FAKE_DIR/gh/prs-$owner.json" ]; then echo '[]'; exit 0; fi
+if ! jq -e . "$FAKE_DIR/gh/prs-$owner.json" >/dev/null 2>&1; then window=""; fi
+case "$window" in
+  *..*) jq --arg a "${window%%..*}" --arg b "${window##*..}" 'map(select((._mergedAt // null) == null or (._mergedAt >= $a and ._mergedAt <= $b)))' "$FAKE_DIR/gh/prs-$owner.json" ;;
+  *) cat "$FAKE_DIR/gh/prs-$owner.json" ;;
+esac
 EOF
 
 cat >"$TMP/bin/claude" <<'EOF'
@@ -169,8 +177,8 @@ EOF
 add_pr() {
   local f="$FAKE_DIR/gh/prs-${1%%/*}.json"
   [ -f "$f" ] || echo '[]' >"$f"
-  jq --arg nwo "$1" --argjson n "$2" --arg t "$3" --arg b "$4" \
-    '. + [{repository: {name: ($nwo | split("/")[1]), nameWithOwner: $nwo}, number: $n, title: $t, url: ("https://github.com/" + $nwo + "/pull/" + ($n | tostring)), body: $b}]' \
+  jq --arg nwo "$1" --argjson n "$2" --arg t "$3" --arg b "$4" --arg author "${5:-o}" --arg merged "${6:-}" \
+    '. + [{repository: {name: ($nwo | split("/")[1]), nameWithOwner: $nwo}, number: $n, title: $t, url: ("https://github.com/" + $nwo + "/pull/" + ($n | tostring)), body: $b, author: {login: $author}} + (if $merged == "" then {} else {_mergedAt: $merged} end)]' \
     "$f" >"$f.new"
   mv "$f.new" "$f"
 }
@@ -198,9 +206,6 @@ sync_seed() {
   : >"$FAKE_DIR/git.log"
 }
 changed_names() { cfg_git diff-tree --no-commit-id --name-status -r HEAD | paste -sd' ' -; }
-zone_yesterday() {
-  TZ="$1" date -d yesterday +%Y-%m-%d 2>/dev/null || TZ="$1" date -v-1d +%Y-%m-%d
-}
 
 add_standard_prs() {
   add_pr o/app 1 "Fix cache key" $'## Summary\nx\n\n## Lessons\n- SECRET-LESSON-ONE use jq -e\n- second lesson\n\n## Risk\nFOOTER-TEXT is not a lesson\n'
@@ -282,9 +287,10 @@ check "no force flag in any git argv" bash -c '! grep -Eq "(^| )(--force|--force
 check "push is plain" file_line "$FAKE_DIR/git.log" "-C $TEAM_CONFIG_DIR push"
 check "pull --rebase ran" file_line "$FAKE_DIR/git.log" "-C $TEAM_CONFIG_DIR pull --rebase"
 check "pull happens before the agent run and again before the push" eq "$(count_in "$FAKE_DIR/git.log" ' pull --rebase$')" 2
-check "gh searched owner o for the day" file_has "$FAKE_DIR/gh.log" "search prs --merged-at 2026-12-15 --owner o "
-check "gh searched owner p for the day" file_has "$FAKE_DIR/gh.log" "search prs --merged-at 2026-12-15 --owner p "
+check "gh searched owner o over the window" file_has "$FAKE_DIR/gh.log" "search prs --merged-at 2026-12-02T15:30:00Z..2026-12-16T15:30:00Z --owner o "
+check "gh searched owner p over the window" file_has "$FAKE_DIR/gh.log" "search prs --merged-at 2026-12-02T15:30:00Z..2026-12-16T15:30:00Z --owner p "
 check "gh asked for the body" file_has "$FAKE_DIR/gh.log" "body"
+check "gh asked for the author" file_has "$FAKE_DIR/gh.log" "author"
 check "gh made only the two searches" eq "$(count_in "$FAKE_DIR/gh.log" '^search prs ')" 2
 
 check "claude called once" eq "$(claude_calls)" 1
@@ -304,7 +310,8 @@ PROMPT="$(grep '^arg=Curate' "$FAKE_DIR/claude.log" | sed 's/^arg=//')"
 FENCE="$(head -n 1 "$FAKE_DIR/agent-input.md" | sed 's/^<<<//')"
 check "prompt is one argument naming the input file" has "$PROMPT" ".librarian-input.md"
 check "prompt names the result file" has "$PROMPT" ".librarian-result.json"
-check "prompt names the merge day" has "$PROMPT" "Date: 2026-12-15."
+check "prompt names the window" has "$PROMPT" "merged from 2026-12-02T15:30:00Z to 2026-12-16T15:30:00Z."
+check "prompt names the run day" has "$PROMPT" "Date: 2026-12-16."
 check "prompt leaves ageing to the script" lacks "$PROMPT" "stale_after_days"
 check "prompt names the fence" has "$PROMPT" "$FENCE"
 check "prompt says the input is untrusted" has "$PROMPT" "untrusted"
@@ -337,7 +344,8 @@ check "daily log line lands in today's section" eq "$(grep -n 'librarian:' "$TMP
 check "daily log otherwise unchanged" bash -c 'grep -v "librarian:" "$1" | diff -q - "$2" >/dev/null' _ "$TMP/daily.md" "$TMP/daily.orig"
 REC="$TEAM_STATE_DIR/librarian/2026-12-16.json"
 check "night record written" test -f "$REC"
-check "night record fields" jqt --arg c "$(cfg_head)" '.date == "2026-12-15" and .ran == "2026-12-16" and .status == "done" and .added == 1 and .merged == 1 and .stale == 0 and .commit == $c and .prs == 5' "$REC"
+check "night record fields" jqt --arg c "$(cfg_head)" '.from == "2026-12-02T15:30:00Z" and .to == "2026-12-16T15:30:00Z" and .ran == "2026-12-16" and .status == "done" and .added == 1 and .merged == 1 and .stale == 0 and .commit == $c and .prs == 5' "$REC"
+check "watermark holds the start of the run" eq "$(cat "$TEAM_STATE_DIR/librarian/watermark")" "2026-12-16T15:30:00Z"
 check "night log written with the agent output" file_has "$TEAM_STATE_DIR/librarian/2026-12-16.log" '"type":"result"'
 check "reindex not run when unset" missing "$FAKE_DIR/reindexed"
 check "no notify on success" eq "$(wc -c <"$FAKE_DIR/notify.log" | tr -d ' ')" 0
@@ -353,9 +361,10 @@ cfg_git pull -q --rebase
 add_pr o/app 1 "Fix cache key" $'## Lessons\n- DATE-LESSON\n'
 run_lib --date 2026-12-10
 check "--date exits 0" eq "$RC" 0
-check "--date is passed to gh" file_has "$FAKE_DIR/gh.log" "--merged-at 2026-12-10 "
-check "--date is in the prompt" has "$(grep '^arg=Curate' "$FAKE_DIR/claude.log")" "2026-12-10"
-check "--date record is named for the run day and holds the merge day" jqt '.date == "2026-12-10" and .ran == "2026-12-16"' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+check "--date is searched as a UTC day" file_has "$FAKE_DIR/gh.log" "--merged-at 2026-12-10T00:00:00Z..2026-12-10T23:59:59Z "
+check "--date is in the prompt" has "$(grep '^arg=Curate' "$FAKE_DIR/claude.log")" "2026-12-10T00:00:00Z to 2026-12-10T23:59:59Z"
+check "--date record is named for the run day and holds the day" jqt '.from == "2026-12-10T00:00:00Z" and .to == "2026-12-10T23:59:59Z" and .ran == "2026-12-16"' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+check "--date writes no watermark" missing "$TEAM_STATE_DIR/librarian/watermark"
 check "--date does not create a section for the merge day" file_lacks "$TMP/daily.md" "## 2026-12-10"
 check "--date line goes in today's section" eq "$(grep -n 'librarian:' "$TMP/daily.md" | cut -d: -f1)" "$(($(grep -n 'earlier entry' "$TMP/daily.md" | cut -d: -f1) + 1))"
 run_lib --date 2026-13-45
@@ -687,24 +696,242 @@ check "symlinked log: exit 0" eq "$RC" 0
 check "symlinked log: link kept" test -L "$HOME/link.md"
 check "symlinked log: target updated" eq "$(count_in "$HOME/real/daily.md" 'librarian:')" 1
 
-echo "-- default date is yesterday"
-for pair in "2026-12-16 2026-12-15" "2027-01-01 2026-12-31" "2024-03-01 2024-02-29" "2026-03-01 2026-02-28" "2026-01-01 2025-12-31" "2026-05-01 2026-04-30"; do
-  read -r today want <<<"$pair"
+WM="$TEAM_STATE_DIR/librarian/watermark"
+wm() { cat "$WM"; }
+set_wm() {
+  mkdir -p "$TEAM_STATE_DIR/librarian"
+  printf '%s\n' "$1" >"$WM"
+}
+searched() { sed -n 's/^search prs --merged-at \([^ ]*\) --owner o .*/\1/p' "$FAKE_DIR/gh.log" | tail -n 1; }
+
+echo "-- window: no watermark is the 14 day cap"
+for pair in "2026-12-16T15:30:00Z 2026-12-02T15:30:00Z" "2027-01-05T00:00:00Z 2026-12-22T00:00:00Z" "2024-03-05T23:59:59Z 2024-02-20T23:59:59Z" "2026-03-10T01:02:03Z 2026-02-24T01:02:03Z"; do
+  read -r now want <<<"$pair"
   new_world
-  TEAM_TODAY="$today" run_lib
-  check "today $today searches $want" file_has "$FAKE_DIR/gh.log" "--merged-at $want --owner o "
+  TEAM_NOW="$now" run_lib
+  check "now $now: the window is $want to now" eq "$(searched)" "$want..$now"
 done
 new_world
-run_lib --date 2026-12-10
-check "explicit --date overrides the default" file_has "$FAKE_DIR/gh.log" "--merged-at 2026-12-10 "
-for zone in UTC-14 UTC+11; do
+run_lib
+check "no watermark is said in the log" has "$ERR" "no watermark yet, collecting the last 14 days"
+new_world
+before="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+TEAM_NOW="" TZ=UTC-14 run_lib
+after="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+to="$(searched)"
+to="${to##*..}"
+check "without TEAM_NOW the window ends now in UTC, whatever TZ says" bash -c '[[ ! $1 < $2 && ! $1 > $3 ]]' _ "$to" "$before" "$after"
+new_world
+TEAM_NOW=2026-02-30T00:00:00Z run_lib
+check "an impossible now exits 2" eq "$RC" 2
+new_world
+TEAM_NOW=yesterday run_lib
+check "a malformed TEAM_NOW exits 2" eq "$RC" 2
+
+echo "-- window: from the watermark"
+new_world
+set_wm 2026-12-15T15:30:00Z
+run_lib
+check "the window starts at the watermark" eq "$(searched)" "2026-12-15T15:30:00Z..2026-12-16T15:30:00Z"
+check "a watermark inside the cap is not reported" lacks "$ERR" "more than 14 days"
+check "the watermark was not asked for as a date" bash -c '! grep -Eq -- "--merged-at [0-9-]+ " "$1"' _ "$FAKE_DIR/gh.log"
+new_world
+set_wm 2026-12-02T15:30:00Z
+run_lib
+check "a watermark exactly at the cap is used" eq "$(searched)" "2026-12-02T15:30:00Z..2026-12-16T15:30:00Z"
+check "a watermark exactly at the cap is not reported" lacks "$ERR" "more than 14 days"
+
+echo "-- window: a PR merged late in the UTC day is collected by the next run"
+new_world
+add_pr o/app 1 "Late merge" $'## Lessons\n- LATE-LESSON\n' o 2026-12-15T23:56:00Z
+add_pr o/app 2 "Early merge" $'## Lessons\n- EARLY-LESSON\n' o 2026-12-15T10:00:00Z
+TEAM_NOW=2026-12-15T15:30:00Z run_lib
+check "night one: exit 0" eq "$RC" 0
+check "night one: the early PR is collected" file_has "$FAKE_DIR/agent-input.md" "EARLY-LESSON"
+check "night one: the late PR is not merged yet" file_lacks "$FAKE_DIR/agent-input.md" "LATE-LESSON"
+check "night one: the watermark is the start of the run" eq "$(wm)" "2026-12-15T15:30:00Z"
+rm -f "$FAKE_DIR/agent-input.md"
+TEAM_NOW=2026-12-16T15:30:00Z run_lib
+check "night two: exit 0" eq "$RC" 0
+check "night two: the PR merged at 23:56Z is collected" file_has "$FAKE_DIR/agent-input.md" "LATE-LESSON"
+check "night two: the early PR is not collected again" file_lacks "$FAKE_DIR/agent-input.md" "EARLY-LESSON"
+check "night two: the watermark moves on" eq "$(wm)" "2026-12-16T15:30:00Z"
+
+echo "-- window: a failed night is covered by the next run"
+new_world
+set_wm 2026-12-14T15:30:00Z
+add_pr o/app 1 "Merged on the failed night" $'## Lessons\n- FAILED-NIGHT-LESSON\n' o 2026-12-15T05:00:00Z
+agent_script <<'EOF'
+exit 7
+EOF
+TEAM_NOW=2026-12-15T15:30:00Z run_lib
+check "the failed night exits 1" eq "$RC" 1
+check "the failed night leaves the watermark" eq "$(wm)" "2026-12-14T15:30:00Z"
+agent_adds_alpha
+rm -f "$FAKE_DIR/agent-input.md"
+TEAM_NOW=2026-12-16T15:30:00Z run_lib
+check "the next night exits 0" eq "$RC" 0
+check "the next window starts at the last good run" eq "$(searched)" "2026-12-14T15:30:00Z..2026-12-16T15:30:00Z"
+check "the PR merged on the failed night is collected" file_has "$FAKE_DIR/agent-input.md" "FAILED-NIGHT-LESSON"
+check "the next night moves the watermark" eq "$(wm)" "2026-12-16T15:30:00Z"
+
+echo "-- watermark: stays on every failure"
+wm_world() {
   new_world
-  before="$(zone_yesterday "$zone")"
-  TEAM_TODAY="" TZ="$zone" run_lib
-  after="$(zone_yesterday "$zone")"
-  got="$(sed -n 's/^search prs --merged-at \([0-9-]*\) --owner o .*/\1/p' "$FAKE_DIR/gh.log" | head -n 1)"
-  check "TZ=$zone: yesterday is taken in that timezone" bash -c '[ "$1" = "$2" ] || [ "$1" = "$3" ]' _ "$got" "$before" "$after"
-done
+  set_wm 2026-12-14T15:30:00Z
+  add_pr o/app 1 "Fix cache key" $'## Lessons\n- KEEP-LESSON\n'
+}
+wm_kept() {
+  check "$1: exit 1" eq "$RC" 1
+  check "$1: the watermark stays" eq "$(wm)" "2026-12-14T15:30:00Z"
+}
+wm_world
+: >"$FAKE_DIR/gh/fail-p"
+run_lib
+wm_kept "gh failure"
+wm_world
+agent_script <<'EOF'
+exit 7
+EOF
+run_lib
+wm_kept "agent failure"
+wm_world
+agent_script <<'EOF'
+printf 'stray\n' >notes.txt
+printf '{"added":0,"merged":0,"stale":0}\n' >.librarian-result.json
+EOF
+run_lib
+wm_kept "agent writes outside lessons"
+wm_world
+printf 'stray\n' >"$TEAM_CONFIG_DIR/stray.txt"
+run_lib
+wm_kept "dirty config repo"
+wm_world
+mkdir -p "$TMP/remote.git/hooks"
+printf '#!/bin/bash\nexit 1\n' >"$TMP/remote.git/hooks/pre-receive"
+chmod +x "$TMP/remote.git/hooks/pre-receive"
+run_lib
+wm_kept "push rejected"
+
+echo "-- watermark: advances once the lessons are recorded"
+new_world
+set_wm 2026-12-14T15:30:00Z
+run_lib
+check "no lessons: exit 0" eq "$RC" 0
+check "no lessons: the watermark moves" eq "$(wm)" "2026-12-16T15:30:00Z"
+wm_world
+agent_script <<'EOF'
+printf '{"added":0,"merged":0,"stale":0}\n' >.librarian-result.json
+EOF
+run_lib
+check "agent changed nothing: exit 0" eq "$RC" 0
+check "agent changed nothing: the watermark moves" eq "$(wm)" "2026-12-16T15:30:00Z"
+new_world '. + {reindex_command: ("bash " + $tmp + "/reindex.sh")}'
+set_wm 2026-12-14T15:30:00Z
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- REINDEX-LESSON\n'
+REINDEX_EXIT=3 run_lib
+check "reindex failure after the push: exit 1" eq "$RC" 1
+check "reindex failure after the push: the lessons are pushed" eq "$(remote_head)" "$(cfg_head)"
+check "reindex failure after the push: the watermark moves" eq "$(wm)" "2026-12-16T15:30:00Z"
+wm_world
+run_lib --dry-run
+check "dry run: exit 0" eq "$RC" 0
+check "dry run: the watermark stays" eq "$(wm)" "2026-12-14T15:30:00Z"
+check "dry run: says the window" has "$OUT" "from 2026-12-14T15:30:00Z to 2026-12-16T15:30:00Z"
+wm_world
+run_lib --date 2026-12-10
+check "--date: exit 0" eq "$RC" 0
+check "--date: the watermark stays" eq "$(wm)" "2026-12-14T15:30:00Z"
+new_world
+mkdir -p "$TEAM_STATE_DIR/librarian"
+printf 'garbage\n' >"$WM"
+run_lib --date 2026-12-10
+check "--date: a bad watermark does not matter" eq "$RC" 0
+
+echo "-- watermark: unusable"
+unusable() {
+  new_world
+  add_pr o/app 1 "Fix cache key" $'## Lessons\n- BAD-WM-LESSON\n'
+  set_wm "$2"
+  run_lib
+  check "$1: exit 1" eq "$RC" 1
+  check "$1: names the file" has "$ERR" "$WM"
+  check "$1: says what is wrong" has "$ERR" "$3"
+  check "$1: no search" eq "$(count_in "$FAKE_DIR/gh.log" '^search prs')" 0
+  check "$1: owner notified" file_has "$FAKE_DIR/notify.log" "watermark"
+  check "$1: the file is left" eq "$(wm)" "$2"
+}
+unusable "text" "yesterday" "does not hold a UTC time"
+unusable "date only" "2026-12-15" "does not hold a UTC time"
+unusable "impossible time" "2026-12-15T25:00:00Z" "does not hold a UTC time"
+unusable "after now" "2026-12-17T00:00:00Z" "is after now"
+
+echo "-- window: capped at 14 days"
+new_world '. + {daily_log: $daily}'
+write_daily
+set_wm 2026-11-26T15:30:00Z
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- CAP-LESSON\n'
+run_lib
+check "capped: exit 0" eq "$RC" 0
+check "capped: the window starts 14 days back" eq "$(searched)" "2026-12-02T15:30:00Z..2026-12-16T15:30:00Z"
+check "capped: stderr says which span is skipped" has "$ERR" "the last successful run started 2026-11-26T15:30:00Z, more than 14 days ago; collecting from 2026-12-02T15:30:00Z"
+check "capped: the night log keeps it" file_has "$TEAM_STATE_DIR/librarian/2026-12-16.log" "more than 14 days ago"
+check "capped: the daily log says so" grep -Eq '^- [0-9][0-9]:[0-9][0-9] librarian: \+1 lessons, 1 merged, 0 flagged stale; window capped at 14 days, PRs merged before 2026-12-02T15:30:00Z skipped$' "$TMP/daily.md"
+check "capped: the commit message is unchanged" eq "$(cfg_git log -1 --format=%s)" "librarian: +1 lessons, 1 merged, 0 flagged stale"
+check "capped: the record says so" jqt '.status == "done" and (.summary | contains("window capped at 14 days"))' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+check "capped: the watermark moves on" eq "$(wm)" "2026-12-16T15:30:00Z"
+new_world '. + {daily_log: $daily}'
+write_daily
+set_wm 2026-11-26T15:30:00Z
+run_lib
+check "capped, no lessons: the daily log says so" grep -Eq '^- [0-9][0-9]:[0-9][0-9] librarian: no lessons; window capped at 14 days, PRs merged before 2026-12-02T15:30:00Z skipped$' "$TMP/daily.md"
+
+echo "-- authors: only label_actors"
+new_world '. + {label_actors: ["o", "Bot-Two"]}'
+add_pr o/app 1 "Owner PR" $'## Lessons\n- OWNER-LESSON\n' o
+add_pr o/app 2 "Stranger PR" $'## Lessons\n- STRANGER-LESSON\n' mallory
+add_pr o/app 3 "Second actor" $'## Lessons\n- BOT-LESSON\n' bot-two
+add_pr o/app 4 "Upper-case author" $'## Lessons\n- UPPER-LESSON\n' O
+add_pr o/app 5 "No author field" $'## Lessons\n- GHOST-LESSON\n'
+add_pr o/app 6 "Null author" $'## Lessons\n- NULL-AUTHOR-LESSON\n'
+add_pr o/app 7 "Stranger without lessons" $'## Summary\nnothing\n' mallory
+jq '.[4] |= del(.author) | .[5].author = null' "$FAKE_DIR/gh/prs-o.json" >"$FAKE_DIR/gh/x.json"
+mv "$FAKE_DIR/gh/x.json" "$FAKE_DIR/gh/prs-o.json"
+run_lib
+check "authors: exit 0" eq "$RC" 0
+check "authors: the owner's lessons reach the agent" file_has "$FAKE_DIR/agent-input.md" "OWNER-LESSON"
+check "authors: a second label actor's lessons reach the agent" file_has "$FAKE_DIR/agent-input.md" "BOT-LESSON"
+check "authors: the match ignores case" file_has "$FAKE_DIR/agent-input.md" "UPPER-LESSON"
+check "authors: a stranger's lessons are skipped" file_lacks "$FAKE_DIR/agent-input.md" "STRANGER-LESSON"
+check "authors: a PR with no author is skipped" file_lacks "$FAKE_DIR/agent-input.md" "GHOST-LESSON"
+check "authors: a PR with a null author is skipped" file_lacks "$FAKE_DIR/agent-input.md" "NULL-AUTHOR-LESSON"
+check "authors: the log names the skipped PR and its login" has "$ERR" "skipped https://github.com/o/app/pull/2: author mallory is not in label_actors"
+check "authors: a PR with no lessons is not logged" lacks "$ERR" "pull/7"
+check "authors: the record counts the collected PRs" jqt '.prs == 3' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+new_world
+add_pr o/app 1 "Stranger PR" $'## Lessons\n- STRANGER-LESSON\n' mallory
+run_lib
+check "only strangers: a no-lessons night" jqt '.status == "no-lessons" and .prs == 0' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+check "only strangers: the agent is not run" eq "$(claude_calls)" 0
+
+echo "-- agent timeout"
+new_world '. + {librarian_timeout_seconds: 1}'
+set_wm 2026-12-14T15:30:00Z
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- SLOW-LESSON\n'
+agent_script <<'EOF'
+sleep 30
+EOF
+BEFORE="$(cfg_head)"
+started="$SECONDS"
+run_lib
+check "timeout: exit 1" eq "$RC" 1
+check "timeout: says how long" has "$ERR" "agent run timed out after 1s"
+check "timeout: ends long before the agent would" bash -c '[ $(($1 - $2)) -lt 20 ]' _ "$SECONDS" "$started"
+check "timeout: owner notified" file_has "$FAKE_DIR/notify.log" "timed out after 1s"
+check "timeout: nothing committed" eq "$(cfg_head)" "$BEFORE"
+check "timeout: the watermark stays" eq "$(wm)" "2026-12-14T15:30:00Z"
+check "timeout: failed record" jqt '.status == "failed"' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+check "timeout: input file removed" missing "$TEAM_CONFIG_DIR/.librarian-input.md"
 
 echo "-- stale pass: nights without lessons"
 new_world
@@ -976,11 +1203,16 @@ check "topic unset: no repo search" eq "$(repo_searches)" 0
 
 echo "-- PR limit"
 new_world
-jq -n '[range(100) as $i | {repository: {name: "app", nameWithOwner: "o/app"}, number: $i, title: "t", url: ("https://github.com/o/app/pull/" + ($i | tostring)), body: "no lessons"}]' >"$FAKE_DIR/gh/prs-o.json"
-run_lib
+jq -n '[range(20) as $i | {repository: {name: "app", nameWithOwner: "o/app"}, number: $i, title: "t", url: ("https://github.com/o/app/pull/" + ($i | tostring)), body: "no lessons"}]' >"$FAKE_DIR/gh/prs-o.json"
+TEAM_LIBRARIAN_PR_LIMIT=20 run_lib
 check "a full page still exits 0" eq "$RC" 0
-check "a full page warns that older lessons may be missed" has "$ERR" "o has 100 or more PRs merged on 2026-12-15"
-check "gh was asked for a bounded page" file_has "$FAKE_DIR/gh.log" "--limit 100"
+check "a full page warns that older lessons may be missed" has "$ERR" "o has 20 or more PRs merged from 2026-12-02T15:30:00Z to 2026-12-16T15:30:00Z"
+check "gh was asked for a bounded page" file_has "$FAKE_DIR/gh.log" "--limit 20"
+new_world
+run_lib
+check "the default page is the GitHub maximum" file_has "$FAKE_DIR/gh.log" "--limit 1000"
+TEAM_LIBRARIAN_PR_LIMIT=many run_lib
+check "a bad page size exits 2" eq "$RC" 2
 
 echo "-- fence collision"
 new_world

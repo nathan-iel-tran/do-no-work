@@ -1,0 +1,1 @@
+The nightly librarian collects PRs merged in an exact UTC window from a watermark that moves only when a night's lessons are pushed (so a PR merged between 02:30 and 11:00 AEDT, or on a failed night, is no longer lost; at most 14 days back), skips PRs whose author is not in `label_actors`, and kills an agent run after `librarian_timeout_seconds` (default 1800).

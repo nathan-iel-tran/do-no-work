@@ -600,12 +600,14 @@ Nightly curator of lessons from merged PRs. See [Software team](team.md).
 
 `team-librarian [--dry-run] [--date YYYY-MM-DD]`
 
-- `--date` is the merge day to collect and defaults to yesterday in the host's local timezone (`TZ` is honoured). The record and daily-log line use the day the run happens.
-- Needs `$TEAM_CONFIG_DIR` to be a clean git repo. Pulls with rebase, collects the `## Lessons` sections of PRs merged that day in allowed repos (with `allow_topic` set, only repos that carry the topic; a failed topic search fails the night), and runs `claude -p --agent librarian` there with the lessons as fenced data (no setting sources, so your user hooks and allow rules do not load; its own settings turn hooks off, confine reads to the config repo and deny edits under `~/.claude`).
-- Accepts changes under `lessons/` only; anything else exits 1 and leaves the tree for you.
+- The window is exact UTC times, from the watermark to the start of the run: `$TEAM_STATE_DIR/librarian/watermark` holds the start of the last run that recorded its lessons. It moves once the lessons are pushed (or there was nothing to push) and stays on any earlier failure, so the next run covers a failed or missed night. With no watermark, or one older than 14 days, the window starts 14 days back; a watermark that old is reported on stderr, in the night log and in the daily-log line. A watermark that is not a UTC time, or is after now, exits 1; remove the file to start from 14 days back.
+- `--date` collects that one UTC day instead (a manual re-run) and neither reads nor moves the watermark. The record and daily-log line use the day the run happens.
+- Needs `$TEAM_CONFIG_DIR` to be a clean git repo. Pulls with rebase, collects the `## Lessons` sections of PRs merged in the window in allowed repos (with `allow_topic` set, only repos that carry the topic; a failed topic search fails the night), and runs `claude -p --agent librarian` there with the lessons as fenced data (no setting sources, so your user hooks and allow rules do not load; its own settings turn hooks off, confine reads to the config repo and deny edits under `~/.claude`). The run is killed after `librarian_timeout_seconds`.
+- Only PRs whose author login is in `label_actors` count (the owner and any bot run on purpose); a skipped PR that had lessons is logged with its URL and login. The body is read when the librarian runs, not as it was at merge, so a collaborator with write access who edits an allowed author's PR after the merge changes what the agent sees.
+- Accepts changes under `lessons/` only; anything else exits 1 and leaves the tree for you. A failed agent run leaves its partial `lessons/` files in the tree, and the next night fails with `config repo dirty` until you clean them up.
 - Every night, with or without lessons, flags each lesson whose `last_verified` is older than `stale_after_days` with `stale: true`. Lessons are never deleted.
 - One commit `librarian: +N lessons, N merged, N flagged stale`, then `git pull --rebase` and a plain push. A rebase conflict aborts the rebase, keeps the commit local, DMs you and exits 1.
-- Runs `reindex_command` when set, appends a line to today's `daily_log` section when set, and writes `$TEAM_STATE_DIR/librarian/<run date>.json`.
+- Runs `reindex_command` when set, appends a line to today's `daily_log` section when set, and writes `$TEAM_STATE_DIR/librarian/<run date>.json` with the window as `from` and `to`.
 
 Exit: 0 done or nothing to do, 1 failure, 2 config or usage error. Test: `tests/team_librarian_test.sh`.
 

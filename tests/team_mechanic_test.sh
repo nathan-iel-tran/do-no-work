@@ -950,7 +950,7 @@ check "a retry after a failed run names how to clean up" has "$ERR" "safe-worktr
 echo "-- bounded model run without timeout(1)"
 NT="$TMP/notimeout"
 mkdir -p "$NT"
-for c in sleep bash cat head tr pkill sh; do ln -sf "$(command -v $c)" "$NT/$c"; done
+for c in sleep bash cat head tr pkill sh dirname; do ln -sf "$(command -v $c)" "$NT/$c"; done
 check "bounded kills a run past its limit without timeout or gtimeout" bash -c 'PATH="$1"; . "$2"; ! command -v timeout >/dev/null && ! command -v gtimeout >/dev/null; s=$SECONDS; bounded 1 sleep 20; rc=$?; [ "$rc" -eq 124 ] && [ $((SECONDS - s)) -lt 10 ]' _ "$NT" "$BIN"
 check "bounded passes the exit status through" bash -c 'PATH="$1"; . "$2"; bounded 5 bash -c "exit 7"; [ $? -eq 7 ]' _ "$NT" "$BIN"
 
