@@ -80,14 +80,20 @@ mkdir "$TMP/clean_tmp"
 rc=0; (cd "$TMP" && TMPDIR="$TMP/clean_tmp" bash "$TMP/clean/scripts/prepush-fast.sh") > "$TMP/out" 2>&1 || rc=$?
 check "temp dir is removed after a normal run" "[ $rc -eq 0 ] && [ -z \"\$(ls -A '$TMP/clean_tmp')\" ]"
 
+RESET_SIGINT=()
+if command -v perl >/dev/null 2>&1; then
+  RESET_SIGINT=(perl -e '$SIG{INT} = "DEFAULT"; exec @ARGV')
+fi
 for sig in TERM INT; do
+  if [ "$sig" = INT ] && [ "${#RESET_SIGINT[@]}" -eq 0 ]; then
+    echo "ok   SIGINT case skipped: no perl to restore the default signal (a background start ignores it)"
+    continue
+  fi
   mkroot "sig$sig"
   mkdir "$TMP/sig${sig}_tmp"
   printf '#!/bin/bash\nsleep 4\n' > "$TMP/sig$sig/tests/help_flags_test.sh"
-  set -m
-  (cd "$TMP" && TMPDIR="$TMP/sig${sig}_tmp" exec bash "$TMP/sig$sig/scripts/prepush-fast.sh") > "$TMP/out" 2>&1 &
+  (cd "$TMP" && TMPDIR="$TMP/sig${sig}_tmp" exec ${RESET_SIGINT[@]+"${RESET_SIGINT[@]}"} bash "$TMP/sig$sig/scripts/prepush-fast.sh") > "$TMP/out" 2>&1 &
   pid=$!
-  set +m
   n=0
   while [ -z "$(ls -A "$TMP/sig${sig}_tmp")" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
   sleep 0.3

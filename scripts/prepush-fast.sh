@@ -11,7 +11,6 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 
 SUITES="portability docs_links help_flags review_pin_bump ci_workflow"
 WORK=""
-PIDS=()
 
 cleanup() {
   [ -z "$WORK" ] || rm -rf "$WORK"
@@ -42,7 +41,7 @@ step_syntax() {
 
 main() {
   local start name i rc=0 s
-  local names=()
+  local names=() PIDS=()
   WORK="$(mktemp -d)" || return 1
   start=$(date +%s)
 
