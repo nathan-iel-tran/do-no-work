@@ -51,8 +51,12 @@ put "$FX" bin/sourced-helper 'echo sourced'
 put "$FX" bin/uses-helper '#!/bin/bash
 . "$(dirname "$0")/sourced-helper"'
 put "$FX" claude/hooks/gate.sh 'python3 "$(dirname "$0")/helper.py"'
-put "$FX" claude/hooks/helper.py 'print(1)'
-put "$FX" claude/hooks/leaf.py 'print(2)'
+put "$FX" bin/helper.py 'print(1)'
+put "$FX" bin/leaf.py 'print(2)'
+put "$FX" claude/hooks/loaded.py 'print(4)'
+put "$FX" tests/loaded_test.sh 'bash claude/hooks/loaded.py'
+put "$FX" claude/skills/wanderlog/wl.py 'print(5)'
+put "$FX" tests/wl_test.sh 'bash claude/skills/wanderlog/wl.py'
 put "$FX" claude/hooks/guard-log.sh 'python3 leaf.py'
 put "$FX" claude/hooks/user.sh '. "$(dirname "$0")/guard-log.sh"'
 put "$FX" scripts/x.sh 'echo x'
@@ -61,7 +65,7 @@ put "$FX" docs/other.md 'prose'
 put "$FX" README.md 'prose'
 put "$FX" changelog.d/fix-1.md 'one line'
 put "$FX" openspec/changes/c/proposal.md 'prose'
-put "$FX" claude/hooks/deep.py 'print(3)'
+put "$FX" bin/deep.py 'print(3)'
 put "$FX" claude/hooks/mid.sh 'python3 deep.py'
 put "$FX" claude/hooks/top.sh 'bash mid.sh'
 put "$FX" tests/top_test.sh 'bash claude/hooks/top.sh'
@@ -107,14 +111,16 @@ expect "a suite's own file selects that suite" "foo_test.sh,$SMOKE" tests/foo_te
 expect "a code file a suite names selects that suite and no other" "foo_test.sh,$SMOKE" bin/foo
 expect "a file in a directory a suite globs selects that suite" "glob_test.sh,$SMOKE" scripts/x.sh
 expect "a file a hook names selects the suite that names the hook" "bar_test.sh,$SMOKE" claude/hooks/gate.sh
-expect "a file named by a file a suite names selects that suite" "bar_test.sh,$SMOKE" claude/hooks/helper.py
-expect "two touched files select the union, sorted" "bar_test.sh,foo_test.sh,$SMOKE" claude/hooks/helper.py bin/foo
+expect "a file named by a file a suite names selects that suite" "bar_test.sh,$SMOKE" bin/helper.py
+expect "two touched files select the union, sorted" "bar_test.sh,foo_test.sh,$SMOKE" bin/helper.py bin/foo
 expect "the same suite reached twice is listed once" "foo_test.sh,$SMOKE" bin/foo tests/foo_test.sh
 
 expect "a code file no suite names is unknown, so everything runs" full bin/orphan
 expect "one unknown file among known ones runs everything" full bin/foo bin/orphan
-expect "a file named only by a script that other files source is unknown, so everything runs" full claude/hooks/leaf.py
-expect "a file two scripts away from the one a suite names is unknown, so everything runs" full claude/hooks/deep.py
+expect "a file named only by a script that other files source is unknown, so everything runs" full bin/leaf.py
+expect "a file two scripts away from the one a suite names is unknown, so everything runs" full bin/deep.py
+expect "a python module a hook loads by module name is shared code, even when a suite names it" full claude/hooks/loaded.py
+expect "a skill with its own unit-test suite in run-all.sh is shared code, even when a suite names it" full claude/skills/wanderlog/wl.py
 expect "a file named only by a config file a suite names is unknown, so everything runs" full bin/data-named
 expect "a workflow other than ci.yml selects the suite that reads every workflow" "ci_workflow_test.sh,$SMOKE" .github/workflows/other.yml
 
@@ -144,6 +150,17 @@ scope "$FX" bin/team-lib.sh
 if [ "$RC" -eq 0 ] && grep -q '^scope: full' <<<"$ERR" && grep -q 'bin/team-lib.sh' <<<"$ERR"; then ok "a full answer says why on stderr"; else bad "full reason: $ERR"; fi
 scope "$FX" bin/foo
 if [ "$RC" -eq 0 ] && grep -q '^scope: ' <<<"$ERR" && grep -q 'foo_test.sh' <<<"$ERR"; then ok "a narrow answer says which suites on stderr"; else bad "narrow reason: $ERR"; fi
+
+scope "$FX" tests/foo_test.sh docs/other.md
+if grep -q '^scope: tests/foo_test.sh -> foo_test.sh$' <<<"$ERR" && grep -q '^scope: docs/other.md -> no suite names it$' <<<"$ERR" && grep -q '^scope: run foo_test.sh,portability_test.sh$' <<<"$ERR"; then ok "stderr has a line for each path and a last line with the answer"; else bad "stderr lines: $ERR"; fi
+
+FAKEGIT="$T/fakegit"
+mkdir -p "$FAKEGIT"
+printf '#!/bin/bash\nif [ "$1" = grep ]; then exit 128; fi\nexec %s "$@"\n' "$(command -v git)" >"$FAKEGIT/git"
+chmod +x "$FAKEGIT/git"
+RC=0
+OUT="$(cd "$FX" && printf 'bin/foo\n' | PATH="$FAKEGIT:$PATH" "$SCRIPT" 2>"$T/err")" || RC=$?
+if [ "$RC" -ne 0 ] && [ -z "$OUT" ] && grep -q 'git grep failed' "$T/err"; then ok "a git grep that errors (not just finds nothing) fails the script instead of reading as no match"; else bad "git grep failure: rc=$RC out='$OUT' $(cat "$T/err")"; fi
 
 RC=0
 OUT="$(cd "$FX/bin" && printf 'bin/foo\n' | "$SCRIPT" 2>/dev/null)" || RC=$?
@@ -214,5 +231,14 @@ scope "$REPO" tests/run-all.sh
 if [ "$OUT" = full ]; then ok "the real test runner is shared code"; else bad "real runner: $OUT"; fi
 scope "$REPO" .github/workflows/ci.yml
 if [ "$OUT" = full ]; then ok "the real ci.yml is shared code"; else bad "real ci.yml: $OUT"; fi
+
+extra_skills="$(grep -E '^  "[a-z-]+\|' "$REPO/tests/run-all.sh" | grep -oE 'claude/skills/[a-z-]+' | sort -u)"
+skills_ok=1
+[ "$(grep -c . <<<"$extra_skills")" -ge 3 ] || skills_ok=0
+for d in $extra_skills; do
+  scope "$REPO" "$d/anything.py"
+  [ "$OUT" = full ] || { echo "FAIL $d, a skill run by an EXTRA suite of run-all.sh, selects '$OUT'" >&2; skills_ok=0; }
+done
+if [ "$skills_ok" -eq 1 ]; then ok "every skill that run-all.sh runs a unit-test suite for is shared code"; else bad "skills with a unit-test suite"; fi
 
 exit "$fail"

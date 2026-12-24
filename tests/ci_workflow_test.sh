@@ -264,6 +264,55 @@ ok "with no list (not a pull request) the Tests step runs the whole suite" test 
 ok "with the list full the Tests step runs the whole suite" test "$(tests_args full)" = ""
 ok "with a list the Tests step passes it to --only as one argument" test "$(tests_args 'a_test.sh,b_test.sh')" = "[--only][a_test.sh,b_test.sh]"
 ok "a list with shell syntax in it stays one argument" test "$(tests_args 'a b;$(id)')" = '[--only][a b;$(id)]'
+ok "the step that picks the suites is before the Tests step that reads its output" before "$(step_index 'name: Pick the suites this pull request touches')" "$(step_index 'name: Tests')"
+ok "the step that picks the suites is after the checkout" before "$(step_index 'actions/checkout')" "$(step_index 'name: Pick the suites this pull request touches')"
+tgit() { git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+build_pr_repo() {
+  rm -rf "$WORKT/pr"
+  mkdir -p "$WORKT/pr/scripts"
+  (
+    cd "$WORKT/pr" || exit 1
+    tgit init -q
+    tgit symbolic-ref HEAD refs/heads/main
+    printf '%s\n' "$1" > scripts/ci-touched-suites.sh
+    chmod +x scripts/ci-touched-suites.sh
+    echo base > old.txt
+    tgit add -A
+    tgit commit -q -m base
+    tgit checkout -q -b feature
+    echo f1 > f1.txt
+    tgit mv old.txt new.txt
+    tgit add -A
+    tgit commit -q -m feature
+    tgit checkout -q main
+    echo m1 > m1.txt
+    tgit add -A
+    tgit commit -q -m main-moved
+    tgit merge -q --no-ff -m merge feature
+  )
+}
+run_scope_step() {
+  : > "$WORKT/out"
+  : > "$WORKT/stdin"
+  STEP_RC=0
+  (cd "$WORKT/pr" && GITHUB_OUTPUT="$WORKT/out" STUB_STDIN="$WORKT/stdin" bash -e -c "$SCOPE_RUN" > /dev/null 2>&1) || STEP_RC=$?
+}
+STUB_OK='#!/bin/bash
+cat > "$STUB_STDIN"
+echo a_test.sh'
+STUB_FAIL='#!/bin/bash
+cat > /dev/null
+exit 3'
+build_pr_repo "$STUB_OK"
+run_scope_step
+ok "run on a merge commit, the step sets the suites output" test "$STEP_RC:$(cat "$WORKT/out")" = "0:suites=a_test.sh"
+ok "it gives the script the pull request's own changes, with a rename as both paths, and not what main did meanwhile" test "$(tr '\n' ' ' < "$WORKT/stdin")" = "f1.txt new.txt old.txt "
+(cd "$WORKT/pr" && tgit checkout -q --detach feature)
+run_scope_step
+ok "run on a checkout that is not a merge commit, the step fails and sets no output" test "$([ "$STEP_RC" -ne 0 ] && echo failed):$(cat "$WORKT/out")" = "failed:"
+build_pr_repo "$STUB_FAIL"
+run_scope_step
+ok "when the script fails the step fails and sets no output" test "$([ "$STEP_RC" -ne 0 ] && echo failed):$(cat "$WORKT/out")" = "failed:"
 ok "the Linux Tests step never takes a list, so Ubuntu runs the whole suite on every event" lacks 'only|SUITES' "$LINUX_TESTS"
 ok "the test job's if reads no matrix value, so each leg reports under its own name" lacks 'matrix' "$(setting if)"
 ok "the test job's if does not read the event, so no pull request skips a leg" lacks 'github\.event_name' "$(setting if)"

@@ -12,7 +12,7 @@ Expected saving: about 20 min per PR (8.4 to about 4.2 per push) and about three
 ## What Changes
 
 - `scripts/ci-touched-suites.sh` (new): reads the changed file paths of a pull request on stdin, from the repository root, and prints one line: `full`, or the comma-separated `tests/run-all.sh --only` list of suites to run. It is conservative:
-  - An empty list, a path with a character outside letters, digits and `_ . / @ + -`, a path under `tests/` other than a top-level `tests/<name>_test.sh` (helpers, fixtures, the runner), `.github/workflows/ci.yml`, an installer (`install.sh`, `install.ps1`, `scripts/install-manifest.sh`), a non-prose path with `lib` in it, and a file another file sources, are shared code: `full`.
+  - An empty list, a path with a character outside letters, digits and `_ . / @ + -`, a path under `tests/` other than a top-level `tests/<name>_test.sh` (helpers, fixtures, the runner), `.github/workflows/ci.yml`, an installer (`install.sh`, `install.ps1`, `scripts/install-manifest.sh`), a Python module in `claude/hooks/`, a file under a skill that has its own unit-test suite in `run-all.sh` (`wanderlog`, `backlog`, `tighten`), a non-prose path with `lib` in it, and a file another file sources, are shared code: `full`. A `git grep` that errors fails the script rather than reading as "no suite names it".
   - `tests/<name>_test.sh` selects itself.
   - A prose path (`docs/`, a top-level `*.md`, `changelog.d/`, `openspec/changes/`) selects the suites that name it, if any.
   - Any other path selects the suites that name its file name or glob its directory, and the same for each script that names it (one script away, and not a script other files source). A path with no such suite is unknown: `full`. It never falls back to no suite.

@@ -24,7 +24,15 @@ cleanup() {
 
 note() { printf 'scope: %s\n' "$*" >&2; }
 
+check_grep() {
+  if [ -e "$WORK/grep-failed" ]; then
+    echo "ci-touched-suites: git grep failed" >&2
+    exit 3
+  fi
+}
+
 full() {
+  check_grep
   note "full ($1)"
   echo full
   exit 0
@@ -34,8 +42,15 @@ escape_re() { printf '%s' "$1" | sed 's/[.+]/\\&/g'; }
 
 word_re() { printf '(^|[^[:alnum:]_-])%s([^[:alnum:]_-]|$)' "$(escape_re "$1")"; }
 
+tracked_grep() {
+  local rc=0
+  git grep "$@" || rc=$?
+  if [ "$rc" -gt 1 ]; then : >"$WORK/grep-failed"; fi
+  return 0
+}
+
 suites_matching() {
-  git grep -lIE -e "$1" -- 'tests/*_test.sh' | sed -n 's#^tests/\([^/]*_test\.sh\)$#\1#p' || true
+  tracked_grep -lIE -e "$1" -- 'tests/*_test.sh' | sed -n 's#^tests/\([^/]*_test\.sh\)$#\1#p'
 }
 
 is_prose() {
@@ -50,6 +65,7 @@ is_prose() {
 is_shared_path() {
   case "$1" in
     .github/workflows/ci.yml | install.sh | install.ps1 | scripts/install-manifest.sh) return 0 ;;
+    claude/hooks/*.py | claude/skills/wanderlog/* | claude/skills/backlog/* | claude/skills/tighten/*) return 0 ;;
     *lib*) return 0 ;;
   esac
   return 1
@@ -61,12 +77,12 @@ is_script() {
 }
 
 naming() {
-  git grep -lIE -e "$(word_re "$(basename "$1")")" -- . "${NOT_CODE[@]}" | grep -vxF -- "$1" || true
+  tracked_grep -lIE -e "$(word_re "$(basename "$1")")" -- . "${NOT_CODE[@]}" | grep -vxF -- "$1" || true
 }
 
 is_sourced() {
   local lines
-  lines="$(git grep -hIE -e "$(word_re "$(basename "$1")")" -- . "${NOT_CODE[@]}" | grep -E "$SOURCE_LINE" || true)"
+  lines="$(tracked_grep -hIE -e "$(word_re "$(basename "$1")")" -- . "${NOT_CODE[@]}" | grep -E "$SOURCE_LINE" || true)"
   [ -n "$lines" ]
 }
 
@@ -95,7 +111,7 @@ touched_by_code() {
 touched_by_prose() {
   local p="$1" names
   names="$(suites_matching "$(word_re "$p")")"
-  if [ -z "$names" ]; then return 0; fi
+  if [ -z "$names" ]; then note "$p -> no suite names it"; return 0; fi
   printf '%s\n' "$names" >>"$WORK/suites"
   note "$p -> $(printf '%s\n' "$names" | paste -sd, -)"
 }
@@ -107,7 +123,7 @@ classify() {
       rel="${p#tests/}"
       case "$rel" in
         */*) full "$p is under a tests/ subdirectory, test code shared by suites" ;;
-        *_test.sh) printf '%s\n' "$rel" >>"$WORK/suites" ;;
+        *_test.sh) printf '%s\n' "$rel" >>"$WORK/suites"; note "$p -> $rel" ;;
         *) full "$p is a test helper or the test runner" ;;
       esac
       return 0
@@ -172,6 +188,7 @@ main() {
   printf '%s\n' "$SMOKE" >>"$WORK/suites"
   shard_map >"$WORK/shards"
   list="$(through_shards | existing | sort -u | paste -sd, -)"
+  check_grep
   if [ -z "$list" ]; then full "no suite file exists for the change"; fi
   note "run $list"
   echo "$list"
