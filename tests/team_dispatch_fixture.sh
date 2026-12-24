@@ -282,6 +282,10 @@ EOF
 chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/addcomment"
 
 BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine","chief_answers":false,"eng_env":["FAKE*","GIT_*"],"allow_unsandboxed_checks":true}'
+# shellcheck source=tests/fixtures/team-app/setup.sh
+. "$REPO/tests/fixtures/team-app/setup.sh"
+fake_app_init "$FAKEBIN"
+BASE="$(jq -c --argjson app "$FAKE_APP_CFG" '. + $app' <<<"$BASE")"
 N=0
 T="" OUT="" ERR="" RC=0
 

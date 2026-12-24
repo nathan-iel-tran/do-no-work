@@ -72,6 +72,8 @@ check "eng_env defaults to empty" eq "$(team_cfg '.eng_env | length')" 0
 check "allow_unsandboxed_checks defaults to false" eq "$(team_cfg '.allow_unsandboxed_checks')" false
 check "eng_sandbox_domains defaults to empty" eq "$(team_cfg '.eng_sandbox_domains | length')" 0
 check "eng_sandbox_allow_read defaults to empty" eq "$(team_cfg '.eng_sandbox_allow_read | length')" 0
+check "eng_app_id_command defaults to a file under the engineer-app directory" has "$(team_cfg .eng_app_id_command)" 'do-no-work/engineer-app/app-id'
+check "eng_app_key_command defaults to a file under the engineer-app directory" has "$(team_cfg .eng_app_key_command)" 'do-no-work/engineer-app/private-key.pem'
 check "memory_index defaults to empty" eq "$(team_cfg .memory_index)" ""
 check "allow_topic defaults to empty" eq "$(team_cfg .allow_topic)" ""
 check "reindex_command defaults to empty" eq "$(team_cfg .reindex_command)" ""
@@ -158,6 +160,12 @@ load_ok "$(patch '.allow_unsandboxed_checks = true')"
 check "allow_unsandboxed_checks accepts true" eq "$(team_cfg '.allow_unsandboxed_checks')" true
 load_ok "$(patch '.eng_env = ["GH_TOKEN","FAKE*","HTTPS_PROXY"]')"
 check "eng_env accepts names and a prefix glob" eq "$(team_cfg '.eng_env | join(" ")')" 'GH_TOKEN FAKE* HTTPS_PROXY'
+reject "eng_app_id_command array" "$(patch '.eng_app_id_command = ["x"]')" eng_app_id_command
+reject "eng_app_id_command empty" "$(patch '.eng_app_id_command = ""')" eng_app_id_command
+reject "eng_app_key_command number" "$(patch '.eng_app_key_command = 1')" eng_app_key_command
+reject "eng_app_key_command empty" "$(patch '.eng_app_key_command = ""')" eng_app_key_command
+load_ok "$(patch '.eng_app_id_command = "id-cmd" | .eng_app_key_command = "key-cmd"')"
+check "eng_app commands accept a string" eq "$(team_cfg '.eng_app_id_command + "," + .eng_app_key_command')" 'id-cmd,key-cmd'
 reject "memory_index number" "$(patch '.memory_index = 3')" memory_index
 reject "daily_log null" "$(patch '.daily_log = null')" daily_log
 reject "reindex_command array" "$(patch '.reindex_command = ["x"]')" reindex_command

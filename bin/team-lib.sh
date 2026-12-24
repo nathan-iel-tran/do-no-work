@@ -7,7 +7,7 @@ _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"eng_sandbox_domains":[],"eng_sandbox_allow_read":[],"memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"team_identity":null,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"eng_sandbox_domains":[],"eng_sandbox_allow_read":[],"eng_app_id_command":"cat \"${XDG_CONFIG_HOME:-$HOME/.config}/do-no-work/engineer-app/app-id\"","eng_app_key_command":"cat \"${XDG_CONFIG_HOME:-$HOME/.config}/do-no-work/engineer-app/private-key.pem\"","memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"team_identity":null,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -68,6 +68,8 @@ def security_problems:
     bad("allow_unsandboxed_checks"; type == "boolean"; "must be true or false"),
     bad("eng_sandbox_domains"; strs and all(.[]; test("^(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$")); "must be an array of host names, each with an optional leading *."),
     bad("eng_sandbox_allow_read"; strs and all(.[]; test("^(~/|/)\\S+$")); "must be an array of paths starting with ~/ or /, without whitespace"),
+    bad("eng_app_id_command"; type == "string" and length > 0; "must be a non-empty command string"),
+    bad("eng_app_key_command"; type == "string" and length > 0; "must be a non-empty command string"),
     bad("memory_index"; type == "string"; "must be a string"),
     bad("daily_log"; type == "string"; "must be a string"),
     bad("reindex_command"; type == "string"; "must be a string"),
@@ -1450,6 +1452,83 @@ team_env_collect() {
     TEAM_ENV+=("$name=${!name}")
   done
   TEAM_ENV+=("HOME=$home")
+}
+
+_team_b64url() {
+  openssl base64 -A | tr '+/' '-_' | tr -d '='
+}
+
+team_app_jwt() {
+  local id="$1" key="$2" dir="$3" now head payload sig
+  now="$(date +%s)"
+  head="$(printf '%s' '{"alg":"RS256","typ":"JWT"}' | _team_b64url)" || return 1
+  payload="$(printf '{"iat":%s,"exp":%s,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$id" | _team_b64url)" || return 1
+  printf '%s.%s' "$head" "$payload" >"$dir/jwt-input" || return 1
+  sig="$(printf '%s\n' "$key" | openssl dgst -sha256 -sign /dev/stdin -binary "$dir/jwt-input" 2>/dev/null | _team_b64url)" || return 1
+  [ -n "$sig" ] || return 1
+  TEAM_APP_JWT="$head.$payload.$sig"
+}
+
+_team_app_call() {
+  local jwt="$1" out="$2" url="$3" body="${4:-}" rc=0
+  local args=(-sS -m 30 -o "$out" -w '%{http_code}' -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' -K -)
+  [ -z "$body" ] || args+=(-H 'Content-Type: application/json' --data "$body")
+  TEAM_APP_HTTP="$(printf 'header = "Authorization: Bearer %s"\n' "$jwt" | curl "${args[@]}" "$url" 2>/dev/null)" || rc=$?
+  [ "$rc" -eq 0 ] && return 0
+  TEAM_APP_WHY="cannot reach api.github.com (curl exit $rc)"
+  return 1
+}
+
+_team_app_answered() {
+  local resp="$1" what="$2" want="$3" msg
+  [ "$TEAM_APP_HTTP" = "$want" ] && return 0
+  if [ "$TEAM_APP_HTTP" = 401 ]; then
+    TEAM_APP_WHY="GitHub rejected the App JWT (check the App ID and key)"
+    return 1
+  fi
+  msg="$(jq -r '.message // empty' "$resp" 2>/dev/null | tr -cd 'A-Za-z0-9 ,.:()_-' | cut -c1-100)" || msg=""
+  TEAM_APP_WHY="GitHub answered HTTP $TEAM_APP_HTTP to $what${msg:+: $msg}"
+  return 1
+}
+
+_team_app_scoped() {
+  jq -e --arg n "$2" '
+    (.token | type == "string" and length > 0)
+    and ([.repositories[]?.name | ascii_downcase] == [$n | ascii_downcase])
+    and ((.permissions // {}) | to_entries | all(.[]; . as $e
+      | ({"contents": "write", "pull_requests": "write", "issues": "write", "metadata": "read"}[$e.key]) as $max
+      | $max != null and ($e.value == $max or $e.value == "read")))' "$1" >/dev/null 2>&1
+}
+
+_team_app_token() {
+  local repo="$1" id="$2" key="$3" dir="$4" name resp inst body
+  name="${repo#*/}"
+  resp="$dir/app-response.json"
+  command -v openssl >/dev/null 2>&1 || { TEAM_APP_WHY="openssl is not installed"; return 1; }
+  command -v curl >/dev/null 2>&1 || { TEAM_APP_WHY="curl is not installed"; return 1; }
+  team_app_jwt "$id" "$key" "$dir" || { TEAM_APP_WHY="cannot sign the App JWT with the key eng_app_key_command printed"; return 1; }
+  _team_app_call "$TEAM_APP_JWT" "$resp" "https://api.github.com/repos/$repo/installation" || return 1
+  if [ "$TEAM_APP_HTTP" = 404 ]; then
+    TEAM_APP_WHY="the App is not installed on $repo"
+    return 1
+  fi
+  _team_app_answered "$resp" "the installation lookup" 200 || return 1
+  inst="$(jq -er '.id | select(type == "number") | tostring' "$resp" 2>/dev/null)" || { TEAM_APP_WHY="the installation answer has no id"; return 1; }
+  body="$(jq -nc --arg r "$name" '{repositories: [$r], permissions: {contents: "write", pull_requests: "write", issues: "write"}}')" || return 1
+  _team_app_call "$TEAM_APP_JWT" "$resp" "https://api.github.com/app/installations/$inst/access_tokens" "$body" || return 1
+  _team_app_answered "$resp" "the token request" 201 || return 1
+  _team_app_scoped "$resp" "$name" || { TEAM_APP_WHY="GitHub returned a token that is not scoped to $repo"; return 1; }
+  TEAM_APP_TOKEN="$(jq -r '.token' "$resp")" || return 1
+  TEAM_APP_EXPIRES="$(jq -r '.expires_at // ""' "$resp")" || TEAM_APP_EXPIRES=""
+}
+
+team_app_token() {
+  local rc=0
+  TEAM_APP_TOKEN="" TEAM_APP_EXPIRES="" TEAM_APP_WHY="" TEAM_APP_JWT="" TEAM_APP_HTTP=""
+  _team_app_token "$@" || rc=$?
+  rm -f "$4/app-response.json" "$4/jwt-input"
+  TEAM_APP_JWT=""
+  return "$rc"
 }
 
 team_label_names() {

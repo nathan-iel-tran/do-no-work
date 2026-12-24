@@ -1,0 +1,71 @@
+#!/bin/bash
+set -uo pipefail
+A="$FAKE/app"
+mkdir -p "$A"
+printf '%s\n' "$*" >>"$A/argv.log"
+out="" fmt="" url="" body="" cfg=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    -w) fmt="$2"; shift 2 ;;
+    -K) cfg="$(cat)"; shift 2 ;;
+    -H | -m | --max-time | -X) shift 2 ;;
+    --data | --data-binary | -d) body="$2"; shift 2 ;;
+    http*) url="$1"; shift ;;
+    *) shift ;;
+  esac
+done
+
+reply() {
+  [ -z "$out" ] || printf '%s' "$2" >"$out"
+  [ "$fmt" != '%{http_code}' ] || printf '%s' "$1"
+  exit 0
+}
+
+b64d() {
+  local t="${1//-/+}"
+  t="${t//_//}"
+  while [ $((${#t} % 4)) -ne 0 ]; do t="$t="; done
+  printf '%s' "$t" | openssl base64 -d -A
+}
+
+method=GET
+[ -z "$body" ] || method=POST
+printf '%s %s\n' "$method" "$url" >>"$A/requests.log"
+[ -z "$body" ] || printf '%s\n' "$body" >>"$A/bodies.log"
+
+jwt="$(printf '%s\n' "$cfg" | sed -n 's/^header = "Authorization: Bearer \(.*\)"$/\1/p')"
+printf '%s\n' "$jwt" >>"$A/jwts.log"
+signed="${jwt%.*}"
+payload="${signed#*.}"
+printf '%s' "$signed" >"$A/signing-input"
+b64d "${jwt##*.}" >"$A/signature.bin"
+valid=false
+if openssl dgst -sha256 -verify "$FAKE_APP_PUB" -signature "$A/signature.bin" "$A/signing-input" >/dev/null 2>&1 &&
+  b64d "$payload" | jq -e --arg id "$FAKE_APP_ID" '.iss == $id and (.exp - .iat) <= 600 and (.exp > (now | floor))' >/dev/null 2>&1; then
+  valid=true
+fi
+echo "$valid" >>"$A/jwt-valid.log"
+[ "$valid" = true ] || reply 401 '{"message":"A JSON web token could not be decoded"}'
+
+case "$url" in
+  https://api.github.com/repos/*/installation)
+    [ ! -f "$A/installation_status" ] || reply "$(cat "$A/installation_status")" '{"message":"Not Found"}'
+    reply 200 '{"id":4242,"account":{"login":"o"}}'
+    ;;
+  https://api.github.com/app/installations/4242/access_tokens)
+    [ ! -f "$A/token_status" ] || reply "$(cat "$A/token_status")" '{"message":"Resource not accessible by integration"}'
+    n=$(($(cat "$A/count" 2>/dev/null || echo 0) + 1))
+    echo "$n" >"$A/count"
+    repos="$(jq -c '.repositories' <<<"$body")"
+    perms="$(jq -c '.permissions' <<<"$body")"
+    [ ! -f "$A/token_wide_repo" ] || repos="$(jq -c '. + ["other"]' <<<"$repos")"
+    [ ! -f "$A/token_wide_perm" ] || perms="$(jq -c '. + {administration: "write"}' <<<"$perms")"
+    answer="$(jq -nc --arg t "ghs_FakeToken$n" --argjson r "$repos" --argjson p "$perms" \
+      '{token: $t, expires_at: "2999-01-01T00:00:00Z", permissions: ($p + {metadata: "read"}), repository_selection: "selected", repositories: ($r | map({name: .}))}')"
+    [ ! -f "$A/token_no_repos" ] || answer="$(jq -c 'del(.repositories)' <<<"$answer")"
+    reply 201 "$answer"
+    ;;
+esac
+echo "fake curl: unhandled: $url" >&2
+exit 99

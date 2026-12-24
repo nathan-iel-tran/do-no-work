@@ -45,7 +45,8 @@ for d in $HIDDEN_DIRS $HIDDEN_FILES; do
   check "denyRead has ~/$d" has_in '.sandbox.filesystem.denyRead' "~/$d"
 done
 check "no /mnt outside WSL" no_in '.sandbox.filesystem.denyRead' /mnt
-check "gh's own config stays readable" has_in '.sandbox.filesystem.allowRead' '~/.config/gh'
+check "the owner's gh login is not reopened" no_in '.sandbox.filesystem.allowRead' '~/.config/gh'
+check "nothing under the owner's gh login is reopened" eq "$(sget '[.sandbox.filesystem.allowRead[] | select(startswith("~/.config/gh"))] | length')" 0
 check "git's own config stays readable" has_in '.sandbox.filesystem.allowRead' '~/.config/git'
 check "the run's cache directory is writable" has_in '.sandbox.filesystem.allowWrite' "$(cachedir)"
 common="$(git -C "$(wt1)" rev-parse --path-format=absolute --git-common-dir)"
@@ -70,11 +71,12 @@ check "the Read tool is denied Claude's settings" has_in '.permissions.deny' 'Re
 check "the Read tool is denied Claude's local settings" has_in '.permissions.deny' 'Read(~/.claude/settings.local.json)'
 check "the Read tool is denied Claude's transcripts" has_in '.permissions.deny' 'Read(~/.claude/projects/**)'
 check "the Read tool is denied Claude's hooks" has_in '.permissions.deny' 'Read(~/.claude/hooks/**)'
-check "no blanket Read rule for ~/.config, it would beat the gh exception" no_in '.permissions.deny' 'Read(~/.config/**)'
+check "no blanket Read rule for ~/.config, it would beat the git exception" no_in '.permissions.deny' 'Read(~/.config/**)'
 check "no blanket Read rule for ~/.claude" no_in '.permissions.deny' 'Read(~/.claude/**)'
-check "gh's config is not denied to the Read tool" no_in '.permissions.deny' 'Read(~/.config/gh/**)'
+check "the Read tool is denied the owner's gh login" has_in '.permissions.deny' 'Read(~/.config/gh/**)'
 check "git's config is not denied to the Read tool" no_in '.permissions.deny' 'Read(~/.config/git/**)'
-check "gh's config directory itself is not denied" no_in '.permissions.deny' 'Read(~/.config/gh)'
+check "gh in the engineer starts from an empty per-run config directory" has "$(cat "$(claude_file fullenv)")" "GH_CONFIG_DIR=$(cachedir)/gh"
+check "that directory exists and is empty" eq "$(find "$(cachedir)/gh" -mindepth 1 | wc -l | tr -d ' ')" 0
 check "the context hook is kept" eq "$(sget '.hooks.PostToolUse | length')" 1
 check "the record says the engineer is sandboxed" eq "$(rec $KEY '.sandbox.engineer')" claude
 env_file="$(claude_file fullenv)"

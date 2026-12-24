@@ -260,6 +260,10 @@ SBX
   printf '#!/bin/bash\nexit 0\n' >"$FAKEBIN/socat"
   chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/pre-commit" "$FAKEBIN/bwrap" "$FAKEBIN/uname" "$FAKEBIN/sandbox-exec" "$FAKEBIN/socat"
   BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice"],"engine_repo":"o/engine","eng_env":["FAKE*","GIT_*"],"allow_unsandboxed_checks":true}'
+  # shellcheck source=tests/fixtures/team-app/setup.sh
+  . "$REPO/tests/fixtures/team-app/setup.sh"
+  fake_app_init "$FAKEBIN"
+  BASE="$(jq -c --argjson app "$FAKE_APP_CFG" '. + $app' <<<"$BASE")"
   N=0
   T="" OUT="" ERR="" RC=0
 }

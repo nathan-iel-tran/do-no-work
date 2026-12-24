@@ -1,0 +1,163 @@
+#!/bin/bash
+# shellcheck disable=SC2016 # bash -c and jq programs hold literal dollar signs
+set -euo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=tests/team_checks_fixture.sh
+. "$REPO/tests/team_checks_fixture.sh"
+fx_init
+
+KEY=o__app__1
+app() { printf '%s/app' "$FAKE"; }
+labels_of() { jq -r '[.labels[].name] | sort | join(",")' "$FAKE/gh/issues/$KEY.json"; }
+cachedir() { printf '%s/cache/%s' "$TEAM_STATE_DIR" "$KEY"; }
+where() { grep -rlF -- "$1" "$TEAM_STATE_DIR" "$FAKE/gh" "$FAKE/claude/calls" "$T/err.all" 2>/dev/null || true; }
+key_line() { sed -n 2p "$1"; }
+fullenv_all() { cat "$FAKE/claude/calls"/eng.*.fullenv; }
+no_post() { ! fake_app_requests | grep -q '^POST'; }
+
+blocked() {
+  local name="$1" why="$2"
+  check "$name: no engineer" eq "$(nclaude)" 0
+  check "$name: blocked" eq "$(rec $KEY '.status')" blocked
+  check "$name: the reason says why" has "$(rec $KEY '.reason')" "$why"
+  check "$name: needs-human" has "$(labels_of)" needs-human
+  check "$name: claimed:eng is released" lacks "$(labels_of)" claimed:eng
+  check "$name: no worktree was made" test ! -e "$(wt1)"
+  check "$name: the issue comment names no command" lacks "$(comments)" fake-app
+}
+
+echo "-- a run gets a token for its one repo"
+fx_new_env
+fx_run
+check "the engineer started" eq "$(nclaude)" 1
+check "the installation is looked up for the repo, then one token is requested" eq "$(fake_app_requests)" "$(printf 'GET https://api.github.com/repos/o/app/installation\nPOST https://api.github.com/app/installations/4242/access_tokens')"
+check "the token request names one repo and three permissions, nothing else" eq "$(jq -cS . <<<"$(fake_app_bodies)")" '{"permissions":{"contents":"write","issues":"write","pull_requests":"write"},"repositories":["app"]}'
+check "both requests carried a JWT that verifies against the App's key" eq "$(sort -u "$(app)/jwt-valid.log")" true
+check "that is two JWTs" eq "$(wc -l <"$(app)/jwt-valid.log" | tr -d ' ')" 2
+env_text="$(cat "$(claude_file fullenv)")"
+check "GH_TOKEN is the minted token" has "$env_text" 'GH_TOKEN=ghs_FakeToken1'
+check "GITHUB_TOKEN is the minted token" has "$env_text" 'GITHUB_TOKEN=ghs_FakeToken1'
+check "gh starts from an empty per-run config directory" has "$env_text" "GH_CONFIG_DIR=$(cachedir)/gh"
+check "that directory exists" test -d "$(cachedir)/gh"
+jwt="$(head -n 1 "$(app)/jwts.log")"
+check "no JWT is in a curl argument" lacks "$(cat "$(app)/argv.log")" "${jwt##*.}"
+check "the token is in the engineer's environment and nowhere the dispatcher writes" eq "$(where ghs_FakeToken1)" "$(claude_file fullenv)"
+check "the JWT signature is nowhere the dispatcher writes" eq "$(where "${jwt##*.}")" ""
+check "no byte of the key is anywhere the dispatcher writes" eq "$(where "$(key_line "$FAKE_APP_KEY_FILE")")" ""
+check "the key is in no environment" lacks "$env_text" "$(key_line "$FAKE_APP_KEY_FILE")"
+check "the log says a token was minted, without it" has "$(errall)" 'engineer token for o/app'
+
+echo "-- the dispatcher's own GitHub token never reaches the run"
+fx_new_env
+fx_cfg '. + {eng_env: ["FAKE*", "GIT_*", "GH_TOKEN", "GITHUB_TOKEN"]}'
+GH_TOKEN=owner-gh-token GITHUB_TOKEN=owner-github-token fx_run
+env_text="$(cat "$(claude_file fullenv)")"
+check "one GH_TOKEN, the minted one" eq "$(printf '%s\n' "$env_text" | grep -c '^GH_TOKEN=')" 1
+check "GH_TOKEN is the minted token" has "$env_text" 'GH_TOKEN=ghs_FakeToken1'
+check "one GITHUB_TOKEN, the minted one" eq "$(printf '%s\n' "$env_text" | grep -c '^GITHUB_TOKEN=')" 1
+check "the owner's value is gone" lacks "$env_text" owner-
+
+echo "-- a resumed run mints its own token"
+fx_new_env
+export FAKE_CLAUDE_MODE=handoff
+tick --once o/app#1
+wait_run o__app__1
+unset FAKE_CLAUDE_MODE
+tick
+wait_run o__app__1
+check "two engineers ran" eq "$(nclaude)" 2
+check "two tokens were requested" eq "$(cat "$(app)/count")" 2
+check "each run holds its own" eq "$(fullenv_all | grep '^GH_TOKEN=' | sort -u | wc -l | tr -d ' ')" 2
+
+echo "-- a PKCS#8 key works too"
+fx_new_env
+fx_cfg ". + {eng_app_key_command: \"cat $FAKE_APP_KEY8_FILE\"}"
+fx_run
+check "pkcs8: the engineer started" eq "$(nclaude)" 1
+check "pkcs8: the JWT verified" eq "$(sort -u "$(app)/jwt-valid.log")" true
+
+echo "-- the App is not configured: the run is refused"
+fx_new_env
+fx_cfg 'del(.eng_app_id_command, .eng_app_key_command)'
+fx_run
+blocked "defaults, no files" 'the engineer GitHub App is not configured'
+check "defaults: names the failing command key" has "$(rec $KEY '.reason')" 'eng_app_id_command failed (exit 1)'
+check "defaults: no request was sent" eq "$(fake_app_requests)" ""
+
+fx_new_env
+fx_cfg ". + {eng_app_key_command: \"cat $FAKE_APP_KEY_FILE >&2; exit 3\"}"
+fx_run
+blocked "key command fails" 'eng_app_key_command failed (exit 3)'
+check "key command fails: no key byte on standard error reached a file" eq "$(where "$(key_line "$FAKE_APP_KEY_FILE")")" ""
+check "key command fails: no key byte in the issue comment" lacks "$(comments)" "$(key_line "$FAKE_APP_KEY_FILE")"
+check "key command fails: no request was sent" eq "$(fake_app_requests)" ""
+
+fx_new_env
+fx_cfg '. + {eng_app_id_command: "echo not an id!"}'
+fx_run
+blocked "junk ID" 'eng_app_id_command did not print an App ID'
+
+fx_new_env
+fx_cfg '. + {eng_app_id_command: "true"}'
+fx_run
+blocked "empty ID" 'eng_app_id_command did not print an App ID'
+
+fx_new_env
+fx_cfg '. + {eng_app_key_command: "echo hello"}'
+fx_run
+blocked "junk key" 'eng_app_key_command did not print a private key'
+
+fx_new_env
+fx_cfg '. + {eng_app_key_command: "sleep 30"}'
+TEAM_APP_COMMAND_SECS=1 fx_run
+blocked "slow key command" 'eng_app_key_command timed out after 1s'
+
+fx_new_env
+fx_cfg '. + {eng_app_key_command: "echo x PRIVATE KEY-----"}'
+fx_run
+blocked "unusable key" 'cannot sign the App JWT'
+
+fx_new_env
+other="$TMP/other-key.pem"
+openssl genrsa -out "$other" 2048 2>/dev/null
+fx_cfg ". + {eng_app_key_command: \"cat $other\"}"
+fx_run
+blocked "wrong key" 'GitHub rejected the App JWT'
+check "wrong key: it never got as far as a token" no_post
+
+echo "-- GitHub refuses or answers too wide: the run is refused"
+fx_new_env
+mkdir -p "$(app)"
+echo 404 >"$(app)/installation_status"
+fx_run
+blocked "not installed" 'the App is not installed on o/app'
+check "not installed: no token was requested" no_post
+
+fx_new_env
+mkdir -p "$(app)"
+echo 422 >"$(app)/token_status"
+fx_run
+blocked "token refused" 'GitHub answered HTTP 422'
+
+fx_new_env
+mkdir -p "$(app)"
+: >"$(app)/token_wide_repo"
+fx_run
+blocked "second repo" 'token that is not scoped to o/app'
+
+fx_new_env
+mkdir -p "$(app)"
+: >"$(app)/token_wide_perm"
+fx_run
+blocked "extra permission" 'token that is not scoped to o/app'
+
+fx_new_env
+mkdir -p "$(app)"
+: >"$(app)/token_no_repos"
+fx_run
+blocked "no repository list" 'token that is not scoped to o/app'
+check "no repository list: the token went nowhere" eq "$(where ghs_FakeToken1)" ""
+
+echo
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]

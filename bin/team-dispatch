@@ -37,8 +37,11 @@ PRECOMMIT_SECS=900
 GATE_RUNNER='wt="$1"; cmd="$2"; rcf="$3"; cap="$4"; shift 4; cd "$wt" || exit 66; { "$@" bash -c "$cmd" 2>&1; echo "$?" >"$rcf"; } | tail -c "$cap"; rc="$(cat "$rcf" 2>/dev/null)"; exit "${rc:-70}"'
 ENG_SANDBOX_DOMAINS='github.com api.github.com codeload.github.com objects.githubusercontent.com raw.githubusercontent.com registry.npmjs.org pypi.org files.pythonhosted.org proxy.golang.org sum.golang.org crates.io static.crates.io index.crates.io'
 # shellcheck disable=SC2088 # these are literal ~/ paths for the Claude Code settings file, which expands them
-ENG_ALLOW_READ='~/.config/gh ~/.config/git'
+ENG_ALLOW_READ='~/.config/git'
 ENG_SANDBOXED=false
+ENG_TOKEN=""
+APP_SECRET=""
+APP_WHY=""
 QUESTION_CAP=2
 QUESTION_MAX_BYTES=4000
 CHIEF_ANSWER_MAX_BYTES=4000
@@ -1874,6 +1877,57 @@ eng_sandbox_decide() {
   return 1
 }
 
+app_refuse() {
+  FAIL_REASON="$1"
+  team_log "engineer token refused: $1"
+  return 1
+}
+
+app_secret() {
+  local cfgkey="$1" cmd out="$SCRATCH/app-secret" rc=0 secs="${TEAM_APP_COMMAND_SECS:-30}" LOGF=/dev/null
+  APP_SECRET=""
+  cmd="$(team_cfg ".$cfgkey")" || { APP_WHY="cannot read $cfgkey"; return 1; }
+  run_bounded "$secs" "$out" bash -c 'exec 2>/dev/null; eval "$1"' team-app-secret "$cmd" || rc=$?
+  APP_SECRET="$(cat "$out")"
+  rm -f "$out"
+  case "$rc" in
+    0) return 0 ;;
+    124) APP_WHY="$cfgkey timed out after ${secs}s" ;;
+    *) APP_WHY="$cfgkey failed (exit $rc)" ;;
+  esac
+  APP_SECRET=""
+  return 1
+}
+
+eng_app_token() {
+  local repo="$1" id key rc=0 prefix="the engineer GitHub App is not configured (see docs/team.md, Engineer token): "
+  ENG_TOKEN=""
+  app_secret eng_app_id_command || { app_refuse "$prefix$APP_WHY"; return 1; }
+  id="${APP_SECRET//[[:space:]]/}"
+  case "$id" in '' | *[!A-Za-z0-9]*) app_refuse "${prefix}eng_app_id_command did not print an App ID"; return 1 ;; esac
+  app_secret eng_app_key_command || { app_refuse "$prefix$APP_WHY"; return 1; }
+  key="$APP_SECRET"
+  APP_SECRET=""
+  case "$key" in *"PRIVATE KEY-----"*) ;; *) app_refuse "${prefix}eng_app_key_command did not print a private key"; return 1 ;; esac
+  team_app_token "$repo" "$id" "$key" "$SCRATCH" || rc=$?
+  key=""
+  [ "$rc" -eq 0 ] || { app_refuse "cannot get the engineer GitHub App token: $TEAM_APP_WHY"; return 1; }
+  ENG_TOKEN="$TEAM_APP_TOKEN"
+  TEAM_APP_TOKEN=""
+  team_log "engineer token for $repo minted, expires ${TEAM_APP_EXPIRES:-at an unknown time}"
+}
+
+eng_gh_env() {
+  local dir e keep=()
+  dir="$(gate_cache_dir "$1")/gh"
+  mkdir -p "$dir" || return 1
+  for e in "${TEAM_ENV[@]}"; do
+    case "$e" in GH_TOKEN=* | GITHUB_TOKEN=* | GH_CONFIG_DIR=*) ;; *) keep+=("$e") ;; esac
+  done
+  TEAM_ENV=("${keep[@]}" "GH_TOKEN=$ENG_TOKEN" "GITHUB_TOKEN=$ENG_TOKEN" "GH_CONFIG_DIR=$dir")
+  ENG_TOKEN=""
+}
+
 eng_reopen_paths() {
   printf '%s %s' "$ENG_ALLOW_READ" "$(team_cfg '.eng_sandbox_allow_read | join(" ")')"
 }
@@ -2065,6 +2119,7 @@ spawn_run() {
   names="$(eng_env_names "$key")" || { FAIL_REASON="cannot read the engineer environment"; return 1; }
   team_env_collect "${HOME:?HOME is not set}" "$names"
   if [ "$ENG_SANDBOXED" = true ]; then cache_env_add "$key" || { FAIL_REASON="cannot create the cache directory"; return 1; }; fi
+  eng_gh_env "$key" || { FAIL_REASON="cannot create the gh config directory"; return 1; }
   rm -f "$RUNS/$key.exit" "$io/result.json" "$io/budget-warned"
   [ "$mode" = answer ] || rm -f "$io/answer.md"
   printf '== %s start%s\n' "$(now)" "$([ "$mode" = new ] || echo " ($mode resume)")" >>"$RUNS/$key.log"
@@ -2074,6 +2129,7 @@ spawn_run() {
     "$(eng_prompt "$repo" "$n" "$FENCE" "$mode" "$io")
 $(checks_prompt "$key")" >>"$RUNS/$key.log" 2>&1 </dev/null &
   pid=$!
+  TEAM_ENV=()
   printf '%s\n' "$pid" >"$RUNS/$key.pid" || {
     FAIL_REASON="cannot write the pid file"
     kill "$pid" 2>/dev/null || :
@@ -2083,10 +2139,18 @@ $(checks_prompt "$key")" >>"$RUNS/$key.log" 2>&1 </dev/null &
 }
 
 launch() {
+  local rc=0
+  launch_run "$@" || rc=$?
+  ENG_TOKEN=""
+  return "$rc"
+}
+
+launch_run() {
   local key="$1" repo="$2" n="$3" wt="$4" mode="$5" io
   io="$(io_dir "$key")"
   FAIL_REASON=""
   eng_sandbox_decide || { conclude "$key" blocked "$FAIL_REASON"; return 1; }
+  eng_app_token "$repo" || { conclude "$key" blocked "$FAIL_REASON"; return 1; }
   if [ "$mode" = new ]; then
     prepare_worktree "$repo" "$wt" || { conclude "$key" failed "$FAIL_REASON"; return 1; }
     rm -rf "$io" || { conclude "$key" failed "cannot clear the run directory"; return 1; }
