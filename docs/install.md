@@ -96,6 +96,7 @@ Edit `config.json` (owners, allowed repos, `label_actors`), then follow [Set it 
 - After merges, Claude runs `dnw-apply`. It installs only merged, fast-forwarded main and DMs you when a guard hook changes. See [`dnw-apply`](scripts.md#dnw-apply).
 - `dnw-apply --dry-run` prints the plan and writes nothing.
 - When `drive/package-lock.json` changes and the machine already has a drive runtime, `dnw-apply` rebuilds it (`drive runtime: rebuilt <key>`). A machine that never ran `dnw-drive setup` is left alone. `dnw-doctor` reports a missing or stale runtime and never fails on it.
+- `dnw-apply` installs the team scripts but no timers. On a machine with a team config, `dnw-doctor` (run at the end of `dnw-apply`) warns `team no next run for: miner` until `team-schedule install` has been run once; it is idempotent.
 
 ---
 

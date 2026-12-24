@@ -218,6 +218,30 @@ check_drive() {
   emit warn tools "drive runtime missing" "dnw-drive setup"
 }
 
+check_team() {
+  local cfg sched="$HOME/.local/bin/team-schedule" out err errf rc=0 missing fix="team-schedule next"
+  cfg="${TEAM_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/do-no-work/team}/config.json"
+  [ -f "$cfg" ] && [ -x "$sched" ] || return 0
+  errf="$(mktemp)"
+  out="$("$sched" next 2>"$errf")" || rc=$?
+  err="$(head -n 1 "$errf")"
+  rm -f "$errf"
+  if [ "$rc" -ne 0 ]; then
+    [ "$rc" -ne 1 ] || fix="team-schedule install"
+    emit warn team "cannot read the team timers: ${err:-team-schedule next exited $rc}" "$fix"
+    return 0
+  fi
+  if ! missing="$(jq -r '[(if .librarian == null then "librarian" else empty end), (if .miner == null then "miner" else empty end)] | join(", ")' <<<"$out" 2>/dev/null)"; then
+    emit warn team "team-schedule next did not print the team timers as JSON" "team-schedule next"
+    return 0
+  fi
+  if [ -n "$missing" ]; then
+    emit warn team "no next run for: $missing" "team-schedule install"
+    return 0
+  fi
+  emit ok team "next librarian $(jq -r .librarian <<<"$out"), miner $(jq -r .miner <<<"$out")"
+}
+
 render_text() {
   local i
   for i in "${!S[@]}"; do
@@ -243,6 +267,7 @@ main() {
   check_rc
   check_tools
   check_drive
+  check_team
   if [ "$JSON" = 1 ]; then render_json; else render_text; fi
   local s
   for s in "${S[@]}"; do [ "$s" = fail ] && return 1; done

@@ -251,6 +251,7 @@ Settings for the [software team](team.md). Lives in your private config director
 | `scheduler` | `auto` | `auto`, `systemd`, `launchd` or `cron` |
 | `dispatch_every_minutes` | `10` | Dispatch timer interval |
 | `librarian_at` | `02:30` | Librarian time, local `HH:MM` |
+| `miner_at` | `03:30` | Miner time on Sundays, local `HH:MM` |
 | `context_window_tokens`, `handoff_ratio` | `200000`, `0.6` | An engineer hands off at ratio times window |
 | `max_run_minutes` | `90` | A run past this is killed and recorded `failed` |
 | `eng_allowed_tools` | `[]` | Replaces the default `--allowedTools` list when non-empty. Keep `Bash(dnw-verify:*)` in a custom list or the engineer cannot make a [verify receipt](team.md#verify-receipts). Keep `Bash(pr-size:*)` too, or the engineer cannot run its pre-PR size check. A repo's [`allow` rules and declared checks](team.md#checks-and-permissions) are added to whichever list is used |

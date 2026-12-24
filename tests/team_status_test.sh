@@ -288,6 +288,49 @@ check "chief: only old entries still print the line with zero counts" matches "$
 export TEAM_STATE_DIR="$SAVED_STATE"
 RUNS="$TEAM_STATE_DIR/runs"
 
+echo "-- miner run"
+SAVED_STATE="$TEAM_STATE_DIR"
+export TEAM_STATE_DIR="$TMP/mstate"
+RUNS="$TEAM_STATE_DIR/runs"
+mkdir -p "$RUNS"
+run "$STATUS"
+check "miner: no directory exits 0" eq "$RC" 0
+check "miner: no record says none yet" matches "$OUT" '^miner +none yet$'
+check "miner: the line follows the librarian line" eq "$(printf '%s\n' "$OUT" | grep -E '^(librarian|miner) ' | awk '{print $1}' | paste -sd' ' -)" "librarian miner"
+mkdir -p "$TEAM_STATE_DIR/miner/review-eval"
+printf '%s\n' '{}' >"$TEAM_STATE_DIR/miner/ledger.json"
+printf '%s\n' '{"date":"2026-12-29","status":"done"}' >"$TEAM_STATE_DIR/miner/last-good.json"
+printf '%s\n' '{"text":"x"}' >"$TEAM_STATE_DIR/miner/candidates.ndjson"
+printf 'log\n' >"$TEAM_STATE_DIR/miner/2026-12-30.log"
+run "$STATUS"
+check "miner: helper files and logs are not runs" matches "$OUT" '^miner +none yet$'
+printf '%s\n' '{"date":"2026-12-20","status":"done","window_days":7,"candidates":40,"classes":2,"filed":1,"commented":0,"dropped":1,"withheld":0,"summary":"old","finished":"2026-12-20T03:31:00Z","rates":{}}' >"$TEAM_STATE_DIR/miner/2026-12-20.json"
+printf '%s\n' '{"date":"2026-12-27","status":"done","window_days":7,"candidates":153,"classes":4,"filed":3,"commented":1,"dropped":0,"withheld":2,"summary":"filed 3","finished":"2026-12-27T03:44:00Z","rates":{}}' >"$TEAM_STATE_DIR/miner/2026-12-27.json"
+run "$STATUS"
+check "miner: the newest record is listed with its counts" \
+  matches "$OUT" '^miner +2026-12-27 +done +candidates=153 classes=4 filed=3 commented=1 dropped=0 withheld=2$'
+check "miner: an older record is not listed" lacks "$OUT" "2026-12-20"
+check "miner: a done record does not repeat its summary" lacks "$OUT" "filed 3"
+check "miner: exits 0 with a good record" eq "$RC" 0
+printf '%s\n' '{"date":"2026-12-28","status":"failed","summary":"gh search failed:\u001b[2J HTTP 502","candidates":0,"classes":0,"filed":0,"commented":0,"dropped":0,"withheld":0}' >"$TEAM_STATE_DIR/miner/2026-12-28.json"
+run "$STATUS"
+check "miner: a failed run shows its status and summary" matches "$OUT" '^miner +2026-12-28 +failed +candidates=0 classes=0 filed=0 commented=0 dropped=0 withheld=0 +gh search failed:.* HTTP 502$'
+check "miner: escape bytes in a summary are flattened" eq "$(printf '%s' "$OUT" | tr -cd '\033' | wc -c | tr -d ' ')" 0
+check "miner: a failed run still exits 0" eq "$RC" 0
+printf '%s\n' '{"date":"2026-12-28","status":"failed"}' >"$TEAM_STATE_DIR/miner/2026-12-28.json"
+run "$STATUS"
+check "miner: a record with no counts shows zeros" matches "$OUT" '^miner +2026-12-28 +failed +candidates=0 classes=0 filed=0 commented=0 dropped=0 withheld=0'
+run "$STATUS" --json
+check "miner: --json prints no miner line" eq "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" 1
+printf '%s\n' '[1,2]' >"$TEAM_STATE_DIR/miner/2026-12-29.json"
+run "$STATUS"
+check "miner: an unreadable record exits 1" eq "$RC" 1
+check "miner: an unreadable record is named on stderr" has "$ERR" "2026-12-29.json"
+check "miner: the rest of the report still prints" matches "$OUT" '^librarian +none yet$'
+check "miner: gh and claude were never invoked" test ! -e "$FAKE_INVOKED"
+export TEAM_STATE_DIR="$SAVED_STATE"
+RUNS="$TEAM_STATE_DIR/runs"
+
 echo "-- arguments"
 run "$STATUS" --help
 check "--help exits 0" eq "$RC" 0

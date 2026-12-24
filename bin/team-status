@@ -15,7 +15,7 @@
 #   shows answered=N escalated=M; then a questions line (open and asked) when any run asked,
 #   a chief line (answered and escalated in the last 7 days) when any run has chief_log
 #   entries, then up to five lines of denied tool calls (denied=N on the run line), then the
-#   last librarian night
+#   last librarian night and the last miner run
 #   age: time since start for a running run, since the end for the rest
 #   --json  print the records as one array, each with an "alive" boolean
 #
@@ -268,6 +268,27 @@ print_librarian() {
   printf 'librarian  %s  %s\n' "$(basename "$last" .json)" "$line"
 }
 
+print_miner() {
+  local file last="" line
+  for file in "$STATE"/miner/[0-9]*.json; do
+    [ -e "$file" ] || continue
+    last="$file"
+  done
+  if [ -z "$last" ]; then
+    echo "miner  none yet"
+    return
+  fi
+  line="$(jq -r 'if type != "object" then error("not a JSON object") else
+      "miner  \(.date // "?")  \(.status // "?")  candidates=\(.candidates // 0) classes=\(.classes // 0) filed=\(.filed // 0) commented=\(.commented // 0) dropped=\(.dropped // 0) withheld=\(.withheld // 0)"
+      + (if .status == "failed" and ((.summary // "") | type) == "string" and (.summary // "") != "" then "  \(.summary)" else "" end)
+      | gsub("[[:cntrl:]]"; " ") | .[0:300] end' "$last")" || {
+    echo "team-status: unreadable record $last" >&2
+    BAD=1
+    return
+  }
+  printf '%s\n' "$line"
+}
+
 print_security() {
   local file last="" line
   for file in "$STATE"/security/[0-9]*.json; do
@@ -396,7 +417,7 @@ main() {
   collect_records
   selected="$(jq -sc --argjson showall "$([ "$ALL" -eq 1 ] && echo true || echo false)" "$SELECT_PROGRAM" <<<"$RECORDS")" || exit 1
   print_runs "$selected" || exit 1
-  [ "$JSON" -eq 1 ] || { print_questions; print_chief; print_denials; print_librarian; print_security; print_scope; }
+  [ "$JSON" -eq 1 ] || { print_questions; print_chief; print_denials; print_librarian; print_miner; print_security; print_scope; }
   [ "$COVERAGE" -eq 0 ] || print_coverage
   exit "$BAD"
 }
