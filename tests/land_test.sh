@@ -188,7 +188,7 @@ run check o/r 7
 code "policy server error: refused, not treated as missing" 1
 
 reset
-files '[{"filename":"Claude/Hooks/gate-self-merge.sh"}]'
+files '[{"filename":".GitHub/Workflows/ci.yml"}]'
 run check o/r 7
 code "mixed-case hook path: owner merge" 4
 
