@@ -98,6 +98,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`ci-wait`](scripts.md#ci-wait) | Block until a PR's checks finish |
 | [`pr-wait-merged`](scripts.md#pr-wait-merged) | Wait until a queued PR is merged, or report it dequeued |
 | [`pr-size`](scripts.md#pr-size) | Count a PR's changed lines against the 500-line code and 1000-line test limits |
+| [`pr-proof`](scripts.md#pr-proof) | Run a test command and print the PR Proof block from its real counts and the head SHA |
 | [`fleet`](scripts.md#fleet) | Open PRs across many repos |
 | [`callrec`](scripts.md#callrec) | OBS call recording from WSL |
 | [`transcribe`](scripts.md#transcribe) | Local Parakeet transcription |
@@ -128,6 +129,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`changelog.sh`](scripts.md#changelogsh-and-changelogd) | Changelog fragments |
 | [`comment-check.sh`](scripts.md#comment-checksh) | The CI comment rule, run on the pushed commit as a pre-push hook |
 | [`ci-push-dedupe.sh`](scripts.md#ci-push-dedupesh) | Let a push to `main` skip the tests its merge group already passed on the same commit |
+| [`ci-touched-suites.sh`](scripts.md#ci-touched-suitessh) | Pick the test suites the macOS leg of a pull request runs; the merge group runs them all |
 | [`review-eval`](scripts.md#review-eval) | Replay and score `claude-review` on the fleet's reverted and fixed PRs, and attack its sandbox with synthetic fixtures |
 | [`install.sh`](scripts.md#installsh) | macOS, Linux, WSL installer |
 | [`install.ps1`](scripts.md#installps1) | Windows installer |

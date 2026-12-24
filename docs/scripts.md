@@ -320,6 +320,27 @@ Test: `tests/pr_wait_merged_test.sh`.
 
 </details>
 
+### `pr-proof`
+
+Runs a test command, or reads a saved output file, and prints the PR body's Proof block: one summary line with the real counts and the head SHA, then the full output folded in `<details>`. Never type the counts by hand.
+
+| When it runs | By hand or by the `implementer` and `eng` agents, on the final head, before the PR body is written |
+|---|---|
+| **Disable** | Stop calling it; nothing else depends on it |
+| **Source** | [`bin/pr-proof`](../bin/pr-proof) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `pr-proof -C <worktree> -- ./tests/run-all.sh` prints `80 ok, 0 FAIL, exit 0, head 1571ba7aa12c`, a blank line, then `<details><summary>Full output</summary>` holding the command, the output and a footer `pr-proof: <the summary line>`. `-C DIR` runs the command and reads the head in `DIR`; `--sha SHA` overrides the head; `--file FILE` reads saved output (no `exit` field).
+- Counts come from the output, in this order: the result rows of a `run-all.sh` table (`pass` and `covered` are ok, `skip` is ignored), a pytest or jest summary, `ok` / `FAIL` lines. Output with none of these prints nothing and exits 2.
+- A dirty tree is marked `(dirty tree)` after the head. Output over 40000 bytes keeps its first 100 and last 400 lines and, if that is still over 40000 bytes (or it had 500 lines or fewer), its first 10000 and last 30000 bytes, and says how much it elided. `-C` is the worktree whose head is stamped; without it the current directory is used.
+- Exit status is the command's, or 1 when the output counts a failure.
+
+Test: `tests/pr_proof_test.sh`.
+
+</details>
+
 ### `pr-size`
 
 Counts a PR's changed lines and fails over the limit (500 code lines, 1000 test lines). The CI check, the engineer's pre-PR check and the `pre-push` hook are this one script.
@@ -1099,6 +1120,28 @@ Tells a push to `main` whether its merge group already passed the tests on the s
 - Both lines go to stdout and to `$GITHUB_OUTPUT` when that is set. `ci.yml` passes `test (ubuntu-latest)` and `test (macos-latest)`, the required checks.
 - Try it: `scripts/ci-push-dedupe.sh owner/repo "$(git rev-parse origin/main)" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'` (needs `gh` and `jq`).
 - Test: `tests/ci_push_dedupe_test.sh` (a fake `gh`); `tests/ci_workflow_test.sh` evaluates the `dedupe` and `test` `if` expressions for each event.
+
+</details>
+
+### `ci-touched-suites.sh`
+
+Picks which test suites the macOS leg of a pull request runs, from the files the pull request changes.
+
+| When it runs | CI, in the macOS entry of the `test` job of `ci.yml`, on a pull request only |
+|---|---|
+| **Disable** | Delete the `Pick the suites this pull request touches` step; the `Tests` step then runs everything |
+| **Source** | [`scripts/ci-touched-suites.sh`](../scripts/ci-touched-suites.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `git diff --no-renames --name-only <base> <head> | scripts/ci-touched-suites.sh`, from the root of a checkout, prints one line for `tests/run-all.sh --only`: `full`, or a comma-separated list of suite files such as `ci_workflow_test.sh,portability_test.sh`. The reason goes to stderr (`scope: ...`): a line for each path it classifies (the suites it selects, or that no suite names a prose path) and a last line with the answer; when a path makes the answer `full`, the last line says why and the paths after it (it reads them sorted) get no line, so a run's log says why. A `git grep` that errors fails the script with no answer; it never reads as "no suite names it".
+- **Everything runs** (`full`) when the list is empty or a path has a character outside letters, digits and `_ . / @ + -`; when a path is shared code (a file under `tests/` that is not a top-level `tests/<name>_test.sh`: helpers, fixtures, the runner; `.github/workflows/ci.yml`; `install.sh`, `install.ps1`, `scripts/install-manifest.sh`; a Python module in `claude/hooks/`, which the hooks load by module name; anything under the `wanderlog`, `backlog` and `tighten` skills, which `run-all.sh` runs their own unit tests for; a non-prose path with `lib` in it, such as `bin/team-lib.sh`; any file that another file sources); and when a code file is named by no suite and by no script a suite names, because then nothing says what exercises it.
+- **Otherwise** it takes `tests/<name>_test.sh` as itself; for a prose path (`docs/`, a top-level `*.md` or `LICENSE`, `changelog.d/`, `openspec/changes/`) the suites that name that path; for any other file the suites that name its file name or glob its directory (`bin/*`), and the same for each script that names it, one script away, so a Python helper that a script runs selects the suites of that script. A workflow other than `ci.yml` also selects `ci_workflow_test.sh`, which reads every workflow.
+- A suite that `tests/isolation-suites.sh` lists is replaced by the `test_isolation` shard that runs it, so it runs under the empty `HOME` as in a full run. `portability_test.sh`, the bash 3.2 and BSD scan of every script, is always in the list: a docs-only change runs it and nothing else, and the list is never empty.
+- The list holds only files that exist in `tests/`, sorted. A path is never echoed unless it passed the character check, so a file name cannot write a workflow command into the log.
+- Try it: `git diff --no-renames --name-only origin/main...HEAD | scripts/ci-touched-suites.sh` shows what the macOS leg of your branch would run.
+- Test: `tests/ci_touched_suites_test.sh` (throwaway repositories for each rule, and the real tree for the shared files, the skills and the isolation shards); `tests/ci_workflow_test.sh` for the step's event condition, the step run against a real merge commit (and a plain commit and a failing script), and how `Tests` takes the list.
 
 </details>
 

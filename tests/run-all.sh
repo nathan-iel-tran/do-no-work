@@ -32,6 +32,7 @@ SLOWEST_FIRST=(
 )
 
 ONLY="*"
+GLOBS=("*")
 LIST=0
 NAMES=()
 FAILED=0
@@ -53,8 +54,9 @@ timeout_cmd() {
 
 usage() {
   cat <<'USAGE'
-Usage: tests/run-all.sh [--list] [--only <glob>]
+Usage: tests/run-all.sh [--list] [--only <glob>[,<glob>...]]
 Runs every tests/*_test.sh plus the skill suites listed in EXTRA. TEST_TIMEOUT seconds each (default 300).
+--only runs the suites whose name matches any glob; it exits 2 when none does.
 JOBS=<n> runs up to n suites at once (default: core count); JOBS=1 runs them serially with live output.
 SUITE_DIR=<dir> runs the *_test.sh files in another directory and skips the skill suites.
 USAGE
@@ -68,12 +70,22 @@ parse_args() {
       --only)
         [ $# -ge 2 ] || { echo "--only needs a glob" >&2; exit 2; }
         ONLY="$2"
+        IFS=, read -r -a GLOBS <<<"$ONLY"
         shift
         ;;
       *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
     shift
   done
+}
+
+matches_only() {
+  local g
+  for g in ${GLOBS[@]+"${GLOBS[@]}"}; do
+    # shellcheck disable=SC2254 # $g is an intended glob
+    case "$1" in $g) return 0 ;; esac
+  done
+  return 1
 }
 
 list_names() {
@@ -131,8 +143,7 @@ find_covered() {
   [ -f "$SUITE_DIR/isolation-suites.sh" ] || return 0
   for s in $(bash "$SUITE_DIR/isolation-suites.sh" --shards); do
     [ -f "$SUITE_DIR/$s" ] || return 0
-    # shellcheck disable=SC2254 # $ONLY is an intended glob
-    case "$s" in $ONLY) ;; *) return 0 ;; esac
+    matches_only "$s" || return 0
   done
   for f in $(bash "$SUITE_DIR/isolation-suites.sh"); do
     COVERED="$COVERED $(basename "$f") "
@@ -164,8 +175,7 @@ launch() {
 launch_extra() {
   local idx="$1" name tool linux dir cmd words
   IFS='|' read -r name tool linux dir cmd <<<"$2"
-  # shellcheck disable=SC2254 # $ONLY is an intended glob
-  case "$name" in $ONLY) ;; *) return 0 ;; esac
+  matches_only "$name" || return 0
   NAMES+=("$name")
   if [ "$linux" = 1 ] && [ "$(uname -s)" != Linux ]; then
     launch "$idx" skip_suite "$name" "$idx" "skip (non-Linux)"
@@ -219,8 +229,7 @@ main() {
   find_covered
   for f in $(ordered_suites); do
     name="$(basename "$f")"
-    # shellcheck disable=SC2254 # $ONLY is an intended glob
-    case "$name" in $ONLY) ;; *) continue ;; esac
+    matches_only "$name" || continue
     NAMES+=("$name")
     case "$COVERED" in
       *" $name "*) mark_covered "$idx" "$name" ;;
@@ -233,6 +242,10 @@ main() {
       launch_extra "$idx" "$e"
       if [ "${#NAMES[@]}" -gt "$idx" ]; then idx=$((idx + 1)); fi
     done
+  fi
+  if [ "${#NAMES[@]}" -eq 0 ]; then
+    echo "no suite matches --only $ONLY"
+    exit 2
   fi
   wait
   summary
