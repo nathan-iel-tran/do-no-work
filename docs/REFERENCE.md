@@ -126,6 +126,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`public-safety-check.sh`](scripts.md#public-safety-checksh) | Fail on personal data in tracked files |
 | [`changelog.sh`](scripts.md#changelogsh-and-changelogd) | Changelog fragments |
 | [`ci-push-dedupe.sh`](scripts.md#ci-push-dedupesh) | Let a push to `main` skip the tests its merge group already passed on the same commit |
+| [`ci-touched-suites.sh`](scripts.md#ci-touched-suitessh) | Pick the test suites the macOS leg of a pull request runs; the merge group runs them all |
 | [`review-eval`](scripts.md#review-eval) | Replay and score `claude-review` on the fleet's reverted and fixed PRs, and attack its sandbox with synthetic fixtures |
 | [`install.sh`](scripts.md#installsh) | macOS, Linux, WSL installer |
 | [`install.ps1`](scripts.md#installps1) | Windows installer |

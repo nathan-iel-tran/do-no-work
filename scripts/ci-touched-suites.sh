@@ -1,0 +1,180 @@
+#!/bin/bash
+set -euo pipefail
+export LC_ALL=C
+
+SMOKE=portability_test.sh
+WORKFLOW_SUITE=ci_workflow_test.sh
+SAFE_PATH='^[A-Za-z0-9_./@+-]+$'
+NOT_CODE=(':(exclude)tests' ':(exclude)docs' ':(exclude)changelog.d' ':(exclude)openspec' ':(exclude).github' ':(exclude)*.md' ':(exclude)package-lock.json')
+SOURCE_LINE='(^|[^[:alnum:]_.-])(\.|source)[[:space:]]+["$]'
+WORK=""
+
+usage() {
+  cat <<'USAGE'
+Usage: scripts/ci-touched-suites.sh < changed-paths
+Reads the changed file paths of a pull request, one per line, on stdin, from inside a git checkout of the
+change, and prints one line for tests/run-all.sh --only: the comma-separated suites the change touches, or
+"full" when it touches shared code or a file no suite is known to exercise. The reason goes to stderr.
+USAGE
+}
+
+cleanup() {
+  if [ -n "$WORK" ]; then rm -rf "$WORK"; fi
+}
+
+note() { printf 'scope: %s\n' "$*" >&2; }
+
+full() {
+  note "full ($1)"
+  echo full
+  exit 0
+}
+
+escape_re() { printf '%s' "$1" | sed 's/[.+]/\\&/g'; }
+
+word_re() { printf '(^|[^[:alnum:]_-])%s([^[:alnum:]_-]|$)' "$(escape_re "$1")"; }
+
+suites_matching() {
+  git grep -lIE -e "$1" -- 'tests/*_test.sh' | sed -n 's#^tests/\([^/]*_test\.sh\)$#\1#p' || true
+}
+
+is_prose() {
+  case "$1" in
+    docs/* | changelog.d/* | openspec/changes/*) return 0 ;;
+    */*) return 1 ;;
+    *.md | LICENSE) return 0 ;;
+  esac
+  return 1
+}
+
+is_shared_path() {
+  case "$1" in
+    .github/workflows/ci.yml | install.sh | install.ps1 | scripts/install-manifest.sh) return 0 ;;
+    *lib*) return 0 ;;
+  esac
+  return 1
+}
+
+is_script() {
+  case "$1" in *.sh | *.py | *.mjs) return 0 ;; esac
+  [ "$(head -c 2 "$1" 2>/dev/null)" = '#!' ]
+}
+
+naming() {
+  git grep -lIE -e "$(word_re "$(basename "$1")")" -- . "${NOT_CODE[@]}" | grep -vxF -- "$1" || true
+}
+
+is_sourced() {
+  local lines
+  lines="$(git grep -hIE -e "$(word_re "$(basename "$1")")" -- . "${NOT_CODE[@]}" | grep -E "$SOURCE_LINE" || true)"
+  [ -n "$lines" ]
+}
+
+suites_of() {
+  local f="$1" dir
+  suites_matching "$(word_re "$(basename "$f")")" >>"$WORK/found"
+  dir="$(dirname "$f")"
+  if [ "$dir" != . ]; then suites_matching "$(escape_re "$dir")/[*]" >>"$WORK/found"; fi
+}
+
+touched_by_code() {
+  local f="$1" r
+  : >"$WORK/found"
+  case "$f" in .github/workflows/*) echo "$WORKFLOW_SUITE" >>"$WORK/found" ;; esac
+  suites_of "$f"
+  while IFS= read -r r; do
+    if [ -z "$r" ] || ! is_script "$r" || is_sourced "$r"; then continue; fi
+    suites_of "$r"
+  done < <(naming "$f")
+  if [ ! -s "$WORK/found" ]; then full "$f is named by no suite, so nothing says what exercises it"; fi
+  sort -u "$WORK/found" >"$WORK/mine"
+  cat "$WORK/mine" >>"$WORK/suites"
+  note "$f -> $(paste -sd, - <"$WORK/mine")"
+}
+
+touched_by_prose() {
+  local p="$1" names
+  names="$(suites_matching "$(word_re "$p")")"
+  if [ -z "$names" ]; then return 0; fi
+  printf '%s\n' "$names" >>"$WORK/suites"
+  note "$p -> $(printf '%s\n' "$names" | paste -sd, -)"
+}
+
+classify() {
+  local p="$1" rel
+  case "$p" in
+    tests/*)
+      rel="${p#tests/}"
+      case "$rel" in
+        */*) full "$p is under a tests/ subdirectory, test code shared by suites" ;;
+        *_test.sh) printf '%s\n' "$rel" >>"$WORK/suites" ;;
+        *) full "$p is a test helper or the test runner" ;;
+      esac
+      return 0
+      ;;
+  esac
+  if is_prose "$p"; then touched_by_prose "$p"; return 0; fi
+  if is_shared_path "$p"; then full "$p is shared code"; fi
+  if is_sourced "$p"; then full "$p is sourced by other files"; fi
+  touched_by_code "$p"
+}
+
+shard_map() {
+  local iso=tests/isolation-suites.sh count timed shards k name
+  if [ ! -f "$iso" ]; then return 0; fi
+  count="$(bash "$iso" --shard-count)"
+  timed="$(bash "$iso" --timed-shard)"
+  shards="$(bash "$iso" --shards)"
+  k=1
+  while [ "$k" -le "$count" ]; do
+    name="$(printf '%s\n' "$shards" | sed -n "${k}p")"
+    bash "$iso" --shard "$k" | sed "s#^tests/#$name #"
+    if [ "$k" = "$timed" ]; then bash "$iso" --timed | sed "s#^tests/#$name #"; fi
+    k=$((k + 1))
+  done
+}
+
+through_shards() {
+  local name shard
+  while IFS= read -r name; do
+    shard="$(awk -v s="$name" '$2 == s { print $1; exit }' "$WORK/shards")"
+    printf '%s\n' "${shard:-$name}"
+  done <"$WORK/suites"
+}
+
+existing() {
+  local name
+  while IFS= read -r name; do
+    if [ -f "tests/$name" ]; then printf '%s\n' "$name"; fi
+  done
+}
+
+main() {
+  local root p list
+  case "${1:-}" in
+    '') ;;
+    -h | --help) usage; return 0 ;;
+    *) usage >&2; return 2 ;;
+  esac
+  root="$(git rev-parse --show-toplevel 2>/dev/null)" || { echo "ci-touched-suites: not inside a git checkout" >&2; return 3; }
+  cd "$root"
+  WORK="$(mktemp -d)"
+  trap cleanup EXIT
+  { sort -u | grep . || true; } >"$WORK/changed"
+  if [ ! -s "$WORK/changed" ]; then full "no changed files were given"; fi
+  while IFS= read -r p; do
+    if ! [[ "$p" =~ $SAFE_PATH ]]; then full "a changed path has a character outside letters, digits and _ . / @ + -"; fi
+  done <"$WORK/changed"
+  : >"$WORK/suites"
+  while IFS= read -r p; do
+    classify "$p"
+  done <"$WORK/changed"
+  printf '%s\n' "$SMOKE" >>"$WORK/suites"
+  shard_map >"$WORK/shards"
+  list="$(through_shards | existing | sort -u | paste -sd, -)"
+  if [ -z "$list" ]; then full "no suite file exists for the change"; fi
+  note "run $list"
+  echo "$list"
+}
+
+main "$@"

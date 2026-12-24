@@ -1,0 +1,215 @@
+#!/bin/bash
+set -euo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT="$REPO/scripts/ci-touched-suites.sh"
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+fail=0
+
+ok() { echo "ok $1"; }
+bad() { echo "FAIL $1" >&2; fail=1; }
+
+put() {
+  mkdir -p "$(dirname "$1/$2")"
+  printf '%s\n' "$3" >"$1/$2"
+}
+
+SMOKE=portability_test.sh
+FX="$T/fx"
+mkdir -p "$FX"
+git -C "$FX" init -q
+put "$FX" tests/portability_test.sh 'echo smoke'
+put "$FX" tests/foo_test.sh 'bash bin/foo'
+put "$FX" tests/bar_test.sh 'bash claude/hooks/gate.sh'
+put "$FX" tests/glob_test.sh 'for f in scripts/*.sh; do bash "$f"; done'
+put "$FX" tests/docs_test.sh 'grep -q x docs/guide.md'
+put "$FX" tests/cov_test.sh 'bash bin/cov'
+put "$FX" tests/timed_test.sh 'bash bin/timed'
+put "$FX" tests/helper_test.sh 'bash bin/uses-helper'
+put "$FX" tests/test_isolation_test.sh 'echo shard 1'
+put "$FX" tests/test_isolation_2_test.sh 'echo shard 2'
+put "$FX" tests/shared_helper.sh 'echo helper'
+put "$FX" tests/fixtures/data.json '{}'
+put "$FX" tests/run-all.sh 'echo runner'
+put "$FX" tests/isolation-suites.sh '#!/bin/bash
+case "${1:-}" in
+  "") echo tests/cov_test.sh; echo tests/timed_test.sh ;;
+  --shard-count) echo 2 ;;
+  --timed-shard) echo 2 ;;
+  --shard) if [ "$2" = 1 ]; then echo tests/cov_test.sh; fi ;;
+  --timed) echo tests/timed_test.sh ;;
+  --shards) echo test_isolation_test.sh; echo test_isolation_2_test.sh ;;
+esac'
+put "$FX" bin/foo 'echo foo'
+put "$FX" bin/orphan 'echo nobody tests me'
+put "$FX" bin/cov 'echo cov'
+put "$FX" bin/timed 'echo timed'
+put "$FX" bin/team-lib.sh 'echo lib'
+put "$FX" bin/sourced-helper 'echo sourced'
+put "$FX" bin/uses-helper '. "$(dirname "$0")/sourced-helper"'
+put "$FX" claude/hooks/gate.sh 'python3 "$(dirname "$0")/helper.py"'
+put "$FX" claude/hooks/helper.py 'print(1)'
+put "$FX" claude/hooks/leaf.py 'print(2)'
+put "$FX" claude/hooks/guard-log.sh 'python3 leaf.py'
+put "$FX" claude/hooks/user.sh '. "$(dirname "$0")/guard-log.sh"'
+put "$FX" scripts/x.sh 'echo x'
+put "$FX" docs/guide.md 'prose'
+put "$FX" docs/other.md 'prose'
+put "$FX" README.md 'prose'
+put "$FX" changelog.d/fix-1.md 'one line'
+put "$FX" openspec/changes/c/proposal.md 'prose'
+put "$FX" claude/hooks/deep.py 'print(3)'
+put "$FX" claude/hooks/mid.sh 'python3 deep.py'
+put "$FX" claude/hooks/top.sh 'bash mid.sh'
+put "$FX" tests/top_test.sh 'bash claude/hooks/top.sh'
+put "$FX" bin/data-named 'echo data'
+put "$FX" claude/config.json '{"cmd": "bin/data-named"}'
+put "$FX" tests/config_test.sh 'jq . claude/config.json'
+put "$FX" tests/ci_workflow_test.sh 'echo reads every workflow'
+put "$FX" .github/workflows/other.yml 'name: other'
+put "$FX" install.sh 'echo install'
+put "$FX" .github/workflows/ci.yml 'name: ci'
+git -C "$FX" add -A
+
+RC=0
+OUT=""
+ERR=""
+scope() {
+  local dir="$1"
+  shift
+  RC=0
+  OUT="$(cd "$dir" && printf '%s\n' "$@" | "$SCRIPT" 2>"$T/err")" || RC=$?
+  ERR="$(cat "$T/err")"
+}
+
+expect() {
+  local name="$1" want="$2"
+  shift 2
+  scope "$FX" "$@"
+  if [ "$RC" -eq 0 ] && [ "$OUT" = "$want" ]; then ok "$name"; else bad "$name: rc=$RC want '$want' got '$OUT' ($ERR)"; fi
+}
+
+expect "bin/team-lib.sh, a sourced library, is shared code" full bin/team-lib.sh
+expect "a test helper is shared code" full tests/shared_helper.sh
+expect "the test runner is shared code" full tests/run-all.sh
+expect "a test fixture is shared code" full tests/fixtures/data.json
+expect "ci.yml is shared code" full .github/workflows/ci.yml
+expect "install.sh is shared code" full install.sh
+expect "install.ps1 is shared code" full install.ps1
+expect "the install manifest is shared code" full scripts/install-manifest.sh
+expect "a file another file sources is shared code" full bin/sourced-helper
+expect "one shared file in a list of touched suites runs everything" full tests/foo_test.sh bin/team-lib.sh docs/guide.md
+
+expect "a suite's own file selects that suite" "foo_test.sh,$SMOKE" tests/foo_test.sh
+expect "a code file a suite names selects that suite and no other" "foo_test.sh,$SMOKE" bin/foo
+expect "a file in a directory a suite globs selects that suite" "glob_test.sh,$SMOKE" scripts/x.sh
+expect "a file a hook names selects the suite that names the hook" "bar_test.sh,$SMOKE" claude/hooks/gate.sh
+expect "a file named by a file a suite names selects that suite" "bar_test.sh,$SMOKE" claude/hooks/helper.py
+expect "two touched files select the union, sorted" "bar_test.sh,foo_test.sh,$SMOKE" claude/hooks/helper.py bin/foo
+expect "the same suite reached twice is listed once" "foo_test.sh,$SMOKE" bin/foo tests/foo_test.sh
+
+expect "a code file no suite names is unknown, so everything runs" full bin/orphan
+expect "one unknown file among known ones runs everything" full bin/foo bin/orphan
+expect "a file named only by a script that other files source is unknown, so everything runs" full claude/hooks/leaf.py
+expect "a file two scripts away from the one a suite names is unknown, so everything runs" full claude/hooks/deep.py
+expect "a file named only by a config file a suite names is unknown, so everything runs" full bin/data-named
+expect "a workflow other than ci.yml selects the suite that reads every workflow" "ci_workflow_test.sh,$SMOKE" .github/workflows/other.yml
+
+expect "docs only runs the smoke suite" "$SMOKE" docs/other.md
+expect "a docs change with its fragment, README and OpenSpec files runs the smoke suite" "$SMOKE" docs/other.md changelog.d/fix-1.md README.md openspec/changes/c/proposal.md
+expect "a doc a suite names by path selects that suite and the smoke suite" "docs_test.sh,$SMOKE" docs/guide.md
+expect "a deleted suite is not named" "$SMOKE" tests/gone_test.sh
+expect "docs and a code file run the code file's suites and the smoke suite" "foo_test.sh,$SMOKE" docs/other.md bin/foo
+
+expect "a covered suite is replaced by the isolation shard that runs it" "$SMOKE,test_isolation_test.sh" tests/cov_test.sh
+expect "a covered suite in the timed shard is replaced by that shard" "$SMOKE,test_isolation_2_test.sh" tests/timed_test.sh
+expect "a file a covered suite names selects its shard" "$SMOKE,test_isolation_test.sh" bin/cov
+expect "a script that sources a library is selected by the suite that names it" "helper_test.sh,$SMOKE" bin/uses-helper
+
+expect "empty input runs everything" full ""
+expect "a path with a space runs everything" full "docs/a b.md"
+expect "a path with a dollar sign runs everything" full 'docs/$x.md'
+expect "a path with a backtick runs everything" full 'docs/`x`.md'
+expect "a path with a quote runs everything" full 'docs/"x".md'
+expect "a path with a semicolon runs everything" full 'docs/a;b.md'
+expect "a git-quoted path runs everything" full '"docs/a\nb.md"'
+
+scope "$FX" 'docs/::error::injected.md'
+if [ "$OUT" = full ] && ! grep -q '::' <<<"$ERR"; then ok "an odd path is never echoed, so a file name cannot write a workflow command"; else bad "odd path echoed: $OUT / $ERR"; fi
+
+scope "$FX" bin/team-lib.sh
+if [ "$RC" -eq 0 ] && grep -q '^scope: full' <<<"$ERR" && grep -q 'bin/team-lib.sh' <<<"$ERR"; then ok "a full answer says why on stderr"; else bad "full reason: $ERR"; fi
+scope "$FX" bin/foo
+if [ "$RC" -eq 0 ] && grep -q '^scope: ' <<<"$ERR" && grep -q 'foo_test.sh' <<<"$ERR"; then ok "a narrow answer says which suites on stderr"; else bad "narrow reason: $ERR"; fi
+
+RC=0
+OUT="$(cd "$FX/bin" && printf 'bin/foo\n' | "$SCRIPT" 2>/dev/null)" || RC=$?
+if [ "$RC" -eq 0 ] && [ "$OUT" = "foo_test.sh,$SMOKE" ]; then ok "it works from a subdirectory of the checkout"; else bad "subdirectory: rc=$RC $OUT"; fi
+
+RC=0
+(cd "$T" && printf 'bin/foo\n' | "$SCRIPT" >/dev/null 2>&1) || RC=$?
+if [ "$RC" -ne 0 ]; then ok "outside a checkout it fails and does not guess"; else bad "outside a checkout rc=$RC"; fi
+RC=0
+(cd "$FX" && "$SCRIPT" --bogus >/dev/null 2>&1 </dev/null) || RC=$?
+if [ "$RC" -eq 2 ]; then ok "an unknown option exits 2"; else bad "unknown option rc=$RC"; fi
+
+NOSHARD="$T/noshard"
+mkdir -p "$NOSHARD"
+git -C "$NOSHARD" init -q
+put "$NOSHARD" tests/a_test.sh 'bash bin/a'
+put "$NOSHARD" bin/a 'echo a'
+git -C "$NOSHARD" add -A
+scope "$NOSHARD" bin/a
+if [ "$RC" -eq 0 ] && [ "$OUT" = "a_test.sh" ]; then ok "a checkout with no smoke suite and no isolation shards still gets a list"; else bad "no smoke: rc=$RC '$OUT'"; fi
+
+scope "$NOSHARD" docs/x.md
+if [ "$RC" -eq 0 ] && [ "$OUT" = full ]; then ok "a list that would be empty runs everything instead"; else bad "empty list: rc=$RC '$OUT'"; fi
+
+listed="$("$REPO/tests/run-all.sh" --list)"
+covered="$(cd "$REPO" && bash tests/isolation-suites.sh | sed 's#^tests/##')"
+all_suites=()
+for f in "$REPO"/tests/*_test.sh; do all_suites+=("tests/$(basename "$f")"); done
+scope "$REPO" "${all_suites[@]}"
+real_ok=1
+if [ "$RC" -ne 0 ] || [ "$OUT" = full ] || [ -z "$OUT" ]; then
+  echo "FAIL every real suite changed at once selects '$OUT' ($ERR)" >&2
+  real_ok=0
+fi
+for f in "$REPO"/tests/*_test.sh; do
+  n="$(basename "$f")"
+  if grep -qx "$n" <<<"$covered"; then
+    case ",$OUT," in *",$n,"*) echo "FAIL the covered suite $n is listed as well as its shard: $OUT" >&2; real_ok=0 ;; esac
+  else
+    case ",$OUT," in *",$n,"*) ;; *) echo "FAIL the suite $n is not in the list: $OUT" >&2; real_ok=0 ;; esac
+  fi
+done
+for s in $(cd "$REPO" && bash tests/isolation-suites.sh --shards); do
+  case ",$OUT," in *",$s,"*) ;; *) echo "FAIL the isolation shard $s is not in the list: $OUT" >&2; real_ok=0 ;; esac
+done
+IFS=, read -r -a names <<<"$OUT"
+for s in "${names[@]}"; do
+  grep -qx "$s" <<<"$listed" || { echo "FAIL the list names $s, which run-all.sh does not list" >&2; real_ok=0; }
+done
+if [ "$real_ok" -eq 1 ]; then ok "with every real suite changed, the list holds every suite not run by an isolation shard, every shard, and only names run-all.sh lists"; else bad "real suites"; fi
+
+one_covered="$(head -n 1 <<<"$covered")"
+scope "$REPO" "tests/$one_covered"
+shards_in="$(tr ',' '\n' <<<"$OUT" | grep -c '^test_isolation.*_test\.sh$' || true)"
+case ",$OUT," in
+  *",$one_covered,"*) bad "a real covered suite ($one_covered) is listed itself: $OUT" ;;
+  *) if [ "$shards_in" -eq 1 ]; then ok "a real covered suite is replaced by exactly one isolation shard"; else bad "real covered suite $one_covered: $OUT"; fi ;;
+esac
+
+scope "$REPO" bin/team-lib.sh
+if [ "$OUT" = full ]; then ok "the real bin/team-lib.sh is shared code"; else bad "real team-lib: $OUT"; fi
+scope "$REPO" changelog.d/fix-1.md docs/operations.md openspec/changes/x/tasks.md
+case ",$OUT," in
+  *",$SMOKE,"*) ok "the real prose paths select the smoke suite" ;;
+  *) bad "real prose: $OUT" ;;
+esac
+scope "$REPO" tests/run-all.sh
+if [ "$OUT" = full ]; then ok "the real test runner is shared code"; else bad "real runner: $OUT"; fi
+scope "$REPO" .github/workflows/ci.yml
+if [ "$OUT" = full ]; then ok "the real ci.yml is shared code"; else bad "real ci.yml: $OUT"; fi
+
+exit "$fail"

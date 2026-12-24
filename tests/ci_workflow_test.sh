@@ -221,9 +221,53 @@ ok "TMPDIR is outside the runner's home, which team-security refuses as a scratc
 ok "TMPDIR has a trailing slash, as on macOS, and is set for the run" has 'TMPDIR="\$real\.link/" setsid' "$LINUX_TESTS"
 ok "the Linux Tests step is before the changelog check" before "$(step_index 'name: Tests without a terminal')" "$(step_index 'name: Changelog fragments')"
 
-echo "-- steps do not depend on the event"
-ok "no step of the test job reads github.event_name, so a merge group on the Mini gets the same steps as a push" lacks 'github\.event_name' "$(steps_of)"
+echo "-- steps do not depend on the event, except the one that picks the touched suites"
+SCOPE_STEP="$(step_with 'name: Pick the suites this pull request touches')"
+EVENT_READERS="$(steps_of | awk -v RS='\036' '/github\.event_name/ { n++ } END { print n + 0 }')"
+ok "exactly one step of the test job reads github.event_name, so a merge group on the Mini gets the same steps as a push" test "$EVENT_READERS" = 1
+ok "that step is the one that picks the touched suites" has 'github\.event_name' "$SCOPE_STEP"
 ok "the Mini runs 6 suites at once for a merge group too" test "$(jobs_value macos-latest self-hosted)" = "6"
+
+echo "-- the macOS leg of a pull request runs the touched suites"
+WORKT="$(mktemp -d)"
+trap 'rm -rf "$WORKT"' EXIT
+run_block() { awk '/^        run: \|$/ { on = 1; next } on && /^          / { sub(/^          /, ""); print; next } on { exit }' <<< "$1"; }
+TESTS_STEP="$(step_with 'name: Tests')"
+TESTS_RUN="$(run_block "$TESTS_STEP")"
+SCOPE_RUN="$(run_block "$SCOPE_STEP")"
+SCOPE_IF="$(sed -n 's/^        if: //p' <<< "$SCOPE_STEP" | head -1)"
+scope_runs() { evaluate "$SCOPE_IF" "{\"github\":{\"event_name\":\"$1\"},\"matrix\":{\"os\":\"$2\"}}"; }
+tests_args() {
+  rm -rf "$WORKT/run"
+  mkdir -p "$WORKT/run/tests"
+  printf '#!/bin/bash\nfor a in "$@"; do printf "[%%s]" "$a"; done\n' > "$WORKT/run/tests/run-all.sh"
+  chmod +x "$WORKT/run/tests/run-all.sh"
+  (cd "$WORKT/run" && SUITES="$1" bash -c "$TESTS_RUN")
+}
+ok "the test job has a step that picks the suites" test -n "$SCOPE_STEP"
+ok "that step has the id scope, which the Tests step reads" has '^        id: scope$' "$SCOPE_STEP"
+ok "it runs on a pull request for the macOS entry" test "$(scope_runs pull_request macos-latest)" = True
+ok "it is skipped on a pull request for the Ubuntu entry, which runs the full suite" test "$(scope_runs pull_request ubuntu-latest)" = False
+ok "it is skipped on a merge group for macOS, which runs the full suite" test "$(scope_runs merge_group macos-latest)" = False
+ok "it is skipped on a merge group for Ubuntu" test "$(scope_runs merge_group ubuntu-latest)" = False
+ok "it is skipped on a push for macOS, which runs the full suite" test "$(scope_runs push macos-latest)" = False
+ok "it is skipped on an event the workflow does not list" test "$(scope_runs workflow_dispatch macos-latest)" = False
+ok "it fails when the checkout is not a merge commit, since HEAD^1 would then be no base" has "git rev-parse --verify --quiet 'HEAD\\^2' > /dev/null \\|\\| \\{ .*exit 1; \\}" "$SCOPE_STEP"
+ok "it diffs the merge commit against its first parent, listing a rename as both paths" has 'git diff --no-renames --name-only HEAD\^1 HEAD' "$SCOPE_STEP"
+ok "it gives the paths to the script on stdin" has '\| scripts/ci-touched-suites\.sh' "$SCOPE_STEP"
+ok "it sets the suites output" has 'echo "suites=\$suites" >> "\$GITHUB_OUTPUT"' "$SCOPE_STEP"
+ok "the checkout is two commits deep, so the first parent of the merge commit is there" has 'fetch-depth: 2' "$(step_with 'actions/checkout')"
+ok "the Tests step gets the suites through an environment variable" has 'SUITES: \$\{\{ steps\.scope\.outputs\.suites \}\}' "$TESTS_STEP"
+ok "no expression sits inside the script text of the Tests step" lacks '\$\{\{' "$TESTS_RUN"
+ok "no expression sits inside the script text of the step that picks the suites" lacks '\$\{\{' "$SCOPE_RUN"
+ok "with no list (not a pull request) the Tests step runs the whole suite" test "$(tests_args '')" = ""
+ok "with the list full the Tests step runs the whole suite" test "$(tests_args full)" = ""
+ok "with a list the Tests step passes it to --only as one argument" test "$(tests_args 'a_test.sh,b_test.sh')" = "[--only][a_test.sh,b_test.sh]"
+ok "a list with shell syntax in it stays one argument" test "$(tests_args 'a b;$(id)')" = '[--only][a b;$(id)]'
+ok "the Linux Tests step never takes a list, so Ubuntu runs the whole suite on every event" lacks 'only|SUITES' "$LINUX_TESTS"
+ok "the test job's if reads no matrix value, so each leg reports under its own name" lacks 'matrix' "$(setting if)"
+ok "the test job's if does not read the event, so no pull request skips a leg" lacks 'github\.event_name' "$(setting if)"
+ok "the test job has no other job-level condition" test "$(job test | grep -c '^    if: ')" = 1
 
 echo "-- JOBS"
 ok "Ubuntu leaves JOBS to the core count" test "$(jobs_value ubuntu-latest github-hosted)" = ""
