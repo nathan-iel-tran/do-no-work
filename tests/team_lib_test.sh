@@ -160,6 +160,13 @@ load_ok "$(patch '.allow_unsandboxed_checks = true')"
 check "allow_unsandboxed_checks accepts true" eq "$(team_cfg '.allow_unsandboxed_checks')" true
 load_ok "$(patch '.eng_env = ["GH_TOKEN","FAKE*","HTTPS_PROXY"]')"
 check "eng_env accepts names and a prefix glob" eq "$(team_cfg '.eng_env | join(" ")')" 'GH_TOKEN FAKE* HTTPS_PROXY'
+for grant in '~/.config' '~/.config/' '~/.config/gh' '~/.config/gh/' '~/.config/gh/hosts.yml'; do
+  reject "eng_sandbox_allow_read $grant would reopen the gh login" "$(patch ".eng_sandbox_allow_read = [\"$grant\"]")" eng_sandbox_allow_read
+done
+load_ok "$(patch '.eng_sandbox_allow_read = ["~/.config/ghost", "~/.config/git"]')"
+check "eng_sandbox_allow_read accepts siblings of the gh directory" eq "$(team_cfg '.eng_sandbox_allow_read | length')" 2
+check "the default key command reads under a directory the engineer sandbox hides" has "$(team_cfg .eng_app_key_command)" '"$HOME/.config/do-no-work/engineer-app/'
+check "and ~/.config is one of those directories" has " $TEAM_HIDE_DIRS " ' .config '
 reject "eng_app_id_command array" "$(patch '.eng_app_id_command = ["x"]')" eng_app_id_command
 reject "eng_app_id_command empty" "$(patch '.eng_app_id_command = ""')" eng_app_id_command
 reject "eng_app_key_command number" "$(patch '.eng_app_key_command = 1')" eng_app_key_command

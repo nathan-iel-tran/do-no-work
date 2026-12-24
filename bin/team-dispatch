@@ -1884,12 +1884,10 @@ app_refuse() {
 }
 
 app_secret() {
-  local cfgkey="$1" cmd out="$SCRATCH/app-secret" rc=0 secs="${TEAM_APP_COMMAND_SECS:-30}" LOGF=/dev/null
+  local cfgkey="$1" cmd rc=0 secs="${TEAM_APP_COMMAND_SECS:-30}" LOGF=/dev/null
   APP_SECRET=""
   cmd="$(team_cfg ".$cfgkey")" || { APP_WHY="cannot read $cfgkey"; return 1; }
-  run_bounded "$secs" "$out" bash -c 'exec 2>/dev/null; eval "$1"' team-app-secret "$cmd" || rc=$?
-  APP_SECRET="$(cat "$out")"
-  rm -f "$out"
+  APP_SECRET="$(run_bounded "$secs" /dev/stdout bash -c 'exec 2>/dev/null; eval "$1"' team-app-secret "$cmd")" || rc=$?
   case "$rc" in
     0) return 0 ;;
     124) APP_WHY="$cfgkey timed out after ${secs}s" ;;

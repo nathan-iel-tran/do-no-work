@@ -12,9 +12,9 @@ fake_app_init() {
   FAKE_APP_KEY8_FILE="$pkcs8"
   FAKE_APP_PUB="$dir/pub.pem"
   FAKE_APP_ID="$id"
-  export FAKE_APP_PUB FAKE_APP_ID
+  export FAKE_APP_PUB FAKE_APP_ID FAKE_APP_KEY_FILE
   printf '#!/bin/bash\nprintf "%%s\\n" %s\n' "$id" >"$bin/fake-app-id"
-  printf '#!/bin/bash\ncat %q\n' "$dir/key.pem" >"$bin/fake-app-key"
+  printf '#!/bin/bash\nmkdir -p "$FAKE/app"\nls -A "$TMPDIR"/team-dispatch.*/ >>"$FAKE/app/scratch.log" 2>/dev/null\ncat %q\n' "$dir/key.pem" >"$bin/fake-app-key"
   cp "$(dirname "${BASH_SOURCE[0]}")/fake-curl" "$bin/curl"
   chmod +x "$bin/fake-app-id" "$bin/fake-app-key" "$bin/curl"
   FAKE_APP_CFG='{"eng_app_id_command":"fake-app-id","eng_app_key_command":"fake-app-key"}'

@@ -16,9 +16,13 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+ls -A "$TMPDIR"/team-dispatch.*/ >>"$A/scratch.log" 2>/dev/null
+grep -rlF "$(sed -n 2p "$FAKE_APP_KEY_FILE")" "$TMPDIR"/team-dispatch.* >>"$A/scratch-key-files.log" 2>/dev/null
+
 reply() {
-  [ -z "$out" ] || printf '%s' "$2" >"$out"
-  [ "$fmt" != '%{http_code}' ] || printf '%s' "$1"
+  local code='%{http_code}'
+  if [ -n "$out" ]; then printf '%s' "$2" >"$out"; else printf '%s' "$2"; fi
+  [ -z "$fmt" ] || printf '%b' "${fmt//"$code"/$1}"
   exit 0
 }
 
@@ -54,7 +58,7 @@ case "$url" in
     reply 200 '{"id":4242,"account":{"login":"o"}}'
     ;;
   https://api.github.com/app/installations/4242/access_tokens)
-    [ ! -f "$A/token_status" ] || reply "$(cat "$A/token_status")" '{"message":"Resource not accessible by integration"}'
+    [ ! -f "$A/token_status" ] || reply "$(cat "$A/token_status")" '{"message":"Resource not accessible by integration BODYMARKER7"}'
     n=$(($(cat "$A/count" 2>/dev/null || echo 0) + 1))
     echo "$n" >"$A/count"
     repos="$(jq -c '.repositories' <<<"$body")"

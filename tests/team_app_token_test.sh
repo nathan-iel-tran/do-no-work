@@ -23,8 +23,14 @@ blocked() {
   check "$name: needs-human" has "$(labels_of)" needs-human
   check "$name: claimed:eng is released" lacks "$(labels_of)" claimed:eng
   check "$name: no worktree was made" test ! -e "$(wt1)"
+  check "$name: the issue comment says why" has "$(comments)" "$why"
   check "$name: the issue comment names no command" lacks "$(comments)" fake-app
 }
+REAL_OPENSSL="$(command -v openssl)"
+SHIM="$TMP/shim"
+mkdir -p "$SHIM"
+printf '#!/bin/bash\nprintf "%%s\\n" "$*" >>"$FAKE/app/openssl-argv.log"\nexec %q "$@"\n' "$REAL_OPENSSL" >"$SHIM/openssl"
+chmod +x "$SHIM/openssl"
 
 echo "-- a run gets a token for its one repo"
 fx_new_env
@@ -46,6 +52,33 @@ check "the JWT signature is nowhere the dispatcher writes" eq "$(where "${jwt##*
 check "no byte of the key is anywhere the dispatcher writes" eq "$(where "$(key_line "$FAKE_APP_KEY_FILE")")" ""
 check "the key is in no environment" lacks "$env_text" "$(key_line "$FAKE_APP_KEY_FILE")"
 check "the log says a token was minted, without it" has "$(errall)" 'engineer token for o/app'
+check "the key command saw no secret file in the dispatcher's scratch directory" lacks "$(cat "$(app)/scratch.log")" app-secret
+check "the requests saw no response file there" lacks "$(cat "$(app)/scratch.log")" app-response
+check "no file in the scratch directory held the key while the requests ran" eq "$(cat "$(app)/scratch-key-files.log")" ""
+
+echo "-- the key reaches openssl on standard input only"
+fx_new_env
+mkdir -p "$(app)"
+PATH="$SHIM:$PATH" fx_run
+check "openssl was called to sign" has "$(cat "$(app)/openssl-argv.log")" 'dgst -sha256 -sign /dev/stdin'
+check "no openssl argument holds a key byte" lacks "$(cat "$(app)/openssl-argv.log")" "$(key_line "$FAKE_APP_KEY_FILE")"
+check "no openssl argument names a key file" lacks "$(cat "$(app)/openssl-argv.log")" "$FAKE_APP_KEY_FILE"
+
+echo "-- the default commands read under ~/.config, whatever XDG_CONFIG_HOME says"
+fx_new_env
+fx_cfg 'del(.eng_app_id_command, .eng_app_key_command)'
+mkdir -p "$T/home/.config/do-no-work/engineer-app"
+cp "$FAKE_APP_KEY_FILE" "$T/home/.config/do-no-work/engineer-app/private-key.pem"
+printf '%s\n' "$FAKE_APP_ID" >"$T/home/.config/do-no-work/engineer-app/app-id"
+XDG_CONFIG_HOME="$T/elsewhere" fx_run
+check "defaults: the engineer started" eq "$(nclaude)" 1
+check "defaults: the JWT verified" eq "$(sort -u "$(app)/jwt-valid.log")" true
+
+echo "-- the commands get no standard input"
+fx_new_env
+fx_cfg ". + {eng_app_key_command: \"read -t 2 x; [ \$? -eq 1 ] && cat $FAKE_APP_KEY_FILE\"}"
+fx_run
+check "stdin: the engineer started" eq "$(nclaude)" 1
 
 echo "-- the dispatcher's own GitHub token never reaches the run"
 fx_new_env
@@ -138,6 +171,9 @@ mkdir -p "$(app)"
 echo 422 >"$(app)/token_status"
 fx_run
 blocked "token refused" 'GitHub answered HTTP 422'
+check "token refused: the response body is not in the comment" lacks "$(comments)" BODYMARKER7
+check "token refused: the response body is not in the record" lacks "$(rec $KEY '.reason')" BODYMARKER7
+check "token refused: the response body is only in the dispatcher's log" has "$(errall)" BODYMARKER7
 
 fx_new_env
 mkdir -p "$(app)"
