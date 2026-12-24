@@ -61,13 +61,60 @@ def shell_expansion(raw):
     return False
 
 
-def redirect_words(raw):
-    n, last = 0, -2
-    for i, c, quote in shell_chars(raw):
-        if quote is None and c in "<>":
-            n += last != i - 1
-            last = i
-    return n - (last == len(raw.rstrip()) - 1)
+def skip_word(s, i):
+    quote = None
+    while i < len(s):
+        c = s[i]
+        if quote:
+            if c == "\\" and quote == '"' and i + 1 < len(s):
+                i += 1
+            elif c == quote:
+                quote = None
+        elif c == "\\" and i + 1 < len(s):
+            i += 1
+        elif c in "'\"":
+            quote = c
+        elif c.isspace():
+            break
+        i += 1
+    return i
+
+
+def strip_redirects(seg):
+    out, quote, i = [], None, 0
+    while i < len(seg):
+        c = seg[i]
+        if quote:
+            out.append(c)
+            if c == "\\" and quote == '"' and i + 1 < len(seg):
+                out.append(seg[i + 1]); i += 1
+            elif c == quote:
+                quote = None
+        elif c == "\\" and i + 1 < len(seg):
+            out.append(c + seg[i + 1]); i += 1
+        elif c in "'\"":
+            quote = c; out.append(c)
+        elif c == "#" and (not out or out[-1].isspace()):
+            break
+        elif c in "<>":
+            k = len(out)
+            while k and out[k - 1].isdigit():
+                k -= 1
+            if k == 0 or out[k - 1].isspace():
+                del out[k:]
+            j = i
+            while j < len(seg) and seg[j] in "<>":
+                j += 1
+            if seg[i:j] == "<<" and seg[j:j + 1] == "-":
+                j += 1
+            while j < len(seg) and seg[j].isspace():
+                j += 1
+            i = skip_word(seg, j)
+            continue
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
 
 
 CUR = "__CUR__"
@@ -126,7 +173,7 @@ def scan(cmd, ctx, depth):
         if depth < 6 and inner.strip() and inner != cmd:
             scan(inner, ctx, depth + 1)
     for seg, cut in split_segments(cmd):
-        words = [w for w in shlex.split(seg) if not re.match(r"^\d*[<>]+&?\d*$", w)]
+        words = shlex.split(strip_redirects(seg))
         outer, ctx.raw, ctx.cut = (ctx.raw, ctx.cut), seg, cut
         handle(words, ctx, depth)
         ctx.raw, ctx.cut = outer
@@ -391,10 +438,9 @@ def do_gh(args, env, ctx, depth):
         return
     if not pos or pos[0] != "api":
         return
-    target = next((w for w in pos[1:] if not re.match(r"\d*[<>]", w)), "")
-    if len(pos) - redirect_words(ctx.raw) != 2 or ctx.cut == "`" or ctx.raw.rstrip().endswith("$") or (re.search(r"[*?\[]", target) and "=" not in target):
+    if len(pos) != 2 or ctx.cut == "`" or ctx.raw.rstrip().endswith("$") or (re.search(r"[*?\[]", pos[1]) and "=" not in pos[1]):
         ctx.add("ASK", "gh api call the hook cannot read (a command substitution, a glob, no endpoint or words it cannot place) could be a merge route")
-    ep = norm_ep(target)
+    ep = norm_ep(pos[1] if len(pos) > 1 else "")
     mut = (method.upper() != "GET") if method else bool(fields or inp)
     if GQL_EP.fullmatch(ep):
         text = " ".join(args)

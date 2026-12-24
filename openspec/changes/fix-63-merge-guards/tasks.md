@@ -33,6 +33,9 @@
 ## 2f. Review round 5 findings
 - [x] 2f.1 Redirections are not extra `gh api` words: `2>/dev/null`, `> file`, `--input - <<EOF` make no decision, a redirection before the endpoint does not hide it (tests first)
 
+## 2g. Review round 6 findings
+- [x] 2g.1 Redirections and comments are removed from the segment in `scan` (quote-aware), not counted: a spaced redirection before the endpoint no longer hides it, a `>` in a flag value no longer offsets an extra word (tests first)
+
 ## 3. Docs
 - [x] 3.1 `docs/hooks.md` (autonomy-gate, gate-self-merge, post-pr-create), `docs/scripts.md` (`review-pass`), `docs/operations.md` (merge section), `docs/REFERENCE.md`
 - [x] 3.2 `changelog.d/fix-63.md`

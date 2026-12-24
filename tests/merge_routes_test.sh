@@ -57,6 +57,13 @@ deny enqueue-id-from-a-backtick "gh api graphql -f query='$ENQ_VARS' -f id=\`gh 
 deny enqueue-leading-dot-dot "gh api '../graphql' -f query='$ENQ'"
 deny enqueue-leading-dot-dot-url "gh api 'https://api.github.com/../graphql' -f query='$ENQ'"
 
+echo "-- redirections and comments are not arguments, quoted angle brackets are"
+route quoted-angle-word-then-no-verify HOOK deny "git commit -m '>x' --no-verify"
+deny quoted-angle-word-then-push-main "git push origin '>x' main"
+deny redirect-then-push-main "git push origin main > /dev/null"
+deny fd-redirect-then-push-main "git push origin main 2> /dev/null"
+route comment-does-not-hide-the-command MAIN deny "git push origin main # ship it"
+
 echo "-- REST merge"
 deny rest-put-merge-fragment "gh api -X PUT 'repos/o/r/pulls/5/merge#x'"
 deny rest-put-merge-double-slash "gh api -X PUT repos/o/r/pulls/5//merge"
@@ -68,6 +75,12 @@ deny rest-put-merge-sha-from-a-command-substitution "gh api -X PUT repos/o/r/pul
 deny rest-put-merge-with-redirects "gh api -X PUT repos/o/r/pulls/5/merge >/dev/null 2>&1"
 deny rest-put-merge-redirect-before-the-method "gh api repos/o/r/pulls/5/merge 2>/dev/null -X PUT"
 deny rest-put-merge-redirect-before-the-endpoint "gh api >/dev/null repos/o/r/pulls/5/merge -X PUT"
+deny rest-put-merge-spaced-redirect-before-the-endpoint "gh api > /dev/null repos/o/r/pulls/5/merge -X PUT"
+deny rest-put-merge-spaced-fd-redirect-before-the-endpoint "gh api 2> /dev/null repos/o/r/pulls/5/merge -X PUT"
+deny rest-put-merge-input-redirect-before-the-endpoint "gh api < body.json repos/o/r/pulls/5/merge -X PUT --input -"
+deny rest-put-merge-redirect-between-method-and-endpoint "gh api -X PUT > out repos/o/r/pulls/5/merge"
+deny enqueue-spaced-redirect-before-the-endpoint "gh api > /dev/null graphql -f query='$ENQ'"
+deny rest-put-merge-comment-after "gh api -X PUT repos/o/r/pulls/5/merge # merge it"
 deny rest-put-merge-short-flag-cluster "gh api repos/o/r/pulls/5/merge -iX PUT"
 deny rest-put-merge-short-flag-cluster-first "gh api -iX PUT repos/o/r/pulls/5/merge"
 deny rest-put-merge-short-flag-cluster-attached "gh api repos/o/r/pulls/5/merge -iXPUT"
@@ -115,6 +128,8 @@ ask rest-merge-method-from-a-backtick 'gh api repos/o/r/pulls/5/merge `echo -X P
 ask rest-merge-method-from-a-command-substitution 'gh api repos/o/r/pulls/5/merge $(echo -X PUT)'
 ask rest-merge-method-from-a-variable 'M="-X PUT"; gh api repos/o/r/pulls/5/merge $M'
 ask rest-merge-method-from-a-brace-expansion 'gh api repos/o/r/pulls/5/merge {-X,PUT}'
+ask rest-merge-method-from-braces-with-a-redirect-in-a-value 'gh api {-X,PUT} repos/o/r/pulls/5/merge --jq .a>b'
+ask rest-merge-method-from-a-variable-with-a-redirect-in-a-value 'M="-X PUT"; gh api $M repos/o/r/pulls/5/merge --jq .a>b'
 ask graphql-unquoted-command-substitution 'gh api graphql -f query=$(cat q.graphql)'
 ask graphql-unquoted-backtick 'gh api graphql -f query=`cat q.graphql`'
 ask graphql-no-query-field "gh api graphql -F n=1"
@@ -140,6 +155,11 @@ left_alone rest-write-body-from-a-here-string "gh api -X POST repos/o/r/issues -
 left_alone rest-write-body-from-a-file "gh api -X POST repos/o/r/issues --input - < body.json"
 left_alone rest-write-body-from-a-heredoc $'gh api -X POST repos/o/r/issues --input - <<\'EOF\'\n{"title":"x"}\nEOF'
 left_alone rest-read-quoted-angle-bracket "gh api repos/o/r/pulls/5 --jq '.n > 1'"
+left_alone rest-read-spaced-redirect-before-the-endpoint "gh api > out.json repos/o/r/pulls/5"
+left_alone rest-read-angle-in-a-flag-value "gh api repos/o/r/pulls/5 --jq .n>1"
+left_alone rest-read-trailing-comment "gh api repos/o/r/pulls/5 # the pull request"
+left_alone rest-write-body-from-a-spaced-dash-heredoc $'gh api -X POST repos/o/r/issues --input - <<- \'EOF\'\n{"title":"x"}\nEOF'
+left_alone rest-read-process-substitution-input "gh api user --input - < <(echo x)"
 left_alone rest-read-unquoted-query-string "gh api repos/o/r/pulls?per_page=100"
 left_alone rest-read-owner-repo-placeholders 'gh api repos/{owner}/{repo}/pulls'
 left_alone rest-read-quoted-query-string "gh api 'repos/o/r/issues?state=open&per_page=1'"
