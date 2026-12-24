@@ -11,10 +11,11 @@ usage() {
   cat <<'USAGE'
 Usage: scripts/comment-check.sh [BASE]
 Runs the comment rule CI runs on a PR, before the push.
-It takes the checker's commit SHA from the `uses:` line of .github/workflows/comment-check.yml at the pushed
-commit (PRE_COMMIT_TO_REF, else HEAD), fetches scripts/check-comments.sh and scripts/comment-scan.awk at that
-SHA once into ~/.cache/do-no-work/comment-check, and runs the checker on BASE...pushed commit (BASE defaults
-to origin/HEAD). A finding blocks the push unless the branch's one open PR carries the comments-ok label.
+It reads .github/workflows/comment-check.yml at the pushed commit (PRE_COMMIT_TO_REF, else HEAD), takes the
+checker repository from its `uses:` line and the checker commit from its `ref:` input (else the `uses:` SHA),
+fetches scripts/check-comments.sh and scripts/comment-scan.awk at that SHA once into
+~/.cache/do-no-work/comment-check, and runs the checker on BASE...pushed commit (BASE defaults to origin/HEAD).
+A finding blocks the push unless the branch's one open PR carries the comments-ok label.
 Exit 0: clean, overridden, or no comment-check workflow. Exit 1: findings. Exit 2: an error.
 USAGE
 }
@@ -29,7 +30,7 @@ resolve() {
 }
 
 default_base() {
-  git symbolic-ref --short -q refs/remotes/origin/HEAD || die "no BASE given and no origin/HEAD ref to default to"
+  git symbolic-ref --short -q refs/remotes/origin/HEAD || die "no BASE given and no origin/HEAD ref to default to (git remote set-head origin -a sets it)"
 }
 
 cache_root() {
@@ -42,21 +43,30 @@ cache_root() {
 }
 
 pin_of() {
-  local text line repo ref re='uses:[[:space:]]*([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+)/\.github/workflows/comment-check\.yml@([^[:space:]#"]*)' sha_re='^[0-9a-f]{40}$'
+  local text line l repo uses_ref with_ref="" re='uses:[[:space:]]*([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+)/\.github/workflows/comment-check\.yml@([^[:space:]#"]*)' ref_re='^[[:space:]]+ref:[[:space:]]*([^[:space:]#"]*)' sha_re='^[0-9a-f]{40}$'
   text="$(git show "$1:$WORKFLOW")" || die "cannot read $WORKFLOW at $1"
   line="$(grep -m 1 -E 'uses:.*/\.github/workflows/comment-check\.yml@' <<<"$text")" || line=""
   [ -n "$line" ] || die "$WORKFLOW has no 'uses: <owner>/<repo>/.github/workflows/comment-check.yml@<sha>' line"
   [[ "$line" =~ $re ]] || die "cannot read the checker's repository and ref from: $line"
   repo="${BASH_REMATCH[1]}"
-  ref="${BASH_REMATCH[2]}"
+  uses_ref="${BASH_REMATCH[2]}"
   case "$repo" in */. | */..) die "the checker's repository '$repo' is not a repository name" ;; esac
-  [[ "$ref" =~ $sha_re ]] || die "$WORKFLOW pins the checker at '$ref', not a 40-hex commit SHA, so it cannot be cached by name"
-  echo "$repo $ref"
+  [[ "$uses_ref" =~ $sha_re ]] || die "$WORKFLOW pins the checker at '$uses_ref', not a 40-hex commit SHA, so it cannot be cached by name"
+  while IFS= read -r l; do
+    if [[ "$l" =~ $ref_re ]]; then
+      with_ref="${BASH_REMATCH[1]}"
+      break
+    fi
+  done <<<"$text"
+  if [ -n "$with_ref" ]; then
+    [[ "$with_ref" =~ $sha_re ]] || die "$WORKFLOW loads the checker scripts at 'ref: $with_ref', not a 40-hex commit SHA, so it cannot be cached by name"
+  fi
+  echo "$repo ${with_ref:-$uses_ref}"
 }
 
 fetch_checker() {
-  local repo="$1" sha="$2" dir parent tmp f url err
-  dir="$(cache_root)/$repo/$sha"
+  local root="$1" repo="$2" sha="$3" dir parent tmp f url err
+  dir="$root/$repo/$sha"
   parent="$(dirname "$dir")"
   if [ -s "$dir/check-comments.sh" ] && [ -s "$dir/comment-scan.awk" ]; then
     echo "$dir"
@@ -119,7 +129,7 @@ label_overrides() {
 }
 
 main() {
-  local base="${1:-}" pushed branch pin repo sha dir rc=0 out
+  local base="${1:-}" pushed branch pin repo sha root dir rc=0 out
   case "$base" in -h | --help)
     usage
     return 0
@@ -135,7 +145,8 @@ main() {
   pin="$(pin_of "$pushed")"
   repo="${pin% *}"
   sha="${pin#* }"
-  dir="$(fetch_checker "$repo" "$sha")"
+  root="$(cache_root)"
+  dir="$(fetch_checker "$root" "$repo" "$sha")"
   out="$(bash "$dir/check-comments.sh" "$base" "$pushed" 2>&1)" || rc=$?
   case "$rc" in
     0)

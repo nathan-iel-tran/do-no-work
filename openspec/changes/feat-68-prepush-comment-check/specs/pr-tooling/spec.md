@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Comment rule caught before push
-`.pre-commit-config.yaml` SHALL run `scripts/comment-check.sh` at the `pre-push` stage. The script SHALL read `.github/workflows/comment-check.yml` at the pushed commit (`PRE_COMMIT_TO_REF`, else `HEAD`), take the 40-hex SHA from its `uses: <owner>/<repo>/.github/workflows/comment-check.yml@<sha>` line, fetch `scripts/check-comments.sh` and `scripts/comment-scan.awk` at that SHA from `<owner>/<repo>` with `curl` into a cache directory keyed by owner, repo and SHA (fetching once per SHA), and run `check-comments.sh origin/HEAD <pushed sha>`. It SHALL exit 0 when the checker finds nothing, print each finding as `<file>:<line>: <message>` and exit 1 when it finds something, and exit 2 naming the cause when the workflow's pin is not a 40-hex SHA, a file cannot be fetched or stored, the pushed commit or `origin/HEAD` cannot be resolved, or the checker fails for another reason. With no `.github/workflows/comment-check.yml` at the pushed commit it SHALL print one line and exit 0. After a finding it SHALL read the open PRs whose head is the pushed branch (`PRE_COMMIT_REMOTE_BRANCH`, else the current branch) with `gh pr list --head <branch> --state open --json labels` and exit 0 only when exactly one exists and it carries the `comments-ok` label; with no PR, two PRs, a missing `gh` or a `gh` failure it SHALL still exit 1 and say why. It SHALL NOT call `gh` when the checker finds nothing.
+`.pre-commit-config.yaml` SHALL run `scripts/comment-check.sh` at the `pre-push` stage. The script SHALL read `.github/workflows/comment-check.yml` at the pushed commit (`PRE_COMMIT_TO_REF`, else `HEAD`), take the repository from its `uses: <owner>/<repo>/.github/workflows/comment-check.yml@<sha>` line and the 40-hex commit from its `ref:` input (else the `uses:` SHA), fetch `scripts/check-comments.sh` and `scripts/comment-scan.awk` at that commit from `<owner>/<repo>` with `curl` into a cache directory keyed by owner, repo and commit (fetching once per commit, each file under a 20 second limit), and run `check-comments.sh origin/HEAD <pushed sha>`. It SHALL exit 0 when the checker finds nothing, print each finding as `<file>:<line>: <message>` and exit 1 when it finds something, and exit 2 naming the cause when the `uses:` SHA or the `ref:` input is not a 40-hex SHA, the repository name is not `<owner>/<repo>` with a repo other than `.` or `..`, neither `XDG_CACHE_HOME` nor `HOME` is set, `curl` is missing, a file cannot be fetched, is empty or cannot be stored, the pushed commit or `origin/HEAD` cannot be resolved, or the checker fails for another reason. With no `.github/workflows/comment-check.yml` at the pushed commit it SHALL print one line and exit 0. After a finding it SHALL read the open PRs whose head is the pushed branch (`PRE_COMMIT_REMOTE_BRANCH`, else the current branch) with `gh pr list --head <branch> --state open --json labels` and exit 0 only when exactly one exists and it carries the `comments-ok` label; with no PR, two PRs, a missing `gh` or a `gh` failure it SHALL still exit 1 and say why. It SHALL NOT call `gh` when the checker finds nothing.
 
 #### Scenario: Narration comment
 - **WHEN** the pushed commit adds a comment the pinned checker rejects and the branch has no open PR
@@ -23,9 +23,25 @@
 - **WHEN** `curl` fails and the cache is empty
 - **THEN** the hook exits 2 naming the URL, and no partial cache is left behind
 
+#### Scenario: Half a fetch
+- **WHEN** the first checker file arrives and the second fails or is empty
+- **THEN** the hook exits 2 and leaves no cache directory and no temporary directory, and the next run fetches both again
+
 #### Scenario: Pin is not a SHA
-- **WHEN** the workflow's `uses:` line ends in `@main`
+- **WHEN** the workflow's `uses:` line ends in `@main`, or its `ref:` input is not 40-hex
 - **THEN** the hook exits 2 without calling `curl`
+
+#### Scenario: The ref input names the scripts
+- **WHEN** the workflow's `ref:` input differs from the `uses:` SHA
+- **THEN** the checker is fetched at the `ref:` commit, which is what CI loads the scripts from
+
+#### Scenario: Repository that would leave the cache
+- **WHEN** the `uses:` line names `acme/../.github/workflows/comment-check.yml@<sha>`
+- **THEN** the hook exits 2 without calling `curl` and creates nothing outside its cache directory
+
+#### Scenario: No cache location
+- **WHEN** neither `XDG_CACHE_HOME` nor `HOME` is set
+- **THEN** the hook exits 2 saying the checker has nowhere to be cached, without calling `curl`
 
 #### Scenario: Override label
 - **WHEN** the checker finds a comment and the branch's one open PR carries `comments-ok`

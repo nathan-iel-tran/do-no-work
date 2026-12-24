@@ -6,7 +6,7 @@ The checker already exists and is pinned: `.github/workflows/comment-check.yml` 
 The same review ranked a second fix, running the touched suites on the Mini over ssh before the push (macOS-only reds, about 6 minutes per PR; #137 lost four rounds to one suite). It is not in this change; `design.md` says why.
 
 ## What Changes
-- **`scripts/comment-check.sh`**: reads the `uses:` line of `.github/workflows/comment-check.yml` at the pushed commit, takes the checker commit SHA from it, fetches `scripts/check-comments.sh` and `scripts/comment-scan.awk` at that SHA from the workflow's own repository over `curl` into a per-SHA cache under `~/.cache`, and runs the checker on `origin/HEAD...<pushed sha>`, as CI does. Exit 0 when clean, exit 1 on a finding, exit 2 on an error.
+- **`scripts/comment-check.sh`**: reads `.github/workflows/comment-check.yml` at the pushed commit, takes the checker repository from its `uses:` line and the checker commit from its `ref:` input (else the `uses:` SHA), fetches `scripts/check-comments.sh` and `scripts/comment-scan.awk` at that SHA from the workflow's own repository over `curl` into a per-SHA cache under `~/.cache`, and runs the checker on `origin/HEAD...<pushed sha>`, as CI does. Exit 0 when clean, exit 1 on a finding, exit 2 on an error.
 - **`.pre-commit-config.yaml`**: a `comment-check` hook at the `pre-push` stage beside `pr-size`.
 - A finding blocks the push unless the branch's one open PR carries the `comments-ok` label, which is what the CI workflow honours. No open PR yet means the finding blocks: the cheap place to delete a comment is before the PR exists.
 - No `.github/workflows/comment-check.yml` at the pushed commit means nothing to run: exit 0 with one line saying so.
