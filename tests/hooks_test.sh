@@ -407,7 +407,7 @@ cat > "$irgh/gh" <<'GH'
 #!/bin/bash
 printf '%s\n' "$*" >> "$GH_LOG"
 case "$1 $2" in
-  "pr view") cat "$IR_DIR/pr.json" ;;
+  "pr view") case "$3" in [0-9]*) cat "$IR_DIR/pr.json" ;; *) exit 1 ;; esac ;;
   "api user") [ -z "${IR_USER_FAIL:-}" ] || exit 1; echo '{"login":"owner"}' ;;
   "api repos/nathan-iel-tran/do-no-work/commits/"*) [ -z "${IR_STATUS_FAIL:-}" ] || exit 1; sha=${2#*commits/}; f="$IR_DIR/status-${sha%%/*}.json"; [ -f "$f" ] && cat "$f" || echo '[]' ;;
   "api repos/nathan-iel-tran/do-no-work/actions/runs/"*) [ -z "${IR_RUN_FAIL:-}" ] || exit 1; f="$IR_DIR/run-${2##*/}.json"; [ -f "$f" ] && cat "$f" || exit 1 ;;
@@ -591,6 +591,11 @@ ir_reset; ir_files .github/workflows/ci.yml; ir_label_event github-actions[bot] 
 ir_reset; ir_files .github/workflows/ci.yml; oo_label label-no-number ask "gh pr edit -R $IRREPO --add-label REVIEWED"
 ir_reset; ir_files .github/workflows/ci.yml; export IR_FILES_FAIL=1; oo_label label-files-unreadable ask "gh pr edit 7 -R $IRREPO --add-label REVIEWED"
 ir_reset; ir_files .github/workflows/ci.yml; oo_label label-other-repo none "gh pr edit 7 -R o/other --add-label REVIEWED"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files .github/workflows/ci.yml; oo_label merge-then-label ask "gh pr merge 8 -R $IRREPO --squash && gh pr edit 7 -R $IRREPO --add-label REVIEWED"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files .github/workflows/ci.yml; oo_label label-then-merge ask "gh pr edit 7 -R $IRREPO --add-label REVIEWED && gh pr merge 8 -R $IRREPO --squash"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files bin/team-dispatch; oo_label merge-with-other-edit allow "gh pr merge 8 -R $IRREPO --squash && gh pr edit 7 -R $IRREPO --add-label tightened"
+printf '{}' > "$tmp/ir/empty-policy.json"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files .github/workflows/ci.yml; IR_POLICY="$tmp/ir/empty-policy.json" oo_merge policy-without-lists ask
 ir_reset; ir_files .github/workflows/ci.yml; oo_label two-edits ask "gh pr edit 7 -R $IRREPO --add-label REVIEWED && gh pr edit 8 -R $IRREPO --add-label REVIEWED"
 
 echo "-- review policy: owner_only list"

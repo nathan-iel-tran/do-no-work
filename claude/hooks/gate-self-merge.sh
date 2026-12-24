@@ -13,19 +13,24 @@ cmd=$(printf '%s' "$input" | python3 "$(dirname "$0")/push-guard.py" --strip) ||
 MERGE_FLAG='-{1,2}[A-Za-z][A-Za-z0-9-]*(=[^[:space:];&|]+|[[:space:]]+[^-[:space:];&|][^[:space:];&|]*)?'
 VERB=merge
 MERGE_BODY="gh[[:space:]]+pr([[:space:]]+$MERGE_FLAG)*[[:space:]]+merge"
+EDIT_BODY="gh[[:space:]]+pr([[:space:]]+$MERGE_FLAG)*[[:space:]]+edit"
+EDIT_LABEL="$EDIT_BODY([[:space:]][^;&|]*)?[[:space:]]--add-label[[:space:]=]+['\"]?([^[:space:];&|,]*,['\"]?)*reviewed([,'\"[:space:];&|]|\$)"
 printf '%s' "$cmd" | grep_drain -Eq "$MERGE_BODY([[:space:]]|\$)"
 merge_rc=$?
-if [ "$merge_rc" -eq 1 ]; then
+printf '%s' "$cmd" | grep_drain -Eiq "$EDIT_LABEL"
+label_rc=$?
+if [ "$merge_rc" -eq 1 ] && [ "$label_rc" -ne 1 ]; then
   VERB=edit
-  MERGE_BODY="gh[[:space:]]+pr([[:space:]]+$MERGE_FLAG)*[[:space:]]+edit"
-  printf '%s' "$cmd" | grep_drain -Eiq "$MERGE_BODY([[:space:]][^;&|]*)?[[:space:]]--add-label[[:space:]=]+['\"]?([^[:space:];&|,]*,['\"]?)*reviewed([,'\"[:space:];&|]|\$)"
-  merge_rc=$?
+  MERGE_BODY=$EDIT_BODY
+  merge_rc=$label_rc
+elif [ "$merge_rc" -eq 0 ] && [ "$label_rc" -ne 1 ]; then
+  decision ask "gate-self-merge: gh pr merge and gh pr edit --add-label REVIEWED in one command: run them apart" label-with-merge
 fi
 [ "$merge_rc" -ne 1 ] || exit 0
 [ "$merge_rc" -eq 0 ] || decision ask "gate-self-merge: grep failed scanning for gh pr $VERB" scan-failed
 [ "$(printf '%s' "$cmd" | grep -oE "$MERGE_BODY([[:space:]]|\$)" | wc -l)" -eq 1 ] || decision ask "one gh pr $VERB per command" multi-merge
 seg=$(printf '%s' "$cmd" | grep -oE "$MERGE_BODY([[:space:]][^;&|]*)?" | awk 'NR == 1')
-after=$(printf '%s' "$seg" | sed -E "s/^gh[[:space:]]+pr([[:space:]]+$MERGE_FLAG)*[[:space:]]+merge//")
+after=$(printf '%s' "$seg" | sed -E "s/^gh[[:space:]]+pr([[:space:]]+$MERGE_FLAG)*[[:space:]]+$VERB//")
 num=$(printf '%s' "$after" | grep -oE '^[[:space:]]+[0-9]+' | grep -oE '[0-9]+' | awk 'NR == 1')
 repo=$(printf '%s' "$seg" | grep -oE '(-R|--repo)[[:space:]=]+[^[:space:];&|]+' | awk 'NR == 1' | sed -E 's/^(-R|--repo)[[:space:]=]+//')
 if [ -z "$repo" ]; then
@@ -58,7 +63,7 @@ owner_only_reason() {
   files=$(gh api "repos/$repo/pulls/$num/files?per_page=100" --paginate --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null) || return 2
   branch=$(gh api "repos/$repo/pulls/$num" --jq '.head.ref' 2>/dev/null) || return 2
   printf '%s' "$policy" | jq -r --arg files "$files" --arg branch "$branch" '
-    def globs($k): (.[$k] // []) | if type == "array" and all(.[]; type == "string") then . else error($k + " must be an array of strings") end;
+    def globs($k): .[$k] | if type == "array" and all(.[]; type == "string") then . else error($k + " must be an array of strings") end;
     def rx: gsub("(?<c>[.+^${}()|\\[\\]\\\\])"; "\\" + .c) | gsub("\\*+"; ".*") | gsub("\\?"; ".");
     def hit($s; $gs): [$gs[] as $g | select($s | test("^" + ($g | rx) + "$"; "i")) | $g] | first // empty;
     ([($files | split("\n")[] | select(length > 0)) as $f | hit($f; globs("owner_only")) as $g | "\($f) matches owner_only \($g)"] | first // empty),
