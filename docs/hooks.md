@@ -123,7 +123,7 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 
 Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is green (and, for a `needs-human` do-no-work PR, an independent review bound to its head).
 
-| When it runs | PreToolUse on Bash, filtered to `gh pr` by the settings `if`; the script itself acts only on `gh pr merge` |
+| When it runs | PreToolUse on Bash, filtered to `gh pr` by the settings `if`; the script itself acts only on `gh pr merge` and `gh pr edit --add-label REVIEWED` |
 |---|---|
 | **Disable** | Remove the entry. Merges go back to the normal prompt |
 | **Source** | [`gate-self-merge.sh`](../claude/hooks/gate-self-merge.sh) |
@@ -135,6 +135,7 @@ Lets `gh pr merge` through only when the PR has `REVIEWED` and every check is gr
 - Allows only when `REVIEWED` is present, there is at least one check, and none failed or are pending. Everything else asks.
 - A `cancelled` check is ignored only when a later run (higher run id from the details URL) of the same workflow name lists every job `success` or `skipped` and `gh api repos/<repo>/actions/runs/<id>` confirms it is `completed` with conclusion `success`, the same `workflow_id` as the cancelled check's run and `head_sha` equal to the PR head (the rollup omits jobs not yet created, and workflow names are not unique). The API is called only when a cancelled check exists; any failure keeps the check failing. This covers a PR body edit that restarts `claude-review` and cancels the old run, whose job names a renamed matrix job never replaces. A cancelled check with no such run, no workflow name or no run id still asks; `failure`, `timed_out`, `action_required` and pending always ask.
 - For `nathan-iel-tran/do-no-work` only, a PR with the `needs-human` label needs more, on top of `REVIEWED` and green checks (a red check always asks): the PR is named by a literal number; the merge segment has exactly one `--match-head-commit <full head sha>` and no `--auto`; and the newest `independent-review` status on the head is `success` and was created by the user `gh api user` returns (a bot or app never counts). Without those it asks. A PR without `needs-human`, and every other repo, keep the plain rule. `-R` is read from the `gh pr merge` segment only. `gh pr -R o/r merge 5` (flags before `merge`) is gated like `gh pr merge`. [`review-pass`](scripts.md#review-pass) posts the status.
+- For `nathan-iel-tran/do-no-work` only, a PR whose changed files (or renamed-from paths) match `owner_only`, or whose head branch matches `owner_only_branches`, in `.github/review-policy.json` on the default branch is owner-only: `gh pr edit --add-label REVIEWED` asks (the hook also acts on that command), and `gh pr merge` asks unless the newest `REVIEWED` label event is `labeled` by `github-actions[bot]`. If the policy, files, branch or events cannot be read it asks. See [`review-policy.json`](config.md#review-policyjson).
 - The script also exits early for other commands. It ignores `gh pr merge` that only appears inside a data heredoc body.
 - It does not check the merge method. Squash comes from the review prompt and repo settings.
 - No env vars. Needs `gh` and `jq`.

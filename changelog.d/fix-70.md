@@ -1,0 +1,1 @@
+`gate-self-merge` asks before an agent labels REVIEWED or merges a PR that changes guard hooks, deny rules, workflows, push-guard or merge-gate code, or comes from a team-mechanic branch, unless CI applied REVIEWED; agent cards, skills and other `bin/` scripts stay agent-mergeable (OpenSpec fix-70-owner-only-paths).

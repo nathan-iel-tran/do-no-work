@@ -1,6 +1,6 @@
 def strings_only: type == "array" and all(.[]; type == "string");
 
-def user_keys: ["max_changed_lines", "t2", "t0", "skip", "human_floor", "second_check"];
+def user_keys: ["max_changed_lines", "t2", "t0", "skip", "human_floor", "second_check", "owner_only", "owner_only_branches"];
 
 def check_user:
   if type != "object" then error("policy must be a JSON object")
@@ -14,6 +14,8 @@ def check_user:
     error("skip must map a reason to an array of strings")
   elif has("human_floor") and (.human_floor | strings_only | not) then
     error("human_floor must be an array of strings")
+  elif (has("owner_only") and (.owner_only | strings_only | not)) or (has("owner_only_branches") and (.owner_only_branches | strings_only | not)) then
+    error("owner_only and owner_only_branches must be arrays of strings")
   elif has("second_check") and (.second_check | type) != "object" then
     error("second_check must be an object with the key mode")
   elif has("second_check") and ((.second_check | keys) - ["mode"]) != [] then

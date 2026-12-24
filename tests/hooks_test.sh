@@ -407,10 +407,14 @@ cat > "$irgh/gh" <<'GH'
 #!/bin/bash
 printf '%s\n' "$*" >> "$GH_LOG"
 case "$1 $2" in
-  "pr view") cat "$IR_DIR/pr.json" ;;
+  "pr view") case "$3" in [0-9]*) cat "$IR_DIR/pr.json" ;; *) exit 1 ;; esac ;;
   "api user") [ -z "${IR_USER_FAIL:-}" ] || exit 1; echo '{"login":"owner"}' ;;
   "api repos/nathan-iel-tran/do-no-work/commits/"*) [ -z "${IR_STATUS_FAIL:-}" ] || exit 1; sha=${2#*commits/}; f="$IR_DIR/status-${sha%%/*}.json"; [ -f "$f" ] && cat "$f" || echo '[]' ;;
   "api repos/nathan-iel-tran/do-no-work/actions/runs/"*) [ -z "${IR_RUN_FAIL:-}" ] || exit 1; f="$IR_DIR/run-${2##*/}.json"; [ -f "$f" ] && cat "$f" || exit 1 ;;
+  "api repos/nathan-iel-tran/do-no-work/contents/"*) [ -z "${IR_POLICY_FAIL:-}" ] || exit 1; cat "$IR_POLICY" ;;
+  "api repos/nathan-iel-tran/do-no-work/pulls/"*/files*) [ -z "${IR_FILES_FAIL:-}" ] || exit 1; cat "$IR_DIR/files.txt" ;;
+  "api repos/nathan-iel-tran/do-no-work/pulls/"*) cat "$IR_DIR/branch.txt" ;;
+  "api repos/nathan-iel-tran/do-no-work/issues/"*/events*) [ -z "${IR_EVENTS_FAIL:-}" ] || exit 1; cat "$IR_DIR/events.json" ;;
   *) exit 1 ;;
 esac
 GH
@@ -431,12 +435,17 @@ grnrev='{"name":"claude-review","status":"COMPLETED","conclusion":"SUCCESS","sta
 redc='{"name":"claude-review","status":"COMPLETED","conclusion":"FAILURE","startedAt":"1"}'
 redreq='{"name":"test","status":"COMPLETED","conclusion":"FAILURE","startedAt":"1"}'
 pendc='{"name":"test","status":"IN_PROGRESS","conclusion":"","startedAt":"1"}'
-ir_reset() { rm -f "$tmp"/ir/status-*.json; unset IR_STATUS_FAIL IR_USER_FAIL; ir_status "$HEADSHA" independent-review success; ir_pr '["REVIEWED","needs-human"]' "[$okc,$grnrev]"; }
+ir_files() { printf '%s\n' "$@" > "$tmp/ir/files.txt"; }
+ir_branch() { printf '%s\n' "$1" > "$tmp/ir/branch.txt"; }
+ir_label_event() { jq -nc --arg who "$1" --arg type "$2" '[{event:"labeled",label:{name:"REVIEWED"},actor:{login:$who,type:$type},created_at:"2026-12-25T00:00:00Z"}]' > "$tmp/ir/events.json"; }
+export IR_POLICY="$REPO/.github/review-policy.json"
+ir_reset() { rm -f "$tmp"/ir/status-*.json; unset IR_STATUS_FAIL IR_USER_FAIL IR_POLICY_FAIL IR_FILES_FAIL IR_EVENTS_FAIL; ir_files bin/team-dispatch; ir_branch feature-x; ir_label_event owner User; ir_status "$HEADSHA" independent-review success; ir_pr '["REVIEWED","needs-human"]' "[$okc,$grnrev]"; }
 ir_nostatus() { rm -f "$tmp/ir/status-$HEADSHA.json"; }
 ir_run() {
   local name=$1 want=$2 cwd=$3 cmd=$4 got
   export GH_LOG="$tmp/gh-ir-$name.log" IR_DIR="$tmp/ir"; : > "$GH_LOG"
   got=$(jq -nc --arg c "$cmd" --arg d "$cwd" '{tool_input:{command:$c},cwd:$d}' | CLAUDE_GUARD_LOG=/dev/null PATH="$irgh:$PATH" bash "$HOOKS/gate-self-merge.sh" | jq -r '.hookSpecificOutput.permissionDecision // "none"')
+  got=${got:-none}
   if [ "$got" = "$want" ]; then echo "ok   gate-self-merge.sh [ir-$name] -> $want"; else echo "FAIL gate-self-merge.sh [ir-$name] -> $got (want $want)"; fail=1; fi
 }
 ir_case() { ir_run "$1" "$2" /tmp "gh pr merge 7 -R ${3:-$IRREPO} --squash --match-head-commit $HEADSHA"; }
@@ -542,6 +551,68 @@ expect gate-self-merge.sh none 'gh pr view 5 --json mergeable'
 expect gate-self-merge.sh none 'gh pr comment 5 -b "ready to merge"'
 expect gate-self-merge.sh ask  'gh pr -R o/r merge 5 && gh pr merge 6'
 expect gate-self-merge.sh ask  'gh pr --repo=o/r merge 5 && gh pr -R o/r merge 6'
+
+echo "-- gate-self-merge: owner-only paths and team-mechanic branches"
+oo_merge() { ir_run "oo-$1" "$2" /tmp "gh pr merge 7 -R $IRREPO --squash"; }
+oo_label() { ir_run "oo-$1" "$2" /tmp "$3"; }
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files bin/team-dispatch bin/team-lib.sh docs/team.md changelog.d/fix-64.md tests/team_app_token_test.sh; oo_merge pr161-team-dispatch-and-lib allow
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files .github/workflows/ci.yml tests/test_runner.sh changelog.d/fix-65.md; oo_merge pr160-workflow ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files .github/workflows/ci.yml; ir_label_event github-actions[bot] Bot; oo_merge workflow-reviewed-by-ci allow
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files .github/workflows/ci.yml; ir_label_event github-actions[bot] User; oo_merge workflow-bot-name-wrong-type ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files .github/workflows/ci.yml; ir_label_event someone-else User; oo_merge workflow-reviewed-by-other ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files .github/workflows/ci.yml; export IR_EVENTS_FAIL=1; oo_merge workflow-events-error ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files .GitHub/Workflows/CI.yml; oo_merge workflow-case-insensitive ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files claude/hooks/gate-self-merge.sh; oo_merge guard-hook ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files claude/hooks/push-guard.py; oo_merge push-guard ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files claude/hooks/autonomy-gate.sh; oo_merge autonomy-gate ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files claude/settings.example.json; oo_merge deny-rules ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files bin/review-pass; oo_merge review-pass ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files scripts/claude-review-verdict.sh; oo_merge merge-gate-script ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files scripts/claude-review-lib/outcome.jq; oo_merge merge-gate-lib ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files .github/review-policy.json; oo_merge review-policy ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files bin/team-mechanic; oo_merge sandbox-code ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files claude/agents/reviewer.md claude/skills/tighten/SKILL.md bin/pr-wait-merged claude/hooks/session-context.sh; oo_merge cards-skills-other-bin-allow allow
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files docs/hooks.md; ir_branch mechanic-fix-0a1b2c; oo_merge mechanic-fix-branch ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files docs/hooks.md; ir_branch role-triage; oo_merge role-branch ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files docs/hooks.md; ir_branch mechanic-fix-0a1b2c; ir_label_event github-actions[bot] Bot; oo_merge mechanic-branch-reviewed-by-ci allow
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files docs/hooks.md; ir_branch fix-70-role-names; oo_merge branch-lookalike allow
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files .github/workflows/ci.yml; export IR_POLICY_FAIL=1; oo_merge policy-unreadable ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; export IR_FILES_FAIL=1; oo_merge files-unreadable ask
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files .github/workflows/ci.yml; ir_run other-repo-unchanged allow /tmp "gh pr merge 7 -R o/other --squash"
+ir_reset; ir_files .github/workflows/ci.yml; oo_label label-workflow ask "gh pr edit 7 -R $IRREPO --add-label REVIEWED"
+ir_reset; ir_files .github/workflows/ci.yml; oo_label label-lowercase-equals-form ask "gh pr edit 7 -R $IRREPO --add-label=reviewed"
+ir_reset; ir_files .github/workflows/ci.yml; oo_label label-in-list ask "gh pr edit 7 -R $IRREPO --add-label bug,REVIEWED"
+ir_reset; ir_files .github/workflows/ci.yml; oo_label label-global-flag-form ask "gh pr -R $IRREPO edit 7 --add-label REVIEWED"
+ir_reset; ir_files .github/workflows/ci.yml; oo_label label-other-label none "gh pr edit 7 -R $IRREPO --add-label needs-human"
+ir_reset; ir_files .github/workflows/ci.yml; oo_label remove-reviewed-label none "gh pr edit 7 -R $IRREPO --remove-label REVIEWED"
+ir_reset; ir_files bin/team-dispatch bin/team-lib.sh; oo_label label-pr161 none "gh pr edit 7 -R $IRREPO --add-label REVIEWED"
+ir_reset; ir_branch mechanic-fix-0a1b2c; oo_label label-mechanic-branch ask "gh pr edit 7 -R $IRREPO --add-label REVIEWED"
+ir_reset; ir_files .github/workflows/ci.yml; ir_label_event github-actions[bot] Bot; oo_label label-agent-even-after-ci ask "gh pr edit 7 -R $IRREPO --add-label REVIEWED"
+ir_reset; ir_files .github/workflows/ci.yml; oo_label label-no-number ask "gh pr edit -R $IRREPO --add-label REVIEWED"
+ir_reset; ir_files .github/workflows/ci.yml; export IR_FILES_FAIL=1; oo_label label-files-unreadable ask "gh pr edit 7 -R $IRREPO --add-label REVIEWED"
+ir_reset; ir_files .github/workflows/ci.yml; oo_label label-other-repo none "gh pr edit 7 -R o/other --add-label REVIEWED"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files .github/workflows/ci.yml; oo_label merge-then-label ask "gh pr merge 8 -R $IRREPO --squash && gh pr edit 7 -R $IRREPO --add-label REVIEWED"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files .github/workflows/ci.yml; oo_label label-then-merge ask "gh pr edit 7 -R $IRREPO --add-label REVIEWED && gh pr merge 8 -R $IRREPO --squash"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files bin/team-dispatch; oo_label merge-with-other-edit allow "gh pr merge 8 -R $IRREPO --squash && gh pr edit 7 -R $IRREPO --add-label tightened"
+printf '{}' > "$tmp/ir/empty-policy.json"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_files .github/workflows/ci.yml; IR_POLICY="$tmp/ir/empty-policy.json" oo_merge policy-without-lists ask
+ir_reset; ir_files .github/workflows/ci.yml; oo_label two-edits ask "gh pr edit 7 -R $IRREPO --add-label REVIEWED && gh pr edit 8 -R $IRREPO --add-label REVIEWED"
+
+echo "-- review policy: owner_only list"
+policy_has() {
+  if jq -e --arg g "$2" "(.$3 // []) | index(\$g) != null" "$REPO/.github/review-policy.json" >/dev/null; then echo "ok   $1"; else echo "FAIL $1: $2 missing from review-policy.json $3"; fail=1; fi
+}
+policy_has "owner_only holds the workflows" '.github/workflows/**' owner_only
+policy_has "owner_only holds gate-self-merge" 'claude/hooks/gate-self-merge.sh' owner_only
+policy_has "owner_only holds push-guard" 'claude/hooks/push-guard.py' owner_only
+policy_has "owner_only holds the deny rules file" 'claude/settings.example.json' owner_only
+policy_has "owner_only holds review-pass" 'bin/review-pass' owner_only
+policy_has "owner_only holds the merge-gate scripts" 'scripts/claude-review-*.sh' owner_only
+policy_has "owner_only holds the sandbox runner" 'bin/team-mechanic' owner_only
+policy_has "owner_only_branches holds mechanic fixes" 'mechanic-fix-*' owner_only_branches
+policy_has "owner_only_branches holds role builds" 'role-*' owner_only_branches
+policy_has "t2 list unchanged: bin/**" 'bin/**' t2
+policy_has "t2 list unchanged: claude/agents/**" 'claude/agents/**' t2
 
 echo "-- protect-lint-config without temp disk"
 lint_nodisk() {
