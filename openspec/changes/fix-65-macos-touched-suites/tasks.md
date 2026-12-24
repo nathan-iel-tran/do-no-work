@@ -18,6 +18,6 @@
 ## 4. Proof
 
 - [x] 4.1 The script over the files of the last 40 merged pull requests: 25 run `full` (team-lib 13, ci.yml 7, runner 2, installer 1, hook module 1, skill 1), the macOS suite seconds fall to 0.755 of a full run on that mix and to about a third on the 15 that narrow
-- [ ] 4.2 Mutation probe: delete each of a sample of files, run the full suite, and check every suite that fails is in the script's list for that file
-- [ ] 4.3 Real pull request runs: this PR (shared files, so full) and a probe PR on top of it with a small change, both check names and the macOS leg's time against the 8.4 min baseline
-- [ ] 4.4 `bash tests/ci_touched_suites_test.sh`, `bash tests/ci_workflow_test.sh`, `bash tests/run_all_test.sh`, `./tests/run-all.sh`, public-safety, changelog check, `actionlint`, `openspec validate fix-65-macos-touched-suites --strict` and `--all --strict`
+- [x] 4.2 Mutation probe: break each of five sample files (`bin/pr-size`, `scripts/claude-review-collect.sh`, `claude/agents/eng.md`, `claude/rules.d/warn-git-stash.md`, `examples/team/config.json`), run the full suite, and every suite that fails is in the script's list for that file (0 missed)
+- [x] 4.3 Real pull request runs: this PR (shared files, so full: macOS 8m21s) and a probe PR on top of it with a small code change (10 suites: macOS 2m33s), both check names on both, against the 8.4 min baseline
+- [x] 4.4 `bash tests/ci_touched_suites_test.sh`, `bash tests/ci_workflow_test.sh`, `bash tests/run_all_test.sh`, `./tests/run-all.sh`, public-safety, changelog check, `actionlint`, `openspec validate fix-65-macos-touched-suites --strict` and `--all --strict`

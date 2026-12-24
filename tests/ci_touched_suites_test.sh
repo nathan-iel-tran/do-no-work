@@ -154,6 +154,9 @@ if [ "$RC" -eq 0 ] && grep -q '^scope: ' <<<"$ERR" && grep -q 'foo_test.sh' <<<"
 scope "$FX" tests/foo_test.sh docs/other.md
 if grep -q '^scope: tests/foo_test.sh -> foo_test.sh$' <<<"$ERR" && grep -q '^scope: docs/other.md -> no suite names it$' <<<"$ERR" && grep -q '^scope: run foo_test.sh,portability_test.sh$' <<<"$ERR"; then ok "stderr has a line for each path and a last line with the answer"; else bad "stderr lines: $ERR"; fi
 
+scope "$FX" docs/later.md bin/team-lib.sh bin/foo
+if grep -q '^scope: bin/foo -> foo_test.sh$' <<<"$ERR" && [ "$(tail -n 1 <<<"$ERR" | cut -c1-13)" = "scope: full (" ] && ! grep -q 'docs/later.md' <<<"$ERR"; then ok "the line that makes the answer full is the last and the paths after it get no line"; else bad "stderr after a full trigger: $ERR"; fi
+
 FAKEGIT="$T/fakegit"
 mkdir -p "$FAKEGIT"
 printf '#!/bin/bash\nif [ "$1" = grep ]; then exit 128; fi\nexec %s "$@"\n' "$(command -v git)" >"$FAKEGIT/git"
