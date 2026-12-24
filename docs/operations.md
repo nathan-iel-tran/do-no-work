@@ -242,6 +242,7 @@ gh secret set PUBLIC_SAFETY_DENY_LIST -R nathan-iel-tran/do-no-work < ~/.config/
 ./tests/run-all.sh --only 'a_test.sh,b_test.sh'  # several globs, comma-separated; exit 2 when none matches
 ./tests/run-all.sh --list           # what would run
 JOBS=1 ./tests/run-all.sh           # serial, live output (default: one suite per core)
+DNW_HOST_SLOTS=3 ./tests/run-all.sh # suites running at once across every run-all.sh on the host (default: half the cores, 0 is off, ignored in CI)
 ```
 
 - Suites run in parallel, `JOBS` at a time; each writes to its own log, and the log of every failed suite is printed after the table. `JOBS=1` streams output as it runs. Suites must not share state: use `mktemp`, never a fixed `/tmp` path or port.

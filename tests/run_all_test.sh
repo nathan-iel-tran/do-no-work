@@ -5,6 +5,8 @@ RUNNER="$REPO/tests/run-all.sh"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 fail=0
+export DNW_HOST_SLOTS=0
+unset DNW_SLOTS_HELD
 
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1" >&2; fail=1; }
@@ -157,5 +159,56 @@ exit 1
 SUITE
 fail_out="$(HOME="$T/npmhome" bash -c '. "$1"; ISO_TMP="$2"; mkdir -p "$ISO_TMP"; iso_run_one "$3"; iso_report "$3"' _ "$REPO/tests/isolation_lib.sh" "$T/isotmp3" "$T/npmsuite/failer_test.sh")"
 if grep -q '^failed failer: FAIL inner broke$' <<<"$fail_out" && grep -q '^FAIL failer passes under a fresh HOME$' <<<"$fail_out"; then ok "a failing isolated suite has every FAIL line printed, not only its last five lines"; else bad "isolated failure lines: $fail_out"; fi
+
+SLOT_SUITES="$T/slotsuites"
+mkdir "$SLOT_SUITES"
+for n in a b c d e f; do
+  mk_suite "$SLOT_SUITES" "echo \"s \$\$\" >>\"\$SLOT_LOG\"; sleep 1; echo \"e \$\$\" >>\"\$SLOT_LOG\"" "$n"
+done
+
+slot_run() {
+  env -u GITHUB_ACTIONS SLOT_LOG="$T/slot.log" DNW_SLOTS_DIR="$T/slots" DNW_HOST_SLOTS="$1" \
+    SUITE_DIR="$SLOT_SUITES" JOBS=6 "$RUNNER" >/dev/null 2>&1
+}
+
+: >"$T/slot.log"
+slot_run 3 &
+pid_a=$!
+slot_run 3 &
+pid_b=$!
+rc_a=0
+rc_b=0
+wait "$pid_a" || rc_a=$?
+wait "$pid_b" || rc_b=$?
+peak="$(awk '$1 == "s" { cur++; if (cur > max) max = cur } $1 == "e" { cur-- } END { print max + 0 }' "$T/slot.log")"
+started="$(grep -c '^s ' "$T/slot.log")"
+if [ "$rc_a$rc_b" = 00 ] && [ "$started" -eq 12 ] && [ "$peak" -eq 3 ]; then ok "two concurrent runs share DNW_HOST_SLOTS=3 (peak $peak of 12 suites)"; else bad "slots rc=$rc_a/$rc_b started=$started peak=$peak"; fi
+if [ -z "$(ls "$T/slots")" ]; then ok "a finished run releases every slot"; else bad "slots left behind: $(ls "$T/slots")"; fi
+
+mkdir -p "$T/stale"
+sleep 0 &
+dead=$!
+wait "$dead"
+ln -s "$dead" "$T/stale/slot.1"
+: >"$T/slot.log"
+RUN_RC=0
+env -u GITHUB_ACTIONS SLOT_LOG="$T/slot.log" DNW_SLOTS_DIR="$T/stale" DNW_HOST_SLOTS=1 SUITE_DIR="$SLOT_SUITES" JOBS=2 "$RUNNER" --only 'a*' >/dev/null 2>&1 || RUN_RC=$?
+if [ "$RUN_RC" -eq 0 ] && [ "$(grep -c '^e ' "$T/slot.log")" -eq 1 ] && [ -z "$(ls "$T/stale")" ]; then ok "a slot held by a dead pid is reclaimed"; else bad "stale slot rc=$RUN_RC: $(ls "$T/stale")"; fi
+
+RUN_RC=0
+GITHUB_ACTIONS=true SLOT_LOG="$T/slot.log" DNW_SLOTS_DIR="$T/ci-slots" DNW_HOST_SLOTS=1 SUITE_DIR="$SLOT_SUITES" JOBS=2 "$RUNNER" --only 'a*' >/dev/null 2>&1 || RUN_RC=$?
+if [ "$RUN_RC" -eq 0 ] && [ ! -e "$T/ci-slots" ]; then ok "host slots are a no-op under GITHUB_ACTIONS"; else bad "CI slots rc=$RUN_RC"; fi
+
+RUN_RC=0
+env -u GITHUB_ACTIONS SLOT_LOG="$T/slot.log" DNW_SLOTS_DIR="$T/off-slots" DNW_HOST_SLOTS=0 SUITE_DIR="$SLOT_SUITES" JOBS=2 "$RUNNER" --only 'a*' >/dev/null 2>&1 || RUN_RC=$?
+if [ "$RUN_RC" -eq 0 ] && [ ! -e "$T/off-slots" ]; then ok "DNW_HOST_SLOTS=0 turns host slots off"; else bad "slots off rc=$RUN_RC"; fi
+
+RUN_RC=0
+env -u GITHUB_ACTIONS DNW_SLOTS_HELD=1 SLOT_LOG="$T/slot.log" DNW_SLOTS_DIR="$T/held-slots" DNW_HOST_SLOTS=1 SUITE_DIR="$SLOT_SUITES" JOBS=2 "$RUNNER" --only 'a*' >/dev/null 2>&1 || RUN_RC=$?
+if [ "$RUN_RC" -eq 0 ] && [ ! -e "$T/held-slots" ]; then ok "a run inside another run-all.sh takes no slots of its own"; else bad "held slots rc=$RUN_RC"; fi
+
+RUN_RC=0
+env -u GITHUB_ACTIONS DNW_HOST_SLOTS=x SUITE_DIR="$SLOT_SUITES" "$RUNNER" >/dev/null 2>&1 || RUN_RC=$?
+if [ "$RUN_RC" -eq 2 ]; then ok "a bad DNW_HOST_SLOTS is rejected"; else bad "bad slots rc=$RUN_RC"; fi
 
 exit "$fail"
