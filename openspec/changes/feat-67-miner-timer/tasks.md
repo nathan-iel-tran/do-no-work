@@ -25,5 +25,5 @@ Files: `tests/doctor_test.sh`, `bin/dnw-doctor`.
 
 ## 6. Docs
 - [x] 6.1 `docs/scripts.md` (team-schedule, team-status, team-miner, dnw-doctor), `docs/team.md`, `docs/config.md`, `docs/install.md`, changelog fragment, TODO
-- [ ] 6.2 `openspec validate --all --strict`, shellcheck, targeted suites, `./tests/run-all.sh`, `pr-size local`
+- [x] 6.2 `openspec validate --all --strict`, shellcheck, targeted suites, `./tests/run-all.sh`, `pr-size local`
 - [ ] 6.3 Archive `feat-171-team-watch-flags` before this change: this change modifies a requirement that change adds
