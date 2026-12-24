@@ -23,6 +23,9 @@
 - [x] 2c.2 Leading `..` in the endpoint: deny (tests first)
 - [x] 2c.3 `docs/hooks.md` post-pr-create card carries the pin
 
+## 2d. Review round 3 findings
+- [x] 2d.1 `gh api` endpoint hidden behind an unquoted command substitution, a backtick, a glob, or missing: ask (tests first)
+
 ## 3. Docs
 - [x] 3.1 `docs/hooks.md` (autonomy-gate, gate-self-merge, post-pr-create), `docs/scripts.md` (`review-pass`), `docs/operations.md` (merge section), `docs/REFERENCE.md`
 - [x] 3.2 `changelog.d/fix-63.md`

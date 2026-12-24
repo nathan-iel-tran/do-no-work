@@ -93,6 +93,14 @@ ask graphql-brace-expansion-builds-the-name 'gh api graphql -fquery="mutation { 
 ask graphql-brace-expansion-in-a-raw-field 'gh api graphql --raw-field=query="mutation { enq"{ueue,ueue}"PullRequest(input: {pullRequestId: 1}) { clientMutationId } }"'
 ask graphql-brace-range 'gh api graphql -f query=x{1..2}'
 ask graphql-glob-in-the-query 'gh api graphql -f query=mut*'
+ask endpoint-from-a-command-substitution "gh api \$(echo graphql) -f query='$ENQ'"
+ask endpoint-from-a-backtick "gh api \`echo graphql\` -f query='$ENQ'"
+ask rest-endpoint-from-a-command-substitution 'gh api $(echo repos/o/r/pulls/5/merge) -X PUT'
+ask endpoint-part-from-a-command-substitution "gh api repos/o/r/pulls/\$(echo 5)/merge -X PUT"
+ask endpoint-glob-question-mark "gh api 'graph?ql' -f query='$ENQ'"
+ask endpoint-glob-bracket "gh api graphq[l] -f query='$ENQ'"
+ask endpoint-glob-star "gh api graph* -f query='$ENQ'"
+ask api-with-no-endpoint "gh api -f query='$ENQ'"
 ask graphql-unquoted-command-substitution 'gh api graphql -f query=$(cat q.graphql)'
 ask graphql-unquoted-backtick 'gh api graphql -f query=`cat q.graphql`'
 ask graphql-no-query-field "gh api graphql -F n=1"
@@ -107,6 +115,9 @@ left_alone graphql-other-mutation "gh api graphql -f query='mutation { addCommen
 left_alone rest-merge-state-read "gh api repos/o/r/pulls/5/merge"
 left_alone rest-merge-state-read-query "gh api 'repos/o/r/pulls/5/merge?x=1'"
 left_alone rest-pull-read "gh api repos/o/r/pulls/5"
+left_alone rest-read-unquoted-query-string "gh api repos/o/r/pulls?per_page=100"
+left_alone rest-read-owner-repo-placeholders 'gh api repos/{owner}/{repo}/pulls'
+left_alone rest-read-quoted-query-string "gh api 'repos/o/r/issues?state=open&per_page=1'"
 left_alone rest-pull-edit "gh api repos/o/r/pulls/5 -f title=x"
 left_alone pr-merge-left-to-the-gate "gh pr merge 5 --squash"
 

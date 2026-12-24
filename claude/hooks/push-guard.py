@@ -368,6 +368,9 @@ def do_gh(args, env, ctx, depth):
         return
     if not pos or pos[0] != "api":
         return
+    if len(pos) < 2 or ctx.raw.rstrip().endswith("$") or (re.search(r"[*?\[]", pos[1]) and "=" not in pos[1]):
+        ctx.add("ASK", "gh api endpoint the hook cannot read (a command substitution, no endpoint or a glob) could be a merge route")
+        return
     ep = norm_ep(pos[1] if len(pos) > 1 else "")
     mut = (method.upper() != "GET") if method else bool(fields or inp)
     if GQL_EP.fullmatch(ep):
