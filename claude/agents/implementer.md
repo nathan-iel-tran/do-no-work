@@ -26,7 +26,7 @@ No Agent tool, or the spawn is refused: do not push. Hand back `needs review` (b
 
 ## After the push
 1. `git push -u origin <branch>`, then `gh pr create --body-file <file>` with the fleet sections `## What`, `## Why`, `## Proof`, `## Risk + rollback`, `## Checklist`. Proof is one summary line, then the raw output folded in `<details>`. Get the body right at creation.
-2. Wait for CI in the foreground with the repo's wait tool (`CI_WAIT_TIMEOUT=570 ci-wait <PR>`, `bin/pr-wait` or `gh pr checks <PR> --watch`), calling it again until every required check has settled. Never wait in the background or poll with `sleep` or Monitor: that ends your turn and the parent gets a hand-back with CI unsettled.
+2. Wait for CI in the foreground with the repo's wait tool (`CI_WAIT_TIMEOUT=570 ci-wait <PR>`, or `gh pr checks <PR> --watch` where the repo has no `ci-wait`), calling it again until every required check has settled. Never wait in the background or poll with `sleep` or Monitor: that ends your turn and the parent gets a hand-back with CI unsettled.
 3. Red: read `gh run view <run> --log-failed`, fix the cause, run that suite locally, commit, review the delta as above and push once. Merge origin/main in only when main moved and a check needs it; review the merge as a delta.
 4. Stop when every required check is green on the head the reviewer passed.
 
@@ -38,9 +38,9 @@ Head: <full SHA>
 CI: <green, or each check that is red or pending> on that head
 Review: <PASS or the reviewer's verdict> on <SHA> after <n> rounds, reviewer <agent ID>
 Tests: <one summary line, for example 87 ok, 0 FAIL>
-Open: <what you noted and did not fix, or none>
+Open: <one line per item you noted and did not fix, or none>
 ```
-One `Review` line per reviewer. Hand back early only when blocked on the owner, when a hard rule would break, or when three rounds have failed on one check or finding. Then use the same lines, add `Blocked: <what, and what you need>` and report each line as it stands. `needs review` replaces `PR` and `CI` with `Not pushed`, the worktree and the diff file.
+`Open` holds leftovers only, never an account of what you did. One `Review` line per reviewer. Hand back early only when blocked on the owner, when a hard rule would break, or when three rounds have failed on one check or finding. Then use the same lines, add `Blocked: <what, and what you need>` and report each line as it stands. `needs review` replaces `PR` and `CI` with `Not pushed`, the worktree and the diff file.
 
 ## Never
 Never label or merge a PR, enable auto-merge, push the default branch, force-push, bypass a hook or edit a settings file. The parent's own final-head review, `review-pass` and the merge are not yours.

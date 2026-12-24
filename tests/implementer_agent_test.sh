@@ -125,6 +125,7 @@ if [ -f "$CARD" ]; then
   check "hand-back: Review line has the verdict, SHA, rounds and reviewer ID" section_says "$CARD" 'Hand back once' 'Review: .*on <SHA>.*rounds.*reviewer <agent ID>'
   check "hand-back: Tests line is one summary line" section_says "$CARD" 'Hand back once' 'Tests: <one summary line'
   check "hand-back: Open line" section_says "$CARD" 'Hand back once' 'Open: '
+  check "hand-back: Open holds leftovers only" section_says "$CARD" 'Hand back once' 'Open. holds leftovers only, never an account of what you did'
   check "hand-back: nothing before or after the lines" section_says "$CARD" 'Hand back once' 'nothing before or after'
   check "hand-back: early only on owner, hard rule or three rounds" section_says "$CARD" 'Hand back once' 'only when blocked on the owner.*hard rule.*three rounds'
   check "hand-back: an early one adds a Blocked line" section_says "$CARD" 'Hand back once' 'add .Blocked: '
