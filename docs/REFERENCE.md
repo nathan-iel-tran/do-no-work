@@ -110,7 +110,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`team-mechanic`](scripts.md#team-mechanic) | Build a new engineer role or repair failing runs, as a PR the owner merges |
 | [`team-security`](scripts.md#team-security) | Weekly read-only security audit of the fleet, public-safe reporting |
 | [`team-status`](scripts.md#team-status) | Zero-token view of team runs (`--scope-json` for the scope as JSON) |
-| [`team-schedule`](scripts.md#team-schedule) | Print, install or remove the dispatcher and librarian timers; `next` prints the next runs as JSON |
+| [`team-schedule`](scripts.md#team-schedule) | Print, install or remove the dispatcher, librarian and miner timers; `next` prints the next runs as JSON |
 | [`team-knowledge`](scripts.md#team-knowledge) | Look up the owner's notes for the chief: search MCP, else grep |
 | [`team-lib.sh`](scripts.md#team-libsh) | Shared library the team scripts and hooks source, including `team_read_trusted` (a repo file from GitHub by sha) `team_git_trusted` (hardened host git) and `team_git_seed` (own clone per run) and `team_out_copy` (no-follow, size-capped copy-out) |
 | [`engraph-*` helpers](scripts.md#engraph--helpers) | enqueue, reindex-drain, relink, refresh, nightly-index, mcp-watchdog, mcp-proxy |

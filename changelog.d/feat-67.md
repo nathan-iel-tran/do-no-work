@@ -1,0 +1,1 @@
+`team-schedule` installs a weekly miner timer (Sundays at `miner_at`, default 03:30) beside the dispatcher and librarian on systemd, launchd and cron, `team-schedule next` reports its time, `team-status` shows the last miner run and `dnw-doctor` warns when the librarian or miner timer is not scheduled

@@ -165,6 +165,7 @@ Checks:
 - git identity, the shell rc source line, tools on PATH (`gh jq git node uv gitleaks shellcheck perl`; `perl` is how `team-dispatch` puts each check in its own session, and it ships with macOS and most Linux distributions)
 - the [`dnw-drive`](#dnw-drive) runtime: `ok tools drive runtime <key>`, or a warning with the fix `dnw-drive setup` when none was ever built (`missing`) or none matches the installed engine (`stale`). It never fails, and never starts a browser or calls `npm`
 - the overlay: ignored non-overlayable files, shadowed repo files that changed since seeding, missing provenance (see [Personal overlay](install.md#personal-overlay))
+- the team timers, only when a [team config](config.md#team_config_dirconfigjson) exists: `ok team next librarian <time>, miner <time>` from `team-schedule next`, or a warning with the fix `team-schedule install` when the librarian or miner timer has no next run (`dispatch` is not checked; launchd cannot report it). When `team-schedule next` itself fails it warns with the reason, and the fix is `team-schedule install` only when the reason says to run it (no timer installed, or only the launchd dispatch agent loaded). It never fails and never changes the schedule
 
 Output: `ok installed 43 files match the repo and overlay`, or `warn settings hook missing under PreToolUse: ...` with its fix.
 
@@ -647,9 +648,9 @@ Exit: 0 done, 1 failure or an unaudited repo, 2 config or usage error. Test: `te
 
 Weekly miner of repeated corrections: mistakes become draft issues. See [Software team](team.md#correction-miner).
 
-| When it runs | By hand, or from a weekly timer you add yourself |
+| When it runs | A weekly timer from [`team-schedule`](#team-schedule), Sundays at `miner_at` (default 03:30), or by hand |
 |---|---|
-| **Disable** | Stop the timer you added |
+| **Disable** | `team-schedule remove` (also removes the other team timers), or stop `dnw-team-miner.timer` |
 | **Source** | [`bin/team-miner`](../bin/team-miner) |
 
 <details>
@@ -721,7 +722,7 @@ Zero-token view of software team runs. See [Software team](team.md).
 - Reads `$TEAM_STATE_DIR` for the runs and never calls `claude`. The `gh` calls are the read-only topic search behind the `scope` section (made only when `config.json` exists, sets `allow_topic` and `--json` is not given) and, with `--coverage`, the verify lookups.
 - `--coverage` adds `verify coverage  <n> repos: <w> with, <wo> without, <u> unknown` and one indented line per in-scope repo, `without` first, then `unknown` with the reason, then `with`. It needs the team config. In scope is the topic set when `allow_topic` is set, else each `allow_repos` entry (`owner/*` expanded with `gh repo list`), minus deny, engine and config repos. Each repo is one `gh api` contents lookup of `.claude/skills` and of the `SKILL.md` of a `verify-*` directory: a 404 is `without`, any other error, a timeout or an unreadable answer is `unknown`, never a guess. Not with `--json`.
 - `--scope-json` stands alone (no state directory needed) and prints one object: `{"topic":"claude-team","owners":["o"],"repos":["o/app","o/web"],"truncated":false,"truncated_owners":[]}`. `repos` is what dispatch would accept, sorted; `truncated` is true when an owner's search hit the 1000-result limit (that owner's repos are left out, as dispatch leaves them out; exit stays 0). It exits 1 with the reason on stderr and nothing on stdout when `allow_topic` is unset or an owner's search fails or exceeds `TEAM_STATUS_GH_TIMEOUT` (default 8 s per owner). One `gh search repos` per owner, no writes. Read by [team-watch](https://github.com/nathan-iel-tran/team-watch).
-- Order: running, question, answered (a chief answer waiting for its resume), handoff, blocked, failed, then the last 10 `pr` runs (`--all` for every one), then a `questions  <open> open, <asked> asked` line when any run asked, then `chief  <a> answered, <e> escalated in the last 7 days` when any run has a `chief_log`, then up to five `denied  owner/repo#n  <tool>: <detail>` lines for runs with denied tool calls (`denied=N` on the run line), then up to five `denied  owner/repo#n  <tool>: <detail>` lines for runs with denied tool calls (`denied=N` on the run line; a run that went through the proof gate shows `checks=passed` or `checks=failed`), then the last librarian night, then the `scope` section: `scope  topic <t>  <n> in scope` and one indented repo per line, then `verify coverage`. An owner whose search failed is named on that line, the reason goes to stderr and the exit code is 1.
+- Order: running, question, answered (a chief answer waiting for its resume), handoff, blocked, failed, then the last 10 `pr` runs (`--all` for every one), then a `questions  <open> open, <asked> asked` line when any run asked, then `chief  <a> answered, <e> escalated in the last 7 days` when any run has a `chief_log`, then up to five `denied  owner/repo#n  <tool>: <detail>` lines for runs with denied tool calls (`denied=N` on the run line), then up to five `denied  owner/repo#n  <tool>: <detail>` lines for runs with denied tool calls (`denied=N` on the run line; a run that went through the proof gate shows `checks=passed` or `checks=failed`), then the last librarian night, then the last miner run (`miner  <date>  <status>  candidates=<n> classes=<n> filed=<n> commented=<n> dropped=<n> withheld=<n>`, plus the reason when it failed, or `miner  none yet`), then the `scope` section: `scope  topic <t>  <n> in scope` and one indented repo per line, then `verify coverage`. An owner whose search failed is named on that line, the reason goes to stderr and the exit code is 1.
 - One line per run: `status  owner/repo#n  runs=N [questions=M] [answered=A escalated=E]  age  pr-or-reason`; a `question` or `answered` run shows its question, and `answered=A escalated=E` counts how the chief handled that run's questions. `--json` prints the records as one array, each with an `alive` boolean.
 
 Exit: 0 ok, 1 an unreadable record, an invalid config, a failed topic search or an unknown coverage answer, 2 usage error, no state directory or (with `--coverage`) no team config. Tests: `tests/team_status_test.sh`, `tests/team_status_checks_test.sh`, `tests/team_scope_test.sh`, `tests/team_coverage_test.sh`.
@@ -730,7 +731,7 @@ Exit: 0 ok, 1 an unreadable record, an invalid config, a failed topic search or 
 
 ### `team-schedule`
 
-Renders, installs and removes the timers for the dispatcher and the librarian from `config.json`. See [Software team](team.md#set-it-up).
+Renders, installs and removes the timers for the dispatcher, the librarian and the miner from `config.json`. See [Software team](team.md#set-it-up).
 
 | When it runs | By hand, once per host |
 |---|---|
@@ -744,13 +745,13 @@ Renders, installs and removes the timers for the dispatcher and the librarian fr
 
 | `scheduler` | Writes |
 |---|---|
-| `systemd` | `~/.config/systemd/user/dnw-team-{dispatch,librarian}.{service,timer}`, then `daemon-reload` and `enable --now`. The dispatch timer uses `OnActiveSec` and `OnUnitActiveSec`; only the librarian timer uses `OnCalendar` with `Persistent=true`. The dispatch service sets `KillMode=process` so detached engineer runs outlive the tick |
+| `systemd` | `~/.config/systemd/user/dnw-team-{dispatch,librarian,miner}.{service,timer}`, then `daemon-reload` and `enable --now`. The dispatch timer uses `OnActiveSec` and `OnUnitActiveSec`; the librarian timer uses a daily `OnCalendar` and the miner timer `OnCalendar=Sun *-*-* <miner_at>:00`, both with `Persistent=true`. The dispatch service sets `KillMode=process` so detached engineer runs outlive the tick |
 | `launchd` | Three plists under `~/Library/LaunchAgents` (`StartInterval` with `AbandonProcessGroup`, and `StartCalendarInterval`, with `Weekday` 0 for the miner), bootstrapped into `gui/<uid>` |
-| `cron` | Prints three crontab lines; never edits the crontab |
+| `cron` | Prints three crontab lines (the miner's is `M H * * 0`); never edits the crontab |
 | `auto` (default) | `launchd` on Darwin, else `systemd` when `systemctl --user` answers, else `cron` |
 
-- `print` writes to stdout and changes nothing. `status` lists the timers.
-- `next` is read-only and prints one object: `{"scheduler":"systemd","dispatch":"2026-12-23T03:40:00Z","librarian":"2026-12-23T15:30:00Z","miner":null,"unknown":{"miner":"team-schedule installs no miner timer"}}`. Times are ISO-8601 UTC. Every null time has its reason under `unknown`. systemd reads `list-timers --output=json` (systemd 250+); cron reads the uncommented team lines of `crontab -l` and computes the next aligned time from their fields; launchd reads the librarian plist's `Hour` and `Minute` and gives only that time (`dispatch` is null). It reads the installed schedule, not `config.json`. With no team timer installed it prints nothing, says so on stderr and exits 1. Read by [team-watch](https://github.com/nathan-iel-tran/team-watch).
+- `print` writes to stdout and changes nothing. `status` lists the timers. `install` is idempotent: on a host that already has the dispatch and librarian timers it writes only the miner's and enables all three. It refuses before writing anything when `team-dispatch`, `team-librarian` or `team-miner` is missing next to it.
+- `next` is read-only and prints one object: `{"scheduler":"systemd","dispatch":"2026-12-23T03:40:00Z","librarian":"2026-12-23T15:30:00Z","miner":"2026-12-26T16:30:00Z","unknown":{}}`. Times are ISO-8601 UTC. Every null time has its reason under `unknown`, for example `miner` on a host installed before the miner timer existed. systemd reads `list-timers --output=json` (systemd 250+); cron reads the uncommented team lines of `crontab -l` and computes the next aligned time from their fields (a single day-of-week, 0 to 7, is read for the miner; ranges and lists are not); launchd reads the librarian and miner plists' `Hour`, `Minute` and, for the miner, `Weekday`, and gives no `dispatch` time (it is null). The miner time is the next local time on the installed weekday. It reads the installed schedule, not `config.json`. With no team timer installed it prints nothing, says so on stderr and exits 1. Read by [team-watch](https://github.com/nathan-iel-tran/team-watch).
 - Units run `bash -lc` with `TEAM_CONFIG_DIR` set, so `gh`, `claude` and `jq` resolve as in your shell.
 - On systemd it prints the `loginctl enable-linger` hint when linger is off. It never runs privileged commands.
 - Templates are heredocs in the script, so copy-mode installs need no checkout.

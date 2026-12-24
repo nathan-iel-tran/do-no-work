@@ -8,7 +8,7 @@ out=""
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 same() { cmp -s "$1" "$2"; }
 content_is() { [ "$(cat "$1")" = "$2" ]; }
-doctor() { out="$(HOME="$home" DOTFILES_OVERLAY="$ov" "$REPO/bin/dnw-doctor" </dev/null || true)"; }
+doctor() { out="$(env -u XDG_CONFIG_HOME -u TEAM_CONFIG_DIR HOME="$home" DOTFILES_OVERLAY="$ov" "$REPO/bin/dnw-doctor" </dev/null || true)"; }
 has() { grep -Eq -- "$1" <<<"$out"; }
 
 setup() {
