@@ -1,0 +1,1 @@
+The merge queue's `test (macos-latest)` leg runs on the owner's Mac Mini runner instead of a hosted runner GitHub twice failed to supply (a PR was dequeued with no test failure); the job name is unchanged, the Mini's hook must be updated first, and a fork or Dependabot PR that someone with write access queues now runs on the Mini before it merges.
