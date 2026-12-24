@@ -128,7 +128,7 @@ echo "-- the self-hosted label appears once"
 WF_DIR="$(dirname "$WF")"
 LABEL_LINES="$(grep -n 'self-hosted' "$WF_DIR"/*.yml | grep -v "runner\.environment == 'self-hosted'")"
 ok "exactly one workflow line names the self-hosted label" test "$(grep -c . <<< "$LABEL_LINES")" = 1
-ok "that line is the runs-on of the test job in ci.yml" has "^$WF_DIR/$(basename "$WF"):[0-9]+:    runs-on: " "$LABEL_LINES"
+ok "that line is the runs-on of the shard job in ci.yml" has "^$WF_DIR/$(basename "$WF"):[0-9]+:    runs-on: " "$LABEL_LINES"
 OTHER_RUNS_ON="$(for f in "$WF_DIR"/*.yml; do [ "$f" = "$WF" ] || grep -hE '^ +runs[-_]on: .+' "$f"; done | grep -vE "ubuntu-latest|fromJSON\(inputs\.runs-on\)")"
 ok "no other workflow sets a runs-on or runs_on that is not hosted or an input" test -z "$OTHER_RUNS_ON"
 CALLER_DEFAULT="$(awk '/^      runs-on:$/ { on = 1; next } on && /default:/ { print; exit }' "$WF_DIR/claude-review.yml")"
@@ -222,7 +222,7 @@ ok "TMPDIR has a trailing slash, as on macOS, and is set for the run" has 'TMPDI
 ok "the Linux Tests step is before the changelog check" before "$(step_index 'name: Tests without a terminal')" "$(step_index 'name: Changelog fragments')"
 
 echo "-- steps do not depend on the event"
-ok "no step of the test job reads github.event_name, so a merge group on the Mini gets the same steps as a push" lacks 'github\.event_name' "$(steps_of)"
+ok "no step of the shard job reads github.event_name, so a merge group on the Mini gets the same steps as a push" lacks 'github\.event_name' "$(steps_of)"
 ok "the Mini runs 5 suites at once for a merge group too" test "$(jobs_value macos-latest self-hosted)" = "5"
 
 echo "-- JOBS"

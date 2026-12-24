@@ -68,7 +68,8 @@ check "equal seconds split by name: part 2 is b and d" '[ "$(part "$D" 2/2 | LC_
 rm -f "$T/seconds"
 check "no seconds file at all: every suite is still in a part" '[ "$( { part "$D" 1/2; part "$D" 2/2; } | LC_ALL=C sort | lines)" = "a_test.sh b_test.sh c_test.sh d_test.sh" ]'
 printf '# a comment\nb_test.sh notanumber\na_test.sh 7\n\n' > "$T/seconds"
-check "comments, blanks and bad numbers are ignored" '[ "$( { part "$D" 1/2; part "$D" 2/2; } | LC_ALL=C sort | lines)" = "a_test.sh b_test.sh c_test.sh d_test.sh" ]'
+check "comments, blanks and bad numbers are ignored: a is 7 s, b has no usable number so counts 5, part 1 is a and d" '[ "$(part "$D" 1/2 | LC_ALL=C sort | lines)" = "a_test.sh d_test.sh" ]'
+check "comments, blanks and bad numbers are ignored: part 2 is b and c" '[ "$(part "$D" 2/2 | LC_ALL=C sort | lines)" = "b_test.sh c_test.sh" ]'
 weights a_test.sh=100 b_test.sh=60 c_test.sh=50 d_test.sh=40
 
 echo "-- running a part"
