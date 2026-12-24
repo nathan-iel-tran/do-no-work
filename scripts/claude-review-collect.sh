@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+# probe for PR 160, never merged
 
 usage() {
   cat <<'USAGE'
