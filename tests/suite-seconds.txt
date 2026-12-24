@@ -1,6 +1,3 @@
-# Recorded seconds per suite, for tests/run-all.sh --part. Mean of the ubuntu-latest and Mini macOS legs over six green CI runs
-# (3 merge groups, 3 pushes of 24 Dec 2026). A suite with no line counts 5. Refresh from the summary table of CI runs; the parts
-# only need to stay within 20% of each other (tests/run_all_parts_test.sh).
 apply_test.sh 0
 auto_ff_pull_test.sh 0
 backlog 1
