@@ -1,0 +1,1 @@
+team-mechanic no longer refuses a valid drafted role at random (a pipe into an early-exit grep failed under pipefail), and the double-fork gate tests track their own orphan by pid instead of matching any host process by name.
