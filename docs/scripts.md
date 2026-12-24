@@ -1056,6 +1056,29 @@ Fails if a tracked file contains personal data.
 
 </details>
 
+### `comment-check.sh`
+
+Runs the comment rule that CI runs on every PR, before the push, so a narration comment is deleted in the commit instead of costing a push round after a red `comment-check`.
+
+| When it runs | The `comment-check` pre-push hook of [`.pre-commit-config.yaml`](../.pre-commit-config.yaml), beside `pr-size`; by hand with `scripts/comment-check.sh [BASE]` |
+|---|---|
+| **Disable** | Remove the hook from `.pre-commit-config.yaml`; a person can skip it for one push with `SKIP=comment-check git push`; CI still runs the check, and a human can override it there with the `comments-ok` label |
+| **Source** | [`scripts/comment-check.sh`](../scripts/comment-check.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- It runs the same bytes as CI. [`.github/workflows/comment-check.yml`](../.github/workflows/comment-check.yml) at the pushed commit pins the checker (`scripts/check-comments.sh` and `scripts/comment-scan.awk` of the org `.github` repository): the repository comes from its `uses:` line and the commit from its `ref:` input (else the `uses:` SHA), which is the commit the org workflow loads the scripts at. The hook fetches those two files at that commit with `curl` from `raw.githubusercontent.com` (20 s cap each) and caches them under `${XDG_CACHE_HOME:-~/.cache}/do-no-work/comment-check/<owner>/<repo>/<sha>/`. A new pin is one fetch; every later push reads the cache. No `gh` login is needed to fetch. It downloads and runs a script named by the pushed commit's workflow file, the same trust as the repo's other hook scripts.
+- pre-commit gives the hook the pushed sha in `PRE_COMMIT_TO_REF` and the branch in `PRE_COMMIT_REMOTE_BRANCH`; the checker runs on `origin/HEAD...<sha>`, so the working tree and the checked-out branch do not matter. By hand it checks `HEAD`; `BASE` replaces `origin/HEAD`.
+- A finding prints as `<file>:<line>: <message>` followed by the checker's policy text, and the push is blocked (exit 1). Delete the comment, or rename, extract or type the code.
+- The one override is CI's: when the branch has exactly one open PR and it carries `comments-ok` (`gh pr list --head <branch> --state open`), the hook passes and says so. With no PR yet, two PRs, no `gh` or a `gh` failure the finding blocks and the reason is printed. `gh` is not called for a clean push.
+- Exit 2 (push fails): the `uses:` SHA or the `ref:` input is not a 40-hex SHA, the checker's repository name is not `<owner>/<repo>`, neither `XDG_CACHE_HOME` nor `HOME` is set, `curl` is missing, the checker cannot be fetched, is empty or cannot be stored, the pushed commit or `origin/HEAD` cannot be resolved (`git remote set-head origin -a` sets it), or the checker itself fails (for example a `BASE` that does not exist). A fetch failure never skips the check. No `.github/workflows/comment-check.yml` at the pushed commit prints one line and exits 0.
+- The base is always `origin/HEAD`, not the open PR's base branch (`pr-size` recounts against the PR's base; the fleet does not stack PRs). `origin/HEAD` must be fetched and current enough that `origin/HEAD...<sha>` is this PR's diff; a stale `origin/main` can list lines another PR already merged.
+- Needs `git`, `curl` and `jq` (`jq` and `gh` only after a finding).
+- Test: `tests/comment_check_test.sh`; a fake `curl` serves the real checker bytes kept in `tests/fixtures/fleet-comment-check/`.
+
+</details>
+
 ### `ci-push-dedupe.sh`
 
 Tells a push to `main` whether its merge group already passed the tests on the same commit, so the push run can skip them.
