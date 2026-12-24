@@ -91,7 +91,7 @@ issue() {
 }
 pr() {
   jq -nc --arg r "$1" --argjson n "$2" '{repository: {name: ($r | split("/")[1]), nameWithOwner: $r}, number: $n, title: "PR \($n)",
-    url: "https://github.com/\($r)/pull/\($n)", body: "## Summary\nx\n\n## Lessons\n- fact \($n)"}'
+    url: "https://github.com/\($r)/pull/\($n)", body: "## Summary\nx\n\n## Lessons\n- fact \($n)", author: {login: "alice"}}'
 }
 topic() { jq -nc --arg r "$1" --argjson a "$2" '{fullName: $r, isArchived: $a}'; }
 

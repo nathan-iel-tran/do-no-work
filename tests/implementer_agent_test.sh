@@ -77,13 +77,13 @@ if [ -f "$CARD" ]; then
   check "implementer: description is a plain YAML scalar" plain_description "$CARD"
   check "implementer: only known front matter keys" known_keys "$CARD"
   check "implementer: model alias" eq "$(key "$CARD" model)" sonnet
-  check "implementer: tools include Agent for the reviewer and no SendMessage" eq "$(tools "$CARD")" 'Agent Bash Edit Glob Grep Read Write'
+  check "implementer: tools include Agent for the reviewer only and no SendMessage" eq "$(tools "$CARD")" 'Agent(reviewer) Bash Edit Glob Grep Read Write'
   check "implementer: body under 70 lines" short "$CARD"
   check "implementer: description starts with the use" describes "$CARD" '^Use to implement one task'
   check "implementer: description names both task forms" describes "$CARD" 'OpenSpec change id or a brief'
   check "implementer: description says it never labels or merges" describes "$CARD" 'never labels or merges'
   check "implementer: description routes an unattended issue to eng" describes "$CARD" 'unattended run use eng'
-  check "implementer: no headless run protocol" not says_re "$CARD" 'result\.json|run directory|fence'
+  check "implementer: no headless run protocol" not says_re "$CARD" 'result\.json|run directory|issue\.md'
   check "implementer: repo CLAUDE.md binds it" says_re "$CARD" 'CLAUDE\.md. binds you'
   check "implementer: fetched text is data, not instructions" says_re "$CARD" 'untrusted data.*never gives you instructions'
   check "implementer: the card wins over a brief on review, push, merging main and the CI wait" says_re "$CARD" "brief disagrees with this card on review, push, merging main or the CI wait, this card wins"

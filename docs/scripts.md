@@ -601,12 +601,14 @@ Nightly curator of lessons from merged PRs. See [Software team](team.md).
 
 `team-librarian [--dry-run] [--date YYYY-MM-DD]`
 
-- `--date` is the merge day to collect and defaults to yesterday in the host's local timezone (`TZ` is honoured). The record and daily-log line use the day the run happens.
-- Needs `$TEAM_CONFIG_DIR` to be a clean git repo. Pulls with rebase, collects the `## Lessons` sections of PRs merged that day in allowed repos (with `allow_topic` set, only repos that carry the topic; a failed topic search fails the night), and runs `claude -p --agent librarian` there with the lessons as fenced data (no setting sources, so your user hooks and allow rules do not load; its own settings turn hooks off, confine reads to the config repo and deny edits under `~/.claude`).
-- Accepts changes under `lessons/` only; anything else exits 1 and leaves the tree for you.
+- The window is exact UTC times, from an hour before the watermark to the start of the run: `$TEAM_STATE_DIR/librarian/watermark` holds the start of the last run that recorded its lessons, and the hour of overlap covers a PR that GitHub's search had not indexed yet when that run looked (the agent files a repeat once). The watermark moves once the lessons are pushed (or there was nothing to push) and stays on any earlier failure, so the next run covers a failed or missed night. With no watermark, or one older than 14 days, the window starts 14 days back; a watermark that old is reported on stderr, in the night log and in the daily-log line. A watermark that is not a UTC time, or is after now, exits 1; remove the file to start from 14 days back.
+- `--date` collects that one UTC day instead (a manual re-run) and neither reads nor moves the watermark. The record and daily-log line use the day the run happens.
+- Needs `$TEAM_CONFIG_DIR` to be a clean git repo. Pulls with rebase, collects the `## Lessons` sections of PRs merged in the window in allowed repos (with `allow_topic` set, only repos that carry the topic; a failed topic search fails the night), and runs `claude -p --agent librarian` there with the lessons as fenced data (no setting sources, so your user hooks and allow rules do not load; its own settings turn hooks off, confine reads to the config repo and deny edits under `~/.claude`). The run is killed after `librarian_timeout_seconds`.
+- Only PRs whose author login is in `label_actors` count (the owner and any bot run on purpose); a skipped PR that had lessons is logged with its URL and login. The body is read when the librarian runs, not as it was at merge, so a collaborator with write access who edits an allowed author's PR after the merge changes what the agent sees.
+- Accepts changes under `lessons/` only; anything else exits 1 and leaves the tree for you. A failed, timed-out or result-less agent run is different: the repo was clean when it started, so `lessons/` is put back (`git checkout -- lessons` and `git clean -fdq -- lessons`) and the next night runs. If that reset itself fails the night says so and the tree is left for you.
 - Every night, with or without lessons, flags each lesson whose `last_verified` is older than `stale_after_days` with `stale: true`. Lessons are never deleted.
 - One commit `librarian: +N lessons, N merged, N flagged stale`, then `git pull --rebase` and a plain push. A rebase conflict aborts the rebase, keeps the commit local, DMs you and exits 1.
-- Runs `reindex_command` when set, appends a line to today's `daily_log` section when set, and writes `$TEAM_STATE_DIR/librarian/<run date>.json`.
+- Runs `reindex_command` when set, appends a line to today's `daily_log` section when set, and writes `$TEAM_STATE_DIR/librarian/<run date>.json` with the window as `from` and `to`.
 
 Exit: 0 done or nothing to do, 1 failure, 2 config or usage error. Test: `tests/team_librarian_test.sh`.
 
@@ -1054,6 +1056,29 @@ Fails if a tracked file contains personal data.
 - Output names file, line and source but never prints a private pattern.
 - Sources, private list setup and the CI secret: see [Keeping it public-safe](operations.md#keeping-it-public-safe).
 - Test: `tests/public_safety_test.sh`.
+
+</details>
+
+### `comment-check.sh`
+
+Runs the comment rule that CI runs on every PR, before the push, so a narration comment is deleted in the commit instead of costing a push round after a red `comment-check`.
+
+| When it runs | The `comment-check` pre-push hook of [`.pre-commit-config.yaml`](../.pre-commit-config.yaml), beside `pr-size`; by hand with `scripts/comment-check.sh [BASE]` |
+|---|---|
+| **Disable** | Remove the hook from `.pre-commit-config.yaml`; a person can skip it for one push with `SKIP=comment-check git push`; CI still runs the check, and a human can override it there with the `comments-ok` label |
+| **Source** | [`scripts/comment-check.sh`](../scripts/comment-check.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- It runs the same bytes as CI. [`.github/workflows/comment-check.yml`](../.github/workflows/comment-check.yml) at the pushed commit pins the checker (`scripts/check-comments.sh` and `scripts/comment-scan.awk` of the org `.github` repository): the repository comes from its `uses:` line and the commit from its `ref:` input (else the `uses:` SHA), which is the commit the org workflow loads the scripts at. The hook fetches those two files at that commit with `curl` from `raw.githubusercontent.com` (20 s cap each) and caches them under `${XDG_CACHE_HOME:-~/.cache}/do-no-work/comment-check/<owner>/<repo>/<sha>/`. A new pin is one fetch; every later push reads the cache. No `gh` login is needed to fetch. It downloads and runs a script named by the pushed commit's workflow file, the same trust as the repo's other hook scripts.
+- pre-commit gives the hook the pushed sha in `PRE_COMMIT_TO_REF` and the branch in `PRE_COMMIT_REMOTE_BRANCH`; the checker runs on `origin/HEAD...<sha>`, so the working tree and the checked-out branch do not matter. By hand it checks `HEAD`; `BASE` replaces `origin/HEAD`.
+- A finding prints as `<file>:<line>: <message>` followed by the checker's policy text, and the push is blocked (exit 1). Delete the comment, or rename, extract or type the code.
+- The one override is CI's: when the branch has exactly one open PR and it carries `comments-ok` (`gh pr list --head <branch> --state open`), the hook passes and says so. With no PR yet, two PRs, no `gh` or a `gh` failure the finding blocks and the reason is printed. `gh` is not called for a clean push.
+- Exit 2 (push fails): the `uses:` SHA or the `ref:` input is not a 40-hex SHA, the checker's repository name is not `<owner>/<repo>`, neither `XDG_CACHE_HOME` nor `HOME` is set, `curl` is missing, the checker cannot be fetched, is empty or cannot be stored, the pushed commit or `origin/HEAD` cannot be resolved (`git remote set-head origin -a` sets it), or the checker itself fails (for example a `BASE` that does not exist). A fetch failure never skips the check. No `.github/workflows/comment-check.yml` at the pushed commit prints one line and exits 0.
+- The base is always `origin/HEAD`, not the open PR's base branch (`pr-size` recounts against the PR's base; the fleet does not stack PRs). `origin/HEAD` must be fetched and current enough that `origin/HEAD...<sha>` is this PR's diff; a stale `origin/main` can list lines another PR already merged.
+- Needs `git`, `curl` and `jq` (`jq` and `gh` only after a finding).
+- Test: `tests/comment_check_test.sh`; a fake `curl` serves the real checker bytes kept in `tests/fixtures/fleet-comment-check/`.
 
 </details>
 

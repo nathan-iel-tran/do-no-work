@@ -33,7 +33,7 @@ trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
 export TEAM_CONFIG_DIR="$TMP/cfg"
 export TEAM_STATE_DIR="$TMP/state"
-unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_TODAY TEAM_FENCE TEAM_CFG
+unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_TODAY TEAM_NOW TEAM_FENCE TEAM_CFG
 mkdir -p "$HOME" "$TEAM_CONFIG_DIR" "$HOME/.claude/agents"
 : >"$HOME/.claude/agents/designer.md"
 export TEAM_AGENTS_DIR="$HOME/.claude/agents"
@@ -80,6 +80,7 @@ check "allow_topic defaults to empty" eq "$(team_cfg .allow_topic)" ""
 check "reindex_command defaults to empty" eq "$(team_cfg .reindex_command)" ""
 check "chief_answers defaults to true" eq "$(team_cfg .chief_answers)" true
 check "chief_answer_seconds defaults to 300" eq "$(team_cfg .chief_answer_seconds)" 300
+check "librarian_timeout_seconds defaults to 1800" eq "$(team_cfg .librarian_timeout_seconds)" 1800
 check "given value kept" eq "$(team_cfg '.owners[0]')" o
 for topic in claude-team a a1-b2 "$(printf 'a%.0s' $(seq 1 50))"; do
   load_ok "$(patch ".allow_topic = \"$topic\"")"
@@ -193,6 +194,13 @@ reject "chief_answers null" "$(patch '.chief_answers = null')" chief_answers
 reject "chief_answer_seconds zero" "$(patch '.chief_answer_seconds = 0')" chief_answer_seconds
 reject "chief_answer_seconds fraction" "$(patch '.chief_answer_seconds = 1.5')" chief_answer_seconds
 reject "chief_answer_seconds string" "$(patch '.chief_answer_seconds = "300"')" chief_answer_seconds
+load_ok "$(patch '. + {librarian_timeout_seconds: 5}')"
+check "override librarian_timeout_seconds" eq "$(team_cfg .librarian_timeout_seconds)" 5
+load_ok "$MIN"
+reject "librarian_timeout_seconds zero" "$(patch '.librarian_timeout_seconds = 0')" librarian_timeout_seconds
+reject "librarian_timeout_seconds fraction" "$(patch '.librarian_timeout_seconds = 1.5')" librarian_timeout_seconds
+reject "librarian_timeout_seconds string" "$(patch '.librarian_timeout_seconds = "300"')" librarian_timeout_seconds
+reject "librarian_timeout_seconds too large" "$(patch '.librarian_timeout_seconds = 86401')" librarian_timeout_seconds
 reject "allow_topic of 51 characters" "$(patch ".allow_topic = \"$(printf 'a%.0s' $(seq 1 51))\"")" allow_topic
 reject "allow_topic null" "$(patch '.allow_topic = null')" allow_topic
 reject "invalid JSON" '{"owners": [' "invalid JSON"
@@ -725,6 +733,23 @@ check "today defaults to the local date" eq "$(team_today)" "$(date +%Y-%m-%d)"
 run env TEAM_TODAY=16/12/2026 bash -c ". '$LIB'; team_today"
 check "malformed TEAM_TODAY fails" eq "$RC" 1
 check "malformed TEAM_TODAY explains" has "$ERR" "TEAM_TODAY"
+
+echo "-- team_now"
+check "TEAM_NOW overrides the time" eq "$(TEAM_NOW=2026-12-16T15:30:00Z team_now)" 2026-12-16T15:30:00Z
+check "now defaults to the UTC time" bash -c '. "$1"; a="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; n="$(TZ=UTC-14 team_now)"; b="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; [[ ! $n < $a && ! $n > $b ]]' _ "$LIB"
+run env TEAM_NOW=2026-12-16 bash -c ". '$LIB'; team_now"
+check "a TEAM_NOW without a time fails" eq "$RC" 1
+check "a malformed TEAM_NOW explains" has "$ERR" "TEAM_NOW"
+
+echo "-- team_bounded"
+check "team_bounded runs the command and returns its status" rc_is 7 team_bounded 5 bash -c 'exit 7'
+check "team_bounded passes the output through" eq "$(team_bounded 5 echo hello)" hello
+check "team_bounded returns 124 for a command past its limit" rc_is 124 team_bounded 1 sleep 20
+NT="$TMP/notimeout"
+mkdir -p "$NT"
+for c in sleep bash cat head tr pkill sh; do ln -sf "$(command -v $c)" "$NT/$c"; done
+check "team_bounded kills a run past its limit without timeout or gtimeout" bash -c 'PATH="$1"; . "$2"; ! command -v timeout >/dev/null && ! command -v gtimeout >/dev/null; s=$SECONDS; team_bounded 1 sleep 20; rc=$?; [ "$rc" -eq 124 ] && [ $((SECONDS - s)) -lt 10 ]' _ "$NT" "$LIB"
+check "team_bounded without timeout passes the exit status through" bash -c 'PATH="$1"; . "$2"; team_bounded 5 bash -c "exit 7"; [ $? -eq 7 ]' _ "$NT" "$LIB"
 
 echo "-- team_config_load: roles"
 ROLE='{"agent":"designer","label":"role:design","allowed_tools":["Read","Bash(git:*)"],"mcp_servers":{"chrome-devtools":{"command":"npx","args":["chrome-devtools-mcp@latest","--headless"]}},"proof":"screenshots"}'

@@ -45,6 +45,7 @@
   },
   "chief_answers": true,
   "chief_answer_seconds": 300,
+  "librarian_timeout_seconds": 1800,
   "roles": {
     "design": {
       "agent": "designer",

@@ -31,7 +31,7 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 | `eng` | [`team-dispatch`](scripts.md#team-dispatch) | One issue, one headless run in its own worktree, ends with a PR with a `## Proof` (a verify receipt when the repo has a verify skill) and a `## Lessons` section | none |
 | `designer` | `team-dispatch`, for an issue with a trusted `role:design` label | Like `eng`, for frontend work: reads the repo's design files, uses `impeccable`, verifies in a headless browser at 390px then desktop, and opens a PR whose `## Proof` embeds before and after screenshots | none |
 | `reviewer` | `team-dispatch`, only in repos with no CI review | One review comment on the new PR | none |
-| `librarian` | Nightly timer ([`team-librarian`](scripts.md#team-librarian)) | Files the lessons from yesterday's merged PRs under `lessons/` in your private config repo | none |
+| `librarian` | Nightly timer ([`team-librarian`](scripts.md#team-librarian)) | Files the lessons from PRs merged since its last good run (at most 14 days back) under `lessons/` in your private config repo | none |
 | `mechanic` | [`team-mechanic`](scripts.md#team-mechanic), by hand or on the chief's proposal | `build`: drafts a new engineer role (agent file, registry example, OpenSpec change, tests); `repair`: diagnoses repeated run failures and fixes the engine with a failing test first. Always a PR only you merge, or a report and a DM | none |
 | `miner` | Weekly timer, Sundays at `miner_at` ([`team-miner`](scripts.md#team-miner)) | Groups the week's corrections into classes. No tools; the script files the draft issues | none |
 | `security` | By hand or a weekly timer you add ([`team-security`](scripts.md#team-security)) | Reads one repo clone with Read, Grep and Glob and returns findings as JSON. The script reports them | none |
@@ -158,7 +158,7 @@ gh repo edit example-owner/app --remove-topic claude-team
 - **Run directory.** Every file an engineer reads or writes (issue, answer, result, PR body, `HANDOFF.md`, budget marker) lives in `<team state dir>/runs/<key>.io/`, passed to `claude` with `--add-dir` and named in the prompt by absolute path. Claude Code protects `.claude/` in the project from writes in `dontAsk` mode, so nothing is placed there and nothing can reach a commit. The generated `--settings` file (deny list, budget hook) sits beside it as `runs/<key>.settings`, outside that tree, so the engineer cannot edit it. A run that failed with `no result file` before fix-43, or a pre-fix record in `handoff` or `question`, is re-run.
 - A run that reaches 60% of the context window (`handoff_ratio`) commits, writes `HANDOFF.md` in the run directory and stops. The next tick resumes it in the same worktree before any new issue.
 - `team-dispatch --gc` removes worktrees of closed issues and merged or closed PRs, through `safe-worktree-remove`.
-- Lessons: every engineer PR ends with `## Lessons`. The librarian files the previous day's into `lessons/`, flags any not verified for `stale_after_days`, commits once and pushes. It never deletes a lesson.
+- Lessons: every engineer PR ends with `## Lessons`. The librarian files those merged since its last good run (a failed night is picked up the next night, up to 14 days back) and written by a `label_actors` login into `lessons/`, flags any not verified for `stale_after_days`, commits once and pushes. It never deletes a lesson.
 
 ## Knowledge
 
