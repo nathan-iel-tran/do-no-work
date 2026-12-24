@@ -62,7 +62,8 @@ route quoted-angle-word-then-no-verify HOOK deny "git commit -m '>x' --no-verify
 deny quoted-angle-word-then-push-main "git push origin '>x' main"
 deny redirect-then-push-main "git push origin main > /dev/null"
 deny fd-redirect-then-push-main "git push origin main 2> /dev/null"
-route comment-does-not-hide-the-command MAIN deny "git push origin main # ship it"
+HASH='#'
+route comment-does-not-hide-the-command MAIN deny "git push origin main $HASH ship it"
 deny dup-redirect-then-push-main "git push origin main 2>&1"
 deny and-redirect-then-push-main "git push origin main &> /dev/null"
 deny and-and-then-push-main "true && git push origin main"
@@ -102,7 +103,7 @@ deny rest-put-merge-spaced-fd-redirect-before-the-endpoint "gh api 2> /dev/null 
 deny rest-put-merge-input-redirect-before-the-endpoint "gh api < body.json repos/o/r/pulls/5/merge -X PUT --input -"
 deny rest-put-merge-redirect-between-method-and-endpoint "gh api -X PUT > out repos/o/r/pulls/5/merge"
 deny enqueue-spaced-redirect-before-the-endpoint "gh api > /dev/null graphql -f query='$ENQ'"
-deny rest-put-merge-comment-after "gh api -X PUT repos/o/r/pulls/5/merge # merge it"
+deny rest-put-merge-comment-after "gh api -X PUT repos/o/r/pulls/5/merge $HASH merge it"
 deny rest-put-merge-short-flag-cluster "gh api repos/o/r/pulls/5/merge -iX PUT"
 deny rest-put-merge-short-flag-cluster-first "gh api -iX PUT repos/o/r/pulls/5/merge"
 deny rest-put-merge-short-flag-cluster-attached "gh api repos/o/r/pulls/5/merge -iXPUT"
@@ -179,7 +180,7 @@ left_alone rest-write-body-from-a-heredoc $'gh api -X POST repos/o/r/issues --in
 left_alone rest-read-quoted-angle-bracket "gh api repos/o/r/pulls/5 --jq '.n > 1'"
 left_alone rest-read-spaced-redirect-before-the-endpoint "gh api > out.json repos/o/r/pulls/5"
 left_alone rest-read-angle-in-a-flag-value "gh api repos/o/r/pulls/5 --jq .n>1"
-left_alone rest-read-trailing-comment "gh api repos/o/r/pulls/5 # the pull request"
+left_alone rest-read-trailing-comment "gh api repos/o/r/pulls/5 $HASH the pull request"
 left_alone rest-write-body-from-a-spaced-dash-heredoc $'gh api -X POST repos/o/r/issues --input - <<- \'EOF\'\n{"title":"x"}\nEOF'
 left_alone rest-read-process-substitution-input "gh api user --input - < <(echo x)"
 left_alone rest-read-unquoted-query-string "gh api repos/o/r/pulls?per_page=100"
