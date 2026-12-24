@@ -1,11 +1,4 @@
 #!/bin/bash
-# Usage: land.sh check <owner/repo> <pr> [--verdict <file>]
-#        land.sh after <owner/repo> <pr>
-#
-# check only reads. Last line: READY <sha> (0), REFUSED: <reasons> (1), NEEDS-REVIEW <sha> (3),
-# OWNER-MERGE <url>: owner merge (<reasons>) (4). Usage or gh error: 2.
-# On READY it prints the commands to run, one `run:` line each, in order.
-# after waits for MERGED, prints the merge commit, and in do-no-work runs dnw-apply.
 set -uo pipefail
 
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"

@@ -55,7 +55,6 @@ code() { [ "$RC" = "$2" ] && ok "$1" || bad "$1" "exit $RC, want $2"; }
 
 GREEN='[{"__typename":"CheckRun","name":"test","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS"},{"__typename":"StatusContext","context":"independent-review","state":"SUCCESS"}]'
 
-# view <labels-json> [checks-json] [mergeState] [branch] [draft] [state]
 view() {
   jq -n --arg sha "$SHA" --argjson labels "$1" --argjson checks "${2:-$GREEN}" --arg ms "${3:-CLEAN}" \
     --arg br "${4:-feat-1-thing}" --argjson draft "${5:-false}" --arg st "${6:-OPEN}" \
