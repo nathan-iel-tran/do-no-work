@@ -83,6 +83,18 @@ A headless `claude -p` run loads the same user-level skills, user plugins and se
 2. Node with `npx`, and Chrome or Chromium. `chrome-devtools-mcp` runs headless from the role's `mcp_servers`; if it cannot find the browser, add `"--executable-path", "/path/to/chrome"` to its `args`.
 3. Run `claude -p --agent designer` once by hand in a throwaway repo to check the skills and the browser load, then `team-dispatch --dry-run`.
 
+The interactive [`ui-designer`](skills.md#ui-designer) and [`design-reviewer`](skills.md#design-reviewer) use the same skills plus two from [MengTo/Skills](https://github.com/MengTo/Skills) (MIT): `no-ai-design-slop` and `audit-ai-design-slop`. The headless `designer` does not use them. They are not copied into this repo, and both agents work without them. Install them by hand at the commit that was read, `e822e1e038c94172ed35ecf986c81249795bb7a8`; read the diff before you move the pin:
+
+```bash
+lib=~/.local/share/skill-library/mengto-skills
+git clone https://github.com/MengTo/Skills "$lib"
+git -C "$lib" checkout e822e1e038c94172ed35ecf986c81249795bb7a8
+ln -s "$lib/agent-skills/ui/no-ai-design-slop" ~/.claude/skills/no-ai-design-slop
+ln -s "$lib/agent-skills/ui/audit-ai-design-slop" ~/.claude/skills/audit-ai-design-slop
+```
+
+The rest of the clone is the library `ui-designer` may open one `SKILL.md` from. Both skills ask for reduced-motion support; the agents ignore that, because sites always animate.
+
 `dontAsk` denies any tool not in `allowed_tools`, so a skill or MCP server a role should use must be listed there (`Skill`, `mcp__chrome-devtools`). The designer ends `blocked` when the browser tools are missing.
 
 ## Set it up

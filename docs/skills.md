@@ -199,6 +199,73 @@ Read-only review subagent that ends with `VERDICT: PASS` or `VERDICT: BLOCK`.
 
 </details>
 
+### `ui-designer`
+
+Designs and builds UI in a normal session: sizes the job as a tweak, feature or direction, follows the repo's design files and `DESIGN.md` `## Decisions`, checks the page at 390x844 then 1440x900 and returns before and after screenshots. The flow is in [Design workflow](#design-workflow).
+
+| When it runs | You or the parent ask for UI work: "use the ui-designer agent on the settings page" |
+|---|---|
+| **Disable** | Delete `~/.claude/agents/ui-designer.md` |
+| **Source** | [`claude/agents/ui-designer.md`](../claude/agents/ui-designer.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Tools: Read, Edit, Write, Glob, Grep, Bash, Skill and the `chrome-devtools` MCP server. Model: sonnet.
+- Not the headless [`designer`](#designer): that one runs under [`team-dispatch`](scripts.md#team-dispatch) with a fenced issue and a result file. Rules 1 to 4 and the two verify bullets of rule 5 of the design rules (the second up to "Do not loop further") are word for word the same in both; `tests/design_agents_test.sh` fails when one is edited alone.
+- Its first line names the size. For a direction (no approved reference, a new look, layout model or navigation, or a rejected look) it edits nothing and returns 2 or 3 standalone mockups and one `options.png`, then waits for the owner's pick. The pick is copied to `design/refs/` and logged in `## Decisions` with each rejected option.
+- After a direction build it saves `build-vs-ref.png` (build beside the reference at 390x844 and 1440x900) and ends its report with "needs owner look". The main session holds the merge until the owner says yes. A feature or tweak asks the owner nothing.
+- It adds a dated `## Decisions` line only from what the owner said or picked, and only when it would bind the next job, except the owner's no at a direction look, which always gets its line. One fix batch, one confirm round.
+- Loads skills by size: `impeccable` alone for a tweak, plus the `no-ai-design-slop` gates for a feature or direction, motion skills only when motion changes. It may open one skill from the MengTo library for a specific technique and works without them, saying so. Setup: [the designer host setup](team.md#the-designer-host-setup).
+- Browser: the MCP tools, else an installed headless browser from a script, else it says the UI was not verified.
+
+</details>
+
+### `design-reviewer`
+
+Reviews a running page with fresh eyes for layout, readability, accessibility and confusing steps, and ends with `VERDICT: PASS` or `VERDICT: BLOCK`. It reviews feature and direction jobs; see [Design workflow](#design-workflow).
+
+| When it runs | You or the parent ask for a look at a page: "use the design-reviewer agent on http://localhost:3000" |
+|---|---|
+| **Disable** | Delete `~/.claude/agents/design-reviewer.md` |
+| **Source** | [`claude/agents/design-reviewer.md`](../claude/agents/design-reviewer.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Tools: Read, Glob, Grep, Bash, Skill and the `chrome-devtools` MCP server. Model: sonnet. It has no Edit or Write, but it needs Bash to start the page and take screenshots, and Bash can write files. "Never edits the project" is therefore an instruction, not an enforced limit.
+- Walks real tasks at 390x844 and 1440x900, in each theme, by keyboard, and in the empty, busy, error and stale states, and plays changed motion. Pass it the size, the changed views, the URL or start command and the approved reference. It reviews what changed and one task that crosses it, and opens the reference beside the build.
+- At most 7 defects, worst first, each with an ID, where, what goes wrong for the person, evidence and the smallest fix. Taste is listed apart. It refines an approved direction and does not redesign.
+- BLOCK needs a high or medium defect, or a page no browser could open. A broken line in `DESIGN.md` `## Decisions` and a behaviour or structure the approved reference has and the build lacks are medium defects. A preference no project file states is taste and never blocks.
+- Re-review checks only the listed findings and what the fix touched, raises a new finding only if it is high, withdraws a finding the designer disputes with a `DESIGN.md` line or the reference (a dispute that cites no file withdraws nothing), gives one status line per earlier ID, and marks what remains "defect" or "owner decision". There is no third round.
+- On anything but local or fixture data it stops before a step that would submit, send, pay for or delete something.
+- Loads skills by size: `audit-ai-design-slop` as a removal checklist for a feature, plus the read-only `impeccable` critique for a direction, `review-animations` when motion changed. It works without them. Setup: [the designer host setup](team.md#the-designer-host-setup).
+
+</details>
+
+### Design workflow
+
+How [`ui-designer`](#ui-designer) and [`design-reviewer`](#design-reviewer) split one UI job. The designer's first line names the size; the parent can override it. A **tweak** uses existing components and tokens in one view. A **feature** adds a component, view, state or motion inside the approved direction. A **direction** is a surface with no approved reference, a new look, layout model or navigation, or a look the owner rejected.
+
+| Stage | Who | Hands on | Tweak | Feature | Direction |
+|---|---|---|---|---|---|
+| 1. Size and read taste (`DESIGN.md` `## Decisions` first, then `design/refs/`) | `ui-designer` | size, rules that apply | yes | yes | yes |
+| 2. Options: 2-3 standalone HTML mockups on real content, one `options.png` side by side at 390 and 1440 | `ui-designer` | image and mockup paths | no | no | yes |
+| 3. **Owner picks** from the image | owner | pick, in a few words | no | no | yes |
+| 4. Record: picked mockup to `design/refs/`, pick and rejects to `## Decisions` | `ui-designer` | reference | no | no | yes |
+| 5. Build in a worktree, one fix batch, one confirm round | `ui-designer` | before and after screenshots, differences from the reference, taste recorded | yes | yes | yes |
+| 6. Design review of the running page, in parallel with code review, same head | `design-reviewer` | findings with IDs, verdict | no | yes | yes |
+| 7. Fix or dispute each finding, then one re-review | both | final verdict | no | if BLOCK | if BLOCK |
+| 8. **Owner looks** at `build-vs-ref.png`, the build beside the reference at 390x844 and 1440x900: yes, or a correction | owner | one image | no | no | yes |
+| 9. PR, CI, independent code review, `REVIEWED`, merge: unchanged | main session | merged PR | yes | yes | yes |
+| 10. Ship note shows the after image at 390 and 1440 | main session | picture, no question | yes | yes | yes |
+
+- Round 1: the reviewer gets the size, the changed views, the reference and how to start the page, and reviews what changed plus one task that crosses it. On BLOCK the same designer gets the findings word for word and fixes each or disputes one by citing a `DESIGN.md` line or the reference, in one fix batch.
+- Round 2: the same reviewer re-checks only those findings and what the fix touched, and may add a new finding only if it is high. Two rounds at most: still BLOCK means stop, with the PR held. A dispute goes to the owner as two screenshots and one question, and the answer becomes a `## Decisions` line.
+- Blocks: a person stopped, misled or excluded (high); a person slowed or a WCAG AA failure (medium); an approved behaviour or structure missing against the reference (medium); a page not reviewed. A broken line in `## Decisions` is a medium defect and blocks. Unwritten taste never blocks: the rest are suggestions, at most 3 taste notes, and the designer may ignore them.
+- Who wins: written project rule, then approved reference, then the reviewer on anything measured, then the designer.
+- The owner is asked on a direction only, for the pick and the one look; the one other question is a dispute neither file settles. The main session holds the merge until the owner says yes; a no becomes a correction plus a `## Decisions` line. Features and tweaks merge on REVIEWED + green without asking.
+
 ### `chief`
 
 Chief of staff for the [software team](team.md): turns your requests into issues and marks buildable ones `ready`, and looks up and updates your notes. Never writes code.
@@ -244,7 +311,7 @@ Headless chief-of-staff pass that answers or escalates one engineer question. St
 
 ### `designer`
 
-Headless frontend engineer for issues labelled `role:design`. Same run protocol as [`eng`](#eng). Started by [`team-dispatch`](scripts.md#team-dispatch), not for interactive use.
+Headless frontend engineer for issues labelled `role:design`. Same run protocol as [`eng`](#eng). Started by [`team-dispatch`](scripts.md#team-dispatch), not for interactive use; in a session use [`ui-designer`](#ui-designer).
 
 | When it runs | `team-dispatch` runs `claude -p --agent designer` when a `label_actors` login put `role:design` on a claimed issue and the `design` role is in `config.json` |
 |---|---|
