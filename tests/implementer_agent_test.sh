@@ -126,6 +126,9 @@ if [ -f "$CARD" ]; then
   check "after push: opens the PR with the fleet template sections" section_says "$CARD" 'After the push' '## What.*## Why.*## Proof.*## Risk \+ rollback.*## Checklist'
   check "after push: gh pr create runs under env -C" section_says "$CARD" 'After the push' 'env -C <worktree> gh pr create'
   check "after push: the CI wait names the repo" section_says "$CARD" 'After the push' 'ci-wait <PR> -R <owner/repo>'
+  check "after push: the PR body file lives outside the worktree" section_says "$CARD" 'After the push' 'body-file <file>. .the file in your .mktemp -d. directory, never in the worktree'
+  check "after push: a repo with no checks gets CI none reported and no more waiting" section_says "$CARD" 'After the push' 'no checks gets .CI: none reported. and no further waiting'
+  check "review: the merge delta is a file from remerge-diff, git 2.36 or newer, empty when clean" section_says "$CARD" 'Review before the first push' 'show --remerge-diff --output=<file> <merge>. .git 2.36 or newer.*send that file.*empty file is a clean merge'
   check "after push: gh pr create has a title" section_says "$CARD" 'After the push' 'gh pr create --title .* --body-file'
   check "after push: the failed log is read for the named repo" section_says "$CARD" 'After the push' 'gh run view <run> -R <owner/repo> --log-failed'
   check "after push: a review after a red check names the last reviewed head even with no open finding" section_says "$CARD" 'After the push' 'names the last reviewed head even when no finding is open'
@@ -151,7 +154,7 @@ if [ -f "$CARD" ]; then
   check "hand-back: early only on owner, hard rule or three rounds" section_says "$CARD" 'Hand back once' 'only when blocked on the owner.*hard rule.*three rounds'
   check "hand-back: three rounds means the same finding or the same check" section_says "$CARD" 'Hand back once' 'three BLOCKs on the same finding, or three red runs of one check'
   check "hand-back: an early one adds a Blocked line" section_says "$CARD" 'Hand back once' 'add .Blocked: '
-  check "hand-back: needs review has its six fields" section_says "$CARD" 'Hand back once' 'needs review. replaces the lines above: .Worktree.*Base.*Head.*not pushed.*Diff.*full diff file.*Tests.*Task'
+  check "hand-back: needs review has its six fields" section_says "$CARD" 'Hand back once' 'needs review. is a hand-back before any push, not the report and not an early hand-back, and replaces the lines above: .Worktree.*Base.*Head.*not pushed.*Diff.*full diff file.*Tests.*Task'
   check "hand-back: needs review from round 2 adds the last reviewed head, the delta and the findings" section_says "$CARD" 'Hand back once' 'From round 2 add .Last reviewed.*head the parent.s reviewer last read.*Delta.*diff file since that head.*Findings.*fixed with its commit or disputed with'
   check "hand-back: the verdict is never a bare VERDICT line" not bare_verdict_in "$CARD"
   check "hand-back: the bare-line check can fail" bare_verdict_in "$(mutated_card 's/^Review: /VERDICT: /')"
@@ -222,6 +225,11 @@ reviewer_doc() { awk '$0 == "### `reviewer`" { on = 1; next } /^### / { on = 0 }
 reviewer_doc_says() { reviewer_doc | tr '\n' ' ' | grep -qE "$1"; }
 check "docs: the reviewer card says re-review keys on the prompt naming the last reviewed head" reviewer_doc_says 'Re-review. section applies when the prompt names the last reviewed head.*outside the delta.*break the delta causes elsewhere counts as delta'
 check "docs: the needs review resume sends the last reviewed head, the delta file and the findings" doc_says 'sending the last reviewed head, the delta file and each earlier finding with its status'
+SPEC="$REPO/openspec/changes/feat-65-implementer-agent/specs/implementer-agent/spec.md"
+spec_says() { tr '\n' ' ' <"$SPEC" | grep -qE "$1"; }
+check "spec: needs review is neither the hand-back nor an early one" spec_says 'needs review. is neither the hand-back nor an early one: it is a hand-back before any push'
+check "spec: a repo with no checks gets CI none reported" spec_says 'no checks SHALL get .CI: none reported.'
+check "spec: the merge delta is a file from remerge-diff" spec_says 'show --remerge-diff --output=<file> <merge>. \(git 2.36 or newer\)'
 check "changelog fragment" test -f "$REPO/changelog.d/feat-65.md"
 check "changelog fragment says a fresh reviewer each round" grep -qF 'fresh independent `reviewer` pass its diff each round' "$REPO/changelog.d/feat-65.md"
 stale_resume() { grep -iE 'same reviewer resumed|resumed review|resumes that same reviewer for (delta|re-review)|resumed reviewer' "$@" >/dev/null; }
