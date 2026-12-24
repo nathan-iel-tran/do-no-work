@@ -1,16 +1,19 @@
 #!/bin/bash
-# Decide whether a push to main may skip its tests because a merge group already passed them on the same SHA.
-#
-# Usage: ci-push-dedupe.sh <owner/repo> <sha> <workflow-file> <job-name>...
-#
-# Prints skip=true|false and reason=<one line>, and appends both to $GITHUB_OUTPUT when it is set.
-# skip=true only when the GitHub API lists a merge_group run of <workflow-file> on <sha> in which every <job-name>
-# concluded success; the run may still be going, because jobs that are not named do not matter. Every other outcome
-# prints skip=false so the tests run, and a failed request or unreadable answer also writes a ::warning::.
-# Exit 0 once it has decided, 2 for wrong arguments.
 set -uo pipefail
 
-die() { echo "ci-push-dedupe: $*" >&2; exit 2; }
+usage() {
+  cat <<'USAGE'
+Usage: ci-push-dedupe.sh <owner/repo> <sha> <workflow-file> <job-name>...
+Decides whether a push to main may skip its tests because a merge group already passed them on the same SHA.
+Prints skip=true|false and reason=<one line>, and appends both to $GITHUB_OUTPUT when it is set.
+skip=true only when the GitHub API lists a merge_group run of <workflow-file> on <sha> in which every <job-name>
+concluded success; the run may still be going, because jobs that are not named do not matter. Every other outcome
+prints skip=false so the tests run, and a failed request or unreadable answer also writes a ::warning::.
+Exit 0 once it has decided, 2 for wrong arguments.
+USAGE
+}
+
+die() { echo "ci-push-dedupe: $*" >&2; usage >&2; exit 2; }
 
 decide() {
   printf 'skip=%s\nreason=%s\n' "$1" "$2"
@@ -28,7 +31,7 @@ cannot_verify() {
 one_line() { tr '\n\r' '  ' < "$1"; }
 
 parse_args() {
-  [ $# -ge 4 ] || die "usage: ci-push-dedupe.sh <owner/repo> <sha> <workflow-file> <job-name>..."
+  [ $# -ge 4 ] || die "needs <owner/repo> <sha> <workflow-file> and at least one <job-name>"
   REPO=$1 SHA=$2 WORKFLOW=$3
   shift 3
   [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "bad repo: $REPO"
