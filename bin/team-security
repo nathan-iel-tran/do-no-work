@@ -200,27 +200,7 @@ cleanup() {
   [ -z "$SCRATCH" ] || rm -rf "$SCRATCH"
 }
 
-bounded() {
-  local secs="$1" tool pid watcher rc=0
-  shift
-  tool="$(command -v timeout || command -v gtimeout || true)"
-  if [ -n "$tool" ]; then
-    "$tool" -k 5 "$secs" "$@"
-    return
-  fi
-  "$@" &
-  pid=$!
-  (
-    sleep "$secs"
-    kill "$pid"
-  ) >/dev/null 2>&1 &
-  watcher=$!
-  wait "$pid" || rc=$?
-  pkill -P "$watcher" >/dev/null 2>&1 || :
-  kill "$watcher" >/dev/null 2>&1 || :
-  [ "$rc" -ne 143 ] || rc=124
-  return "$rc"
-}
+bounded() { team_bounded "$@"; }
 
 step_error() {
   local repo="$1" what="$2" rc="$3" secs="$4" detail="$5"

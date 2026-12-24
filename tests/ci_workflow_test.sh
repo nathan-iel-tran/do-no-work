@@ -44,11 +44,14 @@ class Ctx:
         if v is None: return NULL
         return Ctx(v) if isinstance(v, dict) else v
 
-env = {k: Ctx(v) for k, v in json.loads(sys.argv[2]).items()}
+contexts = json.loads(sys.argv[2])
+cancelled = bool(contexts.pop("__cancelled", False))
+env = {k: Ctx(v) for k, v in contexts.items()}
 env["fromJSON"] = json.loads
+env["cancelled"] = lambda: cancelled
 env["__builtins__"] = {}
 try:
-    out = eval(sys.argv[1].replace("&&", " and ").replace("||", " or "), env)
+    out = eval(sys.argv[1].replace("!cancelled()", "(not cancelled())").replace("&&", " and ").replace("||", " or "), env)
 except Exception as e:
     print("ERROR %s: %s" % (type(e).__name__, e)); sys.exit(0)
 if out is NULL: out = ""
@@ -113,7 +116,7 @@ ok "the other jobs run on hosted runners" test "$(grep -c 'runs-on: \(ubuntu\|wi
 
 echo "-- the self-hosted label appears once"
 WF_DIR="$(dirname "$WF")"
-LABEL_LINES="$(grep -n 'self-hosted' "$WF_DIR"/*.yml | grep -v "runner\.environment == 'self-hosted'")"
+LABEL_LINES="$(grep -n 'self-hosted' "$WF_DIR"/*.yml | grep -v "runner\.environment == 'self-hosted'" | grep -v -e '--cache-key')"
 ok "exactly one workflow line names the self-hosted label" test "$(grep -c . <<< "$LABEL_LINES")" = 1
 ok "that line is the runs-on of the test job in ci.yml" has "^$WF_DIR/$(basename "$WF"):[0-9]+:    runs-on: " "$LABEL_LINES"
 OTHER_RUNS_ON="$(for f in "$WF_DIR"/*.yml; do [ "$f" = "$WF" ] || grep -hE '^ +runs[-_]on: .+' "$f"; done | grep -vE "ubuntu-latest|fromJSON\(inputs\.runs-on\)")"
@@ -131,6 +134,56 @@ for required in test public-safety gitleaks; do
 done
 ok "public-safety takes its base from the merge group, not the merge commit" has 'ref: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.merge_group\.base_sha \|\| github\.sha \}\}' "$(job public-safety)"
 ok "no job is limited to pull_request events, so every check reports for a merge group" lacks "github.event_name == 'pull_request'" "$(job gitleaks; job public-safety; job windows)"
+
+echo "-- a push to main does not repeat the tests a merge group passed"
+DEDUPE="$(job dedupe)"
+DEDUPE_IF="$(sed -n 's/^    if: //p' <<< "$DEDUPE" | head -1)"
+TEST_IF="$(expr_of "$(setting if)")"
+dedupe_runs() { evaluate "$DEDUPE_IF" "{\"github\":{\"event_name\":\"$1\"}}"; }
+test_runs() {
+  local cancelled=false
+  [ "${3:-}" = cancelled ] && cancelled=true
+  evaluate "$TEST_IF" "{\"github\":{\"event_name\":\"$1\"},\"needs\":{\"dedupe\":{\"outputs\":$2}},\"__cancelled\":$cancelled}"
+}
+ok "ci.yml has a dedupe job" test -n "$DEDUPE"
+ok "dedupe runs on a push" test "$(dedupe_runs push)" = True
+ok "dedupe does not run on a pull request" test "$(dedupe_runs pull_request)" = False
+ok "dedupe does not run on a merge group" test "$(dedupe_runs merge_group)" = False
+ok "dedupe runs on a hosted runner" has '^    runs-on: ubuntu-latest$' "$DEDUPE"
+ok "dedupe may read Actions runs and the checkout, nothing else" test "$(sed -n '/^    permissions:$/,/^    [a-z]/p' <<< "$DEDUPE" | grep -c '^      ')" = 2
+ok "dedupe has actions: read" has '^      actions: read$' "$DEDUPE"
+ok "dedupe has contents: read" has '^      contents: read$' "$DEDUPE"
+ok "dedupe passes the repository and the pushed SHA and names ci.yml" has 'scripts/ci-push-dedupe\.sh .*"\$GITHUB_REPOSITORY" "\$GITHUB_SHA" ci\.yml ' "$DEDUPE"
+ok "dedupe exposes the script's skip output" has 'skip: \$\{\{ steps\.dedupe\.outputs\.skip \}\}' "$DEDUPE"
+ok "the step that sets that output has the id dedupe" has '^        id: dedupe$' "$DEDUPE"
+DEDUPE_CALL="$(grep 'scripts/ci-push-dedupe.sh ' <<< "$DEDUPE")"
+ok "dedupe is limited to 10 minutes, the only bound on a hung API request" test "$(sed -n 's/^    timeout-minutes: //p' <<< "$DEDUPE")" -le 10
+has_fixed() { grep -qF -- "$1" <<< "$2"; }
+CACHE_KEY_TEMPLATE="$(job test | sed -n 's/^ *key: \(dnw-drive-.*\)$/\1/p' | head -1)"
+HASH_EXPR="$(grep -o '[$]{{ hashFiles([^}]*}}' <<< "$CACHE_KEY_TEMPLATE")"
+HASHED_FILE="$(sed "s/.*hashFiles('\([^']*\)').*/\1/" <<< "$HASH_EXPR")"
+cache_key_for() { sed -e "s/[$]{{ runner.os }}/$1/" -e "s/[$]{{ runner.arch }}/$2/" -e "s/[$]{{ runner.environment }}/$3/" -e 's/[$]{{ hashFiles([^}]*}}/$DRIVE_LOCK_HASH/' <<< "$CACHE_KEY_TEMPLATE"; }
+ok "the test job restores the drive runtime cache under a key hashed from one file" test -n "$HASHED_FILE" -a -n "$CACHE_KEY_TEMPLATE"
+ok "dedupe checks out its script and that file, and nothing else" test "$(sed -n '/sparse-checkout: |/,/sparse-checkout-cone-mode/p' <<< "$DEDUPE" | grep -c '^            ')" = 2
+ok "the checkout lists the file the cache key is hashed from" has_fixed "            $HASHED_FILE" "$DEDUPE"
+ok "the checkout lists the script" has_fixed "            scripts/ci-push-dedupe.sh" "$DEDUPE"
+ok "dedupe hashes that file the way the cache key does" has_fixed "DRIVE_LOCK_HASH: $HASH_EXPR" "$DEDUPE"
+ok "dedupe looks in the ref that was pushed" has_fixed '--cache-ref "$GITHUB_REF"' "$DEDUPE_CALL"
+ok "dedupe needs the Linux cache a push run on a hosted runner saves" has_fixed "--cache-key \"$(cache_key_for Linux X64 github-hosted)\"" "$DEDUPE_CALL"
+ok "dedupe needs the macOS cache a push run on the Mini saves" has_fixed "--cache-key \"$(cache_key_for macOS ARM64 self-hosted)\"" "$DEDUPE_CALL"
+ok "dedupe asks for those two caches and no other" test "$(grep -o -e '--cache-key' <<< "$DEDUPE_CALL" | grep -c .)" = 2
+for os in $(job test | sed -n 's/^        os: \[\(.*\)\]$/\1/p' | tr -d ','); do
+  ok "dedupe asks for the required check test ($os)" has "'test \\($os\\)'" "$DEDUPE_CALL"
+done
+ok "dedupe asks for exactly the required test checks and no other job" test "$(grep -o "'[^']*'" <<< "$DEDUPE_CALL" | tr '\n' '|')" = "'test (ubuntu-latest)'|'test (macos-latest)'|"
+ok "the test job needs dedupe" has '^    needs: dedupe$' "$(job test)"
+ok "a push whose dedupe said skip=true skips the tests" test "$(test_runs push '{"skip":"true"}')" = False
+ok "a push whose dedupe said skip=false runs the tests" test "$(test_runs push '{"skip":"false"}')" = True
+ok "a push whose dedupe has no output (it failed) runs the tests" test "$(test_runs push '{}')" = True
+ok "a pull request, where dedupe is skipped, runs the tests" test "$(test_runs pull_request '{}')" = True
+ok "a merge group, where dedupe is skipped, runs the tests" test "$(test_runs merge_group '{}')" = True
+ok "a cancelled run does not start the tests" test "$(test_runs push '{"skip":"false"}' cancelled)" = False
+ok "public-safety, windows and gitleaks do not wait for dedupe" lacks 'dedupe' "$OTHERS"
 
 echo "-- steps that cannot run on the Mini"
 SUDO_UNGUARDED="$(steps_of | awk -v RS='\036' '/sudo / && !/if: .*runner\.environment == .github-hosted./')"

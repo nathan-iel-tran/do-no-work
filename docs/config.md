@@ -25,6 +25,7 @@ Runs the tests, checks and installs on every PR.
 - Shell syntax check.
 - `tests/run-all.sh` (parallel, `JOBS` suites at a time: the core count on Ubuntu, 4 on the 3-core hosted macOS runner, which also stops Spotlight indexing first, 6 on the Mini) on Ubuntu and macOS: every `tests/*_test.sh`, plus the wanderlog, backlog and tighten suites.
 - The macOS leg runs on the owner's Mac Mini (`mini-1`, labels `self-hosted, macOS, ARM64, mini`, an unprivileged `ci` user with no sudo) for pushes to `main`, merge queue groups and pull requests that a user opens from a branch of this repository, because GitHub's macOS arm64 pool queues and drops jobs. A fork's pull request, a Dependabot or other bot pull request, and a pull request whose head repository or author cannot be read are routed to hosted `macos-latest`. That routing is not a security boundary: on `pull_request` GitHub runs the pull request's own copy of the workflow, so a fork can point its `runs-on` at the Mini. The boundary is the repository setting "Require approval for all external contributors" plus a job-started hook on the Mini that refuses any job that is not a push to `main`, a merge queue group of `main` or a same-repo pull request of `ci.yml` (`mac-mini-setup`, separate); read [Approving a fork PR run](operations.md#approving-a-fork-pr-run) before approving anything. The job is named `test (<os>)`, so the required checks stay `test (ubuntu-latest)` and `test (macos-latest)`. On the Mini a step gives the job a fresh `TMPDIR` in the runner user's per-user temp directory (not under `/Users/ci`, which `team-security` refuses as a scratch directory; a last step removes it) and moves the npm and uv caches into `RUNNER_TEMP` (the runner empties it after each job), and the drive runtime cache is keyed per runner environment and architecture. While the Mini is offline the macOS job waits for a runner; reverting the `runs-on` line puts it back on `macos-latest`. `tests/ci_workflow_test.sh` checks the names, the routing for each event and author, that no other workflow line names the self-hosted label, and the sudo step.
+- A push to `main` does not repeat what its merge group just passed. The `dedupe` job (push only, hosted) runs [`ci-push-dedupe.sh`](scripts.md#ci-push-dedupesh), which asks the API for a `merge_group` run of `ci.yml` on the pushed SHA and skips the two `test` jobs only when both `test (ubuntu-latest)` and `test (macos-latest)` succeeded in it. A commit that reached `main` another way, a red or missing merge group job, an API error, or a `main` that does not yet hold the drive runtime caches for the pushed lockfile (only a run on `main` saves a cache every branch can restore) runs the tests as before. The skipped `test` jobs conclude `skipped`, so the push run is green; nothing requires those checks on a push to `main` (the ruleset gates pull requests and merge groups, where the tests always run). `public-safety`, `windows` and `gitleaks` still run on every push.
 - Changelog fragment check and the public-safety check.
 - A Windows install into a throwaway home, and gitleaks.
 - Pinned action SHAs, read-only token.
@@ -246,11 +247,12 @@ Settings for the [software team](team.md). Lives in your private config director
 | `allow_topic` | unset | A GitHub topic such as `claude-team`. When set, a repo is also in scope only if it carries that topic and is not archived; see [Choose the repos](team.md#choose-the-repos) |
 | `deny_repos` | `[]` | Never dispatched, even when allowed |
 | `engine_repo` | required | This repo's fork or clone; never dispatched. The private config repo is also never dispatched |
-| `label_actors` | required | Logins whose `ready` label is trusted |
+| `label_actors` | required | Logins whose `ready` label is trusted, and whose merged PRs the librarian learns from |
 | `concurrency` | `1` | Engineer runs at once |
 | `scheduler` | `auto` | `auto`, `systemd`, `launchd` or `cron` |
 | `dispatch_every_minutes` | `10` | Dispatch timer interval |
 | `librarian_at` | `02:30` | Librarian time, local `HH:MM` |
+| `miner_at` | `03:30` | Miner time on Sundays, local `HH:MM` |
 | `context_window_tokens`, `handoff_ratio` | `200000`, `0.6` | An engineer hands off at ratio times window |
 | `max_run_minutes` | `90` | A run past this is killed and recorded `failed` |
 | `eng_allowed_tools` | `[]` | Replaces the default `--allowedTools` list when non-empty. Keep `Bash(dnw-verify:*)` in a custom list or the engineer cannot make a [verify receipt](team.md#verify-receipts). Keep `Bash(pr-size:*)` too, or the engineer cannot run its pre-PR size check. A repo's [`allow` rules and declared checks](team.md#checks-and-permissions) are added to whichever list is used |
@@ -261,6 +263,7 @@ Settings for the [software team](team.md). Lives in your private config director
 | `memory_index`, `daily_log` | empty | Files the chief hook reads and the librarian appends to; `~/` is expanded |
 | `chief_answers` | `true` | The chief of staff answers engineer questions first and escalates only what it cannot or must not settle. `false` restores the old flow: every question goes to you; see [Questions](team.md#day-to-day) |
 | `chief_answer_seconds` | `300` | Wall-clock cap for one chief answer pass, separate from `max_run_minutes`; a pass that runs over is killed and the question is escalated |
+| `librarian_timeout_seconds` | `1800` | Wall-clock cap (1 to 86400) for the librarian agent run; a run that goes over is killed and the night fails, leaving the watermark for the next run |
 | `roles` | `{}` | Extra engineer roles chosen by an `role:<name>` issue label: `{agent, label, allowed_tools?, mcp_servers?, proof?}` per role; `eng` is implicit. See [Engineer roles](team.md#engineer-roles) |
 | `reindex_command` | empty | Run by the librarian after a push, with `bash -c` |
 | `knowledge` | all empty | The chief's notes: `read_paths`, `write_paths`, `staging_file`, `search_mcp`, `after_write`; see below and [Knowledge](team.md#knowledge) |
@@ -367,7 +370,7 @@ Third-party skills installed from their own repos, plus a list of plugins to ins
 
 | File | What |
 |---|---|
-| [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) | gitleaks, the public-safety check and the `pr-size` pre-push hook |
+| [`.pre-commit-config.yaml`](../.pre-commit-config.yaml) | gitleaks, the public-safety check and the `pr-size` and [`comment-check`](scripts.md#comment-checksh) pre-push hooks |
 | [`home/`](../home) | `gitconfig` (identity in `~/.gitconfig.local`), `gitignore_global`, oh-my-posh theme, `bashrc.d/dotfiles.sh` (brew, PATH, prompt, `pass`-backed secrets) |
 | [`docs/diagrams/`](diagrams) | HTML sources and SVGs for the diagrams, indexed in [diagrams.md](diagrams.md); `.diagram-design` selects the style profile |
 | [`docs/workflow-research.md`](workflow-research.md) | What was adopted and what to try next |

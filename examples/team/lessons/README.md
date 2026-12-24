@@ -1,6 +1,6 @@
 # Lessons
 
-The nightly librarian owns this directory. It reads the `## Lessons` sections of the PRs merged that day and writes one file per lesson here. Do not edit lesson files by hand while the librarian runs; commit your own changes first.
+The nightly librarian owns this directory. It reads the `## Lessons` sections of the PRs merged since its last good run (at most 14 days back) and writes one file per lesson here; a run that fails puts this directory back as it was. Do not edit lesson files by hand while the librarian runs; commit your own changes first.
 
 ## File format
 
