@@ -12,4 +12,4 @@
 ## 3. Proof
 - [x] 3.1 Trial the reviewer on the team-watch page with fixture data against `design/refs/flow-line.html`; fix the card for what the trial shows
 - [x] 3.2 Try the designer on a direction prompt for a throwaway page: it names the size, writes 2-3 mockups and `options.png`, changes no product file
-- [ ] 3.3 Independent review of the diff to PASS; full suite, and the card suite on bash 3.2
+- [x] 3.3 Independent review of the diff to PASS; full suite, and the card suite on bash 3.2
