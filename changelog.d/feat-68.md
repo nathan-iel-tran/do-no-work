@@ -1,0 +1,1 @@
+A `comment-check` pre-push hook runs the pinned CI comment checker on the pushed commit (fetched once per pin, cached), so a narration comment is caught before the push; a finding blocks unless the branch's open PR carries `comments-ok`

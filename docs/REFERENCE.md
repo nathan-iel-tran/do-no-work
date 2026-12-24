@@ -125,6 +125,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`claude-review-show.sh`](scripts.md#claude-review-showsh) | The reviewer's only command: the PR diff for changed file paths |
 | [`public-safety-check.sh`](scripts.md#public-safety-checksh) | Fail on personal data in tracked files |
 | [`changelog.sh`](scripts.md#changelogsh-and-changelogd) | Changelog fragments |
+| [`comment-check.sh`](scripts.md#comment-checksh) | The CI comment rule, run on the pushed commit as a pre-push hook |
 | [`ci-push-dedupe.sh`](scripts.md#ci-push-dedupesh) | Let a push to `main` skip the tests its merge group already passed on the same commit |
 | [`review-eval`](scripts.md#review-eval) | Replay and score `claude-review` on the fleet's reverted and fixed PRs, and attack its sandbox with synthetic fixtures |
 | [`install.sh`](scripts.md#installsh) | macOS, Linux, WSL installer |
