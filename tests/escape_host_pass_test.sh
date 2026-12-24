@@ -20,7 +20,7 @@ check "default: the card's tools and disallowedTools are kept, the prompt is the
 team_pass_agents miner "$TMP/a3.json" notools
 check "notools keeps disallowedTools" jqt '.miner | (has("tools") | not) and (.disallowedTools | index("Read"))' "$TMP/a3.json"
 team_pass_agents chief-answer "$TMP/a4.json" notools
-check "a card with neither list gets neither key" jqt '."chief-answer" | (has("tools") | not) and (has("disallowedTools") | not) and (.description | length > 0)' "$TMP/a4.json"
+check "chief-answer: no tools key, every tool disallowed" jqt '."chief-answer" | (has("tools") | not) and (.disallowedTools | index("Bash")) and (.disallowedTools | index("Agent")) and (.description | length > 0)' "$TMP/a4.json"
 check "the built agents never carry a hooks or memory key" bash -c 'for f in "$@"; do jq -e ".. | objects | has(\"hooks\") or has(\"memory\")" "$f" >/dev/null && exit 1; done; exit 0' _ "$TMP"/a?.json
 check "a missing card is an error" bash -c '. "$1"; ! team_pass_agents nosuch "$2" notools 2>/dev/null' _ "$REPO/bin/team-lib.sh" "$TMP/a5.json"
 printf -- '---\nname: x\n---\nbody\n' >"$AGENTS/x.md"

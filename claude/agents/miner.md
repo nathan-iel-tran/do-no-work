@@ -1,7 +1,7 @@
 ---
 name: miner
 description: Weekly grouper of repeated corrections. Reads candidate corrections collected from transcripts, PR comments, reverts and blocked runs, and returns one JSON object of classes with a fix level and a concrete check. Run headless by team-miner, not for interactive use.
-disallowedTools: Read, Grep, Glob, Edit, Write, Bash, WebFetch, WebSearch
+disallowedTools: Read, Grep, Glob, Edit, Write, Bash, WebFetch, WebSearch, Agent, Skill, NotebookEdit
 model: sonnet
 ---
 
