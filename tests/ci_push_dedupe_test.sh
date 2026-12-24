@@ -1,0 +1,221 @@
+#!/bin/bash
+set -uo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fail=0
+check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+mkdir "$TMP/bin" "$TMP/fake"
+cat > "$TMP/bin/gh" <<'FAKE'
+#!/bin/bash
+echo "$*" >> "$FAKE/calls.log"
+[ "$1" = api ] || { echo "fake gh: unexpected call: $*" >&2; exit 64; }
+case "$2" in
+  */actions/runs/*/jobs*)
+    id="${2#*/actions/runs/}"
+    id="${id%%/*}"
+    [ ! -f "$FAKE/jobs-$id.fail" ] || { echo "gh: HTTP 500 jobs" >&2; exit 1; }
+    cat "$FAKE/jobs-$id.json"
+    ;;
+  */actions/workflows/*/runs\?*)
+    [ ! -f "$FAKE/runs.fail" ] || { echo "gh: HTTP 502 Bad Gateway" >&2; exit 1; }
+    cat "$FAKE/runs.json"
+    ;;
+  *) echo "fake gh: unexpected path: $2" >&2; exit 64 ;;
+esac
+FAKE
+chmod +x "$TMP/bin/gh"
+export PATH="$TMP/bin:$PATH" FAKE="$TMP/fake"
+
+DD="$REPO/scripts/ci-push-dedupe.sh"
+SHA=1111111111111111111111111111111111111111
+OTHER=2222222222222222222222222222222222222222
+UBU='test (ubuntu-latest)'
+MAC='test (macos-latest)'
+
+reset() { find "$FAKE" -type f -delete; rm -f "$TMP/gho"; }
+runs_put() {
+  printf '%s\n' "$@" | jq -R -s '{total_count: 0, workflow_runs: (split("\n") | map(select(length > 0)) | map(split(" ") | {id: (.[0] | tonumber), event: .[1], head_sha: .[2], status: .[3], path: ".github/workflows/ci.yml"}))}' > "$FAKE/runs.json"
+}
+jobs_put() {
+  local id="$1"
+  shift
+  printf '%s\n' "$@" | jq -R -s '{total_count: 0, jobs: (split("\n") | map(select(length > 0)) | map(split("=") | {name: .[0], status: (if .[1] == "running" then "in_progress" else "completed" end), conclusion: (if .[1] == "running" then null else .[1] end)}))}' > "$FAKE/jobs-$id.json"
+}
+run() {
+  rc=0
+  GITHUB_OUTPUT="$TMP/gho" "$DD" o/r "$SHA" ci.yml "$UBU" "$MAC" > "$TMP/out" 2> "$TMP/err" || rc=$?
+}
+skip() { sed -n 's/^skip=//p' "$TMP/out"; }
+reason() { sed -n 's/^reason=//p' "$TMP/out"; }
+decided() { [ "$rc" -eq 0 ] && [ "$(grep -c '^skip=' "$TMP/out")" = 1 ] && [ "$(grep -c '^reason=' "$TMP/out")" = 1 ]; }
+
+echo "-- the merge group passed this SHA"
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "gitleaks=success" "$UBU=success" "windows=success" "$MAC=success" "public-safety=success"
+run
+check "skip=true" '[ "$(skip)" = true ]'
+check "it exits 0 and prints one skip line and one reason line" decided
+check "it writes the same two lines to GITHUB_OUTPUT" 'grep -qx "skip=true" "$TMP/gho" && grep -q "^reason=" "$TMP/gho"'
+check "the reason names the run" 'reason | grep -q 101'
+check "it asked for merge_group runs of the workflow on this SHA" 'grep -q "actions/workflows/ci.yml/runs?" "$FAKE/calls.log" && grep -q "event=merge_group" "$FAKE/calls.log" && grep -q "head_sha=$SHA" "$FAKE/calls.log"'
+check "it read the jobs of that run" 'grep -q "actions/runs/101/jobs" "$FAKE/calls.log"'
+check "nothing but the two lines goes to stdout" '[ "$(wc -l < "$TMP/out" | tr -d " ")" = 2 ]'
+
+echo "-- an unnamed job (windows) is still running"
+reset
+runs_put "101 merge_group $SHA in_progress"
+jobs_put 101 "$UBU=success" "$MAC=success" "windows=running"
+run
+check "skip=true: only the named jobs count" '[ "$(skip)" = true ]'
+
+echo "-- GITHUB_OUTPUT unset"
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success"
+rc=0
+env -u GITHUB_OUTPUT "$DD" o/r "$SHA" ci.yml "$UBU" "$MAC" > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "it still prints the decision and exits 0" '[ "$rc" -eq 0 ] && [ "$(skip)" = true ]'
+
+echo "-- no merge group run"
+reset
+runs_put
+run
+check "skip=false" '[ "$(skip)" = false ]'
+check "exit 0 with both lines" decided
+check "the reason says there is no merge group run" 'reason | grep -qi "no merge_group run"'
+check "it read no jobs" '! grep -q "/jobs" "$FAKE/calls.log"'
+check "no warning: this is the normal case for a commit that reached main another way" '! grep -q "::warning" "$TMP/err"'
+
+echo "-- a named job did not succeed"
+for state in failure cancelled skipped timed_out running neutral; do
+  reset
+  runs_put "101 merge_group $SHA completed"
+  jobs_put 101 "$UBU=success" "$MAC=$state"
+  run
+  check "macOS $state: skip=false" '[ "$(skip)" = false ] && decided'
+  check "macOS $state: the reason names the job" 'reason | grep -qF "$MAC"'
+done
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=failure" "$MAC=success"
+run
+check "Ubuntu failure: skip=false" '[ "$(skip)" = false ]'
+
+echo "-- a named job is missing or only looks like one"
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "windows=success" "gitleaks=success"
+run
+check "no macOS job: skip=false" '[ "$(skip)" = false ] && decided'
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC extra=success" "xtest (macos-latest)=success"
+run
+check "names must match exactly: skip=false" '[ "$(skip)" = false ]'
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101
+run
+check "a run with no jobs: skip=false" '[ "$(skip)" = false ]'
+
+echo "-- a run that is not for this SHA and event"
+reset
+runs_put "101 merge_group $OTHER completed"
+jobs_put 101 "$UBU=success" "$MAC=success"
+run
+check "the API returned another SHA: skip=false, and its jobs are not read" '[ "$(skip)" = false ] && ! grep -q "/jobs" "$FAKE/calls.log"'
+for ev in pull_request push workflow_dispatch; do
+  reset
+  runs_put "101 $ev $SHA completed"
+  jobs_put 101 "$UBU=success" "$MAC=success"
+  run
+  check "a $ev run on this SHA does not count" '[ "$(skip)" = false ] && ! grep -q "/jobs" "$FAKE/calls.log"'
+done
+
+echo "-- several runs"
+reset
+runs_put "101 merge_group $SHA completed" "102 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=failure"
+jobs_put 102 "$UBU=success" "$MAC=success"
+run
+check "the first red and the second green: skip=true" '[ "$(skip)" = true ] && reason | grep -q 102'
+reset
+runs_put "101 merge_group $SHA completed" "102 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success"
+jobs_put 102 "$UBU=failure" "$MAC=failure"
+run
+check "the first green and the second red: skip=true" '[ "$(skip)" = true ]'
+reset
+runs_put "101 merge_group $SHA completed" "102 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=failure"
+jobs_put 102 "$UBU=failure" "$MAC=success"
+run
+check "no single run has both green: skip=false" '[ "$(skip)" = false ]'
+
+echo "-- the API cannot be read: never skip"
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success"
+: > "$FAKE/runs.fail"
+run
+check "listing runs fails: skip=false, exit 0" '[ "$(skip)" = false ] && decided'
+check "it writes a warning with the failure" 'grep -q "^::warning" "$TMP/err" && grep -q "502" "$TMP/err"'
+check "the reason says it could not verify" 'reason | grep -qi "cannot verify"'
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success"
+: > "$FAKE/jobs-101.fail"
+run
+check "reading jobs fails: skip=false, exit 0" '[ "$(skip)" = false ] && decided'
+check "it writes a warning" 'grep -q "^::warning" "$TMP/err"'
+reset
+runs_put "101 merge_group $SHA completed" "102 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success"
+jobs_put 102 "$UBU=success" "$MAC=success"
+: > "$FAKE/jobs-101.fail"
+run
+check "one run's jobs unreadable: skip=false even though another run is green" '[ "$(skip)" = false ] && decided'
+reset
+echo 'not json' > "$FAKE/runs.json"
+run
+check "runs output is not JSON: skip=false with a warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
+reset
+echo '{"message":"Not Found"}' > "$FAKE/runs.json"
+run
+check "runs output has no workflow_runs list: skip=false with a warning" '[ "$(skip)" = false ] && grep -q "^::warning" "$TMP/err"'
+reset
+runs_put "101 merge_group $SHA completed"
+echo '<html>' > "$FAKE/jobs-101.json"
+run
+check "jobs output is not JSON: skip=false with a warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
+reset
+runs_put "101 merge_group $SHA completed"
+echo '{"message":"Not Found"}' > "$FAKE/jobs-101.json"
+run
+check "jobs output has no jobs list: skip=false with a warning" '[ "$(skip)" = false ] && grep -q "^::warning" "$TMP/err"'
+reset
+runs_put "101 merge_group $SHA completed"
+echo '{"jobs":[{"name":"test (ubuntu-latest)","conclusion":"success"},"x"]}' > "$FAKE/jobs-101.json"
+run
+check "jobs output with an unexpected element: skip=false" '[ "$(skip)" = false ]'
+
+echo "-- arguments"
+reset
+rc=0; "$DD" > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "no arguments: exit 2 and no skip line" '[ "$rc" -eq 2 ] && ! grep -q "^skip=" "$TMP/out"'
+rc=0; "$DD" o/r "$SHA" ci.yml > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "no job names: exit 2" '[ "$rc" -eq 2 ] && ! grep -q "^skip=" "$TMP/out"'
+rc=0; "$DD" o/r abc123 ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "a SHA that is not 40 hex characters: exit 2" '[ "$rc" -eq 2 ]'
+rc=0; "$DD" 'o/r;x' "$SHA" ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "a repo that is not owner/name: exit 2" '[ "$rc" -eq 2 ]'
+rc=0; "$DD" o/r "$SHA" 'ci.yml?x=1' "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "a workflow file with a query string: exit 2" '[ "$rc" -eq 2 ]'
+check "none of those called the API" '[ ! -f "$FAKE/calls.log" ]'
+
+if [ "$fail" -ne 0 ]; then
+  exit 1
+fi

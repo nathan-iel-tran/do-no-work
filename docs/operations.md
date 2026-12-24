@@ -251,7 +251,7 @@ JOBS=1 ./tests/run-all.sh           # serial, live output (default: one suite pe
 
 **What CI runs**
 
-- the tests on GitHub-hosted Ubuntu and on macOS (the owner's Mac Mini runner for pushes, merge queue groups and same-repo PRs by a user, hosted `macos-latest` for fork and bot PRs), plus the skill test suites and gitleaks
+- the tests on GitHub-hosted Ubuntu and on macOS (the owner's Mac Mini runner for pushes, merge queue groups and same-repo PRs by a user, hosted `macos-latest` for fork and bot PRs), plus the skill test suites and gitleaks; a push to `main` skips the tests when its merge group already passed them on the same commit ([merge queue](#merge-queue))
 - `scripts/public-safety-check.sh`, also a pre-commit hook
 - a `windows` job: `install.ps1 -NoDeps` on `windows-latest` into a throwaway home, checking the hook and bin script landed
 
@@ -270,6 +270,8 @@ Details: [`ci`](config.md#ci).
 Warning: `repo-bootstrap` rewrites `protect-main`. It carries an existing `merge_queue` rule over unchanged and always writes "require up to date" off, so a rerun no longer removes the queue. It does not create the queue: turn it on by hand (steps above). Any other hand-added rule of the ruleset is still dropped by a rerun.
 
 A merge group's macOS job runs on the Mini, because GitHub twice failed to supply a hosted macOS runner for it and dequeued a PR with no test failure. The Mini's job hook allows a `merge_group` job only for this repo's `ci.yml` on a `gh-readonly-queue/main/` ref whose payload names `refs/heads/main` as base and this repo. Accepted risk (owner's decision, 24 Dec 2026): the merge group payload does not say whether the queued PR came from a fork or Dependabot, so one that someone with write access queues runs on the Mini before it merges, not only after (the push to `main` runs there anyway); adding a PR to the queue needs write access. A PR that depends on this routing must not enter the queue until the matching hook is installed on the Mini (`mac-mini-setup` setup-67), or its `test (macos-latest)` check is refused and the queue dequeues it. The Linux test step runs under `setsid -w` with stdin from `/dev/null` and a `TMPDIR` that is a symlink with a trailing slash (the shape of macOS's `/var/folders/.../T/`), so a suite that needs a terminal or a plain temp path fails on Ubuntu.
+
+The merge group's head commit is the commit that lands on `main`, so the push run would test the same SHA again (60 push runs, 1,104 job-minutes in 7 days, and a Mini slot). The `dedupe` job of `ci.yml` asks the API whether a `merge_group` run of `ci.yml` on that SHA has both `test (ubuntu-latest)` and `test (macos-latest)` green, and the `test` jobs run only when it does not say `skip=true`. The tests still run for a commit that reached `main` another way (queue off, direct push), for a red, cancelled or missing job, and when the API cannot be read (the run gets a warning): it never skips on a guess. The skipped test jobs conclude `skipped`, so the push run stays green and the required checks and the merge rule (`REVIEWED` and every check green) are unchanged, because they gate pull requests and merge groups.
 
 ### Approving a fork PR run
 

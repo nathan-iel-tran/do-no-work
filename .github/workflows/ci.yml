@@ -14,8 +14,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  dedupe:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      skip: ${{ steps.dedupe.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci-push-dedupe.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Look for a merge group run that already passed this commit
+        id: dedupe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci-push-dedupe.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'
+
   test:
     name: test (${{ matrix.os }})
+    needs: dedupe
+    if: ${{ !cancelled() && needs.dedupe.outputs.skip != 'true' }}
     strategy:
       fail-fast: false
       matrix:

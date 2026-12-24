@@ -44,11 +44,14 @@ class Ctx:
         if v is None: return NULL
         return Ctx(v) if isinstance(v, dict) else v
 
-env = {k: Ctx(v) for k, v in json.loads(sys.argv[2]).items()}
+contexts = json.loads(sys.argv[2])
+cancelled = bool(contexts.pop("__cancelled", False))
+env = {k: Ctx(v) for k, v in contexts.items()}
 env["fromJSON"] = json.loads
+env["cancelled"] = lambda: cancelled
 env["__builtins__"] = {}
 try:
-    out = eval(sys.argv[1].replace("&&", " and ").replace("||", " or "), env)
+    out = eval(sys.argv[1].replace("!cancelled()", "(not cancelled())").replace("&&", " and ").replace("||", " or "), env)
 except Exception as e:
     print("ERROR %s: %s" % (type(e).__name__, e)); sys.exit(0)
 if out is NULL: out = ""
@@ -131,6 +134,43 @@ for required in test public-safety gitleaks; do
 done
 ok "public-safety takes its base from the merge group, not the merge commit" has 'ref: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.merge_group\.base_sha \|\| github\.sha \}\}' "$(job public-safety)"
 ok "no job is limited to pull_request events, so every check reports for a merge group" lacks "github.event_name == 'pull_request'" "$(job gitleaks; job public-safety; job windows)"
+
+echo "-- a push to main does not repeat the tests a merge group passed"
+DEDUPE="$(job dedupe)"
+DEDUPE_IF="$(sed -n 's/^    if: //p' <<< "$DEDUPE" | head -1)"
+TEST_IF="$(expr_of "$(setting if)")"
+dedupe_runs() { evaluate "$DEDUPE_IF" "{\"github\":{\"event_name\":\"$1\"}}"; }
+test_runs() {
+  local cancelled=false
+  [ "${3:-}" = cancelled ] && cancelled=true
+  evaluate "$TEST_IF" "{\"github\":{\"event_name\":\"$1\"},\"needs\":{\"dedupe\":{\"outputs\":$2}},\"__cancelled\":$cancelled}"
+}
+ok "ci.yml has a dedupe job" test -n "$DEDUPE"
+ok "dedupe runs on a push" test "$(dedupe_runs push)" = True
+ok "dedupe does not run on a pull request" test "$(dedupe_runs pull_request)" = False
+ok "dedupe does not run on a merge group" test "$(dedupe_runs merge_group)" = False
+ok "dedupe runs on a hosted runner" has '^    runs-on: ubuntu-latest$' "$DEDUPE"
+ok "dedupe may read Actions runs and the checkout, nothing else" test "$(sed -n '/^    permissions:$/,/^    [a-z]/p' <<< "$DEDUPE" | grep -c '^      ')" = 2
+ok "dedupe has actions: read" has '^      actions: read$' "$DEDUPE"
+ok "dedupe has contents: read" has '^      contents: read$' "$DEDUPE"
+ok "dedupe checks out only its script" has 'sparse-checkout: scripts/ci-push-dedupe\.sh' "$DEDUPE"
+ok "dedupe passes the repository and the pushed SHA and names ci.yml" has 'scripts/ci-push-dedupe\.sh "\$GITHUB_REPOSITORY" "\$GITHUB_SHA" ci\.yml ' "$DEDUPE"
+ok "dedupe exposes the script's skip output" has 'skip: \$\{\{ steps\.dedupe\.outputs\.skip \}\}' "$DEDUPE"
+ok "the step that sets that output has the id dedupe" has '^        id: dedupe$' "$DEDUPE"
+DEDUPE_CALL="$(grep 'scripts/ci-push-dedupe.sh "' <<< "$DEDUPE")"
+for os in $(job test | sed -n 's/^        os: \[\(.*\)\]$/\1/p' | tr -d ','); do
+  ok "dedupe asks for the required check test ($os)" has "'test \\($os\\)'" "$DEDUPE_CALL"
+done
+ok "dedupe asks for exactly the required test checks and no other job" test "$(grep -o "'[^']*'" <<< "$DEDUPE_CALL" | tr '\n' '|')" = "'test (ubuntu-latest)'|'test (macos-latest)'|"
+ok "the test job needs dedupe" has '^    needs: dedupe$' "$(job test)"
+ok "a push whose dedupe said skip=true skips the tests" test "$(test_runs push '{"skip":"true"}')" = False
+ok "a push whose dedupe said skip=false runs the tests" test "$(test_runs push '{"skip":"false"}')" = True
+ok "a push whose dedupe has no output (it failed) runs the tests" test "$(test_runs push '{}')" = True
+ok "a pull request, where dedupe is skipped, runs the tests" test "$(test_runs pull_request '{}')" = True
+ok "a merge group, where dedupe is skipped, runs the tests" test "$(test_runs merge_group '{}')" = True
+ok "a pull request never skips on a stray skip output" test "$(test_runs pull_request '{"skip":"false"}')" = True
+ok "a cancelled run does not start the tests" test "$(test_runs push '{"skip":"false"}' cancelled)" = False
+ok "public-safety, windows and gitleaks do not wait for dedupe" lacks 'dedupe' "$OTHERS"
 
 echo "-- steps that cannot run on the Mini"
 SUDO_UNGUARDED="$(steps_of | awk -v RS='\036' '/sudo / && !/if: .*runner\.environment == .github-hosted./')"

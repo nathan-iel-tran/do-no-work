@@ -1055,6 +1055,26 @@ Fails if a tracked file contains personal data.
 
 </details>
 
+### `ci-push-dedupe.sh`
+
+Tells a push to `main` whether its merge group already passed the tests on the same commit, so the push run can skip them.
+
+| When it runs | CI, as the `dedupe` job of `ci.yml`, on a push only |
+|---|---|
+| **Disable** | Delete the `dedupe` job and the `needs` and `if` lines of the `test` job |
+| **Source** | [`scripts/ci-push-dedupe.sh`](../scripts/ci-push-dedupe.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `scripts/ci-push-dedupe.sh <owner/repo> <sha> <workflow-file> <job-name>...` lists the runs of the workflow with `event=merge_group` and `head_sha=<sha>`, reads the jobs of each, and prints `skip=true` only when one run has every named job at `success`. The run may still be going (an unnamed job such as `windows` does not matter).
+- Anything else prints `skip=false` and a `reason=` line: no merge group run (a direct push, the queue off), a named job red, cancelled, skipped, still running or missing, a run for another SHA or event, or an API or JSON failure. A failure also writes a `::warning::`. It exits 0 once it has decided and 2 for wrong arguments, so the workflow never goes red because the check could not be made.
+- Both lines go to stdout and to `$GITHUB_OUTPUT` when that is set. `ci.yml` passes `test (ubuntu-latest)` and `test (macos-latest)`, the required checks.
+- Try it: `scripts/ci-push-dedupe.sh owner/repo "$(git rev-parse origin/main)" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'` (needs `gh` and `jq`).
+- Test: `tests/ci_push_dedupe_test.sh` (a fake `gh`); `tests/ci_workflow_test.sh` evaluates the `dedupe` and `test` `if` expressions for each event.
+
+</details>
+
 ### `changelog.sh` and `changelog.d/`
 
 Changelog fragments, so parallel PRs never conflict on `CHANGELOG.md`.
