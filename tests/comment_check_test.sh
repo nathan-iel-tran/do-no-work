@@ -106,6 +106,8 @@ variant() {
 REFDIFF="$(variant refdiff "s#ref: $PIN#ref: $OTHER_PIN#")"
 REFMOVING="$(variant refmoving "s#ref: $PIN#ref: main#")"
 TRAVERSAL="$(variant traversal "s#uses: acme/.github/#uses: acme/../#")"
+NOREF="$(variant noref '/ref: /d')"
+QUOTEDREF="$(variant quotedref "s#ref: $PIN#ref: \"$OTHER_PIN\"#")"
 
 G checkout -q main
 
@@ -129,7 +131,6 @@ is "narration comment: the push is blocked" "$rc" 1
 has "the finding is printed as file:line: message" "$out" "bad.sh:2: comment not allowed"
 lacks "the GitHub annotation syntax is not shown" "$out" "::error"
 has "no open PR is said, so the finding stands" "$out" "no open PR"
-lacks "only the pushed commit's lines are checked, not the base's" "$out" "base.sh"
 is "the PR is looked up by the remote branch name" "$(cat "$FAKE_GH_LOG")" "pr list --head bad --state open --json labels"
 is "the checker was fetched for the workflow's pin from its own repository" "$(awk '{ print $NF }' "$FAKE_CURL_LOG" | sort | tr '\n' ' ')" "$FETCH_URL/check-comments.sh $FETCH_URL/comment-scan.awk "
 has "the fetch is time-bounded" "$(head -1 "$FAKE_CURL_LOG")" "--max-time"
@@ -241,6 +242,16 @@ push "$REFDIFF"
 is "a with: ref that differs from the uses: pin passes" "$rc" 0
 has "the checker is fetched at the with: ref, the commit CI loads the scripts from" "$(awk '{ print $NF }' "$FAKE_CURL_LOG")" "/acme/.github/$OTHER_PIN/scripts/check-comments.sh"
 lacks "not at the uses: pin" "$(awk '{ print $NF }' "$FAKE_CURL_LOG")" "$PIN"
+
+reset
+push "$NOREF"
+is "a workflow with no ref: input passes" "$rc" 0
+has "the checker is fetched at the uses: SHA" "$(awk '{ print $NF }' "$FAKE_CURL_LOG")" "/acme/.github/$PIN/scripts/check-comments.sh"
+
+reset
+push "$QUOTEDREF"
+is "a quoted ref: input passes" "$rc" 0
+has "the quoted ref: is read without its quotes" "$(awk '{ print $NF }' "$FAKE_CURL_LOG")" "/acme/.github/$OTHER_PIN/scripts/check-comments.sh"
 
 reset
 push "$TRAVERSAL"

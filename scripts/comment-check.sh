@@ -43,7 +43,8 @@ cache_root() {
 }
 
 pin_of() {
-  local text line l repo uses_ref with_ref="" re='uses:[[:space:]]*([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+)/\.github/workflows/comment-check\.yml@([^[:space:]#"]*)' ref_re='^[[:space:]]+ref:[[:space:]]*([^[:space:]#"]*)' sha_re='^[0-9a-f]{40}$'
+  local text line l repo uses_ref with_ref="" ref_re re='uses:[[:space:]]*([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+)/\.github/workflows/comment-check\.yml@([^[:space:]#"]*)' sha_re='^[0-9a-f]{40}$'
+  ref_re="^[[:space:]]+ref:[[:space:]]*[\"']?([^[:space:]#\"']*)"
   text="$(git show "$1:$WORKFLOW")" || die "cannot read $WORKFLOW at $1"
   line="$(grep -m 1 -E 'uses:.*/\.github/workflows/comment-check\.yml@' <<<"$text")" || line=""
   [ -n "$line" ] || die "$WORKFLOW has no 'uses: <owner>/<repo>/.github/workflows/comment-check.yml@<sha>' line"
