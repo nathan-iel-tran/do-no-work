@@ -17,6 +17,7 @@
   "scheduler": "auto",
   "dispatch_every_minutes": 10,
   "librarian_at": "02:30",
+  "miner_at": "03:30",
   "context_window_tokens": 200000,
   "handoff_ratio": 0.6,
   "max_run_minutes": 90,

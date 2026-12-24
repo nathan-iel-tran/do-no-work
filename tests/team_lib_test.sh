@@ -64,6 +64,7 @@ check "handoff_ratio defaults to 0.6" eq "$(team_cfg .handoff_ratio)" 0.6
 check "max_run_minutes defaults to 90" eq "$(team_cfg .max_run_minutes)" 90
 check "stale_after_days defaults to 90" eq "$(team_cfg .stale_after_days)" 90
 check "librarian_at defaults to 02:30" eq "$(team_cfg .librarian_at)" 02:30
+check "miner_at defaults to 03:30" eq "$(team_cfg .miner_at)" 03:30
 check "dispatch_every_minutes defaults to 10" eq "$(team_cfg .dispatch_every_minutes)" 10
 check "context_window_tokens defaults to 200000" eq "$(team_cfg .context_window_tokens)" 200000
 check "deny_repos defaults to empty" eq "$(team_cfg '.deny_repos | length')" 0
@@ -133,6 +134,9 @@ reject "handoff_ratio string" "$(patch '.handoff_ratio = "0.6"')" handoff_ratio
 reject "scheduler unknown" "$(patch '.scheduler = "windows"')" scheduler
 reject "librarian_at hour 25" "$(patch '.librarian_at = "25:00"')" librarian_at
 reject "librarian_at no colon" "$(patch '.librarian_at = "0230"')" librarian_at
+reject "miner_at hour 25" "$(patch '.miner_at = "25:00"')" miner_at
+reject "miner_at no colon" "$(patch '.miner_at = "0330"')" miner_at
+reject "miner_at number" "$(patch '.miner_at = 330')" miner_at
 reject "eng_allowed_tools number" "$(patch '.eng_allowed_tools = [1]')" eng_allowed_tools
 reject "eng_allowed_tools string" "$(patch '.eng_allowed_tools = "Read"')" eng_allowed_tools
 reject "eng_env string" "$(patch '.eng_env = "FOO"')" eng_env
