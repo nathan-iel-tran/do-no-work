@@ -11,7 +11,7 @@ Files: `docs/scripts.md`, `docs/REFERENCE.md`, `docs/config.md`, `changelog.d/fe
 
 ## 3. Proof
 - [x] 3.1 The hook against a real narration comment with the real pinned checker, and against this branch
-- [ ] 3.2 Independent review of the diff to PASS; full suite; `openspec validate --all --strict`
+- [x] 3.2 Independent review of the diff to PASS; full suite; `openspec validate --all --strict`
 
 ## 4. Follow-ups, not in this PR
 - [ ] 4.1 Touched suites on the Mini before the push: needs a second unprivileged account on the Mini with its own fence and a one-command key (the Mini's setup repository, run by the owner with root), and the touched-suite mapping of the macOS touched-suites change
