@@ -104,6 +104,13 @@ EOF
 cat >"$TMP/bin/git" <<'EOF'
 #!/bin/bash
 if [ -z "${GIT_LOG_OFF:-}" ]; then printf '%s\n' "$*" >>"$FAKE_DIR/git.log"; fi
+if [ -n "${GIT_FAIL_CHECKOUT:-}" ]; then
+  case " $* " in *" checkout "*)
+    echo "fake git: checkout refused" >&2
+    exit 1
+    ;;
+  esac
+fi
 exec "$REAL_GIT" "$@"
 EOF
 
@@ -732,7 +739,7 @@ echo "-- window: from the watermark"
 new_world
 set_wm 2026-12-15T15:30:00Z
 run_lib
-check "the window starts at the watermark" eq "$(searched)" "2026-12-15T15:30:00Z..2026-12-16T15:30:00Z"
+check "the window starts an hour before the watermark" eq "$(searched)" "2026-12-15T14:30:00Z..2026-12-16T15:30:00Z"
 check "a watermark inside the cap is not reported" lacks "$ERR" "more than 14 days"
 check "the watermark was not asked for as a date" bash -c '! grep -Eq -- "--merged-at [0-9-]+ " "$1"' _ "$FAKE_DIR/gh.log"
 new_world
@@ -740,6 +747,38 @@ set_wm 2026-12-02T15:30:00Z
 run_lib
 check "a watermark exactly at the cap is used" eq "$(searched)" "2026-12-02T15:30:00Z..2026-12-16T15:30:00Z"
 check "a watermark exactly at the cap is not reported" lacks "$ERR" "more than 14 days"
+new_world
+set_wm 2026-12-02T16:00:00Z
+run_lib
+check "an overlap past the cap is clamped to the cap" eq "$(searched)" "2026-12-02T15:30:00Z..2026-12-16T15:30:00Z"
+check "an overlap past the cap is not reported" lacks "$ERR" "more than 14 days"
+
+echo "-- window: a PR merged just before a run is collected by that night and the next, and filed once"
+new_world
+add_pr o/app 1 "Just before the run" $'## Lessons\n- OVERLAP-LESSON\n' o 2026-12-15T15:10:00Z
+add_pr o/app 2 "Well before the run" $'## Lessons\n- EARLIER-LESSON\n' o 2026-12-15T13:00:00Z
+agent_script <<'EOF'
+mkdir -p lessons
+added=0
+for n in $(grep -o '/pull/[0-9]*' .librarian-input.md | sed 's#/pull/##' | sort -u); do
+  [ ! -e "lessons/pr-$n.md" ] || continue
+  printf -- '---\ntitle: PR %s\nrepos: [o/app]\nsources: [https://github.com/o/app/pull/%s]\ncreated: 2026-12-16\nlast_verified: 2026-12-16\n---\nBody.\n' "$n" "$n" >"lessons/pr-$n.md"
+  added=$((added + 1))
+done
+printf '{"added":%d,"merged":0,"stale":0}\n' "$added" >.librarian-result.json
+EOF
+TEAM_NOW=2026-12-15T15:30:00Z run_lib
+check "night one: both PRs are collected" bash -c 'grep -q OVERLAP-LESSON "$1" && grep -q EARLIER-LESSON "$1"' _ "$FAKE_DIR/agent-input.md"
+check "night one: two lessons are filed" eq "$(cfg_git ls-files 'lessons/pr-*.md' | wc -l | tr -d ' ')" 2
+HEAD_ONE="$(cfg_head)"
+rm -f "$FAKE_DIR/agent-input.md"
+TEAM_NOW=2026-12-16T15:30:00Z run_lib
+check "night two: exit 0" eq "$RC" 0
+check "night two: the window reaches back over the overlap" eq "$(searched)" "2026-12-15T14:30:00Z..2026-12-16T15:30:00Z"
+check "night two: the PR merged 20 minutes before night one is collected again" file_has "$FAKE_DIR/agent-input.md" "OVERLAP-LESSON"
+check "night two: the PR merged before the overlap is not" file_lacks "$FAKE_DIR/agent-input.md" "EARLIER-LESSON"
+check "night two: the agent files it once, so there is no new commit" eq "$(cfg_head)" "$HEAD_ONE"
+check "night two: still two lessons" eq "$(cfg_git ls-files 'lessons/pr-*.md' | wc -l | tr -d ' ')" 2
 
 echo "-- window: a PR merged late in the UTC day is collected by the next run"
 new_world
@@ -771,7 +810,7 @@ agent_adds_alpha
 rm -f "$FAKE_DIR/agent-input.md"
 TEAM_NOW=2026-12-16T15:30:00Z run_lib
 check "the next night exits 0" eq "$RC" 0
-check "the next window starts at the last good run" eq "$(searched)" "2026-12-14T15:30:00Z..2026-12-16T15:30:00Z"
+check "the next window starts before the last good run" eq "$(searched)" "2026-12-14T14:30:00Z..2026-12-16T15:30:00Z"
 check "the PR merged on the failed night is collected" file_has "$FAKE_DIR/agent-input.md" "FAILED-NIGHT-LESSON"
 check "the next night moves the watermark" eq "$(wm)" "2026-12-16T15:30:00Z"
 
@@ -837,7 +876,7 @@ wm_world
 run_lib --dry-run
 check "dry run: exit 0" eq "$RC" 0
 check "dry run: the watermark stays" eq "$(wm)" "2026-12-14T15:30:00Z"
-check "dry run: says the window" has "$OUT" "from 2026-12-14T15:30:00Z to 2026-12-16T15:30:00Z"
+check "dry run: says the window" has "$OUT" "from 2026-12-14T14:30:00Z to 2026-12-16T15:30:00Z"
 wm_world
 run_lib --date 2026-12-10
 check "--date: exit 0" eq "$RC" 0
@@ -932,6 +971,72 @@ check "timeout: nothing committed" eq "$(cfg_head)" "$BEFORE"
 check "timeout: the watermark stays" eq "$(wm)" "2026-12-14T15:30:00Z"
 check "timeout: failed record" jqt '.status == "failed"' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
 check "timeout: input file removed" missing "$TEAM_CONFIG_DIR/.librarian-input.md"
+
+echo "-- a failed agent run puts lessons/ back, so the next night runs and collects the gap"
+new_world '. + {librarian_timeout_seconds: 3}'
+set_wm 2026-12-14T15:30:00Z
+add_pr o/app 1 "Merged on the failed night" $'## Lessons\n- GAP-LESSON\n' o 2026-12-15T05:00:00Z
+agent_script <<'EOF'
+mkdir -p lessons
+printf 'partial\n' >lessons/partial.md
+printf 'half-written\n' >>lessons/existing.md
+sleep 30
+EOF
+BEFORE="$(cfg_head)"
+TEAM_NOW=2026-12-15T15:30:00Z run_lib
+check "timed-out night: exit 1" eq "$RC" 1
+check "timed-out night: says it timed out" has "$ERR" "agent run timed out after 3s"
+check "timed-out night: the tree is clean" cfg_clean
+check "timed-out night: the partial file is gone" missing "$TEAM_CONFIG_DIR/lessons/partial.md"
+check "timed-out night: the half-written lesson is as committed" bash -c '! grep -q half-written "$1"' _ "$TEAM_CONFIG_DIR/lessons/existing.md"
+check "timed-out night: the reset names lessons/ only" bash -c 'grep -Fxq -- "-C $1 checkout -- lessons" "$2" && grep -Fxq -- "-C $1 clean -fdq -- lessons" "$2"' _ "$TEAM_CONFIG_DIR" "$FAKE_DIR/git.log"
+check "timed-out night: the head is unchanged" eq "$(cfg_head)" "$BEFORE"
+check "timed-out night: the watermark stays" eq "$(wm)" "2026-12-14T15:30:00Z"
+agent_adds_alpha
+rm -f "$FAKE_DIR/agent-input.md"
+TEAM_NOW=2026-12-16T15:30:00Z run_lib
+check "the next night: exit 0" eq "$RC" 0
+check "the next night: the repo is not dirty" lacks "$ERR" "config repo dirty"
+check "the next night: the window reaches back to the last good run" eq "$(searched)" "2026-12-14T14:30:00Z..2026-12-16T15:30:00Z"
+check "the next night: the PR merged on the failed night is collected" file_has "$FAKE_DIR/agent-input.md" "GAP-LESSON"
+check "the next night: pushed" eq "$(remote_head)" "$(cfg_head)"
+check "the next night: the watermark moves" eq "$(wm)" "2026-12-16T15:30:00Z"
+
+new_world
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- CRASH-LESSON\n'
+agent_script <<'EOF'
+mkdir -p lessons
+printf 'partial\n' >lessons/partial.md
+rm lessons/existing.md
+exit 7
+EOF
+run_lib
+check "crashed agent: exit 1" eq "$RC" 1
+check "crashed agent: the tree is clean" cfg_clean
+check "crashed agent: the deleted lesson is back" test -f "$TEAM_CONFIG_DIR/lessons/existing.md"
+check "crashed agent: the partial file is gone" missing "$TEAM_CONFIG_DIR/lessons/partial.md"
+new_world
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- NO-RESULT-LESSON\n'
+agent_script <<'EOF'
+mkdir -p lessons
+printf 'partial\n' >lessons/partial.md
+EOF
+run_lib
+check "agent with no result file: exit 1" eq "$RC" 1
+check "agent with no result file: the tree is clean" cfg_clean
+new_world
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- RESET-LESSON\n'
+agent_script <<'EOF'
+mkdir -p lessons
+printf 'partial\n' >lessons/partial.md
+exit 7
+EOF
+GIT_FAIL_CHECKOUT=1 run_lib
+check "a reset that fails: exit 1" eq "$RC" 1
+check "a reset that fails: the agent failure is still reported" has "$ERR" "agent run failed (exit 7)"
+check "a reset that fails: says lessons/ could not be reset" has "$ERR" "lessons/ could not be reset"
+check "a reset that fails: the owner is told" file_has "$FAKE_DIR/notify.log" "could not be reset"
+check "a reset that fails: the partial file is left for the owner" test -f "$TEAM_CONFIG_DIR/lessons/partial.md"
 
 echo "-- stale pass: nights without lessons"
 new_world
@@ -1243,7 +1348,8 @@ echo "-- bin hygiene"
 check "script is executable" test -x "$BIN"
 check "script uses the bash shebang" eq "$(head -n 1 "$BIN")" "#!/bin/bash"
 check "script has no force push" bash -c '! grep -Eq -- "--force|push -f|--delete" "$1"' _ "$BIN"
-check "script never deletes lesson files" bash -c '! grep -Eq "git (-C [^ ]+ )?(rm|clean|reset|checkout|restore)" "$1"' _ "$BIN"
+check "script never removes or resets files with git rm, reset or restore" bash -c '! grep -Eq "git (-C [^ ]+ )?(rm|reset|restore)" "$1"' _ "$BIN"
+check "script runs git checkout and clean only on lessons/" bash -c '! grep -E "git (-C [^ ]+ )?(checkout|clean)" "$1" | grep -Fv -- "-- lessons"' _ "$BIN"
 
 echo
 echo "$pass ok, $fail FAIL"

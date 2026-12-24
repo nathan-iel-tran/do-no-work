@@ -6,6 +6,8 @@
 - [x] 2.1 `bin/team-lib.sh`: `team_now`, `team_bounded`, `librarian_timeout_seconds` default and check
 - [x] 2.2 `bin/team-security`, `bin/team-mechanic`: `bounded` delegates to `team_bounded` (`tests/team_mechanic_test.sh` gives its no-`timeout` PATH `dirname` so `team-lib.sh` still loads)
 - [x] 2.3 `bin/team-librarian`: window and watermark, cap, `--date` as a UTC day, author allowlist, agent timeout, page size 1000, record and prompt
+- [x] 2.4 `bin/team-librarian`: one hour of overlap before the watermark, clamped to the cap (test: a PR merged 20 minutes before a run is collected by that night and the next and filed once)
+- [x] 2.5 `bin/team-librarian`: `lessons/` is put back after a failed, timed-out or result-less agent run (test: a timed-out night, then a night that collects the gap; the bin hygiene test now allows `checkout` and `clean` on `lessons/` only)
 
 ## 3. Docs and records
 - [x] 3.1 `docs/scripts.md`, `docs/team.md`, `docs/config.md`, `examples/team/config.json`

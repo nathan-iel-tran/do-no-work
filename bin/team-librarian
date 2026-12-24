@@ -20,6 +20,7 @@ INPUT_NAME=".librarian-input.md"
 RESULT_NAME=".librarian-result.json"
 PR_LIMIT="${TEAM_LIBRARIAN_PR_LIMIT:-1000}"
 MAX_WINDOW_DAYS=14
+OVERLAP_SECONDS=3600
 
 DATE_AWK='
 function leap(y) { return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 }
@@ -111,6 +112,7 @@ FROM_TS=""
 TO_TS=""
 WATERMARK_FILE=""
 CAP_NOTE=""
+RESET_ERR=""
 ACTORS=""
 FLAGGED=0
 SCRATCH=""
@@ -131,11 +133,12 @@ usage() {
 Usage: team-librarian [--dry-run] [--date YYYY-MM-DD]
 
 Collects the "## Lessons" sections of PRs merged since the last successful run (the UTC time in
-$TEAM_STATE_DIR/librarian/watermark, at most 14 days back) in allowed repos, when the PR author is in
-label_actors, runs the librarian agent in $TEAM_CONFIG_DIR to file them under lessons/, flags lessons
-not verified for stale_after_days with "stale: true" (every night, lessons or not), commits once,
-pulls with rebase and pushes. The watermark moves once the lessons are pushed or there was nothing
-to push; a failed night leaves it, so the next run covers the gap. Appends one line to today's
+$TEAM_STATE_DIR/librarian/watermark minus an hour, at most 14 days back) in allowed repos, when the PR
+author is in label_actors, runs the librarian agent in $TEAM_CONFIG_DIR to file them under lessons/,
+flags lessons not verified for stale_after_days with "stale: true" (every night, lessons or not),
+commits once, pulls with rebase and pushes. The watermark moves once the lessons are pushed or there
+was nothing to push; a failed night leaves it, so the next run covers the gap, and a failed agent run
+puts lessons/ back as it was. Appends one line to today's
 section of the configured daily log and runs the configured reindex command. Config:
 $TEAM_CONFIG_DIR/config.json (see examples/team/).
 
@@ -206,7 +209,7 @@ resolve_days() {
 }
 
 resolve_window() {
-  local now_e floor_e wm_e wm
+  local now_e floor_e from_e wm_e wm
   if [ -n "$DAY" ]; then
     FROM_TS="${DAY}T00:00:00Z"
     TO_TS="${DAY}T23:59:59Z"
@@ -230,7 +233,9 @@ resolve_window() {
     note "warning: the last successful run started $wm, more than $MAX_WINDOW_DAYS days ago; collecting from $FROM_TS, so PRs merged before it are skipped"
     return 0
   fi
-  FROM_TS="$wm"
+  from_e=$((wm_e - OVERLAP_SECONDS))
+  [ "$from_e" -ge "$floor_e" ] || from_e="$floor_e"
+  FROM_TS="$(ts_iso "$from_e")" || fail "cannot work out the start of the window"
 }
 
 with_cap_note() {
@@ -536,9 +541,34 @@ run_agent() {
     --allowedTools "Read Write Edit Glob Grep" --output-format json -- "$prompt" </dev/null) >>"$LOGFILE" 2>&1 || rc=$?
   case "$rc" in
     0) ;;
-    124 | 137) fail "agent run timed out after ${limit}s, see $LOGFILE" ;;
-    *) fail "agent run failed (exit $rc), see $LOGFILE" ;;
+    124 | 137) agent_fail "agent run timed out after ${limit}s, see $LOGFILE" ;;
+    *) agent_fail "agent run failed (exit $rc), see $LOGFILE" ;;
   esac
+}
+
+reset_lessons() {
+  local out
+  RESET_ERR=""
+  out="$(cgit ls-files -- lessons 2>&1)" || {
+    RESET_ERR="$(last_lines "$out")"
+    return 1
+  }
+  if [ -n "$out" ]; then
+    out="$(cgit checkout -- lessons 2>&1)" || {
+      RESET_ERR="$(last_lines "$out")"
+      return 1
+    }
+  fi
+  out="$(cgit clean -fdq -- lessons 2>&1)" || {
+    RESET_ERR="$(last_lines "$out")"
+    return 1
+  }
+}
+
+agent_fail() {
+  local msg="$1"
+  reset_lessons || msg="$msg; lessons/ could not be reset ($RESET_ERR), clean $TEAM_CONFIG_DIR by hand"
+  fail "$msg"
 }
 
 verify_changes() {
@@ -563,9 +593,9 @@ verify_changes() {
 
 read_result() {
   local file="$TEAM_CONFIG_DIR/$RESULT_NAME"
-  [ -f "$file" ] || fail "agent wrote no $RESULT_NAME"
+  [ -f "$file" ] || agent_fail "agent wrote no $RESULT_NAME"
   jq -e 'type == "object" and ([.added, .merged, .stale] | all(type == "number" and . >= 0 and . == floor))' "$file" >/dev/null 2>&1 ||
-    fail "agent result invalid ($RESULT_NAME must hold whole-number added, merged and stale counts)"
+    agent_fail "agent result invalid ($RESULT_NAME must hold whole-number added, merged and stale counts)"
   ADDED="$(jq -r .added "$file")" || fail "cannot read the agent result"
   MERGED="$(jq -r .merged "$file")" || fail "cannot read the agent result"
   STALE="$(jq -r .stale "$file")" || fail "cannot read the agent result"
