@@ -22,9 +22,11 @@ case "$2" in
     [ ! -f "$FAKE/runs.fail" ] || { echo "gh: HTTP 502 Bad Gateway" >&2; exit 1; }
     cat "$FAKE/runs.json"
     ;;
-  */compare/*)
-    [ ! -f "$FAKE/compare.fail" ] || { echo "gh: HTTP 404 Not Found" >&2; exit 1; }
-    cat "$FAKE/compare.json"
+  */actions/caches\?*)
+    [ ! -f "$FAKE/caches.fail" ] || { echo "gh: HTTP 403 Forbidden" >&2; exit 1; }
+    k="${2#*key=}"
+    k="${k%%&*}"
+    cat "$FAKE/caches-$k.json"
     ;;
   *) echo "fake gh: unexpected path: $2" >&2; exit 64 ;;
 esac
@@ -51,14 +53,23 @@ run() {
   rc=0
   GITHUB_OUTPUT="$TMP/gho" "$DD" o/r "$SHA" ci.yml "$UBU" "$MAC" > "$TMP/out" 2> "$TMP/err" || rc=$?
 }
-LOCK=drive/package-lock.json
-BEFORE=3333333333333333333333333333333333333333
-compare_put() {
-  printf '%s\n' "$@" | jq -R -s '{status: "ahead", files: (split("\n") | map(select(length > 0)) | map(split(">") | {filename: .[-1], previous_filename: (if length > 1 then .[0] else null end)}))}' > "$FAKE/compare.json"
+REF=refs/heads/main
+K1=dnw-drive-Linux-X64-github-hosted-0123abc
+K2=dnw-drive-macOS-ARM64-self-hosted-0123abc
+caches_put() {
+  local query="$1"
+  shift
+  printf '%s\n' "$@" | jq -R -s '{total_count: 0, actions_caches: (split("\n") | map(select(length > 0)) | map({key: ., ref: "refs/heads/main", version: "v1"}))}' > "$FAKE/caches-$query.json"
 }
-run_watch() {
+caches_both() { caches_put "$K1" "$K1"; caches_put "$K2" "$K2"; }
+run_cache() {
   rc=0
-  GITHUB_OUTPUT="$TMP/gho" "$DD" --before "$BEFORE" --unless-changed "$LOCK" o/r "$SHA" ci.yml "$UBU" "$MAC" > "$TMP/out" 2> "$TMP/err" || rc=$?
+  GITHUB_OUTPUT="$TMP/gho" "$DD" --cache-ref "$REF" --cache-key "$K1" --cache-key "$K2" o/r "$SHA" ci.yml "$UBU" "$MAC" > "$TMP/out" 2> "$TMP/err" || rc=$?
+}
+green_group() {
+  reset
+  runs_put "101 merge_group $SHA completed"
+  jobs_put 101 "$UBU=success" "$MAC=success"
 }
 skip() { sed -n 's/^skip=//p' "$TMP/out"; }
 reason() { sed -n 's/^reason=//p' "$TMP/out"; }
@@ -277,60 +288,51 @@ PATH="$TMP/nojq" GITHUB_OUTPUT="$TMP/gho" /bin/bash "$DD" o/r "$SHA" ci.yml "$UB
 check "jq is not installed: skip=false, exit 0, warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
 check "it did not call the API either" '[ ! -f "$FAKE/calls.log" ]'
 
-echo "-- a push that changes a file only a run on main caches"
-reset
-runs_put "101 merge_group $SHA completed"
-jobs_put 101 "$UBU=success" "$MAC=success"
-compare_put "README.md" "tests/x_test.sh" "$LOCK.bak"
-run_watch
-check "unrelated files: skip=true" '[ "$(skip)" = true ] && decided'
-check "it compared the pushed range" 'grep -q "repos/o/r/compare/$BEFORE...$SHA" "$FAKE/calls.log"'
-check "without --before it never asked for a change list" ': > "$FAKE/calls.log"; run; [ "$(skip)" = true ] && ! grep -q compare "$FAKE/calls.log"'
-reset
-runs_put "101 merge_group $SHA completed"
-jobs_put 101 "$UBU=success" "$MAC=success"
-compare_put "README.md" "$LOCK"
-run_watch
-check "the lockfile changed: skip=false and the reason names it" '[ "$(skip)" = false ] && decided && reason | grep -q "$LOCK"'
-check "that is a decision, not a warning" '! grep -q "^::warning" "$TMP/err"'
-reset
-runs_put "101 merge_group $SHA completed"
-jobs_put 101 "$UBU=success" "$MAC=success"
-compare_put "$LOCK>drive/renamed-lock.json"
-run_watch
-check "the lockfile was renamed away: skip=false" '[ "$(skip)" = false ] && reason | grep -q "$LOCK"'
-reset
-runs_put "101 merge_group $SHA completed"
-jobs_put 101 "$UBU=success" "$MAC=success"
-: > "$FAKE/compare.fail"
-run_watch
-check "the change list cannot be read: skip=false with a warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
-for body in '' '   ' 'not json' '{"message":"Not Found"}' '{"files":"x"}'; do
-  reset
-  runs_put "101 merge_group $SHA completed"
-  jobs_put 101 "$UBU=success" "$MAC=success"
-  printf '%s\n' "$body" > "$FAKE/compare.json"
-  run_watch
-  check "change list body '$body': skip=false with a warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
+echo "-- main must hold the caches the tests would save"
+green_group
+caches_both
+run_cache
+check "main has both caches: skip=true" '[ "$(skip)" = true ] && decided'
+check "it asked for the caches of that ref, one key at a time" 'grep -q "actions/caches?ref=$REF&key=$K1" "$FAKE/calls.log" && grep -q "actions/caches?ref=$REF&key=$K2" "$FAKE/calls.log"'
+check "without --cache-ref it never asked for a cache" ': > "$FAKE/calls.log"; run; [ "$(skip)" = true ] && ! grep -q "actions/caches" "$FAKE/calls.log"'
+green_group
+caches_put "$K1" "$K1"
+caches_put "$K2"
+run_cache
+check "the macOS cache is missing (an earlier push run was cancelled before it saved): skip=false, reason names it" '[ "$(skip)" = false ] && decided && reason | grep -q "$K2" && ! grep -q "^::warning" "$TMP/err"'
+green_group
+caches_put "$K1"
+caches_put "$K2" "$K2"
+run_cache
+check "the Linux cache is missing: skip=false, reason names it" '[ "$(skip)" = false ] && reason | grep -q "$K1"'
+green_group
+caches_put "$K1" "$K1-extra" "other-key"
+caches_put "$K2" "$K2"
+run_cache
+check "a longer key that only starts like it does not count: skip=false" '[ "$(skip)" = false ]'
+green_group
+caches_put "$K1" "$K1" "$K1"
+caches_put "$K2" "$K2"
+run_cache
+check "two entries of one key (two versions): skip=true" '[ "$(skip)" = true ]'
+green_group
+caches_both
+: > "$FAKE/caches.fail"
+run_cache
+check "the cache list cannot be read: skip=false with a warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
+for body in '' '   ' 'not json' '{"message":"Not Found"}' '{"actions_caches":"x"}' '{"actions_caches":["x"]}' '{"actions_caches":null}'; do
+  green_group
+  printf '%s\n' "$body" > "$FAKE/caches-$K1.json"
+  caches_put "$K2" "$K2"
+  run_cache
+  check "cache list body '$body': skip=false with a warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
 done
 reset
 runs_put "101 merge_group $SHA completed"
-jobs_put 101 "$UBU=success" "$MAC=success"
-compare_put $(seq -f "src/f%g.txt" 1 100)
-run_watch
-check "100 files in the change list may be cut off: skip=false with a warning" '[ "$(skip)" = false ] && grep -q "^::warning" "$TMP/err"'
-reset
-runs_put "101 merge_group $SHA completed"
-jobs_put 101 "$UBU=success" "$MAC=success"
-compare_put $(seq -f "src/f%g.txt" 1 99)
-run_watch
-check "99 files, none watched: skip=true" '[ "$(skip)" = true ]'
-reset
-runs_put "101 merge_group $SHA completed"
 jobs_put 101 "$UBU=success" "$MAC=failure"
-compare_put "README.md"
-run_watch
-check "a red merge group: skip=false and no change list was fetched" '[ "$(skip)" = false ] && ! grep -q compare "$FAKE/calls.log"'
+caches_both
+run_cache
+check "a red merge group: skip=false and no cache list was fetched" '[ "$(skip)" = false ] && ! grep -q "actions/caches" "$FAKE/calls.log"'
 
 echo "-- arguments"
 reset
@@ -344,16 +346,18 @@ rc=0; "$DD" 'o/r;x' "$SHA" ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
 check "a repo that is not owner/name: exit 2" '[ "$rc" -eq 2 ]'
 rc=0; "$DD" o/r "$SHA" 'ci.yml?x=1' "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
 check "a workflow file with a query string: exit 2" '[ "$rc" -eq 2 ]'
-rc=0; "$DD" --before "$BEFORE" o/r "$SHA" ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
-check "--before without --unless-changed: exit 2" '[ "$rc" -eq 2 ] && ! grep -q "^skip=" "$TMP/out"'
-rc=0; "$DD" --unless-changed "$LOCK" o/r "$SHA" ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
-check "--unless-changed without --before: exit 2" '[ "$rc" -eq 2 ]'
-rc=0; "$DD" --before abc --unless-changed "$LOCK" o/r "$SHA" ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
-check "--before that is not 40 hex characters: exit 2" '[ "$rc" -eq 2 ]'
-rc=0; "$DD" --before "$BEFORE" --unless-changed 'a b;c' o/r "$SHA" ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
-check "a path with a space or a semicolon: exit 2" '[ "$rc" -eq 2 ]'
-rc=0; "$DD" --before > "$TMP/out" 2> "$TMP/err" || rc=$?
-check "--before with no value: exit 2" '[ "$rc" -eq 2 ]'
+rc=0; "$DD" --cache-ref "$REF" o/r "$SHA" ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "--cache-ref without --cache-key: exit 2" '[ "$rc" -eq 2 ] && ! grep -q "^skip=" "$TMP/out"'
+rc=0; "$DD" --cache-key "$K1" o/r "$SHA" ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "--cache-key without --cache-ref: exit 2" '[ "$rc" -eq 2 ]'
+for badref in main refs/tags/v1 'refs/heads/a b' 'refs/heads/x;y'; do
+  rc=0; "$DD" --cache-ref "$badref" --cache-key "$K1" o/r "$SHA" ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
+  check "a ref that is not a branch ref ($badref): exit 2" '[ "$rc" -eq 2 ]'
+done
+rc=0; "$DD" --cache-ref "$REF" --cache-key 'a b;c' o/r "$SHA" ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "a key with a space or a semicolon: exit 2" '[ "$rc" -eq 2 ]'
+rc=0; "$DD" --cache-ref > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "--cache-ref with no value: exit 2" '[ "$rc" -eq 2 ]'
 rc=0; "$DD" --bogus o/r "$SHA" ci.yml "$UBU" > "$TMP/out" 2> "$TMP/err" || rc=$?
 check "an unknown option: exit 2" '[ "$rc" -eq 2 ]'
 check "none of those called the API" '[ ! -f "$FAKE/calls.log" ]'

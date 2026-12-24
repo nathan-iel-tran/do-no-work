@@ -26,15 +26,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: scripts/ci-push-dedupe.sh
+          sparse-checkout: |
+            scripts/ci-push-dedupe.sh
+            drive/package-lock.json
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Look for a merge group run that already passed this commit
         id: dedupe
         env:
           GH_TOKEN: ${{ github.token }}
-          BEFORE_SHA: ${{ github.event.before }}
-        run: scripts/ci-push-dedupe.sh --before "$BEFORE_SHA" --unless-changed drive/package-lock.json "$GITHUB_REPOSITORY" "$GITHUB_SHA" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'
+          DRIVE_LOCK_HASH: ${{ hashFiles('drive/package-lock.json') }}
+        run: scripts/ci-push-dedupe.sh --cache-ref "$GITHUB_REF" --cache-key "dnw-drive-Linux-X64-github-hosted-$DRIVE_LOCK_HASH" --cache-key "dnw-drive-macOS-ARM64-self-hosted-$DRIVE_LOCK_HASH" "$GITHUB_REPOSITORY" "$GITHUB_SHA" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'
 
   test:
     name: test (${{ matrix.os }})

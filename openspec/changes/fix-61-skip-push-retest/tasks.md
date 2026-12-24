@@ -2,7 +2,7 @@
 
 - [x] 1.1 `tests/ci_push_dedupe_test.sh`: fake `gh`; skip only on a green same-SHA merge group run; every other case (no run, red, skipped, missing job, other SHA, other event, in-progress with named jobs green, API error, bad JSON, wrong usage) (fails before the script exists)
 - [x] 1.2 `tests/ci_workflow_test.sh`: `dedupe` job shape, the `test` job's `if` evaluated for every event and `skip` value, required names match, `public-safety`, `windows` and `gitleaks` do not depend on it (fails on main)
-- [x] 1.3 Tests for the cases a review found: empty or whitespace API bodies, no `jq`, no temp directory, stacked merge groups (only the pushed SHA's run counts), a push that changes the cached lockfile (renames, unreadable or cut-off change list), `dedupe`'s timeout, every cache-key file listed in `--unless-changed`, argument errors
+- [x] 1.3 Tests for the cases a review found: empty or whitespace API bodies, no `jq`, no temp directory, stacked merge groups (only the pushed SHA's run counts), a missing, partial, lookalike or unreadable drive cache on `main` (including an earlier push run that was cancelled before saving it), `dedupe`'s timeout, the cache keys and hashed file matching the `test` job's cache key, argument errors
 
 ## 2. Script and workflow
 

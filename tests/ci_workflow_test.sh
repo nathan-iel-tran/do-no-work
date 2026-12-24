@@ -116,7 +116,7 @@ ok "the other jobs run on hosted runners" test "$(grep -c 'runs-on: \(ubuntu\|wi
 
 echo "-- the self-hosted label appears once"
 WF_DIR="$(dirname "$WF")"
-LABEL_LINES="$(grep -n 'self-hosted' "$WF_DIR"/*.yml | grep -v "runner\.environment == 'self-hosted'")"
+LABEL_LINES="$(grep -n 'self-hosted' "$WF_DIR"/*.yml | grep -v "runner\.environment == 'self-hosted'" | grep -v -e '--cache-key')"
 ok "exactly one workflow line names the self-hosted label" test "$(grep -c . <<< "$LABEL_LINES")" = 1
 ok "that line is the runs-on of the test job in ci.yml" has "^$WF_DIR/$(basename "$WF"):[0-9]+:    runs-on: " "$LABEL_LINES"
 OTHER_RUNS_ON="$(for f in "$WF_DIR"/*.yml; do [ "$f" = "$WF" ] || grep -hE '^ +runs[-_]on: .+' "$f"; done | grep -vE "ubuntu-latest|fromJSON\(inputs\.runs-on\)")"
@@ -153,19 +153,25 @@ ok "dedupe runs on a hosted runner" has '^    runs-on: ubuntu-latest$' "$DEDUPE"
 ok "dedupe may read Actions runs and the checkout, nothing else" test "$(sed -n '/^    permissions:$/,/^    [a-z]/p' <<< "$DEDUPE" | grep -c '^      ')" = 2
 ok "dedupe has actions: read" has '^      actions: read$' "$DEDUPE"
 ok "dedupe has contents: read" has '^      contents: read$' "$DEDUPE"
-ok "dedupe checks out only its script" has 'sparse-checkout: scripts/ci-push-dedupe\.sh' "$DEDUPE"
 ok "dedupe passes the repository and the pushed SHA and names ci.yml" has 'scripts/ci-push-dedupe\.sh .*"\$GITHUB_REPOSITORY" "\$GITHUB_SHA" ci\.yml ' "$DEDUPE"
 ok "dedupe exposes the script's skip output" has 'skip: \$\{\{ steps\.dedupe\.outputs\.skip \}\}' "$DEDUPE"
 ok "the step that sets that output has the id dedupe" has '^        id: dedupe$' "$DEDUPE"
 DEDUPE_CALL="$(grep 'scripts/ci-push-dedupe.sh ' <<< "$DEDUPE")"
 ok "dedupe is limited to 10 minutes, the only bound on a hung API request" test "$(sed -n 's/^    timeout-minutes: //p' <<< "$DEDUPE")" -le 10
-ok "dedupe passes the commit the push started from, through an environment variable" has 'BEFORE_SHA: \$\{\{ github\.event\.before \}\}' "$DEDUPE"
-ok "dedupe hands that commit to --before" has '--before "\$BEFORE_SHA" ' "$DEDUPE_CALL"
-CACHE_FILES="$(job test | grep -o "hashFiles('[^']*')" | sed "s/hashFiles('\(.*\)')/\1/" | sort -u)"
-ok "the test job keys a cache on at least one file" test -n "$CACHE_FILES"
-for f in $CACHE_FILES; do
-  ok "a push that changes $f is not skipped, because only a run on main saves the cache keyed by it" has "--unless-changed $f " "$DEDUPE_CALL"
-done
+has_fixed() { grep -qF -- "$1" <<< "$2"; }
+CACHE_KEY_TEMPLATE="$(job test | sed -n 's/^ *key: \(dnw-drive-.*\)$/\1/p' | head -1)"
+HASH_EXPR="$(grep -o '[$]{{ hashFiles([^}]*}}' <<< "$CACHE_KEY_TEMPLATE")"
+HASHED_FILE="$(sed "s/.*hashFiles('\([^']*\)').*/\1/" <<< "$HASH_EXPR")"
+cache_key_for() { sed -e "s/[$]{{ runner.os }}/$1/" -e "s/[$]{{ runner.arch }}/$2/" -e "s/[$]{{ runner.environment }}/$3/" -e 's/[$]{{ hashFiles([^}]*}}/$DRIVE_LOCK_HASH/' <<< "$CACHE_KEY_TEMPLATE"; }
+ok "the test job restores the drive runtime cache under a key hashed from one file" test -n "$HASHED_FILE" -a -n "$CACHE_KEY_TEMPLATE"
+ok "dedupe checks out its script and that file, and nothing else" test "$(sed -n '/sparse-checkout: |/,/sparse-checkout-cone-mode/p' <<< "$DEDUPE" | grep -c '^            ')" = 2
+ok "the checkout lists the file the cache key is hashed from" has_fixed "            $HASHED_FILE" "$DEDUPE"
+ok "the checkout lists the script" has_fixed "            scripts/ci-push-dedupe.sh" "$DEDUPE"
+ok "dedupe hashes that file the way the cache key does" has_fixed "DRIVE_LOCK_HASH: $HASH_EXPR" "$DEDUPE"
+ok "dedupe looks in the ref that was pushed" has_fixed '--cache-ref "$GITHUB_REF"' "$DEDUPE_CALL"
+ok "dedupe needs the Linux cache a push run on a hosted runner saves" has_fixed "--cache-key \"$(cache_key_for Linux X64 github-hosted)\"" "$DEDUPE_CALL"
+ok "dedupe needs the macOS cache a push run on the Mini saves" has_fixed "--cache-key \"$(cache_key_for macOS ARM64 self-hosted)\"" "$DEDUPE_CALL"
+ok "dedupe asks for those two caches and no other" test "$(grep -o -e '--cache-key' <<< "$DEDUPE_CALL" | grep -c .)" = 2
 for os in $(job test | sed -n 's/^        os: \[\(.*\)\]$/\1/p' | tr -d ','); do
   ok "dedupe asks for the required check test ($os)" has "'test \\($os\\)'" "$DEDUPE_CALL"
 done

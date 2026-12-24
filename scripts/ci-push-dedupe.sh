@@ -3,14 +3,14 @@ set -uo pipefail
 
 usage() {
   cat <<'USAGE'
-Usage: ci-push-dedupe.sh [--before <sha> --unless-changed <path>...] <owner/repo> <sha> <workflow-file> <job-name>...
+Usage: ci-push-dedupe.sh [--cache-ref <ref> --cache-key <key>...] <owner/repo> <sha> <workflow-file> <job-name>...
 Decides whether a push to main may skip its tests because a merge group already passed them on the same SHA.
 Prints skip=true|false and reason=<one line>, and appends both to $GITHUB_OUTPUT when it is set.
 skip=true only when the GitHub API lists a merge_group run of <workflow-file> on <sha> in which every <job-name>
 concluded success; the run may still be going, because jobs that are not named do not matter. Every other outcome
 prints skip=false so the tests run, and a failed request or unreadable answer also writes a ::warning::.
-With --before and --unless-changed the answer is skip=false as well when the push from <before> to <sha> changes one of the
-paths, because only a run on main saves the caches keyed by those files; a change list that may be cut off counts as a change.
+With --cache-ref and --cache-key the answer is skip=false as well unless the Actions cache list for <ref> has an entry named
+exactly each <key>, because only a run on main saves a cache that every branch can restore; the run then saves the missing one.
 Exit 0 once it has decided, 2 for wrong arguments.
 USAGE
 }
@@ -33,14 +33,18 @@ cannot_verify() {
 one_line() { tr '\n\r' '  ' < "$1"; }
 
 parse_args() {
-  BEFORE="" WATCHED=""
+  CACHE_REF="" CACHE_KEYS=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --before) [ $# -ge 2 ] || die "--before needs a sha"; BEFORE=$2; shift 2 ;;
-      --unless-changed)
-        [ $# -ge 2 ] || die "--unless-changed needs a path"
-        [[ "$2" =~ ^[A-Za-z0-9._@/-]+$ ]] || die "bad path for --unless-changed: $2"
-        WATCHED="$WATCHED$2"$'\n'
+      --cache-ref)
+        [ $# -ge 2 ] || die "--cache-ref needs a ref"
+        [[ "$2" =~ ^refs/heads/[A-Za-z0-9._/-]+$ ]] || die "bad ref for --cache-ref: $2"
+        CACHE_REF=$2
+        shift 2 ;;
+      --cache-key)
+        [ $# -ge 2 ] || die "--cache-key needs a key"
+        [[ "$2" =~ ^[A-Za-z0-9._-]+$ ]] || die "bad key for --cache-key: $2"
+        CACHE_KEYS="$CACHE_KEYS$2"$'\n'
         shift 2 ;;
       -*) die "unknown option: $1" ;;
       *) break ;;
@@ -49,15 +53,13 @@ parse_args() {
   [ $# -ge 4 ] || die "needs <owner/repo> <sha> <workflow-file> and at least one <job-name>"
   REPO=$1 SHA=$2 WORKFLOW=$3
   shift 3
-  [ -z "$BEFORE" ] || [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]] || die "--before must be the full 40 hex characters"
-  [ -z "$BEFORE" ] || [ -n "$WATCHED" ] || die "--before needs at least one --unless-changed"
-  [ -n "$BEFORE" ] || [ -z "$WATCHED" ] || die "--unless-changed needs --before"
+  [ -z "$CACHE_REF" ] || [ -n "$CACHE_KEYS" ] || die "--cache-ref needs at least one --cache-key"
+  [ -n "$CACHE_REF" ] || [ -z "$CACHE_KEYS" ] || die "--cache-key needs --cache-ref"
   [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "bad repo: $REPO"
   [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "sha must be the full 40 hex characters"
   [[ "$WORKFLOW" =~ ^[A-Za-z0-9._-]+\.ya?ml$ ]] || die "bad workflow file: $WORKFLOW"
   NAMES_JSON=$(printf '%s\n' "$@" | jq -R . | jq -s -c .) || cannot_verify "cannot read the job names (is jq installed?)"
   NAME_COUNT=$(printf '%s' "$NAMES_JSON" | jq 'length') || cannot_verify "cannot count the job names"
-  WATCHED_JSON=$(printf '%s' "$WATCHED" | jq -R . | jq -s -c .) || cannot_verify "cannot read the watched paths"
 }
 
 fetch() {
@@ -84,21 +86,24 @@ judge_jobs() {
   ' "$WORK/jobs.json" > "$WORK/verdict" 2> "$WORK/err"
 }
 
-list_watched_changes() {
-  jq -n -r --argjson watched "$WATCHED_JSON" 'input
-    | if (.files | type) != "array" then error("no files list") else . end
-    | if (.files | length) >= 100 then error("the change list may be cut off at 100 files") else . end
-    | .files[] | .filename, .previous_filename
-    | select(. != null) | . as $f
-    | select(any($watched[]; . == $f))
-  ' "$WORK/compare.json" > "$WORK/hits" 2> "$WORK/err"
-}
-
-push_changes_watched_path() {
-  [ -n "$WATCHED" ] || return 1
-  fetch "repos/$REPO/compare/$BEFORE...$SHA?per_page=100" "$WORK/compare.json"
-  list_watched_changes || cannot_verify "unreadable change list: $(one_line "$WORK/err")"
-  [ -s "$WORK/hits" ]
+first_missing_cache_key() {
+  local key rc
+  MISSING_KEY=""
+  while IFS= read -r key; do
+    [ -n "$key" ] || continue
+    fetch "repos/$REPO/actions/caches?ref=$CACHE_REF&key=$key&per_page=100" "$WORK/caches.json"
+    rc=0
+    jq -n -e --arg key "$key" 'input
+      | if (.actions_caches | type) != "array" then error("no actions_caches list") else . end
+      | any(.actions_caches[]; .key == $key)
+    ' "$WORK/caches.json" > /dev/null 2> "$WORK/err" || rc=$?
+    case "$rc" in
+      0) ;;
+      1) MISSING_KEY=$key; return 0 ;;
+      *) cannot_verify "unreadable cache list: $(one_line "$WORK/err")" ;;
+    esac
+  done <<< "$CACHE_KEYS"
+  return 1
 }
 
 all_named_jobs_green() {
@@ -118,8 +123,8 @@ main() {
     fetch "repos/$REPO/actions/runs/$id/jobs?filter=latest&per_page=100" "$WORK/jobs.json"
     judge_jobs || cannot_verify "unreadable jobs list: $(one_line "$WORK/err")"
     if all_named_jobs_green; then
-      if push_changes_watched_path; then
-        decide false "the push changes $(sort -u "$WORK/hits" | tr '\n' ' ')and only a run on main saves the caches keyed by it"
+      if [ -n "$CACHE_KEYS" ] && first_missing_cache_key; then
+        decide false "$CACHE_REF has no cache $MISSING_KEY, and only a run on it saves one every branch can restore, so the tests run"
       fi
       echo "::notice title=push dedupe::the tests are skipped: merge_group run $id passed them on this commit" >&2
       decide true "merge_group run $id of $WORKFLOW passed $(printf '%s' "$NAMES_JSON" | jq -r 'join(", ")') on $SHA"
