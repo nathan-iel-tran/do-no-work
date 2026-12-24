@@ -334,7 +334,7 @@ Runs a test command, or reads a saved output file, and prints the PR body's Proo
 
 - `pr-proof -- ./tests/run-all.sh` prints `80 ok, 0 FAIL, exit 0, head 1571ba7aa12c`, a blank line, then `<details><summary>Full output</summary>` holding the command, the output and a footer `pr-proof: <the summary line>`. `-C DIR` runs the command and reads the head in `DIR`; `--sha SHA` overrides the head; `--file FILE` reads saved output (no `exit` field).
 - Counts come from the output, in this order: the result rows of a `run-all.sh` table (`pass` and `covered` are ok, `skip` is ignored), a pytest or jest summary, `ok` / `FAIL` lines. Output with none of these prints nothing and exits 2.
-- A dirty tree is marked `(dirty tree)` after the head. Output over 40000 bytes keeps its first 100 and last 400 lines and says how many it elided.
+- A dirty tree is marked `(dirty tree)` after the head. Output over 40000 bytes keeps its first 100 and last 400 lines (or, with 500 lines or fewer, its first 10000 and last 30000 bytes) and says how much it elided.
 - Exit status is the command's, or 1 when the output counts a failure.
 
 Test: `tests/pr_proof_test.sh`.

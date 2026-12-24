@@ -54,6 +54,7 @@ fi
 ESC="$(printf '\033')"
 CR="$(printf '\r')"
 sed -e "s/${ESC}\\[[0-9;]*[A-Za-z]//g" -e "s/${CR}\$//" "$RAW" >"$CLEAN"
+if [ -s "$CLEAN" ] && [ -n "$(tail -c 1 "$CLEAN")" ]; then echo >>"$CLEAN"; fi
 
 COUNTS="$(awk '
 function grab(line, word,    s, n) {
@@ -76,7 +77,13 @@ END {
   else if (lines) print lo + 0, lf + 0
 }' "$CLEAN")"
 
-[ -n "$COUNTS" ] || die "no counts found in the output (run-all table, pytest or jest summary, or ok/FAIL lines)"
+if [ -z "$COUNTS" ]; then
+  if [ -n "$RC" ]; then
+    echo "pr-proof: the command exited $RC; the last 40 lines of its output:" >&2
+    tail -n 40 "$CLEAN" >&2
+  fi
+  die "no counts found in the output (run-all table, pytest or jest summary, or ok/FAIL lines)"
+fi
 OK="${COUNTS% *}"
 NFAIL="${COUNTS#* }"
 
@@ -91,14 +98,21 @@ SUMMARY="$SUMMARY, head $SHA"
 
 BYTES="$(wc -c <"$CLEAN" | tr -d ' ')"
 TOTAL="$(wc -l <"$CLEAN" | tr -d ' ')"
-if [ "$BYTES" -gt 40000 ] && [ "$TOTAL" -gt 500 ]; then
+if [ "$BYTES" -le 40000 ]; then
+  cp "$CLEAN" "$WORK/body"
+elif [ "$TOTAL" -gt 500 ]; then
   {
     head -n 100 "$CLEAN"
     echo "[pr-proof: $((TOTAL - 500)) lines elided]"
     tail -n 400 "$CLEAN"
   } >"$WORK/body"
 else
-  cp "$CLEAN" "$WORK/body"
+  {
+    head -c 10000 "$CLEAN"
+    echo
+    echo "[pr-proof: $((BYTES - 40000)) bytes elided]"
+    tail -c 30000 "$CLEAN"
+  } >"$WORK/body"
 fi
 
 FENCED="$WORK/fenced"

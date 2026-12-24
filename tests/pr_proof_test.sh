@@ -75,8 +75,24 @@ check "fence is longer than a backtick run in the output" 'printf "%s\n" "$out" 
 
 run -- bash -c 'i=0; while [ $i -lt 3000 ]; do echo "ok   case number $i with some padding to make the line longer"; i=$((i+1)); done'
 check "long output: counts come from the whole output" '[ "$(printf "%s\n" "$out" | head -n 1)" = "3000 ok, 0 FAIL, exit 0, head $SHA" ]'
-check "long output: elision is marked" 'printf "%s\n" "$out" | grep -cE "^\[pr-proof: [0-9]+ lines elided\]$" | grep -qx 1'
+check "long output: elision is marked" 'printf "%s\n" "$out" | grep -cxF "[pr-proof: 2500 lines elided]" | grep -qx 1'
 check "long output: the footer survives" 'printf "%s\n" "$out" | grep -cxF "pr-proof: 3000 ok, 0 FAIL, exit 0, head $SHA" | grep -qx 1'
+
+run -- bash -c 'i=0; while [ $i -lt 300 ]; do printf "ok   %0190d\n" $i; i=$((i+1)); done'
+check "few long lines over 40000 bytes: counts from the whole output" '[ "$(printf "%s\n" "$out" | head -n 1)" = "300 ok, 0 FAIL, exit 0, head $SHA" ]'
+check "few long lines over 40000 bytes: elision is marked in bytes" 'printf "%s\n" "$out" | grep -cE "^\[pr-proof: [0-9]+ bytes elided\]$" | grep -qx 1'
+check "few long lines over 40000 bytes: the block stays under the PR body limit" '[ "${#out}" -lt 45000 ]'
+
+run -- bash -c 'printf "ok   a"'
+check "no trailing newline: the footer is its own line" 'printf "%s\n" "$out" | grep -qxF "pr-proof: 1 ok, 0 FAIL, exit 0, head $SHA"'
+
+mkdir -p "$TMP/work"
+run -C "$TMP/work" --sha abc -- bash -c 'pwd; printf "ok   a\n"'
+check "-C is the command working directory" 'printf "%s\n" "$out" | grep -qxF "$(cd "$TMP/work" && pwd)"'
+
+run -- bash -c 'echo "boom: compile failed"; exit 4'
+check "no counts on a command: exit 2" '[ "$rc" = 2 ]'
+check "no counts on a command: its exit code and output reach stderr" 'grep -q "exited 4" "$TMP/err" && grep -q "boom: compile failed" "$TMP/err"'
 
 rc=0
 "$PP" -C "$TMP" -- bash -c 'printf "ok   a\n"' >/dev/null 2>"$TMP/err" || rc=$?
