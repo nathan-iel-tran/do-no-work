@@ -10,7 +10,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 |---|---|
 | [hooks.md](hooks.md) | 14 hook scripts, plus 1 in a skill |
 | [commands.md](commands.md) | 7 slash commands |
-| [skills.md](skills.md) | 7 skills and 6 agents |
+| [skills.md](skills.md) | 7 skills and 11 agents |
 | [scripts.md](scripts.md) | 19 `bin/` scripts, repo scripts, installers |
 | [config.md](config.md) | CI workflows, settings example, templates |
 | [install.md](install.md) | Install steps and the personal overlay |
@@ -69,6 +69,8 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`tighten`](skills.md#tighten) | Post-PR or single-file cleanup that fixes what it reviews |
 | [`wanderlog`](skills.md#wanderlog) | Wanderlog trip API CLI |
 | [`reviewer`](skills.md#reviewer) | Read-only review subagent, ends with a verdict |
+| [`ui-designer`](skills.md#ui-designer) | Interactive designer: sizes the job, builds UI from the repo's design files and `DESIGN.md` decisions, browser-checked at 390x844 then 1440x900 |
+| [`design-reviewer`](skills.md#design-reviewer) | Reviews a running page for UX and UI against the repo's design files, never edits it, ends with a verdict |
 | [`chief`](skills.md#chief) | Software team chief of staff: files issues, marks them `ready`, looks up and updates your notes |
 | [`chief-answer`](skills.md#chief-answer) | Headless pass that answers or escalates one engineer question |
 | [`designer`](skills.md#designer) | Headless frontend engineer for `role:design` issues: design files first, browser-verified, screenshots in the PR |

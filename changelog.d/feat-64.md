@@ -1,0 +1,1 @@
+Two interactive design agents: `ui-designer` sizes a UI job, returns options for a new direction, keeps the repo's `DESIGN.md` `## Decisions` and checks the build in a browser at 390x844 then 1440x900, and `design-reviewer` walks a running page against it with fresh eyes and returns ranked findings with a PASS or BLOCK verdict.
