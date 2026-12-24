@@ -193,7 +193,7 @@ env -u GITHUB_ACTIONS DNW_SLOTS_HELD=1 SLOT_LOG="$T/slot.log" DNW_SLOTS_DIR="$T/
 if [ "$RUN_RC" -eq 0 ] && [ ! -e "$T/held-slots" ]; then ok "a run inside another run-all.sh takes no slots of its own"; else bad "held slots rc=$RUN_RC"; fi
 
 RUN_RC=0
-env -u GITHUB_ACTIONS DNW_HOST_SLOTS=xSUITE_DIR="$SLOT_SUITES" "$RUNNER" >/dev/null 2>&1 || RUN_RC=$?
+env -u GITHUB_ACTIONS DNW_HOST_SLOTS=x SUITE_DIR="$SLOT_SUITES" "$RUNNER" >/dev/null 2>&1 || RUN_RC=$?
 if [ "$RUN_RC" -eq 2 ]; then ok "a bad DNW_HOST_SLOTS is rejected"; else bad "bad slots rc=$RUN_RC"; fi
 
 exit "$fail"
