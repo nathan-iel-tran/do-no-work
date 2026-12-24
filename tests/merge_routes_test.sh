@@ -63,6 +63,23 @@ deny quoted-angle-word-then-push-main "git push origin '>x' main"
 deny redirect-then-push-main "git push origin main > /dev/null"
 deny fd-redirect-then-push-main "git push origin main 2> /dev/null"
 route comment-does-not-hide-the-command MAIN deny "git push origin main # ship it"
+deny dup-redirect-then-push-main "git push origin main 2>&1"
+deny and-redirect-then-push-main "git push origin main &> /dev/null"
+deny and-and-then-push-main "true && git push origin main"
+deny rest-put-merge-pull-number-in-a-variable 'gh api -X PUT repos/o/r/pulls/$N/merge'
+deny rest-put-merge-repo-and-number-in-variables 'gh api -X PUT "repos/$REPO/pulls/${N}/merge" -f merge_method=squash'
+ask rest-write-endpoint-in-a-variable 'gh api -X PUT "repos/o/r/contents/$F" -f message=x'
+deny rest-put-merge-line-continuation $'gh api repos/o/r/pulls/5/merge \\\n-X PUT'
+deny rest-put-merge-dup-redirect-before-the-method "gh api repos/o/r/pulls/5/merge 2>&1 -X PUT"
+deny rest-put-merge-and-redirect-before-the-method "gh api repos/o/r/pulls/5/merge &>/dev/null -X PUT"
+deny rest-put-merge-fd-dup-to-a-file-before-the-method "gh api repos/o/r/pulls/5/merge >&/dev/null --method PUT"
+deny rest-merge-dup-redirect-before-a-field "gh api repos/o/r/pulls/5/merge 2>&1 -f merge_method=squash"
+deny rest-put-merge-dup-redirect-before-the-endpoint "gh api 2>&1 repos/o/r/pulls/5/merge -X PUT"
+deny enqueue-dup-redirect-before-the-query "gh api graphql 2>&1 -f query='$ENQ'"
+left_alone rest-read-dup-redirect-before-a-flag "gh api repos/o/r/pulls/5 2>&1 --jq .title"
+left_alone rest-read-and-redirect "gh api repos/o/r/pulls/5 &> /dev/null"
+left_alone rest-read-digit-ends-the-endpoint "gh api repos/o/r/pulls/5>/dev/null"
+left_alone graphql-read-digit-ends-a-field "gh api graphql -f query='query { viewer { login } }' -F n=2>out"
 
 echo "-- REST merge"
 deny rest-put-merge-fragment "gh api -X PUT 'repos/o/r/pulls/5/merge#x'"

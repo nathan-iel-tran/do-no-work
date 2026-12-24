@@ -12,12 +12,12 @@
 - **THEN** the answer is `deny`
 
 #### Scenario: REST merge
-- **WHEN** the command is `gh api -X PUT repos/o/r/pulls/5/merge`, the same with `?merge_method=squash`, `#x`, a trailing or doubled slash, `merg%65`, a `.` or `..` segment, a full URL, or with `--method PUT`, or a `-f` field and no method
+- **WHEN** the command is `gh api -X PUT repos/o/r/pulls/5/merge`, the same with `?merge_method=squash`, `#x`, a trailing or doubled slash, `merg%65`, a `.` or `..` segment, a variable for the repo or the number (`repos/$REPO/pulls/$N/merge`), a full URL, or with `--method PUT`, or a `-f` field and no method
 - **THEN** the answer is `deny`
 
 #### Scenario: Endpoint the hook cannot read
 - **WHEN** the command is `gh api $(echo graphql) -f query='<enqueue mutation>'`, the same with a backtick, `gh api $(echo repos/o/r/pulls/5/merge) -X PUT`, `gh api 'graph?ql' -f query=...`, `gh api graphq[l] -f query=...`, `gh api graph* -f query=...`, `gh api -f query=...`, or a merge endpoint whose method comes from a backtick, `$(...)`, `$M` or `{-X,PUT}`
-- **THEN** the answer is `ask`, and `gh api repos/o/r/pulls?per_page=100`, `gh api repos/{owner}/{repo}/pulls`, `gh api -i repos/o/r/pulls/5/merge`, a read with `-H` and `--jq`, and a read or a write whose only extra words are redirections (`--jq .title 2>/dev/null`, `> out.json`, `--input - <<'EOF'`) make no decision, and a merge route written with redirections (`-X PUT repos/o/r/pulls/5/merge >/dev/null 2>&1`, `> /dev/null repos/o/r/pulls/5/merge -X PUT`, `2> /dev/null`, `< body.json`, a redirection between the method and the endpoint, a trailing comment) still denies, while `{-X,PUT}` or `$M` next to a `>` inside a `--jq` value asks
+- **THEN** the answer is `ask`, and `gh api repos/o/r/pulls?per_page=100`, `gh api repos/{owner}/{repo}/pulls`, `gh api -i repos/o/r/pulls/5/merge`, a read with `-H` and `--jq`, and a read or a write whose only extra words are redirections (`--jq .title 2>/dev/null`, `> out.json`, `--input - <<'EOF'`) make no decision, and a merge route written with redirections (`-X PUT repos/o/r/pulls/5/merge >/dev/null 2>&1`, `> /dev/null repos/o/r/pulls/5/merge -X PUT`, `2> /dev/null`, `< body.json`, `2>&1`, `&>/dev/null` or `>&file` before the method, a field or the endpoint, a redirection between the method and the endpoint, a trailing comment) still denies, while `{-X,PUT}` or `$M` next to a `>` inside a `--jq` value asks
 
 #### Scenario: Method in a short-flag cluster
 - **WHEN** the command is `gh api repos/o/r/pulls/5/merge -iX PUT`, `gh api -iX PUT repos/o/r/pulls/5/merge`, `-iXPUT` or `-if merge_method=squash`

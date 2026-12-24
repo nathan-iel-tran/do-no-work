@@ -36,6 +36,9 @@
 ## 2g. Review round 6 findings
 - [x] 2g.1 Redirections and comments are removed from the segment in `scan` (quote-aware), not counted: a spaced redirection before the endpoint no longer hides it, a `>` in a flag value no longer offsets an extra word (tests first)
 
+## 2h. Review round 7 findings
+- [x] 2h.1 `2>&1`, `&>file`, `>&file` no longer cut the segment, so flags after them are still read as the `gh` call (tests first)
+
 ## 3. Docs
 - [x] 3.1 `docs/hooks.md` (autonomy-gate, gate-self-merge, post-pr-create), `docs/scripts.md` (`review-pass`), `docs/operations.md` (merge section), `docs/REFERENCE.md`
 - [x] 3.2 `changelog.d/fix-63.md`

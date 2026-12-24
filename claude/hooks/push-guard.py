@@ -96,6 +96,9 @@ def strip_redirects(seg):
             quote = c; out.append(c)
         elif c == "#" and (not out or out[-1].isspace()):
             break
+        elif c == "&" and seg[i + 1:i + 2] == ">":
+            i += 1
+            continue
         elif c in "<>":
             k = len(out)
             while k and out[k - 1].isdigit():
@@ -154,6 +157,8 @@ def split_segments(s):
             cur.append(c); cur.append(s[i + 1]); i += 1
         elif c in "'\"":
             q = c; cur.append(c)
+        elif c == "&" and (s[i - 1:i] in ("<", ">") or s[i + 1:i + 2] == ">"):
+            cur.append(c)
         elif c in ";&|()\n`":
             segs.append(("".join(cur), c)); cur = []
         else:
@@ -459,6 +464,8 @@ def do_gh(args, env, ctx, depth):
     if not mut:
         return
     if "$" in ep:
+        if any(p.search(re.sub(r"\$(\{[^}]*\}|\w+)", "x", ep)) for p in API_PAT):
+            ctx.add("MAIN", f"gh api {ep}: merge/protection write bypasses REVIEWED/CI gate")
         ctx.add("ASK", "gh api mutating call with variable endpoint"); return
     if any(p.search(ep) for p in API_PAT):
         ctx.add("MAIN", f"gh api {ep}: merge/protection write bypasses REVIEWED/CI gate")
