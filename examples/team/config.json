@@ -26,6 +26,8 @@
   "allow_unsandboxed_checks": false,
   "eng_sandbox_domains": [],
   "eng_sandbox_allow_read": [],
+  "eng_app_id_command": "cat \"$HOME/.config/do-no-work/engineer-app/app-id\"",
+  "eng_app_key_command": "cat \"$HOME/.config/do-no-work/engineer-app/private-key.pem\"",
   "memory_index": "",
   "daily_log": "",
   "reindex_command": "",
