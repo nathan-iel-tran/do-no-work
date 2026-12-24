@@ -7,7 +7,8 @@ Usage: pr-proof [-C DIR] [--sha SHA] -- CMD [ARG...]   run CMD in DIR and print 
        pr-proof [-C DIR] [--sha SHA] --file FILE       the same from a saved output file
 Counts come from the output: the result rows of a tests/run-all.sh table, else a pytest or jest summary,
 else lines that begin with `ok` or `FAIL`. Prints `N ok, M FAIL, exit E, head SHA`, then the full output
-folded in <details>, ending with a footer line that repeats the summary. Exit: the command's status,
+folded in <details>, ending with a footer line that repeats the summary. With --file there is no command,
+so the summary has no `exit E` field. Exit: the command's status,
 2 when no counts are found, there is no head SHA or the arguments are wrong (no block is printed).
 USAGE
 }
@@ -72,7 +73,7 @@ $1 ~ /^[A-Za-z0-9_.+-]+$/ && NF == 3 && $2 ~ /^(pass|FAIL|skip|covered)$/ && $3 
 }
 /^(ok|FAIL)[ \t]/ { if ($1 == "ok") lo++; else lf++; lines = 1 }
 END {
-  if (table) print to + 0, tf + 0
+  if (table && to + tf > 0) print to + 0, tf + 0
   else if (sum) print so, sf
   else if (lines) print lo + 0, lf + 0
 }' "$CLEAN")"
@@ -98,21 +99,25 @@ SUMMARY="$SUMMARY, head $SHA"
 
 BYTES="$(wc -c <"$CLEAN" | tr -d ' ')"
 TOTAL="$(wc -l <"$CLEAN" | tr -d ' ')"
-if [ "$BYTES" -le 40000 ]; then
-  cp "$CLEAN" "$WORK/body"
-elif [ "$TOTAL" -gt 500 ]; then
+SRC="$CLEAN"
+if [ "$BYTES" -gt 40000 ] && [ "$TOTAL" -gt 500 ]; then
   {
     head -n 100 "$CLEAN"
     echo "[pr-proof: $((TOTAL - 500)) lines elided]"
     tail -n 400 "$CLEAN"
-  } >"$WORK/body"
-else
+  } >"$WORK/lines"
+  SRC="$WORK/lines"
+  BYTES="$(wc -c <"$SRC" | tr -d ' ')"
+fi
+if [ "$BYTES" -gt 40000 ]; then
   {
-    head -c 10000 "$CLEAN"
+    head -c 10000 "$SRC"
     echo
     echo "[pr-proof: $((BYTES - 40000)) bytes elided]"
-    tail -c 30000 "$CLEAN"
+    tail -c 30000 "$SRC"
   } >"$WORK/body"
+else
+  cp "$SRC" "$WORK/body"
 fi
 
 FENCED="$WORK/fenced"

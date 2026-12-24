@@ -83,6 +83,15 @@ check "few long lines over 40000 bytes: counts from the whole output" '[ "$(prin
 check "few long lines over 40000 bytes: elision is marked in bytes" 'printf "%s\n" "$out" | grep -cE "^\[pr-proof: [0-9]+ bytes elided\]$" | grep -qx 1'
 check "few long lines over 40000 bytes: the block stays under the PR body limit" '[ "${#out}" -lt 45000 ]'
 
+run -- bash -c 'i=0; while [ $i -lt 1000 ]; do printf "ok   %0190d\n" $i; i=$((i+1)); done'
+check "many long lines: counts come from the whole output" '[ "$(printf "%s\n" "$out" | head -n 1)" = "1000 ok, 0 FAIL, exit 0, head $SHA" ]'
+check "many long lines: the block stays under the PR body limit" '[ "${#out}" -lt 45000 ]'
+check "many long lines: the block still closes its fence and details" '[ "$(printf "%s\n" "$out" | tail -n 3 | tr "\n" "|")" = "\`\`\`||</details>|" ]'
+check "many long lines: the footer survives" 'printf "%s\n" "$out" | grep -cxF "pr-proof: 1000 ok, 0 FAIL, exit 0, head $SHA" | grep -qx 1'
+
+run -- bash -c 'printf "name  result seconds\na_test.sh  skip   0\n"'
+check "a table of only skipped suites has no counts: exit 2" '[ "$rc" = 2 ] && [ -z "$out" ]'
+
 run -- bash -c 'printf "ok   a"'
 check "no trailing newline: the footer is its own line" 'printf "%s\n" "$out" | grep -qxF "pr-proof: 1 ok, 0 FAIL, exit 0, head $SHA"'
 
