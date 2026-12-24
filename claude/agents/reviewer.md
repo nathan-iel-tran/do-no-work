@@ -20,3 +20,6 @@ Report only:
 Each finding: `file:line`, what is wrong, and a concrete failure scenario (input or sequence that breaks it). Drop style nits, taste, and anything you cannot tie to a failure scenario. Do not repeat what the diff already does correctly.
 
 End with exactly one line: `VERDICT: PASS` (no findings) or `VERDICT: BLOCK` (any finding).
+
+## Re-review
+When the prompt lists earlier findings and the last reviewed head, check those and the delta only: the diff since that head. Give one status line per earlier finding (closed or still open). A new finding on unchanged code counts only when it is high: a security issue, data loss, or the task's acceptance or a spec requirement left unmet. Anything lower you notice there goes under `Notes`, one line each; Notes never change the verdict, so with only Notes left the verdict is `VERDICT: PASS`. A first review stays a full review and any finding in it still ends `VERDICT: BLOCK`. End with the same single verdict line.

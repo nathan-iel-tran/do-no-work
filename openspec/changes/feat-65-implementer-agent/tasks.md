@@ -1,0 +1,14 @@
+## 1. Card
+- [x] 1.1 Failing tests in `tests/implementer_agent_test.sh`: front matter keys, tool list, description routing, body size, review-before-push, same reviewer resumed, delta only, foreground CI wait, six hand-back lines, early hand-back triggers, never labels or merges, no headless protocol, the `reviewer.md` `## Re-review` section, the autobuild skill and the docs
+- [x] 1.2 `claude/agents/implementer.md`
+- [x] 1.3 `claude/agents/reviewer.md`: `## Re-review` section with the delta rule and the `Notes` list
+
+## 2. Skill and docs
+- [x] 2.1 `claude/skills/autobuild/SKILL.md`: `implementer` as the agent type, no "don't review" briefs, fresh final-head reviewer, the card's hand-back lines
+- [x] 2.2 `docs/skills.md` card and autobuild description, `docs/REFERENCE.md`, `README.md`, `docs/install.md`, `claude/CLAUDE.md.example` Agents line
+- [x] 2.3 `changelog.d/feat-65.md`
+
+## 3. Proof
+- [ ] 3.1 Nesting probe: a spawned agent spawns a `reviewer` and resumes it by agent ID
+- [ ] 3.2 Trial the card on a docs-only task in a throwaway worktree, not pushed: review before push, same reviewer resumed, six-line hand-back; fix the card for what the trial shows
+- [ ] 3.3 Independent review of the diff to PASS; full suite, and the card suite on bash 3.2

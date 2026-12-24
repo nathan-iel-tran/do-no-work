@@ -35,6 +35,7 @@ Implement in a dedicated worktree, never my primary checkout (I edit it live): `
 
 ## Agents
 - Plan non-trivial work (>3 files) with Opus, implement with Sonnet. Sub-agents default to sonnet (haiku for simple grep/read). Use them for broad search, PR review, research >50 lines; not for single-file reads or work that depends on the current result.
+- Implementation agents are `implementer`: it has an independent reviewer pass its diff before the first push, waits for CI in the foreground and hands back once. Never brief it not to run its own reviewer; you still review the final head with a fresh one.
 - Parallel fan-out agents: targeted tests only, commit + push first.
 - Fan out only independent pieces; subagents are parallel, not smarter, and review is the bottleneck.
 

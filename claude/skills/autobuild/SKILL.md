@@ -88,7 +88,10 @@ to approve.
 
 ## 3. Build (parallel agents)
 
-Run one background `general-purpose` agent per feature, all in a single message. Use the model
+Run one background `implementer` agent per feature (`subagent_type: implementer`), all in a single message.
+The card carries the review-before-push loop (one `reviewer`, resumed, delta only), the hand-back format and
+the rules below. A brief never tells it not to run its own reviewer, and the `implementer` waits for CI in the
+foreground only, whatever rule 7 allows other agents. Use the model
 from `~/.claude/rules/pstack-models.md` (`feature` role, currently sonnet). Each prompt must be
 self-contained and include:
 
@@ -118,8 +121,10 @@ self-contained and include:
      check is green. Merge origin/main in when main moves.
   8. Never rm, push main, merge or label. Don't hit live or external services. A read-only run
      against a *copy* of real state is fine and makes the best Proof.
-- Loop until done. Report once, at the end: PR number, head SHA, test count, example output, what's left open.
-  Report early only if blocked on the user or a hard rule, or 3 rounds fail on the same check.
+- Loop until done. The `implementer` hands back once: PR, Head, CI, Review, Tests, Open (the card defines each
+  line). It reports early only if blocked on the user or a hard rule, or 3 rounds fail on the same check; an
+  agent without the Agent tool hands back `needs review` instead: run one `reviewer` on its diff file, and resume
+  that same reviewer for later rounds.
 
 While they run, don't touch their files. Report the launch in a few lines.
 
@@ -129,7 +134,8 @@ The post-create review hook skips PRs opened by sub-agents, so you gate them. Ne
 touch the same files at once. For each finished PR, in merge order (smallest blast radius first):
 1. Run `git status --short` in the worktree: agents leave uncommitted edits. Inspect and discard them;
    never let a later `commit -a` sweep them in.
-2. Final-head independent review: spawn one `reviewer` agent on the PR's head diff and the feature's
+2. Final-head independent review: spawn one fresh `reviewer` agent, never the implementer's (it read every
+   earlier round), on the PR's head diff and the feature's
    acceptance (the `## Outcome`), never the builder's conclusion. Check for spec scope creep, hidden
    fallbacks, invented data, swallowed errors, output that looks wrong. Fix small issues in that worktree and
    push; a disagreement you can't resolve from the diff goes in the report, not a quiet merge. Skip the judge
