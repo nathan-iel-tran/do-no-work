@@ -21,7 +21,7 @@ Hands-off feature loop for an OpenSpec repo: it scouts, builds up to three featu
 1. Scout the repo.
 2. Pick up to three features.
 3. Cut worktrees from `origin/main` with pre-assigned IDs.
-4. Build in parallel agents.
+4. Build in parallel [`implementer`](#implementer) agents.
 5. Review each PR itself, then wait for CI.
 6. Label, then merge, in separate calls. Rebase the next PR.
 7. Verify live, then log.
@@ -195,7 +195,31 @@ Read-only review subagent that ends with `VERDICT: PASS` or `VERDICT: BLOCK`.
 - Loads the repo CLAUDE.md and any matching `openspec/changes/<id>/`.
 - Reports real bugs, security issues, missing tests and clear rule violations, each with `file:line` and a failing scenario.
 - "Use the reviewer agent on `git diff origin/main`" returns findings and a verdict line.
+- Its `## Re-review` section applies when the prompt names the last reviewed head: it checks the earlier findings listed there and the delta only, a new finding outside the delta blocks only if it is high, a break the delta causes elsewhere counts as delta, and lower ones go under `Notes` without changing the verdict.
 - Edit `tools` or `model` in the front matter.
+
+</details>
+
+### `implementer`
+
+Implements one task in its own worktree, has an independent reviewer pass the diff before the first push, waits for CI and hands back once.
+
+| When it runs | The parent or `autobuild` delegates one task: "use the implementer agent on `openspec/changes/fix-12`" |
+|---|---|
+| **Disable** | Delete `~/.claude/agents/implementer.md` |
+| **Source** | [`claude/agents/implementer.md`](../claude/agents/implementer.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Tools: Read, Edit, Write, Glob, Grep, Bash, Agent. Model: sonnet. Agent is how it spawns its reviewer in the foreground; there is no SendMessage because a reply reaches a nested agent only while it keeps making tool calls, and one that arrives after it ends its turn lands in the main session (seen in the feat-65 trials).
+- Takes an OpenSpec change id or a brief. Works in a worktree (git with `-C`, because the shell directory resets between calls), writes the test first, then runs the repo's targeted tests, full suite and lint.
+- Before its first push it spawns one [`reviewer`](#reviewer) on the diff, written to a file outside the worktree, and fixes until `VERDICT: PASS`. Each later round is a fresh reviewer given the earlier findings word for word and the delta file: a re-review covers only the diff since the last reviewed head, and a finding outside it counts only if high. The implementer never resumes a reviewer.
+- After the push it waits for CI in the foreground (`ci-wait`), fixes red, and reviews each fix before pushing it. Its PR body ends with a `## Lessons` section of one or two bullets, or `- none`, which the librarian collects.
+- Hands back once, with six lines: `PR`, `Head`, `CI`, `Review`, `Tests`, `Open`. It reports early only when blocked on the owner, when a hard rule would break, or after three failed rounds on one check; `needs review` below is a hand-back before any push, not a report.
+- Never labels or merges. The parent still runs a fresh final-head review, `review-pass` and the merge.
+- With no Agent tool it does not push: it hands back `needs review` with its diff file, and the parent, which spawned the reviewer and so receives its replies, runs it and resumes that same reviewer for later rounds, sending the last reviewed head, the delta file and each earlier finding with its status.
+- For one GitHub issue on an unattended run use [`eng`](#eng).
 
 </details>
 
