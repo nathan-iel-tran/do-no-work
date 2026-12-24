@@ -88,7 +88,7 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 | `gh api` write to a `statuses/` path (`-f`, `-F`, `-X`, `--input`), only when nothing above denies | ask (rule `status-write`) |
 | Push or merge to `main`/`master`, including `git update-ref` | deny at every level |
 | A merge by another route than `gh pr merge`: `gh api graphql` naming `mergePullRequest`, `mergeBranch`, `enablePullRequestAutoMerge` or `enqueuePullRequest`, or a mutating `gh api` call to `pulls/<n>/merge`, `merges` or `pulls/<n>/update-branch` (the endpoint is read without scheme in any case, host, `?query`, `#fragment`, percent-encoding, repeated or trailing slashes and `.` or `..` segments) | deny at every level |
-| `gh api graphql` with a query the hook cannot read: `--input`, a `-f`/`-F` value starting `@`, no `query` field, or any shell expansion in the command (unquoted or double-quoted `$name`, `${`, `$(`, `$'`, a backtick; `$` inside single quotes or escaped is a GraphQL variable and is left alone) | ask |
+| `gh api graphql` with a query the hook cannot read: `--input`, a `-f`/`-F` value starting `@`, no `query` field, or any shell expansion in the command (unquoted or double-quoted `$name`, `${`, `$(`, `$'`, a backtick; an unquoted brace, `*`, `?` or `[`; `$` inside single quotes or escaped is a GraphQL variable and is left alone) | ask |
 | Git hook bypass: `--no-verify` and its abbreviations, `commit -n`, `core.hooksPath` by any spelling, `SKIP=`/`HUSKY=` before a git command | deny at every level |
 | Any push or merge while the dial is `less` | deny |
 | Missing `jq` or `python3` | ask |
@@ -574,7 +574,7 @@ The repo comes from the PR URL, not the hook cwd. Local workflows are used when 
 
 - CI reviews and applies `REVIEWED`.
 - Wait with `gh pr checks <N> --watch --interval 20`.
-- Merge with `gh pr merge <N> --squash --delete-branch` only when labelled and green.
+- Merge with `gh pr merge <N> --squash --delete-branch --match-head-commit <head>` (the full sha from `gh pr view <N> --json headRefOid -q .headRefOid`) only when labelled and green. `gate-self-merge` asks for an unpinned merge.
 - Never add `REVIEWED` itself to a PR without the `needs-human` label. A review block is a red check to fix. A `needs-human` PR takes the independent-review path below.
 
 **Otherwise:**

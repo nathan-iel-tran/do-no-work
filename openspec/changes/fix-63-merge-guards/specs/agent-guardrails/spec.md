@@ -1,14 +1,14 @@
 ## ADDED Requirements
 
 ### Requirement: Merge routes other than gh pr merge
-`push-guard` SHALL report `MAIN`, which `autonomy-gate` answers with `deny`, for a `gh api` call to the GraphQL endpoint whose arguments name `mergePullRequest`, `mergeBranch`, `enablePullRequestAutoMerge` or `enqueuePullRequest`, and for a mutating `gh api` call to `pulls/<n>/merge`, `merges` or `pulls/<n>/update-branch`. It SHALL read the endpoint after removing a leading scheme (any case) and host, a `?query` string, a `#fragment`, percent-encoding, repeated and trailing slashes and `.` and `..` segments, and after lower-casing, so `https://api.github.com/graphql`, `HTTPS://api.github.com/graphql`, `graphql#x`, `gra%70hql`, `x/../graphql` and `repos/o/r/pulls/5/merge/` count as those endpoints. It SHALL report `ASK` for a GraphQL call whose query it cannot read: `--input`; a `-f`, `-F` or `--field` value starting with `@`; no non-empty `query` field; or a shell expansion anywhere in the command (an unquoted or double-quoted backtick, `$(`, `${`, `$'`, or a `$` followed by a name or a special parameter), which can build a mutation name the hook cannot see. A `$` inside single quotes, or escaped, is a GraphQL variable and SHALL NOT ask. A plain GraphQL query and a GraphQL mutation that merges nothing SHALL be left to the other rules.
+`push-guard` SHALL report `MAIN`, which `autonomy-gate` answers with `deny`, for a `gh api` call to the GraphQL endpoint whose arguments name `mergePullRequest`, `mergeBranch`, `enablePullRequestAutoMerge` or `enqueuePullRequest`, and for a mutating `gh api` call to `pulls/<n>/merge`, `merges` or `pulls/<n>/update-branch`. It SHALL read the endpoint after removing a leading scheme (any case) and host, a `?query` string, a `#fragment`, percent-encoding, repeated and trailing slashes and `.` and `..` segments (a leading `..` is dropped, as at a root), and after lower-casing, so `https://api.github.com/graphql`, `HTTPS://api.github.com/graphql`, `graphql#x`, `gra%70hql`, `x/../graphql`, `../graphql` and `repos/o/r/pulls/5/merge/` count as those endpoints. It SHALL report `ASK` for a GraphQL call whose query it cannot read: `--input`; a `-f`, `-F` or `--field` value starting with `@`; no non-empty `query` field; or a shell expansion anywhere in the command (an unquoted or double-quoted backtick, `$(`, `${`, `$'`, a `$` followed by a name or a special parameter, or an unquoted `{`, `*`, `?` or `[`), which can build a mutation name the hook cannot see. A `$` inside single quotes, or escaped, is a GraphQL variable and SHALL NOT ask. A plain GraphQL query and a GraphQL mutation that merges nothing SHALL be left to the other rules.
 
 #### Scenario: Enqueue through GraphQL
 - **WHEN** the command is `gh api graphql -f query='mutation { enqueuePullRequest(input: {pullRequestId: "PR_x"}) { clientMutationId } }'`
 - **THEN** `push-guard` reports `MAIN` and `autonomy-gate` answers `deny`
 
 #### Scenario: Other merge mutations and spellings
-- **WHEN** the command is a `gh api graphql` call naming `mergePullRequest`, `mergeBranch` or `enablePullRequestAutoMerge`, with the endpoint `graphql`, `/graphql`, `https://api.github.com/graphql`, `HTTPS://api.github.com/graphql`, `graphql#x`, `gra%70hql` or `x/../graphql`
+- **WHEN** the command is a `gh api graphql` call naming `mergePullRequest`, `mergeBranch` or `enablePullRequestAutoMerge`, with the endpoint `graphql`, `/graphql`, `https://api.github.com/graphql`, `HTTPS://api.github.com/graphql`, `graphql#x`, `gra%70hql`, `x/../graphql` or `../graphql`
 - **THEN** the answer is `deny`
 
 #### Scenario: REST merge
@@ -16,7 +16,7 @@
 - **THEN** the answer is `deny`
 
 #### Scenario: Query the hook cannot read
-- **WHEN** the command is `gh api graphql --input q.json`, `gh api graphql -F query=@q.graphql`, `gh api graphql -f query="$(cat q.graphql)"`, `gh api graphql -f query="$Q"`, `A=enqueuePullRequest; gh api graphql -f query="mutation { $A(input: {}) }"`, `F='query=...'; gh api graphql -f "$F"`, an ANSI-C quoted `$'...'` name, or a call with no `query` field
+- **WHEN** the command is `gh api graphql --input q.json`, `gh api graphql -F query=@q.graphql`, `gh api graphql -f query="$(cat q.graphql)"`, `gh api graphql -f query="$Q"`, `A=enqueuePullRequest; gh api graphql -f query="mutation { $A(input: {}) }"`, `F='query=...'; gh api graphql -f "$F"`, an ANSI-C quoted `$'...'` name, a name built by brace expansion (`"enq"{ueue,ueue}"PullRequest"`), an unquoted glob, or a call with no `query` field
 - **THEN** the answer is `ask`
 
 #### Scenario: Reads and unrelated mutations

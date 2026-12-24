@@ -32,7 +32,7 @@ EXPANSION_NEXT = re.compile(r"[\w{('\"@*#?!$-]")
 def norm_ep(ep):
     ep = re.sub(r"^https?://[^/]*/?", "", ep.strip(), flags=re.I)
     ep = unquote(re.split(r"[?#]", ep, maxsplit=1)[0]).lstrip("/")
-    return posixpath.normpath(ep).lower() if ep else ""
+    return posixpath.normpath("/" + ep)[1:].lower()
 
 
 def shell_expansion(raw):
@@ -47,7 +47,7 @@ def shell_expansion(raw):
             quote = "'"
         elif c == '"':
             quote = None if quote == '"' else '"'
-        elif c == "`":
+        elif c == "`" or (quote is None and c in "{*?["):
             return True
         elif c == "$" and (i + 1 == len(raw) or EXPANSION_NEXT.match(raw[i + 1])):
             return True

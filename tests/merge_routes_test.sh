@@ -52,6 +52,8 @@ deny enqueue-upper-case-scheme "gh api HTTPS://api.github.com/graphql -f query='
 deny enqueue-percent-encoded "gh api 'gra%70hql' -f query='$ENQ'"
 deny enqueue-dot-segments "gh api 'x/../graphql' -f query='$ENQ'"
 deny enqueue-double-slash "gh api '/api//graphql' -f query='$ENQ'"
+deny enqueue-leading-dot-dot "gh api '../graphql' -f query='$ENQ'"
+deny enqueue-leading-dot-dot-url "gh api 'https://api.github.com/../graphql' -f query='$ENQ'"
 
 echo "-- REST merge"
 deny rest-put-merge-fragment "gh api -X PUT 'repos/o/r/pulls/5/merge#x'"
@@ -59,6 +61,7 @@ deny rest-put-merge-double-slash "gh api -X PUT repos/o/r/pulls/5//merge"
 deny rest-put-merge-percent-encoded "gh api -X PUT 'repos/o/r/pulls/5/merg%65'"
 deny rest-put-merge-dot-segment "gh api -X PUT 'repos/o/r/pulls/5/x/../merge'"
 deny rest-put-merge-fragment-then-query "gh api -X PUT 'repos/o/r/pulls/5/merge#x?y=1'"
+deny rest-put-merge-leading-dot-dot "gh api -X PUT '../repos/o/r/pulls/5/merge'"
 deny rest-put-merge "gh api -X PUT repos/o/r/pulls/5/merge -f merge_method=squash"
 deny rest-put-merge-method-flag "gh api --method PUT repos/o/r/pulls/5/merge"
 deny rest-put-merge-method-eq "gh api --method=PUT repos/o/r/pulls/5/merge"
@@ -86,6 +89,10 @@ SQ="'"
 ask graphql-name-from-a-shell-variable 'A=enqueuePullRequest; gh api graphql -f query="mutation { $A(input: {pullRequestId: 1}) { clientMutationId } }"'
 ask graphql-ansi-c-quoted-name "gh api graphql -f ${SQ}query=mutation { enq${SQ}\$${SQ}\\x75${SQ}${SQ}euePullRequest(input: {pullRequestId: 1}) { clientMutationId } }${SQ}"
 ask graphql-whole-field-in-a-variable "F=${SQ}query=mutation { enqueuePullRequest(input: {pullRequestId: 1}) { clientMutationId } }${SQ}; gh api graphql -f \"\$F\""
+ask graphql-brace-expansion-builds-the-name 'gh api graphql -fquery="mutation { enq"{ueue,ueue}"PullRequest(input: {pullRequestId: 1}) { clientMutationId } }"'
+ask graphql-brace-expansion-in-a-raw-field 'gh api graphql --raw-field=query="mutation { enq"{ueue,ueue}"PullRequest(input: {pullRequestId: 1}) { clientMutationId } }"'
+ask graphql-brace-range 'gh api graphql -f query=x{1..2}'
+ask graphql-glob-in-the-query 'gh api graphql -f query=mut*'
 ask graphql-unquoted-command-substitution 'gh api graphql -f query=$(cat q.graphql)'
 ask graphql-unquoted-backtick 'gh api graphql -f query=`cat q.graphql`'
 ask graphql-no-query-field "gh api graphql -F n=1"

@@ -18,6 +18,11 @@
 - [x] 2b.5 Claims about `review-pass` reworded (unedited file, unverified id); the workflow-rewrite trust is stated, not claimed closed
 - [x] 2b.6 `docs/diagrams/guardrails*` gate wording
 
+## 2c. Review round 2 findings
+- [x] 2c.1 Brace expansion and unquoted globs hide a mutation name: ask (tests first)
+- [x] 2c.2 Leading `..` in the endpoint: deny (tests first)
+- [x] 2c.3 `docs/hooks.md` post-pr-create card carries the pin
+
 ## 3. Docs
 - [x] 3.1 `docs/hooks.md` (autonomy-gate, gate-self-merge, post-pr-create), `docs/scripts.md` (`review-pass`), `docs/operations.md` (merge section), `docs/REFERENCE.md`
 - [x] 3.2 `changelog.d/fix-63.md`
