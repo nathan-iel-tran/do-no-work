@@ -135,6 +135,20 @@ for ev in pull_request push workflow_dispatch; do
   check "a $ev run on this SHA does not count" '[ "$(skip)" = false ] && ! grep -q "/jobs" "$FAKE/calls.log"'
 done
 
+echo "-- stacked merge groups: the push lands the head of the last group"
+reset
+runs_put "201 merge_group $OTHER completed" "202 merge_group $SHA completed"
+jobs_put 201 "$UBU=success" "$MAC=success"
+jobs_put 202 "$UBU=success" "$MAC=success"
+run
+check "an earlier group and the pushed head both green: skip=true on the pushed head's run" '[ "$(skip)" = true ] && reason | grep -q 202 && ! grep -q "runs/201/jobs" "$FAKE/calls.log"'
+reset
+runs_put "201 merge_group $OTHER completed" "202 merge_group $SHA completed"
+jobs_put 201 "$UBU=success" "$MAC=success"
+jobs_put 202 "$UBU=success" "$MAC=failure"
+run
+check "an earlier group is green but the pushed head's run is red: skip=false" '[ "$(skip)" = false ] && ! grep -q "runs/201/jobs" "$FAKE/calls.log"'
+
 echo "-- several runs"
 reset
 runs_put "101 merge_group $SHA completed" "102 merge_group $SHA completed"

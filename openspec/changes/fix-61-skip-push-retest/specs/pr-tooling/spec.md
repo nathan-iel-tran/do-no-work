@@ -29,6 +29,10 @@ In `.github/workflows/ci.yml` a `dedupe` job SHALL run only on `push`, on a GitH
 - **WHEN** a request fails or its output is not the expected JSON
 - **THEN** the script prints `skip=false`, writes a `::warning::`, and the `test` jobs run
 
+#### Scenario: Stacked groups and several PRs in a group
+- **WHEN** the queue builds several groups at once, one group holds several PRs, and the push to `main` lands the head commit of the last group merged
+- **THEN** the script looks only at the `merge_group` run whose `head_sha` is that pushed SHA, and a green run for an earlier group's head does not make it print `skip=true`
+
 #### Scenario: Pull request and merge group
 - **WHEN** the event is `pull_request` or `merge_group`
 - **THEN** `dedupe` is skipped and the `test` jobs run

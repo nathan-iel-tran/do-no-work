@@ -25,6 +25,10 @@ The skip rests on the API's answer, never on an assumption that a merge group ra
 
 This change touches no guard hook and no deny rule; an agent cannot do anything after it that it could not before. Already-installed machines need nothing beyond pulling `main`. The Mini is untouched: `dedupe` runs on a hosted runner and the Mini's job hook is unchanged.
 
+## Merge queue concurrency
+
+The owner set the queue to build 3 groups at once and merge up to 3 PRs together (24 Dec 2026). Every queue entry still gets a build of its own on its own head SHA, and what lands on `main` is the head of the last group merged, so the push SHA always has a `merge_group` run on exactly that SHA. The script matches on the exact SHA and never on a PR's own commit or an earlier group's head: a run for any other SHA is ignored (the tests cover a green earlier group next to a red pushed head, and next to a green one). Groups that are rebuilt after an earlier entry fails get new head SHAs and new runs; a stale run for the old SHA cannot match. More concurrent groups make the duplicate costlier (it competes with up to 3 builds for the 2 Mini runners), so the skip saves more, not less.
+
 ## Risk: the drive runtime cache
 
 The `test` job's drive runtime cache (key from `hashFiles('drive/package-lock.json')`, no `restore-keys`) is saved by whichever run first misses it, in that run's ref scope. A merge group run saves into its own `gh-readonly-queue` scope, which later pull requests cannot read; only a run on `main` saves into the scope every branch can restore from. If a PR that changes `drive/package-lock.json` merges and its push run is skipped, `main` gets no cache for the new key until a later push runs the tests, and each PR in between rebuilds the drive runtime on its first run. That costs minutes on a lockfile change only, never correctness. If it shows up in practice, the fix is a `dedupe` rule that does not skip when the push touches `drive/package-lock.json`, tracked as a follow-up issue rather than built now.
