@@ -224,6 +224,12 @@ ctx_lacks "ci: needs-human no longer stops for the user" "$out" 'a human merges 
 label_after_pass "ci" "$out"
 ctx_has "ci: needs-human label command present" "$out" 'gh pr edit 42 --add-label REVIEWED'
 ctx_has "ci: needs-human posts the review status first" "$out" 'review-pass <owner/repo> 42 <head> <verdict-file>'
+ctx_has "ci: body edit with edited listed needs no reopen" "$out" 'body changed and the review workflow lists the edited event: the edit alone refreshes it'
+ctx_has "ci: body edit without edited reopens" "$out" 'body changed and edited is not listed: close and reopen the PR'
+ctx_has "ci: unchanged body, coverage-only red reruns the run" "$out" 'body unchanged and red only on coverage: gh run rerun <review-run>'
+ctx_lacks "ci: rerun is not --failed (the red job scores the same findings)" "$out" 'rerun <review-run> --failed'
+ctx_has "ci: an edit that refreshes needs no close, reopen or rerun" "$out" 'the edit alone refreshes it, do not close, reopen or rerun'
+ctx_has "ci: a red head gets a fix, never a bare merge of main" "$out" 'never a bare merge of main'
 out="$(prc "$tmp/noci")"
 ctx_has "no ci: spawn reviewer" "$out" 'reviewer'
 ctx_lacks "no ci: no longer leaves merge to user" "$out" 'to the user'
@@ -284,12 +290,18 @@ out="$(prc_remote "$tmp/plain-none" "$tmp/remote-big/.github/workflows")"
 ctx_has "workflow larger than a pipe buffer with claude-review at the top is detected" "$out" 'CI claude-review will review'
 out="$(prc_remote "$tmp/plain-none" "$tmp/remote-bare/.github/workflows")"
 ctx_has "remote without review workflow: no CI review" "$out" 'no CI review'
+ctx_lacks "remote without review workflow: no refresh rule" "$out" 'lists the edited event'
 out="$(prc_remote "$tmp/plain-none" "$tmp/remote/.github/workflows" 1)"
 ctx_has "remote unreadable: review path unknown" "$out" 'review path is unknown'
 ctx_lacks "remote unreadable: not claimed as no CI review" "$out" 'no CI review'
 ctx_has "remote unreadable: CI path forbids self-label" "$out" 'never add REVIEWED yourself to a PR without the needs-human label'
 ctx_has "remote unreadable: posts the review status first" "$out" 'review-pass <owner/repo> 29 <head> <verdict-file>'
 ctx_has "remote unreadable: merge pins the head" "$out" '--match-head-commit <head>'
+ctx_has "remote unreadable: edited listed, the edit refreshes it" "$out" 'lists the edited event: the edit alone refreshes it'
+ctx_has "remote unreadable: edited not listed, close and reopen" "$out" 'body changed and edited is not listed: close and reopen the PR'
+ctx_has "remote unreadable: coverage-only red reruns the run" "$out" 'red only on coverage: gh run rerun <review-run>.'
+ctx_lacks "remote unreadable: rerun is not --failed" "$out" 'rerun <review-run> --failed'
+ctx_has "remote unreadable: a red head gets a fix, never a bare merge of main" "$out" 'never a bare merge of main'
 ctx_has "remote unreadable: never red, pending or blocked" "$out" 'Never merge red, pending or BLOCKed'
 label_after_pass "remote unreadable" "$out"
 rc=0; jq -n --arg d "$tmp/plain-none" '{cwd:$d}' | bash "$HOOKS/post-pr-create.sh" >/dev/null 2>&1 || rc=$?

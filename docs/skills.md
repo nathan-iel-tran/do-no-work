@@ -30,6 +30,7 @@ Hands-off feature loop for an OpenSpec repo: it scouts, builds up to three featu
 - Stops without `openspec/config.yaml`.
 - Builds only up to open PRs when the dial is `less`.
 - Stops at once if you reject a tool call.
+- One push per round, no push while your own checks run unless the head is known red, and a red head gets a fix, never a bare merge of main. A review is refreshed by what changed: the body edit alone where the review workflow lists `edited`, close and reopen where it does not, `gh run rerun <run>` for a coverage-only red on an unchanged body.
 - Reads `REPOS.md`, `TODO.md`, `PLAN.md`. The model comes from `~/.claude/rules/pstack-models.md`.
 - See the [diagram](../README.md#autobuild-hands-off-feature-loop).
 

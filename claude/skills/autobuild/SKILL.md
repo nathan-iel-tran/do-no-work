@@ -108,6 +108,9 @@ self-contained and include:
   5. Before pushing, in parallel: the targeted suites and lint (commands from REPOS.md), `pr-size local`, and one
      independent `reviewer` agent on the local diff (the diff and the feature's `## Outcome`, never your own
      conclusion). Fix what they find and rerun. Push only after the review passes.
+     One push per round: batch the round's fixes and the Proof update into one push. Don't push while your own
+     checks are still running unless the head you would replace is already known red. A pre-push hook runs
+     the fast static suites in about 10 seconds; fix what it names rather than skipping it.
   6. Open the PR with the fleet template sections `## What` `## Why` `## Proof` (pasted output)
      `## Risk + rollback` `## Checklist`. Proof is raw, never paraphrased: for every tool the summary names,
      paste `$ <command>`, its full output and `(exit N)`; the summary claims only what that output shows,
@@ -115,7 +118,12 @@ self-contained and include:
      (`~/go/bin` for golangci-lint). The CI reviewer blocks on any mismatch (the-factory #197, 7 Dec 2026).
   7. Wait for CI in the background: `ci-wait <PR>` with `run_in_background`, or `CI_WAIT_TIMEOUT=570 ci-wait <PR>`
      in the foreground (a foreground Bash call is capped at 10 minutes). Fix and push until every required
-     check is green. Merge origin/main in when main moves.
+     check is green. A red head gets a fix, never a bare merge of main: read the failing suite from `gh run view <run> --log-failed`,
+     fix it, push. Merge origin/main in only when main moved and the head is green or the merge is itself the fix.
+     Refresh a review by what changed. Body changed and the repo's review workflow lists `edited` (check
+     `.github/workflows`; do-no-work does): the edit alone reruns it, so never close, reopen or rerun. Body
+     changed and `edited` is not listed: close and reopen the PR, because a rerun replays the old payload and
+     reads the old body. Body unchanged and red only on coverage: `gh run rerun <review-run>`.
   8. Never rm, push main, merge or label. Don't hit live or external services. A read-only run
      against a *copy* of real state is fine and makes the best Proof.
 - Loop until done. Report once, at the end: PR number, head SHA, test count, example output, what's left open.
@@ -148,7 +156,7 @@ touch the same files at once. For each finished PR, in merge order (smallest bla
    PR link, never counted as merged.
    A `claude-review` finding is a red check: fix and push. A `needs-human` label (T2 paths, a diff over
    the cap, files the reviewer did not open) means a human merges: report the PR and move on.
-6. Next PR: merge the new origin/main in, keep both sides of CHANGELOG/README/TODO conflicts, combine code
+6. Next PR: once its head is green or the merge is the fix, merge the new origin/main in, keep both sides of CHANGELOG/README/TODO conflicts, combine code
    conflicts, rerun the suites, push, and wait for CI again.
 
 If the user interrupts or rejects a tool call, stop the loop. Report state as PRs, CI and
