@@ -26,6 +26,10 @@
 ## 2d. Review round 3 findings
 - [x] 2d.1 `gh api` endpoint hidden behind an unquoted command substitution, a backtick, a glob, or missing: ask (tests first)
 
+## 2e. Review round 4 findings
+- [x] 2e.1 The unreadable-`gh api` ask must not replace a merge deny (substitution after a merge endpoint or query): tests first
+- [x] 2e.2 A REST merge method hidden in a short-flag cluster, backtick, `$VAR` or brace expansion: cluster parsed, extra words ask (tests first)
+
 ## 3. Docs
 - [x] 3.1 `docs/hooks.md` (autonomy-gate, gate-self-merge, post-pr-create), `docs/scripts.md` (`review-pass`), `docs/operations.md` (merge section), `docs/REFERENCE.md`
 - [x] 3.2 `changelog.d/fix-63.md`

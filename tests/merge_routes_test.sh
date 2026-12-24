@@ -52,6 +52,8 @@ deny enqueue-upper-case-scheme "gh api HTTPS://api.github.com/graphql -f query='
 deny enqueue-percent-encoded "gh api 'gra%70hql' -f query='$ENQ'"
 deny enqueue-dot-segments "gh api 'x/../graphql' -f query='$ENQ'"
 deny enqueue-double-slash "gh api '/api//graphql' -f query='$ENQ'"
+deny enqueue-id-from-a-command-substitution "gh api graphql -f query='$ENQ_VARS' -f id=\$(gh pr view 5 --json id -q .id)"
+deny enqueue-id-from-a-backtick "gh api graphql -f query='$ENQ_VARS' -f id=\`gh pr view 5 --json id -q .id\`"
 deny enqueue-leading-dot-dot "gh api '../graphql' -f query='$ENQ'"
 deny enqueue-leading-dot-dot-url "gh api 'https://api.github.com/../graphql' -f query='$ENQ'"
 
@@ -62,6 +64,11 @@ deny rest-put-merge-percent-encoded "gh api -X PUT 'repos/o/r/pulls/5/merg%65'"
 deny rest-put-merge-dot-segment "gh api -X PUT 'repos/o/r/pulls/5/x/../merge'"
 deny rest-put-merge-fragment-then-query "gh api -X PUT 'repos/o/r/pulls/5/merge#x?y=1'"
 deny rest-put-merge-leading-dot-dot "gh api -X PUT '../repos/o/r/pulls/5/merge'"
+deny rest-put-merge-sha-from-a-command-substitution "gh api -X PUT repos/o/r/pulls/5/merge -f sha=\$(git rev-parse HEAD)"
+deny rest-put-merge-short-flag-cluster "gh api repos/o/r/pulls/5/merge -iX PUT"
+deny rest-put-merge-short-flag-cluster-first "gh api -iX PUT repos/o/r/pulls/5/merge"
+deny rest-put-merge-short-flag-cluster-attached "gh api repos/o/r/pulls/5/merge -iXPUT"
+deny rest-merge-field-in-a-short-flag-cluster "gh api repos/o/r/pulls/5/merge -if merge_method=squash"
 deny rest-put-merge "gh api -X PUT repos/o/r/pulls/5/merge -f merge_method=squash"
 deny rest-put-merge-method-flag "gh api --method PUT repos/o/r/pulls/5/merge"
 deny rest-put-merge-method-eq "gh api --method=PUT repos/o/r/pulls/5/merge"
@@ -101,6 +108,10 @@ ask endpoint-glob-question-mark "gh api 'graph?ql' -f query='$ENQ'"
 ask endpoint-glob-bracket "gh api graphq[l] -f query='$ENQ'"
 ask endpoint-glob-star "gh api graph* -f query='$ENQ'"
 ask api-with-no-endpoint "gh api -f query='$ENQ'"
+ask rest-merge-method-from-a-backtick 'gh api repos/o/r/pulls/5/merge `echo -X PUT`'
+ask rest-merge-method-from-a-command-substitution 'gh api repos/o/r/pulls/5/merge $(echo -X PUT)'
+ask rest-merge-method-from-a-variable 'M="-X PUT"; gh api repos/o/r/pulls/5/merge $M'
+ask rest-merge-method-from-a-brace-expansion 'gh api repos/o/r/pulls/5/merge {-X,PUT}'
 ask graphql-unquoted-command-substitution 'gh api graphql -f query=$(cat q.graphql)'
 ask graphql-unquoted-backtick 'gh api graphql -f query=`cat q.graphql`'
 ask graphql-no-query-field "gh api graphql -F n=1"
@@ -115,6 +126,8 @@ left_alone graphql-other-mutation "gh api graphql -f query='mutation { addCommen
 left_alone rest-merge-state-read "gh api repos/o/r/pulls/5/merge"
 left_alone rest-merge-state-read-query "gh api 'repos/o/r/pulls/5/merge?x=1'"
 left_alone rest-pull-read "gh api repos/o/r/pulls/5"
+left_alone rest-read-with-jq-and-header "gh api repos/o/r/pulls/5 -H 'Accept: application/json' --paginate --jq .title"
+left_alone rest-merge-state-read-with-include "gh api -i repos/o/r/pulls/5/merge"
 left_alone rest-read-unquoted-query-string "gh api repos/o/r/pulls?per_page=100"
 left_alone rest-read-owner-repo-placeholders 'gh api repos/{owner}/{repo}/pulls'
 left_alone rest-read-quoted-query-string "gh api 'repos/o/r/issues?state=open&per_page=1'"

@@ -58,7 +58,7 @@ CUR = "__CUR__"
 
 class Ctx:
     def __init__(self, cwd, less):
-        self.cwd, self.less, self.found, self.raw = cwd, less, [], ""
+        self.cwd, self.less, self.found, self.raw, self.cut = cwd, less, [], "", ""
 
     def add(self, kind, why):
         self.found.append((kind, why.replace('"', "'").replace("\\", "/")))
@@ -91,14 +91,14 @@ def split_segments(s):
         elif c in "'\"":
             q = c; cur.append(c)
         elif c in ";&|()\n`":
-            segs.append("".join(cur)); cur = []
+            segs.append(("".join(cur), c)); cur = []
         else:
             cur.append(c)
         i += 1
     if q:
         raise ValueError("unterminated quote")
-    segs.append("".join(cur))
-    return [x for x in segs if x.strip()]
+    segs.append(("".join(cur), ""))
+    return [x for x in segs if x[0].strip()]
 
 
 def scan(cmd, ctx, depth):
@@ -108,11 +108,11 @@ def scan(cmd, ctx, depth):
     for inner in re.findall(r"\$\(([^()]*)\)", cmd) + re.findall(r"`([^`]*)`", cmd):
         if depth < 6 and inner.strip() and inner != cmd:
             scan(inner, ctx, depth + 1)
-    for seg in split_segments(cmd):
+    for seg, cut in split_segments(cmd):
         words = [w for w in shlex.split(seg) if not re.match(r"^\d*[<>]+&?\d*$", w)]
-        outer, ctx.raw = ctx.raw, seg
+        outer, ctx.raw, ctx.cut = (ctx.raw, ctx.cut), seg, cut
         handle(words, ctx, depth)
-        ctx.raw = outer
+        ctx.raw, ctx.cut = outer
 
 
 def strip_wrap(b, rest):
@@ -344,7 +344,13 @@ def gh_parse(args):
             def nxt():
                 return val if eq else (args[i + 1] if i + 1 < len(args) else "")
             used = 0 if eq else 1
-            if name in ("-X", "--method"): method = nxt(); i += used
+            cluster = re.match(r"-[ih]+([XfF])(.*)$", t)
+            if cluster:
+                v = cluster.group(2) or (args[i + 1] if i + 1 < len(args) else "")
+                i += 0 if cluster.group(2) else 1
+                if cluster.group(1) == "X": method = v
+                else: fields[v.partition("=")[0]] = v.partition("=")[2]
+            elif name in ("-X", "--method"): method = nxt(); i += used
             elif name in ("-f", "-F", "--field", "--raw-field"):
                 k, _, v = nxt().partition("="); fields[k] = v; i += used
             elif name == "--input": inp = True; i += used
@@ -368,9 +374,8 @@ def do_gh(args, env, ctx, depth):
         return
     if not pos or pos[0] != "api":
         return
-    if len(pos) < 2 or ctx.raw.rstrip().endswith("$") or (re.search(r"[*?\[]", pos[1]) and "=" not in pos[1]):
-        ctx.add("ASK", "gh api endpoint the hook cannot read (a command substitution, no endpoint or a glob) could be a merge route")
-        return
+    if len(pos) != 2 or ctx.cut == "`" or ctx.raw.rstrip().endswith("$") or (re.search(r"[*?\[]", pos[1]) and "=" not in pos[1]):
+        ctx.add("ASK", "gh api call the hook cannot read (a command substitution, a glob, no endpoint or words it cannot place) could be a merge route")
     ep = norm_ep(pos[1] if len(pos) > 1 else "")
     mut = (method.upper() != "GET") if method else bool(fields or inp)
     if GQL_EP.fullmatch(ep):
