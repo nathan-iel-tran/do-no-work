@@ -26,5 +26,5 @@ Estimated saving, from the review's medians and not a trial: 14 to 18 minutes pe
 
 ## Impact
 - No guard hook, deny rule or `dnw-apply` alert file changes. `claude/agents/reviewer.md` and `claude/skills/autobuild/SKILL.md` are T2 paths, so the PR is `needs-human`.
-- What an agent can do afterwards that it could not before: an `implementer` can spawn reviewer agents (it has the Agent tool, which `eng` lacks). It still has no permission to label, merge or push the default branch; that is the card's rule and the guard hooks and deny rules still enforce it.
+- What an agent can do afterwards that it could not before: an `implementer` has the Agent tool (which `eng` lacks), and an unrestricted Agent tool can spawn any agent type, not only `reviewer`, including ones that carry other tools; the card tells it to spawn `reviewer` only, and a type allowlist on the tool is not available to a spawned agent today. It still has no permission to label, merge or push the default branch; that is the card's rule and the guard hooks and deny rules still enforce it.
 - Already-installed machines need only `dnw-apply`, then a restart of the Claude Code session to see the new card.

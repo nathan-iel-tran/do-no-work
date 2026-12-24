@@ -128,7 +128,10 @@ if [ -f "$CARD" ]; then
   check "after push: the CI wait names the repo" section_says "$CARD" 'After the push' 'ci-wait <PR> -R <owner/repo>'
   check "after push: the PR body file lives outside the worktree" section_says "$CARD" 'After the push' 'body-file <file>. .the file in your .mktemp -d. directory, never in the worktree'
   check "after push: a repo with no checks gets CI none reported and no more waiting" section_says "$CARD" 'After the push' 'no checks gets .CI: none reported. and no further waiting'
-  check "review: the merge delta is a file from remerge-diff, git 2.36 or newer, empty when clean" section_says "$CARD" 'Review before the first push' 'show --remerge-diff --output=<file> <merge>. .git 2.36 or newer.*send that file.*empty file is a clean merge'
+  check "review: the merge delta is a file from remerge-diff, git 2.36 or newer, empty when clean" section_says "$CARD" 'Review before the first push' 'show --remerge-diff --format= --output=<file> <merge>. .git 2.36 or newer.*send that file.*empty file is a clean merge'
+  check "after push: the PR body ends with a Lessons section of what surprised, or none" section_says "$CARD" 'After the push' 'Checklist.*then .## Lessons. last: one or two bullets on what surprised you, or .- none.'
+  check "after push: ci-wait runs under the 10-minute Bash timeout" section_says "$CARD" 'After the push' 'Bash .timeout. set to 600000'
+  check "after push: ci-wait exits are told apart by their output" section_says "$CARD" 'After the push' 'exits 1 for a red check.*timed out.*call it again.*no checks reported after 60s.*gh pr checks.*lists none'
   check "after push: gh pr create has a title" section_says "$CARD" 'After the push' 'gh pr create --title .* --body-file'
   check "after push: the failed log is read for the named repo" section_says "$CARD" 'After the push' 'gh run view <run> -R <owner/repo> --log-failed'
   check "after push: a review after a red check names the last reviewed head even with no open finding" section_says "$CARD" 'After the push' 'names the last reviewed head even when no finding is open'
@@ -209,6 +212,7 @@ check "docs: the card says a fresh reviewer per round, delta only" doc_says 'fre
 check "docs: the card says why it never resumes a reviewer" doc_says 'no SendMessage because a reply reaches a nested agent only while it keeps making tool calls.*lands in the main session.*never resumes a reviewer'
 check "docs: the card says CI is awaited in the foreground" doc_says 'foreground'
 check "docs: the card lists the six hand-back lines" doc_says 'PR.*Head.*CI.*Review.*Tests.*Open'
+check "docs: the card says its PR body ends with Lessons" doc_says 'PR body ends with a .## Lessons. section'
 check "docs: the card says it never labels or merges" doc_says 'never labels or merges'
 check "docs: the card states the nesting fallback" doc_says 'needs review'
 check "docs: the autobuild card names the implementer" bash -c 'awk "\$0 == \"### \`autobuild\`\" { on = 1; next } /^### / { on = 0 } on { print }" "$1" | grep -qF "implementer"' _ "$SKILLS_DOC"
@@ -225,11 +229,68 @@ reviewer_doc() { awk '$0 == "### `reviewer`" { on = 1; next } /^### / { on = 0 }
 reviewer_doc_says() { reviewer_doc | tr '\n' ' ' | grep -qE "$1"; }
 check "docs: the reviewer card says re-review keys on the prompt naming the last reviewed head" reviewer_doc_says 'Re-review. section applies when the prompt names the last reviewed head.*outside the delta.*break the delta causes elsewhere counts as delta'
 check "docs: the needs review resume sends the last reviewed head, the delta file and the findings" doc_says 'sending the last reviewed head, the delta file and each earlier finding with its status'
+git_in() { local repo="$1"; shift; git -C "$repo" -c user.email=t@example.invalid -c user.name=t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+remerge_supported() { git --version | awk '{ split($3, v, "."); exit !(v[1] > 2 || (v[1] == 2 && v[2] >= 36)) }'; }
+
+merge_fixture() {
+  local repo="$1" kind="$2"
+  git init -q -b main "$repo"
+  printf 'one\n' >"$repo/a.txt"
+  git_in "$repo" add a.txt
+  git_in "$repo" commit -q -m base
+  git_in "$repo" switch -q -c topic
+  printf 'topic\n' >"$repo/b.txt"
+  git_in "$repo" add b.txt
+  git_in "$repo" commit -q -m topic
+  git_in "$repo" switch -q main
+  if [ "$kind" = clean ]; then printf 'main\n' >"$repo/c.txt"; else printf 'main\n' >"$repo/b.txt"; fi
+  git_in "$repo" add .
+  git_in "$repo" commit -q -m main
+  git_in "$repo" switch -q topic
+  git_in "$repo" merge -q --no-ff -m merge main >/dev/null 2>&1 || true
+  if [ "$kind" != clean ]; then
+    printf 'resolved\n' >"$repo/b.txt"
+    git_in "$repo" add b.txt
+    git_in "$repo" commit -q -m merge
+  fi
+}
+
+card_merge_delta_bytes() {
+  local repo="$1" cmd out words
+  out="$repo/delta.out"
+  cmd="$(body "$CARD" | grep -o 'git -C <worktree> show [^`]*' | head -1)"
+  cmd="${cmd//<worktree>/$repo}"
+  cmd="${cmd//<file>/$out}"
+  cmd="${cmd//<merge>/HEAD}"
+  read -r -a words <<<"$cmd"
+  "${words[@]}"
+  wc -c <"$out" | tr -d ' '
+}
+
+plain_merge_delta_bytes() {
+  git -C "$1" show --remerge-diff --output="$1/plain.out" HEAD
+  wc -c <"$1/plain.out" | tr -d ' '
+}
+
+if remerge_supported; then
+  merge_fixture "$MUT/clean" clean
+  merge_fixture "$MUT/conflict" conflict
+  clean_bytes="$(card_merge_delta_bytes "$MUT/clean")"
+  card_merge_delta_bytes "$MUT/conflict" >/dev/null
+  check "merge delta: the card's command gives an empty file for a clean merge" eq "$clean_bytes" 0
+  check "merge delta: the card's command shows the resolution of a conflicted merge" grep -q '^diff' "$MUT/conflict/delta.out"
+  check "merge delta: without --format= even a clean merge is not empty" test "$(plain_merge_delta_bytes "$MUT/clean")" -gt 0
+else
+  check "merge delta: skipped, git older than 2.36" true
+fi
+
 SPEC="$REPO/openspec/changes/feat-65-implementer-agent/specs/implementer-agent/spec.md"
 spec_says() { tr '\n' ' ' <"$SPEC" | grep -qE "$1"; }
 check "spec: needs review is neither the hand-back nor an early one" spec_says 'needs review. is neither the hand-back nor an early one: it is a hand-back before any push'
+check "spec: the PR body ends with a Lessons section" spec_says 'followed by a last .## Lessons. section of one or two bullets on what surprised it, or .- none.'
+check "spec: ci-wait runs under the 10-minute Bash timeout" spec_says 'under the Bash tool.s 10-minute timeout \(600000\)'
 check "spec: a repo with no checks gets CI none reported" spec_says 'no checks SHALL get .CI: none reported.'
-check "spec: the merge delta is a file from remerge-diff" spec_says 'show --remerge-diff --output=<file> <merge>. \(git 2.36 or newer\)'
+check "spec: the merge delta is a file from remerge-diff" spec_says 'show --remerge-diff --format= --output=<file> <merge>. \(git 2.36 or newer'
 check "changelog fragment" test -f "$REPO/changelog.d/feat-65.md"
 check "changelog fragment says a fresh reviewer each round" grep -qF 'fresh independent `reviewer` pass its diff each round' "$REPO/changelog.d/feat-65.md"
 stale_resume() { grep -iE 'same reviewer resumed|resumed review|resumes that same reviewer for (delta|re-review)|resumed reviewer' "$@" >/dev/null; }
