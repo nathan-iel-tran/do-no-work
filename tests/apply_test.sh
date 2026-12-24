@@ -293,7 +293,7 @@ case_drive_runtime() {
   touch "$cap/npm-fail"
   run_apply
   local doctor_rc=0
-  env -u DOTFILES_OVERLAY -u DNW_DRIVE_HOME -u DNW_DRIVE_ENGINE -u XDG_DATA_HOME HOME="$home" "$clone/bin/dnw-doctor" --repo "$clone" </dev/null >/dev/null 2>&1 || doctor_rc=$?
+  env -u DOTFILES_OVERLAY -u DNW_DRIVE_HOME -u DNW_DRIVE_ENGINE -u XDG_DATA_HOME -u XDG_CONFIG_HOME -u TEAM_CONFIG_DIR HOME="$home" "$clone/bin/dnw-doctor" --repo "$clone" </dev/null >/dev/null 2>&1 || doctor_rc=$?
   check "failed rebuild: prints the failure line" "has 'drive runtime: setup failed, run dnw-drive setup'"
   check "failed rebuild: applied commit still recorded" "[ \"\$(cat '$(state applied)')\" = \"\$(head_of '$clone')\" ]"
   check "failed rebuild: exit code is the doctor's" "[ $rc -eq $doctor_rc ]"

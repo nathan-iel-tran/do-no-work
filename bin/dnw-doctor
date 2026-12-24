@@ -227,7 +227,7 @@ check_team() {
   err="$(grep -v -E '^team-schedule: scheduler [a-z]+ \(auto\)$' "$errf" | head -n 1 || true)"
   rm -f "$errf"
   if [ "$rc" -ne 0 ]; then
-    case "$err" in *"no team timer is installed"*) fix="team-schedule install" ;; esac
+    case "$err" in *"run team-schedule install"*) fix="team-schedule install" ;; esac
     emit warn team "cannot read the team timers: ${err:-team-schedule next exited $rc}" "$fix"
     return 0
   fi

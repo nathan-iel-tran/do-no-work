@@ -169,6 +169,7 @@ rm -f "$FAKE_STATE/loaded/dev.do-no-work.team-miner"
 run "$SCHEDULE" next
 check "launchd with only dispatch loaded exits 1" eq "$RC" 1
 check "launchd with only dispatch loaded says why" has "$ERR" "does not expose"
+check "launchd with only dispatch loaded says what to run" has "$ERR" "run team-schedule install"
 fresh
 cfg '. + {scheduler: "cron", dispatch_every_minutes: 10, librarian_at: "02:30"}'
 run "$SCHEDULE" next
@@ -225,6 +226,9 @@ check "weekly next skips no Sunday when spring-forward falls on it (Sun 23:30 AE
 printf '%s\n' "30 0 * * 1 $BIN/team-miner" >"$FAKE_CRONTAB"
 FAKE_NOW="$(epoch 2026-04-04T01:00:00Z)" TZ="$DST_ZONE" run "$SCHEDULE" next
 check "weekly next is not a day late across fall-back (Mon 00:30 AEST)" eq "$(jq -r .miner <<<"$OUT")" "2026-04-05T14:30:00Z"
+printf '%s\n' "30 2 * * 0 $BIN/team-miner" >"$FAKE_CRONTAB"
+FAKE_NOW="$(epoch 2026-09-30T02:00:00Z)" TZ="$DST_ZONE" run "$SCHEDULE" next
+check "a time inside the skipped spring-forward hour is the time cron fires (03:30 AEDT)" eq "$(jq -r .miner <<<"$OUT")" "2026-10-03T16:30:00Z"
 printf '%s\n' "30 3 * * 0 $BIN/team-miner" >"$FAKE_CRONTAB"
 FAKE_NOW="$(epoch 2026-12-27T03:00:00Z)" TZ=UTC run "$SCHEDULE" next
 check "weekly next on the day, before the time, is today" eq "$(jq -r .miner <<<"$OUT")" "2026-12-27T03:30:00Z"

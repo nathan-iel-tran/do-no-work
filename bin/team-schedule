@@ -517,7 +517,7 @@ next_aligned() {
 local_weekday() { jq -nr --argjson e "$1" '$e | strflocaltime("%w")'; }
 
 snap_local() {
-  local t="$1" offset="$2" sod d
+  local t="$1" offset="$2" sod d s
   sod="$(local_sod "$t")" || return 1
   d=$((offset - sod))
   if [ "$d" -gt 43200 ]; then
@@ -525,7 +525,10 @@ snap_local() {
   elif [ "$d" -le -43200 ]; then
     d=$((d + 86400))
   fi
-  printf '%s\n' "$((t + d))"
+  s=$((t + d))
+  sod="$(local_sod "$s")" || return 1
+  if [ "$sod" -ne "$offset" ] && [ "$s" -lt "$t" ]; then s="$t"; fi
+  printf '%s\n' "$s"
 }
 
 next_weekly() {
@@ -635,7 +638,7 @@ next_launchd() {
   if [ "$lloaded" -eq 1 ]; then l="$(launchd_next dev.do-no-work.team-librarian 0)" || return 1; fi
   if [ "$mloaded" -eq 1 ]; then m="$(launchd_next dev.do-no-work.team-miner 1)" || return 1; fi
   if [ -z "$l$m" ]; then
-    say "only the dispatch agent is loaded and launchd does not expose when its StartInterval job fires next; no time is known"
+    say "only the dispatch agent is loaded and launchd does not expose when its StartInterval job fires next; no time is known; run team-schedule install"
     return 1
   fi
   [ "$dloaded" -eq 0 ] && dwhy="the dispatch agent is not loaded" || dwhy="launchd does not expose when a StartInterval job fires next"

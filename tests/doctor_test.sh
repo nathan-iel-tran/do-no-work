@@ -170,6 +170,9 @@ snap
 check "no timer installed: warns with the reason, not the auto notice" 'has "^warn +team +cannot read the team timers: team-schedule: no team timer is installed" && ! has "scheduler systemd \(auto\)"'
 check "no timer installed: the fix is team-schedule install" 'has "fix: team-schedule install"'
 check "no timer installed: exit stays 0" 'doctor >/dev/null'
+stub_next "" "team-schedule: only the dispatch agent is loaded and launchd does not expose when its StartInterval job fires next; no time is known; run team-schedule install" 1
+snap
+check "only the dispatch agent loaded: the fix is team-schedule install" 'has "^warn +team +cannot read the team timers: team-schedule: only the dispatch agent is loaded" && has "fix: team-schedule install"'
 stub_next "" "team-schedule: scheduler systemd (auto)
 team-schedule: systemctl --user list-timers --output=json gave no JSON array (needs systemd 250 or newer): x" 1
 snap
