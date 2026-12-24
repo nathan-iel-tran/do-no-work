@@ -49,6 +49,7 @@ cancelled = bool(contexts.pop("__cancelled", False))
 env = {k: Ctx(v) for k, v in contexts.items()}
 env["fromJSON"] = json.loads
 env["cancelled"] = lambda: cancelled
+env["always"] = lambda: True
 env["__builtins__"] = {}
 try:
     out = eval(sys.argv[1].replace("!cancelled()", "(not cancelled())").replace("&&", " and ").replace("||", " or "), env)
@@ -173,9 +174,15 @@ ok "the required checks come from one job named test (<os>) over exactly the two
 ok "test (<os>) needs the shard job" has '^    needs: shard$' "$AGG"
 ok "test (<os>) runs on a hosted Ubuntu runner" has '^    runs-on: ubuntu-latest$' "$AGG"
 ok "test (<os>) reads the result of the shard job" has 'SHARDS: \$\{\{ needs\.shard\.result \}\}' "$AGG"
-ok "test (<os>) fails unless every shard job succeeded" has '"\$SHARDS" != success' "$AGG"
+AGG_RUN="$(awk '/^        run: [|]$/ { on = 1; next } on && !/^          / { exit } on { sub(/^          /, ""); print }' <<< "$AGG")"
+agg_exit() { SHARDS="$1" bash -c "$AGG_RUN" > /dev/null 2>&1; echo $?; }
+ok "test (<os>) has a script to run" test -n "$AGG_RUN"
+ok "test (<os>) passes when every shard job succeeded" test "$(agg_exit success)" = 0
+for result in failure cancelled skipped ""; do
+  ok "test (<os>) fails when the shard result is '$result'" test "$(agg_exit "$result")" = 1
+done
 ok "test (<os>) still runs when a shard failed, so a red shard is a red check and never a skipped one" test "$(agg_runs false)" = True
-ok "test (<os>) does not run in a cancelled run" test "$(agg_runs true)" = False
+ok "test (<os>) runs in a cancelled run too, where it fails, so a cancelled run never leaves a skipped required check" test "$(agg_runs true)" = True
 ok "test (<os>) is not skipped by the default success() condition" lacks '^    if: success\(\)' "$AGG"
 
 echo "-- steps that cannot run on the Mini"

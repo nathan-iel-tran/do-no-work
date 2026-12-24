@@ -189,7 +189,7 @@ check_parts() {
   union="$(printf '%s' "$seen" | grep . | LC_ALL=C sort || true)"
   problems=$((problems + $(report_diff "missing from every part" "$(LC_ALL=C comm -23 <(printf '%s\n' "$all") <(printf '%s\n' "$union"))")))
   problems=$((problems + $(report_diff "in more than one part" "$(printf '%s\n' "$union" | uniq -d)")))
-  problems=$((problems + $(report_diff "not a suite" "$(LC_ALL=C comm -13 <(printf '%s\n' "$all") <(printf '%s\n' "$union"))")))
+  problems=$((problems + $(report_diff "not a suite" "$(LC_ALL=C comm -13 <(printf '%s\n' "$all") <(printf '%s\n' "$union" | uniq))")))
   [ "$problems" -eq 0 ]
 }
 

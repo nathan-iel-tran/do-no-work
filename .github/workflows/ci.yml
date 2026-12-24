@@ -84,7 +84,7 @@ jobs:
   test:
     name: test (${{ matrix.os }})
     needs: shard
-    if: ${{ !cancelled() }}
+    if: ${{ always() }}
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]

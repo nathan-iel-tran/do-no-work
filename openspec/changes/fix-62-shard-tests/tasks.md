@@ -1,7 +1,7 @@
 ## 1. Tests first
 
-- [x] 1.1 `tests/run_all_parts_test.sh`: union of the parts equals `--list` for 1 to 5 parts, each suite once, same split on every call, the recorded halves within 20%, an unlisted suite lands in a part, bad values exit 2, a dropped, doubled, unknown or empty part fails `--check-parts`, `--part` with `--only` (fails on main: no `--part`)
-- [x] 1.2 `tests/ci_workflow_test.sh`: the shard matrix rows per OS are parts 1 to n of n, the aggregator `test (<os>)` needs `shard` and is hosted, the required names are unchanged, `JOBS` on the Mini is 5, every shard runs `--check-parts` before `--part` (fails on main)
+- [x] 1.1 `tests/run_all_parts_test.sh`: union of the parts equals `--list` for 1 to 5 parts, each suite once, same split on every call, the recorded halves within 20%, an unlisted suite lands in a part, bad values exit 2, a dropped, doubled, unknown or empty part fails `--check-parts`, `--part` with `--only`, the skill suites in a part, a covered suite whose shards are in the other part (fails on main: no `--part`)
+- [x] 1.2 `tests/ci_workflow_test.sh`: the shard matrix rows per OS are parts 1 to n of n, the aggregator `test (<os>)` needs `shard` and is hosted, the required names are unchanged, `JOBS` on the Mini is 5, every shard runs `--check-parts` before `--part`, the aggregator's script exits 0 only for a `success` shard result and the aggregator runs in a cancelled run (fails on main)
 
 ## 2. Implementation
 

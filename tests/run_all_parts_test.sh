@@ -103,6 +103,31 @@ for v in 0 x -1 ""; do
   check "--check-parts '$v' exits 2" '[ "$rc" -eq 2 ]'
 done
 
+echo "-- the skill suites go through the split too"
+SKILL_ALL=""
+for i in 1 2; do
+  expect="$("$RUNNER" --list --part "$i/2" | grep '^tighten-' | lines)"
+  got="$("$RUNNER" --part "$i/2" --only 'tighten-*' 2>&1 | grep -E '^tighten-[a-z]+ ' | awk '{ print $1 }' | lines)"
+  check "part $i/2 runs the skill suites it lists and no others ($expect)" '[ "$got" = "$expect" ]'
+  SKILL_ALL="$SKILL_ALL $got"
+done
+check "the two parts together run each skill suite once" '[ "$(tr " " "\n" <<< "$SKILL_ALL" | grep . | LC_ALL=C sort | lines)" = "tighten-preflight tighten-tier" ]'
+
+echo "-- a suite the isolation shards cover, with the shards in the other part"
+COV="$T/cover"
+mkdir "$COV"
+mk_suite "$COV" "echo ran >>$T/cover.log" covered
+mk_suite "$COV" "echo ran-shard >>$T/cover.log" shard
+mk_suite "$COV" "echo ran-plain >>$T/cover.log" plain
+printf '#!/bin/bash\ncase "${1:-}" in\n  --shards) echo shard_test.sh ;;\n  *) echo tests/covered_test.sh ;;\nesac\n' > "$COV/isolation-suites.sh"
+weights covered_test.sh=1 plain_test.sh=1 shard_test.sh=10
+check "the shard is alone in part 1 and the covered suite is in part 2" '[ "$(part "$COV" 1/2 | lines)" = "shard_test.sh" ] && part "$COV" 2/2 | grep -q covered_test.sh'
+: > "$T/cover.log"
+COV1="$(SUITE_DIR="$COV" SUITE_SECONDS="$T/seconds" JOBS=1 "$RUNNER" --part 1/2 2>&1)"
+COV2="$(SUITE_DIR="$COV" SUITE_SECONDS="$T/seconds" JOBS=1 "$RUNNER" --part 2/2 2>&1)"
+check "the covered suite is reported covered in the part that holds it" 'grep -q "covered: runs inside the test_isolation suites" <<< "$COV2"'
+check "every suite ran once across the two parts and the covered one was left to its shards" '[ "$(sort "$T/cover.log" | lines)" = "ran-plain ran-shard" ]'
+
 echo "-- --check-parts catches a split that drops, repeats or invents a suite"
 inject() {
   ( set +e; export SUITE_DIR="$D" SUITE_SECONDS="$T/seconds"; source "$RUNNER"; eval "$1"; check_parts 2 ) > "$T/inj" 2>&1
@@ -114,6 +139,7 @@ inject 'part_names() { assign_parts "$2" | awk -F "\t" -v i="$1" "\$1 == i { pri
 check "a suite in no part: exit 1 and the suite is named" '[ "$INJ_RC" -eq 1 ] && grep -q "missing from every part: a_test.sh" "$T/inj"'
 inject 'part_names() { assign_parts "$2" | awk -F "\t" -v i="$1" "\$1 == i { print \$2 }"; [ "$1" = 2 ] && echo a_test.sh; return 0; }'
 check "a suite in two parts: exit 1 and the suite is named" '[ "$INJ_RC" -eq 1 ] && grep -q "in more than one part: a_test.sh" "$T/inj"'
+check "a suite in two parts is not also reported as not a suite" '! grep -q "not a suite" "$T/inj"'
 inject 'part_names() { assign_parts "$2" | awk -F "\t" -v i="$1" "\$1 == i { print \$2 }"; [ "$1" = 1 ] && echo ghost_test.sh; return 0; }'
 check "a name that is not a suite: exit 1 and the name is given" '[ "$INJ_RC" -eq 1 ] && grep -q "not a suite: ghost_test.sh" "$T/inj"'
 inject 'part_names() { [ "$1" = 1 ] && list_names; return 0; }'

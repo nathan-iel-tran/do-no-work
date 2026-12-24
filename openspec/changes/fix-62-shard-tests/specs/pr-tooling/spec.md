@@ -19,12 +19,18 @@
 - **WHEN** `--part 3/2`, `--part 0/2`, `--part 1`, or `--check-parts 0` is given
 - **THEN** run-all exits 2
 
+#### Scenario: A covered suite whose shards are in another part
+- **WHEN** the isolation shards are in part 1 and a hook suite they cover is in part 2
+- **THEN** `--part 2/2` reports that suite `covered` and does not run it, `--part 1/2` runs it inside its shards, and across the two parts it runs once; `--only` still decides whether a shard is selected, `--part` does not
+
 #### Scenario: A part drops or repeats a suite
 - **WHEN** the split assigns a suite to no part, to two parts, or a name that is not in `--list`, or leaves a part empty
 - **THEN** `--check-parts` exits 1 and prints `missing from every part:`, `in more than one part:`, `not a suite:` or `part <i>/<n> is empty` with the name
 
 ### Requirement: CI runs the tests in parts
-In `.github/workflows/ci.yml` a matrix job `shard` SHALL run one job per operating system and part, named `shard (<os> <i>/<n>)`, each running `tests/run-all.sh --check-parts <n>` and then `tests/run-all.sh --part <i>/<n>`. The rows of each operating system SHALL be exactly parts 1 to n of the same n. A job `test` named `test (<os>)` for `ubuntu-latest` and `macos-latest` SHALL run on a GitHub-hosted runner, need `shard`, and fail unless the result of `shard` is `success`, so the required checks stay `test (ubuntu-latest)` and `test (macos-latest)`. On the self-hosted runner `JOBS` SHALL be sized so that the parts that run at once together use the machine's cores once. The runner routing of the shard jobs SHALL be the routing the `test` job had.
+In `.github/workflows/ci.yml` a matrix job `shard` SHALL run one job per operating system and part, named `shard (<os> <i>/<n>)`, each running `tests/run-all.sh --check-parts <n>` and then `tests/run-all.sh --part <i>/<n>`. The rows of each operating system SHALL be exactly parts 1 to n of the same n. A job `test` named `test (<os>)` for `ubuntu-latest` and `macos-latest` SHALL run on a GitHub-hosted runner, need `shard`, and fail unless the result of `shard` is `success`, so the required checks stay `test (ubuntu-latest)` and `test (macos-latest)`. On the self-hosted runner `JOBS` SHALL be sized so that the parts that run at once together use the machine's cores once. The runner routing of the shard jobs SHALL be the routing the `test` job had. The `test (<os>)` job SHALL run in a cancelled run too (`always()`), where it fails, so that a cancelled run never leaves a skipped required check.
+
+This requirement replaces, for the pending changes `fix-54-macos-ci-on-mini` ("macOS test leg runner"), `fix-60-merge-group-mini` ("Merge group macOS leg runs on the Mini") and `fix-47-macos-suite-time` ("Isolated suites run once"), what they say about the `test` job: the routing of the `macos-latest` entry, the job-local temp step, the cache key, the rule that the steps do not read `github.event_name`, and the one line that names the self-hosted label are those of the `shard` job (`JOBS` on the Mini is 5 per shard, not 6), while the `test` job is the hosted aggregator; and a suite the isolation shards cover is `covered` whenever every shard is selected by `--only`, whichever part holds it.
 
 #### Scenario: Required checks unchanged
 - **WHEN** the jobs of `ci.yml` are listed
@@ -33,6 +39,10 @@ In `.github/workflows/ci.yml` a matrix job `shard` SHALL run one job per operati
 #### Scenario: A shard fails
 - **WHEN** any shard job fails or is cancelled
 - **THEN** both `test (<os>)` checks fail once every shard job has finished
+
+#### Scenario: A cancelled run
+- **WHEN** a run is cancelled while the shard jobs are still running
+- **THEN** both `test (<os>)` checks run, report the shard result `cancelled`, and fail instead of being skipped
 
 #### Scenario: A shard row is missing
 - **WHEN** the matrix has parts 1 and 2 of 2 for one operating system but only part 1 for another
