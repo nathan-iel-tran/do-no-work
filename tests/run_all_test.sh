@@ -59,6 +59,21 @@ if [ "$RUN_RC" -ne 0 ]; then ok "JOBS=1 failure exits non-zero"; else bad "JOBS=
 run_runner "$FAILING" 4 --only 'good*'
 if [ "$RUN_RC" -eq 0 ] && ! grep -q bad_test.sh <<<"$RUN_OUT"; then ok "--only filters suites"; else bad "--only rc=$RUN_RC"; fi
 
+run_runner "$SLEEPY" 4 --only 'a_test.sh,c_test.sh'
+if [ "$RUN_RC" -eq 0 ] && grep -qE '^a_test.sh +pass' <<<"$RUN_OUT" && grep -qE '^c_test.sh +pass' <<<"$RUN_OUT" && ! grep -qE '^(b|d)_test.sh' <<<"$RUN_OUT"; then ok "--only takes a comma list and runs the suites matching any of its globs"; else bad "--only comma list rc=$RUN_RC: $RUN_OUT"; fi
+
+run_runner "$SLEEPY" 4 --only 'b*,nothing*'
+if [ "$RUN_RC" -eq 0 ] && grep -qE '^b_test.sh +pass' <<<"$RUN_OUT" && ! grep -qE '^(a|c|d)_test.sh' <<<"$RUN_OUT"; then ok "a glob in the list that matches nothing does not stop the others"; else bad "--only partial list rc=$RUN_RC: $RUN_OUT"; fi
+
+run_runner "$SLEEPY" 4 --only '*'
+if [ "$RUN_RC" -eq 0 ] && grep -qE '^d_test.sh +pass' <<<"$RUN_OUT"; then ok "--only '*' still matches every suite"; else bad "--only star rc=$RUN_RC: $RUN_OUT"; fi
+
+run_runner "$SLEEPY" 4 --only 'nothing*'
+if [ "$RUN_RC" -eq 2 ] && grep -q '^no suite matches --only nothing\*$' <<<"$RUN_OUT"; then ok "--only that matches no suite exits 2 and says so"; else bad "--only no match rc=$RUN_RC: $RUN_OUT"; fi
+
+run_runner "$SLEEPY" 4 --only 'nothing*,other*'
+if [ "$RUN_RC" -eq 2 ] && grep -q '^no suite matches --only nothing\*,other\*$' <<<"$RUN_OUT"; then ok "a list where no glob matches exits 2"; else bad "--only no match list rc=$RUN_RC: $RUN_OUT"; fi
+
 list="$(SUITE_DIR="$FAILING" "$RUNNER" --list)"
 if [ "$list" = "$(printf 'bad_test.sh\ngood_test.sh')" ]; then ok "--list uses SUITE_DIR"; else bad "--list: $list"; fi
 

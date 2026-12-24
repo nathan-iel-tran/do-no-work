@@ -1,0 +1,1 @@
+On a pull request the macOS test leg runs only the suites the change touches (chosen by the new `scripts/ci-touched-suites.sh`; shared code, installers, test helpers and unknown files run everything); the merge group and every push still run the full suite on both legs, and `tests/run-all.sh --only` takes a comma list of globs.
