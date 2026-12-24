@@ -91,11 +91,12 @@ to approve.
 Run one background `implementer` agent per feature (`subagent_type: implementer`), all in a single message.
 The card carries the review-before-push loop (a fresh `reviewer` per round, delta only) and the hand-back
 format; the rules below still go in the brief. A brief never tells it not to run its own reviewer, and the
-`implementer` waits for CI in the foreground only, so paste rule 7 with its foreground form alone. Use the model
+`implementer` waits for CI in the foreground only, so paste rule 7 with its foreground form alone. Where a rule
+below disagrees with the card on review, push, merging main or the CI wait, the card wins. Use the model
 from `~/.claude/rules/pstack-models.md` (`feature` role, currently sonnet). Each prompt must be
 self-contained and include:
 
-- The absolute worktree path and branch. Tell it to verify `pwd` and touch no other checkout.
+- The absolute worktree path and branch. Tell it to verify them with `git -C <worktree>` and touch no other checkout.
 - The feature spec: behaviour, output format examples, config keys, and edge cases (unknown
   data is shown as unknown, never invented). Name the files to read first for style, plus one
   existing `openspec/changes/<id>/` as the format reference.
@@ -124,8 +125,10 @@ self-contained and include:
 - Loop until done. The `implementer` hands back once: PR, Head, CI, Review, Tests, Open (the card defines each
   line). It reports early only if blocked on the user or a hard rule, or 3 rounds fail on the same check. An
   agent without the Agent tool hands back `needs review` and has pushed nothing: run one `reviewer` on its
-  `Diff` file, resume that same reviewer with `SendMessage` for later rounds (you spawned it and stay running,
-  so its reply reaches you), and message the agent `PASS` or the findings.
+  `Diff` file, and message the agent `PASS` with the reviewer's agent ID, or the findings. Its next
+  `needs review` carries `Last reviewed`, `Delta` and `Findings`: resume that same reviewer with `SendMessage`
+  (you spawned it and stay running, so its reply reaches you), sending the last reviewed head, the `Delta` file
+  and each earlier finding with its status.
 
 While they run, don't touch their files. Report the launch in a few lines.
 

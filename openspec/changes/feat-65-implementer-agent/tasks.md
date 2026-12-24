@@ -1,5 +1,5 @@
 ## 1. Card
-- [x] 1.1 Failing tests in `tests/implementer_agent_test.sh`: front matter keys, tool list, description routing, body size, review-before-push, same reviewer resumed, delta only, foreground CI wait, six hand-back lines, early hand-back triggers, never labels or merges, no headless protocol, the `reviewer.md` `## Re-review` section, the autobuild skill and the docs
+- [x] 1.1 Failing tests in `tests/implementer_agent_test.sh`: front matter keys, tool list, description routing, body size, review-before-push, fresh reviewer per round, delta only, foreground CI wait, six hand-back lines, early hand-back triggers, never labels or merges, no headless protocol, the `reviewer.md` `## Re-review` section, the autobuild skill and the docs
 - [x] 1.2 `claude/agents/implementer.md`
 - [x] 1.3 `claude/agents/reviewer.md`: `## Re-review` section with the delta rule and the `Notes` list
 

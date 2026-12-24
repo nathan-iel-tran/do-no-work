@@ -195,7 +195,7 @@ Read-only review subagent that ends with `VERDICT: PASS` or `VERDICT: BLOCK`.
 - Loads the repo CLAUDE.md and any matching `openspec/changes/<id>/`.
 - Reports real bugs, security issues, missing tests and clear rule violations, each with `file:line` and a failing scenario.
 - "Use the reviewer agent on `git diff origin/main`" returns findings and a verdict line.
-- Its `## Re-review` section is what makes a resumed review cheap: with earlier findings and the last reviewed head in the prompt it checks those and the delta only, a new finding on unchanged code blocks only if it is high, and lower ones go under `Notes` without changing the verdict.
+- Its `## Re-review` section applies when the prompt names the last reviewed head: it checks the earlier findings listed there and the delta only, a new finding outside the delta blocks only if it is high, a break the delta causes elsewhere counts as delta, and lower ones go under `Notes` without changing the verdict.
 - Edit `tools` or `model` in the front matter.
 
 </details>
@@ -218,7 +218,7 @@ Implements one task in its own worktree, has an independent reviewer pass the di
 - After the push it waits for CI in the foreground (`ci-wait`), fixes red, and reviews each fix before pushing it.
 - Hands back once, with six lines: `PR`, `Head`, `CI`, `Review`, `Tests`, `Open`. It hands back early only when blocked on the owner, when a hard rule would break, or after three failed rounds on one check.
 - Never labels or merges. The parent still runs a fresh final-head review, `review-pass` and the merge.
-- With no Agent tool it does not push: it hands back `needs review` with its diff file, and the parent, which spawned the reviewer and so receives its replies, runs it and resumes that same reviewer for later rounds.
+- With no Agent tool it does not push: it hands back `needs review` with its diff file, and the parent, which spawned the reviewer and so receives its replies, runs it and resumes that same reviewer for later rounds, sending the last reviewed head, the delta file and each earlier finding with its status.
 - For one GitHub issue on an unattended run use [`eng`](#eng).
 
 </details>

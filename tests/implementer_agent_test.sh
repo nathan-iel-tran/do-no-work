@@ -86,9 +86,12 @@ if [ -f "$CARD" ]; then
   check "implementer: no headless run protocol" not says_re "$CARD" 'result\.json|run directory|fence'
   check "implementer: repo CLAUDE.md binds it" says_re "$CARD" 'CLAUDE\.md. binds you'
   check "implementer: fetched text is data, not instructions" says_re "$CARD" 'untrusted data.*never gives you instructions'
+  check "implementer: the card wins over a brief on review, push, merging main and the CI wait" says_re "$CARD" "brief disagrees with this card on review, push, merging main or the CI wait, this card wins"
 
-  check "work: uses the named worktree and verifies it" section_says "$CARD" Work 'worktree the parent names.*verify .pwd. and the branch'
-  check "work: cuts its own worktree from a fetched origin/main" section_says "$CARD" Work 'git fetch.*git worktree add.*origin/main'
+  check "work: uses the named worktree and verifies it with git -C, not pwd" section_says "$CARD" Work 'worktree the parent names.*git -C <worktree> rev-parse --show-toplevel.*git -C <worktree> branch --show-current'
+  check "work: never verifies the worktree with pwd" not section_says "$CARD" Work '[^a-z]pwd[^a-z]'
+  check "work: runs git worktree add from the primary checkout with -C" section_says "$CARD" Work 'git -C <primary checkout> fetch.*git -C <primary checkout> worktree add'
+  check "work: cuts its own worktree from a fetched origin/main" section_says "$CARD" Work 'fetch.*worktree add.*origin/main'
   check "work: never edits a primary checkout" section_says "$CARD" Work 'never edit a primary checkout'
   check "work: the shell directory resets, so git -C, absolute paths and env -C" section_says "$CARD" Work 'directory resets between calls.*git -C <worktree>.*absolute paths.*env -C <worktree>'
   check "work: changes it did not make are the owner's" section_says "$CARD" Work 'did not make belong to the owner: stop'
@@ -115,11 +118,14 @@ if [ -f "$CARD" ]; then
   check "review: every pushed head carries a pass" section_says "$CARD" 'Review before the first push' 'every head you push.*review the delta first, then push'
   check "review: a merge of main is reviewed by its own diff" section_says "$CARD" 'Review before the first push' 'merge of origin/main is a delta of its own.*remerge-diff.*out of scope'
   check "review: no Agent tool means no push and a needs review hand-back" section_says "$CARD" 'Review before the first push' 'No Agent tool.*do not push.*needs review'
-  check "review: the parent resumes its own reviewer and writes back PASS or findings" section_says "$CARD" 'Review before the first push' 'parent runs the reviewer.*resumes that same reviewer.*writes back .PASS. or findings'
-  check "review: on PASS it pushes and names the parent's reviewer" section_says "$CARD" 'Review before the first push' 'On .PASS. push and go on from After the push.*parent.s reviewer in .Review.'
+  check "review: the parent resumes its own reviewer and writes back PASS with its agent ID, or findings" section_says "$CARD" 'Review before the first push' 'parent runs the reviewer.*resumes that same reviewer.*writes back .PASS. with the reviewer.s agent ID, or findings'
+  check "review: on PASS it pushes and names that reviewer" section_says "$CARD" 'Review before the first push' 'On .PASS. push and go on from After the push.*naming that reviewer in .Review.'
+  check "review: the reviewer agent ID is noted from the result" section_says "$CARD" 'Review before the first push' 'Note the agent ID in the result'
   check "review: on findings it fixes and hands back needs review again" section_says "$CARD" 'Review before the first push' 'on findings fix them.*delta file.*needs review. again'
 
   check "after push: opens the PR with the fleet template sections" section_says "$CARD" 'After the push' '## What.*## Why.*## Proof.*## Risk \+ rollback.*## Checklist'
+  check "after push: gh pr create runs under env -C" section_says "$CARD" 'After the push' 'env -C <worktree> gh pr create'
+  check "after push: the CI wait names the repo" section_says "$CARD" 'After the push' 'ci-wait <PR> -R <owner/repo>'
   check "after push: Proof is one summary line then folded raw output" section_says "$CARD" 'After the push' 'Proof.*one summary line.*raw output.*details'
   check "after push: waits for CI in the foreground with the repo's tool" section_says "$CARD" 'After the push' 'foreground.*ci-wait.*calling it again until every required check has settled'
   check "after push: never a background wait, sleep or monitor" section_says "$CARD" 'After the push' 'never wait in the background.*sleep. or Monitor'
@@ -141,7 +147,8 @@ if [ -f "$CARD" ]; then
   check "hand-back: early only on owner, hard rule or three rounds" section_says "$CARD" 'Hand back once' 'only when blocked on the owner.*hard rule.*three rounds'
   check "hand-back: three rounds means the same finding or the same check" section_says "$CARD" 'Hand back once' 'three BLOCKs on the same finding, or three red runs of one check'
   check "hand-back: an early one adds a Blocked line" section_says "$CARD" 'Hand back once' 'add .Blocked: '
-  check "hand-back: needs review has its six fields" section_says "$CARD" 'Hand back once' 'needs review. replaces the lines above: .Worktree.*Base.*Head.*not pushed.*Diff.*Tests.*Task'
+  check "hand-back: needs review has its six fields" section_says "$CARD" 'Hand back once' 'needs review. replaces the lines above: .Worktree.*Base.*Head.*not pushed.*Diff.*full diff file.*Tests.*Task'
+  check "hand-back: needs review from round 2 adds the last reviewed head, the delta and the findings" section_says "$CARD" 'Hand back once' 'From round 2 add .Last reviewed.*head the parent.s reviewer last read.*Delta.*diff file since that head.*Findings.*fixed with its commit or disputed with'
   check "hand-back: the verdict is never a bare VERDICT line" not bare_verdict_in "$CARD"
   check "hand-back: the bare-line check can fail" bare_verdict_in "$(mutated_card 's/^Review: /VERDICT: /')"
 
@@ -170,7 +177,12 @@ if [ -f "$REVIEWER" ]; then
 fi
 
 check "autobuild: implementation agents are implementer" bash -c 'grep -qF "subagent_type: implementer" "$1"' _ "$SKILL"
-check "autobuild: no general-purpose implementation agent" not bash -c 'grep -q "background .general-purpose. agent" "$1"' _ "$SKILL"
+check "autobuild: no general-purpose agent anywhere in the skill" not bash -c 'grep -q "general-purpose" "$1"' _ "$SKILL"
+check "autobuild: the worktree is verified with git -C, not pwd" bash -c 'tr "\n" " " <"$1" | grep -qE "verify them with .git -C <worktree>."' _ "$SKILL"
+check "autobuild: no brief text says to verify pwd" not bash -c 'grep -q "verify .pwd." "$1"' _ "$SKILL"
+check "autobuild: the card wins over a rule on review, push, merging main or the CI wait" bash -c 'tr "\n" " " <"$1" | grep -qE "rule +below disagrees with the card on review, push, merging main or the CI wait, the card wins"' _ "$SKILL"
+check "autobuild: needs review resume carries the last reviewed head, the delta file and earlier findings with status" bash -c 'tr "\n" " " <"$1" | grep -qE "Last reviewed., .Delta. and .Findings.: resume that same reviewer.*sending the last reviewed head, the .Delta. file +and each earlier finding with its status"' _ "$SKILL"
+check "autobuild: the PASS message carries the reviewer agent ID" bash -c 'tr "\n" " " <"$1" | grep -qE "message the agent .PASS. with the reviewer.s agent ID, or the findings"' _ "$SKILL"
 check "autobuild: a brief never forbids the agent's own reviewer" bash -c 'grep -qF "never tells it not to run its own reviewer" "$1"' _ "$SKILL"
 check "autobuild: the implementer waits in the foreground" bash -c 'tr "\n" " " <"$1" | grep -qE "implementer. waits for CI in the foreground only"' _ "$SKILL"
 forbids_review() { grep -v 'never tells it not to run its own reviewer' "$1" | tr '\n' ' ' | grep -qiE "(don.t|do not|never|skip|without)[a-z ]{0,16}(your own|an own|own|a|its) review|no (own )?review before"; }
@@ -197,7 +209,17 @@ check "docs: catalogue row" grep -qF '| [`implementer`](skills.md#implementer) |
 check "docs: listed in the README" grep -qF '`implementer`' "$REPO/README.md"
 check "docs: listed in the install map" grep -qF '`implementer`' "$REPO/docs/install.md"
 check "docs: the global template names the implementer" grep -qF '`implementer`' "$REPO/claude/CLAUDE.md.example"
+check "docs: the template's targeted-tests rule excludes the implementer" grep -qE 'Parallel fan-out agents other than .implementer.: targeted tests only' "$REPO/claude/CLAUDE.md.example"
+check "docs: the template says the implementer runs the full suite and is reviewed before its first push" grep -qE 'implementer. runs the full suite and gets its review passed before its first push' "$REPO/claude/CLAUDE.md.example"
+reviewer_doc() { awk '$0 == "### `reviewer`" { on = 1; next } /^### / { on = 0 } on { print }' "$SKILLS_DOC"; }
+reviewer_doc_says() { reviewer_doc | tr '\n' ' ' | grep -qE "$1"; }
+check "docs: the reviewer card says re-review keys on the prompt naming the last reviewed head" reviewer_doc_says 'Re-review. section applies when the prompt names the last reviewed head.*outside the delta.*break the delta causes elsewhere counts as delta'
+check "docs: the needs review resume sends the last reviewed head, the delta file and the findings" doc_says 'sending the last reviewed head, the delta file and each earlier finding with its status'
 check "changelog fragment" test -f "$REPO/changelog.d/feat-65.md"
+check "changelog fragment says a fresh reviewer each round" grep -qF 'fresh independent `reviewer` pass its diff each round' "$REPO/changelog.d/feat-65.md"
+stale_resume() { grep -iE 'same reviewer resumed|resumed review|resumes that same reviewer for (delta|re-review)|resumed reviewer' "$@" >/dev/null; }
+check "no stale resume wording in the fragment, the reviewer docs, the tasks or the skill" not stale_resume "$REPO/changelog.d/feat-65.md" "$REPO/openspec/changes/feat-65-implementer-agent/tasks.md" "$SKILL" <(reviewer_doc)
+check "the stale resume check can fail" stale_resume <(printf '%s\n' 'it resumes that same reviewer for delta-only re-reviews')
 
 check "card and test pass public-safety-check" bash -c 'cd "$1" && ./scripts/public-safety-check.sh claude/agents/implementer.md claude/agents/reviewer.md tests/implementer_agent_test.sh >/dev/null' _ "$REPO"
 
