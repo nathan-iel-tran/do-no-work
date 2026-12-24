@@ -235,7 +235,10 @@ reset
 runs_put "101 merge_group $SHA completed"
 jobs_put 101 "$UBU=success" "$MAC=success"
 rc=0
-TMPDIR="$TMP/no-such-dir" GITHUB_OUTPUT="$TMP/gho" "$DD" o/r "$SHA" ci.yml "$UBU" "$MAC" > "$TMP/out" 2> "$TMP/err" || rc=$?
+mkdir "$TMP/nomktemp"
+printf '#!/bin/bash\nexit 1\n' > "$TMP/nomktemp/mktemp"
+chmod +x "$TMP/nomktemp/mktemp"
+PATH="$TMP/nomktemp:$PATH" GITHUB_OUTPUT="$TMP/gho" "$DD" o/r "$SHA" ci.yml "$UBU" "$MAC" > "$TMP/out" 2> "$TMP/err" || rc=$?
 check "no temp directory: skip=false, exit 0, warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
 check "it did not call the API" '[ ! -f "$FAKE/calls.log" ]'
 mkdir "$TMP/nojq"
