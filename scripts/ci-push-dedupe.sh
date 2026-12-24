@@ -37,7 +37,8 @@ parse_args() {
   [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "bad repo: $REPO"
   [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "sha must be the full 40 hex characters"
   [[ "$WORKFLOW" =~ ^[A-Za-z0-9._-]+\.ya?ml$ ]] || die "bad workflow file: $WORKFLOW"
-  NAMES_JSON=$(printf '%s\n' "$@" | jq -R . | jq -s -c .) || die "cannot read the job names"
+  NAMES_JSON=$(printf '%s\n' "$@" | jq -R . | jq -s -c .) || cannot_verify "cannot read the job names (is jq installed?)"
+  NAME_COUNT=$(printf '%s' "$NAMES_JSON" | jq 'length') || cannot_verify "cannot count the job names"
 }
 
 fetch() {
@@ -45,28 +46,32 @@ fetch() {
 }
 
 list_run_ids() {
-  jq -r --arg sha "$SHA" '
-    if (.workflow_runs | type) != "array" then error("no workflow_runs list") else . end
+  jq -n -r --arg sha "$SHA" 'input
+    | if (.workflow_runs | type) != "array" then error("no workflow_runs list") else . end
     | .workflow_runs[]
     | select(.event == "merge_group" and .head_sha == $sha)
     | .id' "$WORK/runs.json" > "$WORK/ids" 2> "$WORK/err"
 }
 
-list_jobs_not_green() {
-  jq -r --argjson names "$NAMES_JSON" '
-    if (.jobs | type) != "array" then error("no jobs list") else . end
+judge_jobs() {
+  jq -n -r --argjson names "$NAMES_JSON" 'input
+    | if (.jobs | type) != "array" then error("no jobs list") else . end
     | .jobs as $jobs
     | $names[]
     | . as $n
     | [$jobs[] | select(.name == $n)] as $same
-    | select(([$same[] | select(.conclusion == "success")] | length) == 0)
-    | $n + " " + (if ($same | length) == 0 then "missing" else ($same[0].conclusion // $same[0].status // "unknown") end)
-  ' "$WORK/jobs.json" > "$WORK/bad" 2> "$WORK/err"
+    | if ([$same[] | select(.conclusion == "success")] | length) > 0 then "ok " + $n
+      else "bad " + $n + " " + (if ($same | length) == 0 then "missing" else ($same[0].conclusion // $same[0].status // "unknown") end) end
+  ' "$WORK/jobs.json" > "$WORK/verdict" 2> "$WORK/err"
+}
+
+all_named_jobs_green() {
+  [ "$(grep -c '^ok ' "$WORK/verdict" || true)" -eq "$NAME_COUNT" ] && ! grep -q '^bad ' "$WORK/verdict"
 }
 
 main() {
   parse_args "$@"
-  WORK=$(mktemp -d) || die "cannot make a temp directory"
+  WORK=$(mktemp -d) || cannot_verify "cannot make a temp directory"
   trap 'rm -rf "$WORK"' EXIT
   local id bad notes=""
   fetch "repos/$REPO/actions/workflows/$WORKFLOW/runs?event=merge_group&head_sha=$SHA&per_page=100" "$WORK/runs.json"
@@ -75,12 +80,12 @@ main() {
   while read -r id; do
     [[ "$id" =~ ^[0-9]+$ ]] || cannot_verify "run id is not a number: $id"
     fetch "repos/$REPO/actions/runs/$id/jobs?per_page=100" "$WORK/jobs.json"
-    list_jobs_not_green || cannot_verify "unreadable jobs list: $(one_line "$WORK/err")"
-    if [ ! -s "$WORK/bad" ]; then
+    judge_jobs || cannot_verify "unreadable jobs list: $(one_line "$WORK/err")"
+    if all_named_jobs_green; then
       echo "::notice title=push dedupe::the tests are skipped: merge_group run $id passed them on this commit" >&2
       decide true "merge_group run $id of $WORKFLOW passed $(printf '%s' "$NAMES_JSON" | jq -r 'join(", ")') on $SHA"
     fi
-    bad=$(tr '\n' ',' < "$WORK/bad")
+    bad=$(sed -n 's/^bad //p' "$WORK/verdict" | tr '\n' ',')
     notes="$notes${notes:+; }run $id: ${bad%,}"
   done < "$WORK/ids"
   decide false "no merge_group run passed every named job ($notes)"

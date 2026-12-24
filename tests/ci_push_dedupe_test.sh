@@ -201,6 +201,50 @@ runs_put "101 merge_group $SHA completed"
 echo '{"jobs":[{"name":"test (ubuntu-latest)","conclusion":"success"},"x"]}' > "$FAKE/jobs-101.json"
 run
 check "jobs output with an unexpected element: skip=false" '[ "$(skip)" = false ]'
+reset
+: > "$FAKE/runs.json"
+run
+check "runs output is empty: skip=false with a warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
+reset
+printf ' \n\n' > "$FAKE/runs.json"
+run
+check "runs output is only whitespace: skip=false with a warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
+reset
+runs_put "101 merge_group $SHA completed"
+: > "$FAKE/jobs-101.json"
+run
+check "jobs output is empty: skip=false with a warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
+reset
+runs_put "101 merge_group $SHA completed"
+printf ' \n\n' > "$FAKE/jobs-101.json"
+run
+check "jobs output is only whitespace: skip=false with a warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
+reset
+runs_put "101 merge_group $SHA completed"
+printf '%s\n' '{"jobs":[]}' > "$FAKE/jobs-101.json"
+run
+check "jobs list is empty: skip=false, no named job is green" '[ "$(skip)" = false ] && reason | grep -q missing'
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$UBU=success"
+run
+check "the same name twice does not stand in for the other name" '[ "$(skip)" = false ]'
+
+echo "-- the check cannot be made"
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success"
+rc=0
+TMPDIR="$TMP/no-such-dir" GITHUB_OUTPUT="$TMP/gho" "$DD" o/r "$SHA" ci.yml "$UBU" "$MAC" > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "no temp directory: skip=false, exit 0, warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
+check "it did not call the API" '[ ! -f "$FAKE/calls.log" ]'
+mkdir "$TMP/nojq"
+for tool in mktemp grep sed tr cat; do ln -s "$(command -v "$tool")" "$TMP/nojq/$tool"; done
+ln -s "$TMP/bin/gh" "$TMP/nojq/gh"
+rc=0
+PATH="$TMP/nojq" GITHUB_OUTPUT="$TMP/gho" /bin/bash "$DD" o/r "$SHA" ci.yml "$UBU" "$MAC" > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "jq is not installed: skip=false, exit 0, warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
+check "it did not call the API either" '[ ! -f "$FAKE/calls.log" ]'
 
 echo "-- arguments"
 reset
