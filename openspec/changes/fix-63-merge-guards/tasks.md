@@ -10,6 +10,14 @@
 - [x] 2.3 `bin/review-pass`: head line, agent id, status description
 - [x] 2.4 `claude/hooks/post-pr-create.sh` and `claude/agents/reviewer.md`
 
+## 2b. Review round 1 findings
+- [x] 2b.1 Endpoint normalisation: `#fragment`, scheme case, percent-encoding, dot segments, repeated slashes (tests first in `tests/merge_routes_test.sh`)
+- [x] 2b.2 Unreadable query: quote-aware shell-expansion test over the whole segment, no `query` field asks
+- [x] 2b.3 CI-bot allow needs the head pin too; `post-pr-create` CI hint carries `--match-head-commit <head>`
+- [x] 2b.4 `Merge gate` MODIFIED; supersession of `feat-59-sha-bound-review` and archive order in design.md
+- [x] 2b.5 Claims about `review-pass` reworded (unedited file, unverified id); the workflow-rewrite trust is stated, not claimed closed
+- [x] 2b.6 `docs/diagrams/guardrails*` gate wording
+
 ## 3. Docs
 - [x] 3.1 `docs/hooks.md` (autonomy-gate, gate-self-merge, post-pr-create), `docs/scripts.md` (`review-pass`), `docs/operations.md` (merge section), `docs/REFERENCE.md`
 - [x] 3.2 `changelog.d/fix-63.md`

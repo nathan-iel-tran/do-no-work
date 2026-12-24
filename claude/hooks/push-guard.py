@@ -7,7 +7,8 @@ or other protected-branch bypass) | PUSH | MERGE (only with --less) | ASK (canno
 Fails closed: any internal error is reported as ASK.
 Known limits: shell variables as command words, remote.<n>.push config, ssh/remote shells.
 """
-import json, os, re, shlex, sys
+import json, os, posixpath, re, shlex, sys
+from urllib.parse import unquote
 
 PROT = {"main", "master"}
 RE_ENV = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
@@ -24,18 +25,40 @@ API_PAT = [re.compile(p) for p in (r"/merges$", r"/pulls/[^/]+/merge$", r"/pulls
                                    r"/branches/[^/]+/(rename|merge)", r"/protection|/rulesets")]
 GQL_DENY = re.compile(r"mergePullRequest|mergeBranch|enablePullRequestAutoMerge|enqueuePullRequest")
 GQL_ASK = re.compile(r"createCommitOnBranch|updateRef|deleteRef")
-GQL_OPAQUE = re.compile(r"\$\(|\$\{|`|(^|\s)query=\$")
 GQL_EP = re.compile(r"(api/)?graphql")
+EXPANSION_NEXT = re.compile(r"[\w{('\"@*#?!$-]")
 
 
 def norm_ep(ep):
-    return re.sub(r"^https?://[^/]+/", "", ep.strip()).split("?", 1)[0].strip("/").lower()
+    ep = re.sub(r"^https?://[^/]*/?", "", ep.strip(), flags=re.I)
+    ep = unquote(re.split(r"[?#]", ep, maxsplit=1)[0]).lstrip("/")
+    return posixpath.normpath(ep).lower() if ep else ""
+
+
+def shell_expansion(raw):
+    quote, i = None, 0
+    while i < len(raw):
+        c = raw[i]
+        if quote == "'":
+            quote = None if c == "'" else quote
+        elif c == "\\":
+            i += 1
+        elif c == "'" and quote is None:
+            quote = "'"
+        elif c == '"':
+            quote = None if quote == '"' else '"'
+        elif c == "`":
+            return True
+        elif c == "$" and (i + 1 == len(raw) or EXPANSION_NEXT.match(raw[i + 1])):
+            return True
+        i += 1
+    return False
 CUR = "__CUR__"
 
 
 class Ctx:
     def __init__(self, cwd, less):
-        self.cwd, self.less, self.found = cwd, less, []
+        self.cwd, self.less, self.found, self.raw = cwd, less, [], ""
 
     def add(self, kind, why):
         self.found.append((kind, why.replace('"', "'").replace("\\", "/")))
@@ -87,7 +110,9 @@ def scan(cmd, ctx, depth):
             scan(inner, ctx, depth + 1)
     for seg in split_segments(cmd):
         words = [w for w in shlex.split(seg) if not re.match(r"^\d*[<>]+&?\d*$", w)]
+        outer, ctx.raw = ctx.raw, seg
         handle(words, ctx, depth)
+        ctx.raw = outer
 
 
 def strip_wrap(b, rest):
@@ -352,8 +377,8 @@ def do_gh(args, env, ctx, depth):
             ctx.add("MAIN", "gh api graphql merge mutation bypasses REVIEWED/CI gate")
         elif ask:
             ctx.add("ASK", "gh api graphql ref/commit mutation")
-        elif inp or GQL_OPAQUE.search(text) or any(v.startswith("@") for v in fields.values()):
-            ctx.add("ASK", "gh api graphql query the hook cannot read (--input, @file or a shell expansion) could hold a merge mutation")
+        elif inp or shell_expansion(ctx.raw) or not fields.get("query") or any(v.startswith("@") for v in fields.values()):
+            ctx.add("ASK", "gh api graphql query the hook cannot read (--input, @file, no query field or a shell expansion) could hold a merge mutation")
         if ctx.less and (deny or ask):
             ctx.add("MERGE", "gh api graphql mutation")
         return

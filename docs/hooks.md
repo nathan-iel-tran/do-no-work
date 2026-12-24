@@ -87,8 +87,8 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 | Write to `~/.claude/hooks/` or this repo's `claude/hooks/` | ask |
 | `gh api` write to a `statuses/` path (`-f`, `-F`, `-X`, `--input`), only when nothing above denies | ask (rule `status-write`) |
 | Push or merge to `main`/`master`, including `git update-ref` | deny at every level |
-| A merge by another route than `gh pr merge`: `gh api graphql` naming `mergePullRequest`, `mergeBranch`, `enablePullRequestAutoMerge` or `enqueuePullRequest`, or a mutating `gh api` call to `pulls/<n>/merge`, `merges` or `pulls/<n>/update-branch` (the endpoint is read without scheme, host, query string and trailing slash) | deny at every level |
-| `gh api graphql` with a query the hook cannot read: `--input`, a `-f`/`-F` value starting `@`, `$(`, `${`, a backtick, or `query=$...` | ask |
+| A merge by another route than `gh pr merge`: `gh api graphql` naming `mergePullRequest`, `mergeBranch`, `enablePullRequestAutoMerge` or `enqueuePullRequest`, or a mutating `gh api` call to `pulls/<n>/merge`, `merges` or `pulls/<n>/update-branch` (the endpoint is read without scheme in any case, host, `?query`, `#fragment`, percent-encoding, repeated or trailing slashes and `.` or `..` segments) | deny at every level |
+| `gh api graphql` with a query the hook cannot read: `--input`, a `-f`/`-F` value starting `@`, no `query` field, or any shell expansion in the command (unquoted or double-quoted `$name`, `${`, `$(`, `$'`, a backtick; `$` inside single quotes or escaped is a GraphQL variable and is left alone) | ask |
 | Git hook bypass: `--no-verify` and its abbreviations, `commit -n`, `core.hooksPath` by any spelling, `SKIP=`/`HUSKY=` before a git command | deny at every level |
 | Any push or merge while the dial is `less` | deny |
 | Missing `jq` or `python3` | ask |
@@ -137,22 +137,24 @@ Lets `gh pr merge` through only when the PR has `REVIEWED`, every check is green
 - Allows only when `REVIEWED` is present, there is at least one check, and none failed or are pending. Everything else asks.
 - A `cancelled` check is ignored only when a later run (higher run id from the details URL) of the same workflow name lists every job `success` or `skipped` and `gh api repos/<repo>/actions/runs/<id>` confirms it is `completed` with conclusion `success`, the same `workflow_id` as the cancelled check's run and `head_sha` equal to the PR head (the rollup omits jobs not yet created, and workflow names are not unique). The API is called only when a cancelled check exists; any failure keeps the check failing. This covers a PR body edit that restarts `claude-review` and cancels the old run, whose job names a renamed matrix job never replaces. A cancelled check with no such run, no workflow name or no run id still asks; `failure`, `timed_out`, `action_required` and pending always ask.
 - In every repo, once labels and checks pass, it reads who applied the newest `REVIEWED` label event (`gh api repos/<repo>/issues/<n>/events`). The owner's login cannot be told from a session's `gh`, so the label alone proves nothing unless CI applied it.
-  - `github-actions[bot]` (type `Bot`), on a PR without `needs-human`, with the event created at or after the earliest check start on the head: allow. The bot's label from before the head moved, and a bot label on a `needs-human` PR, fall to the next rule.
-  - Your own login, or the bot as above: the PR is named by a literal number; the merge segment has exactly one `--match-head-commit <full head sha>` and no `--auto`; and the newest `independent-review` status on the head is `success`, was created by the user `gh api user` returns (a bot or app never counts), and its description is `independent reviewer PASS on <first 12 of the head> by <reviewer id>`. Without those it asks.
+  - Every allow needs the merge pinned: the PR is named by a literal number, and the merge segment has exactly one `--match-head-commit <full head sha>` and no `--auto`. The decision is made before the command runs, so an unpinned merge (or one chained after a `git push`) could land a commit nobody reviewed.
+  - `github-actions[bot]` (type `Bot`), on a PR without `needs-human`, with the event created at or after the earliest check start on the head, and the merge pinned: allow. The bot's label from before the head moved, and a bot label on a `needs-human` PR, fall to the next rule.
+  - Your own login, or the bot as above: the pin, and the newest `independent-review` status on the head is `success`, was created by the user `gh api user` returns (a bot or app never counts), and its description is `independent reviewer PASS on <first 12 of the head> by <reviewer id>`. Without those it asks.
   - Any other actor, no `REVIEWED` label event, a newest event that is an unlabel, or a failed or unreadable events call: ask.
   - It reads history, not the labels now on the PR, so removing `needs-human` and adding `REVIEWED` yourself gains nothing.
   - A red check always asks. `-R` is read from the `gh pr merge` segment only. `gh pr -R o/r merge 5` (flags before `merge`) is gated like `gh pr merge`. [`review-pass`](scripts.md#review-pass) posts the status. A PR the owner labels by hand (a fork or Dependabot PR, which `claude-review` skips) asks in a session unless `review-pass` ran: merge it yourself or approve the prompt.
-  - It does not prove the CI bot is `claude-review`: any workflow in the repo using `GITHUB_TOKEN` writes the same actor.
+  - It does not prove the CI bot is `claude-review`: any workflow in the repo using `GITHUB_TOKEN` writes the same actor. A PR that rewrites its own review workflow can remove `needs-human` and label itself `REVIEWED` as the bot, and the gate allows that (the pin is still required). That trust is not closed here.
 - The script also exits early for other commands. It ignores `gh pr merge` that only appears inside a data heredoc body.
 - It does not check the merge method. Squash comes from the review prompt and repo settings.
 - No env vars. Needs `gh` and `jq`.
 
 | Command | Result |
 |---|---|
-| `gh pr merge 12 -R owner/repo --squash` with `REVIEWED` and green checks | allow |
+| `gh pr merge 12 -R owner/repo --squash --match-head-commit <head>` with `REVIEWED` applied by CI after the head's checks started, and green checks | allow |
+| The same without the pin, with another sha, with `--auto`, or after a `git push` in the same command | ask |
 | Red check, no label, or no checks at all | ask |
 | A second `gh pr merge` in the same command | ask |
-| `cd ~/Github/x && gh pr merge 12 --squash` (no `-R`), reviewed and green | allow; repo read from `x`'s GitHub `origin` |
+| `cd ~/Github/x && gh pr merge 12 --squash --match-head-commit <head>` (no `-R`), reviewed and green | allow; repo read from `x`'s GitHub `origin` |
 | Two `cd`s or a `pushd` before the merge without `-R`, or a directory with no GitHub `origin` | ask |
 | A shell variable instead of a literal PR number | ask |
 

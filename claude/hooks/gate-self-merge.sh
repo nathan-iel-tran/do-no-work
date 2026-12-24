@@ -83,14 +83,19 @@ newest_reviewed_event() {
   printf '%s' "$events" | jq -s -c 'add // [] | map(select((.event == "labeled" or .event == "unlabeled") and ((.label.name // "") | ascii_downcase) == "reviewed")) | last | select(.event == "labeled") | {login: (.actor.login // ""), type: (.actor.type // ""), at: (.created_at // "")}'
 }
 label_after_head_checks() { printf '%s' "$rawchecks" | jq -e --arg at "$1" '[.[].t | select(. != "")] | min | . != null and $at >= .' >/dev/null 2>&1; }
-head_bound_review_ok() {
+pinned_to_head() {
   [ "$ref_used" = 0 ] || return 1
-  local head status
+  local head
   head=$(printf '%s' "$data" | jq -r '.headRefOid // empty') || return 1
   [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
   printf '%s' "$seg" | grep -Eq -- '(^|[[:space:]])--auto([[:space:]=]|$)' && return 1
   [ "$(printf '%s' "$seg" | grep -oE -- '--match-head-commit' | wc -l)" -eq 1 ] || return 1
-  printf '%s' "$seg" | grep -Eq -- "--match-head-commit[[:space:]=]+$head([[:space:]]|\$)" || return 1
+  printf '%s' "$seg" | grep -Eq -- "--match-head-commit[[:space:]=]+$head([[:space:]]|\$)"
+}
+head_bound_review_ok() {
+  pinned_to_head || return 1
+  local head status
+  head=$(printf '%s' "$data" | jq -r '.headRefOid // empty') || return 1
   [ -n "$me" ] || me=$(me_login) || return 1
   [ -n "$me" ] || return 1
   status=$(gh api "repos/$repo/commits/$head/statuses?per_page=100" 2>/dev/null) || return 1
@@ -111,6 +116,7 @@ if [ "$actor_login" = "$CI_BOT" ] && [ "$actor_type" = Bot ]; then
   if [ "$needs_human" = 1 ]; then
     why="the PR carries needs-human"
   elif label_after_head_checks "$actor_at"; then
+    pinned_to_head || decision ask "PR #$num: REVIEWED came from CI, but the merge must pin the head: add --match-head-commit <head> (the full sha of gh pr view $num --json headRefOid -q .headRefOid), exactly once, with no --auto" no-head-pin
     decision allow "PR #$num REVIEWED + CI green"
   else
     why="the label is older than the head's checks"

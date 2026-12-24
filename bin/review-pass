@@ -6,8 +6,8 @@
 # Posts the verdict file as a PR comment and a success commit status `independent-review` on <sha>.
 # Refuses unless the file's last VERDICT line is PASS, its last `Reviewed head: <sha>` line names <sha>,
 # and <sha> is the PR's current head. The reviewer agent id and the head go into the comment and the
-# status description. That records who is accountable; it does not prove a reviewer ran, because the id
-# and the head line are text the caller supplies.
+# status description. The id is an unverified label and the head line is editable text: this stops an
+# unedited verdict file being reused on a later head, and it does not prove a reviewer ran.
 # Never posts a failure: a missing status means unreviewed. Exit 1 refused, 2 usage or gh error.
 set -uo pipefail
 
