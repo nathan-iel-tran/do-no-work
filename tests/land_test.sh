@@ -169,7 +169,7 @@ files '[{"filename":"lib/team-sandbox.sh"}]'
 run check o/r 7
 code "sandbox script by name: owner merge" 4
 
-for p in sandbox/policy.json claude/sandbox/run.sh pkg/.claude/hooks/pre.sh tools/.githooks/pre-push web/.husky/pre-commit; do
+for p in sandbox/policy.json claude/sandbox/run.sh pkg/.claude/hooks/pre.sh tools/.githooks/pre-push web/.husky/pre-commit .claude/hooks/pre.sh .githooks/pre-push .husky/pre-commit; do
   reset
   files "[{\"filename\":\"$p\"}]"
   run check o/r 7
