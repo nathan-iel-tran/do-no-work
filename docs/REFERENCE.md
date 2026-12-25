@@ -21,8 +21,8 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 
 | Hook | Purpose |
 |---|---|
-| [`autonomy-gate`](hooks.md#autonomy-gate) | Deny push/merge to `main`, git hook bypasses and dial writes; ask before hook writes |
-| [`gate-self-merge`](hooks.md#gate-self-merge) | Allow a merge only with `REVIEWED` and green checks |
+| [`autonomy-gate`](hooks.md#autonomy-gate) | Deny push/merge to `main`, merges by GraphQL or REST, git hook bypasses and dial writes; ask before hook writes |
+| [`gate-self-merge`](hooks.md#gate-self-merge) | Allow a merge only with green checks and a `REVIEWED` that CI applied for this head or an independent review backs |
 | [`block-secrets`](hooks.md#block-secrets) | Deny a literal credential in any tool input |
 | [`openspec-autonomy`](hooks.md#openspec-autonomy) | Skip prompts for reversible commands in OpenSpec repos |
 | [`protect-lint-config`](hooks.md#protect-lint-config) | Ask before lint, format or type-check config changes |
@@ -94,7 +94,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`dnw-doctor`](scripts.md#dnw-doctor) | Read-only drift check of the live install |
 | [`dnw-guard-stats`](scripts.md#dnw-guard-stats) | Count guard deny/ask decisions by hook and rule |
 | [`dnw-apply`](scripts.md#dnw-apply) | Install merged main; alert on guard changes |
-| [`review-pass`](scripts.md#review-pass) | Post an independent reviewer PASS as a head-bound commit status |
+| [`review-pass`](scripts.md#review-pass) | Post an independent reviewer PASS, naming the head and the reviewer id, as a head-bound commit status |
 | [`ci-wait`](scripts.md#ci-wait) | Block until a PR's checks finish |
 | [`pr-wait-merged`](scripts.md#pr-wait-merged) | Wait until a queued PR is merged, or report it dequeued |
 | [`pr-size`](scripts.md#pr-size) | Count a PR's changed lines against the 500-line code and 1000-line test limits |

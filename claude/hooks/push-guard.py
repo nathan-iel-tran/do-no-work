@@ -7,7 +7,8 @@ or other protected-branch bypass) | PUSH | MERGE (only with --less) | ASK (canno
 Fails closed: any internal error is reported as ASK.
 Known limits: shell variables as command words, remote.<n>.push config, ssh/remote shells.
 """
-import json, os, re, shlex, sys
+import json, os, posixpath, re, shlex, sys
+from urllib.parse import unquote
 
 PROT = {"main", "master"}
 RE_ENV = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\+?=")
@@ -22,14 +23,111 @@ KNOWN = set("add am archive bisect blame branch bundle checkout cherry-pick clea
 CUR_SUBST = re.compile(r"\$\(\s*git\s+(branch\s+--show-current|rev-parse\s+--abbrev-ref\s+HEAD)\s*\)")
 API_PAT = [re.compile(p) for p in (r"/merges$", r"/pulls/[^/]+/merge$", r"/pulls/[^/]+/update-branch$",
                                    r"/branches/[^/]+/(rename|merge)", r"/protection|/rulesets")]
-GQL_DENY = re.compile(r"mergePullRequest|mergeBranch|enablePullRequestAutoMerge")
+GQL_DENY = re.compile(r"mergePullRequest|mergeBranch|enablePullRequestAutoMerge|enqueuePullRequest")
 GQL_ASK = re.compile(r"createCommitOnBranch|updateRef|deleteRef")
+GQL_EP = re.compile(r"(api/)?graphql")
+EXPANSION_NEXT = re.compile(r"[\w{('\"@*#?!$-]")
+
+
+def norm_ep(ep):
+    ep = re.sub(r"^https?://[^/]*/?", "", ep.strip(), flags=re.I)
+    ep = unquote(re.split(r"[?#]", ep, maxsplit=1)[0]).lstrip("/")
+    return posixpath.normpath("/" + ep)[1:].lower()
+
+
+def shell_chars(raw):
+    quote, i = None, 0
+    while i < len(raw):
+        c = raw[i]
+        if quote == "'":
+            quote = None if c == "'" else quote
+        elif c == "\\":
+            i += 1
+        elif c == "'" and quote is None:
+            quote = "'"
+        elif c == '"':
+            quote = None if quote == '"' else '"'
+        else:
+            yield i, c, quote
+        i += 1
+
+
+def shell_expansion(raw):
+    for i, c, quote in shell_chars(raw):
+        if c == "`" or (quote is None and c in "{*?["):
+            return True
+        if c == "$" and (i + 1 == len(raw) or EXPANSION_NEXT.match(raw[i + 1])):
+            return True
+    return False
+
+
+def skip_word(s, i):
+    quote = None
+    while i < len(s):
+        c = s[i]
+        if quote:
+            if c == "\\" and quote == '"' and i + 1 < len(s):
+                i += 1
+            elif c == quote:
+                quote = None
+        elif c == "\\" and i + 1 < len(s):
+            i += 1
+        elif c in "'\"":
+            quote = c
+        elif c.isspace():
+            break
+        i += 1
+    return i
+
+
+def strip_redirects(seg):
+    out, quote, i = [], None, 0
+    while i < len(seg):
+        c = seg[i]
+        if quote:
+            out.append(c)
+            if c == "\\" and quote == '"' and i + 1 < len(seg):
+                out.append(seg[i + 1]); i += 1
+            elif c == quote:
+                quote = None
+        elif c == "\\" and i + 1 < len(seg):
+            out.append(c + seg[i + 1]); i += 1
+        elif c in "'\"":
+            quote = c; out.append(c)
+        elif c == "#" and (not out or out[-1].isspace()):
+            break
+        elif c == "&" and seg[i + 1:i + 2] == ">":
+            i += 1
+            continue
+        elif c in "<>":
+            k = len(out)
+            while k and out[k - 1].isdigit():
+                k -= 1
+            if k == 0 or out[k - 1].isspace():
+                del out[k:]
+            j = i
+            while j < len(seg) and seg[j] in "<>":
+                j += 1
+            if seg[i:j] == "<<" and seg[j:j + 1] == "-":
+                j += 1
+            if seg[j:j + 1] == "&":
+                j += 1
+            while j < len(seg) and seg[j].isspace():
+                j += 1
+            i = skip_word(seg, j)
+            continue
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
 CUR = "__CUR__"
 
 
 class Ctx:
     def __init__(self, cwd, less):
-        self.cwd, self.less, self.found = cwd, less, []
+        self.cwd, self.less, self.found, self.raw, self.cut = cwd, less, [], "", ""
 
     def add(self, kind, why):
         self.found.append((kind, why.replace('"', "'").replace("\\", "/")))
@@ -48,7 +146,7 @@ def git_out(cwd, gitdir, *a):
 
 
 def split_segments(s):
-    segs, cur, q, i = [], [], None, 0
+    segs, cur, q, i, op = [], [], None, 0, -2
     while i < len(s):
         c = s[i]
         if q:
@@ -61,15 +159,19 @@ def split_segments(s):
             cur.append(c); cur.append(s[i + 1]); i += 1
         elif c in "'\"":
             q = c; cur.append(c)
+        elif c == "&" and (op == i - 1 or s[i + 1:i + 2] == ">"):
+            cur.append(c)
         elif c in ";&|()\n`":
-            segs.append("".join(cur)); cur = []
+            segs.append(("".join(cur), c)); cur = []
         else:
             cur.append(c)
+            if c in "<>":
+                op = i
         i += 1
     if q:
         raise ValueError("unterminated quote")
-    segs.append("".join(cur))
-    return [x for x in segs if x.strip()]
+    segs.append(("".join(cur), ""))
+    return [x for x in segs if x[0].strip()]
 
 
 def scan(cmd, ctx, depth):
@@ -79,9 +181,11 @@ def scan(cmd, ctx, depth):
     for inner in re.findall(r"\$\(([^()]*)\)", cmd) + re.findall(r"`([^`]*)`", cmd):
         if depth < 6 and inner.strip() and inner != cmd:
             scan(inner, ctx, depth + 1)
-    for seg in split_segments(cmd):
-        words = [w for w in shlex.split(seg) if not re.match(r"^\d*[<>]+&?\d*$", w)]
+    for seg, cut in split_segments(cmd):
+        words = shlex.split(strip_redirects(seg))
+        outer, ctx.raw, ctx.cut = (ctx.raw, ctx.cut), seg, cut
         handle(words, ctx, depth)
+        ctx.raw, ctx.cut = outer
 
 
 def strip_wrap(b, rest):
@@ -313,7 +417,13 @@ def gh_parse(args):
             def nxt():
                 return val if eq else (args[i + 1] if i + 1 < len(args) else "")
             used = 0 if eq else 1
-            if name in ("-X", "--method"): method = nxt(); i += used
+            cluster = re.match(r"-[ih]+([XfF])(.*)$", t)
+            if cluster:
+                v = cluster.group(2) or (args[i + 1] if i + 1 < len(args) else "")
+                i += 0 if cluster.group(2) else 1
+                if cluster.group(1) == "X": method = v
+                else: fields[v.partition("=")[0]] = v.partition("=")[2]
+            elif name in ("-X", "--method"): method = nxt(); i += used
             elif name in ("-f", "-F", "--field", "--raw-field"):
                 k, _, v = nxt().partition("="); fields[k] = v; i += used
             elif name == "--input": inp = True; i += used
@@ -337,15 +447,20 @@ def do_gh(args, env, ctx, depth):
         return
     if not pos or pos[0] != "api":
         return
-    ep = (pos[1] if len(pos) > 1 else "").lstrip("/").lower()
+    if len(pos) != 2 or ctx.cut == "`" or ctx.raw.rstrip().endswith("$") or (re.search(r"[*?\[]", pos[1]) and "=" not in pos[1]):
+        ctx.add("ASK", "gh api call the hook cannot read (a command substitution, a glob, no endpoint or words it cannot place) could be a merge route")
+    ep = norm_ep(pos[1] if len(pos) > 1 else "")
     mut = (method.upper() != "GET") if method else bool(fields or inp)
-    if ep == "graphql":
+    if GQL_EP.fullmatch(ep):
         text = " ".join(args)
-        if GQL_DENY.search(text):
+        deny, ask = GQL_DENY.search(text), GQL_ASK.search(text)
+        if deny:
             ctx.add("MAIN", "gh api graphql merge mutation bypasses REVIEWED/CI gate")
-        elif GQL_ASK.search(text):
+        elif ask:
             ctx.add("ASK", "gh api graphql ref/commit mutation")
-        if ctx.less and (GQL_DENY.search(text) or GQL_ASK.search(text)):
+        elif inp or shell_expansion(ctx.raw) or not fields.get("query") or any(v.startswith("@") for v in fields.values()):
+            ctx.add("ASK", "gh api graphql query the hook cannot read (--input, @file, no query field or a shell expansion) could hold a merge mutation")
+        if ctx.less and (deny or ask):
             ctx.add("MERGE", "gh api graphql mutation")
         return
     if ctx.less and ("merge" in ep or (mut and re.search(r"/(contents|git/refs)", ep))):
@@ -353,6 +468,8 @@ def do_gh(args, env, ctx, depth):
     if not mut:
         return
     if "$" in ep:
+        if any(p.search(re.sub(r"\$(\{[^}]*\}|\w+)", "x", ep)) for p in API_PAT):
+            ctx.add("MAIN", f"gh api {ep}: merge/protection write bypasses REVIEWED/CI gate")
         ctx.add("ASK", "gh api mutating call with variable endpoint"); return
     if any(p.search(ep) for p in API_PAT):
         ctx.add("MAIN", f"gh api {ep}: merge/protection write bypasses REVIEWED/CI gate")

@@ -218,12 +218,15 @@ out="$(prc "$tmp/ci")"
 ctx_has "ci: names claude-review" "$out" 'claude-review'
 ctx_has "ci: watch command with PR number" "$out" 'gh pr checks 42 --watch --interval 20'
 ctx_has "ci: merge command" "$out" 'gh pr merge 42 --squash --delete-branch'
+ctx_has "ci: merge pins the head" "$out" 'gh pr merge 42 --squash --delete-branch --match-head-commit <head>'
 ctx_has "ci: forbids adding REVIEWED to a PR without needs-human" "$out" 'ever add REVIEWED yourself to a PR without the needs-human label'
 ctx_has "ci: needs-human takes the independent-review path" "$out" 'needs-human label, spawn one independent reviewer'
 ctx_lacks "ci: needs-human no longer stops for the user" "$out" 'a human merges it'
 label_after_pass "ci" "$out"
 ctx_has "ci: needs-human label command present" "$out" 'gh pr edit 42 --add-label REVIEWED'
-ctx_has "ci: needs-human posts the review status first" "$out" 'review-pass <owner/repo> 42 <head> <verdict-file>'
+ctx_has "ci: needs-human posts the review status first, with the reviewer id" "$out" 'review-pass <owner/repo> 42 <head> <verdict-file> <reviewer-agent-id>'
+ctx_lacks "ci: review-pass is for every repo, not only do-no-work" "$out" 'in do-no-work'
+ctx_has "ci: the verdict file names the reviewed head" "$out" 'Reviewed head: <head>'
 out="$(prc "$tmp/noci")"
 ctx_has "no ci: spawn reviewer" "$out" 'reviewer'
 ctx_lacks "no ci: no longer leaves merge to user" "$out" 'to the user'
@@ -232,7 +235,9 @@ ctx_has "no ci: label is its own call" "$out" 'gh pr edit 42 --add-label REVIEWE
 ctx_has "no ci: merge pins the head" "$out" 'gh pr merge 42 --squash --match-head-commit <head>'
 ctx_has "no ci: never red, pending or blocked" "$out" 'Never merge red, pending or BLOCKed'
 ctx_has "no ci: agents never label or merge" "$out" 'Implementation agents never label or merge'
-ctx_has "no ci: do-no-work posts the review status first" "$out" 'review-pass <owner/repo> 42 <head> <verdict-file>'
+ctx_has "no ci: posts the review status first, with the reviewer id" "$out" 'review-pass <owner/repo> 42 <head> <verdict-file> <reviewer-agent-id>'
+ctx_lacks "no ci: review-pass is for every repo, not only do-no-work" "$out" 'in do-no-work'
+ctx_has "no ci: the verdict file names the reviewed head" "$out" 'Reviewed head: <head>'
 label_after_pass "no ci" "$out"
 prc_raw() {
   jq -n --arg d "$tmp/ci" --arg c "$1" --arg o "$2" '{cwd:$d,tool_input:{command:$c},tool_response:{stdout:$o}}' |
@@ -288,7 +293,8 @@ out="$(prc_remote "$tmp/plain-none" "$tmp/remote/.github/workflows" 1)"
 ctx_has "remote unreadable: review path unknown" "$out" 'review path is unknown'
 ctx_lacks "remote unreadable: not claimed as no CI review" "$out" 'no CI review'
 ctx_has "remote unreadable: CI path forbids self-label" "$out" 'never add REVIEWED yourself to a PR without the needs-human label'
-ctx_has "remote unreadable: posts the review status first" "$out" 'review-pass <owner/repo> 29 <head> <verdict-file>'
+ctx_has "remote unreadable: posts the review status first, with the reviewer id" "$out" 'review-pass <owner/repo> 29 <head> <verdict-file> <reviewer-agent-id>'
+ctx_lacks "remote unreadable: review-pass is for every repo" "$out" 'in do-no-work'
 ctx_has "remote unreadable: merge pins the head" "$out" '--match-head-commit <head>'
 ctx_has "remote unreadable: never red, pending or blocked" "$out" 'Never merge red, pending or BLOCKed'
 label_after_pass "remote unreadable" "$out"
@@ -360,9 +366,13 @@ fakegh="$tmp/fakegh"; mkdir -p "$fakegh"
 cat > "$fakegh/gh" <<'GH'
 #!/bin/bash
 printf '%s\n' "$*" >> "$GH_LOG"
-printf '%s' '{"labels":[{"name":"REVIEWED"}],"statusCheckRollup":[{"name":"t","conclusion":"SUCCESS","status":"COMPLETED","startedAt":"1"}]}'
+case "$1 $2" in
+  "api repos/"*"/issues/"*) printf '%s' '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"github-actions[bot]","type":"Bot"},"created_at":"2026-12-25T00:00:09Z"}]' ;;
+  *) printf '%s' '{"headRefOid":"cccccccccccccccccccccccccccccccccccccccc","labels":[{"name":"REVIEWED"}],"statusCheckRollup":[{"name":"t","conclusion":"SUCCESS","status":"COMPLETED","startedAt":"2026-12-25T00:00:01Z"}]}' ;;
+esac
 GH
 chmod +x "$fakegh/gh"
+PINC="--match-head-commit cccccccccccccccccccccccccccccccccccccccc"
 mkrepo() { git init -q "$1"; git -C "$1" remote add origin "$2"; }
 mkrepo "$tmp/mr-ssh" git@github.com:o/r.git
 mkrepo "$tmp/mr-https" https://github.com/o/r2.git
@@ -376,12 +386,18 @@ merge_case() {
   if [ -z "$wantrepo" ] && [ -s "$GH_LOG" ]; then echo "FAIL gate-self-merge.sh [$name] gh called: $(cat "$GH_LOG")"; fail=1; return; fi
   echo "ok   gate-self-merge.sh [$name] -> $want"
 }
-merge_case cd-abs allow o/r "$tmp/notrepo" "cd $tmp/mr-ssh && gh pr merge 29 --squash --delete-branch"
-merge_case cd-rel allow o/r2 "$tmp" "cd mr-https && gh pr merge 29 --squash"
-merge_case cwd allow o/r2 "$tmp/mr-https" "gh pr merge 29 --squash"
-merge_case explicit-R allow a/b "$tmp/mr-ssh" "cd $tmp/mr-https && gh pr merge 5 -R a/b"
-merge_case cd-after-merge allow o/r "$tmp/mr-ssh" "gh pr merge 5 --squash && cd $tmp/mr-https"
-merge_case git-C allow o/r "$tmp/mr-ssh" "git -C $tmp/mr-https status && gh pr merge 5"
+merge_case cd-abs allow o/r "$tmp/notrepo" "cd $tmp/mr-ssh && gh pr merge 29 --squash --delete-branch $PINC"
+merge_case cd-rel allow o/r2 "$tmp" "cd mr-https && gh pr merge 29 --squash $PINC"
+merge_case cwd allow o/r2 "$tmp/mr-https" "gh pr merge 29 --squash $PINC"
+merge_case explicit-R allow a/b "$tmp/mr-ssh" "cd $tmp/mr-https && gh pr merge 5 -R a/b $PINC"
+merge_case cd-after-merge allow o/r "$tmp/mr-ssh" "gh pr merge 5 --squash $PINC && cd $tmp/mr-https"
+merge_case git-C allow o/r "$tmp/mr-ssh" "git -C $tmp/mr-https status && gh pr merge 5 $PINC"
+merge_case ci-label-without-a-pin ask o/r2 "$tmp/mr-https" "gh pr merge 29 --squash"
+merge_case ci-label-pin-of-another-head ask o/r2 "$tmp/mr-https" "gh pr merge 29 --squash --match-head-commit dddddddddddddddddddddddddddddddddddddddd"
+merge_case ci-label-auto-merge ask o/r2 "$tmp/mr-https" "gh pr merge 29 --squash --auto $PINC"
+merge_case ci-label-pin-twice ask o/r2 "$tmp/mr-https" "gh pr merge 29 --squash $PINC $PINC"
+merge_case ci-label-pin-in-an-earlier-command ask o/r2 "$tmp/mr-https" "echo $PINC && gh pr merge 29 --squash"
+merge_case ci-label-push-then-merge ask o/r2 "$tmp/mr-https" "git push origin HEAD && gh pr merge 29 --squash"
 merge_nodisk() {
   local name=$1 want=$2 cwd=$3 cmd=$4 wantrepo=${5:-} got
   export GH_LOG="$tmp/gh-$name.log"; : > "$GH_LOG"
@@ -392,11 +408,11 @@ merge_nodisk() {
   echo "ok   gate-self-merge.sh [$name] -> $want"
 }
 head -c 200000 /dev/zero | tr '\0' a > "$tmp/pad"
-merge_nodisk big-command-no-temp-disk allow "$tmp/notrepo" "gh pr merge 5 -R o/r" o/r
+merge_nodisk big-command-no-temp-disk allow "$tmp/notrepo" "gh pr merge 5 -R o/r $PINC" o/r
 merge_nodisk big-command-pushd-no-temp-disk ask "$tmp/mr-ssh" "pushd $tmp/mr-https && gh pr merge 5" ""
-merge_case global-flag-R allow o/r "$tmp/notrepo" "gh pr -R o/r merge 5 --squash"
-merge_case global-flag-repo-eq allow o/r "$tmp/notrepo" "gh pr --repo=o/r merge 5"
-merge_case global-flag-repo-from-cwd allow o/r2 "$tmp/mr-https" "gh pr --some-flag merge 5"
+merge_case global-flag-R allow o/r "$tmp/notrepo" "gh pr -R o/r merge 5 --squash $PINC"
+merge_case global-flag-repo-eq allow o/r "$tmp/notrepo" "gh pr --repo=o/r merge 5 $PINC"
+merge_case global-flag-repo-from-cwd allow o/r2 "$tmp/mr-https" "gh pr --some-flag merge 5 $PINC"
 merge_case not-repo ask "" "$tmp" "cd $tmp/notrepo && gh pr merge 5"
 merge_case two-cd ask "" "$tmp" "cd $tmp/mr-ssh && cd $tmp/mr-https && gh pr merge 5"
 merge_case pushd ask "" "$tmp" "pushd $tmp/mr-ssh && gh pr merge 5"
@@ -409,8 +425,9 @@ printf '%s\n' "$*" >> "$GH_LOG"
 case "$1 $2" in
   "pr view") cat "$IR_DIR/pr.json" ;;
   "api user") [ -z "${IR_USER_FAIL:-}" ] || exit 1; echo '{"login":"owner"}' ;;
-  "api repos/nathan-iel-tran/do-no-work/commits/"*) [ -z "${IR_STATUS_FAIL:-}" ] || exit 1; sha=${2#*commits/}; f="$IR_DIR/status-${sha%%/*}.json"; [ -f "$f" ] && cat "$f" || echo '[]' ;;
-  "api repos/nathan-iel-tran/do-no-work/actions/runs/"*) [ -z "${IR_RUN_FAIL:-}" ] || exit 1; f="$IR_DIR/run-${2##*/}.json"; [ -f "$f" ] && cat "$f" || exit 1 ;;
+  "api repos/"*"/commits/"*) [ -z "${IR_STATUS_FAIL:-}" ] || exit 1; sha=${2#*commits/}; f="$IR_DIR/status-${sha%%/*}.json"; [ -f "$f" ] && cat "$f" || echo '[]' ;;
+  "api repos/"*"/issues/"*"/events"*) [ -z "${IR_EVENTS_FAIL:-}" ] || exit 1; cat "$IR_DIR/events.json" ;;
+  "api repos/"*"/actions/runs/"*) [ -z "${IR_RUN_FAIL:-}" ] || exit 1; f="$IR_DIR/run-${2##*/}.json"; [ -f "$f" ] && cat "$f" || exit 1 ;;
   *) exit 1 ;;
 esac
 GH
@@ -421,17 +438,23 @@ IRREPO=nathan-iel-tran/do-no-work
 ir_pr() {
   jq -nc --arg head "$HEADSHA" --argjson labels "$1" --argjson checks "$2" '{headRefOid:$head,labels:($labels|map({name:.})),statusCheckRollup:$checks}' > "$tmp/ir/pr.json"
 }
+REVIEWER=a1b2c3d4e5f6a7b8c
 ir_status() {
   local f="$tmp/ir/status-$1.json" cur='[]'
   [ -f "$f" ] && cur=$(cat "$f")
-  printf '%s' "$cur" | jq -c --arg ctx "$2" --arg st "$3" --arg who "${4:-owner}" --arg type "${5:-User}" --argjson id "$(( $(printf '%s' "$cur" | jq length) + 1 ))" '. + [{id:$id,context:$ctx,state:$st,creator:{login:$who,type:$type}}]' > "$f.new" && mv "$f.new" "$f"
+  printf '%s' "$cur" | jq -c --arg ctx "$2" --arg st "$3" --arg who "${4:-owner}" --arg type "${5:-User}" --arg desc "${6-independent reviewer PASS on ${1:0:12} by $REVIEWER}" --argjson id "$(( $(printf '%s' "$cur" | jq length) + 1 ))" '. + [{id:$id,context:$ctx,state:$st,description:$desc,creator:{login:$who,type:$type}}]' > "$f.new" && mv "$f.new" "$f"
 }
+ir_ev() { jq -nc --arg ev "$1" --arg l "$2" --arg who "$3" --arg type "$4" --arg at "$5" '{event:$ev,label:{name:$l},actor:{login:$who,type:$type},created_at:$at}'; }
+ir_events() { printf '%s' "$1" > "$tmp/ir/events.json"; }
+ir_by() { ir_events "[$(ir_ev labeled REVIEWED "$1" "$2" "${3:-2026-12-25T00:00:09Z}")]"; }
+ir_by_bot() { ir_by 'github-actions[bot]' Bot "$@"; }
+ir_by_owner() { ir_by owner User "$@"; }
 okc='{"name":"test","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"1"}'
 grnrev='{"name":"claude-review","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"1"}'
 redc='{"name":"claude-review","status":"COMPLETED","conclusion":"FAILURE","startedAt":"1"}'
 redreq='{"name":"test","status":"COMPLETED","conclusion":"FAILURE","startedAt":"1"}'
 pendc='{"name":"test","status":"IN_PROGRESS","conclusion":"","startedAt":"1"}'
-ir_reset() { rm -f "$tmp"/ir/status-*.json; unset IR_STATUS_FAIL IR_USER_FAIL; ir_status "$HEADSHA" independent-review success; ir_pr '["REVIEWED","needs-human"]' "[$okc,$grnrev]"; }
+ir_reset() { rm -f "$tmp"/ir/status-*.json; unset IR_STATUS_FAIL IR_USER_FAIL IR_EVENTS_FAIL; ir_status "$HEADSHA" independent-review success; ir_pr '["REVIEWED","needs-human"]' "[$okc,$grnrev]"; ir_by_owner; }
 ir_nostatus() { rm -f "$tmp/ir/status-$HEADSHA.json"; }
 ir_run() {
   local name=$1 want=$2 cwd=$3 cmd=$4 got
@@ -449,13 +472,14 @@ ir_reset; ir_pr '["REVIEWED","needs-human"]' "[$okc,$redc]"; ir_case red-nonrequ
 ir_reset; ir_pr '["REVIEWED","needs-human"]' "[$redreq,$grnrev]"; ir_case red-required-check-asks ask
 ir_reset; ir_pr '["REVIEWED","needs-human"]' "[$pendc,$grnrev]"; ir_case pending-check-asks ask
 ir_reset; ir_pr '["REVIEWED","needs-human"]' "[$okc,$redc]"; ir_case red-with-valid-status-asks ask
-ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_run no-needs-human-no-status-no-pin allow /tmp "gh pr merge 7 -R $IRREPO --squash"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_by_bot; ir_run ci-label-no-status-pinned allow /tmp "gh pr merge 7 -R $IRREPO --squash --match-head-commit $HEADSHA"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_by_bot; ir_run ci-label-no-pin ask /tmp "gh pr merge 7 -R $IRREPO --squash"
 ir_reset; ir_pr '["REVIEWED"]' "[$okc,$redc]"; ir_run no-needs-human-red-asks ask /tmp "gh pr merge 7 -R $IRREPO --squash"
 ir_reset; ir_pr '["needs-human"]' "[$okc,$grnrev]"; ir_case needs-human-without-reviewed ask
 ir_reset; ir_pr '["REVIEWED","Needs-Human"]' "[$okc,$grnrev]"; ir_nostatus; ir_case mixed-case-needs-human-no-status ask
 ir_reset; ir_pr '["REVIEWED","NEEDS-HUMAN"]' "[$okc,$grnrev]"; ir_run upper-case-needs-human-no-pin ask /tmp "gh pr merge 7 -R $IRREPO --squash"
 ir_reset; ir_pr '["reviewed","Needs-Human"]' "[$okc,$grnrev]"; ir_case mixed-case-labels-bound allow
-ir_reset; ir_pr '["Reviewed"]' "[$okc,$grnrev]"; ir_nostatus; ir_run mixed-case-reviewed-plain allow /tmp "gh pr merge 7 -R $IRREPO --squash"
+ir_reset; ir_pr '["Reviewed"]' "[$okc,$grnrev]"; ir_nostatus; ir_by_bot; ir_run mixed-case-reviewed-plain allow /tmp "gh pr merge 7 -R $IRREPO --squash --match-head-commit $HEADSHA"
 ir_reset; ir_pr '[]' "[$okc,$grnrev]"; ir_case no-labels ask
 ir_reset; ir_run no-match-head-commit ask /tmp "gh pr merge 7 -R $IRREPO --squash"
 ir_reset; ir_run match-head-other-sha ask /tmp "gh pr merge 7 -R $IRREPO --squash --match-head-commit $OLDSHA"
@@ -477,13 +501,79 @@ ir_reset; ir_status "$HEADSHA" independent-review failure owner User; ir_case la
 ir_reset; export IR_USER_FAIL=1; ir_case user-lookup-error ask
 ir_reset; export IR_STATUS_FAIL=1; ir_case status-gh-error ask
 ir_reset; ir_pr '["REVIEWED","needs-human"]' "[$okc,$grnrev,{\"name\":\"independent-review\",\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\",\"startedAt\":\"1\"}]"; ir_nostatus; ir_case check-run-named-independent-review ask
-ir_reset; ir_pr '["REVIEWED","needs-human"]' "[$okc,$grnrev]"; ir_nostatus; ir_case other-repo-needs-human-unchanged allow o/other
-ir_reset; ir_case lookalike-repo-name-unchanged allow o/do-no-work
+ir_reset; ir_pr '["REVIEWED","needs-human"]' "[$okc,$grnrev]"; ir_nostatus; ir_case other-repo-needs-human-no-status ask o/other
+ir_reset; ir_case other-repo-needs-human-bound allow o/other
+ir_reset; ir_case lookalike-repo-name-same-rules allow o/do-no-work
 ir_reset; mkdir -p "$tmp/ir-other" && mkrepo "$tmp/ir-other" git@github.com:o/other.git; ir_run chained-R-from-earlier-command allow "$tmp/ir-other" "echo -R $IRREPO && gh pr merge 7 --squash --match-head-commit $HEADSHA"
 check_log() { if grep -q -- "$2" "$GH_LOG" && ! grep -q -- "$3" "$GH_LOG"; then echo "ok   gate-self-merge.sh [$1]"; else echo "FAIL gate-self-merge.sh [$1] gh log: $(cat "$GH_LOG")"; fail=1; fi; }
 check_log chained-R-ignored "pr view 7 -R o/other" "-R $IRREPO"
 ir_reset; ir_run url-for-other-repo ask /tmp "gh pr merge https://github.com/o/other/pull/7 -R $IRREPO --squash --match-head-commit $HEADSHA"
 ir_reset; ir_run branch-ref ask /tmp "gh pr merge feature-x -R $IRREPO --squash --match-head-commit $HEADSHA"
+echo "-- gate-self-merge: who applied REVIEWED"
+ir_why() {
+  local name=$1 want=$2 why=$3 cwd=$4 cmd=$5 out got reason
+  export GH_LOG="$tmp/gh-ir-$name.log" IR_DIR="$tmp/ir"; : > "$GH_LOG"
+  out=$(jq -nc --arg c "$cmd" --arg d "$cwd" '{tool_input:{command:$c},cwd:$d}' | CLAUDE_GUARD_LOG=/dev/null PATH="$irgh:$PATH" bash "$HOOKS/gate-self-merge.sh")
+  got=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "none"')
+  reason=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecisionReason // ""')
+  case "$reason" in
+    *"$why"*) if [ "$got" = "$want" ]; then echo "ok   gate-self-merge.sh [ir-$name] -> $want ($why)"; else echo "FAIL gate-self-merge.sh [ir-$name] -> $got (want $want)"; fail=1; fi ;;
+    *) echo "FAIL gate-self-merge.sh [ir-$name] -> $got, reason '$reason' lacks '$why'"; fail=1 ;;
+  esac
+}
+ir_why_case() { ir_why "$1" "$2" "$3" /tmp "gh pr merge 7 -R ${4:-$IRREPO} --squash --match-head-commit $HEADSHA"; }
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_by_bot; ir_why ci-label-no-pin-says-why ask "pin the head" /tmp "gh pr merge 7 -R $IRREPO --squash"
+ck() { jq -nc --arg n "$1" --arg s "$2" '{name:$n,status:"COMPLETED",conclusion:"SUCCESS",startedAt:$s}'; }
+EARLY="[$(ck test 2026-12-25T00:00:01Z),$(ck claude-review 2026-12-25T00:00:05Z)]"
+LATE="[$(ck test 2026-12-25T00:10:00Z),$(ck claude-review 2026-12-25T00:10:30Z)]"
+ir_reset; ir_pr '["REVIEWED"]' "$EARLY"; ir_nostatus; ir_by_bot 2026-12-25T00:00:09Z; ir_run ci-label-after-head-checks allow /tmp "gh pr merge 7 -R $IRREPO --squash --match-head-commit $HEADSHA"
+check_log ci-label-needs-no-user-lookup "issues/7/events" "api user"
+check_log ci-label-needs-no-status-lookup "pr view 7" "/commits/"
+ir_reset; ir_pr '["REVIEWED"]' "$EARLY"; ir_nostatus; ir_by_bot 2026-12-25T00:00:01Z; ir_run ci-label-at-the-first-check-start allow /tmp "gh pr merge 7 -R $IRREPO --squash --match-head-commit $HEADSHA"
+ir_reset; ir_pr '["REVIEWED"]' "$EARLY"; ir_nostatus; ir_by_bot 2026-12-25T00:00:09Z; ir_run ci-label-other-repo allow /tmp "gh pr merge 7 -R o/other --squash --match-head-commit $HEADSHA"
+echo "-- gate-self-merge: a label from before the head moved"
+ir_reset; ir_pr '["REVIEWED"]' "$LATE"; ir_nostatus; ir_by_bot 2026-12-25T00:00:09Z; ir_why_case stale-ci-label-on-old-head ask "older than the head's checks"
+ir_reset; ir_pr '["REVIEWED"]' "$LATE"; ir_nostatus; ir_by_bot 2026-12-25T00:00:09Z; ir_run stale-ci-label-no-pin ask /tmp "gh pr merge 7 -R $IRREPO --squash"
+ir_reset; ir_pr '["REVIEWED"]' "$LATE"; ir_by_bot 2026-12-25T00:00:09Z; ir_case stale-ci-label-with-review-of-this-head allow
+ir_reset; ir_pr '["REVIEWED"]' "$LATE"; ir_by_bot 2026-12-25T00:00:09Z; ir_run stale-ci-label-with-review-no-pin ask /tmp "gh pr merge 7 -R $IRREPO --squash"
+ir_reset; ir_pr '["REVIEWED"]' "$LATE"; ir_by_bot 2026-12-25T00:00:09Z; ir_nostatus; ir_status "$OLDSHA" independent-review success; ir_case stale-ci-label-review-of-the-old-head ask
+ir_reset; ir_pr '["REVIEWED"]' "[$(ck test ''),$(ck claude-review '')]"; ir_nostatus; ir_by_bot; ir_why_case ci-label-with-untimed-checks ask "older than the head's checks"
+ir_reset; ir_pr '["REVIEWED"]' "$LATE"; ir_by_owner 2026-12-25T00:00:09Z; ir_nostatus; ir_status "$OLDSHA" independent-review success; ir_case owner-label-before-head-moved-status-on-old-head ask
+ir_reset; ir_pr '["REVIEWED"]' "$LATE"; ir_by_owner 2026-12-25T00:00:09Z; ir_case owner-label-before-head-moved-status-on-new-head allow
+echo "-- gate-self-merge: removing needs-human is not a way round the review"
+removed="[$(ir_ev labeled needs-human 'github-actions[bot]' Bot 2026-12-25T00:00:03Z),$(ir_ev unlabeled needs-human owner User 2026-12-25T00:00:07Z),$(ir_ev labeled REVIEWED owner User 2026-12-25T00:00:09Z)]"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_events "$removed"; ir_why_case needs-human-removed-then-self-reviewed ask "applied by owner"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_events "$removed"; ir_run needs-human-removed-no-pin ask /tmp "gh pr merge 7 -R $IRREPO --squash"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_events "$removed"; ir_why_case needs-human-removed-other-repo ask "applied by owner" o/other
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_events "$removed"; ir_case needs-human-removed-but-reviewed-head allow
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_by_owner; ir_why_case self-label-no-status-do-no-work ask "applied by owner"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_by_owner; ir_why_case self-label-no-status-other-repo ask "applied by owner" o/other
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_by_owner; ir_case self-label-with-status-other-repo allow o/other
+ir_reset; ir_by_bot; ir_nostatus; ir_why_case ci-label-on-needs-human-pr-no-status ask "carries needs-human"
+ir_reset; ir_pr '["REVIEWED","needs-human"]' "[$okc,$grnrev]"; ir_by_bot; ir_case ci-label-on-needs-human-pr-with-status allow
+echo "-- gate-self-merge: REVIEWED applied by anyone else, or not readable"
+ir_reset; ir_by someone-else User; ir_why_case other-user-label-with-status ask "applied by someone-else"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_by 'dependabot[bot]' Bot; ir_why_case other-bot-label ask "applied by dependabot[bot]"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_by 'github-actions[bot]' User; ir_why_case ci-login-but-user-type ask "applied by github-actions[bot]"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_by owner Bot; ir_why_case owner-login-but-bot-type ask "applied by owner"
+ir_reset; ir_events '[]'; ir_why_case no-events ask "who applied REVIEWED"
+ir_reset; ir_events "[$(ir_ev labeled needs-human 'github-actions[bot]' Bot 2026-12-25T00:00:09Z)]"; ir_why_case no-reviewed-event ask "who applied REVIEWED"
+ir_reset; ir_events "[$(ir_ev labeled REVIEWED 'github-actions[bot]' Bot 2026-12-25T00:00:05Z),$(ir_ev unlabeled REVIEWED 'github-actions[bot]' Bot 2026-12-25T00:00:07Z)]"; ir_why_case newest-event-is-unlabeled ask "who applied REVIEWED"
+ir_reset; export IR_EVENTS_FAIL=1; ir_why_case events-call-fails ask "who applied REVIEWED"
+ir_reset; ir_events '{"message":"Not Found"}'; ir_why_case events-not-a-list ask "who applied REVIEWED"
+ir_reset; ir_events ''; ir_why_case events-empty-output ask "who applied REVIEWED"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_events "[$(ir_ev labeled REVIEWED owner User 2026-12-25T00:00:03Z),$(ir_ev labeled REVIEWED 'github-actions[bot]' Bot 2026-12-25T00:00:09Z)]"; ir_run newest-event-is-ci allow /tmp "gh pr merge 7 -R $IRREPO --squash --match-head-commit $HEADSHA"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_events "[$(ir_ev labeled REVIEWED 'github-actions[bot]' Bot 2026-12-25T00:00:03Z),$(ir_ev unlabeled REVIEWED owner User 2026-12-25T00:00:05Z),$(ir_ev labeled REVIEWED owner User 2026-12-25T00:00:09Z)]"; ir_why_case newest-event-is-owner-after-ci ask "applied by owner"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_events "[$(ir_ev labeled reviewed 'github-actions[bot]' Bot 2026-12-25T00:00:09Z)]"; ir_run label-name-case-insensitive allow /tmp "gh pr merge 7 -R $IRREPO --squash --match-head-commit $HEADSHA"
+ir_reset; ir_pr '["REVIEWED"]' "[$okc,$grnrev]"; ir_nostatus; ir_events "[$(ir_ev labeled needs-human owner User 2026-12-25T00:00:01Z)]
+[$(ir_ev labeled REVIEWED 'github-actions[bot]' Bot 2026-12-25T00:00:09Z)]"; ir_run events-on-two-pages allow /tmp "gh pr merge 7 -R $IRREPO --squash --match-head-commit $HEADSHA"
+echo "-- gate-self-merge: the status carries the reviewer"
+ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review success owner User ""; ir_case status-without-description ask
+ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review success owner User "independent reviewer PASS on ${HEADSHA:0:12}"; ir_case status-from-before-the-reviewer-id ask
+ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review success owner User "independent reviewer PASS on ${OLDSHA:0:12} by $REVIEWER"; ir_case status-description-names-another-head ask
+ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review success owner User "independent reviewer PASS on ${HEADSHA:0:12} by abc"; ir_case status-reviewer-id-too-short ask
+ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review success owner User "independent reviewer PASS on ${HEADSHA:0:12} by $REVIEWER and more"; ir_case status-description-trailing-text ask
+ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review success owner User "independent reviewer PASS on ${HEADSHA:0:12} by $REVIEWER"; ir_case status-description-in-form allow
 echo "-- gate-self-merge: cancelled checks superseded by a later green run"
 sck() {
   local url="https://github.com/$IRREPO/actions/runs/$3/job/9"
@@ -492,11 +582,11 @@ sck() {
 }
 sup_run() { jq -nc --argjson id "$1" --arg st "$2" --arg c "$3" --argjson wf "$4" --arg h "${5:-$HEADSHA}" '{id:$id,status:$st,conclusion:$c,workflow_id:$wf,head_sha:$h}' > "$tmp/ir/run-$1.json"; }
 sup_case() {
-  ir_reset; ir_pr '["REVIEWED"]' "$3"
+  ir_reset; ir_pr '["REVIEWED"]' "$3"; ir_by_bot
   rm -f "$tmp"/ir/run-*.json
   sup_run 10 completed cancelled 1; sup_run 11 completed success 1; sup_run 12 completed cancelled 1
   eval "${4:-:}"
-  ir_run "sup-$1" "$2" /tmp "gh pr merge 7 -R $IRREPO --squash"
+  ir_run "sup-$1" "$2" /tmp "gh pr merge 7 -R $IRREPO --squash --match-head-commit $HEADSHA"
 }
 oldc=$(sck second-analyze claude-review 10 CANCELLED COMPLETED 1)
 newgreen="$(sck review claude-review 11 SUCCESS COMPLETED 2),$(sck 'second-analyze (b1, 16)' claude-review 11 SUCCESS COMPLETED 2),$(sck gate claude-review 11 SKIPPED COMPLETED 2)"
