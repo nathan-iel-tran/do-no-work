@@ -61,7 +61,7 @@ owner_only_reasons() {
   local f n allow deny
   hit "$(norm "$1")" "$(norm "$OWNER_BRANCHES
 $POLICY_BRANCHES")" && echo "team-mechanic or owner-only branch $1"
-  printf '%s\n%s\n' "$POLICY_PATHS" "$POLICY_ALLOW" | grep -q '^!' && echo "policy has a ! entry, which land does not support"
+  printf '%s\n%s\n%s\n' "$POLICY_PATHS" "$POLICY_ALLOW" "$POLICY_BRANCHES" | grep -q '^!' && echo "policy has a ! entry, which land does not support"
   allow=$(lower "$LAND_ALLOW
 $POLICY_ALLOW")
   deny=$(norm "$POLICY_PATHS" | sed 's#\*\*/#*#g; s#^.#*/&#')
@@ -89,7 +89,7 @@ check_reasons() {
 ci_reviewed() {
   local events
   events=$(gh api --paginate "repos/$REPO/issues/$PR/events") || die "cannot read label events of $REPO#$PR"
-  jq -s -e '[.[][] | select((.event == "labeled" or .event == "unlabeled") and .label.name == "REVIEWED")] | last
+  jq -s -e '[.[][] | select((.event == "labeled" or .event == "unlabeled") and (.label.name | ascii_downcase) == "reviewed")] | last
     | .event == "labeled" and .actor.login == "github-actions[bot]"' <<<"$events" >/dev/null
 }
 
@@ -126,7 +126,7 @@ cmd_check() {
   branch=$(jq -r .headRefName <<<"$view")
   base=$(jq -r .baseRefName <<<"$view")
   ms=$(jq -r .mergeStateStatus <<<"$view")
-  labels=$(jq -r '.labels[].name' <<<"$view")
+  labels=$(jq -r '.labels[].name | ascii_downcase' <<<"$view")
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "no head sha for $REPO#$PR"
   echo "head: $sha ($branch -> $base)"
 
@@ -161,7 +161,7 @@ cmd_check() {
 
   local cmds="" nh=0
   printf '%s\n' "$labels" | grep -qx needs-human && nh=1
-  if [ "$nh" = 0 ] && printf '%s\n' "$labels" | grep -qx REVIEWED && ci_reviewed; then
+  if [ "$nh" = 0 ] && printf '%s\n' "$labels" | grep -qx reviewed && ci_reviewed; then
     echo "review: CI applied REVIEWED"
   else
     [ -n "$verdict" ] || { echo "review: needs-human or no CI REVIEWED; spawn a fresh reviewer on $sha and pass --verdict <file>"; echo "NEEDS-REVIEW $sha"; exit 3; }
@@ -172,7 +172,7 @@ cmd_check() {
     if [ "$(lower "$REPO")" = "$DNW_REPO" ] && [ "$nh" = 1 ]; then
       cmds="review-pass $REPO $PR $sha $(printf '%q' "$verdict")"
     fi
-    printf '%s\n' "$labels" | grep -qx REVIEWED || cmds="$cmds${cmds:+
+    printf '%s\n' "$labels" | grep -qx reviewed || cmds="$cmds${cmds:+
 }gh pr edit $PR -R $REPO --add-label REVIEWED"
   fi
   mflag="--squash "

@@ -23,9 +23,9 @@ case "$1 $2" in
 esac
 [ "$1" = api ] || exit 1
 case "$*" in
-  *graphql*) cat "$FAKE_DIR/mq.json" ;;
-  *pulls/*/files*) cat "$FAKE_DIR/files.json" ;;
-  *issues/*/events*) cat "$FAKE_DIR/events.json" ;;
+  *graphql*) [ -f "$FAKE_DIR/graphql.fail" ] && exit 1; cat "$FAKE_DIR/mq.json" ;;
+  *pulls/*/files*) [ -f "$FAKE_DIR/files.fail" ] && exit 1; cat "$FAKE_DIR/files.json" ;;
+  *issues/*/events*) [ -f "$FAKE_DIR/events.fail" ] && exit 1; cat "$FAKE_DIR/events.json" ;;
   *contents/.github/review-policy.json*)
     [ -f "$FAKE_DIR/policy.500" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
     ref=${2##*\?ref=}
@@ -280,6 +280,39 @@ reset
 echo '{"owner_only":["!docs/**"]}' > "$FAKE_DIR/policy-main.json"
 run check o/r 7
 code "policy ! entry: owner merge" 4
+
+for p in '{"land_allow":["!docs/**"]}' '{"owner_only_branches":["!main"]}'; do
+  reset
+  echo "$p" > "$FAKE_DIR/policy-main.json"
+  run check o/r 7
+  code "policy ! entry $p: owner merge" 4
+done
+
+reset
+echo '{"owner_only":[".docs/**"]}' > "$FAKE_DIR/policy-main.json"
+files '[{"filename":"docs/x.md"}]'
+run check o/r 7
+code "owner_only dot stripped: .docs/** covers docs/x.md" 4
+
+for api in files events graphql; do
+  reset
+  touch "$FAKE_DIR/$api.fail"
+  run check o/r 7
+  code "$api API failure: exit 2" 2
+  hasnt "$api API failure: never READY" "READY"
+done
+
+reset
+view '["REVIEWED","Needs-Human"]'
+run check o/r 7
+code "Needs-Human in any case with CI REVIEWED: needs review" 3
+
+reset
+view '["needs-human"]'
+printf 'Looks fine.\nReviewed head: %s\n' "$SHA" > "$tmp/noverdict.md"
+run check o/r 7 --verdict "$tmp/noverdict.md"
+code "verdict file with no VERDICT line: refused" 1
+has "no VERDICT reason" "'missing', not VERDICT: PASS"
 
 reset
 files '[]'
