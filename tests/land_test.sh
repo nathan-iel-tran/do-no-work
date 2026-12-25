@@ -238,6 +238,34 @@ run check o/r 7
 code "base branch with / + #: ref encoded, owner_only applies" 4
 
 reset
+echo '{"owner_only":["/docs/security/**"],"land_allow":["/src/**"]}' > "$FAKE_DIR/policy-main.json"
+files '[{"filename":"docs/security/x.md"}]'
+run check o/r 7
+code "owner_only with a leading /: owner merge" 4
+files '[{"filename":"src/app.sh"}]'
+run check o/r 7
+code "land_allow with a leading /: ready" 0
+
+reset
+echo '{"owner_only":["!docs/**"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "policy ! entry: owner merge" 4
+
+reset
+files '[]'
+run check o/r 7
+code "no files listed (changedFiles 0): owner merge" 4
+
+reset
+view '["REVIEWED","needs-human"]'
+run check nathan-iel-tran/do-no-work 7
+code "needs-human with CI REVIEWED still needs a verdict" 3
+verdict "$SHA" PASS
+run check nathan-iel-tran/do-no-work 7 --verdict "$tmp/verdict.md"
+has "needs-human with CI REVIEWED: review-pass printed" "review-pass nathan-iel-tran/do-no-work 7 $SHA"
+hasnt "needs-human with REVIEWED on: no label step" "--add-label"
+
+reset
 echo '{"land_allow":["src/**"]}' > "$FAKE_DIR/policy-feat-1-thing.json"
 files '[{"filename":"src/app.sh"}]'
 run check o/r 7

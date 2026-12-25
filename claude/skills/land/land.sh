@@ -46,9 +46,9 @@ read_policy() {
   err=$(mktemp)
   if out=$(gh api "repos/$REPO/contents/.github/review-policy.json?ref=$ref" -H 'Accept: application/vnd.github.raw' 2>"$err"); then
     rm -f "$err"
-    POLICY_PATHS=$(jq -r '(.owner_only // [])[]' <<<"$out" 2>/dev/null) || return 1
+    POLICY_PATHS=$(jq -r '(.owner_only // [])[] | sub("^/"; "")' <<<"$out" 2>/dev/null) || return 1
     POLICY_BRANCHES=$(jq -r '(.owner_only_branches // [])[]' <<<"$out" 2>/dev/null) || return 1
-    POLICY_ALLOW=$(jq -r '(.land_allow // [])[]' <<<"$out" 2>/dev/null) || return 1
+    POLICY_ALLOW=$(jq -r '(.land_allow // [])[] | sub("^/"; "")' <<<"$out" 2>/dev/null) || return 1
     return 0
   fi
   grep -q 'HTTP 404' "$err" && { rm -f "$err"; POLICY_PATHS="" POLICY_BRANCHES="" POLICY_ALLOW=""; return 0; }
@@ -61,6 +61,7 @@ owner_only_reasons() {
   local f n allow deny
   hit "$(norm "$1")" "$(norm "$OWNER_BRANCHES
 $POLICY_BRANCHES")" && echo "team-mechanic or owner-only branch $1"
+  printf '%s\n%s\n' "$POLICY_PATHS" "$POLICY_ALLOW" | grep -q '^!' && echo "policy has a ! entry, which land does not support"
   allow=$(lower "$LAND_ALLOW
 $POLICY_ALLOW")
   deny=$(norm "$POLICY_PATHS" | sed 's#\*\*/#*#g; s#^.#*/&#')
@@ -149,7 +150,7 @@ cmd_check() {
   [ -z "$c" ] || reasons="$reasons${reasons:+; }$c"
 
   owner=$(join_lines "$(owner_only_reasons "$branch" "$files")")
-  if [ "$listed" != "$expected" ] || [ "$listed" -ge "$FILES_API_CAP" ]; then
+  if [ "$listed" != "$expected" ] || [ "$listed" -eq 0 ] || [ "$listed" -ge "$FILES_API_CAP" ]; then
     owner="${owner}${owner:+; }$listed files listed of $expected changed, so owner-only paths cannot be ruled out"
   fi
   if [ -n "$owner" ]; then
@@ -158,16 +159,17 @@ cmd_check() {
   fi
   [ -z "$reasons" ] || { echo "REFUSED: $reasons"; exit 1; }
 
-  local cmds=""
-  if printf '%s\n' "$labels" | grep -qx REVIEWED && ci_reviewed; then
+  local cmds="" nh=0
+  printf '%s\n' "$labels" | grep -qx needs-human && nh=1
+  if [ "$nh" = 0 ] && printf '%s\n' "$labels" | grep -qx REVIEWED && ci_reviewed; then
     echo "review: CI applied REVIEWED"
   else
-    [ -n "$verdict" ] || { echo "review: CI did not apply REVIEWED; spawn a fresh reviewer on $sha and pass --verdict <file>"; echo "NEEDS-REVIEW $sha"; exit 3; }
+    [ -n "$verdict" ] || { echo "review: needs-human or no CI REVIEWED; spawn a fresh reviewer on $sha and pass --verdict <file>"; echo "NEEDS-REVIEW $sha"; exit 3; }
     local vr
     vr=$(verdict_reason "$verdict" "$sha")
     [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }
     echo "review: verdict PASS on $sha"
-    if [ "$(lower "$REPO")" = "$DNW_REPO" ] && printf '%s\n' "$labels" | grep -qx needs-human; then
+    if [ "$(lower "$REPO")" = "$DNW_REPO" ] && [ "$nh" = 1 ]; then
       cmds="review-pass $REPO $PR $sha $(printf '%q' "$verdict")"
     fi
     printf '%s\n' "$labels" | grep -qx REVIEWED || cmds="$cmds${cmds:+
