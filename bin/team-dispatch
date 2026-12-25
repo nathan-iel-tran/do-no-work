@@ -1916,15 +1916,28 @@ eng_app_token() {
 }
 
 eng_gh_env() {
-  local dir e keep=()
+  local dir e n=0 keep=()
   dir="$(gate_cache_dir "$1")/gh"
   mkdir -p "$dir" || return 1
   for e in "${TEAM_ENV[@]}"; do
-    case "$e" in GH_TOKEN=* | GITHUB_TOKEN=* | GH_CONFIG_DIR=*) ;; *) keep+=("$e") ;; esac
+    case "$e" in
+      GH_TOKEN=* | GITHUB_TOKEN=* | GH_CONFIG_DIR=*) ;;
+      GIT_CONFIG_COUNT=*)
+        n="${e#GIT_CONFIG_COUNT=}"
+        case "$n" in '' | *[!0-9]*) n=0 ;; esac
+        ;;
+      *) keep+=("$e") ;;
+    esac
   done
-  TEAM_ENV=("${keep[@]}" "GH_TOKEN=$ENG_TOKEN" "GITHUB_TOKEN=$ENG_TOKEN" "GH_CONFIG_DIR=$dir")
+  TEAM_ENV=("${keep[@]}" "GH_TOKEN=$ENG_TOKEN" "GITHUB_TOKEN=$ENG_TOKEN" "GH_CONFIG_DIR=$dir"
+    "GIT_CONFIG_COUNT=$((n + 2))"
+    "GIT_CONFIG_KEY_$n=credential.https://github.com.helper" "GIT_CONFIG_VALUE_$n="
+    "GIT_CONFIG_KEY_$((n + 1))=credential.https://github.com.helper"
+    "GIT_CONFIG_VALUE_$((n + 1))=$ENG_GIT_HELPER")
   ENG_TOKEN=""
 }
+
+ENG_GIT_HELPER='!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
 
 eng_reopen_paths() {
   printf '%s %s' "$ENG_ALLOW_READ" "$(team_cfg '.eng_sandbox_allow_read | join(" ")')"

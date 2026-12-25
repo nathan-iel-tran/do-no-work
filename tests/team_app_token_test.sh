@@ -57,6 +57,29 @@ check "the key command saw no secret file in the dispatcher's scratch directory"
 check "the requests saw no response file there" lacks "$(cat "$(app)/scratch.log")" app-response
 check "no file in the scratch directory held the key while the requests ran" eq "$(cat "$(app)/scratch-key-files.log")" ""
 
+echo "-- git over https in the engineer env gets the token from the environment"
+fx_new_env
+printf '[credential]\n\thelper = !echo username=owner; echo password=owner-stored-secret; true\n' >"$T/home/.gitconfig"
+export FAKE_ENGINEER_CMD='printf "protocol=https\nhost=github.com\n\n" | git credential fill >"$FAKE/cred.out" 2>"$FAKE/cred.err"; printf "protocol=https\nhost=example.com\n\n" | GIT_TERMINAL_PROMPT=0 git credential fill >"$FAKE/cred.other" 2>&1'
+fx_run
+unset FAKE_ENGINEER_CMD
+check "git credential fill for github.com returns the App token" has "$(cat "$FAKE/cred.out")" 'password=ghs_FakeToken1'
+check "the username is x-access-token" has "$(cat "$FAKE/cred.out")" 'username=x-access-token'
+check "the owner's stored helper was not asked" lacks "$(cat "$FAKE/cred.out")" owner-stored-secret
+check "another host gets no App token" lacks "$(cat "$FAKE/cred.other")" ghs_FakeToken1
+env_text="$(cat "$(claude_file fullenv)")"
+check "the helper is in the environment, without the token" lacks "$(grep '^GIT_CONFIG_VALUE_' <<<"$env_text")" ghs_FakeToken1
+check "the token is in no file under the state directory" eq "$(grep -rlF ghs_FakeToken1 "$TEAM_STATE_DIR" || true)" ""
+
+echo "-- existing GIT_CONFIG_* entries in eng_env keep working"
+fx_new_env
+fx_cfg '. + {eng_env: ["FAKE*", "GIT_*"]}'
+export FAKE_ENGINEER_CMD='printf "protocol=https\nhost=github.com\n\n" | git credential fill >"$FAKE/cred.out" 2>&1; git config --get user.fromenv >"$FAKE/fromenv.out" 2>&1'
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.fromenv GIT_CONFIG_VALUE_0=kept fx_run
+unset FAKE_ENGINEER_CMD
+check "the helper still answers" has "$(cat "$FAKE/cred.out")" 'password=ghs_FakeToken1'
+check "the owner's entry survived" eq "$(cat "$FAKE/fromenv.out")" kept
+
 echo "-- the key reaches openssl on standard input only"
 fx_new_env
 mkdir -p "$(app)"
