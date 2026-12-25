@@ -9,12 +9,9 @@ OWNER_PATHS='.github/workflows/*
 .github/review-policy.json
 .github/pr-size.conf
 claude/hooks/*
-.claude/hooks/*
-*/.claude/hooks/*
-.githooks/*
-*/.githooks/*
-.husky/*
-*/.husky/*
+*.claude/hooks/*
+*.githooks/*
+*.husky/*
 *sandbox*
 claude/settings.example.json
 claude/settings*.json
