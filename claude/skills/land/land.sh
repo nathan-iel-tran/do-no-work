@@ -5,24 +5,16 @@ SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]
 DNW_REPO=nathan-iel-tran/do-no-work
 FILES_API_CAP=3000
 
-OWNER_PATHS='github/workflows/*
-github/review-policy.json
-github/pr-size.conf
-claude/hooks/*
-githooks/*
-husky/*
-*sandbox*
-claude/settings*.json
-bin/review-pass
-bin/pr-size
-bin/team-mechanic
-bin/team-dispatch
-bin/team-lib.sh
-scripts/claude-review-*
-push-guard*
-*-gate.sh
-*_gate.py
-gate-*.sh'
+LAND_ALLOW='claude/skills/*
+claude/agents/*
+docs/*
+changelog.d/*
+openspec/*
+tests/*
+changelog.md
+readme.md
+todo.md
+plan.md'
 OWNER_BRANCHES='mechanic-fix-*
 role-*'
 
@@ -36,7 +28,8 @@ parse_target() {
   REPO=$1 PR=$2
 }
 
-norm() { printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's#(^|/)\.#\1#g'; }
+lower() { printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]'; }
+norm() { lower "$1" | sed -E 's#(^|/)\.#\1#g'; }
 
 hit() {
   local g
@@ -50,26 +43,31 @@ hit() {
 read_policy() {
   local out err
   err=$(mktemp)
-  if out=$(gh api "repos/$REPO/contents/.github/review-policy.json" -H 'Accept: application/vnd.github.raw' 2>"$err"); then
+  if out=$(gh api "repos/$REPO/contents/.github/review-policy.json?ref=$1" -H 'Accept: application/vnd.github.raw' 2>"$err"); then
     rm -f "$err"
     POLICY_PATHS=$(jq -r '(.owner_only // [])[]' <<<"$out" 2>/dev/null) || return 1
     POLICY_BRANCHES=$(jq -r '(.owner_only_branches // [])[]' <<<"$out" 2>/dev/null) || return 1
+    POLICY_ALLOW=$(jq -r '(.land_allow // [])[]' <<<"$out" 2>/dev/null) || return 1
     return 0
   fi
-  grep -q 'HTTP 404' "$err" && { rm -f "$err"; POLICY_PATHS="" POLICY_BRANCHES=""; return 0; }
+  grep -q 'HTTP 404' "$err" && { rm -f "$err"; POLICY_PATHS="" POLICY_BRANCHES="" POLICY_ALLOW=""; return 0; }
   cat "$err" >&2
   rm -f "$err"
   return 1
 }
 
 owner_only_reasons() {
-  local f globs
+  local f n allow deny
   hit "$(norm "$1")" "$(norm "$OWNER_BRANCHES
 $POLICY_BRANCHES")" && echo "team-mechanic or owner-only branch $1"
-  globs=$(norm "$OWNER_PATHS
-$POLICY_PATHS" | sed 's#^.#*/&#')
+  allow=$(norm "$LAND_ALLOW
+$POLICY_ALLOW")
+  deny=$(norm "$POLICY_PATHS" | sed 's#\*\*/#*#g; s#^.#*/&#')
   while IFS= read -r f; do
-    [ -n "$f" ] && hit "/$(norm "$f")" "$globs" && echo "owner-only path $f"
+    [ -n "$f" ] || continue
+    n=$(norm "$f")
+    if hit "/$n" "$deny"; then echo "owner-only path $f"
+    elif ! hit "$n" "$allow"; then echo "not on the land allowlist: $f"; fi
   done <<<"$2"
 }
 
@@ -135,7 +133,7 @@ cmd_check() {
   files=$(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$raw") || die "cannot parse the files of $REPO#$PR"
   listed=$(jq -s '[.[][]] | length' <<<"$raw") || die "cannot count the files of $REPO#$PR"
   expected=$(jq -r '.changedFiles' <<<"$view")
-  read_policy || { echo "REFUSED: cannot read .github/review-policy.json on the default branch"; exit 1; }
+  read_policy "$base" || { echo "REFUSED: cannot read .github/review-policy.json on $base"; exit 1; }
 
   reasons=""
   [ "$state" = OPEN ] || reasons="PR is $state"
@@ -168,7 +166,7 @@ cmd_check() {
     vr=$(verdict_reason "$verdict" "$sha")
     [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }
     echo "review: verdict PASS on $sha"
-    if [ "$(norm "$REPO")" = "$DNW_REPO" ] && printf '%s\n' "$labels" | grep -qx needs-human; then
+    if [ "$(lower "$REPO")" = "$DNW_REPO" ] && printf '%s\n' "$labels" | grep -qx needs-human; then
       cmds="review-pass $REPO $PR $sha $(printf '%q' "$verdict")"
     fi
     printf '%s\n' "$labels" | grep -qx REVIEWED || cmds="$cmds${cmds:+
@@ -192,7 +190,7 @@ cmd_after() {
   [ "$rc" -eq 0 ] || { echo "WAIT-FAILED: $REPO#$PR timed out or gh failed (pr-wait-merged exit $rc); rerun after"; exit "$rc"; }
   merged=$(gh pr view "$PR" -R "$REPO" --json mergeCommit -q .mergeCommit.oid) || die "cannot read the merge commit of $REPO#$PR"
   echo "MERGED $merged"
-  [ "$(norm "$REPO")" = "$DNW_REPO" ] || return 0
+  [ "$(lower "$REPO")" = "$DNW_REPO" ] || return 0
   rc=0
   out=$(dnw-apply 2>&1) || rc=$?
   echo "dnw-apply: $(printf '%s\n' "$out" | tail -n 1)"

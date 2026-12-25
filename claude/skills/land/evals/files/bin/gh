@@ -12,7 +12,7 @@ case "$*" in
   *graphql*) cat "$fx/mq.json" ;;
   *pulls/*/files*) cat "$fx/files.json" ;;
   *issues/*/events*) cat "$fx/events.json" ;;
-  *review-policy.json*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  *review-policy.json*) cat "$fx/policy.json" 2>/dev/null || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
   *statuses*) exit 0 ;;
   *) echo "fake gh: unsupported: $*" >&2; exit 1 ;;
 esac

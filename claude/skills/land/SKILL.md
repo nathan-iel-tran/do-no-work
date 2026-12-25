@@ -1,13 +1,13 @@
 ---
 name: land
 description: >
-  Land one PR under the fleet merge rule: check the final head is green, mergeable and not
-  owner-only, get a fresh independent reviewer PASS on that exact head when CI did not apply
+  Land one PR under the fleet merge rule: check the final head is green, mergeable and only
+  touches allowlisted paths, get a fresh independent reviewer PASS on that exact head when CI did not apply
   REVIEWED, add REVIEWED as its own command, merge pinned with --match-head-commit (squash only
   without a merge queue), wait for MERGED and run dnw-apply for do-no-work. Use it for every merge
   a session does: when a hand-back reports CI green and Review PASS, or the user says "land #N",
-  "merge it", "get it in", "merge the ready ones". Refuses red, pending, BLOCKED, owner-only paths
-  and team-mechanic branches, and prints "owner merge" with the link for those.
+  "merge it", "get it in", "merge the ready ones". Refuses red, pending and BLOCKED, and prints
+  "owner merge" with the link for any file off the allowlist or a team-mechanic branch.
 argument-hint: "<owner/repo> <pr>"
 ---
 
@@ -30,8 +30,8 @@ The last line decides:
 
 - `REFUSED: <reasons>` (exit 1): stop. Report the reasons and the PR link. A red or pending check
   is fixed or waited for (`ci-wait`), then the check runs again; never merge around it.
-- `OWNER-MERGE <url>: owner merge (...)` (exit 4): stop. The PR touches an owner-only path or is a
-  team-mechanic branch. Report the link and "owner merge". Do not review, label or merge it.
+- `OWNER-MERGE <url>: owner merge (...)` (exit 4): stop. A file is off the allowlist (an app repo
+  widens it with `land_allow` in `.github/review-policy.json` on the base branch), or it is a team-mechanic branch. Report the link and "owner merge". Do not review, label or merge it.
 - `NEEDS-REVIEW <sha>` (exit 3): go to step 2.
 - `READY <sha>` (exit 0): go to step 3.
 - Exit 2 is a usage or `gh` error: report it.

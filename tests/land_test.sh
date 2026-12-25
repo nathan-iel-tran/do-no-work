@@ -28,8 +28,9 @@ case "$*" in
   *issues/*/events*) cat "$FAKE_DIR/events.json" ;;
   *contents/.github/review-policy.json*)
     [ -f "$FAKE_DIR/policy.500" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
-    [ -f "$FAKE_DIR/policy.json" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
-    cat "$FAKE_DIR/policy.json" ;;
+    ref=${2##*\?ref=}
+    [ -f "$FAKE_DIR/policy-$ref.json" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    cat "$FAKE_DIR/policy-$ref.json" ;;
   *) echo "WRITE $*" >> "$FAKE_DIR/writes"; exit 1 ;;
 esac
 GH
@@ -69,7 +70,7 @@ files() { jq -n --argjson f "$1" '$f' > "$FAKE_DIR/files.json"; changed_files "$
 reset() {
   rm -f "$FAKE_DIR"/*
   view '["REVIEWED"]'
-  files '[{"filename":"src/app.sh"}]'
+  files '[{"filename":"docs/app.md"}]'
   echo '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"github-actions[bot]","type":"Bot"}}]' > "$FAKE_DIR/events.json"
   echo '{"data":{"repository":{"mergeQueue":null}}}' > "$FAKE_DIR/mq.json"
 }
@@ -148,16 +149,16 @@ code "BLOCKED merge state: refused" 1
 has "blocked reason" "BLOCKED"
 
 reset
-files '[{"filename":"src/a.sh"},{"filename":".github/workflows/ci.yml"}]'
+files '[{"filename":"docs/a.md"},{"filename":".github/workflows/ci.yml"}]'
 run check o/r 7
-code "workflow path: owner merge" 4
+code "one file off the allowlist: owner merge" 4
 has "owner merge link" "OWNER-MERGE https://github.com/o/r/pull/7: owner merge"
-has "owner path named" ".github/workflows/ci.yml"
+has "off-list path named" "not on the land allowlist: .github/workflows/ci.yml"
 
 reset
-files '[{"filename":"lib/x.sh","previous_filename":"claude/hooks/autonomy-gate.sh"}]'
+files '[{"filename":"docs/x.md","previous_filename":"claude/hooks/autonomy-gate.sh"}]'
 run check o/r 7
-code "renamed-from hook: owner merge" 4
+code "renamed-from path off the allowlist: owner merge" 4
 
 while read -r want p; do
   reset
@@ -165,28 +166,30 @@ while read -r want p; do
   run check o/r 7
   code "path table: $p" "$want"
 done <<'TABLE'
-4 claude/hooks/pre.sh
-4 pkg/claude/hooks/pre.sh
-4 pkg/.claude/hooks/pre.sh
-4 .Claude/Hooks/pre.sh
-4 .githooks/pre-push
-4 tools/.githooks/pre-push
-4 .husky/pre-commit
-4 a/.husky/pre-commit
-4 sandbox/x
-4 a/sandbox/x
-4 lib/team-sandbox.sh
+4 merge-gate.py
+4 merge_gate.sh
+4 bin/merge-gate
+4 bin/review-pass.sh
+4 push_guard.py
+4 hooks/pre-push
+4 .hooks/x
+4 settings.json
 4 .github/workflows/x.yml
-4 sub/.GitHub/Workflows/x.yml
-4 .claude/settings.json
-4 pkg/bin/review-pass
-4 scripts/stop-gate.sh
-4 hooks/push-guard.py
-0 docs/hooks-guide.md
-0 src/claude/hookshot.sh
-0 github/workflow-notes.md
-0 src/huskyish.sh
-0 docs/gate.md
+4 sandbox/x
+4 pkg/claude/hooks/x
+4 src/app.sh
+4 docs.md
+4 pkg/docs/x.md
+0 claude/skills/land/SKILL.md
+0 claude/agents/eng.md
+0 docs/x.md
+0 changelog.d/feat-1.md
+0 openspec/changes/x/proposal.md
+0 tests/x_test.sh
+0 CHANGELOG.md
+0 README.md
+0 TODO.md
+0 PLAN.md
 TABLE
 
 reset
@@ -196,7 +199,7 @@ code "listed files fewer than changedFiles: owner merge" 4
 has "file count reason" "files listed"
 
 reset
-files "$(jq -n '[range(3000) | {filename: "src/f\(.).sh"}]')"
+files "$(jq -n '[range(3000) | {filename: "docs/f\(.).md"}]')"
 run check o/r 7
 code "file list at the 3000 cap: owner merge" 4
 
@@ -206,17 +209,30 @@ run check o/r 7
 code "mechanic role branch: owner merge" 4
 
 reset
-echo '{"owner_only":["lib/Secret/**"],"owner_only_branches":["special-*"]}' > "$FAKE_DIR/policy.json"
-files '[{"filename":"lib/secret/run.sh"}]'
+echo '{"land_allow":["src/**"],"owner_only":["src/Secret/**","**/vault.sh"],"owner_only_branches":["special-*"]}' > "$FAKE_DIR/policy-main.json"
+files '[{"filename":"src/app.sh"}]'
 run check o/r 7
-code "repo policy owner_only: owner merge" 4
+code "land_allow from the base branch: ready" 0
+grep -q 'review-policy.json?ref=main' "$FAKE_DIR/calls" && ok "policy read from base" || bad "policy read from base" "$(cat "$FAKE_DIR/calls")"
+files '[{"filename":"src/secret/run.sh"}]'
+run check o/r 7
+code "owner_only beats land_allow" 4
+files '[{"filename":"vault.sh"}]'
+run check o/r 7
+code "owner_only **/ glob matches a root file" 4
 files '[{"filename":"src/app.sh"}]'
 view '["REVIEWED"]' "$GREEN" CLEAN special-x
 run check o/r 7
 code "repo policy branch: owner merge" 4
 
 reset
-echo 'not json' > "$FAKE_DIR/policy.json"
+echo '{"land_allow":["src/**"]}' > "$FAKE_DIR/policy-feat-1-thing.json"
+files '[{"filename":"src/app.sh"}]'
+run check o/r 7
+code "land_allow only on the PR head: owner merge" 4
+
+reset
+echo 'not json' > "$FAKE_DIR/policy-main.json"
 run check o/r 7
 code "unreadable policy: refused" 1
 
@@ -246,11 +262,6 @@ reset
 touch "$FAKE_DIR/view.fail"
 run check o/r 7
 code "pr view failure: exit 2" 2
-
-reset
-files '[{"filename":"claude/skills/land/SKILL.md"},{"filename":"bin/fleet"},{"filename":"claude/agents/eng.md"}]'
-run check o/r 7
-code "skills, other bin, agent cards: not owner-only" 0
 
 reset
 echo '{"data":{"repository":{"mergeQueue":{"id":"MQ_1"}}}}' > "$FAKE_DIR/mq.json"

@@ -5,19 +5,23 @@
 
 It SHALL refuse when the PR is not open, is a draft, has no checks on its head, has any check that is not completed, or has any check whose conclusion is not success, neutral or skipped. A cancelled check SHALL NOT count when a check with the same name and workflow succeeded. It SHALL refuse when the merge state is anything but `CLEAN`, `HAS_HOOKS` or `BEHIND`.
 
-It SHALL answer owner merge when a changed or renamed-from path matches, ignoring case, the built-in owner-only list or the repo's `owner_only` globs, or the head branch matches the built-in branch list or `owner_only_branches`. Both repo lists SHALL be read from `.github/review-policy.json` on the default branch; a missing file means the built-in lists only, and any other read or parse failure SHALL refuse. Paths and globs SHALL be compared lowercased with one leading dot stripped from each segment, and every glob SHALL match at any directory depth, so `pkg/.claude/hooks/x` matches `claude/hooks/*`. When the number of files the files API listed differs from the PR's `changedFiles`, or reaches the API's 3000-file cap, it SHALL answer owner merge, since unlisted files cannot be ruled out.
+It SHALL answer owner merge unless every changed and renamed-from path matches the land allowlist at the repo root: `claude/skills/**`, `claude/agents/**`, `docs/**`, `changelog.d/**`, `openspec/**`, `tests/**`, `CHANGELOG.md`, `README.md`, `TODO.md`, `PLAN.md`, plus the repo's `land_allow` globs. A path matching the repo's `owner_only` globs (at any depth) SHALL answer owner merge even when allowlisted, and so SHALL a head branch matching the built-in branch list or `owner_only_branches`. The repo lists SHALL be read from `.github/review-policy.json` on the PR's base branch, never its head; a missing file means the built-in lists only, and any other read or parse failure SHALL refuse. Paths and globs SHALL be compared lowercased with one leading dot stripped from each segment. When the number of files the files API listed differs from the PR's `changedFiles`, or reaches the API's 3000-file cap, it SHALL answer owner merge, since unlisted files cannot be ruled out.
 
 #### Scenario: CI applied REVIEWED
-- **WHEN** every check is green, the merge state is clean, no owner-only path is touched and the newest `REVIEWED` label or unlabel event is a label by `github-actions[bot]`
+- **WHEN** every check is green, the merge state is clean, every path is allowlisted and the newest `REVIEWED` label or unlabel event is a label by `github-actions[bot]`
 - **THEN** the output lists `gh pr merge <pr> -R <owner/repo> --match-head-commit <sha>` and `land.sh after`, and the last line is `READY <sha>`
 
 #### Scenario: Red check
 - **WHEN** one check on the head failed
 - **THEN** the last line is `REFUSED:` and names the check, and the exit status is 1
 
-#### Scenario: Owner-only path
-- **WHEN** the PR changes `.github/workflows/ci.yml` or renames a file away from `claude/hooks/`
+#### Scenario: Path off the allowlist
+- **WHEN** the PR changes `.github/workflows/ci.yml`, `merge_gate.sh` or `settings.json`, or renames a file away from `claude/hooks/`
 - **THEN** the last line is `OWNER-MERGE <url>: owner merge (...)` and the exit status is 4
+
+#### Scenario: land_allow only on the PR head
+- **WHEN** the PR's own head adds `land_allow: ["src/**"]` and changes `src/app.sh`, and the base branch has no such entry
+- **THEN** the last line is `OWNER-MERGE`
 
 ### Requirement: Head-bound reviewer verdict
 When CI did not apply `REVIEWED`, `land.sh check` SHALL require `--verdict <file>`. Without it the last line SHALL be `NEEDS-REVIEW <sha>`. It SHALL refuse unless the file's last `Reviewed head:` line equals the full head sha and its last `VERDICT` line is exactly `VERDICT: PASS`. On a valid verdict it SHALL list `review-pass <owner/repo> <pr> <sha> <file>` when the repo is `nathan-iel-tran/do-no-work` and the PR is labelled `needs-human`, then `gh pr edit <pr> -R <owner/repo> --add-label REVIEWED` when the label is missing, then the pinned merge, each on its own line.
