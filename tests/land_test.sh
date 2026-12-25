@@ -180,6 +180,11 @@ done <<'TABLE'
 4 src/app.sh
 4 docs.md
 4 pkg/docs/x.md
+4 .docs/x
+4 .tests/x
+4 .openspec/x
+4 .claude/skills/x
+4 .claude/agents/x.md
 0 claude/skills/land/SKILL.md
 0 claude/agents/eng.md
 0 docs/x.md
@@ -224,6 +229,13 @@ files '[{"filename":"src/app.sh"}]'
 view '["REVIEWED"]' "$GREEN" CLEAN special-x
 run check o/r 7
 code "repo policy branch: owner merge" 4
+
+reset
+jq '.baseRefName = "release/v1+x#2"' "$FAKE_DIR/view.json" > "$FAKE_DIR/view.tmp" && mv "$FAKE_DIR/view.tmp" "$FAKE_DIR/view.json"
+echo '{"owner_only":["docs/security/**"]}' > "$FAKE_DIR/policy-release%2Fv1%2Bx%232.json"
+files '[{"filename":"docs/security/x.md"}]'
+run check o/r 7
+code "base branch with / + #: ref encoded, owner_only applies" 4
 
 reset
 echo '{"land_allow":["src/**"]}' > "$FAKE_DIR/policy-feat-1-thing.json"

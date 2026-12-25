@@ -41,9 +41,10 @@ hit() {
 }
 
 read_policy() {
-  local out err
+  local out err ref
+  ref=$(jq -rn --arg r "$1" '$r | @uri') || return 1
   err=$(mktemp)
-  if out=$(gh api "repos/$REPO/contents/.github/review-policy.json?ref=$1" -H 'Accept: application/vnd.github.raw' 2>"$err"); then
+  if out=$(gh api "repos/$REPO/contents/.github/review-policy.json?ref=$ref" -H 'Accept: application/vnd.github.raw' 2>"$err"); then
     rm -f "$err"
     POLICY_PATHS=$(jq -r '(.owner_only // [])[]' <<<"$out" 2>/dev/null) || return 1
     POLICY_BRANCHES=$(jq -r '(.owner_only_branches // [])[]' <<<"$out" 2>/dev/null) || return 1
@@ -60,14 +61,14 @@ owner_only_reasons() {
   local f n allow deny
   hit "$(norm "$1")" "$(norm "$OWNER_BRANCHES
 $POLICY_BRANCHES")" && echo "team-mechanic or owner-only branch $1"
-  allow=$(norm "$LAND_ALLOW
+  allow=$(lower "$LAND_ALLOW
 $POLICY_ALLOW")
   deny=$(norm "$POLICY_PATHS" | sed 's#\*\*/#*#g; s#^.#*/&#')
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     n=$(norm "$f")
     if hit "/$n" "$deny"; then echo "owner-only path $f"
-    elif ! hit "$n" "$allow"; then echo "not on the land allowlist: $f"; fi
+    elif ! hit "$(lower "$f")" "$allow"; then echo "not on the land allowlist: $f"; fi
   done <<<"$2"
 }
 
