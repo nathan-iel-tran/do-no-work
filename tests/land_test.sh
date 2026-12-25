@@ -163,6 +163,11 @@ run check o/r 7
 code "gate script by name: owner merge" 4
 
 reset
+files '[{"filename":"lib/team-sandbox.sh"}]'
+run check o/r 7
+code "sandbox script by name: owner merge" 4
+
+reset
 view '["REVIEWED"]' "$GREEN" CLEAN role-designer
 run check o/r 7
 code "mechanic role branch: owner merge" 4

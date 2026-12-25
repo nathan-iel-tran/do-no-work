@@ -22,7 +22,8 @@ scripts/claude-review-*'
 OWNER_NAMES='push-guard*
 *-gate.sh
 *_gate.py
-gate-*.sh'
+gate-*.sh
+*sandbox*'
 OWNER_BRANCHES='mechanic-fix-*
 role-*'
 
