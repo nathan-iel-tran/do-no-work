@@ -150,6 +150,9 @@ cmd_check() {
   [ -z "$c" ] || reasons="$reasons${reasons:+; }$c"
 
   owner=$(join_lines "$(owner_only_reasons "$branch" "$files")")
+  if jq -s -e 'any(.[][]; (.filename, (.previous_filename // "")) | contains("\n"))' <<<"$raw" >/dev/null; then
+    owner="${owner}${owner:+; }a file name contains a newline"
+  fi
   if [ "$listed" != "$expected" ] || [ "$listed" -eq 0 ] || [ "$listed" -ge "$FILES_API_CAP" ]; then
     owner="${owner}${owner:+; }$listed files listed of $expected changed, so owner-only paths cannot be ruled out"
   fi

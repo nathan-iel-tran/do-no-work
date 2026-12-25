@@ -227,6 +227,15 @@ done <<'TABLE'
 0 PLAN.md
 TABLE
 
+for key in filename previous_filename; do
+  reset
+  echo '{"owner_only":["docs/secret/*/key.md"]}' > "$FAKE_DIR/policy-main.json"
+  files "[{\"filename\":\"docs/ok.md\",\"$key\":\"docs/secret/a\\ndocs/b/key.md\"}]"
+  run check o/r 7
+  code "newline in $key: owner merge" 4
+  has "newline in $key: reason" "a file name contains a newline"
+done
+
 reset
 changed_files 5
 run check o/r 7
