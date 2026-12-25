@@ -5,24 +5,21 @@ SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]
 DNW_REPO=nathan-iel-tran/do-no-work
 FILES_API_CAP=3000
 
-OWNER_PATHS='.github/workflows/*
-.github/review-policy.json
-.github/pr-size.conf
+OWNER_PATHS='github/workflows/*
+github/review-policy.json
+github/pr-size.conf
 claude/hooks/*
-*.claude/hooks/*
-*.githooks/*
-*.husky/*
+githooks/*
+husky/*
 *sandbox*
-claude/settings.example.json
 claude/settings*.json
-.claude/settings*.json
 bin/review-pass
 bin/pr-size
 bin/team-mechanic
 bin/team-dispatch
 bin/team-lib.sh
-scripts/claude-review-*'
-OWNER_NAMES='push-guard*
+scripts/claude-review-*
+push-guard*
 *-gate.sh
 *_gate.py
 gate-*.sh'
@@ -39,16 +36,15 @@ parse_target() {
   REPO=$1 PR=$2
 }
 
-matches() {
-  local value=$1 list=$2 g hit=1
-  shopt -s nocasematch
+norm() { printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's#(^|/)\.#\1#g'; }
+
+hit() {
+  local g
   while IFS= read -r g; do
-    [ -n "$g" ] || continue
     # shellcheck disable=SC2254 # $g is a glob pattern on purpose
-    case "$value" in $g) hit=0; break ;; esac
-  done <<<"$list"
-  shopt -u nocasematch
-  return $hit
+    [ -n "$g" ] && case "$1" in $g) return 0 ;; esac
+  done <<<"$2"
+  return 1
 }
 
 read_policy() {
@@ -67,16 +63,14 @@ read_policy() {
 }
 
 owner_only_reasons() {
-  local branch=$1 files=$2 f
-  matches "$branch" "$OWNER_BRANCHES
-$POLICY_BRANCHES" && echo "team-mechanic or owner-only branch $branch"
+  local f globs
+  hit "$(norm "$1")" "$(norm "$OWNER_BRANCHES
+$POLICY_BRANCHES")" && echo "team-mechanic or owner-only branch $1"
+  globs=$(norm "$OWNER_PATHS
+$POLICY_PATHS" | sed 's#^.#*/&#')
   while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    if matches "$f" "$OWNER_PATHS
-$POLICY_PATHS" || matches "${f##*/}" "$OWNER_NAMES"; then
-      echo "owner-only path $f"
-    fi
-  done <<<"$files"
+    [ -n "$f" ] && hit "/$(norm "$f")" "$globs" && echo "owner-only path $f"
+  done <<<"$2"
 }
 
 check_reasons() {
@@ -174,7 +168,7 @@ cmd_check() {
     vr=$(verdict_reason "$verdict" "$sha")
     [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }
     echo "review: verdict PASS on $sha"
-    if [ "$REPO" = "$DNW_REPO" ] && printf '%s\n' "$labels" | grep -qx needs-human; then
+    if [ "$(norm "$REPO")" = "$DNW_REPO" ] && printf '%s\n' "$labels" | grep -qx needs-human; then
       cmds="review-pass $REPO $PR $sha $(printf '%q' "$verdict")"
     fi
     printf '%s\n' "$labels" | grep -qx REVIEWED || cmds="$cmds${cmds:+
@@ -198,7 +192,7 @@ cmd_after() {
   [ "$rc" -eq 0 ] || { echo "WAIT-FAILED: $REPO#$PR timed out or gh failed (pr-wait-merged exit $rc); rerun after"; exit "$rc"; }
   merged=$(gh pr view "$PR" -R "$REPO" --json mergeCommit -q .mergeCommit.oid) || die "cannot read the merge commit of $REPO#$PR"
   echo "MERGED $merged"
-  [ "$REPO" = "$DNW_REPO" ] || return 0
+  [ "$(norm "$REPO")" = "$DNW_REPO" ] || return 0
   rc=0
   out=$(dnw-apply 2>&1) || rc=$?
   echo "dnw-apply: $(printf '%s\n' "$out" | tail -n 1)"

@@ -159,22 +159,35 @@ files '[{"filename":"lib/x.sh","previous_filename":"claude/hooks/autonomy-gate.s
 run check o/r 7
 code "renamed-from hook: owner merge" 4
 
-reset
-files '[{"filename":"scripts/stop-gate.sh"}]'
-run check o/r 7
-code "gate script by name: owner merge" 4
-
-reset
-files '[{"filename":"lib/team-sandbox.sh"}]'
-run check o/r 7
-code "sandbox script by name: owner merge" 4
-
-for p in sandbox/policy.json claude/sandbox/run.sh pkg/.claude/hooks/pre.sh tools/.githooks/pre-push web/.husky/pre-commit .claude/hooks/pre.sh .githooks/pre-push .husky/pre-commit; do
+while read -r want p; do
   reset
   files "[{\"filename\":\"$p\"}]"
   run check o/r 7
-  code "owner-only at any depth: $p" 4
-done
+  code "path table: $p" "$want"
+done <<'TABLE'
+4 claude/hooks/pre.sh
+4 pkg/claude/hooks/pre.sh
+4 pkg/.claude/hooks/pre.sh
+4 .Claude/Hooks/pre.sh
+4 .githooks/pre-push
+4 tools/.githooks/pre-push
+4 .husky/pre-commit
+4 a/.husky/pre-commit
+4 sandbox/x
+4 a/sandbox/x
+4 lib/team-sandbox.sh
+4 .github/workflows/x.yml
+4 sub/.GitHub/Workflows/x.yml
+4 .claude/settings.json
+4 pkg/bin/review-pass
+4 scripts/stop-gate.sh
+4 hooks/push-guard.py
+0 docs/hooks-guide.md
+0 src/claude/hookshot.sh
+0 github/workflow-notes.md
+0 src/huskyish.sh
+0 docs/gate.md
+TABLE
 
 reset
 changed_files 5
@@ -193,8 +206,8 @@ run check o/r 7
 code "mechanic role branch: owner merge" 4
 
 reset
-echo '{"owner_only":["lib/sandbox/**"],"owner_only_branches":["special-*"]}' > "$FAKE_DIR/policy.json"
-files '[{"filename":"lib/sandbox/run.sh"}]'
+echo '{"owner_only":["lib/Secret/**"],"owner_only_branches":["special-*"]}' > "$FAKE_DIR/policy.json"
+files '[{"filename":"lib/secret/run.sh"}]'
 run check o/r 7
 code "repo policy owner_only: owner merge" 4
 files '[{"filename":"src/app.sh"}]'
@@ -211,11 +224,6 @@ reset
 touch "$FAKE_DIR/policy.500"
 run check o/r 7
 code "policy server error: refused, not treated as missing" 1
-
-reset
-files '[{"filename":".GitHub/Workflows/ci.yml"}]'
-run check o/r 7
-code "mixed-case workflow path: owner merge" 4
 
 reset
 echo '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"mergify[bot]","type":"Bot"}}]' > "$FAKE_DIR/events.json"
@@ -278,6 +286,10 @@ run after nathan-iel-tran/do-no-work 7
 code "after: merged and applied" 0
 has "after: merge sha" "MERGED aaaabbbbccccddddeeeeffff0000111122223333"
 last "after: dnw-apply last line" "dnw-apply: dnw-doctor: 41 ok, 0 fail"
+
+reset
+run after Nathan-Iel-Tran/Do-No-Work 7
+has "repo name matched without case" "dnw-apply: dnw-doctor"
 
 reset
 run after acme/do-no-work 7
