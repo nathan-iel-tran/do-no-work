@@ -61,9 +61,11 @@ GREEN='[{"__typename":"CheckRun","name":"test","workflowName":"CI","status":"COM
 view() {
   jq -n --arg sha "$SHA" --argjson labels "$1" --argjson checks "${2:-$GREEN}" --arg ms "${3:-CLEAN}" \
     --arg br "${4:-feat-1-thing}" --argjson draft "${5:-false}" --arg st "${6:-OPEN}" \
-    '{number:7,url:"https://github.com/o/r/pull/7",state:$st,isDraft:$draft,headRefOid:$sha,headRefName:$br,baseRefName:"main",mergeStateStatus:$ms,labels:($labels|map({name:.})),statusCheckRollup:$checks}' > "$FAKE_DIR/view.json"
+    --argjson cf "$(jq length "$FAKE_DIR/files.json" 2>/dev/null || echo 1)" \
+    '{number:7,url:"https://github.com/o/r/pull/7",state:$st,isDraft:$draft,headRefOid:$sha,headRefName:$br,baseRefName:"main",mergeStateStatus:$ms,labels:($labels|map({name:.})),statusCheckRollup:$checks,changedFiles:$cf}' > "$FAKE_DIR/view.json"
 }
-files() { jq -n --argjson f "$1" '$f' > "$FAKE_DIR/files.json"; }
+changed_files() { jq --argjson n "$1" '.changedFiles = $n' "$FAKE_DIR/view.json" > "$FAKE_DIR/view.tmp" && mv "$FAKE_DIR/view.tmp" "$FAKE_DIR/view.json"; }
+files() { jq -n --argjson f "$1" '$f' > "$FAKE_DIR/files.json"; changed_files "$(jq length "$FAKE_DIR/files.json")"; }
 reset() {
   rm -f "$FAKE_DIR"/*
   view '["REVIEWED"]'
@@ -167,6 +169,24 @@ files '[{"filename":"lib/team-sandbox.sh"}]'
 run check o/r 7
 code "sandbox script by name: owner merge" 4
 
+for p in sandbox/policy.json claude/sandbox/run.sh pkg/.claude/hooks/pre.sh tools/.githooks/pre-push web/.husky/pre-commit; do
+  reset
+  files "[{\"filename\":\"$p\"}]"
+  run check o/r 7
+  code "owner-only at any depth: $p" 4
+done
+
+reset
+changed_files 5
+run check o/r 7
+code "listed files fewer than changedFiles: owner merge" 4
+has "file count reason" "files listed"
+
+reset
+files "$(jq -n '[range(3000) | {filename: "src/f\(.).sh"}]')"
+run check o/r 7
+code "file list at the 3000 cap: owner merge" 4
+
 reset
 view '["REVIEWED"]' "$GREEN" CLEAN role-designer
 run check o/r 7
@@ -234,10 +254,18 @@ reset
 view '["needs-human"]'
 echo '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"me","type":"User"}}]' > "$FAKE_DIR/events.json"
 verdict "$SHA" PASS
-run check acme/do-no-work 7 --verdict "$tmp/verdict.md"
+run check nathan-iel-tran/do-no-work 7 --verdict "$tmp/verdict.md"
 code "dnw needs-human with verdict: ready" 0
-has "dnw needs-human: review-pass" "review-pass acme/do-no-work 7 $SHA $tmp/verdict.md"
+has "dnw needs-human: review-pass" "review-pass nathan-iel-tran/do-no-work 7 $SHA $tmp/verdict.md"
 hasnt "hand REVIEWED does not count as CI" "NEEDS-REVIEW"
+
+mkdir -p "$tmp/my dir"
+cp "$tmp/verdict.md" "$tmp/my dir/v.md"
+run check nathan-iel-tran/do-no-work 7 --verdict "$tmp/my dir/v.md"
+has "verdict path with a space is quoted" "review-pass nathan-iel-tran/do-no-work 7 $SHA $tmp/my\\ dir/v.md"
+
+run check acme/do-no-work 7 --verdict "$tmp/verdict.md"
+hasnt "fork named do-no-work: no review-pass" "review-pass"
 
 reset
 run check o/r 7x
@@ -246,19 +274,19 @@ run check o/r 7 --verdict
 code "verdict flag without file: usage" 2
 
 reset
-run after acme/do-no-work 7
+run after nathan-iel-tran/do-no-work 7
 code "after: merged and applied" 0
 has "after: merge sha" "MERGED aaaabbbbccccddddeeeeffff0000111122223333"
 last "after: dnw-apply last line" "dnw-apply: dnw-doctor: 41 ok, 0 fail"
 
 reset
-run after o/r 7
+run after acme/do-no-work 7
 code "after other repo" 0
 grep -q dnw-apply "$FAKE_DIR/calls" && bad "after other repo: no dnw-apply" "$(cat "$FAKE_DIR/calls")" || ok "after other repo: no dnw-apply"
 
 reset
 echo 1 > "$FAKE_DIR/wait.code"
-run after acme/do-no-work 7
+run after nathan-iel-tran/do-no-work 7
 code "after dequeued: exit 1" 1
 has "after dequeued: NOT-MERGED" "NOT-MERGED"
 grep -q dnw-apply "$FAKE_DIR/calls" && bad "dequeued: no dnw-apply" "ran" || ok "dequeued: no dnw-apply"
@@ -271,7 +299,7 @@ has "after timeout: WAIT-FAILED, not NOT-MERGED" "WAIT-FAILED"
 
 reset
 echo 1 > "$FAKE_DIR/apply.code"
-run after acme/do-no-work 7
+run after nathan-iel-tran/do-no-work 7
 code "dnw-apply failure: its exit status" 1
 has "dnw-apply failure: last line shown" "dnw-apply: dnw-doctor: 41 ok, 0 fail"
 

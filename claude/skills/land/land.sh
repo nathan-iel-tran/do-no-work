@@ -2,14 +2,20 @@
 set -uo pipefail
 
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+DNW_REPO=nathan-iel-tran/do-no-work
+FILES_API_CAP=3000
 
 OWNER_PATHS='.github/workflows/*
 .github/review-policy.json
 .github/pr-size.conf
 claude/hooks/*
 .claude/hooks/*
+*/.claude/hooks/*
 .githooks/*
+*/.githooks/*
 .husky/*
+*/.husky/*
+*sandbox*
 claude/settings.example.json
 claude/settings*.json
 .claude/settings*.json
@@ -22,8 +28,7 @@ scripts/claude-review-*'
 OWNER_NAMES='push-guard*
 *-gate.sh
 *_gate.py
-gate-*.sh
-*sandbox*'
+gate-*.sh'
 OWNER_BRANCHES='mechanic-fix-*
 role-*'
 
@@ -121,7 +126,7 @@ cmd_check() {
     [ "$1" = --verdict ] && [ $# -eq 2 ] || die "usage: land.sh check <owner/repo> <pr> [--verdict <file>]"
     verdict=$2
   fi
-  view=$(gh pr view "$PR" -R "$REPO" --json url,state,isDraft,headRefOid,headRefName,baseRefName,mergeStateStatus,labels,statusCheckRollup) ||
+  view=$(gh pr view "$PR" -R "$REPO" --json url,state,isDraft,headRefOid,headRefName,baseRefName,mergeStateStatus,labels,statusCheckRollup,changedFiles) ||
     die "cannot read $REPO#$PR"
   sha=$(jq -r .headRefOid <<<"$view")
   url=$(jq -r .url <<<"$view")
@@ -134,8 +139,11 @@ cmd_check() {
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "no head sha for $REPO#$PR"
   echo "head: $sha ($branch -> $base)"
 
-  files=$(gh api --paginate "repos/$REPO/pulls/$PR/files") || die "cannot read the files of $REPO#$PR"
-  files=$(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$files") || die "cannot parse the files of $REPO#$PR"
+  local raw listed expected
+  raw=$(gh api --paginate "repos/$REPO/pulls/$PR/files") || die "cannot read the files of $REPO#$PR"
+  files=$(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$raw") || die "cannot parse the files of $REPO#$PR"
+  listed=$(jq -s '[.[][]] | length' <<<"$raw") || die "cannot count the files of $REPO#$PR"
+  expected=$(jq -r '.changedFiles' <<<"$view")
   read_policy || { echo "REFUSED: cannot read .github/review-policy.json on the default branch"; exit 1; }
 
   reasons=""
@@ -151,6 +159,9 @@ cmd_check() {
   [ -z "$c" ] || reasons="$reasons${reasons:+; }$c"
 
   owner=$(join_lines "$(owner_only_reasons "$branch" "$files")")
+  if [ "$listed" != "$expected" ] || [ "$listed" -ge "$FILES_API_CAP" ]; then
+    owner="${owner}${owner:+; }$listed files listed of $expected changed, so owner-only paths cannot be ruled out"
+  fi
   if [ -n "$owner" ]; then
     echo "OWNER-MERGE $url: owner merge ($owner${reasons:+; $reasons})"
     exit 4
@@ -166,8 +177,8 @@ cmd_check() {
     vr=$(verdict_reason "$verdict" "$sha")
     [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }
     echo "review: verdict PASS on $sha"
-    if [ "${REPO#*/}" = do-no-work ] && printf '%s\n' "$labels" | grep -qx needs-human; then
-      cmds="review-pass $REPO $PR $sha $verdict"
+    if [ "$REPO" = "$DNW_REPO" ] && printf '%s\n' "$labels" | grep -qx needs-human; then
+      cmds="review-pass $REPO $PR $sha $(printf '%q' "$verdict")"
     fi
     printf '%s\n' "$labels" | grep -qx REVIEWED || cmds="$cmds${cmds:+
 }gh pr edit $PR -R $REPO --add-label REVIEWED"
@@ -176,7 +187,7 @@ cmd_check() {
   has_queue "$base" && mflag=""
   cmds="$cmds${cmds:+
 }gh pr merge $PR -R $REPO ${mflag}--match-head-commit $sha
-bash $SELF after $REPO $PR"
+bash $(printf '%q' "$SELF") after $REPO $PR"
   printf '%s\n' "$cmds" | sed 's/^/run: /'
   echo "READY $sha"
 }
@@ -190,7 +201,7 @@ cmd_after() {
   [ "$rc" -eq 0 ] || { echo "WAIT-FAILED: $REPO#$PR timed out or gh failed (pr-wait-merged exit $rc); rerun after"; exit "$rc"; }
   merged=$(gh pr view "$PR" -R "$REPO" --json mergeCommit -q .mergeCommit.oid) || die "cannot read the merge commit of $REPO#$PR"
   echo "MERGED $merged"
-  [ "${REPO#*/}" = do-no-work ] || return 0
+  [ "$REPO" = "$DNW_REPO" ] || return 0
   rc=0
   out=$(dnw-apply 2>&1) || rc=$?
   echo "dnw-apply: $(printf '%s\n' "$out" | tail -n 1)"

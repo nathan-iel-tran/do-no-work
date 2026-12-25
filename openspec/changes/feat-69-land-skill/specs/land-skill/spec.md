@@ -5,7 +5,7 @@
 
 It SHALL refuse when the PR is not open, is a draft, has no checks on its head, has any check that is not completed, or has any check whose conclusion is not success, neutral or skipped. A cancelled check SHALL NOT count when a check with the same name and workflow succeeded. It SHALL refuse when the merge state is anything but `CLEAN`, `HAS_HOOKS` or `BEHIND`.
 
-It SHALL answer owner merge when a changed or renamed-from path matches, ignoring case, the built-in owner-only list or the repo's `owner_only` globs, or the head branch matches the built-in branch list or `owner_only_branches`. Both repo lists SHALL be read from `.github/review-policy.json` on the default branch; a missing file means the built-in lists only, and any other read or parse failure SHALL refuse.
+It SHALL answer owner merge when a changed or renamed-from path matches, ignoring case, the built-in owner-only list or the repo's `owner_only` globs, or the head branch matches the built-in branch list or `owner_only_branches`. Both repo lists SHALL be read from `.github/review-policy.json` on the default branch; a missing file means the built-in lists only, and any other read or parse failure SHALL refuse. Hook directories and any path containing `sandbox` SHALL match at any depth. When the number of files the files API listed differs from the PR's `changedFiles`, or reaches the API's 3000-file cap, it SHALL answer owner merge, since unlisted files cannot be ruled out.
 
 #### Scenario: CI applied REVIEWED
 - **WHEN** every check is green, the merge state is clean, no owner-only path is touched and the newest `REVIEWED` label or unlabel event is a label by `github-actions[bot]`
@@ -20,7 +20,7 @@ It SHALL answer owner merge when a changed or renamed-from path matches, ignorin
 - **THEN** the last line is `OWNER-MERGE <url>: owner merge (...)` and the exit status is 4
 
 ### Requirement: Head-bound reviewer verdict
-When CI did not apply `REVIEWED`, `land.sh check` SHALL require `--verdict <file>`. Without it the last line SHALL be `NEEDS-REVIEW <sha>`. It SHALL refuse unless the file's last `Reviewed head:` line equals the full head sha and its last `VERDICT` line is exactly `VERDICT: PASS`. On a valid verdict it SHALL list `review-pass <owner/repo> <pr> <sha> <file>` when the repo is do-no-work and the PR is labelled `needs-human`, then `gh pr edit <pr> -R <owner/repo> --add-label REVIEWED` when the label is missing, then the pinned merge, each on its own line.
+When CI did not apply `REVIEWED`, `land.sh check` SHALL require `--verdict <file>`. Without it the last line SHALL be `NEEDS-REVIEW <sha>`. It SHALL refuse unless the file's last `Reviewed head:` line equals the full head sha and its last `VERDICT` line is exactly `VERDICT: PASS`. On a valid verdict it SHALL list `review-pass <owner/repo> <pr> <sha> <file>` when the repo is `nathan-iel-tran/do-no-work` and the PR is labelled `needs-human`, then `gh pr edit <pr> -R <owner/repo> --add-label REVIEWED` when the label is missing, then the pinned merge, each on its own line.
 
 #### Scenario: Verdict for an older head
 - **WHEN** the verdict says `Reviewed head: <old sha>` and the head has moved
@@ -31,7 +31,7 @@ When CI did not apply `REVIEWED`, `land.sh check` SHALL require `--verdict <file
 - **THEN** the label command and the merge command are printed on separate lines and nothing is written
 
 ### Requirement: Merge command and after
-The printed merge command SHALL always carry `--match-head-commit <full sha>`, SHALL carry `--squash` only when the base branch has no merge queue, and SHALL never carry `--auto` or `--admin`. `land.sh after <owner/repo> <pr>` SHALL run `pr-wait-merged`, SHALL print `NOT-MERGED` and exit 1 when it reports closed or dequeued, SHALL print `WAIT-FAILED` and exit with its status on a timeout or error, SHALL otherwise print `MERGED <merge commit sha>`, and for a repo named `do-no-work` SHALL run `dnw-apply` and print its last output line, exiting with its status.
+The printed merge command SHALL always carry `--match-head-commit <full sha>`, SHALL carry `--squash` only when the base branch has no merge queue, and SHALL never carry `--auto` or `--admin`. `land.sh after <owner/repo> <pr>` SHALL run `pr-wait-merged`, SHALL print `NOT-MERGED` and exit 1 when it reports closed or dequeued, SHALL print `WAIT-FAILED` and exit with its status on a timeout or error, SHALL otherwise print `MERGED <merge commit sha>`, and for `nathan-iel-tran/do-no-work` (not a fork of the same name) SHALL run `dnw-apply` and print its last output line, exiting with its status.
 
 #### Scenario: Merge queue
 - **WHEN** the base branch has a merge queue
