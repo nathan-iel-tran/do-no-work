@@ -51,6 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Keep temp files and package caches inside the job
@@ -80,11 +81,25 @@ jobs:
       - name: Stop Spotlight indexing
         if: runner.os == 'macOS' && runner.environment == 'github-hosted'
         run: sudo mdutil -a -i off
+      - name: Pick the suites this pull request touches
+        id: scope
+        if: github.event_name == 'pull_request' && matrix.os == 'macos-latest'
+        run: |
+          git rev-parse --verify --quiet 'HEAD^2' > /dev/null || { echo "the checkout is not a merge commit, so there is no base to diff against" >&2; exit 1; }
+          changed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
+          suites="$(printf '%s\n' "$changed" | scripts/ci-touched-suites.sh)"
+          echo "suites=$suites" >> "$GITHUB_OUTPUT"
       - name: Tests
         if: runner.os != 'Linux'
-        run: ./tests/run-all.sh
+        run: |
+          if [ -n "$SUITES" ] && [ "$SUITES" != full ]; then
+            ./tests/run-all.sh --only "$SUITES"
+          else
+            ./tests/run-all.sh
+          fi
         env:
           JOBS: ${{ runner.environment == 'self-hosted' && '6' || matrix.os == 'macos-latest' && '4' || '' }}
+          SUITES: ${{ steps.scope.outputs.suites }}
       - name: Tests without a terminal
         if: runner.os == 'Linux'
         run: |

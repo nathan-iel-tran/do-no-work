@@ -529,7 +529,7 @@ build_check_grants() {
     fail "cannot read allowed_tools from $example; no PR"
   [ -z "$bad" ] || fail "the drafted role grants $(printf '%s' "$bad" | tr '\n' ' ' | clip 200), which eng does not have; a drafted role may only use eng's tools and Bash rules; no PR"
   while IFS= read -r t; do
-    printf '%s\n' "$eng" | grep -Fxq -- "$t" || allowed="$allowed $t"
+    case $'\n'"$eng"$'\n' in *$'\n'"$t"$'\n'*) ;; *) allowed="$allowed $t" ;; esac
   done < <(eng_tools "$agent")
   [ -z "$allowed" ] || fail "the drafted agent file lists tools eng does not have:$allowed; no PR"
   ! grep -qi '^mcpServers:' "$agent" || fail "the drafted agent file sets mcpServers; no PR"

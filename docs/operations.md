@@ -205,7 +205,7 @@ Unattended engineers build `ready` issues into PRs. Full guide: [Software team](
 - A `needs-human` issue is a failed or blocked run. Read the dispatcher's comment, fix the cause, remove `needs-human`, add `ready`.
 - A `question` issue is an engineer waiting on a decision the chief of staff escalated to you (the `team question` comment ends `Chief of staff escalated this to you: <reason>`): answer in the thread, then add `ready` and remove `question`. The chief of staff answers the rest itself before you see them (`chief_answers`); `team-status` counts both. Two rounds per issue, chief answers included, then `needs-human`. [Day to day](team.md#day-to-day).
 - An engineer PR for a repo with a verify skill carries a receipt under `## Proof` (`dnw-verify`); `team-status --coverage` lists which repos have a verify skill and which do not. [Verify receipts](team.md#verify-receipts).
-- Long-lived auth comes from `claude setup-token`, set up by hand on the host. Timers: `team-schedule install` (systemd, primary; `loginctl enable-linger "$USER"` once), launchd as the secondary. Change hosts by editing `scheduler` in `config.json`.
+- Long-lived auth comes from `claude setup-token`, set up by hand on the host. Engineers get GitHub access from a per-run token of a GitHub App you create once ([Engineer token](team.md#engineer-token)); without it their runs are `blocked`. Timers: `team-schedule install` (systemd, primary; `loginctl enable-linger "$USER"` once), launchd as the secondary. Change hosts by editing `scheduler` in `config.json`.
 - Engineers cannot edit labels or merge, and the dispatcher acts only on a `ready` label applied by a `label_actors` login: [Security model](team.md#security-model).
 - Tests: `tests/team_*_test.sh`. They fake `gh`, `claude`, `systemctl` and `launchctl`, so they need no model or network.
 
@@ -239,8 +239,10 @@ gh secret set PUBLIC_SAFETY_DENY_LIST -R nathan-iel-tran/do-no-work < ~/.config/
 ```bash
 ./tests/run-all.sh                  # every tests/*_test.sh plus the skill suites, summary table at the end
 ./tests/run-all.sh --only 'hooks*'  # one test by glob
+./tests/run-all.sh --only 'a_test.sh,b_test.sh'  # several globs, comma-separated; exit 2 when none matches
 ./tests/run-all.sh --list           # what would run
 JOBS=1 ./tests/run-all.sh           # serial, live output (default: one suite per core)
+DNW_HOST_SLOTS=3 ./tests/run-all.sh # suites running at once across every run-all.sh on the host (default: half the cores, 0 is off, ignored in CI)
 ```
 
 - Suites run in parallel, `JOBS` at a time; each writes to its own log, and the log of every failed suite is printed after the table. `JOBS=1` streams output as it runs. Suites must not share state: use `mktemp`, never a fixed `/tmp` path or port.
@@ -251,11 +253,21 @@ JOBS=1 ./tests/run-all.sh           # serial, live output (default: one suite pe
 
 **What CI runs**
 
-- the tests on GitHub-hosted Ubuntu and on macOS (the owner's Mac Mini runner for pushes, merge queue groups and same-repo PRs by a user, hosted `macos-latest` for fork and bot PRs), plus the skill test suites and gitleaks; a push to `main` skips the tests when its merge group already passed them on the same commit ([merge queue](#merge-queue))
+- the tests on GitHub-hosted Ubuntu and on macOS (the owner's Mac Mini runner for pushes, merge queue groups and same-repo PRs by a user, hosted `macos-latest` for fork and bot PRs), plus the skill test suites and gitleaks; on a pull request the macOS leg runs only the suites the change touches ([touched suites](#touched-suites-on-a-pull-request)); a push to `main` skips the tests when its merge group already passed them on the same commit ([merge queue](#merge-queue))
 - `scripts/public-safety-check.sh`, also a pre-commit hook
 - a `windows` job: `install.ps1 -NoDeps` on `windows-latest` into a throwaway home, checking the hook and bin script landed
 
 Details: [`ci`](config.md#ci).
+
+### Touched suites on a pull request
+
+The Mini is the critical path of a pull request, and a pull request is pushed about five times. On a `pull_request` run the macOS leg runs only the suites the pull request touches; the merge queue group and the push to `main` run the whole suite on both legs, and the Ubuntu leg runs it on every event. A macOS-only break in a suite the pull request did not touch therefore shows in the merge queue, a few minutes after enqueueing, and dequeues the PR: fix it and re-enqueue. The round 3 CI speed review (24 Dec 2026) found 0 of 56 Mini-era runs with a macOS-only red outside a touched suite.
+
+- What the list is: `scripts/ci-touched-suites.sh` reads the pull request's changed paths. A suite is touched when it is a changed `tests/<name>_test.sh`, or names a changed file (or globs its directory), or names a script that names the changed file. `portability_test.sh` always runs. A docs-only pull request runs only that.
+- When everything runs: shared code (`bin/team-lib.sh`, any file another file sources, `tests/` helpers, fixtures and the runner, `ci.yml`, the installers, the Python modules of `claude/hooks/`, the `wanderlog`, `backlog` and `tighten` skills), a path with an odd character, and a code file no suite names. So a pull request that touches `bin/team-lib.sh` or `ci.yml` anywhere in its diff runs the full macOS suite on every push, as before. The diff is the whole pull request against its base, not the last push, so an earlier push never decides what a later one runs.
+- To see what a branch would run: `git diff --no-renames --name-only origin/main...HEAD | scripts/ci-touched-suites.sh`. The log of the `Pick the suites this pull request touches` step says why for each path.
+- Both required checks are unchanged: the job always runs and a step chooses the suites, so `test (macos-latest)` reports on every pull request and merge group.
+- If the merge queue dequeues a pull request on a macOS-only red in a suite the pull request did not touch, the script missed a link: run that suite on the Mini with `./tests/run-all.sh --only <suite>`, fix the break, and make the suite name the file it exercises (a suite that runs a file through a path it builds at run time is invisible to the script).
 
 ### Merge queue
 

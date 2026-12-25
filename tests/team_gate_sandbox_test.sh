@@ -272,27 +272,37 @@ check "planted: no check ran" eq "$(clog)" ""
 check "planted: the program never ran for the dispatcher" bash -c '! [ -s "$1" ]' _ "$MARK"
 reset_engineer
 
+gone() { [ -s "$1" ] && ! alive_pid "$(cat "$1")"; }
+reap() { [ ! -s "$1" ] || kill "$(cat "$1")" 2>/dev/null || true; }
+
 echo "-- a check that double-forks does not outlive the gate"
 fx_new_env
 DFMARK="$T/df-marker"
-team_json '{"checks":[{"name":"fork","run":"(sleep 4244 >/dev/null 2>&1 </dev/null &); (sleep 3 && touch '"$DFMARK"') >/dev/null 2>&1 </dev/null & echo forked"}]}'
+ORPHAN_PID="$T/orphan.pid"
+DELAYED_PID="$T/delayed.pid"
+team_json '{"checks":[{"name":"fork","run":"(sleep 4244 >/dev/null 2>&1 </dev/null & echo $! >'"$ORPHAN_PID"'); (sleep 3 && touch '"$DFMARK"') >/dev/null 2>&1 </dev/null & echo $! >'"$DELAYED_PID"'; echo forked"}]}'
 export FAKE_COMMIT_FILE="$OK_FILE"
 fx_run
 check "doublefork: the run passes" eq "$(rec $KEY '.status')" pr
-sleep 4
-check "doublefork: the orphaned sleep is gone" bash -c '! pgrep -f "[s]leep 4244" >/dev/null'
+check "doublefork: the orphaned sleep is gone" wait_for gone "$ORPHAN_PID"
+check "doublefork: the delayed subshell is gone" wait_for gone "$DELAYED_PID"
 check "doublefork: the delayed marker was never written" test ! -e "$DFMARK"
-pkill -f "[s]leep 4244" 2>/dev/null || true
+reap "$ORPHAN_PID"
+reap "$DELAYED_PID"
 reset_engineer
 
 echo "-- a check that double-forks and times out is cleaned up too"
 fx_new_env
-team_json '{"checks":[{"name":"hang","timeout":1,"run":"(sleep 4245 >/dev/null 2>&1 </dev/null &); sleep 30"}]}'
+TIMEOUT_ORPHAN_PID="$T/timeout-orphan.pid"
+team_json '{"checks":[{"name":"hang","timeout":1,"run":"(sleep 4245 >/dev/null 2>&1 </dev/null & echo $! >'"$TIMEOUT_ORPHAN_PID"'); sleep 30"}]}'
 export FAKE_COMMIT_FILE="$OK_FILE"
+sleep 4245 >/dev/null 2>&1 &
+OTHER_RUN_SLEEP=$!
 fx_run
-sleep 1
-check "doublefork timeout: the orphaned sleep is gone" bash -c '! pgrep -f "[s]leep 4245" >/dev/null'
-pkill -f "[s]leep 4245" 2>/dev/null || true
+check "doublefork timeout: the orphaned sleep is gone" wait_for gone "$TIMEOUT_ORPHAN_PID"
+check "doublefork timeout: a sleep that another run started is left alone" alive_pid "$OTHER_RUN_SLEEP"
+reap "$TIMEOUT_ORPHAN_PID"
+kill "$OTHER_RUN_SLEEP" 2>/dev/null || true
 reset_engineer
 
 echo

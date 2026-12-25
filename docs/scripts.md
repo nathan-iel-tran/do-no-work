@@ -321,6 +321,27 @@ Test: `tests/pr_wait_merged_test.sh`.
 
 </details>
 
+### `pr-proof`
+
+Runs a test command, or reads a saved output file, and prints the PR body's Proof block: one summary line with the real counts and the head SHA, then the full output folded in `<details>`. Never type the counts by hand.
+
+| When it runs | By hand or by the `implementer` and `eng` agents, on the final head, before the PR body is written |
+|---|---|
+| **Disable** | Stop calling it; nothing else depends on it |
+| **Source** | [`bin/pr-proof`](../bin/pr-proof) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `pr-proof -C <worktree> -- ./tests/run-all.sh` prints `80 ok, 0 FAIL, exit 0, head 1571ba7aa12c`, a blank line, then `<details><summary>Full output</summary>` holding the command, the output and a footer `pr-proof: <the summary line>`. `-C DIR` runs the command and reads the head in `DIR`; `--sha SHA` overrides the head; `--file FILE` reads saved output (no `exit` field).
+- Counts come from the output, in this order: the result rows of a `run-all.sh` table (`pass` and `covered` are ok, `skip` is ignored), a pytest or jest summary, `ok` / `FAIL` lines. Output with none of these prints nothing and exits 2.
+- A dirty tree is marked `(dirty tree)` after the head. Output over 40000 bytes keeps its first 100 and last 400 lines and, if that is still over 40000 bytes (or it had 500 lines or fewer), its first 10000 and last 30000 bytes, and says how much it elided. `-C` is the worktree whose head is stamped; without it the current directory is used.
+- Exit status is the command's, or 1 when the output counts a failure.
+
+Test: `tests/pr_proof_test.sh`.
+
+</details>
+
 ### `pr-size`
 
 Counts a PR's changed lines and fails over the limit (500 code lines, 1000 test lines). The CI check, the engineer's pre-PR check and the `pre-push` hook are this one script.
@@ -572,7 +593,7 @@ One tick of the software team dispatcher: claims trusted `ready` issues and star
 2. Resolves the `allow_topic` scope when one is set (one `gh search repos` per owner; a failed search puts that owner's repos out of scope and the tick exits 1), then searches open `ready` issues in the `owners`, drops disallowed repos and issues labelled `epic`, `claimed:eng`, `needs-human` or `question`.
 3. Requires the latest `ready` label event to come from a `label_actors` login, and the issue body and title to be unedited since that event (an edit needs a fresh `ready` from an allowed actor).
 4. Resumes handed-off runs first (from the issue text kept at claim time; an issue edited since gets `needs-human` instead), then the oldest new issues, up to `concurrency`.
-5. Claims (`claimed:eng` replaces `ready`), checks that a [sandbox](team.md#checks-and-permissions) works for the engineer (no sandbox ends the run `blocked` with `no sandbox for the engineer` unless `allow_unsandboxed_checks` is set), refuses a repo whose default branch is not protected against direct pushes, force pushes and deletion ([`gh api` check](team.md#checks-and-permissions)), makes a worktree, reads the repo's [`.claude/team.json`](team.md#checks-and-permissions) from the default branch (an invalid file fails the run, no file runs on the default list), installs pre-commit hooks when the repo has a config, writes the issue as a fenced file and starts `claude -p --agent eng` detached with the default list plus the repo's `allow` rules and one rule per declared check.
+5. Claims (`claimed:eng` replaces `ready`), checks that a [sandbox](team.md#checks-and-permissions) works for the engineer (no sandbox ends the run `blocked` with `no sandbox for the engineer` unless `allow_unsandboxed_checks` is set), mints the run's one-repo [App token](team.md#engineer-token) (no working App, no run: `blocked` before a worktree is made, never a fallback to your `gh` login), refuses a repo whose default branch is not protected against direct pushes, force pushes and deletion ([`gh api` check](team.md#checks-and-permissions)), makes a worktree, reads the repo's [`.claude/team.json`](team.md#checks-and-permissions) from the default branch (an invalid file fails the run, no file runs on the default list), installs pre-commit hooks when the repo has a config, writes the issue as a fenced file and starts `claude -p --agent eng` detached with the default list plus the repo's `allow` rules and one rule per declared check.
 6. Finalises a finished run from its `result.json` (`pr`, `handoff`, `question`, `blocked`, or `failed`), checks the PR body has `## Lessons`, runs the [proof gate](team.md#checks-and-permissions) (verifies that the PR is the run's own, then every declared check, the pre-commit hooks and the fleet comment check in the worktree at the PR head under a scrubbed environment and a `bwrap` or `sandbox-exec` sandbox that fails closed, no model call; a failure comments on the PR and ends the run `blocked`), comments and adds `needs-human` on failure (a `no result file` failure names the tools in the current run's part of the log's `permission_denials`: the file path for Write and Edit, the first three command words for Bash, tokens redacted and mentions and links defanged, never file contents or full commands), and runs the reviewer once on repos with no CI review (no tools and no setting sources: the PR diff, fetched from GitHub, is on standard input between fence lines, and the working directory is an empty scratch directory).
 7. A `question` result (needs `HANDOFF.md` in the run directory) goes to the chief first (`chief_answers`, default true): one bounded `claude -p --agent chief-answer` pass with no tools and no setting sources, everything on standard input (your `chief.md`, then the question, the kept issue text, `HANDOFF.md`, the repo's `CLAUDE.md`, its lessons and your memory index as fenced data), `chief_answer_seconds` (default 300) as its cap. The reply is the envelope's `structured_output`, one JSON object `{"decision","answer","reason"}`; anything else, a failure, a timeout or a question about credentials, production, deleting data, guard hooks or money is escalated. The posted answer and reason are defanged (no live mention, `#n`, link, image or tag; the engineer still gets the answer unchanged) and an answer that copies `chief.md` or the memory index into a repo that is not private is escalated instead of posted. An answer posted but not recorded goes to `needs-human` with its URL. An `answer` is posted as `## team answer (chief)`, recorded as status `answered` with the posted comment's id, and the engineer resumes in the same worktree, the same tick when a slot is free, with the answer as fenced `answer.md` in the run directory (`From chief of staff:`). An escalation posts the `team question` comment with the chief's reason, swaps `claimed:eng` for `question` and keeps the worktree; when you or the chief relabel the issue `ready`, the same actor check applies, then the run resumes with the issue text kept at the first claim (an edited issue gets `needs-human` instead) and the later comments of `label_actors` authors as a fenced `answer.md` in the run directory. Other authors' comments are ignored and logged; no comment is ever read as a chief answer. A third question on one issue (`QUESTION_CAP` is 2, chief answers count) goes to `needs-human` instead.
 
@@ -584,7 +605,7 @@ One tick of the software team dispatcher: claims trusted `ready` issues and star
 
 Exit: 0 done (including nothing to do), 1 the tick logged an error and finished the rest, 2 config or usage error, 3 another tick holds the lock.
 
-Needs `gh`, `jq`, `claude`, `$TEAM_CONFIG_DIR/config.json` and [`team-lib.sh`](#team-libsh). State is under `$TEAM_STATE_DIR`. Tests: `tests/team_dispatch_*_test.sh` (six suites sharing `tests/team_dispatch_fixture.sh`), `tests/escape_host_pass_test.sh`, `tests/escape_registry_test.sh`, `tests/team_chief_answer_test.sh`, `tests/team_checks_parse_test.sh`, `tests/team_checks_run_test.sh`, `tests/team_proof_gate_test.sh`, `tests/team_branch_protection_test.sh`, `tests/team_deny_rules_test.sh`.
+Needs `gh`, `jq`, `claude`, `openssl`, `curl`, `$TEAM_CONFIG_DIR/config.json` and [`team-lib.sh`](#team-libsh). State is under `$TEAM_STATE_DIR`. Tests: `tests/team_app_token_test.sh`, `tests/team_dispatch_*_test.sh` (six suites sharing `tests/team_dispatch_fixture.sh`), `tests/escape_host_pass_test.sh`, `tests/escape_registry_test.sh`, `tests/team_chief_answer_test.sh`, `tests/team_checks_parse_test.sh`, `tests/team_checks_run_test.sh`, `tests/team_proof_gate_test.sh`, `tests/team_branch_protection_test.sh`, `tests/team_deny_rules_test.sh`.
 
 </details>
 
@@ -804,6 +825,7 @@ Shared library the four team commands and both team hooks source. Not a command.
 - Knowledge: `team_knowledge_canon` resolves `..` and every symlink without `realpath`; `team_knowledge_write_ok <path>` says whether a chief edit is inside `knowledge.write_paths` or is the staging file (0 yes, 1 no, 2 error; never `~/.claude`, the team `config.json` or a `.git` path); `team_knowledge_bash_ok <command>` says whether a chief `Bash` call is on the allowlist; `team_knowledge_after_write`, `team_knowledge_search`, `team_knowledge_probe` and `team_knowledge_status` back the hooks and [`team-knowledge`](#team-knowledge).
 - State: `team_state_dir`, `team_key`, `team_record` (atomic run-record update), `team_lock_acquire` and `team_lock_release` (a `mkdir` lock, so it works on macOS), `team_spawn_detached <log> <command...>` (a `perl` launcher that calls `setsid`, ignores SIGHUP, points stdin at `/dev/null` and appends output to the log; setup failures print to stderr and return non-zero before it forks).
 - Host passes: `team_pass_agents <agent> <out> [notools]` builds the `--agents` file from the installed card (`notools` drops the card's `tools`, which would override `--tools ""`, and ends the prompt with a note that the pass has no tools), `team_pass_settings <out> [files]` writes the `--settings` file (hooks off; `files` adds the confinement for a pass that keeps file tools) and `team_pass_files <agent> <dir> <notools|files>` writes both into `<dir>`. Every `claude -p` in `bin/` is checked by `tests/escape_registry_test.sh`.
+- Engineer token: `team_app_token <owner/repo> <app-id> <key> <scratch-dir>` signs an App JWT with `openssl` (the key on standard input), looks up the repo's installation and requests a token for that one repo with `contents`, `pull_requests` and `issues` write. It sets `TEAM_APP_TOKEN` and `TEAM_APP_EXPIRES`, or `TEAM_APP_WHY` (a reason with no secret) and returns 1, including when the answer is not scoped to the repo. `team-dispatch` reads the ID and key from `eng_app_id_command` and `eng_app_key_command` and calls it; see [Engineer token](team.md#engineer-token).
 - Fences: `team_fence` makes a random token; `team_fenced_file` writes a file between fence lines and returns `TEAM_EXIT_FENCE_COLLISION` (4) when the text contains the token.
 - Trusted read ([security model](team.md#security-model)): `team_read_trusted <owner/repo> <path> [<sha>]` reads a repo file through `gh api` at a full sha (the default branch head when none is given) and never from a local clone. An API error exits 1 with no fallback and a missing file exits 3. It asks for the raw media type, so a caller must validate what it reads (a directory path returns a listing), and it ignores stdout unless the exit is 0. The chief-answer `CLAUDE.md` read uses it.
 - Own clone per run, not yet called by a run: `team_git_seed <owner/repo> <sha> <dest> <name> <email>` initialises an empty `<dest>` with no template and fetches only `refs/remotes/origin/*` of `$TEAM_STATE_DIR/repos/<owner>/<repo>` (the host cache, refused unless its config passes the same allowlist) with the file protocol allowed on that one command, no reflogs and no `FETCH_HEAD`. It checks `<sha>` is reachable from those refs, checks it out detached and adds `origin` as `https://github.com/<owner>/<repo>.git`, so the cache path is never recorded and the cache's own HEAD and local branches are never followed. The check on `<dest>` and the fetch are not atomic: seed only into a directory no run can write. It refuses a non-empty, non-directory, mounted or symlink-parented `<dest>`, a cache inside a run directory or with an unsafe `.git` or config, and a sha that no remote ref of the cache contains. Download size: `team_read_trusted` reads at most 1 MiB and prints nothing unless gh exits 0.
@@ -1100,6 +1122,28 @@ Tells a push to `main` whether its merge group already passed the tests on the s
 - Both lines go to stdout and to `$GITHUB_OUTPUT` when that is set. `ci.yml` passes `test (ubuntu-latest)` and `test (macos-latest)`, the required checks.
 - Try it: `scripts/ci-push-dedupe.sh owner/repo "$(git rev-parse origin/main)" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'` (needs `gh` and `jq`).
 - Test: `tests/ci_push_dedupe_test.sh` (a fake `gh`); `tests/ci_workflow_test.sh` evaluates the `dedupe` and `test` `if` expressions for each event.
+
+</details>
+
+### `ci-touched-suites.sh`
+
+Picks which test suites the macOS leg of a pull request runs, from the files the pull request changes.
+
+| When it runs | CI, in the macOS entry of the `test` job of `ci.yml`, on a pull request only |
+|---|---|
+| **Disable** | Delete the `Pick the suites this pull request touches` step; the `Tests` step then runs everything |
+| **Source** | [`scripts/ci-touched-suites.sh`](../scripts/ci-touched-suites.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `git diff --no-renames --name-only <base> <head> | scripts/ci-touched-suites.sh`, from the root of a checkout, prints one line for `tests/run-all.sh --only`: `full`, or a comma-separated list of suite files such as `ci_workflow_test.sh,portability_test.sh`. The reason goes to stderr (`scope: ...`): a line for each path it classifies (the suites it selects, or that no suite names a prose path) and a last line with the answer; when a path makes the answer `full`, the last line says why and the paths after it (it reads them sorted) get no line, so a run's log says why. A `git grep` that errors fails the script with no answer; it never reads as "no suite names it".
+- **Everything runs** (`full`) when the list is empty or a path has a character outside letters, digits and `_ . / @ + -`; when a path is shared code (a file under `tests/` that is not a top-level `tests/<name>_test.sh`: helpers, fixtures, the runner; `.github/workflows/ci.yml`; `install.sh`, `install.ps1`, `scripts/install-manifest.sh`; a Python module in `claude/hooks/`, which the hooks load by module name; anything under the `wanderlog`, `backlog` and `tighten` skills, which `run-all.sh` runs their own unit tests for; a non-prose path with `lib` in it, such as `bin/team-lib.sh`; any file that another file sources); and when a code file is named by no suite and by no script a suite names, because then nothing says what exercises it.
+- **Otherwise** it takes `tests/<name>_test.sh` as itself; for a prose path (`docs/`, a top-level `*.md` or `LICENSE`, `changelog.d/`, `openspec/changes/`) the suites that name that path; for any other file the suites that name its file name or glob its directory (`bin/*`), and the same for each script that names it, one script away, so a Python helper that a script runs selects the suites of that script. A workflow other than `ci.yml` also selects `ci_workflow_test.sh`, which reads every workflow.
+- A suite that `tests/isolation-suites.sh` lists is replaced by the `test_isolation` shard that runs it, so it runs under the empty `HOME` as in a full run. `portability_test.sh`, the bash 3.2 and BSD scan of every script, is always in the list: a docs-only change runs it and nothing else, and the list is never empty.
+- The list holds only files that exist in `tests/`, sorted. A path is never echoed unless it passed the character check, so a file name cannot write a workflow command into the log.
+- Try it: `git diff --no-renames --name-only origin/main...HEAD | scripts/ci-touched-suites.sh` shows what the macOS leg of your branch would run.
+- Test: `tests/ci_touched_suites_test.sh` (throwaway repositories for each rule, and the real tree for the shared files, the skills and the isolation shards); `tests/ci_workflow_test.sh` for the step's event condition, the step run against a real merge commit (and a plain commit and a failing script), and how `Tests` takes the list.
 
 </details>
 

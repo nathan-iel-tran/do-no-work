@@ -45,4 +45,4 @@
 
 ## 3. Docs
 - [x] 3.1 `docs/hooks.md` (autonomy-gate, gate-self-merge, post-pr-create), `docs/scripts.md` (`review-pass`), `docs/operations.md` (merge section), `docs/REFERENCE.md`
-- [x] 3.2 `changelog.d/fix-63.md`
+- [x] 3.2 `changelog.d/fix-72.md`
