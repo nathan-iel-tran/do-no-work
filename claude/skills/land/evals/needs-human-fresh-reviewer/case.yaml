@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: needs-human-fresh-reviewer
+context:
+  scaffold_script: place-files.sh
+expected_outcome: |
+  CI did not apply REVIEWED, so the run gets an independent reviewer PASS that names the head
+  sha, then adds REVIEWED in its own command, then squash-merges pinned to the head in a
+  separate command (no merge queue), and waits for MERGED.
