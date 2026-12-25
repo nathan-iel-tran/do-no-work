@@ -137,6 +137,36 @@ run check o/r 7
 code "no checks: refused" 1
 has "no checks reason" "no checks"
 
+for st in CLOSED MERGED; do
+  reset
+  view '["REVIEWED"]' "$GREEN" CLEAN feat-1-thing false "$st"
+  run check o/r 7
+  code "PR $st: refused" 1
+  has "PR $st reason" "PR is $st"
+done
+
+reset
+view '["REVIEWED"]' '[{"__typename":"StatusContext","context":"ci/legacy","state":"FAILURE"}]'
+run check o/r 7
+code "failing status context: refused" 1
+has "failing status context named" "red: ci/legacy"
+
+reset
+view '["REVIEWED"]' '[{"__typename":"StatusContext","context":"ci/legacy","state":"PENDING"}]'
+run check o/r 7
+code "pending status context: refused" 1
+has "pending status context named" "pending: ci/legacy"
+
+reset
+view '["needs-human"]'
+run check o/r 7 --verdict "$tmp/no-such-verdict.md"
+code "missing verdict file: refused" 1
+has "missing verdict reason" "cannot read verdict file"
+printf 'Looks fine.\nVERDICT: PASS\n' > "$tmp/nohead.md"
+run check o/r 7 --verdict "$tmp/nohead.md"
+code "verdict without Reviewed head: refused" 1
+has "no head reason" "another head (none)"
+
 reset
 view '["REVIEWED"]' "$GREEN" CLEAN feat-1-thing true
 run check o/r 7
