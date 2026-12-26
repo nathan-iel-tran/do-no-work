@@ -201,6 +201,7 @@ check "autobuild: a brief never forbids the agent's own reviewer" bash -c 'grep 
 check "autobuild: the implementer waits in the foreground" bash -c 'tr "\n" " " <"$1" | grep -qE "implementer. waits for CI in the foreground only"' _ "$SKILL"
 rule7() { tr '\n' ' ' <"$1" | grep -oE ' 7\. Wait for CI.* 8\. Never rm'; }
 check "autobuild: rule 7 waits once per push in the foreground under the Bash timeout" bash -c "$(declare -f rule7)"'; rule7 "$1" | grep -qE "once per push, in the foreground: .CI_WAIT_TIMEOUT=570 ci-wait <PR> -R <owner/repo>. with the Bash +.timeout. set to 600000"' _ "$SKILL"
+check "autobuild: rule 7 tells each ci-wait exit apart" bash -c "$(declare -f rule7)"'; rule7 "$1" | grep -qE "exits 0 when every check passed.*red check named.*timed out.*call it +again.*no checks reported after 60s.*gh pr checks.*lists +none.*CI: none reported"' _ "$SKILL"
 check "autobuild: rule 7 offers no background wait" not bash -c "$(declare -f rule7)"'; rule7 "$1" | grep -q "run_in_background"' _ "$SKILL"
 check "autobuild: rule 7 forbids sleep, check loops, Monitor and background waits" bash -c "$(declare -f rule7)"'; rule7 "$1" | grep -qE "Never .sleep., loop on .gh pr checks., use Monitor or run the wait in the background"' _ "$SKILL"
 forbids_review() { grep -v 'never tells it not to run its own reviewer' "$1" | tr '\n' ' ' | grep -qiE "(don.t|do not|never|skip|without)[a-z ]{0,16}(your own|an own|own|a|its) review|no (own )?review before"; }

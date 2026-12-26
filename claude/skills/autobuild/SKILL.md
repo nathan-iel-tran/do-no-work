@@ -119,8 +119,9 @@ self-contained and include:
      (`~/go/bin` for golangci-lint). The CI reviewer blocks on any mismatch (the-factory #197, 7 Dec 2026).
   7. Wait for CI once per push, in the foreground: `CI_WAIT_TIMEOUT=570 ci-wait <PR> -R <owner/repo>` with the Bash
      `timeout` set to 600000 (or `gh pr checks <PR> -R <owner/repo> --watch` with the same timeout where the repo has
-     no `ci-wait`). It exits 0 when every check passed and 1 with the red check named, or with `timed out` (call it
-     again). Never `sleep`, loop on `gh pr checks`, use Monitor or run the wait in the background: each poll costs a
+     no `ci-wait`). It exits 0 when every check passed, and 1 with the red check named, with `timed out` (call it
+     again) or with `no checks reported after 60s` (call it again unless `gh pr checks <PR> -R <owner/repo>` lists
+     none: then report `CI: none reported` and stop waiting). Never `sleep`, loop on `gh pr checks`, use Monitor or run the wait in the background: each poll costs a
      turn, and a background wait can end your turn before CI settles. Fix and push until every required check is
      green. Merge origin/main in when main moves.
   8. Never rm, push main, merge or label. Don't hit live or external services. A read-only run
