@@ -155,18 +155,33 @@ record_baseline() {
   exit 0
 }
 
-INPUT=$(cat)
-if [ "${1:-}" = --baseline ]; then
-  { IFS= read -r SESSION; IFS= read -r CWD; IFS= read -r FILE_PATH; } < <(
-    printf '%s' "$INPUT" | jq -r '(.session_id // "none"), (.cwd // ""), (.tool_input.file_path // "")' 2>/dev/null
-  )
-  SESSION=$(printf '%s\n' "${SESSION:-}" | tr -c 'A-Za-z0-9_-' '_')
-  CWD=${CWD:-}
-  FILE_PATH=${FILE_PATH:-}
-else
+baseline_fields() {
+  printf '%s' "$INPUT" | jq -nj '
+    [inputs] | if length == 1 and (.[0] | type) == "object" then .[0] else error("shape") end
+    | (.session_id // "none") as $s | (.cwd // "") as $c | (.tool_input // {}) as $t
+    | if ($s | type) == "string" and ($c | type) == "string" and ($t | type) == "object" and (($t.file_path // "") | type) == "string"
+      then ($s | gsub("\u0000"; "_")), "\u0000", ($c | gsub("\u0000"; "")), "\u0000", ($t.file_path // "" | gsub("\u0000"; "")), "\u0000"
+      else error("shape") end' 2>/dev/null
+}
+
+parse_full() {
   CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty')
   ACTIVE=$(printf '%s' "$INPUT" | jq -r '.stop_hook_active // false')
   SESSION=$(printf '%s' "$INPUT" | jq -r '.session_id // "none"' | tr -c 'A-Za-z0-9_-' '_')
+}
+
+INPUT=$(cat)
+if [ "${1:-}" = --baseline ]; then
+  if { IFS= read -r -d '' SESSION && IFS= read -r -d '' CWD && IFS= read -r -d '' FILE_PATH; } < <(baseline_fields); then
+    SESSION=$(printf '%s\n' "$SESSION" | tr -c 'A-Za-z0-9_-' '_')
+    CWD=${CWD%"${CWD##*[!$'\n']}"}
+    FILE_PATH=${FILE_PATH%"${FILE_PATH##*[!$'\n']}"}
+  else
+    parse_full
+    FILE_PATH=$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty')
+  fi
+else
+  parse_full
 fi
 
 STATE="${TMPDIR:-/tmp}/claude-stop-gate-$SESSION"
