@@ -243,6 +243,27 @@ Implements one task in its own worktree, has an independent reviewer pass the di
 
 </details>
 
+### `investigator`
+
+Measures a lane or a question, ranks what to fix, hands each fix to an `implementer` in the foreground and hands back once with the findings and the PRs.
+
+| When it runs | The parent delegates a lane: "use the investigator agent on CI time in this repo" |
+|---|---|
+| **Disable** | Delete `~/.claude/agents/investigator.md` |
+| **Source** | [`claude/agents/investigator.md`](../claude/agents/investigator.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Tools: Read, Glob, Grep, Bash, Write, Agent(implementer, reviewer). Model: opus. No Edit and no SendMessage; Write is for files in a scratch directory.
+- Read-only on every checkout. Every finding carries a number and how it was measured, and findings are ranked by saving.
+- Spawns each [`implementer`](#implementer) with `run_in_background: false`, every builder of a batch in one message (the parent's cap, else 3). A sub-agent is made to hand back when its turn ends, so a background builder would outlive it and report to the main session; it never waits with `sleep`, a reminder, Monitor or an output file.
+- Each builder gets its own worktree from a fetched `origin/main`, its own branch and ID, and files disjoint from the other builders and from open PRs.
+- Runs a [`reviewer`](#reviewer) on a builder's `needs review` diff, never fixes a builder's PR, and re-reviews a follow-up builder's new head up to 3 review rounds per PR (a PASS at the cap still goes to a builder to push) and lists any unpushed or unreviewed head in the PRs table.
+- Hands back once as three tables: findings, PRs, owner decisions. Never labels or merges.
+
+</details>
+
 ### `ui-designer`
 
 Designs and builds UI in a normal session: sizes the job as a tweak, feature or direction, follows the repo's design files and `DESIGN.md` `## Decisions`, checks the page at 390x844 then 1440x900 and returns before and after screenshots. The flow is in [Design workflow](#design-workflow).

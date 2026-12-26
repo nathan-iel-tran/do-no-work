@@ -1,0 +1,1 @@
+`team_cfg` reads a plain top-level scalar (`.concurrency`, `.engine_repo`, `.max_run_minutes` and the like) from a copy made when the config loads instead of starting jq for each read; expressions, objects, arrays, null values and a `TEAM_CFG` changed after the load still go through jq as before.

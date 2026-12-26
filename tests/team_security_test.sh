@@ -3,6 +3,7 @@
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$REPO/bin/team-security"
+. "$REPO/tests/exec_cache_lib.sh"
 REAL_GIT="$(command -v git)"
 pass=0
 fail=0
@@ -224,7 +225,7 @@ elif [ -f "$f" ]; then
 else echo '{"results":[]}'; fi
 EOF
 chmod +x "$TMP"/scanners-* "$TMP/bin/gh" "$TMP/bin/claude"
-install_scanner() { cp "$TMP/scanners-$1" "$TMP/bin/$1"; }
+install_scanner() { fx_install "$TMP/scanners-$1" "$TMP/bin/$1"; }
 remove_scanner() { rm -f "$TMP/bin/$1"; }
 
 BASE_CFG='{"owners":["o"],"allow_repos":["o/*"],"deny_repos":["o/secret"],"engine_repo":"o/engine","label_actors":["o"]}'

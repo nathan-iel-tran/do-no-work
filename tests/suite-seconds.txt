@@ -83,7 +83,7 @@ team_librarian_test.sh 0
 team_mechanic_test.sh 0
 team_miner_test.sh 63
 team_proof_gate_test.sh 53
-team_roles_test.sh 142
+team_roles_test.sh 36
 team_schedule_next_test.sh 2
 team_schedule_test.sh 4
 team_scope_test.sh 0
