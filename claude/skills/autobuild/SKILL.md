@@ -128,7 +128,8 @@ self-contained and include:
   `Diff` file, and message the agent `PASS` with the reviewer's agent ID, or the findings. Its next
   `needs review` carries `Last reviewed`, `Delta` and `Findings`: resume that same reviewer with `SendMessage`
   (you spawned it and stay running, so its reply reaches you), sending the last reviewed head, the `Delta` file
-  and each earlier finding with its status.
+  and each earlier finding with its status. A `SendMessage` cannot change `model`, so the reviewer you resume keeps
+  the model it started on (the card's Opus): these later rounds run on Opus, not Sonnet.
 
 While they run, don't touch their files. Report the launch in a few lines.
 

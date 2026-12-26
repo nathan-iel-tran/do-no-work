@@ -177,6 +177,7 @@ fi
 
 if [ -f "$REVIEWER" ]; then
   check "reviewer: model alias is opus" eq "$(key "$REVIEWER" model)" opus
+  check "autobuild: the resumed reviewer keeps its Opus model" bash -c 'tr "\n" " " <"$1" | grep -qE "cannot change .model., so the reviewer you resume keeps +the model it started on.*not Sonnet"' _ "$SKILL"
   check "implementer: delta re-reviews run on sonnet, full reviews take no model" says_re "$CARD" 'reviewer with .model: sonnet. \(the first review and the final-head review take no .model.'
   check "reviewer: tools unchanged" eq "$(tools "$REVIEWER")" 'Glob Grep Read'
   check "reviewer: has a re-review section" says "$REVIEWER" '## Re-review'
