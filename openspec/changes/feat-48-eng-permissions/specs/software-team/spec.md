@@ -87,7 +87,7 @@ A repo SHALL declare its definition of done in `.claude/team.json`, an object wi
 
 #### Scenario: Owner opt-in
 - **WHEN** `eng_env` is `["GH_TOKEN"]` and the dispatcher holds `GH_TOKEN`
-- **THEN** the engineer receives `GH_TOKEN`
+- **THEN** the engineer receives `GH_TOKEN`, unless the dispatcher minted an engineer App token for the run, in which case the minted token replaces the dispatcher's value
 
 #### Scenario: Repo opt-in
 - **WHEN** the repo's `env` is `["GOFLAGS"]` and the dispatcher holds `GOFLAGS`

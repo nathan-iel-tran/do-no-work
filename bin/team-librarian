@@ -546,20 +546,20 @@ run_agent() {
   esac
 }
 
-reset_lessons() {
+reset_tree() {
   local out
   RESET_ERR=""
-  out="$(cgit ls-files -- lessons 2>&1)" || {
+  out="$(cgit ls-files 2>&1)" || {
     RESET_ERR="$(last_lines "$out")"
     return 1
   }
   if [ -n "$out" ]; then
-    out="$(cgit checkout -- lessons 2>&1)" || {
+    out="$(cgit checkout -- . 2>&1)" || {
       RESET_ERR="$(last_lines "$out")"
       return 1
     }
   fi
-  out="$(cgit clean -fdq -- lessons 2>&1)" || {
+  out="$(cgit clean -fdq 2>&1)" || {
     RESET_ERR="$(last_lines "$out")"
     return 1
   }
@@ -567,7 +567,7 @@ reset_lessons() {
 
 agent_fail() {
   local msg="$1"
-  reset_lessons || msg="$msg; lessons/ could not be reset ($RESET_ERR), clean $TEAM_CONFIG_DIR by hand"
+  reset_tree || msg="$msg; config repo could not be reset ($RESET_ERR), clean $TEAM_CONFIG_DIR by hand"
   fail "$msg"
 }
 
@@ -586,9 +586,9 @@ verify_changes() {
       *) touched="$touched${touched:+, }$path" ;;
     esac
   done <"$SCRATCH/status.z"
-  [ -z "$touched" ] || fail "librarian touched $touched"
-  [ -z "$deleted" ] || fail "librarian deleted $deleted"
-  [ -z "$blanked" ] || fail "librarian blanked $blanked"
+  [ -z "$touched" ] || agent_fail "librarian touched $touched"
+  [ -z "$deleted" ] || agent_fail "librarian deleted $deleted"
+  [ -z "$blanked" ] || agent_fail "librarian blanked $blanked"
 }
 
 read_result() {

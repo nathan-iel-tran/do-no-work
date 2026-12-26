@@ -460,19 +460,23 @@ refuse "file outside lessons/" "librarian touched notes.txt" "mkdir -p lessons
 printf 'x\n' >lessons/alpha.md
 printf 'stray\n' >notes.txt
 $RESULT_ONE"
-check "file outside lessons/: tree left as the agent made it" test -f "$TEAM_CONFIG_DIR/notes.txt"
-check "file outside lessons/: lesson left uncommitted" test -f "$TEAM_CONFIG_DIR/lessons/alpha.md"
+check "file outside lessons/: the stray file is gone" missing "$TEAM_CONFIG_DIR/notes.txt"
+check "file outside lessons/: the lesson is gone" missing "$TEAM_CONFIG_DIR/lessons/alpha.md"
+check "file outside lessons/: the config repo is clean" cfg_clean
 refuse "tracked file outside lessons/" "librarian touched config.json" "printf '\n' >>config.json
 $RESULT_ONE"
+check "tracked file outside lessons/: the config repo is clean" cfg_clean
 refuse "lessons README" "librarian touched lessons/README.md" "printf 'x\n' >>lessons/README.md
 $RESULT_ONE"
 refuse "deleted lesson" "librarian deleted lessons/existing.md" "rm lessons/existing.md
 $RESULT_ONE"
-check "deleted lesson: tree left as the agent made it" missing "$TEAM_CONFIG_DIR/lessons/existing.md"
+check "deleted lesson: the lesson is back and the config repo is clean" cfg_clean
 refuse "renamed lesson" "librarian deleted lessons/existing.md" "mv lessons/existing.md lessons/renamed.md
 $RESULT_ONE"
+check "renamed lesson: the config repo is clean" cfg_clean
 refuse "blanked lesson" "librarian blanked lessons/existing.md" ": >lessons/existing.md
 $RESULT_ONE"
+check "blanked lesson: the config repo is clean" cfg_clean
 refuse "agent crash" "agent run failed (exit 7)" "exit 7"
 refuse "no result file" "wrote no .librarian-result.json" "mkdir -p lessons
 printf 'x\n' >lessons/alpha.md"
@@ -989,7 +993,7 @@ check "timed-out night: says it timed out" has "$ERR" "agent run timed out after
 check "timed-out night: the tree is clean" cfg_clean
 check "timed-out night: the partial file is gone" missing "$TEAM_CONFIG_DIR/lessons/partial.md"
 check "timed-out night: the half-written lesson is as committed" bash -c '! grep -q half-written "$1"' _ "$TEAM_CONFIG_DIR/lessons/existing.md"
-check "timed-out night: the reset names lessons/ only" bash -c 'grep -Fxq -- "-C $1 checkout -- lessons" "$2" && grep -Fxq -- "-C $1 clean -fdq -- lessons" "$2"' _ "$TEAM_CONFIG_DIR" "$FAKE_DIR/git.log"
+check "timed-out night: the reset covers the whole config repo" bash -c 'grep -Fxq -- "-C $1 checkout -- ." "$2" && grep -Fxq -- "-C $1 clean -fdq" "$2"' _ "$TEAM_CONFIG_DIR" "$FAKE_DIR/git.log"
 check "timed-out night: the head is unchanged" eq "$(cfg_head)" "$BEFORE"
 check "timed-out night: the watermark stays" eq "$(wm)" "2026-12-14T15:30:00Z"
 agent_adds_alpha
@@ -1034,7 +1038,7 @@ EOF
 GIT_FAIL_CHECKOUT=1 run_lib
 check "a reset that fails: exit 1" eq "$RC" 1
 check "a reset that fails: the agent failure is still reported" has "$ERR" "agent run failed (exit 7)"
-check "a reset that fails: says lessons/ could not be reset" has "$ERR" "lessons/ could not be reset"
+check "a reset that fails: says config repo could not be reset" has "$ERR" "config repo could not be reset"
 check "a reset that fails: the owner is told" file_has "$FAKE_DIR/notify.log" "could not be reset"
 check "a reset that fails: the partial file is left for the owner" test -f "$TEAM_CONFIG_DIR/lessons/partial.md"
 
@@ -1349,7 +1353,7 @@ check "script is executable" test -x "$BIN"
 check "script uses the bash shebang" eq "$(head -n 1 "$BIN")" "#!/bin/bash"
 check "script has no force push" bash -c '! grep -Eq -- "--force|push -f|--delete" "$1"' _ "$BIN"
 check "script never removes or resets files with git rm, reset or restore" bash -c '! grep -Eq "git (-C [^ ]+ )?(rm|reset|restore)" "$1"' _ "$BIN"
-check "script runs git checkout and clean only on lessons/" bash -c '! grep -E "git (-C [^ ]+ )?(checkout|clean)" "$1" | grep -Fv -- "-- lessons"' _ "$BIN"
+check "script runs git checkout and clean only in reset_tree" bash -c '! grep -E "git (-C [^ ]+ )?(checkout|clean)" "$1" | grep -Fv -e "cgit checkout -- ." -e "cgit clean -fdq"' _ "$BIN"
 
 echo
 echo "$pass ok, $fail FAIL"

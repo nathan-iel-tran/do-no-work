@@ -31,20 +31,31 @@ check "shell ok" 'has "^ok +shell"'
 check "settings ok" 'has "^ok +settings"'
 check "exit 0" 'doctor >/dev/null'
 
-noperl="$(mktemp -d)"
+needed_tools=(perl openssl curl)
+base_path="$(mktemp -d)"
 IFS=: read -r -a path_dirs <<<"$PATH"
 for dir in "${path_dirs[@]}"; do
   [ -d "$dir" ] || continue
   for f in "$dir"/*; do
     name="${f##*/}"
-    case "$name" in perl | perl[0-9]*) continue ;; esac
-    [ -x "$f" ] && [ ! -d "$f" ] && [ ! -e "$noperl/$name" ] && ln -s "$f" "$noperl/$name"
+    case "$name" in perl | perl[0-9]* | openssl | curl) continue ;; esac
+    [ -x "$f" ] && [ ! -d "$f" ] && [ ! -e "$base_path/$name" ] && ln -s "$f" "$base_path/$name"
   done
 done
-out="$(PATH="$noperl" doctor || true)"
-check "perl missing from PATH is a tools warning" 'has "^warn +tools +perl not on PATH"'
+path_without() {
+  local skip="$1" t d
+  d="$(mktemp -d)"
+  for t in "${needed_tools[@]}"; do
+    [ "$t" = "$skip" ] || ln -s "$(command -v "$t")" "$d/$t"
+  done
+  printf '%s:%s' "$base_path" "$d"
+}
+for tool in "${needed_tools[@]}"; do
+  out="$(PATH="$(path_without "$tool")" doctor || true)"
+  check "$tool missing from PATH is a tools warning" "has \"^warn +tools +$tool not on PATH\""
+done
 snap
-check "perl on PATH is not warned about" '! has "perl not on PATH"'
+check "tools on PATH are not warned about" '! has "not on PATH"'
 
 echo "-- missing hook target"
 mkdir -p "$home/trash"

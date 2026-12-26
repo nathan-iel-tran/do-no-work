@@ -68,7 +68,8 @@ check "the username is x-access-token" has "$(cat "$FAKE/cred.out")" 'username=x
 check "the owner's stored helper was not asked" lacks "$(cat "$FAKE/cred.out")" owner-stored-secret
 check "another host gets no App token" lacks "$(cat "$FAKE/cred.other")" ghs_FakeToken1
 env_text="$(cat "$(claude_file fullenv)")"
-check "the helper is in the environment, without the token" lacks "$(grep '^GIT_CONFIG_VALUE_' <<<"$env_text")" ghs_FakeToken1
+check "the helper is in the environment" has "$(grep '^GIT_CONFIG_VALUE_' <<<"$env_text")" 'GIT_CONFIG_VALUE_1=!'
+check "the helper carries no token" lacks "$(grep '^GIT_CONFIG_VALUE_' <<<"$env_text")" ghs_FakeToken1
 check "the token is in no file under the state directory" eq "$(grep -rlF ghs_FakeToken1 "$TEAM_STATE_DIR" || true)" ""
 
 echo "-- existing GIT_CONFIG_* entries in eng_env keep working"
@@ -79,6 +80,14 @@ GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.fromenv GIT_CONFIG_VALUE_0=kept fx_run
 unset FAKE_ENGINEER_CMD
 check "the helper still answers" has "$(cat "$FAKE/cred.out")" 'password=ghs_FakeToken1'
 check "the owner's entry survived" eq "$(cat "$FAKE/fromenv.out")" kept
+
+echo "-- a zero-padded GIT_CONFIG_COUNT is read as decimal"
+fx_new_env
+fx_cfg '. + {eng_env: ["FAKE*", "GIT_*"]}'
+GIT_CONFIG_COUNT=08 GIT_CONFIG_KEY_0=user.p0 GIT_CONFIG_VALUE_0=v GIT_CONFIG_KEY_1=user.p1 GIT_CONFIG_VALUE_1=v GIT_CONFIG_KEY_2=user.p2 GIT_CONFIG_VALUE_2=v GIT_CONFIG_KEY_3=user.p3 GIT_CONFIG_VALUE_3=v \
+  GIT_CONFIG_KEY_4=user.p4 GIT_CONFIG_VALUE_4=v GIT_CONFIG_KEY_5=user.p5 GIT_CONFIG_VALUE_5=v GIT_CONFIG_KEY_6=user.p6 GIT_CONFIG_VALUE_6=v GIT_CONFIG_KEY_7=user.p7 GIT_CONFIG_VALUE_7=v fx_run
+check "count 08: the engineer started" eq "$(nclaude)" 1
+check "count 08: the count becomes 10" has "$(cat "$(claude_file fullenv)")" 'GIT_CONFIG_COUNT=10'
 
 echo "-- the key reaches openssl on standard input only"
 fx_new_env

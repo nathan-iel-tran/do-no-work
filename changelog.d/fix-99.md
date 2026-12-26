@@ -1,0 +1,1 @@
+A librarian night that touches files outside lessons/, or deletes or blanks a lesson, now resets the config repo so the next night is not stuck on "config repo dirty"; also decimal GIT_CONFIG_COUNT with leading zeros, openssl and curl in the doctor tool check, and the Opus reviewer cost in docs/team.md.
