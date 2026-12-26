@@ -1,0 +1,24 @@
+## Why
+- On 26 Dec, 19 green, fully reviewed PRs across the fleet waited on the owner because `land.sh` answered owner merge: 5 workflow edits, 5 build or deploy scripts, 2 test files on a repo's `owner_only` list, 4 app source or lockfile changes, and 2 real guard or security changes. Only the last 2 needed the owner. The owner decided to widen what an agent may land after a fresh full-diff reviewer PASS and green CI, and to keep the guard and security paths owner-only.
+- Workflow edits (step order, caching, path filters, timeouts, matrix trims, pinned first-party actions) are the biggest group, and almost none of them change privilege. A mechanical check of the workflow diff can tell the two apart; today every workflow edit is owner merge.
+- `policy-merge.jq` rejects any key it does not know, so a repo policy that carries `land_allow` or `owner_only` makes the current `claude-review` add an error and label every PR `needs-human`. CI and `land.sh` read the same file and must agree on its keys.
+
+## What Changes
+- `land.sh check` classifies each changed and renamed-from path in a fixed order: built-in guard paths and the policy's `human_floor` are owner merge (tests included); test files are landable; built-in sensitive paths (auth and secret handling, runner host config) and the policy's `owner_only` are owner merge; lockfiles are landable only when an audit check passed on the head; workflow files are landable only when the workflow diff check passes; then the existing allowlist plus `land_allow`; anything else is owner merge, as today.
+- New workflow diff check (`claude/skills/land/workflow-check.py`, Python standard library only). It reads the file's patch from the files API and the file at the merge base and at the head, verifies the patch against both, and fails when the diff touches `permissions`, any `secrets` or token reference, a `pull_request_target` or `workflow_run` trigger, any `runs-on` value, a deployment `environment`, the matrix of a job whose `runs-on` is an expression, or adds a `uses:` that is unpinned, local, or a third-party action the file did not use before. A changed line is judged with its YAML ancestors, so a value change under an unchanged `permissions:` key fails. YAML features that defeat a line-based reading (anchors, aliases, merge keys, tags, explicit keys, multi-line flow collections, hex escapes, unclosed quotes, tab indentation, several documents) fail the check. A renamed, removed, copied or mode-changed workflow fails. Any read or parse error fails. Failing means owner merge.
+- New policy keys read by `land.sh`: `audit_checks` (the check names that count as the dependency audit) and `first_party_owners` (owners whose actions count as first-party beside `actions`, `github` and the repo's owner).
+- New `land.sh classify <policy-file> <path>...` prints each path's class offline, so a repo's policy test calls the shipped matcher instead of copying it.
+- `policy-merge.jq` accepts and ignores the `land.sh` keys (`land_allow`, `owner_only`, `owner_only_branches`, `audit_checks`, `first_party_owners`), validating each as an array of strings.
+- `SKILL.md`: the owner-merge text lists the new classes, and the reviewer brief for a workflow PR asks the reviewer to check that a new step does not read a secret through job or workflow `env`, which the line check cannot see.
+
+## Non-goals
+- No change to `gate-self-merge`, `review-pass`, any guard hook, deny rule or the `claude-review` tiering (`t2`, `human_floor`, `review_config`). CI still labels a workflow PR `needs-human`; `land` then needs the fresh full-diff verdict it already asks for on `needs-human`.
+- No per-repo policy edits here; each repo widens its own `land_allow` in its own PR once this lands.
+- No change to the default allowlist beyond tests and lockfiles: app source and build scripts stay per-repo `land_allow`, because a built-in denylist alone was tried in feat-69 and missed guard paths.
+
+## Impact
+- This PR changes merge-gate code (`claude/skills/land/`, `scripts/claude-review-lib/policy-merge.jq`), so it is owner merge.
+- Agents can land more after a fresh full-diff PASS and green CI: tests anywhere outside guard paths, lockfiles with a green audit, and workflow edits that pass the check. Everything the owner listed as owner-only stays owner merge.
+- Specs: `land-skill` (added requirements).
+- Code: `claude/skills/land/land.sh`, `claude/skills/land/workflow-check.py`, `claude/skills/land/SKILL.md`, `claude/skills/land/evals/`, `scripts/claude-review-lib/policy-merge.jq`, `tests/land_test.sh`, `tests/land_workflow_check_test.sh`, `tests/claude_review_policy_test.sh`, `docs/skills.md`, `changelog.d/feat-71.md`.
+- Installed machines need `dnw-apply` after merge. `python3` is already a hook dependency; when it is missing the workflow check fails closed.
