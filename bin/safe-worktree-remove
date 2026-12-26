@@ -89,6 +89,13 @@ check_removable() {
   fi
 }
 
+main_checkout_of() {
+  local first
+  first=$(git -C "$1" worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p') || return 1
+  [ -n "$first" ] || return 1
+  (cd "$first" 2>/dev/null && pwd -P)
+}
+
 remove_one() {
   local target=$1 delete_branch=$2 git_dir common_dir top main_repo branch
   git_dir=$(git -C "$target" rev-parse --absolute-git-dir 2>/dev/null) || die "not a git worktree: $target"
@@ -96,7 +103,7 @@ remove_one() {
   [ "$git_dir" != "$common_dir" ] || die "refusing: $target is the main checkout"
   top=$(git -C "$target" rev-parse --show-toplevel)
   [ "$(cd "$top" && pwd -P)" = "$target" ] || die "pass the worktree root, not a subdirectory"
-  main_repo=$(dirname "$common_dir")
+  main_repo=$(main_checkout_of "$target") || die "cannot find the main checkout of $target"
   branch=$(git -C "$target" symbolic-ref --quiet --short HEAD || true)
   check_removable "$target" "$main_repo" "$branch" true || die "$refusal"
   git -C "$main_repo" worktree remove "$target"
@@ -113,11 +120,11 @@ sweep_flush() {
 }
 
 sweep_repo() {
-  local start=$1 common listing pruned_out verb
+  local start=$1 listing pruned_out verb
   dry=$2
   start=$(cd "$start" 2>/dev/null && pwd -P) || die "no such directory: $start"
-  common=$(git -C "$start" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || die "not a git repo: $start"
-  main_repo=$(dirname "$(cd "$common" && pwd -P)")
+  git -C "$start" rev-parse --git-dir >/dev/null 2>&1 || die "not a git repo: $start"
+  main_repo=$(main_checkout_of "$start") || die "cannot find the main checkout of $start"
   command -v gh >/dev/null 2>&1 || die "gh not found: cannot tell which PRs are merged"
   command -v jq >/dev/null 2>&1 || die "jq not found: cannot read the merged PR list"
   scratch=$(mktemp -d)

@@ -193,6 +193,37 @@ check "summary counts" "grep -q '^sweep: 1 removed, 1 kept, 0 pruned\$' '$W/out'
 rc=0; "$SWR" --sweep "$W/here" > "$W/out" 2> "$W/err" || rc=$?
 check "a linked worktree path as the argument sweeps the repo" "[ $rc -eq 0 ] && [ ! -d '$W/here' ] && grep -q '^removed $W/here\$' '$W/out'"
 
+echo "-- main checkout is not the parent of the git common dir"
+fixture
+P="$W/parent"
+git init -q -b main "$P"
+git -C "$P" -c protocol.file.allow=always submodule add -q "$M" sub
+git -C "$P" commit -q -m sub
+M="$P/sub"
+mkwt shipped
+merged shipped
+sweep "$M"
+check "submodule: sweeps the submodule's worktrees" "[ $rc -eq 0 ] && [ ! -d '$W/shipped' ] && grep -q '^removed $W/shipped\$' '$W/out' && grep -q '^sweep: 1 removed, 0 kept, 0 pruned\$' '$W/out'"
+check "submodule: gh asked from the first worktree git lists" "grep -q '^$P/.git/modules/sub ' '$FAKE_GH/calls.log'"
+fixture
+SM="$W/sepmain"
+git init -q -b main --separate-git-dir "$W/sepgit" "$SM"
+echo base > "$SM/f"
+git -C "$SM" add f
+git -C "$SM" commit -q -m base
+M="$SM"
+mkwt shipped
+merged shipped
+sweep "$M"
+check "separate-git-dir: sweeps the work tree's repo" "[ $rc -eq 0 ] && [ ! -d '$W/shipped' ] && grep -q '^removed $W/shipped\$' '$W/out' && grep -q '^sweep: 1 removed, 0 kept, 0 pruned\$' '$W/out'"
+check "separate-git-dir: gh asked from the first worktree git lists" "grep -q '^$W/sepgit ' '$FAKE_GH/calls.log'"
+mkwt single
+rc=0; "$SWR" "$W/single" > "$W/out" 2> "$W/err" || rc=$?
+check "separate-git-dir: single path mode finds the work tree" "[ $rc -eq 1 ] && grep -q 'not pushed' '$W/err'"
+git -C "$M" worktree add -q -b clean "$W/clean"
+rc=0; "$SWR" "$W/clean" > "$W/out" 2> "$W/err" || rc=$?
+check "separate-git-dir: clean worktree removed in single path mode" "[ $rc -eq 0 ] && [ ! -d '$W/clean' ]"
+
 echo "-- usage and not a repo"
 mkdir "$TMP/plain"
 rc=0; "$SWR" --sweep "$TMP/plain" > "$W/out" 2> "$W/err" || rc=$?
