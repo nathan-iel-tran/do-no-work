@@ -9,5 +9,5 @@ A PR body also goes stale after later pushes: CI's review blocked a PR on 24 Dec
 - Before each later push, when the Proof counts or anything else the PR body states has changed, the implementer regenerates Proof with `pr-proof` on the local head, updates the body with `gh pr edit --body-file`, then pushes.
 
 ## Impact
-- Specs: `implementer-agent` (unarchived, from feat-65; this change adds requirements to it).
+- Specs: `implementer-agent` (unarchived, from feat-65; this change modifies two of its requirements, so it archives after feat-65).
 - Code: `claude/agents/implementer.md`, `tests/agent_card_fixes_test.sh`, `docs/skills.md`, `changelog.d/fix-97.md`.

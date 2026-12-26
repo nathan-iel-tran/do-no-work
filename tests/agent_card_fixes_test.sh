@@ -71,13 +71,13 @@ REFRESH='regenerate Proof with .pr-proof -C <worktree> -- <test command>. on the
 check "implementer: the cap is three BLOCK verdicts per PR, any findings, before and after the push" says_re implementer "$CAP"
 check "implementer: at the cap no fourth round, no push, hands back Blocked: review cap with the open findings" says_re implementer "$NOFOURTH"
 check "implementer: the same class of finding twice means the approach is wrong" says_re implementer "$SAMECLASS"
-check "implementer: a prose-only delta takes no new round and is named under Open" says_re implementer "$PROSE"
-check "implementer: the later-push pass exempts prose-only deltas" says_re implementer 'Every head you push after that carries a pass too, except a delta after a pass that changes only files under'
+check "implementer: a changelog.d or docs delta takes no new round and is named under Open" says_re implementer "$PROSE"
+check "implementer: the later-push pass exempts changelog.d and docs deltas" says_re implementer 'Every head you push after that carries a pass too, except a delta after a pass that changes only files under'
 check "implementer: the early hand-back list names the review cap and keeps the old sentence" says_re implementer 'only when blocked on the owner.*hard rule.*three rounds.*three BLOCKs on the same finding, or three red runs of one check.*review cap'
 check "implementer: the PR body is refreshed with pr-proof then gh pr edit then push" says_re implementer "$REFRESH"
 check "implementer: the refresh is because CI reads the body when the push event fires" says_re implementer 'CI.s review reads the body as it stands when the push event fires'
-check "implementer: the prose-only exemption sits after the push gate, not in the BLOCK loop" not says_re implementer 'never another round\. Three.*review cap.*takes no new round.*5\. Then push'
-check "implementer: the stop condition allows a later prose-only head named under Open" says_re implementer 'green on the head the reviewer passed, or on a later head that changes only files under .changelog\.d/. or .docs/. and is named under .Open.'
+check "implementer: the docs-only exemption sits after the push gate, not in the BLOCK loop" not says_re implementer 'never another round\. Three.*review cap.*takes no new round.*5\. Then push'
+check "implementer: the stop condition allows a later changelog.d or docs head named under Open" says_re implementer 'green on the head the reviewer passed, or on a later head that changes only files under .changelog\.d/. or .docs/. and is named under .Open.'
 check "implementer: agent cards, skills and OpenSpec text are never exempt from review" says_re implementer "$NOTEXEMPT"
 check "implementer: the exemption names no agent card, skill or spec path" not says_re implementer 'changes only (prose|files under [^.]*(agents|skills|openspec))'
 check "mutation: exempting OpenSpec text again is caught" caught 's/files under `changelog.d\/` or `docs\/`/files under `changelog.d\/`, `docs\/` or `openspec\/`/' "$PROSE"
@@ -87,6 +87,9 @@ check "mutation: three BLOCK verdicts changed to five is caught" caught 's/Three
 check "mutation: dropping Blocked: review cap is caught" caught 's/Blocked: review cap/Blocked: stuck/' "$NOFOURTH"
 check "mutation: deleting the same-class sentence is caught" caught 's/approach is wrong/approach is fine/' "$SAMECLASS"
 check "mutation: deleting the body refresh is caught" caught 's/gh pr edit/gh pr view/' "$REFRESH"
-check "mutation: a prose-only delta taking a round is caught" caught 's/takes no new round/takes a new round/' "$PROSE"
+check "mutation: an exempt delta taking a round is caught" caught 's/takes no new round/takes a new round/' "$PROSE"
+NEEDSCAP='cap counts the parent.s .VERDICT: BLOCK. findings the same way.*hand back .needs review. with .Blocked: review cap. and each open finding, and do not push'
+check "implementer: the cap holds on the needs review path" says_re implementer "$NEEDSCAP"
+check "mutation: dropping the needs review cap is caught" caught 's/hand back `needs review` with `Blocked: review cap`/hand back `needs review`/' "$NEEDSCAP"
 
 exit $fail
