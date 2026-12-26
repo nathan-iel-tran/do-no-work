@@ -33,11 +33,15 @@ parse_args() {
 }
 
 fetch_checks() {
-  gh pr view "$PR" ${REPO_ARGS[@]+"${REPO_ARGS[@]}"} --json statusCheckRollup \
-    | jq -c '[.statusCheckRollup[]? | {
+  local raw
+  if ! raw=$(gh pr view "$PR" ${REPO_ARGS[@]+"${REPO_ARGS[@]}"} --json statusCheckRollup 2>"$GH_ERR"); then
+    cat "$GH_ERR" >&2
+    return 1
+  fi
+  jq -c '[.statusCheckRollup[]? | {
         name: (.name // .context),
         done: ((.status == "COMPLETED") or (.state != null and .state != "PENDING" and .state != "EXPECTED")),
-        result: (((.conclusion // .state // "pending") | ascii_downcase))}]'
+        result: (((.conclusion // .state // "pending") | ascii_downcase))}]' <<<"$raw"
 }
 
 report() {
@@ -76,6 +80,8 @@ main() {
   parse_args "$@"
   command -v gh >/dev/null || die "gh not found"
   command -v jq >/dev/null || die "jq not found"
+  GH_ERR=$(mktemp)
+  trap 'rm -f "$GH_ERR"' EXIT
   wait_loop
 }
 
