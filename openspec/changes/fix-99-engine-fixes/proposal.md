@@ -2,8 +2,8 @@
 A librarian night that blanks or deletes a lesson, or touches a file outside `lessons/`, exits 1 with the config repo left dirty. Every later night then stops at `config repo dirty`, so one bad night stalls the librarian until the owner cleans the repo by hand. The same exit path already resets the repo when the agent crashes or writes no result.
 
 ## What Changes
-- A refused night (touched, deleted or blanked paths) resets the config repo exactly as a crashed agent does, so the next night starts clean.
-- The reset covers the whole config repo, not only `lessons/`: the repo is verified clean before the agent runs, so anything dirty afterwards is the agent's.
+- A refused night (touched, deleted or blanked paths) restores `lessons/` exactly as a crashed agent does, so a deleted or blanked lesson no longer stalls the next night.
+- The reset still names `lessons/` only: a file outside it may be another job's output (the security report), so it is named in the failure and left for the owner.
 - `GIT_CONFIG_COUNT` with leading zeros is read as decimal when the engineer environment is built.
 - `dnw-doctor` warns when `openssl` or `curl` is missing; the engineer App token needs both.
 - `docs/team.md` says the unattended reviewer pass runs on Opus.
