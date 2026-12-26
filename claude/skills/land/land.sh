@@ -24,13 +24,14 @@ GUARD=$(words 'claude/hooks/* claude/rules.d/* claude/commands/* githooks/* git-
   github/workflows/review.yml codeowners github/rulesets/* github/settings.yml *gitleaks* *sandbox*')
 SENSITIVE=$(words 'auth/* *auth.* *auth_* *auth-* *-auth* *_auth* *oauth* *login* *secret* *credential*
   *password* *passwd* *token* *session* *jwt* *crypto* *encrypt* *keychain* *keyring* *apikey* *api-key*
-  *api_key* *admin-key* env envrc env.* *.pem *.key *.p12 *id_rsa* *runner*compose* *compose*runner*
+  *api_key* *admin-key* env envrc env.* *.pem *.key *.p12 *id_rsa* *id_ed25519* *id_ecdsa* *id_dsa* *.pfx *.jks *.keystore netrc npmrc pypirc pgpass *runner*compose* *compose*runner*
   *runner*setup* *setup*runner* *.plist launchd/* launchagents/* launchdaemons/* systemd/* *.service
   *.timer *.socket')
 
-INSTALLED_DEEP='*/bin/*
-*/claude/rules.d/*
-*/claude/commands/*'
+NOT_TEST_TREES='*/.claude/*
+*/claude/*
+*/bin/*
+*/drive/*'
 
 die() { echo "land: $*" >&2; exit 2; }
 
@@ -85,10 +86,17 @@ read_policy() {
 }
 
 is_test() {
-  case "/${1%/*}/" in
-    */tests/* | */test/* | */__tests__/* | */testdata/* | */spec/* | */e2e/*) [ "$1" != "${1%/*}" ] && return 0 ;;
+  local f=${1##*/}
+  hit "/$1" "$NOT_TEST_TREES" && return 1
+  case "$f" in
+    package.json | package.resolved | cargo.toml | go.mod | go.work | pyproject.toml | setup.py | setup.cfg | gemfile | pipfile | pom.xml | build.gradle* | makefile | dockerfile* | tsconfig*.json | requirements*.txt | *.lock | *.lockfile) return 1 ;;
   esac
-  case "${1##*/}" in *_test.* | *.test.* | *.spec.* | test_*.py | conftest.py) return 0 ;; esac
+  [[ "$f" == *.* ]] || return 1
+  case "${f##*.}" in go | py | rs | ts | tsx | js | jsx | mjs | cjs | sh | bash | rb | java | kt | swift | c | h | cpp) ;; *) return 1 ;; esac
+  case "$f" in *_test.* | test_*.* | *.test.* | *.spec.*) return 0 ;; esac
+  case "/${1%/*}/" in
+    */tests/* | */test/* | */spec/* | */e2e/*) [ "$1" != "${1%/*}" ] && return 0 ;;
+  esac
   return 1
 }
 
@@ -101,12 +109,12 @@ class_of() {
   case "${p##*/}" in action.yml | action.yaml) echo workflow; return ;; esac
   hit "/$n" "$SENSITIVE_DEEP" && { echo sensitive; return; }
   case "${p##*/}" in
-    package-lock.json | npm-shrinkwrap.json | yarn.lock | pnpm-lock.yaml | bun.lock | bun.lockb | go.sum | cargo.lock | uv.lock | poetry.lock | pipfile.lock | pdm.lock | gemfile.lock | composer.lock | packages.lock.json | flake.lock | mix.lock | pubspec.lock)
+    package-lock.json | npm-shrinkwrap.json | pnpm-lock.yaml | bun.lockb | go.sum | packages.lock.json | package.resolved | *.lock | *.lockfile)
       echo lockfile
       return
       ;;
   esac
-  hit "/$p" "$INSTALLED_DEEP" || { is_test "$p" && { echo test; return; }; }
+  is_test "$p" && { echo test; return; }
   hit "$p" "$ALLOW" && { echo allow; return; }
   echo other
 }
