@@ -199,11 +199,14 @@ check "autobuild: needs review resume carries the last reviewed head, the delta 
 check "autobuild: the PASS message carries the reviewer agent ID" bash -c 'tr "\n" " " <"$1" | grep -qE "message the agent .PASS. with the reviewer.s agent ID, or the findings"' _ "$SKILL"
 check "autobuild: a brief never forbids the agent's own reviewer" bash -c 'grep -qF "never tells it not to run its own reviewer" "$1"' _ "$SKILL"
 check "autobuild: the implementer waits in the foreground" bash -c 'tr "\n" " " <"$1" | grep -qE "implementer. waits for CI in the foreground only"' _ "$SKILL"
+rule7() { tr '\n' ' ' <"$1" | grep -oE ' 7\. Wait for CI.* 8\. Never rm'; }
+check "autobuild: rule 7 waits once per push in the foreground under the Bash timeout" bash -c "$(declare -f rule7)"'; rule7 "$1" | grep -qE "once per push, in the foreground: .CI_WAIT_TIMEOUT=570 ci-wait <PR> -R <owner/repo>. with the Bash +.timeout. set to 600000"' _ "$SKILL"
+check "autobuild: rule 7 offers no background wait" not bash -c "$(declare -f rule7)"'; rule7 "$1" | grep -q "run_in_background"' _ "$SKILL"
+check "autobuild: rule 7 forbids sleep, check loops, Monitor and background waits" bash -c "$(declare -f rule7)"'; rule7 "$1" | grep -qE "Never .sleep., loop on .gh pr checks., use Monitor or run the wait in the background"' _ "$SKILL"
 forbids_review() { grep -v 'never tells it not to run its own reviewer' "$1" | tr '\n' ' ' | grep -qiE "(don.t|do not|never|skip|without)[a-z ]{0,16}(your own|an own|own|a|its) review|no (own )?review before"; }
 check "autobuild: no brief text says not to review" not forbids_review "$SKILL"
 check "autobuild: the wording check catches a dont start your own reviewer brief" forbids_review <(printf '%s\n' "Don't start your own reviewer: I run it.")
 check "autobuild: the wording check catches a skip your own review brief" forbids_review <(printf '%s\n' 'Skip your own review before pushing.')
-check "autobuild: rule 7 is pasted with its foreground form alone" bash -c 'tr "\n" " " <"$1" | grep -qE "paste rule 7 with its foreground form alone"' _ "$SKILL"
 check "autobuild: a fresh reviewer per round, delta only" bash -c 'tr "\n" " " <"$1" | grep -qE "a fresh .reviewer. per round, delta only"' _ "$SKILL"
 check "autobuild: needs review is resumed by the parent, which spawned the reviewer and stays running" bash -c 'tr "\n" " " <"$1" | grep -qE "needs review. and has pushed nothing.*resume that same reviewer with .SendMessage.*you spawned it and stay running, +so its reply reaches you"' _ "$SKILL"
 check "autobuild: final-head review uses a fresh reviewer, not the implementer's" bash -c 'tr "\n" " " <"$1" | grep -qE "fresh .reviewer. agent with no .model. override \(the card.s Opus\), never the implementer.s"' _ "$SKILL"

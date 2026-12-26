@@ -91,7 +91,7 @@ to approve.
 Run one background `implementer` agent per feature (`subagent_type: implementer`), all in a single message.
 The card carries the review-before-push loop (a fresh `reviewer` per round, delta only) and the hand-back
 format; the rules below still go in the brief. A brief never tells it not to run its own reviewer, and the
-`implementer` waits for CI in the foreground only, so paste rule 7 with its foreground form alone. Where a rule
+`implementer` waits for CI in the foreground only. Where a rule
 below disagrees with the card on review, push, merging main or the CI wait, the card wins. Use the model
 from `~/.claude/rules/pstack-models.md` (`feature` role, currently sonnet). Each prompt must be
 self-contained and include:
@@ -117,9 +117,12 @@ self-contained and include:
      paste `$ <command>`, its full output and `(exit N)`; the summary claims only what that output shows,
      and notes counts that differ under root (CI runs as root). Resolve tool paths first
      (`~/go/bin` for golangci-lint). The CI reviewer blocks on any mismatch (the-factory #197, 7 Dec 2026).
-  7. Wait for CI in the background: `ci-wait <PR>` with `run_in_background`, or `CI_WAIT_TIMEOUT=570 ci-wait <PR>`
-     in the foreground (a foreground Bash call is capped at 10 minutes). Fix and push until every required
-     check is green. Merge origin/main in when main moves.
+  7. Wait for CI once per push, in the foreground: `CI_WAIT_TIMEOUT=570 ci-wait <PR> -R <owner/repo>` with the Bash
+     `timeout` set to 600000 (or `gh pr checks <PR> -R <owner/repo> --watch` with the same timeout where the repo has
+     no `ci-wait`). It exits 0 when every check passed and 1 with the red check named, or with `timed out` (call it
+     again). Never `sleep`, loop on `gh pr checks`, use Monitor or run the wait in the background: each poll costs a
+     turn, and a background wait can end your turn before CI settles. Fix and push until every required check is
+     green. Merge origin/main in when main moves.
   8. Never rm, push main, merge or label. Don't hit live or external services. A read-only run
      against a *copy* of real state is fine and makes the best Proof.
 - Loop until done. The `implementer` hands back once: PR, Head, CI, Review, Tests, Open (the card defines each
