@@ -82,6 +82,14 @@ jq -n --arg d "$tmp/odd" '{cwd:$d,session_id:"a b/c.d",tool_input:{command:"git 
 got=$(jq -n --arg d "$tmp/odd" '{cwd:$d,session_id:"a b/c.d",stop_hook_active:false}' |
   CLAUDE_STOP_GATE_CMD="echo ran; false" bash "$HOOKS/stop-gate.sh" 2>/dev/null | jq -r '.decision // empty')
 [ -z "$got" ] && pass "baseline and stop agree on a session id with odd characters" || bad "odd session id: stop ran the check ($got)"
+mkdir -p "$tmp/sp/repo "
+git init -q "$tmp/sp/repo "
+git -C "$tmp/sp/repo " -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+echo user-edit > "$tmp/sp/repo /TODO.md"
+jq -n --arg d "$tmp/sp/repo " '{cwd:$d,session_id:" pad ",tool_input:{command:"git status"}}' | bash "$HOOKS/stop-gate.sh" --baseline 2>/dev/null
+got=$(jq -n --arg d "$tmp/sp/repo " '{cwd:$d,session_id:" pad ",stop_hook_active:false}' |
+  CLAUDE_STOP_GATE_CMD="echo ran; false" bash "$HOOKS/stop-gate.sh" 2>/dev/null | jq -r '.decision // empty')
+[ -z "$got" ] && pass "baseline keeps leading and trailing spaces in session id and cwd" || bad "padded session id or cwd: stop ran the check ($got)"
 
 mkdir -p "$tmp/dirty/.claude"
 echo "echo filecmd; false" > "$tmp/dirty/.claude/stop-gate"

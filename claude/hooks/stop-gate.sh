@@ -157,7 +157,7 @@ record_baseline() {
 
 INPUT=$(cat)
 if [ "${1:-}" = --baseline ]; then
-  { read -r SESSION; read -r CWD; read -r FILE_PATH; } < <(
+  { IFS= read -r SESSION; IFS= read -r CWD; IFS= read -r FILE_PATH; } < <(
     printf '%s' "$INPUT" | jq -r '(.session_id // "none"), (.cwd // ""), (.tool_input.file_path // "")' 2>/dev/null
   )
   SESSION=$(printf '%s\n' "${SESSION:-}" | tr -c 'A-Za-z0-9_-' '_')
