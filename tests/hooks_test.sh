@@ -209,6 +209,7 @@ expect autonomy-gate.sh ask  "cd ~/.cla'u'de/hooks && rm x.sh"
 expect autonomy-gate.sh ask  'cd ~/Github/do-no-work/claude/hooks && rm x.sh'
 expect autonomy-gate.sh deny 'cd ~/.claude/hooks && cd .. && echo x > autonomy-level'
 expect autonomy-gate.sh none 'cp /tmp/claude-1000/a /tmp/claude-1000/b'
+expect autonomy-gate.sh none $'cat <<EOF claude \\\nx >~/.cla\\\nEOF\nude/hooks/a.sh'
 expect gate-self-merge.sh none $'cd /x && cat > d.md <<EOF\nrun gh pr merge 5 when green\nEOF'
 expect gate-self-merge.sh ask  $'cat > d.md <<EOF\nx\nEOF\ncd /x && gh pr merge 5'
 

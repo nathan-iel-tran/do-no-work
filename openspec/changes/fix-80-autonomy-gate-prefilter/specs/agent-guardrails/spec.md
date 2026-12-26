@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Autonomy gate pre-filter
-`autonomy-gate.sh` SHALL decide a Bash call in bash, without starting `python3`, when the payload is under 20,000 characters, the `command` value has no `\u`, `\/` or `$'` escape, and the command text with line continuations, quotes and backslashes removed matches none of `push`, `merge`, `api`, `graphql`, `update-ref`, `commit`, `verify`, `hookspath`, `SKIP=`, `HUSKY=`, `GIT_CONFIG`, `alias`, `.claude`, `claude/hooks` or `autonomy-level`, case-insensitively. Any other call SHALL go to `autonomy_gate.py`. The pre-filter SHALL NOT change a decision: every command it lets through gets no decision from `autonomy_gate.py` either.
+`autonomy-gate.sh` SHALL decide a Bash call in bash, without starting `python3`, when the payload is under 20,000 characters, the `command` value has no `\u`, `\/` or `$'` escape, and the command text with line continuations, quotes and backslashes removed matches none of `push`, `merge`, `api`, `graphql`, `update-ref`, `commit`, `verify`, `hookspath`, `SKIP=`, `HUSKY=`, `GIT_CONFIG`, `alias`, `.claude`, `claude/hooks` or `autonomy-level`, case-insensitively. Any other call SHALL go to `autonomy_gate.py`. Every tamper target the scan matches (`.claude/autonomy-level`, `.claude/hooks`, `do-no-work/claude/hooks`, `autonomy-level`, or a relative path after a `cd` into one of them) contains `.claude`, `claude/hooks` or `autonomy-level`, so a write to one SHALL always reach the scan.
 
 #### Scenario: Paths that only contain the word claude
 - **WHEN** the command is `cat /tmp/claude-1000/scratch/notes.txt` or `ls ~/Github/claude-tools`
