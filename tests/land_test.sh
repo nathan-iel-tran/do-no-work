@@ -159,6 +159,44 @@ view '["REVIEWED"]' '[{"name":"test","workflowName":"CI","status":"COMPLETED","c
 run check o/r 7
 code "cancelled superseded by green: ready" 0
 
+row() { printf '{"name":"%s","workflowName":"%s","status":"COMPLETED","conclusion":"%s","detailsUrl":"https://github.com/o/r/actions/runs/%s/job/9"}' "$1" "$2" "$3" "$4"; }
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / second-analyze' claude-review CANCELLED 100),$(row 'claude-review / second-analyze (b1, 13)' claude-review SUCCESS 200)]"
+run check o/r 7
+code "cancelled bare matrix job, newer run of the workflow: ready" 0
+hasnt "superseded matrix row not red" "red:"
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / second-check' claude-review CANCELLED 100),$(row 'claude-review / second-check' claude-review SKIPPED 200)]"
+run check o/r 7
+code "cancelled job, newer run skipped it: ready" 0
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / second-check' claude-review CANCELLED 200),$(row 'other' claude-review SUCCESS 200)]"
+run check o/r 7
+code "cancelled row, no newer run of its workflow: refused" 1
+has "cancelled without newer run red" "red: claude-review / second-check (cancelled)"
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / second-check' claude-review CANCELLED 100),$(row 'test' CI SUCCESS 200)]"
+run check o/r 7
+code "cancelled row, only another workflow is newer: refused" 1
+has "other workflow newer stays red" "red: claude-review / second-check (cancelled)"
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / second-check' claude-review CANCELLED 100),$(row 'claude-review / first' claude-review FAILURE 200)]"
+run check o/r 7
+code "newer run of the workflow has a failure: refused" 1
+has "newer run failure red" "red: claude-review / first (failure)"
+hasnt "superseded row not named" "second-check"
+
+reset
+view '["REVIEWED"]' '[{"name":"claude-review / second-check","workflowName":"claude-review","status":"COMPLETED","conclusion":"CANCELLED","detailsUrl":"https://github.com/o/r/runs/5"},{"name":"x","workflowName":"claude-review","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/o/r/actions/runs/200/job/9"}]'
+run check o/r 7
+code "cancelled row without a run id: refused" 1
+has "no run id stays red" "red: claude-review / second-check (cancelled)"
+
 reset
 view '["REVIEWED"]' '[]'
 run check o/r 7
