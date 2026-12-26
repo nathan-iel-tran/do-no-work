@@ -363,7 +363,7 @@ echo '{"owner_only":["!docs/**"]}' > "$FAKE_DIR/policy-main.json"
 run check o/r 7
 code "policy ! entry: owner merge" 4
 
-for p in '{"land_allow":["!docs/**"]}' '{"owner_only_branches":["!main"]}'; do
+for p in '{"land_allow":["!docs/**"]}' '{"owner_only_branches":["!main"]}' '{"human_floor":["!bin/pr-size"]}'; do
   reset
   echo "$p" > "$FAKE_DIR/policy-main.json"
   run check o/r 7
@@ -532,7 +532,7 @@ guard src/push-guard.py
 guard claude/rules.d/zz_test.md
 guard claude/commands/deploy.test.md
 test tests/x_test.sh
-test src/app.test.ts
+allow src/app.test.ts
 other pkg/__tests__/a.ts
 sensitive tests/e2e/secret_test.go
 other internal/testdata/x.json
@@ -610,14 +610,32 @@ sensitive tests/fixtures/a.asc
 sensitive tests/fixtures/a.ppk
 sensitive tests/fixtures/kubeconfig
 sensitive src/dev.kubeconfig.yaml
-test internal/pkg/x_test.go
-test pkg/a_test.py
-test pkg/test_a.py
-test pkg/a_test.rs
-test web/a.test.tsx
-test web/a.test.js
-test web/a.test.mjs
-test web/a.spec.js
+test internal/pkg/tests/x_test.go
+test pkg/test/a_test.py
+test pkg/tests/test_a.py
+test pkg/__tests__/a_test.rs
+test web/__tests__/a.test.tsx
+test web/tests/a.test.js
+test web/e2e/a.test.mjs
+test web/spec/a.spec.js
+test test/a_test.go
+test __tests__/a.test.ts
+test spec/a.spec.ts
+test e2e/a.spec.js
+other pkg/tests/x_TEST.go
+other web/__tests__/A.Test.ts
+other pkg/tests/.hidden_test.go
+other pkg/tests/helper.go
+other pkg/tests/a_test.rb
+other app/migrations/test_0042_drop_users.py
+other alembic/versions/abc_test.py
+other app/management/commands/test_purge.py
+other dags/test_export.py
+other docker-entrypoint.d/40-seed_test.sh
+other app/routes/api.test.ts
+allow src/test.d/a_test.go
+other pkg/tests/pages/x.test.ts.map
+test pkg/spec/mock_test.sh
 sensitive src/config/prod.env
 sensitive .env-prod
 sensitive src/env_local.yaml
@@ -735,10 +753,13 @@ files '[{"filename":"src/lib/auth.ts"}]'
 echo '{"land_allow":["src/**"]}' > "$FAKE_DIR/policy-main.json"
 run check o/r 7
 code "auth source: owner merge" 4
-files '[{"filename":"lib/app.test.ts"}]'
+files '[{"filename":"lib/__tests__/app.test.ts"}]'
 echo '{}' > "$FAKE_DIR/policy-main.json"
 run check o/r 7
-code "a test file outside the allowlist: ready" 0
+code "a named test file in a test directory outside the allowlist: ready" 0
+files '[{"filename":"lib/app.test.ts"}]'
+run check o/r 7
+code "a test-named file outside any test directory: owner merge" 4
 files '[{"filename":"lib/app.ts"}]'
 run check o/r 7
 code "the same source file without the test name: owner merge" 4

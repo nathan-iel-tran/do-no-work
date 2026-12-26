@@ -28,12 +28,11 @@ SENSITIVE=$(words 'auth/* *auth.* *auth_* *auth-* *-auth* *_auth* *oauth* *login
   *runner*setup* *setup*runner* *.plist launchd/* launchagents/* launchdaemons/* systemd/* *.service
   *.timer *.socket')
 
-NOT_TEST_TREES='*/.claude/*
+INSTALLED_TREES='*/.claude/*
 */claude/*
 */bin/*
 */drive/*
-*/.github/*
-*/pages/*'
+*/.github/*'
 
 die() { echo "land: $*" >&2; exit 2; }
 
@@ -89,7 +88,11 @@ read_policy() {
 
 is_test() {
   local f=${2##*/}
-  hit "/$1" "$NOT_TEST_TREES" && return 1
+  hit "/$1" "$INSTALLED_TREES" && return 1
+  case "/${1%/*}/" in
+    */test/* | */tests/* | */__tests__/* | */spec/* | */e2e/*) ;;
+    *) return 1 ;;
+  esac
   case "$f" in
     .*) return 1 ;;
     *_test.go | *_test.sh | *_test.py | test_*.py | *_test.rs | *.test.ts | *.test.tsx | *.test.js | *.test.mjs | *.spec.ts | *.spec.js) return 0 ;;
