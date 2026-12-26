@@ -3,11 +3,12 @@
 - `policy-merge.jq` rejects any key it does not know, so a repo policy that carries `land_allow` or `owner_only` makes the current `claude-review` add an error and label every PR `needs-human`. CI and `land.sh` read the same file and must agree on its keys.
 
 ## What Changes
-- `land.sh check` classifies each changed and renamed-from path in a fixed order: built-in guard paths and the policy's `human_floor` are owner merge (tests included); workflow and local action paths, and `action.yml` / `action.yaml` anywhere, are owner merge whatever their name; built-in sensitive paths (auth and secret handling, runner host config, `.envrc`) and the policy's `owner_only` are owner merge and beat test classification; every lockfile is owner merge wherever it sits; test files are landable, except installer-managed paths (`bin/*`, `claude/rules.d`, `claude/commands`), which are never tests; then the existing allowlist plus `land_allow`; anything else is owner merge, as today.
+- `land.sh check` classifies each changed and renamed-from path in a fixed order: built-in guard paths and the policy's `human_floor` are owner merge (tests included); workflow and local action paths, and `action.yml` / `action.yaml` anywhere, are owner merge whatever their name; built-in sensitive paths (auth and secret handling, runner host config, `.envrc`) and the policy's `owner_only` are owner merge and beat test classification; every lockfile is owner merge wherever it sits; a test is an allowlist that fails closed: a basename in a fixed list (`*_test.go`, `*_test.sh`, `*_test.py`, `test_*.py`, `*_test.rs`, `*.test.ts|tsx|js|mjs`, `*.spec.ts|js`), not a dotfile, not under `.claude/`, `claude/`, `bin/`, `drive/` or `.github/`, and a test directory alone never makes a test; then the existing allowlist plus `land_allow`; anything else is owner merge, as today.
 - New policy key `first_party_owners` (accepted and validated, unused by `land.sh`), plus `land_allow`, `owner_only` and `owner_only_branches` which `land.sh` already read.
 - New `land.sh classify <policy-file> <path>...` prints each path's class offline, so a repo's policy test calls the shipped matcher instead of copying it.
 - `policy-merge.jq` accepts and ignores the `land.sh` keys (`land_allow`, `owner_only`, `owner_only_branches`, `first_party_owners`), validating each as an array of strings.
 - `SKILL.md`: the owner-merge text lists the new classes.
+- The feat-69 `Land check` requirement is restated as MODIFIED so the archived spec holds one rule.
 
 ## Non-goals
 - No change to `gate-self-merge`, `review-pass`, any guard hook, deny rule or the `claude-review` tiering. Workflow and lockfile edits stay owner merge.
@@ -17,7 +18,7 @@
 
 ## Impact
 - This PR changes merge-gate code (`claude/skills/land/`, `scripts/claude-review-lib/policy-merge.jq`), so it is owner merge.
-- Agents can land more after a fresh full-diff PASS and green CI: tests outside guard and sensitive paths, plus `land_allow` source.
+- Agents can land more after a fresh full-diff PASS and green CI: named test files outside guard and sensitive paths, plus whatever the repo's own `land_allow` lists.
 - Specs: `land-skill` (added requirements).
 - Code: `claude/skills/land/land.sh`, `claude/skills/land/SKILL.md`, `scripts/claude-review-lib/policy-merge.jq`, `tests/land_test.sh`, `tests/claude_review_policy_test.sh`, `docs/skills.md`, `docs/config.md`, `changelog.d/feat-71.md`.
 - Installed machines need `dnw-apply` after merge.

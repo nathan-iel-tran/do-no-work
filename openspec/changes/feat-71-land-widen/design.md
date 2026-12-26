@@ -13,13 +13,15 @@
 | 7 | other | anything else, installer-managed paths that are not allowlisted included | owner merge |
 
 ### Test class (allowlist, fails closed)
-A path is a test only when all of these hold:
-1. It is not under an installed or agent-config tree: no directory segment is `.claude`, `claude`, `bin` or `drive`, at any depth.
-2. Its file name is not a manifest or lockfile name (`package.json`, `Cargo.toml`, `go.mod`, `go.work`, `pyproject.toml`, `setup.py`, `setup.cfg`, `Gemfile`, `Pipfile`, `pom.xml`, `build.gradle*`, `Makefile`, `Dockerfile*`, `tsconfig*.json`, `requirements*.txt`, `package.resolved`, `*.lock`, `*.lockfile`).
-3. Its extension is a code extension: `go py rs ts tsx js jsx mjs cjs sh bash rb java kt swift c h cpp`.
-4. Its file name matches `*_test.*`, `test_*.*`, `*.test.*` or `*.spec.*`, or a directory segment before the file name is `test`, `tests`, `spec` or `e2e`.
+Denylists of manifests, extensions or directories were tried and each review found another bypass, so the test class names what it accepts and nothing else. A path is a test only when all of these hold:
+1. Its basename matches exactly one of `*_test.go`, `*_test.sh`, `*_test.py`, `test_*.py`, `*_test.rs`, `*.test.ts`, `*.test.tsx`, `*.test.js`, `*.test.mjs`, `*.spec.ts`, `*.spec.js`.
+2. It is not a dotfile.
+3. It is not under `.claude/`, `claude/`, `bin/`, `drive/` or `.github/`, at any depth.
 
-Anything else under a test directory (`.tf`, `.yaml`, `.yml`, `.json`, `.md`, `.toml`, and so on) is not a test and falls to the allow and other rules. Test matching uses whole segments and the file name only, so `src/my_test.d/app.go` is not a test. `__tests__`, `testdata` and `conftest.py` are no longer test markers on their own. The sensitive list is checked first, so it wins over every test rule; it also covers `*id_ed25519*`, `*id_ecdsa*`, `*id_dsa*`, `*.pfx`, `*.jks`, `*.keystore`, `*.p12`, `netrc`, `npmrc`, `pypirc` and `pgpass`.
+There is no directory rule: a file under `test/`, `tests/`, `spec/` or `e2e/` is not a test because of where it sits (`e2e/Package.swift`, `internal/test/helpers.go`, `infra/terraform/envs/test/main.tf` are class other). App source and everything else lands only through the repo's own `land_allow` globs, which the owner writes, or the built-in allowlist (which already has `tests/*`). The sensitive and lockfile lists are a backstop checked before the test class, so a test-named file can never be a credential or lockfile. Sensitive additions: `*id_ed25519*`, `*id_ecdsa*`, `*id_dsa*`, `*.pfx`, `*.jks`, `*.keystore`, `netrc`, `npmrc`, `pypirc`, `pgpass`, `*.env`, `env-*`, `env_*`, `ssh/*`, `authorized_keys*`, `known_hosts`, `*.tfvars`. Lockfile additions: `*.lock`, `*.lockfile`, `*.lock.*`, `*-lock.*`, `go.work.sum`, `package.resolved`.
+
+### Spec relationship
+`land-skill` is not yet in `openspec/specs/` (feat-69 is unarchived). feat-71 restates the feat-69 "Land check" requirement as MODIFIED so the archived spec holds one rule: allow-list match or class test lands; dot stripping applies to the guard, sensitive, `human_floor` and `owner_only` comparisons, not the allow comparison.
 
 ### Built-in guard list (beats everything)
 `claude/hooks/*`, `claude/rules.d/*`, `claude/commands/*`, `githooks/*`, `git-hooks/*`, `husky/*`, `pre-commit-config.yaml`, `lefthook.yml`, `lefthook.yaml`, `settings.json`, `settings.local.json`, `settings.example.json`, `managed-settings*`, `*-guard*`, `*_guard*`, `*guardrail*`, `*-gate*`, `*_gate*`, `*review-pass*`, `*review-policy*`, `*claude-review*`, `*pr-size*`, `skills/land/*`, `github/workflows/review.yml`, `codeowners`, `github/rulesets/*`, `github/settings.yml`, `*gitleaks*`, `*sandbox*`.

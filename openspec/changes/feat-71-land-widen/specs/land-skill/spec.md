@@ -1,7 +1,36 @@
+## MODIFIED Requirements
+
+### Requirement: Land check
+`claude/skills/land/land.sh check <owner/repo> <pr> [--verdict <file>]` SHALL read the PR's head sha, state, draft flag, labels, status check rollup, merge state, head and base branch, and every changed file with its renamed-from path, and SHALL NOT label, comment, post a status or merge. Its last output line SHALL be one of `READY <sha>` (exit 0), `REFUSED: <reasons>` (exit 1), `NEEDS-REVIEW <sha>` (exit 3) or `OWNER-MERGE <url>: owner merge (<reasons>)` (exit 4); a usage or `gh` error SHALL exit 2.
+
+It SHALL refuse when the PR is not open, is a draft, has no checks on its head, has any check that is not completed, or has any check whose conclusion is not success, neutral or skipped. A cancelled check SHALL NOT count when a check with the same name and workflow succeeded. It SHALL refuse when the merge state is anything but `CLEAN`, `HAS_HOOKS` or `BEHIND`.
+
+It SHALL answer owner merge unless every changed and renamed-from path is landable under the path classes of the requirement "Path classes": class test, or class allow, where allow is a match of the land allowlist at the repo root (`claude/skills/**`, `claude/agents/**`, `docs/**`, `changelog.d/**`, `openspec/**`, `tests/**`, `CHANGELOG.md`, `README.md`, `TODO.md`, `PLAN.md`, plus the repo's `land_allow` globs). A path matching the repo's `owner_only` globs (at any depth) SHALL answer owner merge even when allowlisted, and so SHALL a head branch matching the built-in branch list or `owner_only_branches`. The repo lists SHALL be read from `.github/review-policy.json` on the PR's base branch, never its head; a missing file means the built-in lists only, and any other read or parse failure SHALL refuse. One leading `/` SHALL be stripped from each `owner_only`, `human_floor` and `land_allow` glob, and an entry starting with `!` in any of those lists or in `owner_only_branches` SHALL answer owner merge. An empty file list SHALL answer owner merge. Paths and globs SHALL be compared lowercased; the guard, sensitive, `human_floor` and `owner_only` comparisons also strip one leading dot per segment, the allow comparison does not, so `.docs/x` is not allowlisted. The base branch SHALL be percent-encoded in the policy request. When the number of files the files API listed differs from the PR's `changedFiles`, or reaches the API's 3000-file cap, it SHALL answer owner merge, since unlisted files cannot be ruled out.
+
+#### Scenario: CI applied REVIEWED
+- **WHEN** every check is green, the merge state is clean, every path is allowlisted and the newest `REVIEWED` label or unlabel event is a label by `github-actions[bot]`
+- **THEN** the output lists `gh pr merge <pr> -R <owner/repo> --match-head-commit <sha>` and `land.sh after`, and the last line is `READY <sha>`
+
+#### Scenario: Red check
+- **WHEN** one check on the head failed
+- **THEN** the last line is `REFUSED:` and names the check, and the exit status is 1
+
+#### Scenario: Path off the allowlist
+- **WHEN** the PR changes `.github/workflows/ci.yml`, `merge_gate.sh` or `settings.json`, or renames a file away from `claude/hooks/`
+- **THEN** the last line is `OWNER-MERGE <url>: owner merge (...)` and the exit status is 4
+
+#### Scenario: land_allow only on the PR head
+- **WHEN** the PR's own head adds `land_allow: ["src/**"]` and changes `src/app.sh`, and the base branch has no such entry
+- **THEN** the last line is `OWNER-MERGE`
+
 ## ADDED Requirements
 
 ### Requirement: Path classes
-`land.sh check` SHALL classify every changed and renamed-from path into the first matching class of: guard (built-in guard list or the policy's `human_floor`), workflow (any path under `.github/workflows/` or `.github/actions/`, and any file named `action.yml` or `action.yaml`, whatever its directory or name), sensitive (built-in sensitive list or the policy's `owner_only`), lockfile (`package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `bun.lockb`, `go.sum`, `packages.lock.json`, `Package.resolved`, and any name ending in `.lock` or `.lockfile`, wherever it sits), test, allow (built-in allowlist or the policy's `land_allow`), other. Guard, workflow, sensitive, lockfile and other SHALL answer owner merge. Test and allow SHALL be landable. A sensitive name SHALL beat test classification, whether it sits under a test directory or carries a `*.test.*` name; the sensitive list SHALL include `id_rsa`, `id_ed25519`, `id_ecdsa` and `id_dsa` keys, `.pem`, `.key`, `.p12`, `.pfx`, `.jks` and `.keystore` files, and `.netrc`, `.npmrc`, `.pypirc` and `.pgpass`. A path SHALL be class test only when it is not under `.claude/`, `claude/`, `bin/` or `drive/`, its name is not a manifest or lockfile name, its extension is one of `go py rs ts tsx js jsx mjs cjs sh bash rb java kt swift c h cpp`, and its name matches `*_test.*`, `test_*.*`, `*.test.*` or `*.spec.*` or it sits under a `test`, `tests`, `spec` or `e2e` directory; every other file under a test directory SHALL fall to the allow and other rules. `land.sh classify <policy-file> <path>...` SHALL print each path's class without calling `gh`. The policy keys `land_allow`, `owner_only`, `owner_only_branches`, `human_floor` and `first_party_owners` SHALL be arrays of strings, and any other shape SHALL refuse.
+`land.sh check` SHALL classify every changed and renamed-from path into the first matching class of: guard (built-in guard list or the policy's `human_floor`), workflow (any path under `.github/workflows/` or `.github/actions/`, and any file named `action.yml` or `action.yaml`, whatever its directory or name), sensitive (built-in sensitive list or the policy's `owner_only`), lockfile (`package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `bun.lockb`, `go.sum`, `go.work.sum`, `packages.lock.json`, `Package.resolved`, and any name ending in `.lock` or `.lockfile`, containing `.lock.` or `-lock.`, wherever it sits), test, allow (built-in allowlist or the policy's `land_allow`), other. Guard, workflow, sensitive, lockfile and other SHALL answer owner merge. Test and allow SHALL be landable. A sensitive name SHALL beat test classification; the sensitive list SHALL include `id_rsa`, `id_ed25519`, `id_ecdsa` and `id_dsa` keys, `.pem`, `.key`, `.p12`, `.pfx`, `.jks` and `.keystore` files, `.netrc`, `.npmrc`, `.pypirc`, `.pgpass`, `authorized_keys`, `known_hosts`, `.ssh/` paths, `*.env`, `env-*` and `env_*` names, and `*.tfvars`.
+
+A path SHALL be class test only when all of these hold: its file name is exactly one of `*_test.go`, `*_test.sh`, `*_test.py`, `test_*.py`, `*_test.rs`, `*.test.ts`, `*.test.tsx`, `*.test.js`, `*.test.mjs`, `*.spec.ts` or `*.spec.js`; it is not a dotfile; and it is not under `.claude/`, `claude/`, `bin/`, `drive/` or `.github/` at any depth. A test directory SHALL NOT make a file a test. Every other path, app source included, SHALL land only through the allowlist or the repo's own `land_allow`.
+
+`land.sh classify <policy-file> <path>...` SHALL print each path's class without calling `gh`. The policy keys `land_allow`, `owner_only`, `owner_only_branches`, `human_floor` and `first_party_owners` SHALL be arrays of strings, and any other shape SHALL refuse.
 
 #### Scenario: Auth source stays owner merge
 - **WHEN** the PR changes `src/lib/auth.ts` and `src/**` is in `land_allow`
@@ -15,16 +44,16 @@
 - **WHEN** the PR changes `tests/.envrc`, `e2e/.env`, `test/fixtures/id_rsa`, `tests/certs/x.pem`, `test/x.service`, `.env.test.local` or `secrets.test.yaml`
 - **THEN** the last line is `OWNER-MERGE`
 
+#### Scenario: A test directory does not make a test
+- **WHEN** the PR changes `e2e/Package.swift`, `internal/test/helpers.go`, `e2e/.pnpmfile.cjs`, `infra/terraform/envs/test/main.tf` or a non-test-named file under `spec/`, and the policy has no `land_allow` for them
+- **THEN** the path is class other and the last line is `OWNER-MERGE`
+
 #### Scenario: human_floor is owner merge
 - **WHEN** the policy's `human_floor` lists `bin/pr-size` and `bin/**` is in `land_allow`, and the PR changes `bin/pr-size`
 - **THEN** the last line is `OWNER-MERGE`
 
-#### Scenario: Non-code file under a test directory
-- **WHEN** the PR changes `infra/terraform/envs/test/main.tf`, `k8s/overlays/e2e/deployment.yaml`, `e2e/package.json` or `.claude/skills/e2e/SKILL.md`
-- **THEN** the path is not class test and the last line is `OWNER-MERGE`
-
 #### Scenario: Installed script is never a test
-- **WHEN** the PR changes `bin/x_test.sh` and the policy has no `land_allow` for `bin/`
+- **WHEN** the PR changes `bin/x_test.sh` or `.github/scripts/x_test.sh` and the policy has no `land_allow` for them
 - **THEN** the path is class other and the last line is `OWNER-MERGE`
 
 #### Scenario: Workflow stays owner merge
