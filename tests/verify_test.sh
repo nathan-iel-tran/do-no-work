@@ -2,6 +2,7 @@
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERIFY="$REPO/bin/dnw-verify"
+. "$REPO/tests/exec_cache_lib.sh"
 pass=0
 fail=0
 
@@ -58,8 +59,7 @@ write_script() {
     printf '#!/bin/bash\nROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"\n'
     printf 'echo "%s" >>"$CTL/trace"\n' "$name"
     cat
-  } >"$dir/scripts/$name.sh"
-  chmod +x "$dir/scripts/$name.sh"
+  } | fx_write "$dir/scripts/$name.sh"
 }
 
 add_skill() {
@@ -390,6 +390,7 @@ check "missing launch exits 1" eq "$RC" 1
 check "missing launch is a step" eq "$(step_field launch .status)" missing
 check "nothing after a missing launch ran except cleanup" eq "$(trace)" "cleanup"
 new_repo
+fx_unshare "$RD/$SKILL_REL/scripts/launch.sh"
 chmod -x "$RD/$SKILL_REL/scripts/launch.sh"
 run --feature "not executable"
 check "a script without the execute bit exits 1" eq "$RC" 1

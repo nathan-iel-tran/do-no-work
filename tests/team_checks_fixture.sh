@@ -1,5 +1,6 @@
 #!/bin/bash
 # shellcheck disable=SC2034,SC2153 # the suites that source this file read its variables and set REPO
+. "$REPO/tests/exec_cache_lib.sh"
 
 export GIT_ALLOW_PROTOCOL=file:https:ssh GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com GIT_CONFIG_NOSYSTEM=1
 unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_TODAY TEAM_FENCE TEAM_CFG GH_TOKEN GITHUB_TOKEN
@@ -328,8 +329,9 @@ fx_new_env() {
   : >"$T/fake/gh/comments.log"
   cp "$REPO/tests/fixtures/fleet-comment-check/"* "$T/fake/checker/"
   printf '%s' "$T/tmp" >"$FAKEBIN/bwrap.dir"
-  cp "$REPO/bin/team-dispatch" "$REPO/bin/team-lib.sh" "$T/bin/"
-  cp "$FAKEBIN/swr" "$T/bin/safe-worktree-remove"
+  cp "$REPO/bin/team-lib.sh" "$T/bin/"
+  fx_install "$REPO/bin/team-dispatch" "$T/bin"
+  fx_install "$FAKEBIN/swr" "$T/bin/safe-worktree-remove"
   export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"
   export PATH="$FAKEBIN:$ORIG_PATH"
   export FAKE_PR_URL="https://github.com/o/app/pull/34"
