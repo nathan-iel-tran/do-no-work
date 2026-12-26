@@ -43,8 +43,10 @@ check "--check-parts 2 passes on the real suites" '"$RUNNER" --check-parts 2 > "
 check "--check-parts prints one line per part" '[ "$(grep -c "^part [12]/2: " "$T/chk")" = 2 ]'
 
 echo "-- recorded seconds balance the two halves"
+REAL_SECONDS="$REPO/tests/suite-seconds.$(uname -s).txt"
+[ -f "$REAL_SECONDS" ] || REAL_SECONDS="$REPO/tests/suite-seconds.txt"
 sum_part() {
-  "$RUNNER" --list --part "$1/2" | awk -v wf="$REPO/tests/suite-seconds.txt" '
+  "$RUNNER" --list --part "$1/2" | awk -v wf="$REAL_SECONDS" '
     BEGIN { while ((getline l < wf) > 0) { split(l, f, " "); if (f[1] !~ /^#/ && f[2] ~ /^[0-9]+$/) w[f[1]] = f[2] } }
     { s += ($0 in w) ? w[$0] : 5 } END { print s + 0 }'
 }
@@ -155,6 +157,52 @@ mkdir "$E"
 mk_suite "$E" 'echo one' only
 rc=0; SUITE_DIR="$E" SUITE_SECONDS="$T/seconds" "$RUNNER" --check-parts 2 > "$T/chk2" 2>&1 || rc=$?
 check "fewer suites than parts leaves a part empty: exit 1" '[ "$rc" -eq 1 ] && grep -q "part 2/2 is empty" "$T/chk2"'
+
+echo "-- suites launch in order of recorded seconds, highest first, ties by name"
+L="$T/launch"
+mkdir "$L"
+for n in a b c d e; do mk_suite "$L" "echo $n >>$T/order.log" "$n"; done
+weights c_test.sh=50 e_test.sh=50 a_test.sh=10 b_test.sh=10 d_test.sh=70
+: > "$T/order.log"
+SUITE_DIR="$L" SUITE_SECONDS="$T/seconds" JOBS=1 "$RUNNER" > /dev/null 2>&1
+check "highest seconds first, ties by name" '[ "$(lines < "$T/order.log")" = "d c e a b" ]'
+weights a_test.sh=1
+: > "$T/order.log"
+SUITE_DIR="$L" SUITE_SECONDS="$T/seconds" JOBS=1 "$RUNNER" > /dev/null 2>&1
+check "a suite with no entry counts 5, so a (1 s) launches last" '[ "$(lines < "$T/order.log")" = "b c d e a" ]'
+: > "$T/order.log"
+SUITE_DIR="$L" SUITE_SECONDS="$T/none" JOBS=1 "$RUNNER" > /dev/null 2>&1
+check "no seconds file: alphabetical" '[ "$(lines < "$T/order.log")" = "a b c d e" ]'
+weights c_test.sh=50 e_test.sh=50 a_test.sh=10 b_test.sh=10 d_test.sh=70
+: > "$T/order.log"
+SUITE_DIR="$L" SUITE_SECONDS="$T/seconds" JOBS=1 "$RUNNER" --only 'a*,c*,d*' > /dev/null 2>&1
+check "--only keeps the seconds order" '[ "$(lines < "$T/order.log")" = "d c a" ]'
+: > "$T/order.log"
+SUITE_DIR="$L" SUITE_SECONDS="$T/seconds" JOBS=1 "$RUNNER" --part 1/2 > /dev/null 2>&1
+check "a part keeps the seconds order" '[ "$(lines < "$T/order.log")" = "d a b" ]'
+check "run-all.sh no longer keeps a hand-made launch list" '! grep -q SLOWEST_FIRST "$RUNNER"'
+
+echo "-- the default seconds file follows the OS"
+OS="$(uname -s)"
+F="$T/fake"
+mkdir -p "$F/tests"
+cp "$RUNNER" "$F/tests/run-all.sh"
+for n in a b c; do mk_suite "$F/tests" "echo $n >>$T/order.log" "$n"; done
+fake_order() {
+  : > "$T/order.log"
+  SUITE_DIR="$F/tests" JOBS=1 "$@" bash "$F/tests/run-all.sh" > /dev/null 2>&1
+  lines < "$T/order.log"
+}
+printf 'a_test.sh 9\nb_test.sh 8\nc_test.sh 7\n' > "$F/tests/suite-seconds.txt"
+check "no OS file: tests/suite-seconds.txt is used" '[ "$(fake_order env)" = "a b c" ]'
+printf 'a_test.sh 1\nb_test.sh 2\nc_test.sh 3\n' > "$F/tests/suite-seconds.$OS.txt"
+check "tests/suite-seconds.$OS.txt wins when present" '[ "$(fake_order env)" = "c b a" ]'
+printf 'a_test.sh 5\nb_test.sh 9\nc_test.sh 1\n' > "$T/explicit"
+check "an explicit SUITE_SECONDS beats the OS file" '[ "$(fake_order env SUITE_SECONDS="$T/explicit")" = "b a c" ]'
+check "the OS file for this machine exists in the repo" '[ -f "$REPO/tests/suite-seconds.$OS.txt" ] || [ "$OS" != Linux ]'
+check "the Linux file lines are '<suite> <seconds>'" '! grep -vE "^(#.*|[A-Za-z0-9_.-]+ [0-9]+)$" "$REPO/tests/suite-seconds.Linux.txt" | grep -q .'
+check "--check-parts 3 passes on the real suites" '"$RUNNER" --check-parts 3 > "$T/chk3" 2>&1'
+check "--check-parts 2 passes on the real suites again" '"$RUNNER" --check-parts 2 > "$T/chk2b" 2>&1'
 
 if [ "$fail" -ne 0 ]; then
   exit 1
