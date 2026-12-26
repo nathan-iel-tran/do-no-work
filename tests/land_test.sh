@@ -74,7 +74,7 @@ reset() {
   echo '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"github-actions[bot]","type":"Bot"}}]' > "$FAKE_DIR/events.json"
   echo '{"data":{"repository":{"mergeQueue":null}}}' > "$FAKE_DIR/mq.json"
 }
-verdict() { printf 'Looks fine.\nReviewed head: %s\nVERDICT: %s\n' "$1" "$2" > "$tmp/verdict.md"; }
+verdict() { printf 'Looks fine.\n%s\nReviewed head: %s\nVERDICT: %s\n' "${3-Review scope: full}" "$1" "$2" > "$tmp/verdict.md"; }
 run() { RC=0; OUT="$(bash "$LAND" "$@" 2>&1)" || RC=$?; }
 
 reset
@@ -113,6 +113,34 @@ verdict "$SHA" BLOCK
 run check o/r 7 --verdict "$tmp/verdict.md"
 code "verdict BLOCK: refused" 1
 has "BLOCK reason" "VERDICT: BLOCK"
+
+reset
+view '["needs-human"]'
+verdict "$SHA" PASS "Review scope: delta since $OLD"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "delta verdict PASS on the current head: refused" 1
+has "delta verdict reason names the scope" "not Review scope: full"
+hasnt "delta verdict is never READY" "READY"
+
+printf 'Looks fine.\nReviewed head: %s\nVERDICT: PASS\n' "$SHA" > "$tmp/noscope.md"
+run check o/r 7 --verdict "$tmp/noscope.md"
+code "verdict with no scope line: refused" 1
+has "missing scope reason" "scope is 'missing'"
+
+for bad in 'Review scope: full (delta)' ' Review scope: full' 'review scope: full' 'Review scope: partial'; do
+  verdict "$SHA" PASS "$bad"
+  run check o/r 7 --verdict "$tmp/verdict.md"
+  code "scope line '$bad': refused" 1
+done
+
+printf 'Review scope: full\nReview scope: delta since %s\nReviewed head: %s\nVERDICT: PASS\n' "$OLD" "$SHA" > "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "the last scope line wins: delta last is refused" 1
+
+verdict "$SHA" PASS
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "full verdict PASS on the current head: ready" 0
+has "full verdict ready line" "READY $SHA"
 
 reset
 view '["REVIEWED"]' '[{"name":"test","workflowName":"CI","status":"COMPLETED","conclusion":"FAILURE"}]'
@@ -162,7 +190,7 @@ view '["needs-human"]'
 run check o/r 7 --verdict "$tmp/no-such-verdict.md"
 code "missing verdict file: refused" 1
 has "missing verdict reason" "cannot read verdict file"
-printf 'Looks fine.\nVERDICT: PASS\n' > "$tmp/nohead.md"
+printf 'Looks fine.\nReview scope: full\nVERDICT: PASS\n' > "$tmp/nohead.md"
 run check o/r 7 --verdict "$tmp/nohead.md"
 code "verdict without Reviewed head: refused" 1
 has "no head reason" "another head (none)"
@@ -318,7 +346,7 @@ code "Needs-Human in any case with CI REVIEWED: needs review" 3
 
 reset
 view '["needs-human"]'
-printf 'Looks fine.\nReviewed head: %s\n' "$SHA" > "$tmp/noverdict.md"
+printf 'Looks fine.\nReview scope: full\nReviewed head: %s\n' "$SHA" > "$tmp/noverdict.md"
 run check o/r 7 --verdict "$tmp/noverdict.md"
 code "verdict file with no VERDICT line: refused" 1
 has "no VERDICT reason" "'missing', not VERDICT: PASS"
@@ -437,5 +465,16 @@ echo 1 > "$FAKE_DIR/apply.code"
 run after nathan-iel-tran/do-no-work 7
 code "dnw-apply failure: its exit status" 1
 has "dnw-apply failure: last line shown" "dnw-apply: dnw-doctor: 41 ok, 0 fail"
+
+OUT="$(tr -s '\n ' '  ' <"$REPO/claude/skills/land/SKILL.md")"
+skill_says() { grep -qE -- "$2" <<<"$OUT" && ok "$1" || bad "$1" "SKILL.md lacks /$2/"; }
+skill_says "skill: a round after a BLOCK is a re-review" 're-review is the next round after a BLOCK on an earlier head'
+skill_says "skill: the re-review takes no model override" 'no .model., so it runs on the card.s model'
+skill_says "skill: the re-review gets the last head, delta, full diff and earlier findings" 'last reviewed head.*delta since that head.*full diff file for context.*each earlier finding verbatim'
+skill_says "skill: a re-review PASS clears its round only and is never the merge verdict" 're-review PASS clears that round only and is never passed to .land.sh check --verdict.'
+skill_says "skill: the merge verdict is a fresh full-diff review of the final head without re-review inputs" 'fresh reviewer for a full-diff review of the final head, with no Re-review inputs.*Only that verdict is the merge verdict'
+skill_says "skill: a first review still gets a fresh reviewer" 'Spawn one fresh .reviewer. agent, never one that reviewed an earlier round'
+skill_says "skill: the reviewer prompt asks for the three closing lines" 'three lines `Review scope: full`.*`Reviewed head: <full sha>`.*`VERDICT: PASS` or `VERDICT: BLOCK`'
+skill_says "skill: land.sh refuses a verdict that is not a full review" 'land.sh. checks the head and the scope'
 
 exit $fail

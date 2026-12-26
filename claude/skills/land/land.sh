@@ -94,11 +94,13 @@ ci_reviewed() {
 }
 
 verdict_reason() {
-  local file=$1 sha=$2 head v
+  local file=$1 sha=$2 head v scope
   [ -r "$file" ] || { echo "cannot read verdict file $file"; return; }
   head=$(grep -E '^[[:space:]]*Reviewed head:' "$file" | tail -n 1 | sed -E 's/^[[:space:]]*Reviewed head:[[:space:]]*//; s/[[:space:]]+$//')
   v=$(grep -E '^[[:space:]]*VERDICT([: ]|$)' "$file" | tail -n 1)
   [ "$v" = "VERDICT: PASS" ] || { echo "reviewer verdict is '${v:-missing}', not VERDICT: PASS"; return; }
+  scope=$(grep -E '^[[:space:]]*Review scope([: ]|$)' "$file" | tail -n 1)
+  [ "$scope" = "Review scope: full" ] || { echo "verdict scope is '${scope:-missing}', not Review scope: full: a delta re-review never clears the merge, run a full-diff review of the head"; return; }
   [ "$head" = "$sha" ] || echo "verdict is for another head (${head:-none}), head is $sha: re-review"
 }
 
