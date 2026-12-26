@@ -95,6 +95,44 @@ check "override chief_answer_seconds" eq "$(team_cfg .chief_answer_seconds)" 5
 check "TEAM_CFG is exported" bash -c '[ -n "${TEAM_CFG:-}" ]'
 load_ok "$MIN"
 
+echo "-- team_cfg: top-level scalars read without jq"
+same=1
+while IFS= read -r key; do
+  [ "$(team_cfg ".$key")" = "$(jq -r ".$key" <<<"$TEAM_CFG")" ] || { same=0; echo "differs: $key"; }
+done < <(jq -r 'to_entries[] | select(.value != null) | .key' <<<"$TEAM_CFG")
+check "every top-level key reads as jq -r prints it" eq "$same" 1
+mkdir -p "$TMP/jqlog"
+printf '#!/bin/bash\necho "$*" >>"%s/jqlog/calls"\nexec %s "$@"\n' "$TMP" "$(command -v jq)" >"$TMP/jqlog/jq"
+chmod +x "$TMP/jqlog/jq"
+: >"$TMP/jqlog/calls"
+PATH="$TMP/jqlog:$PATH" team_cfg .concurrency >/dev/null
+PATH="$TMP/jqlog:$PATH" team_cfg .engine_repo >/dev/null
+PATH="$TMP/jqlog:$PATH" team_cfg .allow_unsandboxed_checks >/dev/null
+check "a scalar key runs no jq" eq "$(wc -l <"$TMP/jqlog/calls" | tr -d ' ')" 0
+PATH="$TMP/jqlog:$PATH" team_cfg '.owners[0]' >/dev/null
+check "an expression still runs jq" eq "$(wc -l <"$TMP/jqlog/calls" | tr -d ' ')" 1
+: >"$TMP/jqlog/calls"
+PATH="$TMP/jqlog:$PATH" team_cfg .Concurrency >/dev/null 2>&1 || true
+check "an upper-case key goes to jq" eq "$(wc -l <"$TMP/jqlog/calls" | tr -d ' ')" 1
+check "an object value comes from jq" eq "$(team_cfg .knowledge | jq -c type)" '"object"'
+run team_cfg .no_such_key
+check "a missing key still fails" eq "$RC" 1
+check "a missing key still names the path" has "$ERR" "cannot read .no_such_key"
+run team_cfg .team_identity
+check "a null value still fails" eq "$RC $(jq -c .team_identity <<<"$TEAM_CFG")" "1 null"
+saved="$TEAM_CFG"
+TEAM_CFG="$(jq -c '.concurrency = 7' <<<"$saved")"
+check "a TEAM_CFG changed after load is read, not the loaded copy" eq "$(team_cfg .concurrency)" 7
+TEAM_CFG="$saved"
+check "the loaded copy is used again once TEAM_CFG matches" eq "$(team_cfg .concurrency)" 1
+load_ok "$(patch '.memory_index = "a\nb"')"
+check "a value with a newline reads as jq prints it" eq "$(team_cfg .memory_index)" "$(printf 'a\nb')"
+load_ok "$(patch '.memory_index = "a\tb"')"
+check "a value with a tab reads as jq prints it" eq "$(team_cfg .memory_index)" "$(printf 'a\tb')"
+load_ok "$(patch '.allow_topic = "x" | .concurrency = 2')"
+check "a reload replaces the cached values" eq "$(team_cfg .concurrency) $(team_cfg .allow_topic)" "2 x"
+load_ok "$MIN"
+
 echo "-- team_config_load: rejections"
 write_cfg "$(patch '. + {bogus: 1}')"
 run team_config_load

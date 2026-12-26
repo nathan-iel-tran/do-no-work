@@ -193,15 +193,39 @@ team_config_load() {
     done <<<"$problems"
     return 2
   fi
-  merged="$(jq -c --argjson defaults "$_TEAM_CFG_DEFAULTS" '$defaults * . | ., .roles' "$file")" || return 1
+  merged="$(jq -rc --argjson defaults "$_TEAM_CFG_DEFAULTS" "$_TEAM_CFG_MERGE" "$file")" || return 1
   TEAM_CFG="${merged%%$'\n'*}"
   export TEAM_CFG
-  team_roles_check "${merged#*$'\n'}" || { unset TEAM_CFG; return 2; }
+  merged="${merged#*$'\n'}"
+  _TEAM_CFG_SCALARS_OF="$TEAM_CFG"
+  _TEAM_CFG_SCALARS=$'\n'
+  case "$merged" in *$'\n'*) _TEAM_CFG_SCALARS=$'\n'"${merged#*$'\n'}"$'\n' ;; esac
+  team_roles_check "${merged%%$'\n'*}" || { unset TEAM_CFG; return 2; }
+}
+
+_TEAM_CFG_MERGE='
+$defaults * .
+| ., .roles,
+  (to_entries[]
+   | select((.key | test("^[a-z_]+$")) and (.value | type | IN("string", "number", "boolean")))
+   | select(.value | tostring | test("[\n\t]") | not)
+   | "\(.key)\t\(.value)")
+'
+
+_team_cfg_scalar() {
+  local key="${1#.}" rest
+  case "$1" in .?*) ;; *) return 1 ;; esac
+  case "$key" in *[!abcdefghijklmnopqrstuvwxyz_]*) return 1 ;; esac
+  [ "${_TEAM_CFG_SCALARS_OF-}" = "$TEAM_CFG" ] || return 1
+  case "${_TEAM_CFG_SCALARS-}" in *$'\n'"$key"$'\t'*) ;; *) return 1 ;; esac
+  rest="${_TEAM_CFG_SCALARS#*$'\n'"$key"$'\t'}"
+  printf '%s\n' "${rest%%$'\n'*}"
 }
 
 team_cfg() {
   local path="${1:-}"
   _team_need_cfg || return 2
+  _team_cfg_scalar "$path" && return 0
   jq -r --arg p "$path" "($path) | if . == null then error(\"no value at \" + \$p) else . end" <<<"$TEAM_CFG" || {
     echo "team: config: cannot read $path" >&2
     return 1
