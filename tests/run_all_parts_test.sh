@@ -1,7 +1,7 @@
 #!/bin/bash
 set -uo pipefail
 export DNW_HOST_SLOTS=0
-unset DNW_SLOTS_HELD
+unset DNW_SLOTS_HELD SUITE_SECONDS
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUNNER="$REPO/tests/run-all.sh"
 T="$(mktemp -d)"
