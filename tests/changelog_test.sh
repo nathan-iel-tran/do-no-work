@@ -80,7 +80,7 @@ R="$TMP/r1"
 mkrepo "$R"
 git -C "$R" worktree add -q -b side-a "$TMP/r1-a"
 git -C "$R" worktree add -q -b side-b "$TMP/r1-b"
-check "no siblings, nothing used: fix-1" '[ "$(nx "$R" fix)" = fix-1 ]'
+check "no fragments or ID branches: fix-1" '[ "$(nx "$R" fix)" = fix-1 ]'
 echo "x" > "$TMP/r1-a/changelog.d/fix-5.md"
 check "uncommitted sibling fragment counts" '[ "$(nx "$TMP/r1-b" fix)" = fix-6 ]'
 check "main worktree sees sibling fragment" '[ "$(nx "$R" fix)" = fix-6 ]'
@@ -118,6 +118,24 @@ git -C "$R" worktree add -q -b gone "$TMP/r4-gone"
 echo x > "$TMP/r4-gone/changelog.d/fix-4.md"
 mv "$TMP/r4-gone" "$TMP/r4-moved"
 check "deleted worktree directory is skipped" '[ "$(nx "$R" fix)" = fix-1 ]'
+
+R="$TMP/r5"
+mkrepo "$R"
+mkdir "$TMP/fakebin"
+printf '#!/bin/bash\n[ "$1" = worktree ] && exit 1\nexec %s "$@"\n' "$(command -v git)" > "$TMP/fakebin/git"
+chmod +x "$TMP/fakebin/git"
+check "failing git worktree list fails next with no ID" '! out=$(cd "$R" && PATH="$TMP/fakebin:$PATH" "$CL" next fix 2>/dev/null) && [ -z "$out" ]'
+printf '#!/bin/bash\n[ "$1" = for-each-ref ] && exit 1\nexec %s "$@"\n' "$(command -v git)" > "$TMP/fakebin/git"
+check "failing git for-each-ref fails next with no ID" '! out=$(cd "$R" && PATH="$TMP/fakebin:$PATH" "$CL" next fix 2>/dev/null) && [ -z "$out" ]'
+
+R="$TMP/r6 with space"
+mkrepo "$R"
+git -C "$R" worktree add -q -b spaced "$TMP/r6 sibling"
+echo x > "$TMP/r6 sibling/changelog.d/fix-3.md"
+check "worktree path with a space counts" '[ "$(nx "$R" fix)" = fix-4 ]'
+git -C "$R" tag fix-20-t
+git -C "$R" branch fix-20-t
+check "branch sharing a tag name still reserves" '[ "$(nx "$R" fix)" = fix-21 ]'
 
 N="$TMP/plain"
 mkdir -p "$N/changelog.d"

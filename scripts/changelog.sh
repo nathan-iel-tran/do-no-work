@@ -25,16 +25,22 @@ fragments() {
 }
 
 sibling_ids() {
-  local worktrees refs dir
-  [ "$(git rev-parse --is-inside-work-tree 2>/dev/null || true)" = true ] || return 0
+  local worktrees refs dir inside
+  if ! inside="$(git rev-parse --is-inside-work-tree 2>&1)"; then
+    case "$inside" in
+      *"not a git repository"*) return 0 ;;
+      *) printf '%s\n' "$inside" >&2; return 1 ;;
+    esac
+  fi
+  [ "$inside" = true ] || return 0
   worktrees="$(git worktree list --porcelain)" || return 1
-  refs="$(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes/origin)" || return 1
+  refs="$(git for-each-ref --format='%(refname)' refs/heads refs/remotes/origin)" || return 1
   while IFS= read -r dir; do
     [ -d "$dir/changelog.d" ] || continue
     printf '%s\n' "$dir"/changelog.d/*.md
   done < <(printf '%s\n' "$worktrees" | sed -n 's/^worktree //p') |
     sed -nE 's#.*/((feat|fix|docs|chore)-[0-9]+)\.md$#\1#p'
-  printf '%s\n' "$refs" | sed -nE 's#^(origin/)?((feat|fix|docs|chore)-[0-9]+)(-.*)?$#\2#p'
+  printf '%s\n' "$refs" | sed -nE 's#^refs/(heads|remotes/origin)/((feat|fix|docs|chore)-[0-9]+)(-.*)?$#\2#p'
   return 0
 }
 
