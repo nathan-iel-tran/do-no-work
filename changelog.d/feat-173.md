@@ -1,0 +1,1 @@
+`safe-worktree-remove --sweep [--dry-run] [<repo-path>]` removes every worktree of a repo whose PR is merged and whose HEAD is the merged head, prunes worktrees whose directory is gone, and keeps the rest; `--help` now prints usage.
