@@ -160,12 +160,14 @@ $POLICY_BRANCHES")" && echo "team-mechanic or owner-only branch $1"
 check_reasons() {
   jq -r '
     [.statusCheckRollup[]? | {n:(.name // .context), w:(.workflowName // ""),
+      r:((.detailsUrl // "" | capture("/actions/runs/(?<r>[0-9]+)(/|$)").r | tonumber)? // null),
       s:((.status // "COMPLETED") | ascii_upcase), c:((.conclusion // .state // "") | ascii_upcase)}] as $all
     | if ($all | length) == 0 then "no checks reported on the head" else
       ($all[] | . as $x
         | if $x.s != "COMPLETED" or ($x.c | IN("", "PENDING", "EXPECTED", "QUEUED")) then "pending: \($x.n)"
           elif $x.c | IN("SUCCESS", "NEUTRAL", "SKIPPED") then empty
           elif $x.c == "CANCELLED" and any($all[]; .n == $x.n and .w == $x.w and .c == "SUCCESS") then empty
+          elif $x.c == "CANCELLED" and $x.w != "" and $x.r != null and any($all[]; .w == $x.w and .r != null and .r > $x.r) then empty
           else "red: \($x.n) (\($x.c | ascii_downcase))" end)
       end' <<<"$1"
 }
