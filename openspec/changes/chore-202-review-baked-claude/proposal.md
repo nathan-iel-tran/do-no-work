@@ -1,6 +1,6 @@
 ## Why
 
-chore-202. claude-code-action downloads and installs Claude Code (a 400 MB binary) at the start of every Claude step. On the self-hosted `nuc-light` runners that took a median 16.4 s (10.7 to 37.8 s, n=12 review jobs, 23-26 Dec 2026), on about 93 review jobs in 6 days. The org runner image can carry the same build (the-factory chore-216), but the action only skips the install when the workflow passes `path_to_claude_code_executable`.
+chore-202. claude-code-action downloads and installs Claude Code (a 400 MB binary) at the start of every Claude step. On the self-hosted Linux review runners that took a median 16.4 s (10.7 to 37.8 s, n=12 review jobs, 23-26 Dec 2026), on about 93 review jobs in 6 days. The org runner image can carry the same build (the-factory chore-216), but the action only skips the install when the workflow passes `path_to_claude_code_executable`.
 
 ## What Changes
 

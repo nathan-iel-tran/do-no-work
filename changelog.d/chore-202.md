@@ -1,1 +1,1 @@
-claude-review uses a Claude Code build baked into the runner image when it matches the action's version and the release manifest checksum, so self-hosted review steps skip the install (median 16.4 s on `nuc-light`).
+claude-review uses a Claude Code build baked into the runner image when it matches the action's version and the release manifest checksum, so self-hosted review steps skip the install (median 16.4 s on self-hosted Linux runners).
