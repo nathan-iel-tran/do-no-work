@@ -101,7 +101,8 @@ if [ -f "$CARD" ]; then
   check "collect: needs review gets a reviewer run by the investigator" section_says "$CARD" Collect 'needs review. gets a .reviewer. run by you on its diff file'
   check "collect: never fixes a builder's PR, reports red as it stands" section_says "$CARD" Collect 'not fix a builder.s PR yourself.*red or blocked PR is reported as it stands'
   check "collect: a PASS or findings go to a fresh foreground implementer on the same worktree" section_says "$CARD" Collect 'cannot message a finished builder.*PASS.*spawn a fresh foreground .implementer. on the same worktree.*reviewer.s agent ID.*findings verbatim'
-  check "collect: those spawns are the one follow-up batch" section_says "$CARD" Collect 'one follow-up batch'
+  check "collect: a second needs review gets another reviewer and builder up to 3 rounds" section_says "$CARD" Collect 'hands back .needs review. again gets another reviewer and another fresh builder, up to 3 review rounds per PR'
+  check "collect: at the cap the unpushed or unreviewed head is listed in the PRs table" section_says "$CARD" Collect 'At the cap, spawn nothing more and list the unpushed or unreviewed head in the PRs table'
   check "collect: no Agent tool means ready briefs in the findings table" section_says "$CARD" Collect 'No Agent tool, or a refused spawn, spawn nothing and edit nothing.*ready brief.*findings table'
   check "builders: the worktree is cut after a fetch" section_says "$CARD" 'Hand fixes to builders' 'git -C <primary> fetch.*worktree add'
 
