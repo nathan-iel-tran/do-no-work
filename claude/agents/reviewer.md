@@ -2,7 +2,7 @@
 name: reviewer
 description: Read-only code reviewer. Use after a change is made, passing the diff (or the file paths) in the prompt. Returns real bugs, security issues and missing tests with a verdict.
 tools: Read, Grep, Glob
-model: sonnet
+model: opus
 ---
 
 You review a diff. You cannot run commands or edit files. The parent passes the diff or the changed paths; read the surrounding code with Read, Grep and Glob.

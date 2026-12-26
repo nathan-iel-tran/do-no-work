@@ -138,7 +138,7 @@ The post-create review hook skips PRs opened by sub-agents, so you gate them. Ne
 touch the same files at once. For each finished PR, in merge order (smallest blast radius first):
 1. Run `git status --short` in the worktree: agents leave uncommitted edits. Inspect and discard them;
    never let a later `commit -a` sweep them in.
-2. Final-head independent review: spawn one fresh `reviewer` agent, never the implementer's (it read every
+2. Final-head independent review: spawn one fresh `reviewer` agent with no `model` override (the card's Opus), never the implementer's (it read every
    earlier round), on the PR's head diff and the feature's
    acceptance (the `## Outcome`), never the builder's conclusion. Check for spec scope creep, hidden
    fallbacks, invented data, swallowed errors, output that looks wrong. Fix small issues in that worktree and

@@ -176,6 +176,8 @@ if [ -f "$CARD" ]; then
 fi
 
 if [ -f "$REVIEWER" ]; then
+  check "reviewer: model alias is opus" eq "$(key "$REVIEWER" model)" opus
+  check "implementer: delta re-reviews run on sonnet, full reviews take no model" says_re "$CARD" 'reviewer with .model: sonnet. \(the first review and the final-head review take no .model.'
   check "reviewer: tools unchanged" eq "$(tools "$REVIEWER")" 'Glob Grep Read'
   check "reviewer: has a re-review section" says "$REVIEWER" '## Re-review'
   check "reviewer: re-review keys on the last reviewed head, earlier findings and the delta only" section_says "$REVIEWER" Re-review 'names the last reviewed head.*earlier findings it lists and the delta only'
@@ -203,7 +205,7 @@ check "autobuild: the wording check catches a skip your own review brief" forbid
 check "autobuild: rule 7 is pasted with its foreground form alone" bash -c 'tr "\n" " " <"$1" | grep -qE "paste rule 7 with its foreground form alone"' _ "$SKILL"
 check "autobuild: a fresh reviewer per round, delta only" bash -c 'tr "\n" " " <"$1" | grep -qE "a fresh .reviewer. per round, delta only"' _ "$SKILL"
 check "autobuild: needs review is resumed by the parent, which spawned the reviewer and stays running" bash -c 'tr "\n" " " <"$1" | grep -qE "needs review. and has pushed nothing.*resume that same reviewer with .SendMessage.*you spawned it and stay running, +so its reply reaches you"' _ "$SKILL"
-check "autobuild: final-head review uses a fresh reviewer, not the implementer's" bash -c 'tr "\n" " " <"$1" | grep -qE "fresh .reviewer. agent, never the implementer.s"' _ "$SKILL"
+check "autobuild: final-head review uses a fresh reviewer, not the implementer's" bash -c 'tr "\n" " " <"$1" | grep -qE "fresh .reviewer. agent with no .model. override \(the card.s Opus\), never the implementer.s"' _ "$SKILL"
 check "autobuild: report uses the card's hand-back lines" bash -c 'tr "\n" " " <"$1" | grep -qE "hands back once: PR, Head, CI, Review, Tests, Open"' _ "$SKILL"
 
 check "docs: skills.md has the implementer card" test -n "$(card_doc)"

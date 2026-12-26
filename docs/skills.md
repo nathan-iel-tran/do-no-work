@@ -111,7 +111,7 @@ Lands one PR under the fleet merge rule: final head green and reviewed, label an
 <summary>Details and examples</summary>
 
 - `land.sh check <owner/repo> <pr> [--verdict <file>]` only reads. It refuses a red, pending or missing check, a draft, a closed PR and a merge state other than clean, behind or has-hooks, and answers `OWNER-MERGE <url>` unless every file (renamed-from paths count) is on the allowlist: `claude/skills/`, `claude/agents/`, `docs/`, `changelog.d/`, `openspec/`, `tests/`, `CHANGELOG.md`, `README.md`, `TODO.md`, `PLAN.md`, plus `land_allow` globs from `.github/review-policy.json` on the PR's base branch. A policy `owner_only` path or `owner_only_branches` / team-mechanic branch is owner merge even when allowlisted. A file list shorter than the PR's changed-file count, or at the API's 3000-file cap, is also owner merge.
-- `REVIEWED` counts as CI-applied only when its newest label or unlabel event is a label by `github-actions[bot]` and the PR is not `needs-human`. Otherwise the skill spawns a fresh `reviewer` on the head and passes its report as `--verdict`; the file's `Review scope:` line must be exactly `Review scope: full`, its `Reviewed head:` line must equal the head sha and its last verdict must be `VERDICT: PASS`. A round after a BLOCK is a delta re-review on the card's model; its PASS clears that round only, and a delta verdict (`Review scope: delta since <sha>`) or one with no scope line is refused, so the merge verdict is always a fresh full-diff review of the final head.
+- `REVIEWED` counts as CI-applied only when its newest label or unlabel event is a label by `github-actions[bot]` and the PR is not `needs-human`. Otherwise the skill spawns a fresh `reviewer` on the head and passes its report as `--verdict`; the file's `Review scope:` line must be exactly `Review scope: full`, its `Reviewed head:` line must equal the head sha and its last verdict must be `VERDICT: PASS`. The first and the final full-diff reviews run on the card's model (Opus); a round after a BLOCK is a delta re-review spawned with `model: sonnet`; its PASS clears that round only, and a delta verdict (`Review scope: delta since <sha>`) or one with no scope line is refused, so the merge verdict is always a fresh full-diff review of the final head.
 - On `READY` it prints the commands to run, one call each: `review-pass` (do-no-work `needs-human`), the `REVIEWED` label when missing, `gh pr merge --match-head-commit <sha>` (`--squash` only without a merge queue), then `land.sh after`. The session runs them so [`gate-self-merge`](hooks.md#gate-self-merge) still sees the label and the merge.
 - `land.sh after <owner/repo> <pr>` runs [`pr-wait-merged`](scripts.md#pr-wait-merged), prints `MERGED <sha>`, `NOT-MERGED` (closed or dequeued) or `WAIT-FAILED` (timeout or error, rerun), and for do-no-work runs `dnw-apply` and prints its last line.
 - Tests: `tests/land_test.sh` (fake `gh`).
@@ -211,7 +211,7 @@ Read-only review subagent that ends every report with `Review scope: full` or `R
 <details>
 <summary>Details and examples</summary>
 
-- Tools: Read, Grep, Glob. Model: sonnet. It cannot run commands or edit.
+- Tools: Read, Grep, Glob. Model: opus. It cannot run commands or edit.
 - Loads the repo CLAUDE.md and any matching `openspec/changes/<id>/`.
 - Reports real bugs, security issues, missing tests and clear rule violations, each with `file:line` and a failing scenario.
 - "Use the reviewer agent on `git diff origin/main`" returns findings and a verdict line.
