@@ -19,6 +19,6 @@
 ## Impact
 - This PR changes merge-gate code (`claude/skills/land/`, `scripts/claude-review-lib/policy-merge.jq`), so it is owner merge.
 - Agents can land more after a fresh full-diff PASS and green CI: named test files outside guard and sensitive paths, plus whatever the repo's own `land_allow` lists.
-- Specs: `land-skill` (added requirements).
+- Specs: `land-skill` (added requirements, `Land check` modified).
 - Code: `claude/skills/land/land.sh`, `claude/skills/land/SKILL.md`, `scripts/claude-review-lib/policy-merge.jq`, `tests/land_test.sh`, `tests/claude_review_policy_test.sh`, `docs/skills.md`, `docs/config.md`, `changelog.d/feat-71.md`.
 - Installed machines need `dnw-apply` after merge.

@@ -24,7 +24,7 @@ GUARD=$(words 'claude/hooks/* claude/rules.d/* claude/commands/* githooks/* git-
   github/workflows/review.yml codeowners github/rulesets/* github/settings.yml *gitleaks* *sandbox*')
 SENSITIVE=$(words 'auth/* *auth.* *auth_* *auth-* *-auth* *_auth* *oauth* *login* *secret* *credential*
   *password* *passwd* *token* *session* *jwt* *crypto* *encrypt* *keychain* *keyring* *apikey* *api-key*
-  *api_key* *admin-key* env envrc env.* *.pem *.key *.p12 *id_rsa* *id_ed25519* *id_ecdsa* *id_dsa* *.pfx *.jks *.keystore netrc npmrc pypirc pgpass *.env env-* env_* ssh/* authorized_keys* known_hosts *.tfvars *runner*compose* *compose*runner*
+  *api_key* *admin-key* env envrc env.* *.pem *.key *.p12 *id_rsa* *id_ed25519* *id_ecdsa* *id_dsa* *.pfx *.jks *.keystore netrc npmrc pypirc pgpass *.env env-* env_* ssh/* authorized_keys* known_hosts *.tfvars *.p8 *.gpg *.asc *.ppk *kubeconfig* *runner*compose* *compose*runner*
   *runner*setup* *setup*runner* *.plist launchd/* launchagents/* launchdaemons/* systemd/* *.service
   *.timer *.socket')
 
@@ -32,7 +32,8 @@ NOT_TEST_TREES='*/.claude/*
 */claude/*
 */bin/*
 */drive/*
-*/.github/*'
+*/.github/*
+*/pages/*'
 
 die() { echo "land: $*" >&2; exit 2; }
 
@@ -87,7 +88,7 @@ read_policy() {
 }
 
 is_test() {
-  local f=${1##*/}
+  local f=${2##*/}
   hit "/$1" "$NOT_TEST_TREES" && return 1
   case "$f" in
     .*) return 1 ;;
@@ -110,7 +111,7 @@ class_of() {
       return
       ;;
   esac
-  is_test "$p" && { echo test; return; }
+  is_test "$p" "$1" && { echo test; return; }
   hit "$p" "$ALLOW" && { echo allow; return; }
   echo other
 }

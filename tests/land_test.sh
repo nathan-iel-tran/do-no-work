@@ -600,6 +600,16 @@ other internal/test/helpers.go
 other .github/scripts/x_test.sh
 other spec/server/app.go
 other e2e/.hidden_test.go
+other pkg/x_TEST.go
+other web/A.Test.ts
+other pages/api/x.test.ts
+other web/pages/api/x.test.ts
+sensitive tests/fixtures/key.p8
+sensitive tests/fixtures/a.gpg
+sensitive tests/fixtures/a.asc
+sensitive tests/fixtures/a.ppk
+sensitive tests/fixtures/kubeconfig
+sensitive src/dev.kubeconfig.yaml
 test internal/pkg/x_test.go
 test pkg/a_test.py
 test pkg/test_a.py
