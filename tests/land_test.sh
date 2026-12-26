@@ -438,4 +438,11 @@ run after nathan-iel-tran/do-no-work 7
 code "dnw-apply failure: its exit status" 1
 has "dnw-apply failure: last line shown" "dnw-apply: dnw-doctor: 41 ok, 0 fail"
 
+OUT="$(tr -s '\n ' '  ' <"$REPO/claude/skills/land/SKILL.md")"
+skill_says() { grep -qE -- "$2" <<<"$OUT" && ok "$1" || bad "$1" "SKILL.md lacks /$2/"; }
+skill_says "skill: a round after a BLOCK is a re-review" 're-review is the next round after a BLOCK on an earlier head'
+skill_says "skill: the re-review takes no model override" 'no .model., so it runs on the card.s model'
+skill_says "skill: the re-review gets the last head, delta, full diff and earlier findings" 'last reviewed head.*delta since that head.*full diff file for context.*each earlier finding verbatim'
+skill_says "skill: a first review still gets a fresh reviewer" 'Spawn one fresh .reviewer. agent, never one that reviewed an earlier round'
+
 exit $fail
