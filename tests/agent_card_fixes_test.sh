@@ -55,4 +55,30 @@ check "chief: the Never section points to Filing issues" says_re chief 'Bash: se
 check "chief-answer: frontmatter disallows every tool it lacks" fm_has chief-answer disallowedTools 'Read.*Grep.*Glob.*Edit.*Write.*Bash.*WebFetch.*WebSearch.*Agent.*Skill'
 check "miner: frontmatter also disallows Agent and Skill" fm_has miner disallowedTools 'Agent.*Skill'
 
+MUT="$(mktemp -d)"
+trap 'rm -rf "$MUT"' EXIT
+card_says() { tr '\n' ' ' <"$1" | grep -qEi -- "$2"; }
+mutated() { sed "$1" "$AGENTS/implementer.md" >"$MUT/m.md"; echo "$MUT/m.md"; }
+caught() { ! card_says "$(mutated "$1")" "$2"; }
+
+CAP='Three .VERDICT: BLOCK. verdicts on one PR, whatever the findings, counted before and after the push together'
+NOFOURTH='start no fourth round, do not push that head.*Blocked: review cap.*each open finding'
+SAMECLASS='same class of finding in two rounds.*approach is wrong.*in .Blocked.'
+PROSE='delta that changes only prose.*takes no new round.*push it and name it under .Open.'
+REFRESH='regenerate Proof with .pr-proof -C <worktree> -- <test command>. on the local head about to be pushed.*gh pr edit <PR> -R <owner/repo> --body-file <file>.*then push'
+
+check "implementer: the cap is three BLOCK verdicts per PR, any findings, before and after the push" says_re implementer "$CAP"
+check "implementer: at the cap no fourth round, no push, hands back Blocked: review cap with the open findings" says_re implementer "$NOFOURTH"
+check "implementer: the same class of finding twice means the approach is wrong" says_re implementer "$SAMECLASS"
+check "implementer: a prose-only delta takes no new round and is named under Open" says_re implementer "$PROSE"
+check "implementer: the later-push pass exempts prose-only deltas" says_re implementer 'Every head you push after that carries a pass too, except a prose-only delta'
+check "implementer: the early hand-back list names the review cap and keeps the old sentence" says_re implementer 'only when blocked on the owner.*hard rule.*three rounds.*three BLOCKs on the same finding, or three red runs of one check.*review cap'
+check "implementer: the PR body is refreshed with pr-proof then gh pr edit then push" says_re implementer "$REFRESH"
+check "implementer: the refresh is because CI reads the body when the push event fires" says_re implementer 'CI.s review reads the body as it stands when the push event fires'
+check "mutation: three BLOCK verdicts changed to five is caught" caught 's/Three `VERDICT: BLOCK` verdicts/Five `VERDICT: BLOCK` verdicts/' "$CAP"
+check "mutation: dropping Blocked: review cap is caught" caught 's/Blocked: review cap/Blocked: stuck/' "$NOFOURTH"
+check "mutation: deleting the same-class sentence is caught" caught 's/approach is wrong/approach is fine/' "$SAMECLASS"
+check "mutation: deleting the body refresh is caught" caught 's/gh pr edit/gh pr view/' "$REFRESH"
+check "mutation: a prose-only delta taking a round is caught" caught 's/takes no new round/takes a new round/' "$PROSE"
+
 exit $fail
