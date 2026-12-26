@@ -27,7 +27,8 @@ RP="$REPO/bin/review-pass"
 run() { : > "$GH_LOG"; rm -f "$TMP/comment"; rc=0; "$RP" "$@" > "$TMP/out" 2> "$TMP/err" || rc=$?; }
 verdict() { printf '%b' "$1" > "$TMP/v.md"; }
 nothing_posted() { ! grep -qE 'api|comment' "$GH_LOG"; }
-HL="Reviewed head: $HEAD"
+SL="Review scope: full"
+HL="$SL\nReviewed head: $HEAD"
 
 echo "-- PASS on the current head"
 verdict "Looked fine.\n$HL\nVERDICT: PASS\n"
@@ -71,35 +72,55 @@ run o/r 5 $HEAD "$TMP/v.md" $AGENT
 check "a later malformed verdict line refuses" "[ $rc -eq 1 ]"
 
 echo "-- the verdict names the head it reviewed"
-verdict "Looked fine.\nVERDICT: PASS\n"
+verdict "Looked fine.\n$SL\nVERDICT: PASS\n"
 run o/r 5 $HEAD "$TMP/v.md" $AGENT
 check "no head line refuses, nothing posted" "[ $rc -eq 1 ] && nothing_posted"
 check "says which line is missing" "grep -q 'Reviewed head' '$TMP/err'"
-verdict "Reviewed head: $OLD\nVERDICT: PASS\n"
+verdict "$SL\nReviewed head: $OLD\nVERDICT: PASS\n"
 run o/r 5 $HEAD "$TMP/v.md" $AGENT
 check "a verdict written for an earlier head cannot pass the current one" "[ $rc -eq 1 ] && nothing_posted"
-verdict "Reviewed head: ${HEAD:0:12}\nVERDICT: PASS\n"
+verdict "$SL\nReviewed head: ${HEAD:0:12}\nVERDICT: PASS\n"
 run o/r 5 $HEAD "$TMP/v.md" $AGENT
 check "an abbreviated head line refuses" "[ $rc -eq 1 ] && nothing_posted"
-verdict "Reviewed head: $HEAD (rebased)\nVERDICT: PASS\n"
+verdict "$SL\nReviewed head: $HEAD (rebased)\nVERDICT: PASS\n"
 run o/r 5 $HEAD "$TMP/v.md" $AGENT
 check "trailing text on the head line refuses" "[ $rc -eq 1 ] && nothing_posted"
-verdict " Reviewed head: $HEAD\nVERDICT: PASS\n"
+verdict "$SL\n Reviewed head: $HEAD\nVERDICT: PASS\n"
 run o/r 5 $HEAD "$TMP/v.md" $AGENT
 check "a head line with leading space refuses" "[ $rc -eq 1 ] && nothing_posted"
-verdict "reviewed head: $HEAD\nVERDICT: PASS\n"
+verdict "$SL\nreviewed head: $HEAD\nVERDICT: PASS\n"
 run o/r 5 $HEAD "$TMP/v.md" $AGENT
 check "a lower-case head line is not a head line" "[ $rc -eq 1 ] && nothing_posted"
-verdict "Reviewed head: $OLD\nre-reviewed after the push\nReviewed head: $HEAD\nVERDICT: PASS\n"
+verdict "$SL\nReviewed head: $OLD\nre-reviewed after the push\nReviewed head: $HEAD\nVERDICT: PASS\n"
 run o/r 5 $HEAD "$TMP/v.md" $AGENT
 check "the last head line wins: current last posts" "[ $rc -eq 0 ]"
-verdict "Reviewed head: $HEAD\nlater text\nReviewed head: $OLD\nVERDICT: PASS\n"
+verdict "$SL\nReviewed head: $HEAD\nlater text\nReviewed head: $OLD\nVERDICT: PASS\n"
 run o/r 5 $HEAD "$TMP/v.md" $AGENT
 check "the last head line wins: old last refuses" "[ $rc -eq 1 ] && nothing_posted"
 verdict "$HL\nVERDICT: PASS\n"
 cp "$TMP/v.md" "$TMP/v-for-old-head.md"
 HEAD_SHA=$OLD run o/r 5 $OLD "$TMP/v-for-old-head.md" $AGENT
 check "the same file cannot be replayed on a later head" "[ $rc -eq 1 ] && nothing_posted"
+
+echo "-- the verdict is a full-diff review"
+verdict "Review scope: delta since $OLD\nReviewed head: $HEAD\nVERDICT: PASS\n"
+run o/r 5 $HEAD "$TMP/v.md" $AGENT
+check "a delta verdict on the current head refuses, nothing posted" "[ $rc -eq 1 ] && nothing_posted"
+check "says which line is wrong" "grep -q 'Review scope' '$TMP/err'"
+verdict "Reviewed head: $HEAD\nVERDICT: PASS\n"
+run o/r 5 $HEAD "$TMP/v.md" $AGENT
+check "no scope line refuses, nothing posted" "[ $rc -eq 1 ] && nothing_posted"
+for bad in 'Review scope: full (delta)' ' Review scope: full' 'review scope: full' 'Review scope: partial'; do
+  verdict "$bad\nReviewed head: $HEAD\nVERDICT: PASS\n"
+  run o/r 5 $HEAD "$TMP/v.md" $AGENT
+  check "refuses the scope form '$bad'" "[ $rc -eq 1 ] && nothing_posted"
+done
+verdict "Review scope: full\nReview scope: delta since $OLD\nReviewed head: $HEAD\nVERDICT: PASS\n"
+run o/r 5 $HEAD "$TMP/v.md" $AGENT
+check "the last scope line wins: delta last refuses" "[ $rc -eq 1 ] && nothing_posted"
+verdict "$HL\nVERDICT: PASS\n"
+run o/r 5 $HEAD "$TMP/v.md" $AGENT
+check "a full verdict on the current head posts" "[ $rc -eq 0 ]"
 
 echo "-- stale sha"
 verdict "$HL\nVERDICT: PASS\n"
@@ -137,5 +158,7 @@ check "status failure exits 2" "[ $rc -eq 2 ]"
 
 echo "-- the reviewer card"
 check "the card asks for the head line before the verdict" "grep -q 'Reviewed head: <that full 40-character sha' '$REPO/claude/agents/reviewer.md' && grep -q 'just before the verdict' '$REPO/claude/agents/reviewer.md'"
+
+check "the card asks for the three closing lines" "grep -q 'Review scope: full' '$REPO/claude/agents/reviewer.md' && grep -q 'Review scope: delta since' '$REPO/claude/agents/reviewer.md'"
 
 [ "$fail" -eq 0 ]
