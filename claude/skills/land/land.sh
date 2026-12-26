@@ -52,7 +52,7 @@ hit() {
 }
 
 parse_policy() {
-  jq -e 'type == "object" and all(.owner_only, .owner_only_branches, .land_allow, .human_floor, .audit_checks, .first_party_owners; . == null or (type == "array" and all(type == "string")))' <<<"$1" >/dev/null 2>&1 || return 1
+  jq -e 'type == "object" and (. as $o | all("owner_only", "owner_only_branches", "land_allow", "human_floor", "audit_checks", "first_party_owners"; . as $k | ($o | has($k) | not) or ($o[$k] | type == "array" and all(type == "string"))))' <<<"$1" >/dev/null 2>&1 || return 1
   POLICY_PATHS=$(jq -r '(.owner_only // [])[] | sub("^/"; "")' <<<"$1") || return 1
   POLICY_BRANCHES=$(jq -r '(.owner_only_branches // [])[]' <<<"$1") || return 1
   POLICY_ALLOW=$(jq -r '(.land_allow // [])[] | sub("^/"; "")' <<<"$1") || return 1
@@ -95,11 +95,11 @@ class_of() {
   n=$(norm "$1")
   local lock=0
   hit "/$n" "$GUARD_DEEP" && { echo guard; return; }
+  case "$p" in .github/workflows/* | .github/actions/*) echo workflow; return ;; esac
   case "${p##*/}" in uv.lock | package-lock.json | npm-shrinkwrap.json | yarn.lock | pnpm-lock.yaml | go.sum | cargo.lock | poetry.lock | gemfile.lock | composer.lock) lock=1 ;; esac
   [ "$lock" = 1 ] || { is_test "$p" && { echo test; return; }; }
   hit "/$n" "$SENSITIVE_DEEP" && { echo sensitive; return; }
   [ "$lock" = 1 ] && { echo lockfile; return; }
-  case "$p" in .github/workflows/* | .github/actions/*) echo workflow; return ;; esac
   hit "$p" "$ALLOW" && { echo allow; return; }
   echo other
 }

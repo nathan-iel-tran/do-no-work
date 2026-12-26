@@ -5,10 +5,10 @@
 | # | Class | Matches | Result |
 |---|---|---|---|
 | 1 | guard | built-in guard list, policy `human_floor` | owner merge, tests and lockfiles included |
-| 2 | test | a path segment before the file name is `tests`, `test`, `__tests__`, `testdata`, `spec` or `e2e`; or the file name matches `*_test.*`, `*.test.*`, `*.spec.*`, `test_*.py`, `conftest.py`; never a lockfile | landable |
-| 3 | sensitive | built-in sensitive list, policy `owner_only` | owner merge |
-| 4 | lockfile | file name is `uv.lock`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `go.sum`, `cargo.lock`, `poetry.lock`, `gemfile.lock` or `composer.lock`, wherever it sits | landable only with a passing audit check run, else owner merge |
-| 5 | workflow | anything under `.github/workflows/` or `.github/actions/` | owner merge |
+| 2 | workflow | anything under `.github/workflows/` or `.github/actions/`, whatever its name (a test-like name or a lockfile there is still a workflow path) | owner merge |
+| 3 | test | a path segment before the file name is `tests`, `test`, `__tests__`, `testdata`, `spec` or `e2e`; or the file name matches `*_test.*`, `*.test.*`, `*.spec.*`, `test_*.py`, `conftest.py`; never a lockfile | landable |
+| 4 | sensitive | built-in sensitive list, policy `owner_only` | owner merge |
+| 5 | lockfile | file name is `uv.lock`, `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `go.sum`, `cargo.lock`, `poetry.lock`, `gemfile.lock` or `composer.lock`, wherever it sits | landable only with a passing audit check run, else owner merge |
 | 6 | allow | built-in allowlist (unchanged) or policy `land_allow`, matched from the root without dot stripping (unchanged) | landable |
 | 7 | other | anything else | owner merge |
 

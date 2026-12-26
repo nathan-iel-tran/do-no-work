@@ -550,6 +550,11 @@ workflow .github/workflows/ci.yml
 workflow .github/workflows/Build.YAML
 workflow .github/workflows/sub/x.yml
 workflow .github/actions/setup/action.yml
+workflow .github/workflows/integration_test.yml
+workflow .github/workflows/ci.test.yml
+workflow .github/actions/test/action.yml
+workflow .github/actions/e2e/action.yml
+workflow .github/actions/build/package-lock.json
 allow src/app.sh
 allow src/my_test.d/app.go
 allow docs/x.md
@@ -605,7 +610,7 @@ view '["REVIEWED"]' "$(jq -c '. + [{"context":"govulncheck","state":"SUCCESS"}]'
 rm "$FAKE_DIR/runs.json"
 run check o/r 7
 code "audit only as a commit status: owner merge" 4
-for p in '{"audit_checks":"x"}' '{"audit_checks":[1]}' '{"first_party_owners":"x"}' '{"human_floor":[null]}'; do
+for p in '{"audit_checks":null}' '{"land_allow":null}' '{"audit_checks":"x"}' '{"audit_checks":[1]}' '{"first_party_owners":"x"}' '{"human_floor":[null]}'; do
   lock_pr govulncheck "$p"
   code "policy shape $p: refused" 1
 done
@@ -636,9 +641,19 @@ files '[{"filename":"src/lib/auth.ts"}]'
 echo '{"land_allow":["src/**"]}' > "$FAKE_DIR/policy-main.json"
 run check o/r 7
 code "auth source: owner merge" 4
-files '[{"filename":"src/app.test.ts"}]'
+files '[{"filename":"lib/app.test.ts"}]'
+echo '{}' > "$FAKE_DIR/policy-main.json"
 run check o/r 7
 code "a test file outside the allowlist: ready" 0
+files '[{"filename":"lib/app.ts"}]'
+run check o/r 7
+code "the same source file without the test name: owner merge" 4
+files '[{"filename":".github/workflows/unit_test.yml"}]'
+run check o/r 7
+code "a workflow with a test name: owner merge" 4
+files '[{"filename":".github/actions/test/action.yml"}]'
+run check o/r 7
+code "a local action under a test directory: owner merge" 4
 files '[{"filename":"docs/x.md","previous_filename":"claude/hooks/x_test.sh"}]'
 run check o/r 7
 code "a test renamed out of a guard path: owner merge" 4
