@@ -1,11 +1,17 @@
 def strings_only: type == "array" and all(.[]; type == "string");
 
-def user_keys: ["max_changed_lines", "t2", "t0", "skip", "human_floor", "second_check"];
+def land_keys: ["land_allow", "owner_only", "owner_only_branches", "audit_checks", "first_party_owners"];
+
+def bad_land: [land_keys[] as $k | select(has($k) and (.[$k] | strings_only | not)) | $k];
+
+def user_keys: ["max_changed_lines", "t2", "t0", "skip", "human_floor", "second_check"] + land_keys;
 
 def check_user:
   if type != "object" then error("policy must be a JSON object")
   elif (keys - user_keys) != [] then
     error("unknown policy key: " + ((keys - user_keys) | join(", ")))
+  elif bad_land != [] then
+    error(bad_land | join(", ") + " must be an array of strings")
   elif has("max_changed_lines") and ((.max_changed_lines | type) != "number" or .max_changed_lines < 1 or .max_changed_lines != (.max_changed_lines | floor)) then
     error("max_changed_lines must be a positive integer")
   elif (has("t2") and (.t2 | strings_only | not)) or (has("t0") and (.t0 | strings_only | not)) then
