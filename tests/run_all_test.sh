@@ -134,6 +134,14 @@ iso_timed_shard="$(bash "$ISO" --timed-shard)"
 iso_untimed_dealt="$(for k in $(seq "$(bash "$ISO" --shard-count)"); do if [ "$k" != "$iso_timed_shard" ]; then bash "$ISO" --shard "$k"; fi; done | sort)"
 if [ -z "$(bash "$ISO" --shard "$iso_timed_shard")" ] && [ -n "$(bash "$ISO" --timed)" ] && [ "$iso_untimed_dealt" = "$(bash "$ISO" --untimed | sort)" ]; then ok "the timed shard deals no untimed suite and the other shards deal no timed suite"; else bad "timed shard mixes timed and untimed suites"; fi
 
+DEAL="$T/deal"
+mkdir -p "$DEAL/tests"
+cp "$REPO/tests/isolation-suites.sh" "$DEAL/tests/isolation-suites.sh"
+for n in a b c d e f g h; do echo '# /claude/hooks' >"$DEAL/tests/${n}_test.sh"; done
+echo '# /claude/hooks want under 1ms' >"$DEAL/tests/z_test.sh"
+deal_out="$(for k in 1 2 3 4 5 6; do echo "$k: $(WEIGHTS='a:100 b:60 c:50 d:40 e:30 f:20 g:10 h:5' bash "$DEAL/tests/isolation-suites.sh" --shard "$k" | sed 's#^tests/##; s#_test.sh##' | tr '\n' ' ')"; done)"
+if [ "$deal_out" = "$(printf '1: a \n2: b \n3: c h \n4: d g \n5: e f \n6: ')" ]; then ok "suites are dealt heaviest first, each to the least-loaded untimed shard"; else bad "deal: $deal_out"; fi
+
 ISOSER="$T/isoser"
 mkdir -p "$ISOSER/tests"
 cp "$REPO/tests/isolation_lib.sh" "$ISOSER/tests/isolation_lib.sh"
@@ -178,6 +186,7 @@ iso_probe() {
 if [ "$(iso_probe)" = "$T/isotmp/seen-home|$T/npmhome/.npm" ]; then ok "an isolated suite gets the caller's npm cache under its empty HOME"; else bad "isolated suite npm cache: $(iso_probe)"; fi
 if [ "$(iso_probe /custom/cache)" = "$T/isotmp/seen-home|/custom/cache" ]; then ok "an isolated suite keeps a configured npm cache"; else bad "isolated suite configured npm cache: $(iso_probe /custom/cache)"; fi
 probe_out="$(HOME="$T/npmhome" ISOLATION_LOG_DIR="$T/isologs" bash -c '. "$1"; ISO_TMP="$2"; mkdir -p "$ISO_TMP"; iso_run_one "$3"; iso_report "$3"' _ "$REPO/tests/isolation_lib.sh" "$T/isotmp2" "$T/npmsuite/skipper_test.sh")"
+if grep -Eq '^time skipper [0-9]+s$' <<<"$probe_out"; then ok "an isolated suite reports the seconds it took"; else bad "isolated suite seconds line missing: $probe_out"; fi
 if grep -q '^note skipper: skip real tsc (not installable)$' <<<"$probe_out" && grep -q '^ok   skipper passes under a fresh HOME$' <<<"$probe_out"; then ok "a skip line inside an isolated suite is printed as a note"; else bad "isolated skip note: $probe_out"; fi
 if grep -q '^ok   inner check$' "$T/isologs/skipper.out"; then ok "ISOLATION_LOG_DIR keeps the isolated suite output"; else bad "ISOLATION_LOG_DIR missing the suite output"; fi
 
