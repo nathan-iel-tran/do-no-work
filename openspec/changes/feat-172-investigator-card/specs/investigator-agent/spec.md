@@ -27,13 +27,21 @@ Before spawning it SHALL give each builder its own worktree cut from a fetched `
 - **THEN** they go to one builder, or one after the other
 
 ### Requirement: Collect and hand back once
-The investigator SHALL read each hand-back. For a builder that hands back `needs review` it SHALL run a `reviewer` on its diff file. It SHALL NOT fix a builder's PR itself, SHALL report a red or blocked PR as it stands and SHALL run at most one follow-up batch. It SHALL remove any read-only worktree it made with `safe-worktree-remove <path>`, name any it could not remove, and hand back once as tables: findings (finding, evidence, saving, PR or `next`), PRs (link, before -> after, CI, review verdict and head) and owner decisions ranked by saving.
+The investigator SHALL read each hand-back. For a builder that hands back `needs review` it SHALL run a `reviewer` on its diff file. Because it cannot message a finished builder or push for it, after the reviewer's verdict it SHALL spawn a fresh foreground `implementer` on the same worktree, carrying the PASS and the reviewer's agent ID or the findings verbatim; these spawns are its one follow-up batch. It SHALL NOT fix a builder's PR itself and SHALL report a red or blocked PR as it stands. With no Agent tool or a refused spawn it SHALL spawn nothing and instead list each ranked fix as a ready brief in the findings table. It SHALL remove any read-only worktree it made with `safe-worktree-remove <path>`, name any it could not remove, and hand back once as tables: findings (finding, evidence, saving, PR or `next`), PRs (link, before -> after, CI, review verdict and head) and owner decisions ranked by saving.
 
 It SHALL NOT edit, commit or push in any checkout, label or merge a PR, spawn any agent type but `implementer` and `reviewer`, or change settings.
 
 #### Scenario: Builder PR is red
 - **WHEN** a builder's PR is red or blocked
 - **THEN** the investigator lists it as it stands and does not fix it
+
+#### Scenario: Builder hands back needs review
+- **WHEN** a builder hands back `needs review` and the reviewer ends `VERDICT: PASS`
+- **THEN** the investigator spawns a fresh foreground `implementer` on that worktree with the PASS and the reviewer's agent ID, and does not push itself
+
+#### Scenario: No Agent tool
+- **WHEN** the Agent tool is missing or a spawn is refused
+- **THEN** the investigator edits nothing and lists each fix as a ready brief in the findings table
 
 #### Scenario: Label or merge
 - **WHEN** a builder's PR is green and reviewed
