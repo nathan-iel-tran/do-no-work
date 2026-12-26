@@ -1,0 +1,1 @@
+New `scripts/claude-review-baked-claude.sh` finds a Claude Code build baked into a self-hosted runner image when it matches the pinned claude-code-action's version and the release manifest checksum; claude-review wires it in next, so those review steps skip the install (median 16.4 s on self-hosted Linux runners).
