@@ -87,6 +87,9 @@ run --part 1/2 --only 'd*'
 check "--only narrows a part: only d runs" '[ "$RUN_RC" -eq 0 ] && grep -q "^ran-d$" <<< "$RUN_OUT" && ! grep -q "ran-a" <<< "$RUN_OUT"'
 run --only 'b*' --part 1/2
 check "--only and --part must both match: b is in part 2, so nothing runs" '[ "$RUN_RC" -eq 0 ] && ! grep -q "ran-b" <<< "$RUN_OUT"'
+check "a part that holds none of the --only suites says so" 'grep -q "^part 1/2 holds no suite that matches --only b\*$" <<< "$RUN_OUT"'
+run --only 'zz*' --part 1/2
+check "--only that matches no suite in any part still exits 2" '[ "$RUN_RC" -eq 2 ]'
 mk_suite "$D" 'exit 3' d
 run --part 1/2
 check "a failing suite in a part fails the part" '[ "$RUN_RC" -ne 0 ] && grep -qE "^d_test.sh +FAIL" <<< "$RUN_OUT"'

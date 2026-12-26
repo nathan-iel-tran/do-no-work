@@ -1,0 +1,1 @@
+Engineer runs no longer read the owner's `gh` login: the dispatcher mints a one-hour GitHub App token for the run's one repo (contents, pull requests and issues write), hides `~/.config/gh` from the engineer's sandbox, and blocks the run when no App is configured (`eng_app_id_command`, `eng_app_key_command`).

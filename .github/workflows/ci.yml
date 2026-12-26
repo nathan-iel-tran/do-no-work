@@ -14,8 +14,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  dedupe:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      skip: ${{ steps.dedupe.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            scripts/ci-push-dedupe.sh
+            drive/package-lock.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Look for a merge group run that already passed this commit
+        id: dedupe
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRIVE_LOCK_HASH: ${{ hashFiles('drive/package-lock.json') }}
+        run: scripts/ci-push-dedupe.sh --cache-ref "$GITHUB_REF" --cache-key "dnw-drive-Linux-X64-github-hosted-$DRIVE_LOCK_HASH" --cache-key "dnw-drive-macOS-ARM64-self-hosted-$DRIVE_LOCK_HASH" "$GITHUB_REPOSITORY" "$GITHUB_SHA" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'
+
   shard:
     name: shard (${{ matrix.os }} ${{ matrix.part }}/${{ matrix.parts }})
+    needs: dedupe
+    if: ${{ !cancelled() && needs.dedupe.outputs.skip != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -29,6 +55,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
       - name: Keep temp files and package caches inside the job
@@ -60,12 +87,26 @@ jobs:
       - name: Stop Spotlight indexing
         if: runner.os == 'macOS' && runner.environment == 'github-hosted'
         run: sudo mdutil -a -i off
+      - name: Pick the suites this pull request touches
+        id: scope
+        if: github.event_name == 'pull_request' && matrix.os == 'macos-latest'
+        run: |
+          git rev-parse --verify --quiet 'HEAD^2' > /dev/null || { echo "the checkout is not a merge commit, so there is no base to diff against" >&2; exit 1; }
+          changed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
+          suites="$(printf '%s\n' "$changed" | scripts/ci-touched-suites.sh)"
+          echo "suites=$suites" >> "$GITHUB_OUTPUT"
       - name: Tests
         if: runner.os != 'Linux'
-        run: ./tests/run-all.sh --part "$PART"
+        run: |
+          if [ -n "$SUITES" ] && [ "$SUITES" != full ]; then
+            ./tests/run-all.sh --only "$SUITES" --part "$PART"
+          else
+            ./tests/run-all.sh --part "$PART"
+          fi
         env:
           PART: ${{ matrix.part }}/${{ matrix.parts }}
           JOBS: ${{ runner.environment == 'self-hosted' && '5' || matrix.os == 'macos-latest' && '4' || '' }}
+          SUITES: ${{ steps.scope.outputs.suites }}
       - name: Tests without a terminal
         if: runner.os == 'Linux'
         env:
@@ -83,8 +124,8 @@ jobs:
 
   test:
     name: test (${{ matrix.os }})
-    needs: shard
-    if: ${{ always() }}
+    needs: [dedupe, shard]
+    if: ${{ always() && needs.dedupe.outputs.skip != 'true' }}
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]

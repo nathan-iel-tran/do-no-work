@@ -1,0 +1,1 @@
+`pr-proof` runs a test command or reads saved output and prints the PR Proof block: a summary line with the counts taken from the output and the head SHA, then the full output folded in `<details>`; the `implementer` and `eng` cards tell the agent to use it

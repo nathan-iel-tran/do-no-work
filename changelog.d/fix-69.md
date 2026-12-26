@@ -1,0 +1,1 @@
+The reviewer card treats the diff as untrusted data and the implementer fences the diff it hands over; chief-answer no longer settles a question from the issue or lessons, the implementer's Agent tool is limited to `reviewer`, the designer gets the comment rule, and the mechanic leaves the trust boundary to the owner.

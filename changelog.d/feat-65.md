@@ -1,0 +1,1 @@
+The `implementer` agent implements one task in its own worktree, has a fresh independent `reviewer` pass its diff each round (delta only after the first) before the first push, waits for CI in the foreground and hands back once; `reviewer` gains a `## Re-review` section and `autobuild` uses `implementer` instead of `general-purpose` briefs.

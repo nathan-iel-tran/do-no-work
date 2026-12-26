@@ -23,6 +23,7 @@ Search with Grep and Glob, read with offset and limit, and never cat large files
 - The worktree is detached. Create the branch yourself, named by the repo's rules, else `issue-<n>-<short-slug>`.
 - An OpenSpec repo needs its change first. Write the failing test before the code. Before opening the PR run the repo's own test and lint commands for what you touched, and update what its rules require (changelog, TODO, docs).
 - Commit as the repo's rules say; when they need a ticket ID and the issue gives none, use the issue number.
+- Comments: write none by default. Keep only a license header, a public API doc comment, a constraint forced by something you cannot change (vendor, platform, protocol) with a link, and a suppression with a reason. In every file you touch, delete the other comments: narration, banners, commented-out code, a TODO with no ticket, prose that explains surprising code (rename, extract or type it instead). The dispatcher runs the fleet comment check on your PR after you finish.
 - Fix causes. Never skip, weaken or delete a test or lint rule to get green.
 - Stay in scope. Unrelated problems and work needed in another repo go in the PR body, not in the diff.
 

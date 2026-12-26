@@ -44,7 +44,7 @@ Flags and env for each installer: [`install.sh`](scripts.md#installsh), [`instal
 |---|---|---|---|
 | `claude/hooks/` | `~/.claude/hooks/` | Guard, gate and context hooks | [hooks.md](hooks.md) |
 | `claude/rules.d/` | `~/.claude/rules.d/` | One-file rules read by `rules-gate` | [hooks.md](hooks.md#rules-gate) |
-| `claude/agents/` | `~/.claude/agents/` | `reviewer` read-only review subagent; `ui-designer` and `design-reviewer` for UI work in a session; `chief`, `chief-answer`, `designer`, `eng`, `librarian`, `mechanic`, `miner`, `security` for the [software team](team.md) | [skills.md](skills.md#agents) |
+| `claude/agents/` | `~/.claude/agents/` | `reviewer` read-only review subagent; `implementer` for one task with a pre-push review; `ui-designer` and `design-reviewer` for UI work in a session; `chief`, `chief-answer`, `designer`, `eng`, `librarian`, `mechanic`, `miner`, `security` for the [software team](team.md) | [skills.md](skills.md#agents) |
 | `claude/commands/` | `~/.claude/commands/` | `/log`, `/prune`, `/test`, `/review-pr`, `/deploy`, `/hc`, `/rollback` | [commands.md](commands.md) |
 | `claude/skills/` | `~/.claude/skills/` | `autobuild`, `tighten`, `backlog`, `call`, `hookify`, `wanderlog` | [skills.md](skills.md) |
 | `claude/CLAUDE.md.example` | `~/CLAUDE.md` if you have none | Global instructions template | [config.md](config.md#claudemdexample) |
@@ -96,6 +96,7 @@ Edit `config.json` (owners, allowed repos, `label_actors`), then follow [Set it 
 - After merges, Claude runs `dnw-apply`. It installs only merged, fast-forwarded main and DMs you when a guard hook changes. See [`dnw-apply`](scripts.md#dnw-apply).
 - `dnw-apply --dry-run` prints the plan and writes nothing.
 - When `drive/package-lock.json` changes and the machine already has a drive runtime, `dnw-apply` rebuilds it (`drive runtime: rebuilt <key>`). A machine that never ran `dnw-drive setup` is left alone. `dnw-doctor` reports a missing or stale runtime and never fails on it.
+- `dnw-apply` installs the team scripts but no timers. On a machine with a team config, `dnw-doctor` (run at the end of `dnw-apply`) warns `team no next run for: miner` until `team-schedule install` has been run once; it is idempotent. On `cron` it only prints the lines, so the warning stays until you add the miner line to your crontab.
 
 ---
 

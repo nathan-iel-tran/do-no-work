@@ -1,0 +1,1 @@
+`tests/run-all.sh` takes a host-wide slot per running suite (`DNW_HOST_SLOTS`, default half the cores, `0` is off, no-op in CI), so parallel agents share the machine instead of each running a full-width suite; the implementer card says to run touched suites locally while others run.

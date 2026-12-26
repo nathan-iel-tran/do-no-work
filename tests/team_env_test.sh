@@ -33,9 +33,11 @@ fx_run
 unset FAKE_COMMIT_FILE
 unplant
 check "the engineer started" eq "$(nclaude)" 1
-for v in AWS_SECRET_ACCESS_KEY AWS_ACCESS_KEY_ID NPM_TOKEN SSH_AUTH_SOCK GH_TOKEN GITHUB_TOKEN DOCKER_AUTH_CONFIG CUSTOM_PLAIN MYREPO_FLAG; do
+for v in AWS_SECRET_ACCESS_KEY AWS_ACCESS_KEY_ID NPM_TOKEN SSH_AUTH_SOCK DOCKER_AUTH_CONFIG CUSTOM_PLAIN MYREPO_FLAG; do
   check "absent: $v" absent "$v"
 done
+check "the dispatcher's GH_TOKEN is not passed, the run's own token is" var_is GH_TOKEN ghs_FakeToken1
+check "the dispatcher's GITHUB_TOKEN is not passed, the run's own token is" var_is GITHUB_TOKEN ghs_FakeToken1
 check "present: PATH" var_present PATH
 check "present: HOME is the real home" var_is HOME "$T/home"
 check "present: the OAuth token" var_is CLAUDE_CODE_OAUTH_TOKEN oauth-tok
@@ -54,7 +56,7 @@ plant
 fx_run
 unplant
 check "eng_env: a plain name passes" var_is CUSTOM_PLAIN plain
-check "eng_env: the owner may pass a credential name" var_is GH_TOKEN gh-tok
+check "eng_env: listing GH_TOKEN cannot pass the owner's token, the run's own wins" var_is GH_TOKEN ghs_FakeToken1
 check "eng_env: a name not listed stays out" absent MYREPO_FLAG
 check "eng_env: other credentials stay out" absent AWS_SECRET_ACCESS_KEY
 

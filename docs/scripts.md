@@ -165,6 +165,7 @@ Checks:
 - git identity, the shell rc source line, tools on PATH (`gh jq git node uv gitleaks shellcheck perl`; `perl` is how `team-dispatch` puts each check in its own session, and it ships with macOS and most Linux distributions)
 - the [`dnw-drive`](#dnw-drive) runtime: `ok tools drive runtime <key>`, or a warning with the fix `dnw-drive setup` when none was ever built (`missing`) or none matches the installed engine (`stale`). It never fails, and never starts a browser or calls `npm`
 - the overlay: ignored non-overlayable files, shadowed repo files that changed since seeding, missing provenance (see [Personal overlay](install.md#personal-overlay))
+- the team timers, only when a [team config](config.md#team_config_dirconfigjson) exists: `ok team next librarian <time>, miner <time>` from `team-schedule next`, or a warning with the fix `team-schedule install` when the librarian or miner timer has no next run (`dispatch` is not checked; launchd cannot report it). When `team-schedule next` itself fails it warns with the reason, and the fix is `team-schedule install` only when the reason says to run it (no timer installed, or only the launchd dispatch agent loaded). It never fails and never changes the schedule
 
 Output: `ok installed 43 files match the repo and overlay`, or `warn settings hook missing under PreToolUse: ...` with its fix.
 
@@ -249,7 +250,7 @@ Needs the `claude-notify` env file for DMs. Test: `tests/apply_test.sh`.
 
 ### `review-pass`
 
-Records an independent reviewer PASS on a PR's head commit so `gate-self-merge` can allow a do-no-work merge.
+Records an independent reviewer PASS on a PR's head commit so `gate-self-merge` can allow a merge of a PR whose `REVIEWED` label did not come from CI.
 
 | When it runs | By hand, after an independent reviewer agent passes the final head |
 |---|---|
@@ -259,10 +260,11 @@ Records an independent reviewer PASS on a PR's head commit so `gate-self-merge` 
 <details>
 <summary>Details and examples</summary>
 
-- `review-pass <owner/repo> <pr> <sha> <verdict-file>`; `<sha>` is the full 40-character head.
-- Refuses (exit 1, posts nothing) unless the file's last line starting `VERDICT` is exactly `VERDICT: PASS` and `<sha>` is the PR's current head. Bad usage or a failed `gh` call exits 2.
-- Posts the verdict file as a PR comment, then a `success` commit status `independent-review` on `<sha>`. It never posts a failure; a missing status means unreviewed.
-- Merge afterwards: add `REVIEWED`, then `gh pr merge <pr> -R <repo> --squash --match-head-commit <sha>`; the gate asks without `--match-head-commit`. The status is accepted only when your own `gh` login created it, and `autonomy-gate` asks on a hand-posted `gh api .../statuses/` write (a tripwire, not a boundary). See [Operations](operations.md).
+- `review-pass <owner/repo> <pr> <sha> <verdict-file> <reviewer-agent-id>`; `<sha>` is the full 40-character head and the id is the one the Agent tool returned for the reviewer (6 to 64 letters, digits, `_` or `-`).
+- Refuses (exit 1, posts nothing) unless the file's last line starting `VERDICT` is exactly `VERDICT: PASS`, the file's last line starting `Reviewed head` is exactly `Reviewed head: <sha>` (the `reviewer` card writes it from the sha in its prompt), and `<sha>` is the PR's current head. That stops an unedited verdict file from being reused on a later head by accident; a session can still edit the line. Bad usage, a bad id or a failed `gh` call exits 2.
+- Posts the verdict file as a PR comment whose first line names the head and the id, then a `success` commit status `independent-review` on `<sha>` with the description `independent reviewer PASS on <first 12 of sha> by <id>`. It never posts a failure; a missing status means unreviewed.
+- What it cannot prove: that a reviewer ran. The id is a label the caller types (only its shape is checked), the head line is text a session can edit, and the status is created by the login the gate trusts, which is the session's own. What they add is a record to check afterwards (the id against the session's subagent transcripts) and a refusal of an unedited verdict file on the wrong head.
+- Merge afterwards: add `REVIEWED`, then `gh pr merge <pr> -R <repo> --squash --match-head-commit <sha>`; the gate asks without `--match-head-commit`. The status is accepted only when your own `gh` login created it and its description has the id, and `autonomy-gate` asks on a hand-posted `gh api .../statuses/` write (a tripwire, not a boundary). See [Operations](operations.md).
 
 Test: `tests/review_pass_test.sh`.
 
@@ -316,6 +318,27 @@ Waits until a PR is merged. With a merge queue, `gh pr merge` only enqueues the 
 | `PR_WAIT_DEQUEUE_GRACE` | 30 s an OPEN PR may stay out of the queue before it counts as dequeued |
 
 Test: `tests/pr_wait_merged_test.sh`.
+
+</details>
+
+### `pr-proof`
+
+Runs a test command, or reads a saved output file, and prints the PR body's Proof block: one summary line with the real counts and the head SHA, then the full output folded in `<details>`. Never type the counts by hand.
+
+| When it runs | By hand or by the `implementer` and `eng` agents, on the final head, before the PR body is written |
+|---|---|
+| **Disable** | Stop calling it; nothing else depends on it |
+| **Source** | [`bin/pr-proof`](../bin/pr-proof) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `pr-proof -C <worktree> -- ./tests/run-all.sh` prints `80 ok, 0 FAIL, exit 0, head 1571ba7aa12c`, a blank line, then `<details><summary>Full output</summary>` holding the command, the output and a footer `pr-proof: <the summary line>`. `-C DIR` runs the command and reads the head in `DIR`; `--sha SHA` overrides the head; `--file FILE` reads saved output (no `exit` field).
+- Counts come from the output, in this order: the result rows of a `run-all.sh` table (`pass` and `covered` are ok, `skip` is ignored), a pytest or jest summary, `ok` / `FAIL` lines. Output with none of these prints nothing and exits 2.
+- A dirty tree is marked `(dirty tree)` after the head. Output over 40000 bytes keeps its first 100 and last 400 lines and, if that is still over 40000 bytes (or it had 500 lines or fewer), its first 10000 and last 30000 bytes, and says how much it elided. `-C` is the worktree whose head is stamped; without it the current directory is used.
+- Exit status is the command's, or 1 when the output counts a failure.
+
+Test: `tests/pr_proof_test.sh`.
 
 </details>
 
@@ -570,7 +593,7 @@ One tick of the software team dispatcher: claims trusted `ready` issues and star
 2. Resolves the `allow_topic` scope when one is set (one `gh search repos` per owner; a failed search puts that owner's repos out of scope and the tick exits 1), then searches open `ready` issues in the `owners`, drops disallowed repos and issues labelled `epic`, `claimed:eng`, `needs-human` or `question`.
 3. Requires the latest `ready` label event to come from a `label_actors` login, and the issue body and title to be unedited since that event (an edit needs a fresh `ready` from an allowed actor).
 4. Resumes handed-off runs first (from the issue text kept at claim time; an issue edited since gets `needs-human` instead), then the oldest new issues, up to `concurrency`.
-5. Claims (`claimed:eng` replaces `ready`), checks that a [sandbox](team.md#checks-and-permissions) works for the engineer (no sandbox ends the run `blocked` with `no sandbox for the engineer` unless `allow_unsandboxed_checks` is set), refuses a repo whose default branch is not protected against direct pushes, force pushes and deletion ([`gh api` check](team.md#checks-and-permissions)), makes a worktree, reads the repo's [`.claude/team.json`](team.md#checks-and-permissions) from the default branch (an invalid file fails the run, no file runs on the default list), installs pre-commit hooks when the repo has a config, writes the issue as a fenced file and starts `claude -p --agent eng` detached with the default list plus the repo's `allow` rules and one rule per declared check.
+5. Claims (`claimed:eng` replaces `ready`), checks that a [sandbox](team.md#checks-and-permissions) works for the engineer (no sandbox ends the run `blocked` with `no sandbox for the engineer` unless `allow_unsandboxed_checks` is set), mints the run's one-repo [App token](team.md#engineer-token) (no working App, no run: `blocked` before a worktree is made, never a fallback to your `gh` login), refuses a repo whose default branch is not protected against direct pushes, force pushes and deletion ([`gh api` check](team.md#checks-and-permissions)), makes a worktree, reads the repo's [`.claude/team.json`](team.md#checks-and-permissions) from the default branch (an invalid file fails the run, no file runs on the default list), installs pre-commit hooks when the repo has a config, writes the issue as a fenced file and starts `claude -p --agent eng` detached with the default list plus the repo's `allow` rules and one rule per declared check.
 6. Finalises a finished run from its `result.json` (`pr`, `handoff`, `question`, `blocked`, or `failed`), checks the PR body has `## Lessons`, runs the [proof gate](team.md#checks-and-permissions) (verifies that the PR is the run's own, then every declared check, the pre-commit hooks and the fleet comment check in the worktree at the PR head under a scrubbed environment and a `bwrap` or `sandbox-exec` sandbox that fails closed, no model call; a failure comments on the PR and ends the run `blocked`), comments and adds `needs-human` on failure (a `no result file` failure names the tools in the current run's part of the log's `permission_denials`: the file path for Write and Edit, the first three command words for Bash, tokens redacted and mentions and links defanged, never file contents or full commands), and runs the reviewer once on repos with no CI review (no tools and no setting sources: the PR diff, fetched from GitHub, is on standard input between fence lines, and the working directory is an empty scratch directory).
 7. A `question` result (needs `HANDOFF.md` in the run directory) goes to the chief first (`chief_answers`, default true): one bounded `claude -p --agent chief-answer` pass with no tools and no setting sources, everything on standard input (your `chief.md`, then the question, the kept issue text, `HANDOFF.md`, the repo's `CLAUDE.md`, its lessons and your memory index as fenced data), `chief_answer_seconds` (default 300) as its cap. The reply is the envelope's `structured_output`, one JSON object `{"decision","answer","reason"}`; anything else, a failure, a timeout or a question about credentials, production, deleting data, guard hooks or money is escalated. The posted answer and reason are defanged (no live mention, `#n`, link, image or tag; the engineer still gets the answer unchanged) and an answer that copies `chief.md` or the memory index into a repo that is not private is escalated instead of posted. An answer posted but not recorded goes to `needs-human` with its URL. An `answer` is posted as `## team answer (chief)`, recorded as status `answered` with the posted comment's id, and the engineer resumes in the same worktree, the same tick when a slot is free, with the answer as fenced `answer.md` in the run directory (`From chief of staff:`). An escalation posts the `team question` comment with the chief's reason, swaps `claimed:eng` for `question` and keeps the worktree; when you or the chief relabel the issue `ready`, the same actor check applies, then the run resumes with the issue text kept at the first claim (an edited issue gets `needs-human` instead) and the later comments of `label_actors` authors as a fenced `answer.md` in the run directory. Other authors' comments are ignored and logged; no comment is ever read as a chief answer. A third question on one issue (`QUESTION_CAP` is 2, chief answers count) goes to `needs-human` instead.
 
@@ -582,7 +605,7 @@ One tick of the software team dispatcher: claims trusted `ready` issues and star
 
 Exit: 0 done (including nothing to do), 1 the tick logged an error and finished the rest, 2 config or usage error, 3 another tick holds the lock.
 
-Needs `gh`, `jq`, `claude`, `$TEAM_CONFIG_DIR/config.json` and [`team-lib.sh`](#team-libsh). State is under `$TEAM_STATE_DIR`. Tests: `tests/team_dispatch_*_test.sh` (six suites sharing `tests/team_dispatch_fixture.sh`), `tests/escape_host_pass_test.sh`, `tests/escape_registry_test.sh`, `tests/team_chief_answer_test.sh`, `tests/team_checks_parse_test.sh`, `tests/team_checks_run_test.sh`, `tests/team_proof_gate_test.sh`, `tests/team_branch_protection_test.sh`, `tests/team_deny_rules_test.sh`.
+Needs `gh`, `jq`, `claude`, `openssl`, `curl`, `$TEAM_CONFIG_DIR/config.json` and [`team-lib.sh`](#team-libsh). State is under `$TEAM_STATE_DIR`. Tests: `tests/team_app_token_test.sh`, `tests/team_dispatch_*_test.sh` (six suites sharing `tests/team_dispatch_fixture.sh`), `tests/escape_host_pass_test.sh`, `tests/escape_registry_test.sh`, `tests/team_chief_answer_test.sh`, `tests/team_checks_parse_test.sh`, `tests/team_checks_run_test.sh`, `tests/team_proof_gate_test.sh`, `tests/team_branch_protection_test.sh`, `tests/team_deny_rules_test.sh`.
 
 </details>
 
@@ -600,12 +623,14 @@ Nightly curator of lessons from merged PRs. See [Software team](team.md).
 
 `team-librarian [--dry-run] [--date YYYY-MM-DD]`
 
-- `--date` is the merge day to collect and defaults to yesterday in the host's local timezone (`TZ` is honoured). The record and daily-log line use the day the run happens.
-- Needs `$TEAM_CONFIG_DIR` to be a clean git repo. Pulls with rebase, collects the `## Lessons` sections of PRs merged that day in allowed repos (with `allow_topic` set, only repos that carry the topic; a failed topic search fails the night), and runs `claude -p --agent librarian` there with the lessons as fenced data (no setting sources, so your user hooks and allow rules do not load; its own settings turn hooks off, confine reads to the config repo and deny edits under `~/.claude`).
-- Accepts changes under `lessons/` only; anything else exits 1 and leaves the tree for you.
+- The window is exact UTC times, from an hour before the watermark to the start of the run: `$TEAM_STATE_DIR/librarian/watermark` holds the start of the last run that recorded its lessons, and the hour of overlap covers a PR that GitHub's search had not indexed yet when that run looked (the agent files a repeat once). The watermark moves once the lessons are pushed (or there was nothing to push) and stays on any earlier failure, so the next run covers a failed or missed night. With no watermark, or one older than 14 days, the window starts 14 days back; a watermark that old is reported on stderr, in the night log and in the daily-log line. A watermark that is not a UTC time, or is after now, exits 1; remove the file to start from 14 days back.
+- `--date` collects that one UTC day instead (a manual re-run) and neither reads nor moves the watermark. The record and daily-log line use the day the run happens.
+- Needs `$TEAM_CONFIG_DIR` to be a clean git repo. Pulls with rebase, collects the `## Lessons` sections of PRs merged in the window in allowed repos (with `allow_topic` set, only repos that carry the topic; a failed topic search fails the night), and runs `claude -p --agent librarian` there with the lessons as fenced data (no setting sources, so your user hooks and allow rules do not load; its own settings turn hooks off, confine reads to the config repo and deny edits under `~/.claude`). The run is killed after `librarian_timeout_seconds`.
+- Only PRs whose author login is in `label_actors` count (the owner and any bot run on purpose); a skipped PR that had lessons is logged with its URL and login. The body is read when the librarian runs, not as it was at merge, so a collaborator with write access who edits an allowed author's PR after the merge changes what the agent sees.
+- Accepts changes under `lessons/` only; anything else exits 1 and leaves the tree for you. A failed, timed-out or result-less agent run is different: the repo was clean when it started, so `lessons/` is put back (`git checkout -- lessons` and `git clean -fdq -- lessons`) and the next night runs. If that reset itself fails the night says so and the tree is left for you.
 - Every night, with or without lessons, flags each lesson whose `last_verified` is older than `stale_after_days` with `stale: true`. Lessons are never deleted.
 - One commit `librarian: +N lessons, N merged, N flagged stale`, then `git pull --rebase` and a plain push. A rebase conflict aborts the rebase, keeps the commit local, DMs you and exits 1.
-- Runs `reindex_command` when set, appends a line to today's `daily_log` section when set, and writes `$TEAM_STATE_DIR/librarian/<run date>.json`.
+- Runs `reindex_command` when set, appends a line to today's `daily_log` section when set, and writes `$TEAM_STATE_DIR/librarian/<run date>.json` with the window as `from` and `to`.
 
 Exit: 0 done or nothing to do, 1 failure, 2 config or usage error. Test: `tests/team_librarian_test.sh`.
 
@@ -647,9 +672,9 @@ Exit: 0 done, 1 failure or an unaudited repo, 2 config or usage error. Test: `te
 
 Weekly miner of repeated corrections: mistakes become draft issues. See [Software team](team.md#correction-miner).
 
-| When it runs | By hand, or from a weekly timer you add yourself |
+| When it runs | A weekly timer from [`team-schedule`](#team-schedule), Sundays at `miner_at` (default 03:30), or by hand |
 |---|---|
-| **Disable** | Stop the timer you added |
+| **Disable** | `team-schedule remove` (also removes the other team timers), or stop `dnw-team-miner.timer` |
 | **Source** | [`bin/team-miner`](../bin/team-miner) |
 
 <details>
@@ -721,7 +746,7 @@ Zero-token view of software team runs. See [Software team](team.md).
 - Reads `$TEAM_STATE_DIR` for the runs and never calls `claude`. The `gh` calls are the read-only topic search behind the `scope` section (made only when `config.json` exists, sets `allow_topic` and `--json` is not given) and, with `--coverage`, the verify lookups.
 - `--coverage` adds `verify coverage  <n> repos: <w> with, <wo> without, <u> unknown` and one indented line per in-scope repo, `without` first, then `unknown` with the reason, then `with`. It needs the team config. In scope is the topic set when `allow_topic` is set, else each `allow_repos` entry (`owner/*` expanded with `gh repo list`), minus deny, engine and config repos. Each repo is one `gh api` contents lookup of `.claude/skills` and of the `SKILL.md` of a `verify-*` directory: a 404 is `without`, any other error, a timeout or an unreadable answer is `unknown`, never a guess. Not with `--json`.
 - `--scope-json` stands alone (no state directory needed) and prints one object: `{"topic":"claude-team","owners":["o"],"repos":["o/app","o/web"],"truncated":false,"truncated_owners":[]}`. `repos` is what dispatch would accept, sorted; `truncated` is true when an owner's search hit the 1000-result limit (that owner's repos are left out, as dispatch leaves them out; exit stays 0). It exits 1 with the reason on stderr and nothing on stdout when `allow_topic` is unset or an owner's search fails or exceeds `TEAM_STATUS_GH_TIMEOUT` (default 8 s per owner). One `gh search repos` per owner, no writes. Read by [team-watch](https://github.com/nathan-iel-tran/team-watch).
-- Order: running, question, answered (a chief answer waiting for its resume), handoff, blocked, failed, then the last 10 `pr` runs (`--all` for every one), then a `questions  <open> open, <asked> asked` line when any run asked, then `chief  <a> answered, <e> escalated in the last 7 days` when any run has a `chief_log`, then up to five `denied  owner/repo#n  <tool>: <detail>` lines for runs with denied tool calls (`denied=N` on the run line), then up to five `denied  owner/repo#n  <tool>: <detail>` lines for runs with denied tool calls (`denied=N` on the run line; a run that went through the proof gate shows `checks=passed` or `checks=failed`), then the last librarian night, then the `scope` section: `scope  topic <t>  <n> in scope` and one indented repo per line, then `verify coverage`. An owner whose search failed is named on that line, the reason goes to stderr and the exit code is 1.
+- Order: running, question, answered (a chief answer waiting for its resume), handoff, blocked, failed, then the last 10 `pr` runs (`--all` for every one), then a `questions  <open> open, <asked> asked` line when any run asked, then `chief  <a> answered, <e> escalated in the last 7 days` when any run has a `chief_log`, then up to five `denied  owner/repo#n  <tool>: <detail>` lines for runs with denied tool calls (`denied=N` on the run line), then up to five `denied  owner/repo#n  <tool>: <detail>` lines for runs with denied tool calls (`denied=N` on the run line; a run that went through the proof gate shows `checks=passed` or `checks=failed`), then the last librarian night, then the last miner run (`miner  <date>  <status>  candidates=<n> classes=<n> filed=<n> commented=<n> dropped=<n> withheld=<n>`, plus the reason when it failed, or `miner  none yet`), then the `scope` section: `scope  topic <t>  <n> in scope` and one indented repo per line, then `verify coverage`. An owner whose search failed is named on that line, the reason goes to stderr and the exit code is 1.
 - One line per run: `status  owner/repo#n  runs=N [questions=M] [answered=A escalated=E]  age  pr-or-reason`; a `question` or `answered` run shows its question, and `answered=A escalated=E` counts how the chief handled that run's questions. `--json` prints the records as one array, each with an `alive` boolean.
 
 Exit: 0 ok, 1 an unreadable record, an invalid config, a failed topic search or an unknown coverage answer, 2 usage error, no state directory or (with `--coverage`) no team config. Tests: `tests/team_status_test.sh`, `tests/team_status_checks_test.sh`, `tests/team_scope_test.sh`, `tests/team_coverage_test.sh`.
@@ -730,7 +755,7 @@ Exit: 0 ok, 1 an unreadable record, an invalid config, a failed topic search or 
 
 ### `team-schedule`
 
-Renders, installs and removes the timers for the dispatcher and the librarian from `config.json`. See [Software team](team.md#set-it-up).
+Renders, installs and removes the timers for the dispatcher, the librarian and the miner from `config.json`. See [Software team](team.md#set-it-up).
 
 | When it runs | By hand, once per host |
 |---|---|
@@ -744,13 +769,13 @@ Renders, installs and removes the timers for the dispatcher and the librarian fr
 
 | `scheduler` | Writes |
 |---|---|
-| `systemd` | `~/.config/systemd/user/dnw-team-{dispatch,librarian}.{service,timer}`, then `daemon-reload` and `enable --now`. The dispatch timer uses `OnActiveSec` and `OnUnitActiveSec`; only the librarian timer uses `OnCalendar` with `Persistent=true`. The dispatch service sets `KillMode=process` so detached engineer runs outlive the tick |
+| `systemd` | `~/.config/systemd/user/dnw-team-{dispatch,librarian,miner}.{service,timer}`, then `daemon-reload` and `enable --now`. The dispatch timer uses `OnActiveSec` and `OnUnitActiveSec`; the librarian timer uses a daily `OnCalendar` and the miner timer `OnCalendar=Sun *-*-* <miner_at>:00`, both with `Persistent=true`. The dispatch service sets `KillMode=process` so detached engineer runs outlive the tick |
 | `launchd` | Three plists under `~/Library/LaunchAgents` (`StartInterval` with `AbandonProcessGroup`, and `StartCalendarInterval`, with `Weekday` 0 for the miner), bootstrapped into `gui/<uid>` |
-| `cron` | Prints three crontab lines; never edits the crontab |
+| `cron` | Prints three crontab lines (the miner's is `M H * * 0`); never edits the crontab |
 | `auto` (default) | `launchd` on Darwin, else `systemd` when `systemctl --user` answers, else `cron` |
 
-- `print` writes to stdout and changes nothing. `status` lists the timers.
-- `next` is read-only and prints one object: `{"scheduler":"systemd","dispatch":"2026-12-23T03:40:00Z","librarian":"2026-12-23T15:30:00Z","miner":null,"unknown":{"miner":"team-schedule installs no miner timer"}}`. Times are ISO-8601 UTC. Every null time has its reason under `unknown`. systemd reads `list-timers --output=json` (systemd 250+); cron reads the uncommented team lines of `crontab -l` and computes the next aligned time from their fields; launchd reads the librarian plist's `Hour` and `Minute` and gives only that time (`dispatch` is null). It reads the installed schedule, not `config.json`. With no team timer installed it prints nothing, says so on stderr and exits 1. Read by [team-watch](https://github.com/nathan-iel-tran/team-watch).
+- `print` writes to stdout and changes nothing. `status` lists the timers. `install` is idempotent: on a host that already has the dispatch and librarian timers it writes only the miner's and enables all three. It refuses before writing anything when `team-dispatch`, `team-librarian` or `team-miner` is missing next to it.
+- `next` is read-only and prints one object: `{"scheduler":"systemd","dispatch":"2026-12-23T03:40:00Z","librarian":"2026-12-23T15:30:00Z","miner":"2026-12-26T16:30:00Z","unknown":{}}`. Times are ISO-8601 UTC. Every null time has its reason under `unknown`, for example `miner` on a host installed before the miner timer existed. systemd reads `list-timers --output=json` (systemd 250+); cron reads the uncommented team lines of `crontab -l` and computes the next aligned time from their fields (a single day-of-week, 0 to 7, is read for the miner; ranges and lists are not); launchd reads the librarian and miner plists' `Hour`, `Minute` and, for the miner, `Weekday`, and gives no `dispatch` time (it is null). The miner time is the next local time on the installed weekday. It reads the installed schedule, not `config.json`. With no team timer installed it prints nothing, says so on stderr and exits 1. Read by [team-watch](https://github.com/nathan-iel-tran/team-watch).
 - Units run `bash -lc` with `TEAM_CONFIG_DIR` set, so `gh`, `claude` and `jq` resolve as in your shell.
 - On systemd it prints the `loginctl enable-linger` hint when linger is off. It never runs privileged commands.
 - Templates are heredocs in the script, so copy-mode installs need no checkout.
@@ -800,6 +825,7 @@ Shared library the four team commands and both team hooks source. Not a command.
 - Knowledge: `team_knowledge_canon` resolves `..` and every symlink without `realpath`; `team_knowledge_write_ok <path>` says whether a chief edit is inside `knowledge.write_paths` or is the staging file (0 yes, 1 no, 2 error; never `~/.claude`, the team `config.json` or a `.git` path); `team_knowledge_bash_ok <command>` says whether a chief `Bash` call is on the allowlist; `team_knowledge_after_write`, `team_knowledge_search`, `team_knowledge_probe` and `team_knowledge_status` back the hooks and [`team-knowledge`](#team-knowledge).
 - State: `team_state_dir`, `team_key`, `team_record` (atomic run-record update), `team_lock_acquire` and `team_lock_release` (a `mkdir` lock, so it works on macOS), `team_spawn_detached <log> <command...>` (a `perl` launcher that calls `setsid`, ignores SIGHUP, points stdin at `/dev/null` and appends output to the log; setup failures print to stderr and return non-zero before it forks).
 - Host passes: `team_pass_agents <agent> <out> [notools]` builds the `--agents` file from the installed card (`notools` drops the card's `tools`, which would override `--tools ""`, and ends the prompt with a note that the pass has no tools), `team_pass_settings <out> [files]` writes the `--settings` file (hooks off; `files` adds the confinement for a pass that keeps file tools) and `team_pass_files <agent> <dir> <notools|files>` writes both into `<dir>`. Every `claude -p` in `bin/` is checked by `tests/escape_registry_test.sh`.
+- Engineer token: `team_app_token <owner/repo> <app-id> <key> <scratch-dir>` signs an App JWT with `openssl` (the key on standard input), looks up the repo's installation and requests a token for that one repo with `contents`, `pull_requests` and `issues` write. It sets `TEAM_APP_TOKEN` and `TEAM_APP_EXPIRES`, or `TEAM_APP_WHY` (a reason with no secret) and returns 1, including when the answer is not scoped to the repo. `team-dispatch` reads the ID and key from `eng_app_id_command` and `eng_app_key_command` and calls it; see [Engineer token](team.md#engineer-token).
 - Fences: `team_fence` makes a random token; `team_fenced_file` writes a file between fence lines and returns `TEAM_EXIT_FENCE_COLLISION` (4) when the text contains the token.
 - Trusted read ([security model](team.md#security-model)): `team_read_trusted <owner/repo> <path> [<sha>]` reads a repo file through `gh api` at a full sha (the default branch head when none is given) and never from a local clone. An API error exits 1 with no fallback and a missing file exits 3. It asks for the raw media type, so a caller must validate what it reads (a directory path returns a listing), and it ignores stdout unless the exit is 0. The chief-answer `CLAUDE.md` read uses it.
 - Own clone per run, not yet called by a run: `team_git_seed <owner/repo> <sha> <dest> <name> <email>` initialises an empty `<dest>` with no template and fetches only `refs/remotes/origin/*` of `$TEAM_STATE_DIR/repos/<owner>/<repo>` (the host cache, refused unless its config passes the same allowlist) with the file protocol allowed on that one command, no reflogs and no `FETCH_HEAD`. It checks `<sha>` is reachable from those refs, checks it out detached and adds `origin` as `https://github.com/<owner>/<repo>.git`, so the cache path is never recorded and the cache's own HEAD and local branches are never followed. The check on `<dest>` and the fetch are not atomic: seed only into a directory no run can write. It refuses a non-empty, non-directory, mounted or symlink-parented `<dest>`, a cache inside a run directory or with an unsafe `.git` or config, and a sha that no remote ref of the cache contains. Download size: `team_read_trusted` reads at most 1 MiB and prints nothing unless gh exits 0.
@@ -1052,6 +1078,72 @@ Fails if a tracked file contains personal data.
 - Output names file, line and source but never prints a private pattern.
 - Sources, private list setup and the CI secret: see [Keeping it public-safe](operations.md#keeping-it-public-safe).
 - Test: `tests/public_safety_test.sh`.
+
+</details>
+
+### `comment-check.sh`
+
+Runs the comment rule that CI runs on every PR, before the push, so a narration comment is deleted in the commit instead of costing a push round after a red `comment-check`.
+
+| When it runs | The `comment-check` pre-push hook of [`.pre-commit-config.yaml`](../.pre-commit-config.yaml), beside `pr-size`; by hand with `scripts/comment-check.sh [BASE]` |
+|---|---|
+| **Disable** | Remove the hook from `.pre-commit-config.yaml`; a person can skip it for one push with `SKIP=comment-check git push`; CI still runs the check, and a human can override it there with the `comments-ok` label |
+| **Source** | [`scripts/comment-check.sh`](../scripts/comment-check.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- It runs the same bytes as CI. [`.github/workflows/comment-check.yml`](../.github/workflows/comment-check.yml) at the pushed commit pins the checker (`scripts/check-comments.sh` and `scripts/comment-scan.awk` of the org `.github` repository): the repository comes from its `uses:` line and the commit from its `ref:` input (else the `uses:` SHA), which is the commit the org workflow loads the scripts at. The hook fetches those two files at that commit with `curl` from `raw.githubusercontent.com` (20 s cap each) and caches them under `${XDG_CACHE_HOME:-~/.cache}/do-no-work/comment-check/<owner>/<repo>/<sha>/`. A new pin is one fetch; every later push reads the cache. No `gh` login is needed to fetch. It downloads and runs a script named by the pushed commit's workflow file, the same trust as the repo's other hook scripts.
+- pre-commit gives the hook the pushed sha in `PRE_COMMIT_TO_REF` and the branch in `PRE_COMMIT_REMOTE_BRANCH`; the checker runs on `origin/HEAD...<sha>`, so the working tree and the checked-out branch do not matter. By hand it checks `HEAD`; `BASE` replaces `origin/HEAD`.
+- A finding prints as `<file>:<line>: <message>` followed by the checker's policy text, and the push is blocked (exit 1). Delete the comment, or rename, extract or type the code.
+- The one override is CI's: when the branch has exactly one open PR and it carries `comments-ok` (`gh pr list --head <branch> --state open`), the hook passes and says so. With no PR yet, two PRs, no `gh` or a `gh` failure the finding blocks and the reason is printed. `gh` is not called for a clean push.
+- Exit 2 (push fails): the `uses:` SHA or the `ref:` input is not a 40-hex SHA, the checker's repository name is not `<owner>/<repo>`, neither `XDG_CACHE_HOME` nor `HOME` is set, `curl` is missing, the checker cannot be fetched, is empty or cannot be stored, the pushed commit or `origin/HEAD` cannot be resolved (`git remote set-head origin -a` sets it), or the checker itself fails (for example a `BASE` that does not exist). A fetch failure never skips the check. No `.github/workflows/comment-check.yml` at the pushed commit prints one line and exits 0.
+- The base is always `origin/HEAD`, not the open PR's base branch (`pr-size` recounts against the PR's base; the fleet does not stack PRs). `origin/HEAD` must be fetched and current enough that `origin/HEAD...<sha>` is this PR's diff; a stale `origin/main` can list lines another PR already merged.
+- Needs `git`, `curl` and `jq` (`jq` and `gh` only after a finding).
+- Test: `tests/comment_check_test.sh`; a fake `curl` serves the real checker bytes kept in `tests/fixtures/fleet-comment-check/`.
+
+</details>
+
+### `ci-push-dedupe.sh`
+
+Tells a push to `main` whether its merge group already passed the tests on the same commit, so the push run can skip them.
+
+| When it runs | CI, as the `dedupe` job of `ci.yml`, on a push only |
+|---|---|
+| **Disable** | Delete the `dedupe` job and the `needs` and `if` lines of the `test` job |
+| **Source** | [`scripts/ci-push-dedupe.sh`](../scripts/ci-push-dedupe.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `scripts/ci-push-dedupe.sh [--cache-ref <ref> --cache-key <key>...] <owner/repo> <sha> <workflow-file> <job-name>...` lists the runs of the workflow with `event=merge_group` and `head_sha=<sha>`, reads the jobs of each, and prints `skip=true` only when one run has every named job at `success`. The run may still be going (an unnamed job such as `windows` does not matter).
+- Anything else prints `skip=false` and a `reason=` line: no merge group run (a direct push, the queue off), a named job red, cancelled, skipped, still running or missing, a run for another SHA or event, or an API or JSON failure. An empty answer, a missing `jq` or a temp directory that cannot be made is a failure too, and a failure also writes a `::warning::`. It exits 0 once it has decided and 2 only for wrong arguments, so a check that cannot be made runs the tests instead of failing the run. A request that hangs ends at the job's 5 minute timeout: `dedupe` fails and the tests still run.
+- `--cache-ref` with `--cache-key` also gives `skip=false` unless the Actions cache list of that ref holds an entry named exactly each key (a missing entry, or an unreadable answer, runs the tests). `ci.yml` passes `refs/heads/main` and the two drive runtime cache keys a push run saves, because only a run on `main` saves a cache every branch can restore: a push run that was cancelled or failed before saving it, or an evicted entry, leaves the key missing and the next push run tests and saves it. `tests/ci_workflow_test.sh` fails when those keys or the hashed file drift from the `test` job's cache key.
+- Both lines go to stdout and to `$GITHUB_OUTPUT` when that is set. `ci.yml` passes `test (ubuntu-latest)` and `test (macos-latest)`, the required checks.
+- Try it: `scripts/ci-push-dedupe.sh owner/repo "$(git rev-parse origin/main)" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'` (needs `gh` and `jq`).
+- Test: `tests/ci_push_dedupe_test.sh` (a fake `gh`); `tests/ci_workflow_test.sh` evaluates the `dedupe` and `test` `if` expressions for each event.
+
+</details>
+
+### `ci-touched-suites.sh`
+
+Picks which test suites the macOS leg of a pull request runs, from the files the pull request changes.
+
+| When it runs | CI, in the macOS entry of the `test` job of `ci.yml`, on a pull request only |
+|---|---|
+| **Disable** | Delete the `Pick the suites this pull request touches` step; the `Tests` step then runs everything |
+| **Source** | [`scripts/ci-touched-suites.sh`](../scripts/ci-touched-suites.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `git diff --no-renames --name-only <base> <head> | scripts/ci-touched-suites.sh`, from the root of a checkout, prints one line for `tests/run-all.sh --only`: `full`, or a comma-separated list of suite files such as `ci_workflow_test.sh,portability_test.sh`. The reason goes to stderr (`scope: ...`): a line for each path it classifies (the suites it selects, or that no suite names a prose path) and a last line with the answer; when a path makes the answer `full`, the last line says why and the paths after it (it reads them sorted) get no line, so a run's log says why. A `git grep` that errors fails the script with no answer; it never reads as "no suite names it".
+- **Everything runs** (`full`) when the list is empty or a path has a character outside letters, digits and `_ . / @ + -`; when a path is shared code (a file under `tests/` that is not a top-level `tests/<name>_test.sh`: helpers, fixtures, the runner; `.github/workflows/ci.yml`; `install.sh`, `install.ps1`, `scripts/install-manifest.sh`; a Python module in `claude/hooks/`, which the hooks load by module name; anything under the `wanderlog`, `backlog` and `tighten` skills, which `run-all.sh` runs their own unit tests for; a non-prose path with `lib` in it, such as `bin/team-lib.sh`; any file that another file sources); and when a code file is named by no suite and by no script a suite names, because then nothing says what exercises it.
+- **Otherwise** it takes `tests/<name>_test.sh` as itself; for a prose path (`docs/`, a top-level `*.md` or `LICENSE`, `changelog.d/`, `openspec/changes/`) the suites that name that path; for any other file the suites that name its file name or glob its directory (`bin/*`), and the same for each script that names it, one script away, so a Python helper that a script runs selects the suites of that script. A workflow other than `ci.yml` also selects `ci_workflow_test.sh`, which reads every workflow.
+- A suite that `tests/isolation-suites.sh` lists is replaced by the `test_isolation` shard that runs it, so it runs under the empty `HOME` as in a full run. `portability_test.sh`, the bash 3.2 and BSD scan of every script, is always in the list: a docs-only change runs it and nothing else, and the list is never empty.
+- The list holds only files that exist in `tests/`, sorted. A path is never echoed unless it passed the character check, so a file name cannot write a workflow command into the log.
+- Try it: `git diff --no-renames --name-only origin/main...HEAD | scripts/ci-touched-suites.sh` shows what the macOS leg of your branch would run.
+- Test: `tests/ci_touched_suites_test.sh` (throwaway repositories for each rule, and the real tree for the shared files, the skills and the isolation shards); `tests/ci_workflow_test.sh` for the step's event condition, the step run against a real merge commit (and a plain commit and a failing script), and how `Tests` takes the list.
 
 </details>
 

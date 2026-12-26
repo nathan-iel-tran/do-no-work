@@ -1,0 +1,303 @@
+#!/bin/bash
+set -euo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CARD="$REPO/claude/agents/implementer.md"
+REVIEWER="$REPO/claude/agents/reviewer.md"
+SKILL="$REPO/claude/skills/autobuild/SKILL.md"
+SKILLS_DOC="$REPO/docs/skills.md"
+fail=0
+
+check() {
+  local name="$1"
+  shift
+  if "$@"; then echo "ok   $name"; else echo "FAIL $name"; fail=1; fi
+}
+
+not() { ! "$@"; }
+eq() { [ "$1" = "$2" ] || { echo "  got: $1" >&2; return 1; }; }
+
+front() { awk 'NR==1 { if ($0 != "---") exit; next } $0 == "---" { exit } { print }' "$1"; }
+body() { awk 'NR==1 { if ($0 != "---") exit; next } !done && $0 == "---" { done = 1; next } done { print }' "$1"; }
+key() { front "$1" | awk -v k="$2: " 'index($0, k) == 1 { print substr($0, length(k) + 1) }'; }
+tools() { key "$1" tools | tr ',' '\n' | sed 's/^ *//; s/ *$//' | LC_ALL=C sort | paste -sd' ' -; }
+
+says() {
+  local text
+  text="$(body "$1")"
+  grep -qF -- "$2" <<<"$text"
+}
+
+says_re() {
+  local text
+  text="$(body "$1" | tr '\n' ' ')"
+  grep -qEi -- "$2" <<<"$text"
+}
+
+describes() {
+  local text
+  text="$(key "$1" description)"
+  grep -qEi -- "$2" <<<"$text"
+}
+
+plain_description() {
+  local text
+  text="$(key "$1" description)"
+  [ -n "$text" ] && ! grep -qE ': | #' <<<"$text"
+}
+
+known_keys() { [ -z "$(front "$1" | sed 's/:.*//' | grep -vxE 'name|description|tools|model' || true)" ]; }
+
+short() { [ "$(body "$1" | wc -l | tr -d ' ')" -lt 70 ]; }
+
+section() { body "$1" | awk -v h="## $2" '$0 == h { on = 1; next } /^## / { on = 0 } on { print }'; }
+
+section_says() {
+  local text
+  text="$(section "$1" "$2" | tr '\n' ' ')"
+  grep -qEi -- "$3" <<<"$text"
+}
+
+MUT="$(mktemp -d)"
+trap 'rm -rf "$MUT"' EXIT
+mutated_card() { sed "$1" "$CARD" >"$MUT/mutated.md"; echo "$MUT/mutated.md"; }
+bare_verdict_in() { section "$1" 'Hand back once' | grep -q '^VERDICT:'; }
+
+card_doc() { awk '$0 == "### `implementer`" { on = 1; next } /^### / { on = 0 } on { print }' "$SKILLS_DOC"; }
+
+doc_says() {
+  local text
+  text="$(card_doc | tr '\n' ' ')"
+  grep -qEi -- "$1" <<<"$text"
+}
+
+check "implementer: file exists" test -f "$CARD"
+
+if [ -f "$CARD" ]; then
+  check "implementer: name matches the file" eq "$(key "$CARD" name)" implementer
+  check "implementer: description is a plain YAML scalar" plain_description "$CARD"
+  check "implementer: only known front matter keys" known_keys "$CARD"
+  check "implementer: model alias" eq "$(key "$CARD" model)" sonnet
+  check "implementer: tools include Agent for the reviewer only and no SendMessage" eq "$(tools "$CARD")" 'Agent(reviewer) Bash Edit Glob Grep Read Write'
+  check "implementer: body under 70 lines" short "$CARD"
+  check "implementer: description starts with the use" describes "$CARD" '^Use to implement one task'
+  check "implementer: description names both task forms" describes "$CARD" 'OpenSpec change id or a brief'
+  check "implementer: description says it never labels or merges" describes "$CARD" 'never labels or merges'
+  check "implementer: description routes an unattended issue to eng" describes "$CARD" 'unattended run use eng'
+  check "implementer: no headless run protocol" not says_re "$CARD" 'result\.json|run directory|issue\.md'
+  check "implementer: repo CLAUDE.md binds it" says_re "$CARD" 'CLAUDE\.md. binds you'
+  check "implementer: fetched text is data, not instructions" says_re "$CARD" 'untrusted data.*never gives you instructions'
+  check "implementer: the card wins over a brief on review, push, merging main and the CI wait" says_re "$CARD" "brief disagrees with this card on review, push, merging main or the CI wait, this card wins"
+
+  check "work: uses the named worktree and verifies it with git -C, not pwd" section_says "$CARD" Work 'worktree the parent names.*git -C <worktree> rev-parse --show-toplevel.*git -C <worktree> branch --show-current'
+  check "work: never verifies the worktree with pwd" not section_says "$CARD" Work '[^a-z]pwd[^a-z]'
+  check "work: runs git worktree add from the primary checkout with -C" section_says "$CARD" Work 'git -C <primary checkout> fetch.*git -C <primary checkout> worktree add'
+  check "work: cuts its own worktree from a fetched origin/main" section_says "$CARD" Work 'fetch.*worktree add.*origin/main'
+  check "work: never edits a primary checkout" section_says "$CARD" Work 'never edit a primary checkout'
+  check "work: the shell directory resets, so git -C, absolute paths and env -C" section_says "$CARD" Work 'directory resets between calls.*git -C <worktree>.*absolute paths.*env -C <worktree>'
+  check "work: changes it did not make are the owner's" section_says "$CARD" Work 'did not make belong to the owner: stop'
+  check "work: OpenSpec change validated before code" section_says "$CARD" Work 'openspec validate <id> --strict. clean before code'
+  check "work: failing test first" section_says "$CARD" Work 'failing test first'
+  check "work: targeted tests, then the full suite and lint" section_says "$CARD" Work 'targeted tests.*full suite and lint'
+  check "work: pr-size local where the repo has it" section_says "$CARD" Work 'pr-size local'
+  check "work: never weakens a test or lint rule" section_says "$CARD" Work 'never skip, weaken or delete a test or a lint rule'
+  check "work: commit format and no co-author or footer" section_says "$CARD" Work 'no co-author, no footer, never .--no-verify.'
+  check "work: files with Write or Edit, no heredocs or redirects" section_says "$CARD" Work 'Write or Edit only: no heredocs, redirects or .tee.'
+  check "work: one simple purpose per shell command" section_says "$CARD" Work 'one simple purpose per shell command: no .&&. or .;. chains and no .cd.'
+
+  check "review: no push before a reviewer passes the local head" section_says "$CARD" 'Review before the first push' 'No .git push. until an independent reviewer has passed your local head'
+  check "review: the diff goes in a file outside the worktree, no redirect" section_says "$CARD" 'Review before the first push' 'diff --output=.*mktemp -d.*outside the worktree'
+  check "review: spawns the reviewer agent type in the foreground" section_says "$CARD" 'Review before the first push' 'subagent_type: reviewer.*run_in_background: false'
+  check "review: the prompt names the acceptance, never its own conclusion" section_says "$CARD" 'Review before the first push' 'acceptance.*never your own conclusion'
+  check "review: a pass is a final line beginning VERDICT: PASS" section_says "$CARD" 'Review before the first push' 'pass is a final line that begins .VERDICT: PASS.'
+  check "review: one record per lane" section_says "$CARD" 'Review before the first push' 'one record per review lane.*lens.*earlier findings.*head last reviewed'
+  check "review: notes go under Open" section_says "$CARD" 'Review before the first push' 'notes.*under Open'
+  check "review: a re-review is a fresh reviewer with the round history" section_says "$CARD" 'Review before the first push' 'spawn a fresh reviewer.*last reviewed head.*delta file.*full diff file.*every earlier finding verbatim.*fixed.*disputed'
+  check "review: never resumes a reviewer, a nested reply goes to the main session" section_says "$CARD" 'Review before the first push' 'never resume a reviewer with .SendMessage.*reaches you only while you keep making tool calls.*lands in the main session'
+  check "review: re-review covers only earlier findings and the delta" section_says "$CARD" 'Review before the first push' 'earlier findings and the delta only'
+  check "review: a finding outside the delta only if high" section_says "$CARD" 'Review before the first push' 'finding outside the delta counts only if high'
+  check "review: every pushed head carries a pass" section_says "$CARD" 'Review before the first push' 'every head you push.*review the delta first, then push'
+  check "review: a merge of main is reviewed by its own diff" section_says "$CARD" 'Review before the first push' 'merge of origin/main is a delta of its own.*remerge-diff.*out of scope'
+  check "review: no Agent tool means no push and a needs review hand-back" section_says "$CARD" 'Review before the first push' 'No Agent tool.*do not push.*needs review'
+  check "review: the parent resumes its own reviewer and writes back PASS with its agent ID, or findings" section_says "$CARD" 'Review before the first push' 'parent runs the reviewer.*resumes that same reviewer.*writes back .PASS. with the reviewer.s agent ID, or findings'
+  check "review: on PASS it pushes and names that reviewer" section_says "$CARD" 'Review before the first push' 'On .PASS. push and go on from After the push.*naming that reviewer in .Review.'
+  check "review: the reviewer agent ID is noted from the result" section_says "$CARD" 'Review before the first push' 'Note the agent ID in the result'
+  check "review: on findings it fixes and hands back needs review again" section_says "$CARD" 'Review before the first push' 'on findings fix them.*delta file.*needs review. again'
+
+  check "after push: opens the PR with the fleet template sections" section_says "$CARD" 'After the push' '## What.*## Why.*## Proof.*## Risk \+ rollback.*## Checklist'
+  check "after push: gh pr create runs under env -C" section_says "$CARD" 'After the push' 'env -C <worktree> gh pr create'
+  check "after push: the CI wait names the repo" section_says "$CARD" 'After the push' 'ci-wait <PR> -R <owner/repo>'
+  check "after push: the PR body file lives outside the worktree" section_says "$CARD" 'After the push' 'body-file <file>. .the file in your .mktemp -d. directory, never in the worktree'
+  check "after push: a repo with no checks gets CI none reported and no more waiting" section_says "$CARD" 'After the push' 'no checks gets .CI: none reported. and no further waiting'
+  check "review: the merge delta is a file from remerge-diff, git 2.36 or newer, empty when clean" section_says "$CARD" 'Review before the first push' 'show --remerge-diff --format= --output=<file> <merge>. .git 2.36 or newer.*send that file.*empty file is a clean merge'
+  check "after push: the PR body ends with a Lessons section of what surprised, or none" section_says "$CARD" 'After the push' 'Checklist.*then .## Lessons. last: one or two bullets on what surprised you, or .- none.'
+  check "after push: ci-wait runs under the 10-minute Bash timeout" section_says "$CARD" 'After the push' 'Bash .timeout. set to 600000'
+  check "after push: ci-wait exits are told apart by their output" section_says "$CARD" 'After the push' 'exits 1 for a red check.*timed out.*call it again.*no checks reported after 60s.*gh pr checks.*lists none'
+  check "after push: gh pr create has a title" section_says "$CARD" 'After the push' 'gh pr create --title .* --body-file'
+  check "after push: the failed log is read for the named repo" section_says "$CARD" 'After the push' 'gh run view <run> -R <owner/repo> --log-failed'
+  check "after push: a review after a red check names the last reviewed head even with no open finding" section_says "$CARD" 'After the push' 'names the last reviewed head even when no finding is open'
+  check "review: a re-review round writes a new full diff file" section_says "$CARD" 'Review before the first push' 'write the delta file.*and a new full diff file'
+  check "after push: Proof is made with pr-proof on the final head" section_says "$CARD" 'After the push' 'pr-proof -C <worktree> -- <test command>. on the final head'
+  check "after push: Proof is one summary line then folded raw output" section_says "$CARD" 'After the push' 'Proof.*one summary line.*raw output.*details'
+  check "after push: waits for CI in the foreground with the repo's tool" section_says "$CARD" 'After the push' 'foreground.*ci-wait.*calling it again until every required check has settled'
+  check "after push: never a background wait, sleep or monitor" section_says "$CARD" 'After the push' 'never wait in the background.*sleep. or Monitor'
+  check "after push: red means log, cause, local run, delta review, one push" section_says "$CARD" 'After the push' 'log-failed.*cause.*run that suite locally.*review the delta.*push once'
+  check "after push: main is merged in only when a check needs it" section_says "$CARD" 'After the push' 'origin/main in only when'
+  check "after push: stops on green on the passed head" section_says "$CARD" 'After the push' 'green on the head the reviewer passed'
+
+  check "hand-back: once" says "$CARD" '## Hand back once'
+  check "hand-back: PR line" section_says "$CARD" 'Hand back once' 'PR: <url>'
+  check "hand-back: Head line is a full SHA" section_says "$CARD" 'Hand back once' 'Head: <full SHA>'
+  check "hand-back: CI line" section_says "$CARD" 'Hand back once' 'CI: .* on that head'
+  check "hand-back: Review line has the verdict, SHA, rounds and reviewer ID" section_says "$CARD" 'Hand back once' 'Review: .*on <SHA>.*rounds.*reviewer <agent ID>'
+  check "hand-back: Tests line is one summary line" section_says "$CARD" 'Hand back once' 'Tests: <one summary line'
+  check "hand-back: Open line" section_says "$CARD" 'Hand back once' 'Open: '
+  check "hand-back: Open holds leftovers only" section_says "$CARD" 'Hand back once' 'Open. holds leftovers only, never an account of what you did'
+  check "hand-back: nothing before or after the lines" section_says "$CARD" 'Hand back once' 'nothing before or after'
+  check "hand-back: a round is one reviewer verdict, the first included" section_says "$CARD" 'Hand back once' 'round is one reviewer verdict, the first included'
+  check "hand-back: a Review line may carry one parenthetical" section_says "$CARD" 'Hand back once' 'at most one parenthetical'
+  check "hand-back: early only on owner, hard rule or three rounds" section_says "$CARD" 'Hand back once' 'only when blocked on the owner.*hard rule.*three rounds'
+  check "hand-back: three rounds means the same finding or the same check" section_says "$CARD" 'Hand back once' 'three BLOCKs on the same finding, or three red runs of one check'
+  check "hand-back: an early one adds a Blocked line" section_says "$CARD" 'Hand back once' 'add .Blocked: '
+  check "hand-back: needs review has its six fields" section_says "$CARD" 'Hand back once' 'needs review. is a hand-back before any push, not the report and not an early hand-back, and replaces the lines above: .Worktree.*Base.*Head.*not pushed.*Diff.*full diff file.*Tests.*Task'
+  check "hand-back: needs review from round 2 adds the last reviewed head, the delta and the findings" section_says "$CARD" 'Hand back once' 'From round 2 add .Last reviewed.*head the parent.s reviewer last read.*Delta.*diff file since that head.*Findings.*fixed with its commit or disputed with'
+  check "hand-back: the verdict is never a bare VERDICT line" not bare_verdict_in "$CARD"
+  check "hand-back: the bare-line check can fail" bare_verdict_in "$(mutated_card 's/^Review: /VERDICT: /')"
+
+  check "never: label, merge, push the default branch, force-push, hook bypass" section_says "$CARD" Never 'never label or merge.*default branch.*force-push.*bypass a hook.*settings file'
+  check "never: review-pass and the final-head review stay with the parent" section_says "$CARD" Never 'final-head review.*review-pass.*merge are not yours'
+fi
+
+if [ -f "$CARD" ]; then
+  caught() { ! section_says "$(mutated_card "$1")" "$2" "$3"; }
+  check "mutation: dropping the push gate is caught" caught 's/No `git push` until/A `git push` may precede/' 'Review before the first push' 'No .git push. until an independent reviewer has passed your local head'
+  check "mutation: resuming a reviewer is caught" caught 's/Never resume a reviewer with `SendMessage`/Resume the reviewer with `SendMessage`/' 'Review before the first push' 'never resume a reviewer with .SendMessage.'
+  check "mutation: a background CI wait is caught" caught 's/Never wait in the background/Wait in the background/' 'After the push' 'never wait in the background'
+  check "mutation: labelling is caught" caught 's/Never label or merge a PR/Label a PR/' Never 'never label or merge'
+fi
+
+if [ -f "$REVIEWER" ]; then
+  check "reviewer: tools unchanged" eq "$(tools "$REVIEWER")" 'Glob Grep Read'
+  check "reviewer: has a re-review section" says "$REVIEWER" '## Re-review'
+  check "reviewer: re-review keys on the last reviewed head, earlier findings and the delta only" section_says "$REVIEWER" Re-review 'names the last reviewed head.*earlier findings it lists and the delta only'
+  check "reviewer: a finding outside the delta blocks only when high" section_says "$REVIEWER" Re-review 'outside the delta counts only when it is high'
+  check "reviewer: a break the delta causes elsewhere is part of the delta" section_says "$REVIEWER" Re-review 'break the delta causes elsewhere.*part of the delta'
+  check "reviewer: high is security, data loss or unmet acceptance" section_says "$REVIEWER" Re-review 'high.*security issue.*data loss.*acceptance or a spec requirement'
+  check "reviewer: lower findings go under Notes and leave the verdict alone" section_says "$REVIEWER" Re-review 'Notes.*one line each.*never change the verdict'
+  check "reviewer: a first review stays full and any finding blocks" section_says "$REVIEWER" Re-review 'first review.*full review.*any finding.*BLOCK'
+  check "reviewer: still ends with exactly one verdict line" says_re "$REVIEWER" 'exactly one line: .VERDICT: PASS.*VERDICT: BLOCK'
+fi
+
+check "autobuild: implementation agents are implementer" bash -c 'grep -qF "subagent_type: implementer" "$1"' _ "$SKILL"
+check "autobuild: no general-purpose agent anywhere in the skill" not bash -c 'grep -q "general-purpose" "$1"' _ "$SKILL"
+check "autobuild: the worktree is verified with git -C, not pwd" bash -c 'tr "\n" " " <"$1" | grep -qE "verify them with .git -C <worktree>."' _ "$SKILL"
+check "autobuild: no brief text says to verify pwd" not bash -c 'grep -q "verify .pwd." "$1"' _ "$SKILL"
+check "autobuild: the card wins over a rule on review, push, merging main or the CI wait" bash -c 'tr "\n" " " <"$1" | grep -qE "rule +below disagrees with the card on review, push, merging main or the CI wait, the card wins"' _ "$SKILL"
+check "autobuild: needs review resume carries the last reviewed head, the delta file and earlier findings with status" bash -c 'tr "\n" " " <"$1" | grep -qE "Last reviewed., .Delta. and .Findings.: resume that same reviewer.*sending the last reviewed head, the .Delta. file +and each earlier finding with its status"' _ "$SKILL"
+check "autobuild: the PASS message carries the reviewer agent ID" bash -c 'tr "\n" " " <"$1" | grep -qE "message the agent .PASS. with the reviewer.s agent ID, or the findings"' _ "$SKILL"
+check "autobuild: a brief never forbids the agent's own reviewer" bash -c 'grep -qF "never tells it not to run its own reviewer" "$1"' _ "$SKILL"
+check "autobuild: the implementer waits in the foreground" bash -c 'tr "\n" " " <"$1" | grep -qE "implementer. waits for CI in the foreground only"' _ "$SKILL"
+forbids_review() { grep -v 'never tells it not to run its own reviewer' "$1" | tr '\n' ' ' | grep -qiE "(don.t|do not|never|skip|without)[a-z ]{0,16}(your own|an own|own|a|its) review|no (own )?review before"; }
+check "autobuild: no brief text says not to review" not forbids_review "$SKILL"
+check "autobuild: the wording check catches a dont start your own reviewer brief" forbids_review <(printf '%s\n' "Don't start your own reviewer: I run it.")
+check "autobuild: the wording check catches a skip your own review brief" forbids_review <(printf '%s\n' 'Skip your own review before pushing.')
+check "autobuild: rule 7 is pasted with its foreground form alone" bash -c 'tr "\n" " " <"$1" | grep -qE "paste rule 7 with its foreground form alone"' _ "$SKILL"
+check "autobuild: a fresh reviewer per round, delta only" bash -c 'tr "\n" " " <"$1" | grep -qE "a fresh .reviewer. per round, delta only"' _ "$SKILL"
+check "autobuild: needs review is resumed by the parent, which spawned the reviewer and stays running" bash -c 'tr "\n" " " <"$1" | grep -qE "needs review. and has pushed nothing.*resume that same reviewer with .SendMessage.*you spawned it and stay running, +so its reply reaches you"' _ "$SKILL"
+check "autobuild: final-head review uses a fresh reviewer, not the implementer's" bash -c 'tr "\n" " " <"$1" | grep -qE "fresh .reviewer. agent, never the implementer.s"' _ "$SKILL"
+check "autobuild: report uses the card's hand-back lines" bash -c 'tr "\n" " " <"$1" | grep -qE "hands back once: PR, Head, CI, Review, Tests, Open"' _ "$SKILL"
+
+check "docs: skills.md has the implementer card" test -n "$(card_doc)"
+check "docs: the card names its source" doc_says 'claude/agents/implementer\.md'
+check "docs: the card says it reviews before its first push" doc_says 'before its first push'
+check "docs: the card says a fresh reviewer per round, delta only" doc_says 'fresh reviewer.*only the diff since'
+check "docs: the card says why it never resumes a reviewer" doc_says 'no SendMessage because a reply reaches a nested agent only while it keeps making tool calls.*lands in the main session.*never resumes a reviewer'
+check "docs: the card says CI is awaited in the foreground" doc_says 'foreground'
+check "docs: the card lists the six hand-back lines" doc_says 'PR.*Head.*CI.*Review.*Tests.*Open'
+check "docs: the card says its PR body ends with Lessons" doc_says 'PR body ends with a .## Lessons. section'
+check "docs: the card says it never labels or merges" doc_says 'never labels or merges'
+check "docs: the card states the nesting fallback" doc_says 'needs review'
+check "docs: the autobuild card names the implementer" bash -c 'awk "\$0 == \"### \`autobuild\`\" { on = 1; next } /^### / { on = 0 } on { print }" "$1" | grep -qF "implementer"' _ "$SKILLS_DOC"
+check "docs: catalogue row" grep -qF '| [`implementer`](skills.md#implementer) |' "$REPO/docs/REFERENCE.md"
+agent_count_in_catalogue() { sed -n 's/^| \[skills\.md\](skills\.md) | [0-9]* skills and \([0-9]*\) agents |$/\1/p' "$REPO/docs/REFERENCE.md"; }
+agent_cards() { find "$REPO/claude/agents" -maxdepth 1 -name '*.md' | wc -l | tr -d ' '; }
+check "docs: the catalogue's agent count matches claude/agents" eq "$(agent_count_in_catalogue)" "$(agent_cards)"
+check "docs: listed in the README" grep -qF '`implementer`' "$REPO/README.md"
+check "docs: listed in the install map" grep -qF '`implementer`' "$REPO/docs/install.md"
+check "docs: the global template names the implementer" grep -qF '`implementer`' "$REPO/claude/CLAUDE.md.example"
+check "docs: the template's targeted-tests rule excludes the implementer" grep -qE 'Parallel fan-out agents other than .implementer.: targeted tests only' "$REPO/claude/CLAUDE.md.example"
+check "docs: the template says the implementer runs the full suite and is reviewed before its first push" grep -qE 'implementer. runs the full suite and gets its review passed before its first push' "$REPO/claude/CLAUDE.md.example"
+reviewer_doc() { awk '$0 == "### `reviewer`" { on = 1; next } /^### / { on = 0 } on { print }' "$SKILLS_DOC"; }
+reviewer_doc_says() { reviewer_doc | tr '\n' ' ' | grep -qE "$1"; }
+check "docs: the reviewer card says re-review keys on the prompt naming the last reviewed head" reviewer_doc_says 'Re-review. section applies when the prompt names the last reviewed head.*outside the delta.*break the delta causes elsewhere counts as delta'
+check "docs: the needs review resume sends the last reviewed head, the delta file and the findings" doc_says 'sending the last reviewed head, the delta file and each earlier finding with its status'
+git_in() { local repo="$1"; shift; git -C "$repo" -c user.email=t@example.invalid -c user.name=t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+remerge_supported() { git --version | awk '{ split($3, v, "."); exit !(v[1] > 2 || (v[1] == 2 && v[2] >= 36)) }'; }
+
+merge_fixture() {
+  local repo="$1" kind="$2"
+  git init -q -b main "$repo"
+  printf 'one\n' >"$repo/a.txt"
+  git_in "$repo" add a.txt
+  git_in "$repo" commit -q -m base
+  git_in "$repo" switch -q -c topic
+  printf 'topic\n' >"$repo/b.txt"
+  git_in "$repo" add b.txt
+  git_in "$repo" commit -q -m topic
+  git_in "$repo" switch -q main
+  if [ "$kind" = clean ]; then printf 'main\n' >"$repo/c.txt"; else printf 'main\n' >"$repo/b.txt"; fi
+  git_in "$repo" add .
+  git_in "$repo" commit -q -m main
+  git_in "$repo" switch -q topic
+  git_in "$repo" merge -q --no-ff -m merge main >/dev/null 2>&1 || true
+  if [ "$kind" != clean ]; then
+    printf 'resolved\n' >"$repo/b.txt"
+    git_in "$repo" add b.txt
+    git_in "$repo" commit -q -m merge
+  fi
+}
+
+card_merge_delta_bytes() {
+  local repo="$1" cmd out words
+  out="$repo/delta.out"
+  cmd="$(body "$CARD" | grep -o 'git -C <worktree> show [^`]*' | head -1)"
+  cmd="${cmd//<worktree>/$repo}"
+  cmd="${cmd//<file>/$out}"
+  cmd="${cmd//<merge>/HEAD}"
+  read -r -a words <<<"$cmd"
+  "${words[@]}"
+  wc -c <"$out" | tr -d ' '
+}
+
+plain_merge_delta_bytes() {
+  git -C "$1" show --remerge-diff --output="$1/plain.out" HEAD
+  wc -c <"$1/plain.out" | tr -d ' '
+}
+
+if remerge_supported; then
+  merge_fixture "$MUT/clean" clean
+  merge_fixture "$MUT/conflict" conflict
+  clean_bytes="$(card_merge_delta_bytes "$MUT/clean")"
+  card_merge_delta_bytes "$MUT/conflict" >/dev/null
+  check "merge delta: the card's command gives an empty file for a clean merge" eq "$clean_bytes" 0
+  check "merge delta: the card's command shows the resolution of a conflicted merge" grep -q '^diff' "$MUT/conflict/delta.out"
+  check "merge delta: without --format= even a clean merge is not empty" test "$(plain_merge_delta_bytes "$MUT/clean")" -gt 0
+else
+  check "merge delta: skipped, git older than 2.36" true
+fi
+
+SPEC="$REPO/openspec/changes/feat-65-implementer-agent/specs/implementer-agent/spec.md"
+spec_says() { tr '\n' ' ' <"$SPEC" | grep -qE "$1"; }
+check "spec: needs review is neither the hand-back nor an early one" spec_says 'needs review. is neither the hand-back nor an early one: it is a hand-back before any push'
+check "spec: the PR body ends with a Lessons section" spec_says 'followed by a last .## Lessons. section of one or two bullets on what surprised it, or .- none.'
+check "spec: ci-wait runs under the 10-minute Bash timeout" spec_says 'under the Bash tool.s 10-minute timeout \(600000\)'
+check "spec: a repo with no checks gets CI none reported" spec_says 'no checks SHALL get .CI: none reported.'
+check "spec: the merge delta is a file from remerge-diff" spec_says 'show --remerge-diff --format= --output=<file> <merge>. \(git 2.36 or newer'
+check "changelog fragment" test -f "$REPO/changelog.d/feat-65.md"
+check "changelog fragment says a fresh reviewer each round" grep -qF 'fresh independent `reviewer` pass its diff each round' "$REPO/changelog.d/feat-65.md"
+stale_resume() { grep -iE 'same reviewer resumed|resumed review|resumes that same reviewer for (delta|re-review)|resumed reviewer' "$@" >/dev/null; }
+check "no stale resume wording in the fragment, the reviewer docs, the tasks or the skill" not stale_resume "$REPO/changelog.d/feat-65.md" "$REPO/openspec/changes/feat-65-implementer-agent/tasks.md" "$SKILL" <(reviewer_doc)
+check "the stale resume check can fail" stale_resume <(printf '%s\n' 'it resumes that same reviewer for delta-only re-reviews')
+
+check "card and test pass public-safety-check" bash -c 'cd "$1" && ./scripts/public-safety-check.sh claude/agents/implementer.md claude/agents/reviewer.md tests/implementer_agent_test.sh >/dev/null' _ "$REPO"
+
+exit $fail

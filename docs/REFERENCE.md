@@ -10,7 +10,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 |---|---|
 | [hooks.md](hooks.md) | 14 hook scripts, plus 1 in a skill |
 | [commands.md](commands.md) | 7 slash commands |
-| [skills.md](skills.md) | 7 skills and 11 agents |
+| [skills.md](skills.md) | 7 skills and 12 agents |
 | [scripts.md](scripts.md) | 19 `bin/` scripts, repo scripts, installers |
 | [config.md](config.md) | CI workflows, settings example, templates |
 | [install.md](install.md) | Install steps and the personal overlay |
@@ -21,8 +21,8 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 
 | Hook | Purpose |
 |---|---|
-| [`autonomy-gate`](hooks.md#autonomy-gate) | Deny push/merge to `main`, git hook bypasses and dial writes; ask before hook writes |
-| [`gate-self-merge`](hooks.md#gate-self-merge) | Allow a merge only with `REVIEWED` and green checks |
+| [`autonomy-gate`](hooks.md#autonomy-gate) | Deny push/merge to `main`, merges by GraphQL or REST, git hook bypasses and dial writes; ask before hook writes |
+| [`gate-self-merge`](hooks.md#gate-self-merge) | Allow a merge only with green checks and a `REVIEWED` that CI applied for this head or an independent review backs |
 | [`block-secrets`](hooks.md#block-secrets) | Deny a literal credential in any tool input |
 | [`openspec-autonomy`](hooks.md#openspec-autonomy) | Skip prompts for reversible commands in OpenSpec repos |
 | [`protect-lint-config`](hooks.md#protect-lint-config) | Ask before lint, format or type-check config changes |
@@ -65,10 +65,12 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`backlog`](skills.md#backlog) | Cross-repo TODO and issue rollup |
 | [`call`](skills.md#call) | Call recording to local transcript and notes |
 | [`hookify`](skills.md#hookify) | Turn a correction into a `rules.d` rule file plus a test case |
+| [`land`](skills.md#land) | Land one PR: final-head green and review check, owner-only refusal, separate label and pinned merge, wait, `dnw-apply` |
 | [`research`](skills.md#research) | Port, migration or feature research that ends in a validated OpenSpec change |
 | [`tighten`](skills.md#tighten) | Post-PR or single-file cleanup that fixes what it reviews |
 | [`wanderlog`](skills.md#wanderlog) | Wanderlog trip API CLI |
 | [`reviewer`](skills.md#reviewer) | Read-only review subagent, ends with a verdict |
+| [`implementer`](skills.md#implementer) | Implements one task in a worktree, has a reviewer pass the diff before its first push, waits for CI and hands back once; never labels or merges |
 | [`ui-designer`](skills.md#ui-designer) | Interactive designer: sizes the job, builds UI from the repo's design files and `DESIGN.md` decisions, browser-checked at 390x844 then 1440x900 |
 | [`design-reviewer`](skills.md#design-reviewer) | Reviews a running page for UX and UI against the repo's design files, never edits it, ends with a verdict |
 | [`chief`](skills.md#chief) | Software team chief of staff: files issues, marks them `ready`, looks up and updates your notes |
@@ -92,10 +94,11 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`dnw-doctor`](scripts.md#dnw-doctor) | Read-only drift check of the live install |
 | [`dnw-guard-stats`](scripts.md#dnw-guard-stats) | Count guard deny/ask decisions by hook and rule |
 | [`dnw-apply`](scripts.md#dnw-apply) | Install merged main; alert on guard changes |
-| [`review-pass`](scripts.md#review-pass) | Post an independent reviewer PASS as a head-bound commit status |
+| [`review-pass`](scripts.md#review-pass) | Post an independent reviewer PASS, naming the head and the reviewer id, as a head-bound commit status |
 | [`ci-wait`](scripts.md#ci-wait) | Block until a PR's checks finish |
 | [`pr-wait-merged`](scripts.md#pr-wait-merged) | Wait until a queued PR is merged, or report it dequeued |
 | [`pr-size`](scripts.md#pr-size) | Count a PR's changed lines against the 500-line code and 1000-line test limits |
+| [`pr-proof`](scripts.md#pr-proof) | Run a test command and print the PR Proof block from its real counts and the head SHA |
 | [`fleet`](scripts.md#fleet) | Open PRs across many repos |
 | [`callrec`](scripts.md#callrec) | OBS call recording from WSL |
 | [`transcribe`](scripts.md#transcribe) | Local Parakeet transcription |
@@ -109,7 +112,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`team-mechanic`](scripts.md#team-mechanic) | Build a new engineer role or repair failing runs, as a PR the owner merges |
 | [`team-security`](scripts.md#team-security) | Weekly read-only security audit of the fleet, public-safe reporting |
 | [`team-status`](scripts.md#team-status) | Zero-token view of team runs (`--scope-json` for the scope as JSON) |
-| [`team-schedule`](scripts.md#team-schedule) | Print, install or remove the dispatcher and librarian timers; `next` prints the next runs as JSON |
+| [`team-schedule`](scripts.md#team-schedule) | Print, install or remove the dispatcher, librarian and miner timers; `next` prints the next runs as JSON |
 | [`team-knowledge`](scripts.md#team-knowledge) | Look up the owner's notes for the chief: search MCP, else grep |
 | [`team-lib.sh`](scripts.md#team-libsh) | Shared library the team scripts and hooks source, including `team_read_trusted` (a repo file from GitHub by sha) `team_git_trusted` (hardened host git) and `team_git_seed` (own clone per run) and `team_out_copy` (no-follow, size-capped copy-out) |
 | [`engraph-*` helpers](scripts.md#engraph--helpers) | enqueue, reindex-drain, relink, refresh, nightly-index, mcp-watchdog, mcp-proxy |
@@ -124,6 +127,9 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`claude-review-show.sh`](scripts.md#claude-review-showsh) | The reviewer's only command: the PR diff for changed file paths |
 | [`public-safety-check.sh`](scripts.md#public-safety-checksh) | Fail on personal data in tracked files |
 | [`changelog.sh`](scripts.md#changelogsh-and-changelogd) | Changelog fragments |
+| [`comment-check.sh`](scripts.md#comment-checksh) | The CI comment rule, run on the pushed commit as a pre-push hook |
+| [`ci-push-dedupe.sh`](scripts.md#ci-push-dedupesh) | Let a push to `main` skip the tests its merge group already passed on the same commit |
+| [`ci-touched-suites.sh`](scripts.md#ci-touched-suitessh) | Pick the test suites the macOS leg of a pull request runs; the merge group runs them all |
 | [`review-eval`](scripts.md#review-eval) | Replay and score `claude-review` on the fleet's reverted and fixed PRs, and attack its sandbox with synthetic fixtures |
 | [`install.sh`](scripts.md#installsh) | macOS, Linux, WSL installer |
 | [`install.ps1`](scripts.md#installps1) | Windows installer |

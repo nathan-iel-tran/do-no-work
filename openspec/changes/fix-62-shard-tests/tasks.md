@@ -23,3 +23,9 @@
 
 - [x] 5.1 `bash tests/run_all_parts_test.sh`, `bash tests/ci_workflow_test.sh`, `./tests/run-all.sh`, public-safety, changelog check, `actionlint`, `openspec validate fix-62-shard-tests --strict` and `--all --strict`
 - [x] 5.2 The two parts run end to end locally (`--part 1/2`, `--part 2/2`) and their union of suites equals the full run
+
+## 6. Merge main (26 Dec)
+
+- [x] 6.1 `shard` takes `needs: dedupe` and its condition; `test (<os>)` needs `dedupe` and `shard` and is skipped on `skip=true` (tests in `tests/ci_workflow_test.sh`)
+- [x] 6.2 macOS pull request shards pass the touched-suite list as `--only <list> --part <i>/2`; `run-all.sh` exits 0 with a note for a part that holds none of the listed suites and still exits 2 for a list that matches nothing (tests in `tests/run_all_parts_test.sh`)
+- [x] 6.3 `run-all.sh` keeps main's host test slots and comma-separated `--only`; docs merged

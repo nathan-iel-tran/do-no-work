@@ -33,7 +33,7 @@ trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"
 export TEAM_CONFIG_DIR="$TMP/cfg"
 export TEAM_STATE_DIR="$TMP/state"
-unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_TODAY TEAM_FENCE TEAM_CFG
+unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_TODAY TEAM_NOW TEAM_FENCE TEAM_CFG
 mkdir -p "$HOME" "$TEAM_CONFIG_DIR" "$HOME/.claude/agents"
 : >"$HOME/.claude/agents/designer.md"
 export TEAM_AGENTS_DIR="$HOME/.claude/agents"
@@ -64,6 +64,7 @@ check "handoff_ratio defaults to 0.6" eq "$(team_cfg .handoff_ratio)" 0.6
 check "max_run_minutes defaults to 90" eq "$(team_cfg .max_run_minutes)" 90
 check "stale_after_days defaults to 90" eq "$(team_cfg .stale_after_days)" 90
 check "librarian_at defaults to 02:30" eq "$(team_cfg .librarian_at)" 02:30
+check "miner_at defaults to 03:30" eq "$(team_cfg .miner_at)" 03:30
 check "dispatch_every_minutes defaults to 10" eq "$(team_cfg .dispatch_every_minutes)" 10
 check "context_window_tokens defaults to 200000" eq "$(team_cfg .context_window_tokens)" 200000
 check "deny_repos defaults to empty" eq "$(team_cfg '.deny_repos | length')" 0
@@ -72,11 +73,14 @@ check "eng_env defaults to empty" eq "$(team_cfg '.eng_env | length')" 0
 check "allow_unsandboxed_checks defaults to false" eq "$(team_cfg '.allow_unsandboxed_checks')" false
 check "eng_sandbox_domains defaults to empty" eq "$(team_cfg '.eng_sandbox_domains | length')" 0
 check "eng_sandbox_allow_read defaults to empty" eq "$(team_cfg '.eng_sandbox_allow_read | length')" 0
+check "eng_app_id_command defaults to a file under the engineer-app directory" has "$(team_cfg .eng_app_id_command)" 'do-no-work/engineer-app/app-id'
+check "eng_app_key_command defaults to a file under the engineer-app directory" has "$(team_cfg .eng_app_key_command)" 'do-no-work/engineer-app/private-key.pem'
 check "memory_index defaults to empty" eq "$(team_cfg .memory_index)" ""
 check "allow_topic defaults to empty" eq "$(team_cfg .allow_topic)" ""
 check "reindex_command defaults to empty" eq "$(team_cfg .reindex_command)" ""
 check "chief_answers defaults to true" eq "$(team_cfg .chief_answers)" true
 check "chief_answer_seconds defaults to 300" eq "$(team_cfg .chief_answer_seconds)" 300
+check "librarian_timeout_seconds defaults to 1800" eq "$(team_cfg .librarian_timeout_seconds)" 1800
 check "given value kept" eq "$(team_cfg '.owners[0]')" o
 for topic in claude-team a a1-b2 "$(printf 'a%.0s' $(seq 1 50))"; do
   load_ok "$(patch ".allow_topic = \"$topic\"")"
@@ -131,6 +135,9 @@ reject "handoff_ratio string" "$(patch '.handoff_ratio = "0.6"')" handoff_ratio
 reject "scheduler unknown" "$(patch '.scheduler = "windows"')" scheduler
 reject "librarian_at hour 25" "$(patch '.librarian_at = "25:00"')" librarian_at
 reject "librarian_at no colon" "$(patch '.librarian_at = "0230"')" librarian_at
+reject "miner_at hour 25" "$(patch '.miner_at = "25:00"')" miner_at
+reject "miner_at no colon" "$(patch '.miner_at = "0330"')" miner_at
+reject "miner_at number" "$(patch '.miner_at = 330')" miner_at
 reject "eng_allowed_tools number" "$(patch '.eng_allowed_tools = [1]')" eng_allowed_tools
 reject "eng_allowed_tools string" "$(patch '.eng_allowed_tools = "Read"')" eng_allowed_tools
 reject "eng_env string" "$(patch '.eng_env = "FOO"')" eng_env
@@ -158,6 +165,19 @@ load_ok "$(patch '.allow_unsandboxed_checks = true')"
 check "allow_unsandboxed_checks accepts true" eq "$(team_cfg '.allow_unsandboxed_checks')" true
 load_ok "$(patch '.eng_env = ["GH_TOKEN","FAKE*","HTTPS_PROXY"]')"
 check "eng_env accepts names and a prefix glob" eq "$(team_cfg '.eng_env | join(" ")')" 'GH_TOKEN FAKE* HTTPS_PROXY'
+for grant in '~/.config' '~/.config/' '~/.config/gh' '~/.config/gh/' '~/.config/gh/hosts.yml'; do
+  reject "eng_sandbox_allow_read $grant would reopen the gh login" "$(patch ".eng_sandbox_allow_read = [\"$grant\"]")" eng_sandbox_allow_read
+done
+load_ok "$(patch '.eng_sandbox_allow_read = ["~/.config/ghost", "~/.config/git"]')"
+check "eng_sandbox_allow_read accepts siblings of the gh directory" eq "$(team_cfg '.eng_sandbox_allow_read | length')" 2
+check "the default key command reads under a directory the engineer sandbox hides" has "$(team_cfg .eng_app_key_command)" '"$HOME/.config/do-no-work/engineer-app/'
+check "and ~/.config is one of those directories" has " $TEAM_HIDE_DIRS " ' .config '
+reject "eng_app_id_command array" "$(patch '.eng_app_id_command = ["x"]')" eng_app_id_command
+reject "eng_app_id_command empty" "$(patch '.eng_app_id_command = ""')" eng_app_id_command
+reject "eng_app_key_command number" "$(patch '.eng_app_key_command = 1')" eng_app_key_command
+reject "eng_app_key_command empty" "$(patch '.eng_app_key_command = ""')" eng_app_key_command
+load_ok "$(patch '.eng_app_id_command = "id-cmd" | .eng_app_key_command = "key-cmd"')"
+check "eng_app commands accept a string" eq "$(team_cfg '.eng_app_id_command + "," + .eng_app_key_command')" 'id-cmd,key-cmd'
 reject "memory_index number" "$(patch '.memory_index = 3')" memory_index
 reject "daily_log null" "$(patch '.daily_log = null')" daily_log
 reject "reindex_command array" "$(patch '.reindex_command = ["x"]')" reindex_command
@@ -174,6 +194,13 @@ reject "chief_answers null" "$(patch '.chief_answers = null')" chief_answers
 reject "chief_answer_seconds zero" "$(patch '.chief_answer_seconds = 0')" chief_answer_seconds
 reject "chief_answer_seconds fraction" "$(patch '.chief_answer_seconds = 1.5')" chief_answer_seconds
 reject "chief_answer_seconds string" "$(patch '.chief_answer_seconds = "300"')" chief_answer_seconds
+load_ok "$(patch '. + {librarian_timeout_seconds: 5}')"
+check "override librarian_timeout_seconds" eq "$(team_cfg .librarian_timeout_seconds)" 5
+load_ok "$MIN"
+reject "librarian_timeout_seconds zero" "$(patch '.librarian_timeout_seconds = 0')" librarian_timeout_seconds
+reject "librarian_timeout_seconds fraction" "$(patch '.librarian_timeout_seconds = 1.5')" librarian_timeout_seconds
+reject "librarian_timeout_seconds string" "$(patch '.librarian_timeout_seconds = "300"')" librarian_timeout_seconds
+reject "librarian_timeout_seconds too large" "$(patch '.librarian_timeout_seconds = 86401')" librarian_timeout_seconds
 reject "allow_topic of 51 characters" "$(patch ".allow_topic = \"$(printf 'a%.0s' $(seq 1 51))\"")" allow_topic
 reject "allow_topic null" "$(patch '.allow_topic = null')" allow_topic
 reject "invalid JSON" '{"owners": [' "invalid JSON"
@@ -706,6 +733,23 @@ check "today defaults to the local date" eq "$(team_today)" "$(date +%Y-%m-%d)"
 run env TEAM_TODAY=16/12/2026 bash -c ". '$LIB'; team_today"
 check "malformed TEAM_TODAY fails" eq "$RC" 1
 check "malformed TEAM_TODAY explains" has "$ERR" "TEAM_TODAY"
+
+echo "-- team_now"
+check "TEAM_NOW overrides the time" eq "$(TEAM_NOW=2026-12-16T15:30:00Z team_now)" 2026-12-16T15:30:00Z
+check "now defaults to the UTC time" bash -c '. "$1"; a="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; n="$(TZ=UTC-14 team_now)"; b="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; [[ ! $n < $a && ! $n > $b ]]' _ "$LIB"
+run env TEAM_NOW=2026-12-16 bash -c ". '$LIB'; team_now"
+check "a TEAM_NOW without a time fails" eq "$RC" 1
+check "a malformed TEAM_NOW explains" has "$ERR" "TEAM_NOW"
+
+echo "-- team_bounded"
+check "team_bounded runs the command and returns its status" rc_is 7 team_bounded 5 bash -c 'exit 7'
+check "team_bounded passes the output through" eq "$(team_bounded 5 echo hello)" hello
+check "team_bounded returns 124 for a command past its limit" rc_is 124 team_bounded 1 sleep 20
+NT="$TMP/notimeout"
+mkdir -p "$NT"
+for c in sleep bash cat head tr pkill sh; do ln -sf "$(command -v $c)" "$NT/$c"; done
+check "team_bounded kills a run past its limit without timeout or gtimeout" bash -c 'PATH="$1"; . "$2"; ! command -v timeout >/dev/null && ! command -v gtimeout >/dev/null; s=$SECONDS; team_bounded 1 sleep 20; rc=$?; [ "$rc" -eq 124 ] && [ $((SECONDS - s)) -lt 10 ]' _ "$NT" "$LIB"
+check "team_bounded without timeout passes the exit status through" bash -c 'PATH="$1"; . "$2"; team_bounded 5 bash -c "exit 7"; [ $? -eq 7 ]' _ "$NT" "$LIB"
 
 echo "-- team_config_load: roles"
 ROLE='{"agent":"designer","label":"role:design","allowed_tools":["Read","Bash(git:*)"],"mcp_servers":{"chrome-devtools":{"command":"npx","args":["chrome-devtools-mcp@latest","--headless"]}},"proof":"screenshots"}'

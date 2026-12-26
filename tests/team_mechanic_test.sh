@@ -850,6 +850,20 @@ for m in hookskey permkey; do
   check "no PR for a forbidden frontmatter key ($m)" no_pr
 done
 
+echo "-- eng's tool list is larger than a pipe buffer"
+reset
+long_tools="$(seq -f ', T%05g' 1 12000 | tr -d '\n')"
+printf -- '---\nname: eng\ntools: Read, Edit, Write, Glob, Grep, Bash%s\n---\nbody\n' "$long_tools" >"$TMP/engine/claude/agents/eng.md"
+git -C "$TMP/engine" commit -qam "eng with a long tool list"
+git -C "$TMP/engine" push -q origin "$TRUNK"
+run build 'audits license files'
+check "a drafted agent passes against a long eng tool list" eq "$RC" 0
+check "no tool is reported missing from a long eng tool list" lacks "$ERR" "does not have"
+check "the long eng tool list opens the PR" eq "$(rcreate)" 1
+git -C "$TMP/engine" checkout -q HEAD~1 -- claude/agents/eng.md
+git -C "$TMP/engine" commit -qam "restore eng"
+git -C "$TMP/engine" push -q origin "$TRUNK"
+
 echo "-- needs-human is applied by the script"
 reset
 touch "$FAKE_DIR/labelfail"
@@ -950,7 +964,7 @@ check "a retry after a failed run names how to clean up" has "$ERR" "safe-worktr
 echo "-- bounded model run without timeout(1)"
 NT="$TMP/notimeout"
 mkdir -p "$NT"
-for c in sleep bash cat head tr pkill sh; do ln -sf "$(command -v $c)" "$NT/$c"; done
+for c in sleep bash cat head tr pkill sh dirname; do ln -sf "$(command -v $c)" "$NT/$c"; done
 check "bounded kills a run past its limit without timeout or gtimeout" bash -c 'PATH="$1"; . "$2"; ! command -v timeout >/dev/null && ! command -v gtimeout >/dev/null; s=$SECONDS; bounded 1 sleep 20; rc=$?; [ "$rc" -eq 124 ] && [ $((SECONDS - s)) -lt 10 ]' _ "$NT" "$BIN"
 check "bounded passes the exit status through" bash -c 'PATH="$1"; . "$2"; bounded 5 bash -c "exit 7"; [ $? -eq 7 ]' _ "$NT" "$BIN"
 

@@ -4,7 +4,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
-for s in install.sh scripts/changelog.sh scripts/public-safety-check.sh scripts/install-manifest.sh \
+for s in install.sh scripts/changelog.sh scripts/public-safety-check.sh scripts/comment-check.sh scripts/install-manifest.sh \
   scripts/claude-review-verdict.sh scripts/claude-review-inputs.sh scripts/claude-review-show.sh scripts/claude-review-collect.sh scripts/claude-review-second-input.sh scripts/claude-review-second-check.sh scripts/review-eval/review-eval tests/run-all.sh \
   claude/skills/tighten/scripts/preflight.sh claude/skills/tighten/scripts/sync-check.sh \
   bin/team-dispatch bin/team-librarian bin/team-miner bin/team-security bin/team-status bin/team-schedule bin/dnw-verify bin/team-knowledge bin/dnw-drive; do
