@@ -87,7 +87,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | Script | Purpose |
 |---|---|
 | [`pstack-budget-statusline`](scripts.md#pstack-budget-statusline) | Plan usage in the statusline; picks a model budget tier |
-| [`safe-worktree-remove`](scripts.md#safe-worktree-remove) | Remove a worktree only when nothing uses it |
+| [`safe-worktree-remove`](scripts.md#safe-worktree-remove) | Remove a worktree only when nothing uses it, or sweep every worktree whose PR is merged |
 | [`repo-bootstrap`](scripts.md#repo-bootstrap) | Fleet GitHub defaults, or the CI review only |
 | [`review-rollout`](scripts.md#review-rollout) | Enable the CI review on many repos |
 | [`review-pin-bump`](scripts.md#review-pin-bump) | Bump the claude-review pin in fleet callers by PR |
