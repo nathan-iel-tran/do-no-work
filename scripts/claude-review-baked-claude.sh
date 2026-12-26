@@ -51,9 +51,9 @@ if ! manifest=$(curl -fsSL --max-time 20 --retry 2 "$releases/$version/manifest.
 fi
 want=$(jq -r '.platforms["linux-x64"].checksum // empty' <<< "$manifest" 2>/dev/null)
 case "$want" in
-  [0-9a-f]*) [ "${#want}" -eq 64 ] || skip "the $version manifest has no linux-x64 sha256" ;;
-  *) skip "the $version manifest has no linux-x64 sha256" ;;
+  '' | *[!0-9a-f]*) skip "the $version manifest has no linux-x64 sha256" ;;
 esac
+[ "${#want}" -eq 64 ] || skip "the $version manifest has no linux-x64 sha256"
 
 if command -v sha256sum > /dev/null; then
   have=$(sha256sum "$bin" | cut -d' ' -f1)

@@ -204,5 +204,6 @@ done
 ok "every claude-code-action step uses one SHA" test "$(grep -o 'anthropics/claude-code-action@[0-9a-f]*' "$WF" | sort -u | wc -l | tr -d ' ')" = 1
 ok "both Claude steps pass the baked path" test "$(grep -c 'path_to_claude_code_executable: \${{ steps.baked.outputs.path }}' "$WF")" = 2
 ok "analyze runs the lookup right before the Claude review" bash -c 'grep -E "^      - name:" <<< "$1" | grep -A1 "Find the runner" | tail -1 | grep -q "Claude review"' _ "$ANALYZE"
+ok "second-analyze runs the lookup right before the second check" bash -c 'grep -E "^      - name:" <<< "$1" | grep -A1 "Find the runner" | tail -1 | grep -q "Claude second check"' _ "$SECOND_ANALYZE"
 
 [ "$failures" -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }

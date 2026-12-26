@@ -110,6 +110,14 @@ eq "manifest not json: empty path" "path=" "$OUT"
 manifest "abc"
 run
 eq "short checksum: empty path" "path=" "$OUT"
+manifest "$(printf 'a%.0s' $(seq 63))Z"
+run
+eq "non-hex checksum: empty path" "path=" "$OUT"
+mv "$work/baked/2.1.332/claude" "$work/claude.moved"
+manifest "$GOOD"
+run
+eq "missing binary: empty path" "path=" "$OUT"
+mv "$work/claude.moved" "$work/baked/2.1.332/claude"
 
 manifest "$(printf 'b%.0s' $(seq 64))"
 run
