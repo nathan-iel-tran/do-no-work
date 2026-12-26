@@ -98,7 +98,7 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 
 - `push-guard.py` is the shared parser. It sees through refspecs, `-C`, `-c`, `bash -c`, `eval`, `$(...)`, aliases, quote splitting, line continuations and `gh api`.
 - No `if` filter, so `git -C`, `cd && git push` and `VAR=1 git push` are all seen.
-- `autonomy-gate.sh` exits without forking when the command text holds no push, merge, commit or hook-bypass keyword, `claude`, `autonomy-level` or an escape (payloads under 20 KB). Everything else runs one python process, `autonomy_gate.py`, which strips heredocs, scans for tampering and asks `push-guard.py` for the verdict. `git status` takes about 4 ms.
+- `autonomy-gate.sh` exits without forking when the command text holds no push, merge, commit or hook-bypass keyword, `.claude`, `claude/hooks`, `autonomy-level` or an escape (payloads under 20 KB). Everything else runs one python process, `autonomy_gate.py`, which strips heredocs, scans for tampering and asks `push-guard.py` for the verdict. `git status` takes about 4 ms.
 - A heredoc opened inside `$(...)` in double quotes (`git commit -m "$(cat <<'EOF'`) is stripped too, so a commit message that mentions `--no-verify` passes.
 - Heredoc bodies that are data (`cat > f <<EOF`, `python3 - <<EOF`) are removed before matching (`push-guard.py --strip`).
 - A body on a line that names a shell (`bash <<EOF`, `cat <<EOF | sh`) is still checked.

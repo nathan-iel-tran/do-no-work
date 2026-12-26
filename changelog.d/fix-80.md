@@ -1,0 +1,1 @@
+autonomy-gate: the bash pre-filter keys on `.claude` and `claude/hooks` instead of the bare word `claude`, so commands on paths like `/tmp/claude-<uid>/` skip the 60-80 ms python start; same decisions on 3,106 replayed real commands.
