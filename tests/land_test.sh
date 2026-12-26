@@ -25,6 +25,7 @@ esac
 case "$*" in
   *graphql*) [ -f "$FAKE_DIR/graphql.fail" ] && exit 1; cat "$FAKE_DIR/mq.json" ;;
   *pulls/*/files*) [ -f "$FAKE_DIR/files.fail" ] && exit 1; cat "$FAKE_DIR/files.json" ;;
+  *commits/*/check-runs*) [ -f "$FAKE_DIR/runs.fail" ] && exit 1; cat "$FAKE_DIR/runs.json" ;;
   *issues/*/events*) [ -f "$FAKE_DIR/events.fail" ] && exit 1; cat "$FAKE_DIR/events.json" ;;
   *contents/.github/review-policy.json*)
     [ -f "$FAKE_DIR/policy.500" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
@@ -255,7 +256,7 @@ files '[{"filename":"docs/a.md"},{"filename":".github/workflows/ci.yml"}]'
 run check o/r 7
 code "one file off the allowlist: owner merge" 4
 has "owner merge link" "OWNER-MERGE https://github.com/o/r/pull/7: owner merge"
-has "off-list path named" "not on the land allowlist: .github/workflows/ci.yml"
+has "workflow path named" "workflow path .github/workflows/ci.yml"
 
 reset
 files '[{"filename":"docs/x.md","previous_filename":"claude/hooks/autonomy-gate.sh"}]'
@@ -287,7 +288,8 @@ done <<'TABLE'
 4 .openspec/x
 4 .claude/skills/x
 4 .claude/agents/x.md
-0 claude/skills/land/SKILL.md
+4 claude/skills/land/SKILL.md
+0 claude/skills/other/SKILL.md
 0 claude/agents/eng.md
 0 docs/x.md
 0 changelog.d/feat-1.md
@@ -509,6 +511,157 @@ echo 1 > "$FAKE_DIR/apply.code"
 run after nathan-iel-tran/do-no-work 7
 code "dnw-apply failure: its exit status" 1
 has "dnw-apply failure: last line shown" "dnw-apply: dnw-doctor: 41 ok, 0 fail"
+
+echo '{"land_allow":["src/**"],"owner_only":["src/vault/**","tests/e2e/secret_test.go"],"human_floor":["bin/pr-size","deploy/**"],"audit_checks":["govulncheck"]}' > "$tmp/classes.json"
+EXPECT_CLASSES='guard claude/hooks/push_guard_test.sh
+guard .githooks/pre-push
+guard bin/pr-size
+guard deploy/run.sh
+guard claude/skills/land/land.sh
+guard .github/workflows/review.yml
+guard pkg/claude/settings.json
+guard .github/CODEOWNERS
+guard src/push-guard.py
+guard claude/rules.d/zz_test.md
+guard claude/commands/deploy.test.md
+test tests/x_test.sh
+test src/app.test.ts
+test pkg/__tests__/a.ts
+test tests/e2e/secret_test.go
+test internal/testdata/x.json
+test conftest.py
+test tests/auth/login_test.go
+test Src/Spec/a.rb
+sensitive .envrc
+sensitive src/lib/auth.ts
+sensitive src/vault/x.go
+sensitive ci/runner-compose.yml
+sensitive .env
+sensitive config/credentials.json
+sensitive svc/launchd/x
+sensitive com.x.plist
+lockfile uv.lock
+lockfile web/package-lock.json
+lockfile svc/go.sum
+lockfile Cargo.lock
+lockfile tests/fixtures/go.sum
+lockfile pkg/e2e/package-lock.json
+sensitive auth/package-lock.json
+guard claude/hooks/tests/yarn.lock
+workflow .github/workflows/ci.yml
+workflow .github/workflows/Build.YAML
+workflow .github/workflows/sub/x.yml
+workflow .github/actions/setup/action.yml
+workflow .github/workflows/integration_test.yml
+workflow .github/workflows/ci.test.yml
+workflow .github/actions/test/action.yml
+workflow .github/actions/e2e/action.yml
+workflow .github/actions/build/package-lock.json
+allow src/app.sh
+allow src/my_test.d/app.go
+allow docs/x.md
+allow CHANGELOG.md
+other Makefile
+other hooks/pre-push'
+paths=$(printf '%s\n' "$EXPECT_CLASSES" | cut -d' ' -f2-)
+reset
+RC=0; OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/classes.json" $paths 2>&1)" || RC=$?
+code "classify: exit" 0
+[ "$OUT" = "$EXPECT_CLASSES" ] && ok "classify: every class" || bad "classify" "$(diff <(printf '%s\n' "$EXPECT_CLASSES") <(printf '%s\n' "$OUT"))"
+[ ! -s "$FAKE_DIR/calls" ] && ok "classify makes no gh call" || bad "classify makes no gh call" "$(cat "$FAKE_DIR/calls")"
+echo '{}' > "$tmp/emptypolicy.json"
+floor_paths=$(jq -r '.human_floor[] | gsub("\\*+"; "x")' "$REPO/scripts/claude-review-lib/default-policy.json")
+OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/emptypolicy.json" $floor_paths)"
+[ -z "$(printf '%s\n' "$OUT" | grep -v '^guard ')" ] && ok "every default human_floor path is a guard path" || bad "default human_floor is guard" "$OUT"
+run classify "$REPO/.github/review-policy.json" bin/x_test.sh bin/dnw-apply
+[ "$OUT" = "guard bin/x_test.sh
+guard bin/dnw-apply" ] && ok "this repo's policy makes installed bin scripts guard paths, tests included" || bad "own policy bin" "$OUT"
+echo '{"audit_checks":"x"}' > "$tmp/badpolicy.json"
+run classify "$tmp/badpolicy.json" a
+code "classify: a bad policy shape is refused" 2
+run classify "$tmp/none.json" a
+code "classify: a missing policy file is refused" 2
+
+run_json() { jq -n --arg n "$1" --arg a "$2" --arg c "${3:-success}" --arg s "${4:-completed}" '{check_runs:[{name:$n,status:$s,conclusion:$c,app:{slug:$a}}]}' > "$FAKE_DIR/runs.json"; }
+lock_pr() {
+  reset
+  files '[{"filename":"svc/go.sum"}]'
+  [ -z "${2:-}" ] || echo "$2" > "$FAKE_DIR/policy-main.json"
+  run_json "${1:-govulncheck}" "${3:-github-actions}" "${4:-success}" "${5:-completed}"
+  run check o/r 7
+}
+POL='{"audit_checks":["govulncheck"]}'
+lock_pr govulncheck "$POL"
+code "lockfile with the named check run from github-actions: ready" 0
+lock_pr govulncheck ""
+code "lockfile with no audit_checks: owner merge even with a green audit run" 4
+has "no audit_checks reason" "lockfile svc/go.sum"
+lock_pr govulncheck "$POL" some-other-app
+code "audit run from another app: owner merge" 4
+lock_pr audit "$POL"
+code "a check run not named in audit_checks: owner merge" 4
+lock_pr govulncheck "$POL" github-actions skipped
+code "skipped audit run: owner merge" 4
+lock_pr govulncheck "$POL" github-actions failure
+code "failed audit run: owner merge" 4
+lock_pr govulncheck "$POL" github-actions success in_progress
+code "unfinished audit run: owner merge" 4
+lock_pr govulncheck "$POL"
+touch "$FAKE_DIR/runs.fail"
+run check o/r 7
+code "check-runs read failure: owner merge" 4
+lock_pr govulncheck "$POL"
+view '["REVIEWED"]' "$(jq -c '. + [{"context":"govulncheck","state":"SUCCESS"}]' <<<"$GREEN")"
+echo '{"check_runs":[]}' > "$FAKE_DIR/runs.json"
+run check o/r 7
+code "audit only as a commit status: owner merge" 4
+for p in '{"audit_checks":null}' '{"land_allow":null}' '{"audit_checks":"x"}' '{"audit_checks":[1]}' '{"first_party_owners":"x"}' '{"human_floor":[null]}'; do
+  lock_pr govulncheck "$p"
+  code "policy shape $p: refused" 1
+done
+reset
+files '[{"filename":".github/workflows/ci.yml"},{"filename":"docs/a.md"}]'
+run check o/r 7
+code "a workflow edit: owner merge" 4
+has "workflow path named" "workflow path .github/workflows/ci.yml"
+files '[{"filename":".github/actions/setup/action.yml"}]'
+echo '{"land_allow":[".github/**"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "a composite action edit with land_allow .github/**: owner merge" 4
+
+reset
+files '[{"filename":"claude/hooks/push_guard_test.sh"}]'
+echo '{"land_allow":["claude/**"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "a test inside a guard path: owner merge" 4
+files '[{"filename":"bin/pr-size"}]'
+echo '{"land_allow":["bin/**"],"human_floor":["bin/pr-size"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "a human_floor path: owner merge" 4
+files '[{"filename":"tests/test_deploy_auth.py"}]'
+echo '{"owner_only":["tests/test_deploy_auth.py"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "an owner_only test: ready" 0
+files '[{"filename":"src/lib/auth.ts"}]'
+echo '{"land_allow":["src/**"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "auth source: owner merge" 4
+files '[{"filename":"lib/app.test.ts"}]'
+echo '{}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "a test file outside the allowlist: ready" 0
+files '[{"filename":"lib/app.ts"}]'
+run check o/r 7
+code "the same source file without the test name: owner merge" 4
+files '[{"filename":".github/workflows/unit_test.yml"}]'
+run check o/r 7
+code "a workflow with a test name: owner merge" 4
+files '[{"filename":".github/actions/test/action.yml"}]'
+run check o/r 7
+code "a local action under a test directory: owner merge" 4
+files '[{"filename":"docs/x.md","previous_filename":"claude/hooks/x_test.sh"}]'
+run check o/r 7
+code "a test renamed out of a guard path: owner merge" 4
 
 OUT="$(tr -s '\n ' '  ' <"$REPO/claude/skills/land/SKILL.md")"
 skill_says() { grep -qE -- "$2" <<<"$OUT" && ok "$1" || bad "$1" "SKILL.md lacks /$2/"; }
