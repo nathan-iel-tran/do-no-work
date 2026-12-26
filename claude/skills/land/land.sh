@@ -28,6 +28,10 @@ SENSITIVE=$(words 'auth/* *auth.* *auth_* *auth-* *-auth* *_auth* *oauth* *login
   *runner*setup* *setup*runner* *.plist launchd/* launchagents/* launchdaemons/* systemd/* *.service
   *.timer *.socket')
 
+INSTALLED_DEEP='*/bin/*
+*/claude/rules.d/*
+*/claude/commands/*'
+
 die() { echo "land: $*" >&2; exit 2; }
 
 join_lines() { printf '%s' "$1" | awk 'NF { printf "%s%s", (n++ ? "; " : ""), $0 }'; }
@@ -52,12 +56,11 @@ hit() {
 }
 
 parse_policy() {
-  jq -e 'type == "object" and (. as $o | all("owner_only", "owner_only_branches", "land_allow", "human_floor", "audit_checks", "first_party_owners"; . as $k | ($o | has($k) | not) or ($o[$k] | type == "array" and all(type == "string"))))' <<<"$1" >/dev/null 2>&1 || return 1
+  jq -e 'type == "object" and (. as $o | all("owner_only", "owner_only_branches", "land_allow", "human_floor", "first_party_owners"; . as $k | ($o | has($k) | not) or ($o[$k] | type == "array" and all(type == "string"))))' <<<"$1" >/dev/null 2>&1 || return 1
   POLICY_PATHS=$(jq -r '(.owner_only // [])[] | sub("^/"; "")' <<<"$1") || return 1
   POLICY_BRANCHES=$(jq -r '(.owner_only_branches // [])[]' <<<"$1") || return 1
   POLICY_ALLOW=$(jq -r '(.land_allow // [])[] | sub("^/"; "")' <<<"$1") || return 1
   POLICY_FLOOR=$(jq -r '(.human_floor // [])[] | sub("^/"; "")' <<<"$1") || return 1
-  POLICY_AUDIT=$(jq -c '.audit_checks // []' <<<"$1") || return 1
   ALLOW=$(lower "$LAND_ALLOW
 $POLICY_ALLOW")
   GUARD_DEEP=$(deep "$GUARD
@@ -93,31 +96,19 @@ class_of() {
   local p n
   p=$(lower "$1")
   n=$(norm "$1")
-  local lock=0
   hit "/$n" "$GUARD_DEEP" && { echo guard; return; }
   case "$p" in .github/workflows/* | .github/actions/*) echo workflow; return ;; esac
-  case "${p##*/}" in uv.lock | package-lock.json | npm-shrinkwrap.json | yarn.lock | pnpm-lock.yaml | go.sum | cargo.lock | poetry.lock | gemfile.lock | composer.lock) lock=1 ;; esac
-  [ "$lock" = 1 ] || { is_test "$p" && { echo test; return; }; }
+  case "${p##*/}" in action.yml | action.yaml) echo workflow; return ;; esac
   hit "/$n" "$SENSITIVE_DEEP" && { echo sensitive; return; }
-  [ "$lock" = 1 ] && { echo lockfile; return; }
+  case "${p##*/}" in
+    package-lock.json | npm-shrinkwrap.json | yarn.lock | pnpm-lock.yaml | bun.lock | bun.lockb | go.sum | cargo.lock | uv.lock | poetry.lock | pipfile.lock | pdm.lock | gemfile.lock | composer.lock | packages.lock.json | flake.lock | mix.lock | pubspec.lock)
+      echo lockfile
+      return
+      ;;
+  esac
+  hit "/$p" "$INSTALLED_DEEP" || { is_test "$p" && { echo test; return; }; }
   hit "$p" "$ALLOW" && { echo allow; return; }
   echo other
-}
-
-has_lockfile() {
-  local f
-  while IFS= read -r f; do
-    [ "$(class_of "$f")" = lockfile ] && return 0
-  done <<<"$1"
-  return 1
-}
-
-audit_ok() {
-  local runs
-  [ "$POLICY_AUDIT" != "[]" ] || { echo 0; return; }
-  runs=$(gh api --paginate "repos/$REPO/commits/$1/check-runs" 2>/dev/null) || { echo 0; return; }
-  jq -s -e --argjson names "$POLICY_AUDIT" '
-    [.[].check_runs[]? | select(.app.slug == "github-actions" and .status == "completed" and .conclusion == "success" and (.name | IN($names[])))] | length > 0' <<<"$runs" >/dev/null 2>&1 && echo 1 || echo 0
 }
 
 owner_only_reasons() {
@@ -129,9 +120,8 @@ $POLICY_BRANCHES")" && echo "team-mechanic or owner-only branch $1"
     [ -n "$f" ] || continue
     c=$(class_of "$f")
     case "$c" in
-      guard | sensitive | workflow) echo "$c path $f" ;;
+      guard | sensitive | workflow | lockfile) echo "$c path $f" ;;
       other) echo "not on the land allowlist: $f" ;;
-      lockfile) [ "$AUDIT_OK" = 1 ] || echo "lockfile $f without a successful audit check run from audit_checks" ;;
     esac
   done <<<"$2"
 }
@@ -203,8 +193,6 @@ cmd_check() {
   listed=$(jq -s '[.[][]] | length' <<<"$raw") || die "cannot count the files of $REPO#$PR"
   expected=$(jq -r '.changedFiles' <<<"$view")
   read_policy "$base" || { echo "REFUSED: cannot read .github/review-policy.json on $base"; exit 1; }
-  AUDIT_OK=0
-  ! has_lockfile "$files" || AUDIT_OK=$(audit_ok "$sha")
 
   reasons=""
   [ "$state" = OPEN ] || reasons="PR is $state"

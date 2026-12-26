@@ -32,8 +32,8 @@ The last line decides:
   is fixed or waited for (`ci-wait`), then the check runs again; never merge around it.
 - `OWNER-MERGE <url>: owner merge (...)` (exit 4): stop. A file is a guard path (hooks, deny rules,
   the merge gate itself, the policy's `human_floor`), a sensitive path (auth and secret handling,
-  runner host config, the policy's `owner_only`), a lockfile with no green `audit_checks` check run,
-  any workflow or local action, or off the allowlist (an app repo widens it with `land_allow` in
+  runner host config, the policy's `owner_only`), any lockfile, any workflow or local action
+  (`action.yml` included), or off the allowlist (an app repo widens it with `land_allow` in
   `.github/review-policy.json` on the base branch); or it is a team-mechanic branch. Test files
   outside guard paths land. Report the link and "owner merge". Do not review, label or merge it.
 - `NEEDS-REVIEW <sha>` (exit 3): go to step 2.

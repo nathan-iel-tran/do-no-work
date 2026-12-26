@@ -1,6 +1,6 @@
 def strings_only: type == "array" and all(.[]; type == "string");
 
-def land_keys: ["land_allow", "owner_only", "owner_only_branches", "audit_checks", "first_party_owners"];
+def land_keys: ["land_allow", "owner_only", "owner_only_branches", "first_party_owners"];
 
 def bad_land: [land_keys[] as $k | select(has($k) and (.[$k] | strings_only | not)) | $k];
 

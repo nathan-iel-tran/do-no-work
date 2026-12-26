@@ -25,7 +25,6 @@ esac
 case "$*" in
   *graphql*) [ -f "$FAKE_DIR/graphql.fail" ] && exit 1; cat "$FAKE_DIR/mq.json" ;;
   *pulls/*/files*) [ -f "$FAKE_DIR/files.fail" ] && exit 1; cat "$FAKE_DIR/files.json" ;;
-  *commits/*/check-runs*) [ -f "$FAKE_DIR/runs.fail" ] && exit 1; cat "$FAKE_DIR/runs.json" ;;
   *issues/*/events*) [ -f "$FAKE_DIR/events.fail" ] && exit 1; cat "$FAKE_DIR/events.json" ;;
   *contents/.github/review-policy.json*)
     [ -f "$FAKE_DIR/policy.500" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
@@ -512,7 +511,15 @@ run after nathan-iel-tran/do-no-work 7
 code "dnw-apply failure: its exit status" 1
 has "dnw-apply failure: last line shown" "dnw-apply: dnw-doctor: 41 ok, 0 fail"
 
-echo '{"land_allow":["src/**"],"owner_only":["src/vault/**","tests/e2e/secret_test.go"],"human_floor":["bin/pr-size","deploy/**"],"audit_checks":["govulncheck"]}' > "$tmp/classes.json"
+LOCKNAMES='package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml bun.lock bun.lockb go.sum Cargo.lock uv.lock poetry.lock Pipfile.lock pdm.lock Gemfile.lock composer.lock packages.lock.json flake.lock mix.lock pubspec.lock'
+LOCK_EXPECT=""
+for n in $LOCKNAMES; do
+  LOCK_EXPECT="$LOCK_EXPECT
+lockfile $n
+lockfile web/$n
+lockfile tests/fixtures/$n"
+done
+echo '{"land_allow":["src/**"],"owner_only":["src/vault/**","tests/e2e/secret_test.go"],"human_floor":["bin/pr-size","deploy/**"]}' > "$tmp/classes.json"
 EXPECT_CLASSES='guard claude/hooks/push_guard_test.sh
 guard .githooks/pre-push
 guard bin/pr-size
@@ -527,11 +534,18 @@ guard claude/commands/deploy.test.md
 test tests/x_test.sh
 test src/app.test.ts
 test pkg/__tests__/a.ts
-test tests/e2e/secret_test.go
+sensitive tests/e2e/secret_test.go
 test internal/testdata/x.json
 test conftest.py
-test tests/auth/login_test.go
+sensitive tests/auth/login_test.go
 test Src/Spec/a.rb
+sensitive tests/.envrc
+sensitive e2e/.env
+sensitive test/fixtures/id_rsa
+sensitive tests/certs/x.pem
+sensitive test/x.service
+sensitive .env.test.local
+sensitive secrets.test.yaml
 sensitive .envrc
 sensitive src/lib/auth.ts
 sensitive src/vault/x.go
@@ -540,13 +554,15 @@ sensitive .env
 sensitive config/credentials.json
 sensitive svc/launchd/x
 sensitive com.x.plist
-lockfile uv.lock
-lockfile web/package-lock.json
-lockfile svc/go.sum
-lockfile Cargo.lock
-lockfile tests/fixtures/go.sum
 lockfile pkg/e2e/package-lock.json
 sensitive auth/package-lock.json
+other bin/x_test.sh
+other bin/dnw-apply
+other bin/sub/y.test.ts
+workflow action.yml
+workflow src/action.yaml
+workflow tests/action.yml
+workflow tools/x/ACTION.YML
 guard claude/hooks/tests/yarn.lock
 workflow .github/workflows/ci.yml
 workflow .github/workflows/Build.YAML
@@ -562,7 +578,7 @@ allow src/my_test.d/app.go
 allow docs/x.md
 allow CHANGELOG.md
 other Makefile
-other hooks/pre-push'
+other hooks/pre-push'"$LOCK_EXPECT"
 paths=$(printf '%s\n' "$EXPECT_CLASSES" | cut -d' ' -f2-)
 reset
 RC=0; OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/classes.json" $paths 2>&1)" || RC=$?
@@ -574,51 +590,52 @@ floor_paths=$(jq -r '.human_floor[] | gsub("\\*+"; "x")' "$REPO/scripts/claude-r
 OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/emptypolicy.json" $floor_paths)"
 [ -z "$(printf '%s\n' "$OUT" | grep -v '^guard ')" ] && ok "every default human_floor path is a guard path" || bad "default human_floor is guard" "$OUT"
 run classify "$REPO/.github/review-policy.json" bin/x_test.sh bin/dnw-apply
-[ "$OUT" = "guard bin/x_test.sh
-guard bin/dnw-apply" ] && ok "this repo's policy makes installed bin scripts guard paths, tests included" || bad "own policy bin" "$OUT"
-echo '{"audit_checks":"x"}' > "$tmp/badpolicy.json"
+[ "$OUT" = "other bin/x_test.sh
+other bin/dnw-apply" ] && ok "this repo's policy: installed bin scripts are never tests" || bad "own policy bin" "$OUT"
+echo '{"land_allow":"x"}' > "$tmp/badpolicy.json"
 run classify "$tmp/badpolicy.json" a
 code "classify: a bad policy shape is refused" 2
 run classify "$tmp/none.json" a
 code "classify: a missing policy file is refused" 2
 
-run_json() { jq -n --arg n "$1" --arg a "$2" --arg c "${3:-success}" --arg s "${4:-completed}" '{check_runs:[{name:$n,status:$s,conclusion:$c,app:{slug:$a}}]}' > "$FAKE_DIR/runs.json"; }
-lock_pr() {
+for n in $LOCKNAMES; do
   reset
-  files '[{"filename":"svc/go.sum"}]'
-  [ -z "${2:-}" ] || echo "$2" > "$FAKE_DIR/policy-main.json"
-  run_json "${1:-govulncheck}" "${3:-github-actions}" "${4:-success}" "${5:-completed}"
+  files "[{\"filename\":\"svc/$n\"}]"
   run check o/r 7
-}
-POL='{"audit_checks":["govulncheck"]}'
-lock_pr govulncheck "$POL"
-code "lockfile with the named check run from github-actions: ready" 0
-lock_pr govulncheck ""
-code "lockfile with no audit_checks: owner merge even with a green audit run" 4
-has "no audit_checks reason" "lockfile svc/go.sum"
-lock_pr govulncheck "$POL" some-other-app
-code "audit run from another app: owner merge" 4
-lock_pr audit "$POL"
-code "a check run not named in audit_checks: owner merge" 4
-lock_pr govulncheck "$POL" github-actions skipped
-code "skipped audit run: owner merge" 4
-lock_pr govulncheck "$POL" github-actions failure
-code "failed audit run: owner merge" 4
-lock_pr govulncheck "$POL" github-actions success in_progress
-code "unfinished audit run: owner merge" 4
-lock_pr govulncheck "$POL"
-touch "$FAKE_DIR/runs.fail"
-run check o/r 7
-code "check-runs read failure: owner merge" 4
-lock_pr govulncheck "$POL"
-view '["REVIEWED"]' "$(jq -c '. + [{"context":"govulncheck","state":"SUCCESS"}]' <<<"$GREEN")"
-echo '{"check_runs":[]}' > "$FAKE_DIR/runs.json"
-run check o/r 7
-code "audit only as a commit status: owner merge" 4
-for p in '{"audit_checks":null}' '{"land_allow":null}' '{"audit_checks":"x"}' '{"audit_checks":[1]}' '{"first_party_owners":"x"}' '{"human_floor":[null]}'; do
-  lock_pr govulncheck "$p"
+  code "lockfile $n: owner merge" 4
+  has "lockfile $n named" "lockfile path svc/$n"
+  reset
+  files "[{\"filename\":\"tests/fixtures/$n\"}]"
+  run check o/r 7
+  code "lockfile $n under a test directory: owner merge" 4
+done
+for p in '{"land_allow":null}' '{"land_allow":[1]}' '{"first_party_owners":"x"}' '{"human_floor":[null]}'; do
+  reset
+  files '[{"filename":"docs/a.md"}]'
+  echo "$p" > "$FAKE_DIR/policy-main.json"
+  run check o/r 7
   code "policy shape $p: refused" 1
 done
+for f in tests/.envrc e2e/.env test/fixtures/id_rsa tests/certs/x.pem test/x.service .env.test.local secrets.test.yaml; do
+  reset
+  files "[{\"filename\":\"$f\"}]"
+  run check o/r 7
+  code "sensitive $f beats the test class: owner merge" 4
+done
+reset
+files '[{"filename":"action.yml"}]'
+run check o/r 7
+code "a root action.yml: owner merge" 4
+files '[{"filename":"tools/x/action.yaml"}]'
+run check o/r 7
+code "a nested action.yaml: owner merge" 4
+files '[{"filename":"bin/x_test.sh"}]'
+echo '{"land_allow":["bin/**"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "an installed bin script with a test name is not a test; land_allow lets it land" 0
+echo '{}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "an installed bin script with a test name and no land_allow: owner merge" 4
 reset
 files '[{"filename":".github/workflows/ci.yml"},{"filename":"docs/a.md"}]'
 run check o/r 7
@@ -641,7 +658,7 @@ code "a human_floor path: owner merge" 4
 files '[{"filename":"tests/test_deploy_auth.py"}]'
 echo '{"owner_only":["tests/test_deploy_auth.py"]}' > "$FAKE_DIR/policy-main.json"
 run check o/r 7
-code "an owner_only test: ready" 0
+code "an owner_only test: owner merge" 4
 files '[{"filename":"src/lib/auth.ts"}]'
 echo '{"land_allow":["src/**"]}' > "$FAKE_DIR/policy-main.json"
 run check o/r 7
