@@ -1,1 +1,1 @@
-claude-review policy glob matching no longer forks a subshell per case-insensitive match, cutting the verdict suite runtime.
+stop-gate: the `--baseline` call on every tool use reads its input with one NUL-separated `jq` instead of four (median 32 ms to 23 ms per Bash call, 30 ms to 18 ms per Edit), with the old reads kept for unusual input shapes.
