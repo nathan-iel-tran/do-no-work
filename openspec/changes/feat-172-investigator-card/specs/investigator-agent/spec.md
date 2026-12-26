@@ -27,7 +27,7 @@ Before spawning it SHALL give each builder its own worktree cut from a fetched `
 - **THEN** they go to one builder, or one after the other
 
 ### Requirement: Collect and hand back once
-The investigator SHALL read each hand-back. For a builder that hands back `needs review` it SHALL run a `reviewer` on its diff file. Because it cannot message a finished builder or push for it, after the reviewer's verdict it SHALL spawn a fresh foreground `implementer` on the same worktree, carrying the PASS and the reviewer's agent ID or the findings verbatim; when a follow-up builder hands back `needs review` again it SHALL run another reviewer and spawn another fresh builder, up to 3 review rounds per PR, and at the cap it SHALL spawn nothing more and list the unpushed or unreviewed head in the PRs table. It SHALL NOT fix a builder's PR itself and SHALL report a red or blocked PR as it stands. With no Agent tool or a refused spawn it SHALL spawn nothing and instead list each ranked fix as a ready brief in the findings table. It SHALL remove any read-only worktree it made with `safe-worktree-remove <path>`, name any it could not remove, and hand back once as tables: findings (finding, evidence, saving, PR or `next`), PRs (link, before -> after, CI, review verdict and head) and owner decisions ranked by saving.
+The investigator SHALL read each hand-back. For a builder that hands back `needs review` it SHALL run a `reviewer` on its diff file. Because it cannot message a finished builder or push for it, after the reviewer's verdict it SHALL spawn a fresh foreground `implementer` on the same worktree, carrying the PASS and the reviewer's agent ID or the findings verbatim; when a follow-up builder hands back `needs review` again it SHALL run another reviewer and spawn another fresh builder, up to 3 review rounds per PR, the cap limits findings only: a PASS at the cap SHALL still go to a fresh builder to push, while findings or a further `needs review` at the cap SHALL spawn nothing more and the unpushed or unreviewed head SHALL be listed in the PRs table. It SHALL NOT fix a builder's PR itself and SHALL report a red or blocked PR as it stands. With no Agent tool or a refused spawn it SHALL spawn nothing and instead list each ranked fix as a ready brief in the findings table. It SHALL remove any read-only worktree it made with `safe-worktree-remove <path>`, name any it could not remove, and hand back once as tables: findings (finding, evidence, saving, PR or `next`), PRs (link, before -> after, CI, review verdict and head) and owner decisions ranked by saving.
 
 It SHALL NOT edit, commit or push in any checkout, label or merge a PR, spawn any agent type but `implementer` and `reviewer`, or change settings.
 
@@ -44,8 +44,12 @@ It SHALL NOT edit, commit or push in any checkout, label or merge a PR, spawn an
 - **THEN** the investigator runs another reviewer on the new diff and spawns another fresh foreground `implementer` with the verdict, up to 3 review rounds per PR
 
 #### Scenario: Review cap reached
-- **WHEN** a PR has used 3 review rounds and its latest head is unpushed or unreviewed
-- **THEN** the investigator spawns nothing more and lists that head in the PRs table as it stands
+- **WHEN** a PR has used 3 review rounds and the latest round has findings, or the builder hands back `needs review` again
+- **THEN** the investigator spawns nothing more and lists the unpushed or unreviewed head in the PRs table as it stands
+
+#### Scenario: PASS at the cap
+- **WHEN** the third review round ends `VERDICT: PASS`
+- **THEN** the investigator still spawns a fresh foreground `implementer` on that worktree to push
 
 #### Scenario: No Agent tool
 - **WHEN** the Agent tool is missing or a spawn is refused

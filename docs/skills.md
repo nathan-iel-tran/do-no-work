@@ -259,7 +259,7 @@ Measures a lane or a question, ranks what to fix, hands each fix to an `implemen
 - Read-only on every checkout. Every finding carries a number and how it was measured, and findings are ranked by saving.
 - Spawns each [`implementer`](#implementer) with `run_in_background: false`, every builder of a batch in one message (the parent's cap, else 3). A sub-agent is made to hand back when its turn ends, so a background builder would outlive it and report to the main session; it never waits with `sleep`, a reminder, Monitor or an output file.
 - Each builder gets its own worktree from a fetched `origin/main`, its own branch and ID, and files disjoint from the other builders and from open PRs.
-- Runs a [`reviewer`](#reviewer) on a builder's `needs review` diff, never fixes a builder's PR, and re-reviews a follow-up builder's new head up to 3 review rounds per PR and lists any unpushed or unreviewed head in the PRs table.
+- Runs a [`reviewer`](#reviewer) on a builder's `needs review` diff, never fixes a builder's PR, and re-reviews a follow-up builder's new head up to 3 review rounds per PR (a PASS at the cap still goes to a builder to push) and lists any unpushed or unreviewed head in the PRs table.
 - Hands back once as three tables: findings, PRs, owner decisions. Never labels or merges.
 
 </details>
