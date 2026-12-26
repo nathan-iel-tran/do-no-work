@@ -227,6 +227,7 @@ ctx_has "ci: needs-human label command present" "$out" 'gh pr edit 42 --add-labe
 ctx_has "ci: needs-human posts the review status first, with the reviewer id" "$out" 'review-pass <owner/repo> 42 <head> <verdict-file> <reviewer-agent-id>'
 ctx_lacks "ci: review-pass is for every repo, not only do-no-work" "$out" 'in do-no-work'
 ctx_has "ci: the verdict file names the reviewed head" "$out" 'Reviewed head: <head>'
+ctx_has "ci: the verdict file is a full-diff review" "$out" 'Review scope: full'
 out="$(prc "$tmp/noci")"
 ctx_has "no ci: spawn reviewer" "$out" 'reviewer'
 ctx_lacks "no ci: no longer leaves merge to user" "$out" 'to the user'
@@ -238,6 +239,7 @@ ctx_has "no ci: agents never label or merge" "$out" 'Implementation agents never
 ctx_has "no ci: posts the review status first, with the reviewer id" "$out" 'review-pass <owner/repo> 42 <head> <verdict-file> <reviewer-agent-id>'
 ctx_lacks "no ci: review-pass is for every repo, not only do-no-work" "$out" 'in do-no-work'
 ctx_has "no ci: the verdict file names the reviewed head" "$out" 'Reviewed head: <head>'
+ctx_has "no ci: the verdict file is a full-diff review" "$out" 'Review scope: full'
 label_after_pass "no ci" "$out"
 prc_raw() {
   jq -n --arg d "$tmp/ci" --arg c "$1" --arg o "$2" '{cwd:$d,tool_input:{command:$c},tool_response:{stdout:$o}}' |

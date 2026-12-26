@@ -13,7 +13,7 @@ echo "-- the shared --agents and --settings builders"
 export HOME="$TMP/agents-home"
 unset TEAM_AGENTS_DIR CLAUDE_CONFIG_DIR
 team_pass_agents reviewer "$TMP/a1.json" notools
-check "notools: the card's tools are dropped, so --tools \"\" is not overridden" jqt '.reviewer | (has("tools") | not) and (.prompt | contains("You review a diff")) and .model == "sonnet"' "$TMP/a1.json"
+check "notools: the card's tools are dropped, so --tools \"\" is not overridden" jqt '.reviewer | (has("tools") | not) and (.prompt | contains("You review a diff")) and .model == "opus"' "$TMP/a1.json"
 check "notools: the prompt ends by saying the pass has no tools" jqt '.reviewer.prompt | endswith("work only from the input on standard input.")' "$TMP/a1.json"
 team_pass_agents security "$TMP/a2.json"
 check "default: the card's tools and disallowedTools are kept, the prompt is the card's" jqt '.security.tools == ["Read","Grep","Glob"] and (.security.disallowedTools | index("Bash")) and (.security.prompt | contains("no tools") | not)' "$TMP/a2.json"

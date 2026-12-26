@@ -1,0 +1,1 @@
+`team-dispatch`'s bounded command runner stops its timeout watcher with one signal instead of walking the process table and polling, so each bounded call (app secrets, gate checks, review, chief answer) costs about 16 ms instead of 45 ms.

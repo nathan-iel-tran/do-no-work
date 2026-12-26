@@ -261,7 +261,7 @@ Records an independent reviewer PASS on a PR's head commit so `gate-self-merge` 
 <summary>Details and examples</summary>
 
 - `review-pass <owner/repo> <pr> <sha> <verdict-file> <reviewer-agent-id>`; `<sha>` is the full 40-character head and the id is the one the Agent tool returned for the reviewer (6 to 64 letters, digits, `_` or `-`).
-- Refuses (exit 1, posts nothing) unless the file's last line starting `VERDICT` is exactly `VERDICT: PASS`, the file's last line starting `Reviewed head` is exactly `Reviewed head: <sha>` (the `reviewer` card writes it from the sha in its prompt), and `<sha>` is the PR's current head. That stops an unedited verdict file from being reused on a later head by accident; a session can still edit the line. Bad usage, a bad id or a failed `gh` call exits 2.
+- Refuses (exit 1, posts nothing) unless the file's last line starting `VERDICT` is exactly `VERDICT: PASS`, the file's last line starting `Review scope` is exactly `Review scope: full` (a delta re-review or a missing line is refused), the file's last line starting `Reviewed head` is exactly `Reviewed head: <sha>` (the `reviewer` card writes it from the sha in its prompt), and `<sha>` is the PR's current head. That stops an unedited verdict file from being reused on a later head by accident; a session can still edit the line. Bad usage, a bad id or a failed `gh` call exits 2.
 - Posts the verdict file as a PR comment whose first line names the head and the id, then a `success` commit status `independent-review` on `<sha>` with the description `independent reviewer PASS on <first 12 of sha> by <id>`. It never posts a failure; a missing status means unreviewed.
 - What it cannot prove: that a reviewer ran. The id is a label the caller types (only its shape is checked), the head line is text a session can edit, and the status is created by the login the gate trusts, which is the session's own. What they add is a record to check afterwards (the id against the session's subagent transcripts) and a refusal of an unedited verdict file on the wrong head.
 - Merge afterwards: add `REVIEWED`, then `gh pr merge <pr> -R <repo> --squash --match-head-commit <sha>`; the gate asks without `--match-head-commit`. The status is accepted only when your own `gh` login created it and its description has the id, and `autonomy-gate` asks on a hand-posted `gh api .../statuses/` write (a tripwire, not a boundary). See [Operations](operations.md).
@@ -1110,7 +1110,7 @@ Tells a push to `main` whether its merge group already passed the tests on the s
 
 | When it runs | CI, as the `dedupe` job of `ci.yml`, on a push only |
 |---|---|
-| **Disable** | Delete the `dedupe` job and the `needs` and `if` lines of the `test` job |
+| **Disable** | Delete the `dedupe` job, the `needs` and `if` lines of the `shard` job, and `dedupe` from the `needs` and `if` lines of the `test` job |
 | **Source** | [`scripts/ci-push-dedupe.sh`](../scripts/ci-push-dedupe.sh) |
 
 <details>
@@ -1118,7 +1118,7 @@ Tells a push to `main` whether its merge group already passed the tests on the s
 
 - `scripts/ci-push-dedupe.sh [--cache-ref <ref> --cache-key <key>...] <owner/repo> <sha> <workflow-file> <job-name>...` lists the runs of the workflow with `event=merge_group` and `head_sha=<sha>`, reads the jobs of each, and prints `skip=true` only when one run has every named job at `success`. The run may still be going (an unnamed job such as `windows` does not matter).
 - Anything else prints `skip=false` and a `reason=` line: no merge group run (a direct push, the queue off), a named job red, cancelled, skipped, still running or missing, a run for another SHA or event, or an API or JSON failure. An empty answer, a missing `jq` or a temp directory that cannot be made is a failure too, and a failure also writes a `::warning::`. It exits 0 once it has decided and 2 only for wrong arguments, so a check that cannot be made runs the tests instead of failing the run. A request that hangs ends at the job's 5 minute timeout: `dedupe` fails and the tests still run.
-- `--cache-ref` with `--cache-key` also gives `skip=false` unless the Actions cache list of that ref holds an entry named exactly each key (a missing entry, or an unreadable answer, runs the tests). `ci.yml` passes `refs/heads/main` and the two drive runtime cache keys a push run saves, because only a run on `main` saves a cache every branch can restore: a push run that was cancelled or failed before saving it, or an evicted entry, leaves the key missing and the next push run tests and saves it. `tests/ci_workflow_test.sh` fails when those keys or the hashed file drift from the `test` job's cache key.
+- `--cache-ref` with `--cache-key` also gives `skip=false` unless the Actions cache list of that ref holds an entry named exactly each key (a missing entry, or an unreadable answer, runs the tests). `ci.yml` passes `refs/heads/main` and the two drive runtime cache keys a push run saves, because only a run on `main` saves a cache every branch can restore: a push run that was cancelled or failed before saving it, or an evicted entry, leaves the key missing and the next push run tests and saves it. `tests/ci_workflow_test.sh` fails when those keys or the hashed file drift from the `shard` job's cache key.
 - Both lines go to stdout and to `$GITHUB_OUTPUT` when that is set. `ci.yml` passes `test (ubuntu-latest)` and `test (macos-latest)`, the required checks.
 - Try it: `scripts/ci-push-dedupe.sh owner/repo "$(git rev-parse origin/main)" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'` (needs `gh` and `jq`).
 - Test: `tests/ci_push_dedupe_test.sh` (a fake `gh`); `tests/ci_workflow_test.sh` evaluates the `dedupe` and `test` `if` expressions for each event.
@@ -1129,7 +1129,7 @@ Tells a push to `main` whether its merge group already passed the tests on the s
 
 Picks which test suites the macOS leg of a pull request runs, from the files the pull request changes.
 
-| When it runs | CI, in the macOS entry of the `test` job of `ci.yml`, on a pull request only |
+| When it runs | CI, in the macOS entries of the `shard` job of `ci.yml`, on a pull request only |
 |---|---|
 | **Disable** | Delete the `Pick the suites this pull request touches` step; the `Tests` step then runs everything |
 | **Source** | [`scripts/ci-touched-suites.sh`](../scripts/ci-touched-suites.sh) |

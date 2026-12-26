@@ -4,8 +4,9 @@
 # Usage: review-pass <owner/repo> <pr> <sha> <verdict-file> <reviewer-agent-id>
 #
 # Posts the verdict file as a PR comment and a success commit status `independent-review` on <sha>.
-# Refuses unless the file's last VERDICT line is PASS, its last `Reviewed head: <sha>` line names <sha>,
-# and <sha> is the PR's current head. The reviewer agent id and the head go into the comment and the
+# Refuses unless the file's last VERDICT line is PASS, its last `Review scope:` line is exactly
+# `Review scope: full` (a delta re-review never clears a merge), its last `Reviewed head: <sha>` line
+# names <sha>, and <sha> is the PR's current head. The reviewer agent id and the head go into the comment and the
 # status description. The id is an unverified label and the head line is editable text: this stops an
 # unedited verdict file being reused on a later head, and it does not prove a reviewer ran.
 # Never posts a failure: a missing status means unreviewed. Exit 1 refused, 2 usage or gh error.
@@ -37,6 +38,16 @@ require_pass() {
   [ "$v" = "VERDICT: PASS" ] || die "last verdict line is '${v:-missing}', not exactly 'VERDICT: PASS': nothing posted" 1
 }
 
+last_scope_line() {
+  grep -E '^[[:space:]]*Review scope([: ]|$)' "$FILE" | tail -n 1
+}
+
+require_full_scope() {
+  local l
+  l=$(last_scope_line)
+  [ "$l" = "Review scope: full" ] || die "last 'Review scope' line is '${l:-missing}', not exactly 'Review scope: full': a delta re-review does not clear a merge, nothing posted" 1
+}
+
 require_reviewed_head() {
   local l
   l=$(last_head_line)
@@ -62,6 +73,7 @@ post_status() {
 main() {
   parse_args "$@"
   require_pass
+  require_full_scope
   require_reviewed_head
   require_head
   post_comment

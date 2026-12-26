@@ -128,7 +128,8 @@ self-contained and include:
   `Diff` file, and message the agent `PASS` with the reviewer's agent ID, or the findings. Its next
   `needs review` carries `Last reviewed`, `Delta` and `Findings`: resume that same reviewer with `SendMessage`
   (you spawned it and stay running, so its reply reaches you), sending the last reviewed head, the `Delta` file
-  and each earlier finding with its status.
+  and each earlier finding with its status. A `SendMessage` cannot change `model`, so the reviewer you resume keeps
+  the model it started on (the card's Opus): these later rounds run on Opus, not Sonnet.
 
 While they run, don't touch their files. Report the launch in a few lines.
 
@@ -138,16 +139,17 @@ The post-create review hook skips PRs opened by sub-agents, so you gate them. Ne
 touch the same files at once. For each finished PR, in merge order (smallest blast radius first):
 1. Run `git status --short` in the worktree: agents leave uncommitted edits. Inspect and discard them;
    never let a later `commit -a` sweep them in.
-2. Final-head independent review: spawn one fresh `reviewer` agent, never the implementer's (it read every
+2. Final-head independent review: spawn one fresh `reviewer` agent with no `model` override (the card's Opus), never the implementer's (it read every
    earlier round), on the PR's head diff and the feature's
    acceptance (the `## Outcome`), never the builder's conclusion. Check for spec scope creep, hidden
    fallbacks, invented data, swallowed errors, output that looks wrong. Fix small issues in that worktree and
    push; a disagreement you can't resolve from the diff goes in the report, not a quiet merge. Skip the judge
    only for a docs-only or baseline PR, except in do-no-work, where every PR gets a final-head reviewer
    because the gate needs the status.
-3. In do-no-work, once feat-59 lands, run `review-pass <owner/repo> <pr> <full-head-sha> <verdict-file>`
+3. In do-no-work, once feat-59 lands, run `review-pass <owner/repo> <pr> <full-head-sha> <verdict-file> <reviewer-agent-id>`
    (on PATH). The verdict file is the reviewer agent's own output, verbatim: the main session never writes
-   or edits a verdict.
+   or edits a verdict. It must end `Review scope: full`: a delta re-review never clears the merge, so the final-head
+   reviewer gets no Re-review inputs.
 4. Confirm CI is green on that head (`gh pr checks <N> -R <repo>`; `fleet ready` tracks many PRs). Red means fix, never merge.
 5. The `claude-review` CI check applies `REVIEWED` when it passes; never add the label yourself
    (a repo with a standing self-label grant in `~/CLAUDE.md` is the only exception). Once the
