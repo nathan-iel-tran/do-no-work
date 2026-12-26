@@ -18,7 +18,7 @@ plan.md'
 OWNER_BRANCHES='mechanic-fix-*
 role-*'
 words() { printf '%s\n' "$1" | tr -s '[:space:]' '\n'; }
-GUARD=$(words 'claude/hooks/* githooks/* git-hooks/* husky/* pre-commit-config.yaml lefthook.yml lefthook.yaml
+GUARD=$(words 'claude/hooks/* claude/rules.d/* claude/commands/* githooks/* git-hooks/* husky/* pre-commit-config.yaml lefthook.yml lefthook.yaml
   settings.json settings.local.json settings.example.json managed-settings* *-guard* *_guard* *guardrail*
   *-gate* *_gate* *review-pass* *review-policy* *claude-review* *pr-size* skills/land/*
   github/workflows/review.yml codeowners github/rulesets/* github/settings.yml *gitleaks* *sandbox*')

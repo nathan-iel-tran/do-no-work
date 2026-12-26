@@ -522,6 +522,8 @@ guard .github/workflows/review.yml
 guard pkg/claude/settings.json
 guard .github/CODEOWNERS
 guard src/push-guard.py
+guard claude/rules.d/zz_test.md
+guard claude/commands/deploy.test.md
 test tests/x_test.sh
 test src/app.test.ts
 test pkg/__tests__/a.ts
@@ -571,6 +573,9 @@ echo '{}' > "$tmp/emptypolicy.json"
 floor_paths=$(jq -r '.human_floor[] | gsub("\\*+"; "x")' "$REPO/scripts/claude-review-lib/default-policy.json")
 OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/emptypolicy.json" $floor_paths)"
 [ -z "$(printf '%s\n' "$OUT" | grep -v '^guard ')" ] && ok "every default human_floor path is a guard path" || bad "default human_floor is guard" "$OUT"
+run classify "$REPO/.github/review-policy.json" bin/x_test.sh bin/dnw-apply
+[ "$OUT" = "guard bin/x_test.sh
+guard bin/dnw-apply" ] && ok "this repo's policy makes installed bin scripts guard paths, tests included" || bad "own policy bin" "$OUT"
 echo '{"audit_checks":"x"}' > "$tmp/badpolicy.json"
 run classify "$tmp/badpolicy.json" a
 code "classify: a bad policy shape is refused" 2
@@ -607,7 +612,7 @@ run check o/r 7
 code "check-runs read failure: owner merge" 4
 lock_pr govulncheck "$POL"
 view '["REVIEWED"]' "$(jq -c '. + [{"context":"govulncheck","state":"SUCCESS"}]' <<<"$GREEN")"
-rm "$FAKE_DIR/runs.json"
+echo '{"check_runs":[]}' > "$FAKE_DIR/runs.json"
 run check o/r 7
 code "audit only as a commit status: owner merge" 4
 for p in '{"audit_checks":null}' '{"land_allow":null}' '{"audit_checks":"x"}' '{"audit_checks":[1]}' '{"first_party_owners":"x"}' '{"human_floor":[null]}'; do

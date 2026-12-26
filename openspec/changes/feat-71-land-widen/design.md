@@ -15,7 +15,7 @@
 Test matching uses whole segments and the file name only, so `src/my_test.d/app.go` is not a test. A lockfile that is not a guard path is checked against the sensitive list, then is a lockfile even under a test directory.
 
 ### Built-in guard list (beats everything)
-`claude/hooks/*`, `githooks/*`, `git-hooks/*`, `husky/*`, `pre-commit-config.yaml`, `lefthook.yml`, `lefthook.yaml`, `settings.json`, `settings.local.json`, `settings.example.json`, `managed-settings*`, `*-guard*`, `*_guard*`, `*guardrail*`, `*-gate*`, `*_gate*`, `*review-pass*`, `*review-policy*`, `*claude-review*`, `*pr-size*`, `skills/land/*`, `github/workflows/review.yml`, `codeowners`, `github/rulesets/*`, `github/settings.yml`, `*gitleaks*`, `*sandbox*`.
+`claude/hooks/*`, `claude/rules.d/*`, `claude/commands/*`, `githooks/*`, `git-hooks/*`, `husky/*`, `pre-commit-config.yaml`, `lefthook.yml`, `lefthook.yaml`, `settings.json`, `settings.local.json`, `settings.example.json`, `managed-settings*`, `*-guard*`, `*_guard*`, `*guardrail*`, `*-gate*`, `*_gate*`, `*review-pass*`, `*review-policy*`, `*claude-review*`, `*pr-size*`, `skills/land/*`, `github/workflows/review.yml`, `codeowners`, `github/rulesets/*`, `github/settings.yml`, `*gitleaks*`, `*sandbox*`.
 
 This covers every entry in `claude-review`'s default `human_floor`, plus the merge gate itself.
 
@@ -26,7 +26,9 @@ Runner host config: `*runner*compose*`, `*compose*runner*`, `*runner*setup*`, `*
 The list over-matches on purpose: an over-match is an owner merge, never a silent landing. A repo cannot remove a built-in entry.
 
 ### Lockfile audit
-A lockfile is landable only when the policy's `audit_checks` is a non-empty list and the head carries a check run, read from `commits/<sha>/check-runs`, that is `completed` with conclusion `success`, was created by the GitHub Actions app (app slug `github-actions`) and has a name in `audit_checks`. A commit status, a skipped or unfinished run, a run from another app, a name not in the list, a read failure, or no `audit_checks` at all is owner merge. Workflows are owner merge, so a PR cannot add the audit job itself.
+A lockfile is landable only when the policy's `audit_checks` is a non-empty list and the head carries a check run, read from `commits/<sha>/check-runs`, that is `completed` with conclusion `success`, was created by the GitHub Actions app (app slug `github-actions`) and has a name in `audit_checks`. A commit status, a skipped or unfinished run, a run from another app, a name not in the list, a read failure, or no `audit_checks` at all is owner merge. Workflows are owner merge, so a PR cannot add the audit job itself. Accepted risk: a workflow on another branch with `checks: write` can post a check run under the same app, which needs a push token with the `workflow` scope; binding runs to a workflow run of this PR is future work.
+
+Installed trees (`claude/rules.d`, `claude/commands`, and for this repo `bin/**` through its `human_floor`) are guard paths so a test-named file there cannot land.
 
 ## Workflows
 Workflow files and local actions are owner merge, as before. The workflow diff check drafted earlier (a Python line checker) was dropped: review found it cannot see step-level `env`, trigger context, disabled tests or fork-network shas, so a mechanical check cannot make workflow edits safe to land.
