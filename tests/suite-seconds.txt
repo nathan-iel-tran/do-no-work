@@ -91,9 +91,12 @@ team_security_test.sh 97
 team_status_checks_test.sh 1
 team_status_scope_json_test.sh 5
 team_status_test.sh 4
-test_isolation_2_test.sh 91
-test_isolation_3_test.sh 103
-test_isolation_test.sh 113
+test_isolation_2_test.sh 105
+test_isolation_3_test.sh 105
+test_isolation_4_test.sh 60
+test_isolation_5_test.sh 60
+test_isolation_6_test.sh 50
+test_isolation_test.sh 105
 tighten-preflight 1
 tighten-tier 0
 verify_test.sh 57

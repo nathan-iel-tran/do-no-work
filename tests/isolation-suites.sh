@@ -2,9 +2,11 @@
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
-SHARDS=3
-TIMED_SHARD=3
-HEAVY="team_hooks team_mechanic team_librarian team_knowledge apply doctor claude_review_floor team_scope stop_typecheck"
+UNTIMED_SHARDS=5
+SHARDS=6
+TIMED_SHARD=6
+DEFAULT_SECONDS=5
+WEIGHTS="${WEIGHTS:-team_mechanic:211 team_hooks:133 team_librarian:122 team_knowledge:48 apply:34 land:33 stop_typecheck:22 doctor:16 claude_review_floor:10 team_scope:10 merge_routes:10}"
 
 usage() {
   cat <<'USAGE'
@@ -13,7 +15,7 @@ Prints the hook suites the test_isolation shards run under an empty HOME, one te
   (none)         every covered suite
   --timed        covered suites with a wall-clock budget ("want under"); one shard runs them one at a time
   --untimed      the other covered suites
-  --shard K      the untimed suites shard K runs (the HEAVY suites are dealt out first so the shards balance)
+  --shard K      the untimed suites shard K runs (heaviest first, each to the shard with the least recorded time so far; the timed shard holds none)
   --shard-count  how many shards there are
   --timed-shard  the shard that runs the timed suites
   --shards       the shard suites themselves, as file names
@@ -46,29 +48,34 @@ $f
   done < <(covered)
 }
 
-heaviest_first() {
-  local f h all
-  all="
-$(untimed)
-"
-  for h in $HEAVY; do
-    f="tests/${h}_test.sh"
-    case "$all" in *"
-$f
-"*) echo "$f" ;; esac
+weight_of() {
+  local w
+  for w in $WEIGHTS; do
+    if [ "${w%%:*}" = "$1" ]; then echo "${w##*:}"; return 0; fi
   done
+  echo "$DEFAULT_SECONDS"
+}
+
+heaviest_first() {
+  local f h w
   while IFS= read -r f; do
     h="$(basename "$f" _test.sh)"
-    case " $HEAVY " in *" $h "*) continue ;; esac
-    echo "$f"
-  done < <(untimed)
+    echo "$(weight_of "$h") $f"
+  done < <(untimed) | sort -k1,1nr -k2,2 | sed 's/^[0-9]* //'
 }
 
 shard() {
-  local k="$1" i=0 f
+  local k="$1" f w i best
+  local -a load
+  for ((i = 1; i <= UNTIMED_SHARDS; i++)); do load[i]=0; done
   while IFS= read -r f; do
-    if [ $((i % SHARDS)) -eq $((k - 1)) ]; then echo "$f"; fi
-    i=$((i + 1))
+    w="$(weight_of "$(basename "$f" _test.sh)")"
+    best=1
+    for ((i = 2; i <= UNTIMED_SHARDS; i++)); do
+      if [ "${load[i]}" -lt "${load[best]}" ]; then best=$i; fi
+    done
+    load[best]=$((load[best] + w))
+    if [ "$best" -eq "$k" ]; then echo "$f"; fi
   done < <(heaviest_first)
 }
 
