@@ -132,6 +132,7 @@ Path in the caller repo: `.github/review-policy.json`. JSON, because the scripts
 - Built-in T2: `auth`, `oauth`, `session(s)`, `token(s)`, `crypto` and `jwt` paths or file names; `payment(s)`, `billing`, `stripe`; `migrations/**` and `*.sql`; `.github/workflows/**` and `.github/actions/**`; `terraform/**`, `*.tf`, `*.tfvars`, `infra/**`, `Dockerfile*`, `docker-compose*.yml`, `compose.y(a)ml`; `.claude/**` at any depth, `CLAUDE.md`, `claude/hooks/**`, `.gitattributes`, `.gitmodules`; the review policy, workflow and scripts.
 - Built-in T0: `**/*.md` (not `CLAUDE.md`), `docs/**`, `LICENSE*`.
 - Built-in skip reasons: `lockfile`, `generated`, `vendored` and `binary`. A T2 file is never skipped.
+- `land_allow`, `owner_only`, `owner_only_branches`, `audit_checks` and `first_party_owners` (arrays of strings) are read by the [`land`](skills.md#land) skill, accepted here and left out of the merged policy.
 - A PR that changes the review workflow, scripts or policy file always gets `needs-human`, even if every other rule passes.
 - This repo's own policy adds `claude/settings.example.json` (deny rules), `claude/rules.d/**`, `claude/skills/**`, `claude/commands/**`, `claude/agents/**`, `bin/**`, `home/**`, the installers (`install.sh`, `install.ps1`, `scripts/install-manifest.sh`, `scripts/overlay-lib.sh`) and `.github/dependabot.yml` to T2, since they steer or run with what an unattended agent may do on the owner's machine.
 

@@ -16,15 +16,12 @@ BLOCK_OPEN = re.compile(r"(?:[:-]\s+|^)[|>][+-]?[1-9]?[+-]?$")
 EXPR = re.compile(r"\$\{\{.*?\}\}")
 NOEOL = "\\ No newline at end of file"
 
-
 class Fail(Exception):
     pass
-
 
 def need(ok, msg):
     if not ok:
         raise Fail(msg)
-
 
 def clean(line, errs):
     out, i, n = [], 0, len(line)
@@ -52,11 +49,9 @@ def clean(line, errs):
         i += 1
     return EXPR.sub("E", "".join(out))
 
-
 def node_start(s, i):
     p = s[:i].rstrip()
     return p == "" or p[-1] in "[{,:" or p.replace("-", "").strip() == ""
-
 
 def structure_errors(raw, cleaned, idx, errs):
     if "\t" in raw[:len(raw) - len(raw.lstrip(" \t"))]:
@@ -83,7 +78,6 @@ def structure_errors(raw, cleaned, idx, errs):
             errs.append("explicit key")
         elif g == "<<" and cleaned[i + 2:].lstrip().startswith(":"):
             errs.append("merge key")
-
 
 def scan(text, errs, tag):
     lines = text.split("\n")
@@ -125,10 +119,8 @@ def scan(text, errs, tag):
             block = (col, idx)
     return recs
 
-
 def up(recs, i):
     return recs[i]["owner"] if recs[i]["kind"] == "block" else recs[i]["parent"]
-
 
 def chain(recs, i):
     out = [i]
@@ -136,7 +128,6 @@ def chain(recs, i):
         i = up(recs, i)
         out.append(i)
     return out
-
 
 def apply_patch(entry, base, head):
     patch = entry.get("patch")
@@ -187,7 +178,6 @@ def apply_patch(entry, base, head):
     need(len(removed) == entry.get("deletions"), "deletions total %d does not match the entry" % len(removed))
     return added, removed, pairs
 
-
 def dynamic_runner(recs, job):
     for k in range(job + 1, len(recs)):
         if recs[k]["kind"] != "struct":
@@ -200,7 +190,6 @@ def dynamic_runner(recs, job):
             return v == "" or "${{" in v or v[0] in "|>"
     return False
 
-
 def strategy_runner(recs, other, i):
     for j in chain(recs, i):
         if recs[j]["raw"].strip().lstrip("- ").lower().startswith("strategy") and recs[j]["parent"] is not None:
@@ -212,7 +201,6 @@ def strategy_runner(recs, other, i):
                        for o, r in enumerate(other))
     return False
 
-
 def parse_uses(raw):
     m = USES.match(raw)
     if not m:
@@ -220,7 +208,6 @@ def parse_uses(raw):
     v = m.group(1).strip()
     q = re.fullmatch(r"""(["'])([^"'\\]*)\1\s*(?:#.*)?""", v)
     return q.group(2) if q else re.sub(r"\s+#.*$", "", v)
-
 
 def uses_errors(raw, owners, removed_ids):
     if not USES_ANY.search(raw):
@@ -232,7 +219,6 @@ def uses_errors(raw, owners, removed_ids):
     if m.group(1).lower() in owners or v.split("@")[0].lower() in removed_ids:
         return []
     return ["third-party action not already used in this file: " + v.split("@")[0]]
-
 
 def expression_errors(raw):
     errs, pos = [], 0
@@ -251,7 +237,6 @@ def expression_errors(raw):
     if m and "${{" not in m.group(1) and any(x in m.group(1).lower() for x in BUILT):
         errs.append("expression builds a name at run time")
     return errs
-
 
 def line_errors(recs, other, i, changed, is_head, owners, removed_ids):
     raw = recs[i]["raw"]
@@ -273,7 +258,6 @@ def line_errors(recs, other, i, changed, is_head, owners, removed_ids):
         errs += uses_errors(raw, owners, removed_ids)
     return errs
 
-
 def reparented(brecs, hrecs, pairs):
     fwd, back = dict(pairs), {h: b for b, h in pairs}
     deep_b, deep_h = set(), set()
@@ -287,7 +271,6 @@ def reparented(brecs, hrecs, pairs):
             deep_b.add(b)
             deep_h.add(h)
     return deep_b, deep_h
-
 
 def check(entry, base_text, head_text, owner, first_party):
     if entry.get("status") not in ("added", "modified"):
@@ -312,7 +295,6 @@ def check(entry, base_text, head_text, owner, first_party):
                      for e in line_errors(recs, other, i, i in rows, tag == "head", owners, removed_ids)]
     return errs
 
-
 def main(argv):
     entry_path, base_path, head_path, owner = argv[1:5]
     first_party = [x for x in (argv[5] if len(argv) > 5 else "").split(",") if x]
@@ -331,7 +313,6 @@ def main(argv):
     for e in errs:
         print(e)
     return 1 if errs else 0
-
 
 if __name__ == "__main__":
     try:
