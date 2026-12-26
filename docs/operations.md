@@ -32,7 +32,7 @@ PRs never edit `CHANGELOG.md`, so parallel PRs can't conflict there.
 
 | Step | Command |
 |---|---|
-| Get the next free ID | `scripts/changelog.sh next <type>` |
+| Get the next free ID (also counts sibling worktrees and branch names: a branch `<id>-<slug>` reserves the ID) | `scripts/changelog.sh next <type>` |
 | Add the fragment | `changelog.d/<type-N>.md`, one line, no ID |
 | Validate (CI runs it) | `scripts/changelog.sh check` |
 | Fold in at release | `scripts/changelog.sh compile [--version vX.Y.Z]` |
