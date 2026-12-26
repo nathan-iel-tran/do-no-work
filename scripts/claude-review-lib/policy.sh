@@ -48,12 +48,14 @@ glob_match() {
 }
 
 glob_match_nocase() {
-  local restore rc
-  restore=$(shopt -p nocasematch)
+  local rc=0
+  if shopt -q nocasematch; then
+    glob_match "$1" "$2"
+    return
+  fi
   shopt -s nocasematch
-  glob_match "$1" "$2"
-  rc=$?
-  eval "$restore"
+  glob_match "$1" "$2" || rc=$?
+  shopt -u nocasematch
   return "$rc"
 }
 
