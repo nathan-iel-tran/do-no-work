@@ -586,9 +586,9 @@ verify_changes() {
       *) touched="$touched${touched:+, }$path" ;;
     esac
   done <"$SCRATCH/status.z"
-  [ -z "$touched" ] || fail "librarian touched $touched"
-  [ -z "$deleted" ] || fail "librarian deleted $deleted"
-  [ -z "$blanked" ] || fail "librarian blanked $blanked"
+  [ -z "$touched" ] || agent_fail "librarian touched $touched"
+  [ -z "$deleted" ] || agent_fail "librarian deleted $deleted"
+  [ -z "$blanked" ] || agent_fail "librarian blanked $blanked"
 }
 
 read_result() {

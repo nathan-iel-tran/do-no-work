@@ -46,9 +46,10 @@ echo "-- real bwrap: pid namespace, private /tmp and /run, private scratch"
 strict_real_env
 export DNW_PROBE_MARK=leaked
 HOST_TMP="$TMPDIR"
+CHILD_SLEEP=$((100000 + $$))
 ISOLATION='n=$(grep -l DNW_PROBE_MARK /proc/[0-9]*/environ 2>/dev/null | wc -l | tr -d " "); echo "marks=$n"
 echo "procs=$(ls /proc | grep -c "^[0-9]")"
-setsid sleep 4243 </dev/null >/dev/null 2>&1 &
+setsid sleep '"$CHILD_SLEEP"' </dev/null >/dev/null 2>&1 &
 echo started'
 FILES='if [ -e "'"$DECOY_TMP"'/agent.1" ]; then echo tmp=visible; else echo tmp=hidden; fi
 if [ -n "'"$DECOY_RUN"'" ] && [ -e "'"$DECOY_RUN"'" ]; then echo run=visible; else echo run=hidden; fi
@@ -68,7 +69,7 @@ check "real: the run passes" eq "$(rec $KEY '.status')" pr
 check "real: recorded as bwrap" eq "$(rec $KEY '.checks.sandbox')" bwrap
 check "real: a check cannot read the dispatcher's environ through /proc" has "$log" 'marks=0'
 check "real: only the sandbox's own processes are in /proc" bash -c '[ "$(sed -n "s/^procs=//p" <<<"$1" | head -1)" -lt 15 ]' _ "$log"
-check "real: a setsid child does not outlive the gate" waitgone 'sleep 4243'
+check "real: a setsid child does not outlive the gate" waitgone "sleep $CHILD_SLEEP"
 check "real: host /tmp sockets are hidden" has "$log" 'tmp=hidden'
 if [ -n "$DECOY_RUN" ]; then
   check "real: host /run/user is hidden" has "$log" 'run=hidden'
