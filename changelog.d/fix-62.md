@@ -1,0 +1,1 @@
+CI runs the tests in two parallel parts per OS, split by recorded suite timings (`run-all.sh --part i/n`, `--check-parts n` fails if a suite would be dropped); `test (ubuntu-latest)` and `test (macos-latest)` are now a job that needs every shard.

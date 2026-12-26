@@ -1110,7 +1110,7 @@ Tells a push to `main` whether its merge group already passed the tests on the s
 
 | When it runs | CI, as the `dedupe` job of `ci.yml`, on a push only |
 |---|---|
-| **Disable** | Delete the `dedupe` job and the `needs` and `if` lines of the `test` job |
+| **Disable** | Delete the `dedupe` job, the `needs` and `if` lines of the `shard` job, and `dedupe` from the `needs` and `if` lines of the `test` job |
 | **Source** | [`scripts/ci-push-dedupe.sh`](../scripts/ci-push-dedupe.sh) |
 
 <details>
@@ -1118,7 +1118,7 @@ Tells a push to `main` whether its merge group already passed the tests on the s
 
 - `scripts/ci-push-dedupe.sh [--cache-ref <ref> --cache-key <key>...] <owner/repo> <sha> <workflow-file> <job-name>...` lists the runs of the workflow with `event=merge_group` and `head_sha=<sha>`, reads the jobs of each, and prints `skip=true` only when one run has every named job at `success`. The run may still be going (an unnamed job such as `windows` does not matter).
 - Anything else prints `skip=false` and a `reason=` line: no merge group run (a direct push, the queue off), a named job red, cancelled, skipped, still running or missing, a run for another SHA or event, or an API or JSON failure. An empty answer, a missing `jq` or a temp directory that cannot be made is a failure too, and a failure also writes a `::warning::`. It exits 0 once it has decided and 2 only for wrong arguments, so a check that cannot be made runs the tests instead of failing the run. A request that hangs ends at the job's 5 minute timeout: `dedupe` fails and the tests still run.
-- `--cache-ref` with `--cache-key` also gives `skip=false` unless the Actions cache list of that ref holds an entry named exactly each key (a missing entry, or an unreadable answer, runs the tests). `ci.yml` passes `refs/heads/main` and the two drive runtime cache keys a push run saves, because only a run on `main` saves a cache every branch can restore: a push run that was cancelled or failed before saving it, or an evicted entry, leaves the key missing and the next push run tests and saves it. `tests/ci_workflow_test.sh` fails when those keys or the hashed file drift from the `test` job's cache key.
+- `--cache-ref` with `--cache-key` also gives `skip=false` unless the Actions cache list of that ref holds an entry named exactly each key (a missing entry, or an unreadable answer, runs the tests). `ci.yml` passes `refs/heads/main` and the two drive runtime cache keys a push run saves, because only a run on `main` saves a cache every branch can restore: a push run that was cancelled or failed before saving it, or an evicted entry, leaves the key missing and the next push run tests and saves it. `tests/ci_workflow_test.sh` fails when those keys or the hashed file drift from the `shard` job's cache key.
 - Both lines go to stdout and to `$GITHUB_OUTPUT` when that is set. `ci.yml` passes `test (ubuntu-latest)` and `test (macos-latest)`, the required checks.
 - Try it: `scripts/ci-push-dedupe.sh owner/repo "$(git rev-parse origin/main)" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'` (needs `gh` and `jq`).
 - Test: `tests/ci_push_dedupe_test.sh` (a fake `gh`); `tests/ci_workflow_test.sh` evaluates the `dedupe` and `test` `if` expressions for each event.
@@ -1129,7 +1129,7 @@ Tells a push to `main` whether its merge group already passed the tests on the s
 
 Picks which test suites the macOS leg of a pull request runs, from the files the pull request changes.
 
-| When it runs | CI, in the macOS entry of the `test` job of `ci.yml`, on a pull request only |
+| When it runs | CI, in the macOS entries of the `shard` job of `ci.yml`, on a pull request only |
 |---|---|
 | **Disable** | Delete the `Pick the suites this pull request touches` step; the `Tests` step then runs everything |
 | **Source** | [`scripts/ci-touched-suites.sh`](../scripts/ci-touched-suites.sh) |
