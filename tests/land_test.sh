@@ -25,13 +25,7 @@ esac
 case "$*" in
   *graphql*) [ -f "$FAKE_DIR/graphql.fail" ] && exit 1; cat "$FAKE_DIR/mq.json" ;;
   *pulls/*/files*) [ -f "$FAKE_DIR/files.fail" ] && exit 1; cat "$FAKE_DIR/files.json" ;;
-  *compare/*)
-    [ -f "$FAKE_DIR/compare.fail" ] && exit 1
-    printf '{"merge_base_commit":{"sha":"%s"}}\n' "$(cat "$FAKE_DIR/mb")" ;;
-  *contents/.github/workflows/*)
-    f="$FAKE_DIR/wf/${2##*\?ref=}/$(basename "${2%%\?*}")"
-    [ -f "$f" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
-    cat "$f" ;;
+  *commits/*/check-runs*) [ -f "$FAKE_DIR/runs.fail" ] && exit 1; cat "$FAKE_DIR/runs.json" ;;
   *issues/*/events*) [ -f "$FAKE_DIR/events.fail" ] && exit 1; cat "$FAKE_DIR/events.json" ;;
   *contents/.github/review-policy.json*)
     [ -f "$FAKE_DIR/policy.500" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
@@ -262,7 +256,7 @@ files '[{"filename":"docs/a.md"},{"filename":".github/workflows/ci.yml"}]'
 run check o/r 7
 code "one file off the allowlist: owner merge" 4
 has "owner merge link" "OWNER-MERGE https://github.com/o/r/pull/7: owner merge"
-has "workflow without a patch named" "workflow .github/workflows/ci.yml"
+has "workflow path named" "workflow path .github/workflows/ci.yml"
 
 reset
 files '[{"filename":"docs/x.md","previous_filename":"claude/hooks/autonomy-gate.sh"}]'
@@ -536,6 +530,7 @@ test internal/testdata/x.json
 test conftest.py
 test tests/auth/login_test.go
 test Src/Spec/a.rb
+sensitive .envrc
 sensitive src/lib/auth.ts
 sensitive src/vault/x.go
 sensitive ci/runner-compose.yml
@@ -547,13 +542,18 @@ lockfile uv.lock
 lockfile web/package-lock.json
 lockfile svc/go.sum
 lockfile Cargo.lock
+lockfile tests/fixtures/go.sum
+lockfile pkg/e2e/package-lock.json
+sensitive auth/package-lock.json
+guard claude/hooks/tests/yarn.lock
 workflow .github/workflows/ci.yml
 workflow .github/workflows/Build.YAML
+workflow .github/workflows/sub/x.yml
+workflow .github/actions/setup/action.yml
 allow src/app.sh
 allow src/my_test.d/app.go
 allow docs/x.md
 allow CHANGELOG.md
-other .github/workflows/sub/x.yml
 other Makefile
 other hooks/pre-push'
 paths=$(printf '%s\n' "$EXPECT_CLASSES" | cut -d' ' -f2-)
@@ -572,33 +572,52 @@ code "classify: a bad policy shape is refused" 2
 run classify "$tmp/none.json" a
 code "classify: a missing policy file is refused" 2
 
-AUDIT='{"name":"govulncheck","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS"}'
-with_check() { jq -c --argjson c "$1" '. + [$c]' <<<"$GREEN"; }
+run_json() { jq -n --arg n "$1" --arg a "$2" --arg c "${3:-success}" --arg s "${4:-completed}" '{check_runs:[{name:$n,status:$s,conclusion:$c,app:{slug:$a}}]}' > "$FAKE_DIR/runs.json"; }
 lock_pr() {
   reset
   files '[{"filename":"svc/go.sum"}]'
-  view '["REVIEWED"]' "$1"
   [ -z "${2:-}" ] || echo "$2" > "$FAKE_DIR/policy-main.json"
+  run_json "${1:-govulncheck}" "${3:-github-actions}" "${4:-success}" "${5:-completed}"
   run check o/r 7
 }
-lock_pr "$GREEN"
-code "lockfile without an audit check: owner merge" 4
-lock_pr "$(with_check "$AUDIT")"
-code "lockfile with a default-regex audit check named govulncheck: ready" 0
-lock_pr "$(with_check "$AUDIT")" '{"audit_checks":["govulncheck"]}'
-code "lockfile with the named audit check: ready" 0
-lock_pr "$(with_check '{"name":"dependency-review","status":"COMPLETED","conclusion":"SUCCESS"}')"
-code "lockfile with a default-regex audit check: ready" 0
-lock_pr "$(with_check '{"name":"osv-scan","status":"COMPLETED","conclusion":"SKIPPED"}')"
-code "lockfile with a skipped audit: owner merge" 4
-lock_pr "$(with_check '{"name":"audit","status":"COMPLETED","conclusion":"SUCCESS"}')" '{"audit_checks":["govulncheck"]}'
-code "audit_checks replaces the default regex: owner merge" 4
-lock_pr "$(with_check '{"context":"vuln-scan","state":"SUCCESS"}')"
-code "lockfile with a successful audit status context: ready" 0
+POL='{"audit_checks":["govulncheck"]}'
+lock_pr govulncheck "$POL"
+code "lockfile with the named check run from github-actions: ready" 0
+lock_pr govulncheck ""
+code "lockfile with no audit_checks: owner merge even with a green audit run" 4
+has "no audit_checks reason" "lockfile svc/go.sum"
+lock_pr govulncheck "$POL" some-other-app
+code "audit run from another app: owner merge" 4
+lock_pr audit "$POL"
+code "a check run not named in audit_checks: owner merge" 4
+lock_pr govulncheck "$POL" github-actions skipped
+code "skipped audit run: owner merge" 4
+lock_pr govulncheck "$POL" github-actions failure
+code "failed audit run: owner merge" 4
+lock_pr govulncheck "$POL" github-actions success in_progress
+code "unfinished audit run: owner merge" 4
+lock_pr govulncheck "$POL"
+touch "$FAKE_DIR/runs.fail"
+run check o/r 7
+code "check-runs read failure: owner merge" 4
+lock_pr govulncheck "$POL"
+view '["REVIEWED"]' "$(jq -c '. + [{"context":"govulncheck","state":"SUCCESS"}]' <<<"$GREEN")"
+rm "$FAKE_DIR/runs.json"
+run check o/r 7
+code "audit only as a commit status: owner merge" 4
 for p in '{"audit_checks":"x"}' '{"audit_checks":[1]}' '{"first_party_owners":"x"}' '{"human_floor":[null]}'; do
-  lock_pr "$GREEN" "$p"
+  lock_pr govulncheck "$p"
   code "policy shape $p: refused" 1
 done
+reset
+files '[{"filename":".github/workflows/ci.yml"},{"filename":"docs/a.md"}]'
+run check o/r 7
+code "a workflow edit: owner merge" 4
+has "workflow path named" "workflow path .github/workflows/ci.yml"
+files '[{"filename":".github/actions/setup/action.yml"}]'
+echo '{"land_allow":[".github/**"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "a composite action edit with land_allow .github/**: owner merge" 4
 
 reset
 files '[{"filename":"claude/hooks/push_guard_test.sh"}]'
@@ -623,101 +642,6 @@ code "a test file outside the allowlist: ready" 0
 files '[{"filename":"docs/x.md","previous_filename":"claude/hooks/x_test.sh"}]'
 run check o/r 7
 code "a test renamed out of a guard path: owner merge" 4
-
-MB=cccccccccccccccccccccccccccccccccccccccc
-PIN=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-WF="name: ci
-on:
-  push:
-permissions:
-  contents: read
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@$PIN
-      - run: make test"
-wf_with() { printf '%s' "${WF/      - run: make test/$1
-      - run: make test}"; }
-wfpr() {
-  local st=$1 head=$2 base=${3-$WF} patch adds dels
-  reset
-  mkdir -p "$FAKE_DIR/wf/$MB" "$FAKE_DIR/wf/$SHA"
-  printf '%s\n' "$head" > "$FAKE_DIR/wf/$SHA/ci.yml"
-  echo "$MB" > "$FAKE_DIR/mb"
-  [ "$st" = added ] && base=""
-  [ "$st" = added ] || printf '%s\n' "$base" > "$FAKE_DIR/wf/$MB/ci.yml"
-  if [ "$st" = added ]; then : > "$tmp/b"; else printf '%s\n' "$base" > "$tmp/b"; fi
-  patch=$(diff -U3 "$tmp/b" "$FAKE_DIR/wf/$SHA/ci.yml" | tail -n +3)
-  adds=$(printf '%s\n' "$patch" | grep -c '^+')
-  dels=$(printf '%s\n' "$patch" | grep -c '^-')
-  files "$(jq -n --arg p "$patch" --arg s "$st" --argjson a "$adds" --argjson d "$dels" '[{filename:".github/workflows/ci.yml",status:$s,additions:$a,deletions:$d,patch:$p}]')"
-}
-wf_case() {
-  wfpr modified "$2"
-  run check o/r 7
-  code "workflow $1" "$3"
-  if [ "$3" = 0 ]; then last "workflow $1: last line" "READY $SHA"; else has "workflow $1: named" "workflow .github/workflows/ci.yml"; fi
-}
-wf_case "cache step only" "$(wf_with "      - uses: actions/cache@$PIN")" 0
-wf_case "run step added" "$(wf_with "      - run: make lint")" 0
-wf_case "permissions value change" "${WF/contents: read/contents: write}" 4
-wf_case "secrets reference" "$(wf_with '      - run: echo ${{ secrets.TOKEN }}')" 4
-wf_case "runs-on change" "${WF/ubuntu-latest/macos-latest}" 4
-wf_case "pull_request_target trigger" "${WF/  push:/  pull_request_target:}" 4
-wf_case "unpinned action" "$(wf_with "      - uses: actions/setup-node@v4")" 4
-wf_case "third-party action" "$(wf_with "      - uses: evil/x@$PIN")" 4
-wf_case "anchor" "$(wf_with "      - run: &x make")" 4
-
-wfpr modified "$(wf_with "      - run: make lint")"
-files "$(jq '.[0].status = "renamed" | .[0].previous_filename = ".github/workflows/old.yml"' "$FAKE_DIR/files.json")"
-run check o/r 7
-code "renamed workflow: owner merge" 4
-wfpr modified "$(wf_with "      - run: make lint")"
-files "$(jq '.[0].status = "removed"' "$FAKE_DIR/files.json")"
-run check o/r 7
-code "removed workflow: owner merge" 4
-wfpr modified "$(wf_with "      - run: make lint")"
-files '[{"filename":"docs/a.md","previous_filename":".github/workflows/old.yml"}]'
-run check o/r 7
-code "workflow renamed out of the workflows folder: owner merge" 4
-wfpr added "name: new
-on:
-  push:"
-run check o/r 7
-code "a new workflow of added lines only: ready" 0
-wfpr added "name: new
-jobs:
-  a:
-    runs-on: x"
-run check o/r 7
-code "a new workflow with runs-on: owner merge" 4
-
-wfpr modified "$(wf_with "      - run: make lint")"
-files "$(jq 'del(.[0].patch)' "$FAKE_DIR/files.json")"
-run check o/r 7
-code "workflow with no patch: owner merge" 4
-wfpr modified "$(wf_with "      - run: make lint")"
-rm "$FAKE_DIR/wf/$MB/ci.yml"
-run check o/r 7
-code "unreadable base content: owner merge" 4
-has "unreadable base names the file" "workflow .github/workflows/ci.yml"
-wfpr modified "$(wf_with "      - run: make lint")"
-rm "$FAKE_DIR/wf/$SHA/ci.yml"
-run check o/r 7
-code "unreadable head content: owner merge" 4
-wfpr modified "$(wf_with "      - run: make lint")"
-touch "$FAKE_DIR/compare.fail"
-run check o/r 7
-code "compare failure: owner merge" 4
-wfpr modified "$(wf_with "      - run: make lint")"
-RC=0; OUT="$(LAND_PYTHON=no-such-python3 bash "$LAND" check o/r 7 2>&1)" || RC=$?
-code "python3 missing: owner merge" 4
-has "python3 missing is named" "workflow .github/workflows/ci.yml"
-wfpr modified "$(wf_with "      - run: make lint")"
-files "$(jq '. + [{"filename":"docs/a.md"}]' "$FAKE_DIR/files.json")"
-run check o/r 7
-code "workflow plus a doc: ready" 0
 
 OUT="$(tr -s '\n ' '  ' <"$REPO/claude/skills/land/SKILL.md")"
 skill_says() { grep -qE -- "$2" <<<"$OUT" && ok "$1" || bad "$1" "SKILL.md lacks /$2/"; }

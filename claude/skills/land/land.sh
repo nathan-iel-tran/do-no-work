@@ -4,8 +4,6 @@ set -uo pipefail
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 DNW_REPO=nathan-iel-tran/do-no-work
 FILES_API_CAP=3000
-CHECK="$(dirname "$SELF")/workflow-check.py"
-PYTHON=${LAND_PYTHON:-python3}
 
 LAND_ALLOW='claude/skills/*
 claude/agents/*
@@ -26,7 +24,7 @@ GUARD=$(words 'claude/hooks/* githooks/* git-hooks/* husky/* pre-commit-config.y
   github/workflows/review.yml codeowners github/rulesets/* github/settings.yml *gitleaks* *sandbox*')
 SENSITIVE=$(words 'auth/* *auth.* *auth_* *auth-* *-auth* *_auth* *oauth* *login* *secret* *credential*
   *password* *passwd* *token* *session* *jwt* *crypto* *encrypt* *keychain* *keyring* *apikey* *api-key*
-  *api_key* *admin-key* env env.* *.pem *.key *.p12 *id_rsa* *runner*compose* *compose*runner*
+  *api_key* *admin-key* env envrc env.* *.pem *.key *.p12 *id_rsa* *runner*compose* *compose*runner*
   *runner*setup* *setup*runner* *.plist launchd/* launchagents/* launchdaemons/* systemd/* *.service
   *.timer *.socket')
 
@@ -60,7 +58,6 @@ parse_policy() {
   POLICY_ALLOW=$(jq -r '(.land_allow // [])[] | sub("^/"; "")' <<<"$1") || return 1
   POLICY_FLOOR=$(jq -r '(.human_floor // [])[] | sub("^/"; "")' <<<"$1") || return 1
   POLICY_AUDIT=$(jq -c '.audit_checks // []' <<<"$1") || return 1
-  POLICY_FPO=$(jq -r '(.first_party_owners // []) | join(",")' <<<"$1") || return 1
   ALLOW=$(lower "$LAND_ALLOW
 $POLICY_ALLOW")
   GUARD_DEEP=$(deep "$GUARD
@@ -96,48 +93,31 @@ class_of() {
   local p n
   p=$(lower "$1")
   n=$(norm "$1")
+  local lock=0
   hit "/$n" "$GUARD_DEEP" && { echo guard; return; }
-  is_test "$p" && { echo test; return; }
+  case "${p##*/}" in uv.lock | package-lock.json | npm-shrinkwrap.json | yarn.lock | pnpm-lock.yaml | go.sum | cargo.lock | poetry.lock | gemfile.lock | composer.lock) lock=1 ;; esac
+  [ "$lock" = 1 ] || { is_test "$p" && { echo test; return; }; }
   hit "/$n" "$SENSITIVE_DEEP" && { echo sensitive; return; }
-  case "${p##*/}" in uv.lock | package-lock.json | npm-shrinkwrap.json | yarn.lock | pnpm-lock.yaml | go.sum | cargo.lock | poetry.lock | gemfile.lock | composer.lock) echo lockfile; return ;; esac
-  case "$p" in
-    .github/workflows/*.yml | .github/workflows/*.yaml) case "${p#.github/workflows/}" in */*) ;; *) echo workflow; return ;; esac ;;
-  esac
+  [ "$lock" = 1 ] && { echo lockfile; return; }
+  case "$p" in .github/workflows/* | .github/actions/*) echo workflow; return ;; esac
   hit "$p" "$ALLOW" && { echo allow; return; }
   echo other
 }
 
-audit_ok() {
-  jq -e --argjson names "$POLICY_AUDIT" '
-    [.statusCheckRollup[]? | {n:(.name // .context // ""), c:((.conclusion // .state // "") | ascii_upcase), s:((.status // "COMPLETED") | ascii_upcase)}
-      | select(.s == "COMPLETED" and .c == "SUCCESS")
-      | select(if ($names | length) > 0 then (.n | IN($names[])) else (.n | test("audit|vuln|osv|dependency-review"; "i")) end)] | length > 0' <<<"$1" >/dev/null && echo 1 || echo 0
+has_lockfile() {
+  local f
+  while IFS= read -r f; do
+    [ "$(class_of "$f")" = lockfile ] && return 0
+  done <<<"$1"
+  return 1
 }
 
-workflow_reason() {
-  local f=$1 d entry name mb out rc
-  entry=$(jq -c -s --arg f "$f" '[.[][] | select(.filename == $f)] | first // empty' <<<"$RAW") || entry=""
-  [ -n "$entry" ] || { echo "workflow $f: renamed or removed"; return; }
-  command -v "$PYTHON" >/dev/null 2>&1 || { echo "workflow $f: python3 missing"; return; }
-  d=$(mktemp -d) || { echo "workflow $f: no temp directory"; return; }
-  printf '%s\n' "$entry" > "$d/entry.json"
-  name=$(jq -rn --arg n "${f##*/}" '$n | @uri')
-  rc=0
-  if [ "$(jq -r '.status // ""' "$d/entry.json")" = modified ]; then
-    out=$(gh api "repos/$REPO/compare/$(jq -rn --arg r "$BASE_REF" '$r | @uri')...$HEAD_SHA" 2>/dev/null) &&
-      mb=$(jq -r '.merge_base_commit.sha // ""' <<<"$out") || mb=""
-    [[ "$mb" =~ ^[0-9a-f]{40}$ ]] || rc=1
-    [ "$rc" = 0 ] && { gh api "repos/$REPO/contents/.github/workflows/$name?ref=$mb" -H 'Accept: application/vnd.github.raw' >"$d/base" 2>/dev/null || rc=1; }
-  fi
-  [ "$rc" = 0 ] && { gh api "repos/$REPO/contents/.github/workflows/$name?ref=$HEAD_SHA" -H 'Accept: application/vnd.github.raw' >"$d/head" 2>/dev/null || rc=1; }
-  if [ "$rc" = 0 ]; then
-    out=$("$PYTHON" -I "$CHECK" "$d/entry.json" "$d/base" "$d/head" "${REPO%%/*}" "$POLICY_FPO" 2>&1) || rc=$?
-    [ -z "$out" ] || rc=1
-  else
-    out="merge base, base or head content unreadable"
-  fi
-  rm -rf "$d"
-  [ "$rc" = 0 ] || echo "workflow $f: $(join_lines "${out:-checker failed}")"
+audit_ok() {
+  local runs
+  [ "$POLICY_AUDIT" != "[]" ] || { echo 0; return; }
+  runs=$(gh api --paginate "repos/$REPO/commits/$1/check-runs" 2>/dev/null) || { echo 0; return; }
+  jq -s -e --argjson names "$POLICY_AUDIT" '
+    [.[].check_runs[]? | select(.app.slug == "github-actions" and .status == "completed" and .conclusion == "success" and (.name | IN($names[])))] | length > 0' <<<"$runs" >/dev/null 2>&1 && echo 1 || echo 0
 }
 
 owner_only_reasons() {
@@ -149,10 +129,9 @@ $POLICY_BRANCHES")" && echo "team-mechanic or owner-only branch $1"
     [ -n "$f" ] || continue
     c=$(class_of "$f")
     case "$c" in
-      guard | sensitive) echo "$c path $f" ;;
+      guard | sensitive | workflow) echo "$c path $f" ;;
       other) echo "not on the land allowlist: $f" ;;
-      lockfile) [ "$AUDIT_OK" = 1 ] || echo "lockfile $f without a successful audit check" ;;
-      workflow) workflow_reason "$f" ;;
+      lockfile) [ "$AUDIT_OK" = 1 ] || echo "lockfile $f without a successful audit check run from audit_checks" ;;
     esac
   done <<<"$2"
 }
@@ -224,7 +203,8 @@ cmd_check() {
   listed=$(jq -s '[.[][]] | length' <<<"$raw") || die "cannot count the files of $REPO#$PR"
   expected=$(jq -r '.changedFiles' <<<"$view")
   read_policy "$base" || { echo "REFUSED: cannot read .github/review-policy.json on $base"; exit 1; }
-  RAW=$raw HEAD_SHA=$sha BASE_REF=$base AUDIT_OK=$(audit_ok "$view")
+  AUDIT_OK=0
+  ! has_lockfile "$files" || AUDIT_OK=$(audit_ok "$sha")
 
   reasons=""
   [ "$state" = OPEN ] || reasons="PR is $state"

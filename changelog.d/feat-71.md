@@ -1,1 +1,1 @@
-land lands test files, lockfiles with a green audit check and workflow edits that pass a mechanical diff check, keeps guard and sensitive paths owner merge, and `claude-review` accepts the land policy keys.
+land lands test files and lockfiles with a named GitHub Actions audit check run, keeps guard, sensitive and workflow paths owner merge, and `claude-review` accepts the land policy keys.
