@@ -151,7 +151,7 @@ ok "second-analyze has no write permission, no pull-requests, no GH_TOKEN and no
 ok "second-analyze matrix comes from the plan's batches, fail-fast off, four at a time" bash -c 'grep -q "batch: \${{ fromJSON(needs.review.outputs.second_batches) }}" <<< "$1" && grep -q "fail-fast: false" <<< "$1" && grep -q "max-parallel: 4" <<< "$1" && grep -q "timeout-minutes: 20" <<< "$1"' _ "$SECOND_ANALYZE"
 ok "second-analyze starts by wiping the workspace" test "$(first_step_name second-analyze)" = "Wipe the workspace"
 ok "second-analyze loads the review scripts from tools-ref and the PR head, with no stored credential" bash -c 'grep -q "ref: \${{ inputs.tools-ref }}" <<< "$1" && grep -q "ref: \${{ github.event.pull_request.head.sha }}" <<< "$1" && [ "$(grep -c "uses: actions/checkout@" <<< "$1")" = 2 ] && [ "$(grep -c "persist-credentials: false" <<< "$1")" = 2 ]' _ "$SECOND_ANALYZE"
-ok "second-analyze step order: wipe, checkouts, settings removal, inputs, plan download, chunk ids, baked Claude Code, model, collect, upload" bash -c 'names=$(grep -E "^      - name:" <<< "$1" | sed "s/^      - name: //" | tr "\n" "|"); [ "$names" = "Wipe the workspace|Checkout PR head|Checkout trusted review tools|Remove project settings and memory files from the PR checkout|Save PR inputs|Download the second-check plan|Write the batch chunk ids|Find the runner'\''s baked Claude Code|Claude second check|Collect the second-check findings and execution facts|Upload the second-check batch findings|" ]' _ "$SECOND_ANALYZE"
+ok "second-analyze step order: wipe, checkouts, settings removal, inputs, plan download, chunk ids, model, collect, upload" bash -c 'names=$(grep -E "^      - name:" <<< "$1" | sed "s/^      - name: //" | tr "\n" "|"); [ "$names" = "Wipe the workspace|Checkout PR head|Checkout trusted review tools|Remove project settings and memory files from the PR checkout|Save PR inputs|Download the second-check plan|Write the batch chunk ids|Claude second check|Collect the second-check findings and execution facts|Upload the second-check batch findings|" ]' _ "$SECOND_ANALYZE"
 ok "second-analyze removes project settings exactly as analyze does" test "$(step second-analyze 'Remove project settings and memory files from the PR checkout')" = "$(step analyze 'Remove project settings and memory files from the PR checkout')"
 ok "second-analyze saves the PR inputs exactly as analyze does" test "$(step second-analyze 'Save PR inputs')" = "$(step analyze 'Save PR inputs')"
 ok "second-analyze downloads the plan by head SHA into the dir the wrapper reads" bash -c 'grep -q "name: claude-review-second-plan-\${{ github.event.pull_request.head.sha }}" <<< "$1" && grep -q "path: \${{ runner.temp }}/claude-review-second" <<< "$1"' _ "$(step second-analyze 'Download the second-check plan')"
@@ -193,17 +193,5 @@ ok "this repo's caller re-reviews when the PR is edited, so a retarget drops the
 ok "the caller template re-reviews when the PR is edited" grep -qE "types: \\[.*edited.*\\]" examples/claude-review-caller.yml
 ok "this repo's caller keeps the fork guard" grep -q "head.repo.full_name == github.repository" "$review_caller"
 ok "this repo's caller grants contents: read and pull-requests: write" bash -c 'grep -q "contents: read" "$1" && grep -q "pull-requests: write" "$1"' _ "$review_caller"
-
-SHA=$(grep -m1 -o 'anthropics/claude-code-action@[0-9a-f]\{40\}' "$WF" | cut -d@ -f2)
-for j in analyze second-analyze; do
-  BAKED=$(step "$j" "Find the runner's baked Claude Code")
-  ok "$j looks up the baked Claude Code with the trusted script" bash -c 'grep -qF "bash .claude-review-tools/scripts/claude-review-baked-claude.sh" <<< "$1"' _ "$BAKED"
-  ok "$j reads the version from the action directory of the SHA it runs" bash -c 'grep -qx "          ACTION_SHA: $2" <<< "$1" && grep -qF "ACTION_DIR=\"\$(dirname \"\$RUNNER_WORKSPACE\")/_actions/anthropics/claude-code-action/\$ACTION_SHA\"" <<< "$1"' _ "$BAKED" "$SHA"
-  ok "$j lookup step has id baked and no secret" bash -c 'grep -qx "        id: baked" <<< "$1" && ! grep -q "secrets\." <<< "$1"' _ "$BAKED"
-done
-ok "every claude-code-action step uses one SHA" test "$(grep -o 'anthropics/claude-code-action@[0-9a-f]*' "$WF" | sort -u | wc -l | tr -d ' ')" = 1
-ok "both Claude steps pass the baked path" test "$(grep -c 'path_to_claude_code_executable: \${{ steps.baked.outputs.path }}' "$WF")" = 2
-ok "analyze runs the lookup right before the Claude review" bash -c 'grep -E "^      - name:" <<< "$1" | grep -A1 "Find the runner" | tail -1 | grep -q "Claude review"' _ "$ANALYZE"
-ok "second-analyze runs the lookup right before the second check" bash -c 'grep -E "^      - name:" <<< "$1" | grep -A1 "Find the runner" | tail -1 | grep -q "Claude second check"' _ "$SECOND_ANALYZE"
 
 [ "$failures" -eq 0 ] && echo "all passed" || { echo "$failures failed"; exit 1; }

@@ -1006,7 +1006,7 @@ Computes the review outcome in code and applies `REVIEWED` or `needs-human`. The
 
 Points claude-code-action at a Claude Code build baked into a self-hosted runner image, so it skips its install.
 
-| When it runs | `analyze` and `second-analyze` jobs of the [`claude-review` workflow](config.md#claude-review), right before the Claude step |
+| When it runs | `analyze` and `second-analyze` jobs of the [`claude-review` workflow](config.md#claude-review), right before the Claude step (wired in chore-202 part 2) |
 |---|---|
 | **Disable** | Part of the workflow |
 | **Source** | [`scripts/claude-review-baked-claude.sh`](../scripts/claude-review-baked-claude.sh) |

@@ -5,7 +5,7 @@ chore-202. claude-code-action downloads and installs Claude Code (a 400 MB binar
 ## What Changes
 
 - New `scripts/claude-review-baked-claude.sh`: reads the Claude Code version the pinned action installs from the action's own downloaded source, and outputs `path=<BAKED_ROOT>/<version>/claude` only when the runner is linux-x64, that file exists and its sha256 equals the linux-x64 checksum in the release manifest for that version (the same check the official installer makes). Anything else outputs an empty path and the action installs as before. A checksum mismatch fails the step.
-- `claude-review.yml`: the `analyze` and `second-analyze` jobs run it before their Claude step and pass the output as `path_to_claude_code_executable`. Hosted runners (do-no-work's own reviews) have no baked build and keep installing.
+- Part 2, once part 1 is on `main` (the workflow runs the script from `tools-ref`, default `main`, so the script has to land first): `claude-review.yml`: the `analyze` and `second-analyze` jobs run it before their Claude step and pass the output as `path_to_claude_code_executable`. Hosted runners (do-no-work's own reviews) have no baked build and keep installing.
 
 ## Impact
 
