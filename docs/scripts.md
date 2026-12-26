@@ -50,6 +50,8 @@ Refuses:
 
 `safe-worktree-remove ../repo-task --branch` removes the worktree and deletes its branch. Needs `/proc` or `lsof` for the in-use check.
 
+`safe-worktree-remove --sweep [--dry-run] [<repo-path>]` clears a repo of finished worktrees. It prunes worktrees whose directory is gone, asks GitHub once for the merged PRs, and removes a linked worktree only when its branch has a merged PR whose head commit is the worktree's HEAD (same refusals as above, never `--force`; the local branch goes too). Detached HEADs, branches with no merged PR, open or closed PRs and worktrees with work added after the merge are kept. It prints `removed|would remove <path>` or `kept <path>: <reason>` per worktree, then `sweep: <n> removed, <n> kept, <n> pruned`. `--dry-run` changes nothing. Needs `gh` and `jq`; exits 1 when `gh` fails.
+
 </details>
 
 ### `repo-bootstrap`
