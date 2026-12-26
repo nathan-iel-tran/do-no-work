@@ -192,6 +192,12 @@ has "newer run failure red" "red: claude-review / first (failure)"
 hasnt "superseded row not named" "second-check"
 
 reset
+view '["REVIEWED"]' "[$(row lint '' CANCELLED 100),$(row other '' SUCCESS 200)]"
+run check o/r 7
+code "cancelled row with no workflow name: refused" 1
+has "no workflow name stays red" "red: lint (cancelled)"
+
+reset
 view '["REVIEWED"]' '[{"name":"claude-review / second-check","workflowName":"claude-review","status":"COMPLETED","conclusion":"CANCELLED","detailsUrl":"https://github.com/o/r/runs/5"},{"name":"x","workflowName":"claude-review","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/o/r/actions/runs/200/job/9"}]'
 run check o/r 7
 code "cancelled row without a run id: refused" 1
