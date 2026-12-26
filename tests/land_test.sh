@@ -518,6 +518,10 @@ RC=0; OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/classes.json" $paths
 code "classify: exit" 0
 [ "$OUT" = "$EXPECT_CLASSES" ] && ok "classify: every class" || bad "classify" "$(diff <(printf '%s\n' "$EXPECT_CLASSES") <(printf '%s\n' "$OUT"))"
 [ ! -s "$FAKE_DIR/calls" ] && ok "classify makes no gh call" || bad "classify makes no gh call" "$(cat "$FAKE_DIR/calls")"
+echo '{}' > "$tmp/emptypolicy.json"
+floor_paths=$(jq -r '.human_floor[] | gsub("\\*+"; "x")' "$REPO/scripts/claude-review-lib/default-policy.json")
+OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/emptypolicy.json" $floor_paths)"
+[ -z "$(printf '%s\n' "$OUT" | grep -v '^guard ')" ] && ok "every default human_floor path is a guard path" || bad "default human_floor is guard" "$OUT"
 echo '{"audit_checks":"x"}' > "$tmp/badpolicy.json"
 run classify "$tmp/badpolicy.json" a
 code "classify: a bad policy shape is refused" 2
