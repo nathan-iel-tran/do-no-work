@@ -205,7 +205,7 @@ team_config_load() {
 
 _TEAM_CFG_MERGE='
 $defaults * .
-| ., .roles,
+| tojson, (.roles | tojson),
   (to_entries[]
    | select((.key | test("^[a-z_]+$")) and (.value | type | IN("string", "number", "boolean")))
    | select(.value | tostring | test("[\n\t]") | not)

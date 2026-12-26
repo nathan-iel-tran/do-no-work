@@ -131,6 +131,12 @@ load_ok "$(patch '.memory_index = "a\tb"')"
 check "a value with a tab reads as jq prints it" eq "$(team_cfg .memory_index)" "$(printf 'a\tb')"
 load_ok "$(patch '.allow_topic = "x" | .concurrency = 2')"
 check "a reload replaces the cached values" eq "$(team_cfg .concurrency) $(team_cfg .allow_topic)" "2 x"
+for roles in '"{}"' '"x"' '[]'; do
+  write_cfg "$(patch ".roles = $roles")"
+  run team_config_load
+  check "roles $roles: rejected" eq "$RC" 2
+  check "roles $roles: says roles must be an object" has "$ERR" "roles must be an object"
+done
 load_ok "$MIN"
 
 echo "-- team_config_load: rejections"
