@@ -494,6 +494,15 @@ check "run_bounded kills a command that outlives its budget (rc 124)" has "$out"
 out="$(bash -c '. "$1"; SCRATCH="$2"; LOGF="$3"; rc=0; run_bounded 20 "$4" sh -c "echo hello; exit 4" || rc=$?; echo "rc=$rc"' _ "$T/bin/team-dispatch" "$T/tmp" "$T/helper.log" "$T/helper.out" 2>&1)"
 check "run_bounded returns the command's own status" has "$out" 'rc=4'
 check "run_bounded captures stdout" eq "$(cat "$T/helper.out")" hello
+no_proc() { ! pgrep -fx "sleep $1" >/dev/null; }
+out="$(bash -c '. "$1"; SCRATCH="$2"; LOGF="$3"; rc=0; run_bounded 4251 "$4" true || rc=$?; echo "rc=$rc"' _ "$T/bin/team-dispatch" "$T/tmp" "$T/helper.log" "$T/helper.out" 2>&1)"
+check "run_bounded returns 0 for a command inside its budget" has "$out" 'rc=0'
+check "run_bounded leaves no watcher sleep behind" wait_for no_proc 4251
+bash -c '. "$1"; SCRATCH="$2"; LOGF="$3"; for _ in $(seq 1 20); do run_bounded 4253 "$4" false || :; run_bounded 4253 "$4" /nonexistent/cmd || :; done' _ "$T/bin/team-dispatch" "$T/tmp" "$T/helper.log" "$T/helper.out" >/dev/null 2>&1
+check "run_bounded leaves no watcher sleep behind when the command fails at once" wait_for no_proc 4253
+out="$(bash -c '. "$1"; SCRATCH="$2"; LOGF="$3"; rc=0; run_bounded 1 "$4" sleep 4252 || rc=$?; echo "rc=$rc"' _ "$T/bin/team-dispatch" "$T/tmp" "$T/helper.log" "$T/helper.out" 2>&1)"
+check "run_bounded times out a command that outlives its budget" has "$out" 'rc=124'
+check "run_bounded kills the timed-out command" wait_for no_proc 4252
 
 echo
 # shellcheck disable=SC2154 # pass and fail are set by the sourced fixture

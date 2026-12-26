@@ -339,14 +339,20 @@ run_bounded() {
   perl -MPOSIX -e 'POSIX::setsid() != -1 or die "setsid: $!"; exec @ARGV or die "exec: $!"' -- "$@" >"$out" 2>>"$LOGF" </dev/null &
   pid=$!
   (
-    sleep "$secs"
+    stop=0
+    trap 'stop=1' TERM
+    sleep "$secs" &
+    nap=$!
+    trap 'kill "$nap" 2>/dev/null || :; exit 0' TERM
+    if [ "$stop" -eq 1 ]; then kill "$nap" 2>/dev/null || :; exit 0; fi
+    wait "$nap"
     : >"$flag"
     kill_tree "$pid"
     kill_group "$pid"
   ) >/dev/null 2>&1 &
   watcher=$!
   wait "$pid" || rc=$?
-  kill_tree "$watcher"
+  kill -TERM "$watcher" 2>/dev/null || :
   wait "$watcher" || :
   kill_group "$pid"
   if [ -e "$flag" ]; then return 124; fi
