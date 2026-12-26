@@ -19,10 +19,10 @@ lacks() { ! has "$@"; }
 before() { [ -n "$1" ] && [ -n "$2" ] && [ "$1" -lt "$2" ]; }
 
 job() { awk -v head="  $1:" '$0 == head { on = 1; next } on && /^  [a-z][a-z-]*:/ { exit } on' "$WF"; }
-steps_of() { job test | awk '/^      - / { if (n) printf "%s\036", cur; cur = ""; n = 1 } n { cur = cur $0 "\n" } END { if (n) printf "%s\036", cur }'; }
+steps_of() { job shard | awk '/^      - / { if (n) printf "%s\036", cur; cur = ""; n = 1 } n { cur = cur $0 "\n" } END { if (n) printf "%s\036", cur }'; }
 step_with() { steps_of | awk -v RS='\036' -v pat="$1" 'index($0, pat) { printf "%s", $0; exit }'; }
 step_index() { steps_of | awk -v RS='\036' -v pat="$1" 'index($0, pat) { print NR; exit }'; }
-setting() { job test | sed -n "s/^    $1: //p" | head -1; }
+setting() { job "${2:-shard}" | sed -n "s/^    $1: //p" | head -1; }
 expr_of() { sed -n 's/^.*[$]{{ \(.*\) }}.*$/\1/p' <<< "$1" | head -1; }
 
 EXPRESSION_INTERPRETER_PY='
@@ -49,6 +49,7 @@ cancelled = bool(contexts.pop("__cancelled", False))
 env = {k: Ctx(v) for k, v in contexts.items()}
 env["fromJSON"] = json.loads
 env["cancelled"] = lambda: cancelled
+env["always"] = lambda: True
 env["__builtins__"] = {}
 try:
     out = eval(sys.argv[1].replace("!cancelled()", "(not cancelled())").replace("&&", " and ").replace("||", " or "), env)
@@ -58,6 +59,15 @@ if out is NULL: out = ""
 print(",".join(out) if isinstance(out, list) else out)
 '
 evaluate() { python3 -I -c "$EXPRESSION_INTERPRETER_PY" "$1" "$2"; }
+
+ROWS="$(job shard | sed -n 's/^ *- { os: \([a-z-]*\), part: \([0-9]*\), parts: \([0-9]*\) }$/\1 \2 \3/p')"
+parts_of() { awk -v os="$1" '$1 == os { print $3; exit }' <<< "$ROWS"; }
+incomplete() { ! rows_complete "$@"; }
+rows_complete() {
+  awk -v os="$1" '
+    $1 == os { n++; if (P == "") P = $3; if ($3 != P || $2 != n) bad = 1 }
+    END { exit (bad || n == 0 || n != P) ? 1 : 0 }' <<< "$ROWS"
+}
 
 MINI='self-hosted,macOS,ARM64,mini'
 RUNS_ON="$(expr_of "$(setting runs-on)")"
@@ -85,7 +95,7 @@ jobs_value() {
 }
 
 echo "-- check names"
-NAME="$(setting name)"
+NAME="$(setting name test)"
 names=""
 for os in $(job test | sed -n 's/^        os: \[\(.*\)\]$/\1/p' | tr -d ','); do
   names="$names|$(sed "s/[\$]{{ matrix.os }}/$os/" <<< "$NAME")"
@@ -118,7 +128,7 @@ echo "-- the self-hosted label appears once"
 WF_DIR="$(dirname "$WF")"
 LABEL_LINES="$(grep -n 'self-hosted' "$WF_DIR"/*.yml | grep -v "runner\.environment == 'self-hosted'" | grep -v -e '--cache-key')"
 ok "exactly one workflow line names the self-hosted label" test "$(grep -c . <<< "$LABEL_LINES")" = 1
-ok "that line is the runs-on of the test job in ci.yml" has "^$WF_DIR/$(basename "$WF"):[0-9]+:    runs-on: " "$LABEL_LINES"
+ok "that line is the runs-on of the shard job in ci.yml" has "^$WF_DIR/$(basename "$WF"):[0-9]+:    runs-on: " "$LABEL_LINES"
 OTHER_RUNS_ON="$(for f in "$WF_DIR"/*.yml; do [ "$f" = "$WF" ] || grep -hE '^ +runs[-_]on: .+' "$f"; done | grep -vE "ubuntu-latest|fromJSON\(inputs\.runs-on\)")"
 ok "no other workflow sets a runs-on or runs_on that is not hosted or an input" test -z "$OTHER_RUNS_ON"
 CALLER_DEFAULT="$(awk '/^      runs-on:$/ { on = 1; next } on && /default:/ { print; exit }' "$WF_DIR/claude-review.yml")"
@@ -135,10 +145,56 @@ done
 ok "public-safety takes its base from the merge group, not the merge commit" has 'ref: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.event\.merge_group\.base_sha \|\| github\.sha \}\}' "$(job public-safety)"
 ok "no job is limited to pull_request events, so every check reports for a merge group" lacks "github.event_name == 'pull_request'" "$(job gitleaks; job public-safety; job windows)"
 
+echo "-- the tests run in parts"
+ok "the shard job has a matrix row for every OS the required checks name" test "$(awk '{ print $1 }' <<< "$ROWS" | sort -u | tr '\n' ' ')" = "macos-latest ubuntu-latest "
+ok "ubuntu-latest rows are parts 1 to n of the same n" rows_complete ubuntu-latest
+ok "macos-latest rows are parts 1 to n of the same n" rows_complete macos-latest
+ROWS_SAVED="$ROWS"
+ROWS="$(sed '$d' <<< "$ROWS_SAVED")"
+ok "a missing last row is caught" incomplete macos-latest
+ROWS="$(sed 's/^macos-latest 2 2$/macos-latest 2 3/' <<< "$ROWS_SAVED")"
+ok "a row whose n disagrees is caught" incomplete macos-latest
+ROWS="$(sed 's/^ubuntu-latest 2 2$/ubuntu-latest 1 2/' <<< "$ROWS_SAVED")"
+ok "a repeated part is caught" incomplete ubuntu-latest
+ROWS="$ROWS_SAVED"
+ok "no job is named like a required check except the aggregator" test "$(grep -c '^    name: test (' "$WF")" = 1
+ok "the shard job is not named test" lacks '^    name: test' "$(job shard)"
+ok "the shard job name carries the part" has '^    name: shard \(\$\{\{ matrix\.os \}\} \$\{\{ matrix\.part \}\}/\$\{\{ matrix\.parts \}\}\)$' "$(job shard)"
+CHECK_STEP="$(step_with 'name: Check the parts cover every suite')"
+ok "every shard checks that the parts cover every suite" has 'run-all\.sh --check-parts \$\{\{ matrix\.parts \}\}' "$CHECK_STEP"
+ok "that check comes before the tests" before "$(step_index 'name: Check the parts')" "$(step_index 'name: Tests')"
+ok "the Tests step runs only its part" has 'run-all\.sh --part "\$PART"' "$(step_with 'name: Tests')"
+ok "the Linux Tests step runs only its part" has 'setsid -w \./tests/run-all\.sh --part "\$PART" </dev/null' "$(step_with 'name: Tests without a terminal')"
+ok "PART is the matrix part over the part count (Tests)" has 'PART: \$\{\{ matrix\.part \}\}/\$\{\{ matrix\.parts \}\}' "$(step_with 'name: Tests')"
+ok "PART is the matrix part over the part count (Linux)" has 'PART: \$\{\{ matrix\.part \}\}/\$\{\{ matrix\.parts \}\}' "$(step_with 'name: Tests without a terminal')"
+AGG="$(job test)"
+AGG_IF="$(expr_of "$(setting if test)")"
+agg_runs() {
+  local outputs="${2:-}"
+  [ -n "$outputs" ] || outputs='{}'
+  evaluate "$AGG_IF" "{\"needs\":{\"dedupe\":{\"outputs\":$outputs}},\"__cancelled\":$1}"
+}
+ok "the required checks come from one job named test (<os>) over exactly the two OSes" test "$(sed -n 's/^        os: \[\(.*\)\]$/\1/p' <<< "$AGG")" = "ubuntu-latest, macos-latest"
+ok "test (<os>) needs the dedupe and shard jobs" has '^    needs: \[dedupe, shard\]$' "$AGG"
+ok "test (<os>) runs on a hosted Ubuntu runner" has '^    runs-on: ubuntu-latest$' "$AGG"
+ok "test (<os>) reads the result of the shard job" has 'SHARDS: \$\{\{ needs\.shard\.result \}\}' "$AGG"
+AGG_RUN="$(awk '/^        run: [|]$/ { on = 1; next } on && !/^          / { exit } on { sub(/^          /, ""); print }' <<< "$AGG")"
+agg_exit() { SHARDS="$1" bash -c "$AGG_RUN" > /dev/null 2>&1; echo $?; }
+ok "test (<os>) has a script to run" test -n "$AGG_RUN"
+ok "test (<os>) passes when every shard job succeeded" test "$(agg_exit success)" = 0
+for result in failure cancelled skipped ""; do
+  ok "test (<os>) fails when the shard result is '$result'" test "$(agg_exit "$result")" = 1
+done
+ok "test (<os>) still runs when a shard failed, so a red shard is a red check and never a skipped one" test "$(agg_runs false)" = True
+ok "test (<os>) runs in a cancelled run too, where it fails, so a cancelled run never leaves a skipped required check" test "$(agg_runs true)" = True
+ok "test (<os>) is skipped, as the shards are, on a push whose merge group already passed" test "$(agg_runs false '{"skip":"true"}')" = False
+ok "test (<os>) runs on a push whose dedupe said skip=false" test "$(agg_runs false '{"skip":"false"}')" = True
+ok "test (<os>) is not skipped by the default success() condition" lacks '^    if: success\(\)' "$AGG"
+
 echo "-- a push to main does not repeat the tests a merge group passed"
 DEDUPE="$(job dedupe)"
 DEDUPE_IF="$(sed -n 's/^    if: //p' <<< "$DEDUPE" | head -1)"
-TEST_IF="$(expr_of "$(setting if)")"
+TEST_IF="$(expr_of "$(setting if shard)")"
 dedupe_runs() { evaluate "$DEDUPE_IF" "{\"github\":{\"event_name\":\"$1\"}}"; }
 test_runs() {
   local cancelled=false
@@ -159,11 +215,11 @@ ok "the step that sets that output has the id dedupe" has '^        id: dedupe$'
 DEDUPE_CALL="$(grep 'scripts/ci-push-dedupe.sh ' <<< "$DEDUPE")"
 ok "dedupe is limited to 10 minutes, the only bound on a hung API request" test "$(sed -n 's/^    timeout-minutes: //p' <<< "$DEDUPE")" -le 10
 has_fixed() { grep -qF -- "$1" <<< "$2"; }
-CACHE_KEY_TEMPLATE="$(job test | sed -n 's/^ *key: \(dnw-drive-.*\)$/\1/p' | head -1)"
+CACHE_KEY_TEMPLATE="$(job shard | sed -n 's/^ *key: \(dnw-drive-.*\)$/\1/p' | head -1)"
 HASH_EXPR="$(grep -o '[$]{{ hashFiles([^}]*}}' <<< "$CACHE_KEY_TEMPLATE")"
 HASHED_FILE="$(sed "s/.*hashFiles('\([^']*\)').*/\1/" <<< "$HASH_EXPR")"
 cache_key_for() { sed -e "s/[$]{{ runner.os }}/$1/" -e "s/[$]{{ runner.arch }}/$2/" -e "s/[$]{{ runner.environment }}/$3/" -e 's/[$]{{ hashFiles([^}]*}}/$DRIVE_LOCK_HASH/' <<< "$CACHE_KEY_TEMPLATE"; }
-ok "the test job restores the drive runtime cache under a key hashed from one file" test -n "$HASHED_FILE" -a -n "$CACHE_KEY_TEMPLATE"
+ok "the shard job restores the drive runtime cache under a key hashed from one file" test -n "$HASHED_FILE" -a -n "$CACHE_KEY_TEMPLATE"
 ok "dedupe checks out its script and that file, and nothing else" test "$(sed -n '/sparse-checkout: |/,/sparse-checkout-cone-mode/p' <<< "$DEDUPE" | grep -c '^            ')" = 2
 ok "the checkout lists the file the cache key is hashed from" has_fixed "            $HASHED_FILE" "$DEDUPE"
 ok "the checkout lists the script" has_fixed "            scripts/ci-push-dedupe.sh" "$DEDUPE"
@@ -176,7 +232,7 @@ for os in $(job test | sed -n 's/^        os: \[\(.*\)\]$/\1/p' | tr -d ','); do
   ok "dedupe asks for the required check test ($os)" has "'test \\($os\\)'" "$DEDUPE_CALL"
 done
 ok "dedupe asks for exactly the required test checks and no other job" test "$(grep -o "'[^']*'" <<< "$DEDUPE_CALL" | tr '\n' '|')" = "'test (ubuntu-latest)'|'test (macos-latest)'|"
-ok "the test job needs dedupe" has '^    needs: dedupe$' "$(job test)"
+ok "the shard job needs dedupe" has '^    needs: dedupe$' "$(job shard)"
 ok "a push whose dedupe said skip=true skips the tests" test "$(test_runs push '{"skip":"true"}')" = False
 ok "a push whose dedupe said skip=false runs the tests" test "$(test_runs push '{"skip":"false"}')" = True
 ok "a push whose dedupe has no output (it failed) runs the tests" test "$(test_runs push '{}')" = True
@@ -224,9 +280,9 @@ ok "the Linux Tests step is before the changelog check" before "$(step_index 'na
 echo "-- steps do not depend on the event, except the one that picks the touched suites"
 SCOPE_STEP="$(step_with 'name: Pick the suites this pull request touches')"
 EVENT_READERS="$(steps_of | awk -v RS='\036' '/github\.event_name/ { n++ } END { print n + 0 }')"
-ok "exactly one step of the test job reads github.event_name, so a merge group on the Mini gets the same steps as a push" test "$EVENT_READERS" = 1
+ok "exactly one step of the shard job reads github.event_name, so a merge group on the Mini gets the same steps as a push" test "$EVENT_READERS" = 1
 ok "that step is the one that picks the touched suites" has 'github\.event_name' "$SCOPE_STEP"
-ok "the Mini runs 6 suites at once for a merge group too" test "$(jobs_value macos-latest self-hosted)" = "6"
+ok "the Mini runs 5 suites at once for a merge group too" test "$(jobs_value macos-latest self-hosted)" = "5"
 
 echo "-- the macOS leg of a pull request runs the touched suites"
 WORKT="$(mktemp -d)"
@@ -242,7 +298,7 @@ tests_args() {
   mkdir -p "$WORKT/run/tests"
   printf '#!/bin/bash\nfor a in "$@"; do printf "[%%s]" "$a"; done\n' > "$WORKT/run/tests/run-all.sh"
   chmod +x "$WORKT/run/tests/run-all.sh"
-  (cd "$WORKT/run" && SUITES="$1" bash -c "$TESTS_RUN")
+  (cd "$WORKT/run" && SUITES="$1" PART=1/2 bash -c "$TESTS_RUN")
 }
 ok "the test job has a step that picks the suites" test -n "$SCOPE_STEP"
 ok "that step has the id scope, which the Tests step reads" has '^        id: scope$' "$SCOPE_STEP"
@@ -260,10 +316,10 @@ ok "the checkout is two commits deep, so the first parent of the merge commit is
 ok "the Tests step gets the suites through an environment variable" has 'SUITES: \$\{\{ steps\.scope\.outputs\.suites \}\}' "$TESTS_STEP"
 ok "no expression sits inside the script text of the Tests step" lacks '\$\{\{' "$TESTS_RUN"
 ok "no expression sits inside the script text of the step that picks the suites" lacks '\$\{\{' "$SCOPE_RUN"
-ok "with no list (not a pull request) the Tests step runs the whole suite" test "$(tests_args '')" = ""
-ok "with the list full the Tests step runs the whole suite" test "$(tests_args full)" = ""
-ok "with a list the Tests step passes it to --only as one argument" test "$(tests_args 'a_test.sh,b_test.sh')" = "[--only][a_test.sh,b_test.sh]"
-ok "a list with shell syntax in it stays one argument" test "$(tests_args 'a b;$(id)')" = '[--only][a b;$(id)]'
+ok "with no list (not a pull request) the Tests step runs its whole part" test "$(tests_args '')" = "[--part][1/2]"
+ok "with the list full the Tests step runs its whole part" test "$(tests_args full)" = "[--part][1/2]"
+ok "with a list the Tests step passes it to --only as one argument" test "$(tests_args 'a_test.sh,b_test.sh')" = "[--only][a_test.sh,b_test.sh][--part][1/2]"
+ok "a list with shell syntax in it stays one argument" test "$(tests_args 'a b;$(id)')" = '[--only][a b;$(id)][--part][1/2]'
 ok "the step that picks the suites is before the Tests step that reads its output" before "$(step_index 'name: Pick the suites this pull request touches')" "$(step_index 'name: Tests')"
 ok "the step that picks the suites is after the checkout" before "$(step_index 'actions/checkout')" "$(step_index 'name: Pick the suites this pull request touches')"
 tgit() { git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
@@ -327,7 +383,8 @@ ok "the test job has no other job-level condition" test "$(job test | grep -c '^
 echo "-- JOBS"
 ok "Ubuntu leaves JOBS to the core count" test "$(jobs_value ubuntu-latest github-hosted)" = ""
 ok "hosted macOS runs 4 suites at once (3 cores)" test "$(jobs_value macos-latest github-hosted)" = "4"
-ok "the Mini runs 6 suites at once (10 cores shared with the owner's services)" test "$(jobs_value macos-latest self-hosted)" = "6"
+ok "the Mini runs 5 suites at once per part" test "$(jobs_value macos-latest self-hosted)" = "5"
+ok "the macOS parts that run at once together use the Mini's 10 cores once" test "$(( $(jobs_value macos-latest self-hosted) * $(parts_of macos-latest) ))" -le 10
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures check(s) failed"

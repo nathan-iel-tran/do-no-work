@@ -38,14 +38,18 @@ jobs:
           DRIVE_LOCK_HASH: ${{ hashFiles('drive/package-lock.json') }}
         run: scripts/ci-push-dedupe.sh --cache-ref "$GITHUB_REF" --cache-key "dnw-drive-Linux-X64-github-hosted-$DRIVE_LOCK_HASH" --cache-key "dnw-drive-macOS-ARM64-self-hosted-$DRIVE_LOCK_HASH" "$GITHUB_REPOSITORY" "$GITHUB_SHA" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'
 
-  test:
-    name: test (${{ matrix.os }})
+  shard:
+    name: shard (${{ matrix.os }} ${{ matrix.part }}/${{ matrix.parts }})
     needs: dedupe
     if: ${{ !cancelled() && needs.dedupe.outputs.skip != 'true' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - { os: ubuntu-latest, part: 1, parts: 2 }
+          - { os: ubuntu-latest, part: 2, parts: 2 }
+          - { os: macos-latest, part: 1, parts: 2 }
+          - { os: macos-latest, part: 2, parts: 2 }
     runs-on: ${{ matrix.os == 'macos-latest' && (github.event_name == 'push' || github.event_name == 'merge_group' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User')) && fromJSON('["self-hosted","macOS","ARM64","mini"]') || matrix.os }}
     timeout-minutes: 30
     steps:
@@ -66,6 +70,8 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Shell syntax
         run: for f in install.sh tests/*.sh bin/* claude/hooks/*.sh; do head -1 "$f" | grep -q bash && bash -n "$f"; done
+      - name: Check the parts cover every suite
+        run: ./tests/run-all.sh --check-parts ${{ matrix.parts }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -93,25 +99,47 @@ jobs:
         if: runner.os != 'Linux'
         run: |
           if [ -n "$SUITES" ] && [ "$SUITES" != full ]; then
-            ./tests/run-all.sh --only "$SUITES"
+            ./tests/run-all.sh --only "$SUITES" --part "$PART"
           else
-            ./tests/run-all.sh
+            ./tests/run-all.sh --part "$PART"
           fi
         env:
-          JOBS: ${{ runner.environment == 'self-hosted' && '6' || matrix.os == 'macos-latest' && '4' || '' }}
+          PART: ${{ matrix.part }}/${{ matrix.parts }}
+          JOBS: ${{ runner.environment == 'self-hosted' && '5' || matrix.os == 'macos-latest' && '4' || '' }}
           SUITES: ${{ steps.scope.outputs.suites }}
       - name: Tests without a terminal
         if: runner.os == 'Linux'
+        env:
+          PART: ${{ matrix.part }}/${{ matrix.parts }}
         run: |
           real="$(mktemp -d /tmp/dnw-ci.XXXXXX)"
           ln -s "$real" "$real.link"
-          TMPDIR="$real.link/" setsid -w ./tests/run-all.sh </dev/null
+          TMPDIR="$real.link/" setsid -w ./tests/run-all.sh --part "$PART" </dev/null
       - name: Changelog fragments
         run: ./scripts/changelog.sh check
       - name: Remove the job temp directory
         if: always() && runner.environment == 'self-hosted'
         run: |
           if [ -n "${DNW_JOB_TMP:-}" ]; then rm -rf "$DNW_JOB_TMP"; fi
+
+  test:
+    name: test (${{ matrix.os }})
+    needs: [dedupe, shard]
+    if: ${{ always() && needs.dedupe.outputs.skip != 'true' }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every shard passed
+        env:
+          SHARDS: ${{ needs.shard.result }}
+        run: |
+          if [ "$SHARDS" != success ]; then
+            echo "::error::the shard jobs ended $SHARDS; the failing one is named in the check list as shard (<os> <part>/<parts>)"
+            exit 1
+          fi
 
   public-safety:
     runs-on: ubuntu-latest
