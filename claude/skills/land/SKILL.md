@@ -50,9 +50,13 @@ needs an independent reviewer PASS on this exact head.
   the last reviewed head, the delta since that head (`git diff <last>..<head>`) in a file, the full
   diff file for context and each earlier finding verbatim with its fix commit. The card's
   `Re-review` section then reads the delta and still blocks on a high finding outside it.
+- A re-review PASS clears that round only and is never passed to `land.sh check --verdict`. Before
+  the merge, spawn one more fresh reviewer for a full-diff review of the final head, with no
+  Re-review inputs (no last reviewed head, delta or earlier findings). Only that verdict is the merge
+  verdict.
 - Save its report verbatim to a file in the scratchpad. You never write or edit a verdict.
 - A file the user or a hand-back already gave you counts only if its `Reviewed head:` line is the
-  current head; `land.sh` checks that.
+  current head and it is a full-diff review; `land.sh` checks the head.
 - BLOCK: stop and report the findings. Do not fix and land in the same run unless the user asked.
 
 Then run the check again with the verdict:
