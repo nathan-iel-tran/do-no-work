@@ -5,7 +5,7 @@ A PR body also goes stale after later pushes: CI's review blocked a PR on 24 Dec
 
 ## What Changes
 - The `implementer` card caps a PR at three BLOCK verdicts in total, before and after the push together, whatever the findings. At the third it starts no fourth round, does not push that head and hands back early with `Blocked: review cap` and each open finding. The same class of finding in two rounds means the approach is wrong and is reported in `Blocked`.
-- A delta that changes only prose (docs, a changelog fragment, OpenSpec text, comments) takes no new round: it is pushed and named under `Open`.
+- A delta that after a pass changes only prose (docs, a changelog fragment, OpenSpec text) takes no new round: it is pushed and named under `Open`.
 - Before each later push, when the Proof counts or anything else the PR body states has changed, the implementer regenerates Proof with `pr-proof` on the local head, updates the body with `gh pr edit --body-file`, then pushes.
 
 ## Impact
