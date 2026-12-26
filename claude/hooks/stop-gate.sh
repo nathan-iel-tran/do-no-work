@@ -137,7 +137,7 @@ baseline_path() {
 
 baseline_dir() {
   local dir
-  dir=$(dirname "$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty')")
+  dir=$(dirname "$FILE_PATH")
   while [ "$dir" != / ] && [ "$dir" != . ] && [ ! -d "$dir" ]; do dir=$(dirname "$dir"); done
   [ -d "$dir" ] && [ "$dir" != . ] && { printf '%s' "$dir"; return; }
   printf '%s' "$CWD"
@@ -156,9 +156,18 @@ record_baseline() {
 }
 
 INPUT=$(cat)
-CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty')
-ACTIVE=$(printf '%s' "$INPUT" | jq -r '.stop_hook_active // false')
-SESSION=$(printf '%s' "$INPUT" | jq -r '.session_id // "none"' | tr -c 'A-Za-z0-9_-' '_')
+if [ "${1:-}" = --baseline ]; then
+  { read -r SESSION; read -r CWD; read -r FILE_PATH; } < <(
+    printf '%s' "$INPUT" | jq -r '(.session_id // "none"), (.cwd // ""), (.tool_input.file_path // "")' 2>/dev/null
+  )
+  SESSION=$(printf '%s\n' "${SESSION:-}" | tr -c 'A-Za-z0-9_-' '_')
+  CWD=${CWD:-}
+  FILE_PATH=${FILE_PATH:-}
+else
+  CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty')
+  ACTIVE=$(printf '%s' "$INPUT" | jq -r '.stop_hook_active // false')
+  SESSION=$(printf '%s' "$INPUT" | jq -r '.session_id // "none"' | tr -c 'A-Za-z0-9_-' '_')
+fi
 
 STATE="${TMPDIR:-/tmp}/claude-stop-gate-$SESSION"
 ACC="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}/claude-$(id -u)}/claude-edited-$SESSION"

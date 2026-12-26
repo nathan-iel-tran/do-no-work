@@ -67,6 +67,22 @@ baseline "$tmp/plain" "$tmp/other/sub/dir/new.go"
 echo y > "$tmp/other/b.txt"
 [ "$(gate2 "$tmp/other")" = block ] && pass "edit after file_path baseline runs the check" || bad "edit after baseline skipped"
 
+jqshim="$tmp/jqshim"; mkdir -p "$jqshim"
+printf '#!/bin/bash\necho call >> "%s"\nexec "%s" "$@"\n' "$tmp/jq.log" "$(command -v jq)" > "$jqshim/jq"
+chmod +x "$jqshim/jq"
+: > "$tmp/jq.log"
+jq -n --arg d "$tmp/mine" '{cwd:$d,session_id:"s2",tool_input:{command:"git status"}}' |
+  PATH="$jqshim:$PATH" bash "$HOOKS/stop-gate.sh" --baseline 2>/dev/null
+calls=$(grep -c . "$tmp/jq.log" || true)
+[ "$calls" = 1 ] && pass "baseline parses its input with one jq" || bad "baseline ran jq $calls times, want 1"
+git init -q "$tmp/odd"
+git -C "$tmp/odd" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+echo user-edit > "$tmp/odd/TODO.md"
+jq -n --arg d "$tmp/odd" '{cwd:$d,session_id:"a b/c.d",tool_input:{command:"git status"}}' | bash "$HOOKS/stop-gate.sh" --baseline 2>/dev/null
+got=$(jq -n --arg d "$tmp/odd" '{cwd:$d,session_id:"a b/c.d",stop_hook_active:false}' |
+  CLAUDE_STOP_GATE_CMD="echo ran; false" bash "$HOOKS/stop-gate.sh" 2>/dev/null | jq -r '.decision // empty')
+[ -z "$got" ] && pass "baseline and stop agree on a session id with odd characters" || bad "odd session id: stop ran the check ($got)"
+
 mkdir -p "$tmp/dirty/.claude"
 echo "echo filecmd; false" > "$tmp/dirty/.claude/stop-gate"
 got="$(gate "$tmp/dirty" false | jq -r '.decision // empty')"
