@@ -67,6 +67,80 @@ baseline "$tmp/plain" "$tmp/other/sub/dir/new.go"
 echo y > "$tmp/other/b.txt"
 [ "$(gate2 "$tmp/other")" = block ] && pass "edit after file_path baseline runs the check" || bad "edit after baseline skipped"
 
+jqshim="$tmp/jqshim"; mkdir -p "$jqshim"
+printf '#!/bin/bash\necho call >> "%s"\nexec "%s" "$@"\n' "$tmp/jq.log" "$(command -v jq)" > "$jqshim/jq"
+chmod +x "$jqshim/jq"
+: > "$tmp/jq.log"
+jq -n --arg d "$tmp/mine" '{cwd:$d,session_id:"s2",tool_input:{command:"git status"}}' |
+  PATH="$jqshim:$PATH" bash "$HOOKS/stop-gate.sh" --baseline 2>/dev/null
+calls=$(grep -c . "$tmp/jq.log" || true)
+[ "$calls" = 1 ] && pass "baseline parses its input with one jq" || bad "baseline ran jq $calls times, want 1"
+git init -q "$tmp/odd"
+git -C "$tmp/odd" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+echo user-edit > "$tmp/odd/TODO.md"
+jq -n --arg d "$tmp/odd" '{cwd:$d,session_id:"a b/c.d",tool_input:{command:"git status"}}' | bash "$HOOKS/stop-gate.sh" --baseline 2>/dev/null
+got=$(jq -n --arg d "$tmp/odd" '{cwd:$d,session_id:"a b/c.d",stop_hook_active:false}' |
+  CLAUDE_STOP_GATE_CMD="echo ran; false" bash "$HOOKS/stop-gate.sh" 2>/dev/null | jq -r '.decision // empty')
+[ -z "$got" ] && pass "baseline and stop agree on a session id with odd characters" || bad "odd session id: stop ran the check ($got)"
+mkdir -p "$tmp/sp/repo "
+git init -q "$tmp/sp/repo "
+git -C "$tmp/sp/repo " -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+echo user-edit > "$tmp/sp/repo /TODO.md"
+jq -n --arg d "$tmp/sp/repo " '{cwd:$d,session_id:" pad ",tool_input:{command:"git status"}}' | bash "$HOOKS/stop-gate.sh" --baseline 2>/dev/null
+got=$(jq -n --arg d "$tmp/sp/repo " '{cwd:$d,session_id:" pad ",stop_hook_active:false}' |
+  CLAUDE_STOP_GATE_CMD="echo ran; false" bash "$HOOKS/stop-gate.sh" 2>/dev/null | jq -r '.decision // empty')
+[ -z "$got" ] && pass "baseline keeps leading and trailing spaces in session id and cwd" || bad "padded session id or cwd: stop ran the check ($got)"
+
+n=0
+agree() {
+  local name="$1" repo="$2" filter="$3" input sid got
+  n=$((n + 1))
+  input=$(jq -nc --arg r "$repo" --arg p "$tmp/plain" --arg n "$n" "$filter")
+  printf '%s' "$input" | bash "$HOOKS/stop-gate.sh" --baseline 2>/dev/null
+  got=$(printf '%s' "$input" | jq -c --arg r "$repo" '{session_id, cwd:$r, stop_hook_active:false}' |
+    CLAUDE_STOP_GATE_CMD="echo ran; false" bash "$HOOKS/stop-gate.sh" 2>/dev/null | jq -r '.decision // empty')
+  [ -z "$got" ] && pass "baseline and stop agree: $name" || bad "baseline and stop disagree: $name (stop ran the check: $got)"
+}
+mkrepo() {
+  mkdir -p "$1"
+  git init -q "$1"
+  git -C "$1" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
+  echo user-edit > "$1/TODO.md"
+}
+r="$tmp/a1/repo"; mkrepo "$r"
+agree "newline inside session id" "$r" '{session_id:("a\nb" + $n), cwd:$r, tool_input:{command:"ls"}}'
+r="$tmp/a2/nl
+repo"; mkrepo "$r"
+agree "newline inside cwd, file_path set" "$r" '{session_id:("s" + $n), cwd:$r, tool_input:{file_path:($r + "/TODO.md")}}'
+r="$tmp/a3/repo"; mkrepo "$r"
+agree "trailing newline in cwd, file_path in another repo" "$r" '{session_id:("s" + $n), cwd:($p + "\n"), tool_input:{file_path:($r + "/x.txt")}}'
+r="$tmp/a4/repo"; mkrepo "$r"
+agree "trailing newline in cwd only" "$r" '{session_id:("s" + $n), cwd:($r + "\n\n"), tool_input:{command:"ls"}}'
+r="$tmp/a5/repo"; mkrepo "$r"
+agree "numeric file_path" "$r" '{session_id:("s" + $n), cwd:$r, tool_input:{file_path:5}}'
+r="$tmp/a6/repo"; mkrepo "$r"
+agree "object file_path" "$r" '{session_id:("s" + $n), cwd:$r, tool_input:{file_path:{a:"/tmp"}}}'
+r="$tmp/a7/repo"; mkrepo "$r"
+agree "string tool_input" "$r" '{session_id:("s" + $n), cwd:$r, tool_input:"x"}'
+r="$tmp/a8/t	ab"; mkrepo "$r"
+agree "tabs in session id and cwd" "$r" '{session_id:("a\tb" + $n), cwd:$r, tool_input:{command:"ls"}}'
+r="$tmp/a9/répo ✓"; mkrepo "$r"
+agree "unicode session id and cwd" "$r" '{session_id:("sé✓" + $n), cwd:$r, tool_input:{command:"ls"}}'
+r="$tmp/a10/repo"; mkrepo "$r"
+agree "empty session id" "$r" '{session_id:"", cwd:$r, tool_input:{command:"ls"}}'
+r="$tmp/a11/repo"; mkrepo "$r"
+agree "missing session id" "$r" '{cwd:$r, tool_input:{command:"ls"}}'
+r="$tmp/a12/repo"; mkrepo "$r"
+agree "missing cwd, file_path set" "$r" '{session_id:("s" + $n), tool_input:{file_path:($r + "/TODO.md")}}'
+r="$tmp/a13/repo"; mkrepo "$r"
+agree "empty cwd and file_path in repo" "$r" '{session_id:("s" + $n), cwd:"", tool_input:{file_path:($r + "/new/dir/f.go")}}'
+r="$tmp/a14/repo"; mkrepo "$r"
+agree "NUL inside session id" "$r" '{session_id:("a\u0000b" + $n), cwd:$r, tool_input:{command:"ls"}}'
+r="$tmp/a15/repo"; mkrepo "$r"
+agree "numeric session id" "$r" '{session_id:($n | tonumber), cwd:$r, tool_input:{command:"ls"}}'
+r="$tmp/a16/repo"; mkrepo "$r"
+agree "newline in file_path" "$r" '{session_id:("s" + $n), cwd:$p, tool_input:{file_path:($r + "/a\nb.txt")}}'
+
 mkdir -p "$tmp/dirty/.claude"
 echo "echo filecmd; false" > "$tmp/dirty/.claude/stop-gate"
 got="$(gate "$tmp/dirty" false | jq -r '.decision // empty')"
