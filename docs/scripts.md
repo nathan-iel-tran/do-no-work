@@ -1163,7 +1163,7 @@ Each PR adds `changelog.d/<type-N>.md` holding one line, with no ID. Types: `fea
 
 | Subcommand | Does |
 |---|---|
-| `next <type>` | Prints the next free ID: `scripts/changelog.sh next docs` prints `docs-3` |
+| `next <type>` | Prints the next free ID: `scripts/changelog.sh next docs` prints `docs-3`; it also counts fragments in sibling worktrees and IDs that start a local or `origin` branch name, so a branch named `<id>-<slug>` reserves the ID |
 | `check` | Validates names, one-line content, duplicates, and IDs already in the changelog |
 | `compile [--version vX.Y.Z]` | Folds fragments into `CHANGELOG.md` and removes them; `--version v1.0.0` adds a `## v1.0.0 - <date>` block |
 
