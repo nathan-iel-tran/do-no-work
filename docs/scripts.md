@@ -1002,6 +1002,26 @@ Computes the review outcome in code and applies `REVIEWED` or `needs-human`. The
 
 </details>
 
+### `claude-review-baked-claude.sh`
+
+Points claude-code-action at a Claude Code build baked into a self-hosted runner image, so it skips its install.
+
+| When it runs | `analyze` and `second-analyze` jobs of the [`claude-review` workflow](config.md#claude-review), right before the Claude step (wired in chore-202 part 2) |
+|---|---|
+| **Disable** | Part of the workflow |
+| **Source** | [`scripts/claude-review-baked-claude.sh`](../scripts/claude-review-baked-claude.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Reads the version the action installs from its own downloaded source (`ACTION_DIR/src/entrypoints/run.ts`) and looks for `<BAKED_ROOT>/<version>/claude` (default `/opt/claude-code`).
+- Prints `path=<binary>` to `GITHUB_OUTPUT` only on linux-x64 when that file's sha256 equals the `linux-x64` checksum in the version's release manifest; the workflow passes it as `path_to_claude_code_executable`.
+- Prints `path=` (the action installs as before) when the runner is not linux-x64, the action source or version is missing, no build exists for that version, or the manifest cannot be fetched or read. A checksum mismatch exits 1.
+- Env: `ACTION_DIR`, `BAKED_ROOT`, `CLAUDE_RELEASES_URL`.
+- Test: `tests/claude_review_baked_claude_test.sh`.
+
+</details>
+
 ### `claude-review-inputs.sh`
 
 Writes the PR title, body and commit messages to fenced files the reviewer reads as untrusted data.
@@ -1163,7 +1183,7 @@ Each PR adds `changelog.d/<type-N>.md` holding one line, with no ID. Types: `fea
 
 | Subcommand | Does |
 |---|---|
-| `next <type>` | Prints the next free ID: `scripts/changelog.sh next docs` prints `docs-3` |
+| `next <type>` | Prints the next free ID: `scripts/changelog.sh next docs` prints `docs-3`; it also counts fragments in sibling worktrees and IDs that start a local or `origin` branch name, so a branch named `<id>-<slug>` reserves the ID |
 | `check` | Validates names, one-line content, duplicates, and IDs already in the changelog |
 | `compile [--version vX.Y.Z]` | Folds fragments into `CHANGELOG.md` and removes them; `--version v1.0.0` adds a `## v1.0.0 - <date>` block |
 

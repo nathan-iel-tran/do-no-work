@@ -46,8 +46,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, part: 1, parts: 2 }
-          - { os: ubuntu-latest, part: 2, parts: 2 }
+          - { os: ubuntu-latest, part: 1, parts: 3 }
+          - { os: ubuntu-latest, part: 2, parts: 3 }
+          - { os: ubuntu-latest, part: 3, parts: 3 }
           - { os: macos-latest, part: 1, parts: 2 }
           - { os: macos-latest, part: 2, parts: 2 }
     runs-on: ${{ matrix.os == 'macos-latest' && (github.event_name == 'push' || github.event_name == 'merge_group' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User')) && fromJSON('["self-hosted","macOS","ARM64","mini"]') || matrix.os }}

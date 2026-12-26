@@ -1,1 +1,1 @@
-Cut the team roles test from about 170 s to about 40 s by checking most proof-gate cases against proof_has_image directly instead of through two dispatch ticks each.
+New `scripts/claude-review-baked-claude.sh` finds a Claude Code build baked into a self-hosted runner image when it matches the pinned claude-code-action's version and the release manifest checksum; claude-review wires it in next, so those review steps skip the install (median 16.4 s on self-hosted Linux runners).

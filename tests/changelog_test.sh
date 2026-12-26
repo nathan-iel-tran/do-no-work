@@ -68,4 +68,78 @@ check "dated heading created" 'grep -qE "^## v1\.2\.3 - [0-9]{1,2} [A-Z][a-z]{2}
 check "fragment under version heading" '[ "$(grep -A1 "^## v1.2.3" CHANGELOG.md | tail -1)" = "- feat-20: new thing" ]'
 check "Unreleased kept above" '[ "$(grep -n "^## Unreleased" CHANGELOG.md | cut -d: -f1)" -lt "$(grep -n "^## v1.2.3" CHANGELOG.md | cut -d: -f1)" ]'
 
+echo "-- next across worktrees and branches"
+mkrepo() {
+  mkdir -p "$1" && git -C "$1" init -q . && git -C "$1" config user.email t@example.invalid && git -C "$1" config user.name t
+  mkdir -p "$1/changelog.d" && echo readme > "$1/changelog.d/README.md"
+  git -C "$1" add -A && git -C "$1" commit -qm init
+}
+nx() { (cd "$1" && "$CL" next "$2"); }
+
+R="$TMP/r1"
+mkrepo "$R"
+git -C "$R" worktree add -q -b side-a "$TMP/r1-a"
+git -C "$R" worktree add -q -b side-b "$TMP/r1-b"
+check "no fragments or ID branches: fix-1" '[ "$(nx "$R" fix)" = fix-1 ]'
+echo "x" > "$TMP/r1-a/changelog.d/fix-5.md"
+check "uncommitted sibling fragment counts" '[ "$(nx "$TMP/r1-b" fix)" = fix-6 ]'
+check "main worktree sees sibling fragment" '[ "$(nx "$R" fix)" = fix-6 ]'
+git -C "$TMP/r1-a" add -A && git -C "$TMP/r1-a" commit -qm frag
+git -C "$TMP/r1-a" mv changelog.d/fix-5.md changelog.d/fix-7.md
+git -C "$TMP/r1-a" commit -qm bump
+check "committed sibling fragment counts" '[ "$(nx "$TMP/r1-b" fix)" = fix-8 ]'
+check "sibling fragment does not leak into other types" '[ "$(nx "$TMP/r1-b" feat)" = feat-1 ]'
+
+R="$TMP/r2"
+mkrepo "$R"
+git -C "$R" branch fix-9-something
+check "local branch reserves ID" '[ "$(nx "$R" fix)" = fix-10 ]'
+git -C "$R" update-ref refs/remotes/origin/chore-12-x HEAD
+check "remote-tracking branch reserves ID" '[ "$(nx "$R" chore)" = chore-13 ]'
+git -C "$R" branch feat-40-x
+check "other type branch does not move fix" '[ "$(nx "$R" fix)" = fix-10 ]'
+check "branch reserves its own type" '[ "$(nx "$R" feat)" = feat-41 ]'
+git -C "$R" branch fix-30
+check "branch that is only the ID reserves it" '[ "$(nx "$R" fix)" = fix-31 ]'
+git -C "$R" update-ref refs/remotes/other/docs-50-x HEAD
+check "non-origin remote reserves nothing" '[ "$(nx "$R" docs)" = docs-1 ]'
+
+R="$TMP/r3"
+mkrepo "$R"
+git -C "$R" branch fix-9x
+git -C "$R" branch prefix-fix-9
+git -C "$R" branch hotfix-9-a
+git -C "$R" branch feature/fix-9
+check "look-alike branch names reserve nothing" '[ "$(nx "$R" fix)" = fix-1 ]'
+
+R="$TMP/r4"
+mkrepo "$R"
+git -C "$R" worktree add -q -b gone "$TMP/r4-gone"
+echo x > "$TMP/r4-gone/changelog.d/fix-4.md"
+mv "$TMP/r4-gone" "$TMP/r4-moved"
+check "deleted worktree directory is skipped" '[ "$(nx "$R" fix)" = fix-1 ]'
+
+R="$TMP/r5"
+mkrepo "$R"
+mkdir "$TMP/fakebin"
+printf '#!/bin/bash\n[ "$1" = worktree ] && exit 1\nexec %s "$@"\n' "$(command -v git)" > "$TMP/fakebin/git"
+chmod +x "$TMP/fakebin/git"
+check "failing git worktree list fails next with no ID" '! out=$(cd "$R" && PATH="$TMP/fakebin:$PATH" "$CL" next fix 2>/dev/null) && [ -z "$out" ]'
+printf '#!/bin/bash\n[ "$1" = for-each-ref ] && exit 1\nexec %s "$@"\n' "$(command -v git)" > "$TMP/fakebin/git"
+check "failing git for-each-ref fails next with no ID" '! out=$(cd "$R" && PATH="$TMP/fakebin:$PATH" "$CL" next fix 2>/dev/null) && [ -z "$out" ]'
+
+R="$TMP/r6 with space"
+mkrepo "$R"
+git -C "$R" worktree add -q -b spaced "$TMP/r6 sibling"
+echo x > "$TMP/r6 sibling/changelog.d/fix-3.md"
+check "worktree path with a space counts" '[ "$(nx "$R" fix)" = fix-4 ]'
+git -C "$R" tag fix-20-t
+git -C "$R" branch fix-20-t
+check "branch sharing a tag name still reserves" '[ "$(nx "$R" fix)" = fix-21 ]'
+
+N="$TMP/plain"
+mkdir -p "$N/changelog.d"
+echo x > "$N/changelog.d/fix-3.md"
+check "outside a git repo uses local files" '[ "$(nx "$N" fix)" = fix-4 ]'
+
 exit "$fail"

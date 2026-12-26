@@ -1,0 +1,1 @@
+- `land.sh check` no longer refuses on a cancelled review row when a newer run of the same workflow exists on the head.
