@@ -187,6 +187,28 @@ got=$(jq -nc '{tool_input:{command:"gh pr merge 5"},cwd:"/tmp"}' | PATH="$nopy" 
 if [ "$got" = ask ]; then echo "ok   gate-self-merge.sh [no python3] -> ask"; else echo "FAIL gate-self-merge.sh [no python3] -> $got (want ask)"; fail=1; fi
 got=$(jq -nc '{tool_input:{command:"git status"},cwd:"/tmp"}' | PATH="$nopy" bash "$HOOKS/autonomy-gate.sh" | jq -r '.hookSpecificOutput.permissionDecision // "none"')
 if [ "$got" = ask ]; then echo "ok   autonomy-gate.sh [no python3] -> ask"; else echo "FAIL autonomy-gate.sh [no python3] -> $got (want ask)"; fail=1; fi
+pyshim="$tmp/pyshim"; mkdir -p "$pyshim"
+printf '#!/bin/bash\necho call >> "%s"\nexec "%s" "$@"\n' "$tmp/py.log" "$(command -v python3)" > "$pyshim/python3"
+chmod +x "$pyshim/python3"
+expect_py() {
+  local got
+  : > "$tmp/py.log"
+  jq -nc --arg c "$2" '{tool_input:{command:$c},cwd:"/tmp"}' | PATH="$pyshim:$PATH" bash "$HOOKS/autonomy-gate.sh" >/dev/null
+  got=$(grep -c . "$tmp/py.log" || true)
+  if [ "$got" = "$1" ]; then echo "ok   autonomy-gate.sh [$2] python3 runs $1"; else echo "FAIL autonomy-gate.sh [$2] python3 runs $got (want $1)"; fail=1; fi
+}
+expect_py 0 'cat /tmp/claude-1000/scratch/notes.txt'
+expect_py 0 'ls ~/Github/claude-tools && wc -l /tmp/claude-x/a'
+expect_py 1 'ls ~/.claude/projects'
+expect_py 1 'cat ~/Github/do-no-work/claude/hooks/x.sh'
+expect_py 1 'ls ~/.CLAUDE'
+expect_py 1 'cat ~/.cla""ude/x'
+expect_py 1 'cat x/autonomy-level'
+expect autonomy-gate.sh ask  'cat /tmp/claude-1000/a > ~/.cla""ude/hooks/a.sh'
+expect autonomy-gate.sh ask  "cd ~/.cla'u'de/hooks && rm x.sh"
+expect autonomy-gate.sh ask  'cd ~/Github/do-no-work/claude/hooks && rm x.sh'
+expect autonomy-gate.sh deny 'cd ~/.claude/hooks && cd .. && echo x > autonomy-level'
+expect autonomy-gate.sh none 'cp /tmp/claude-1000/a /tmp/claude-1000/b'
 expect gate-self-merge.sh none $'cd /x && cat > d.md <<EOF\nrun gh pr merge 5 when green\nEOF'
 expect gate-self-merge.sh ask  $'cat > d.md <<EOF\nx\nEOF\ncd /x && gh pr merge 5'
 
