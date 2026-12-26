@@ -174,11 +174,21 @@ sweep_one() {
     kept=$((kept + 1))
     return 0
   fi
+  if [ "$(git -C "$path" rev-parse HEAD 2>/dev/null || true)" != "$head" ]; then
+    echo "kept $path: HEAD moved since the worktree list was read"
+    kept=$((kept + 1))
+    return 0
+  fi
   if $dry; then
     echo "would remove $path"
   else
-    git -C "$main_repo" worktree remove "$path" || die "git worktree remove failed for $path"
-    git -C "$main_repo" branch -D "$branch" > /dev/null || die "could not delete branch $branch"
+    local git_err
+    if ! git_err=$(git -C "$main_repo" worktree remove "$path" 2>&1); then
+      echo "kept $path: git refused to remove it: ${git_err//$'\n'/ }"
+      kept=$((kept + 1))
+      return 0
+    fi
+    git -C "$main_repo" update-ref -d "refs/heads/$branch" "$head" || die "could not delete branch $branch"
     echo "removed $path"
   fi
   removed=$((removed + 1))

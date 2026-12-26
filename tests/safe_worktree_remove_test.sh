@@ -14,6 +14,7 @@ echo "$PWD $*" >> "$FAKE_GH/calls.log"
 [ ! -f "$FAKE_GH/fail" ] || { echo "gh: HTTP 502" >&2; exit 1; }
 case "$*" in
   *"--state merged"*"headRefOid"*) cat "$FAKE_GH/merged.json" ;;
+  *"--head"*"--state merged"*) [ ! -f "$FAKE_GH/single_merged" ] || echo 7 ;;
   *) echo "gh: unexpected: $*" >&2; exit 1 ;;
 esac
 FAKE
@@ -61,6 +62,12 @@ mkwt dirty
 echo x > "$W/dirty/untracked"
 rc=0; "$SWR" "$W/dirty" > "$W/out" 2> "$W/err" || rc=$?
 check "dirty worktree refused with the old message" "[ $rc -eq 1 ] && grep -q 'safe-worktree-remove: refusing: uncommitted or untracked changes in $W/dirty' '$W/err'"
+mkwt local
+rc=0; "$SWR" "$W/local" > "$W/out" 2> "$W/err" || rc=$?
+check "unpushed local commit refused with the old message" "[ $rc -eq 1 ] && [ -d '$W/local' ] && grep -q 'safe-worktree-remove: refusing: local has commits that are not pushed, not on the default branch, and not in a merged PR' '$W/err'"
+echo 1 > "$FAKE_GH/single_merged"
+rc=0; "$SWR" "$W/local" > "$W/out" 2> "$W/err" || rc=$?
+check "a merged PR for the branch lets single-path mode remove it" "[ $rc -eq 0 ] && [ ! -d '$W/local' ]"
 rc=0; "$SWR" "$M" > "$W/out" 2> "$W/err" || rc=$?
 check "main checkout refused" "[ $rc -eq 1 ] && grep -q 'is the main checkout' '$W/err'"
 rc=0; "$SWR" > "$W/out" 2> "$W/err" || rc=$?
@@ -110,6 +117,19 @@ check "locked merged worktree is kept" "[ -d '$W/lockedmerged' ] && grep -q '^ke
 check "the main checkout is never listed" "! grep -Fq -e 'kept $M:' -e 'removed $M' -e 'would remove $M' '$W/out'"
 check "nothing was removed" "grep -q '^sweep: 0 removed, 7 kept, 0 pruned\$' '$W/out'"
 git -C "$M" worktree unlock "$W/lockedmerged"
+
+echo "-- git refuses a removal"
+fixture
+mkwt withsub
+mkwt after
+git init -q -b main "$W/sub"
+git -C "$W/sub" commit -q --allow-empty -m s
+git -C "$W/withsub" -c protocol.file.allow=always submodule add -q "$W/sub" vendor
+git -C "$W/withsub" commit -q -m sub
+merged withsub
+merged after
+sweep "$M"
+check "a refusal from git keeps that worktree and the sweep goes on" "[ $rc -eq 0 ] && [ -d '$W/withsub' ] && grep -q '^kept $W/withsub: git refused' '$W/out' && [ ! -d '$W/after' ] && grep -q '^sweep: 1 removed, 1 kept, 0 pruned\$' '$W/out'"
 
 echo "-- worktree in use by a process"
 fixture
