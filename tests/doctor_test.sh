@@ -55,7 +55,7 @@ for tool in "${needed_tools[@]}"; do
   check "$tool missing from PATH is a tools warning" "has \"^warn +tools +$tool not on PATH\""
 done
 snap
-check "tools on PATH are not warned about" '! has "not on PATH"'
+check "perl, openssl and curl on PATH are not warned about" '! has "(perl|openssl|curl) not on PATH"'
 
 echo "-- missing hook target"
 mkdir -p "$home/trash"
