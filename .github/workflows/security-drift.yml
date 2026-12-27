@@ -16,6 +16,7 @@ concurrency:
 jobs:
   drift:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       issues: write
@@ -38,6 +39,7 @@ jobs:
       - name: Open or update the drift issue
         id: issue
         if: steps.drift.outputs.rc == '1'
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

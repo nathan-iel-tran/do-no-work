@@ -103,6 +103,8 @@ scenario token bin/team-authority.sh "s/permissions: {contents: \"write\", pull_
 check "a new App token permission is a breach" rc_is token 1
 scenario wfwrite .github/workflows/pr-size.yml "s/^  pull-requests: read/  pull-requests: write/"
 check "a workflow permission turning to write is a breach" rc_is wfwrite 1
+scenario wfquoted .github/workflows/pr-size.yml "s/^  pull-requests: read/  pull-requests: \"write\"/"
+check "a quoted write permission is a breach" rc_is wfquoted 1
 scenario wfread .github/workflows/pr-size.yml "s/^  contents: read/  contents: none/"
 check "a workflow permission turning to none is no breach" rc_is wfread 0
 scenario env bin/team-lib.sh "/^_TEAM_GIT_ENV_KEEP=/s/\"\$/ AWS_SECRET_ACCESS_KEY\"/"
@@ -135,6 +137,8 @@ check "the checkout does not persist credentials" has 'persist-credentials: fals
 check "the workflow runs the drift script" has 'bash scripts/security-judge-drift.sh'
 check "the issue is found by a fixed title and labelled needs-human" bash -c "grep -q 'title=.Security surface drift from baseline.' '$WF' && grep -q -- '--label needs-human' '$WF'"
 check "the DM goes through the notify hook with the review workflow's two secrets" bash -c "grep -q 'claude/hooks/claude-notify.sh --message' '$WF' && grep -q 'secrets.DISCORD_BOT_TOKEN' '$WF' && grep -q 'secrets.DISCORD_OWNER_ID' '$WF'"
+check "the issue step runs under bash with pipefail" grep -q '^        shell: bash$' "$WF"
+check "the job has a timeout" grep -q '^    timeout-minutes: ' "$WF"
 check "the workflow never commits, pushes or holds contents: write" bash -c "! grep -qE 'git (commit|push|add)|contents: write' '$WF'"
 check "the workflow names no model" bash -c "! grep -qiE 'claude-(opus|sonnet|haiku|fable)|anthropic|model' '$WF'"
 check "no PR trigger, so no PR code runs here" bash -c "! grep -qE 'pull_request|workflow_run' '$WF'"

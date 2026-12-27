@@ -83,9 +83,19 @@ add_set() {
   awk -v s="$1" '{ print s "\t" $0 }' >>"$WORK/sets.tsv"
 }
 
+single_def() {
+  local file="$1" name="$2" ia="${3-[ \\t]*}"
+  awk -v n="$name" -v ia="$ia" '
+    $0 ~ "^[ \t]*(function[ \t]+)?" n "[ \t]*\\(\\)" { c++; next }
+    $0 ~ "^[ \t]*function[ \t]+" n "([ \t{(]|$)" { c++; next }
+    $0 ~ "^" ia "((readonly|declare|export|local|typeset)[ \t]+(-[A-Za-z-]+[ \t]+)*)?" n "\\+?=" { c++ }
+    END { exit (c == 1) ? 0 : 3 }' "$TREE/$file" || die "$file: $name is not defined exactly once (a second definition, assignment or spelling would win at run time)"
+}
+
 shellvar_raw() {
   local file="$1" name="$2" line v
   need_file "$file"
+  single_def "$file" "$name"
   line="$(grep -m1 "^$name=" "$TREE/$file" || true)"
   [ -n "$line" ] || die "$file: $name not found"
   v="${line#"$name"=}"
@@ -100,6 +110,7 @@ shellvar_raw() {
 func_body() {
   local file="$1" name="$2"
   need_file "$file"
+  single_def "$file" "$name"
   awk -v n="$name" '
     $0 == n "() {" { starts++; on = 1 }
     on && $0 != n "() {" && /^[A-Za-z_][A-Za-z0-9_]*\(\) \{$/ { bad = 1 }
@@ -185,7 +196,7 @@ place_frontmatter() {
       found = 1
       emit(v)
     }
-    END { finish(); if (fail) exit fail }' "${files[@]}" | add_set "$set"
+    END { finish(); if (fail) exit fail }' "${files[@]}" | add_set "$set" || die "$glob: front matter cannot be read"
 }
 
 place_kvmap() {
@@ -205,11 +216,17 @@ workflow_blocks() {
       if (inblock && nblk == 0) print rel "|" ctxb "|empty"
       inblock = 0
     }
+    function close_job() {
+      if (job != "" && !jobperm) print rel "|" job "|inherit"
+      job = ""
+      jobperm = 0
+    }
     /^[ \t]*#/ { next }
     /^jobs:/ { close_block(); injobs = 1; next }
-    injobs && /^  [A-Za-z0-9_-]+:[ \t]*$/ { close_block(); job = $1; sub(/:$/, "", job); next }
+    injobs && /^  [A-Za-z0-9_-]+:[ \t]*$/ { close_block(); close_job(); job = $1; sub(/:$/, "", job); next }
     /^[ \t]*permissions:/ {
       close_block()
+      if (injobs && indent($0) > 0) jobperm = 1
       ind = indent($0)
       rest = $0
       sub(/^[ \t]*permissions:[ \t]*/, "", rest)
@@ -222,24 +239,31 @@ workflow_blocks() {
     }
     inblock {
       if ($0 ~ /^[ \t]*$/) next
-      if (indent($0) > blockind && $0 ~ /^ *[a-z-]+:[ \t]*[a-z-]+/) {
+      if (indent($0) > blockind) {
         line = $0
+        gsub(/["\047]/, "", line)
+        if (line !~ /^ *[A-Za-z-]+:[ \t]*[a-z-]+[ \t]*(#.*)?$/) {
+          print rel ": cannot parse the permissions line: " $0 > "/dev/stderr"
+          bad = 1
+          next
+        }
         sub(/^ */, "", line)
         sub(/:[ \t]*/, ":", line)
         sub(/[ \t]*#.*$/, "", line)
+        sub(/[ \t]+$/, "", line)
         print rel "|" ctxb "|" line
         nblk++
         next
       }
       close_block()
     }
-    END { close_block() }' "$TREE/$1"
+    END { close_block(); close_job(); if (bad) exit 3 }' "$TREE/$1" || die "$1: a permissions block cannot be parsed"
 }
 
 place_workflows() {
   local set="$1" glob="$2" f rel n=0
-  for f in "$TREE"/$glob; do
-    [ -f "$f" ] || die "$glob: no file matches"
+  for f in "$TREE"/$glob "$TREE"/${glob%.yml}.yaml; do
+    [ -f "$f" ] || continue
     rel="${f#"$TREE"/}"
     need_file "$rel"
     n=$((n + 1))
@@ -271,7 +295,8 @@ function_names() {
     *"*")
       prefix="${pattern%\*}"
       need_file "$file"
-      awk -v p="$prefix" 'index($0, p) == 1 && /^[A-Za-z_][A-Za-z0-9_]*\(\) \{$/ { sub(/\(\) \{$/, ""); print }' "$TREE/$file" | { grep . || true; }
+      awk -v p="$prefix" '{ line = $0; sub(/^[ \t]*(function[ \t]+)?/, "", line) }
+        index(line, p) == 1 && line ~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*\(\)/ { sub(/[ \t]*\(\).*$/, "", line); print line }' "$TREE/$file" | { grep . || true; }
       ;;
     *) printf '%s\n' "$pattern" ;;
   esac
@@ -280,10 +305,12 @@ function_names() {
 constant_text() {
   local file="$1" name="$2"
   need_file "$file"
+  single_def "$file" "$name" ""
   awk -v n="$name" '
     !seen && index($0, n "=") == 1 { seen = 1; print; if ($0 == n "=" sq) multi = 1; next }
-    multi { print; if ($0 == sq) multi = 0 }
-    END { if (!seen || multi) exit 3 }' sq="'" "$TREE/$file" || die "$file: pinned constant $name is missing or not closed"
+    multi { print; if ($0 == sq) multi = 0; next }
+    $0 ~ "^[ \t]+((readonly|declare|export|local|typeset)[ \t]+(-[A-Za-z-]+[ \t]+)*)?" n "\\+?=" { extra = extra $0 "\n" }
+    END { if (!seen || multi) exit 3; printf "%s", extra }' sq="'" "$TREE/$file" || die "$file: pinned constant $name is missing or not closed"
 }
 
 PIN_N=0
@@ -348,7 +375,7 @@ compare() {
       | (($b.digests // error("missing digests")) as $bd | ($h.digests // error("missing digests")) as $hd
          | [($bd | keys[]), ($hd | keys[])] | unique | map(select($bd[.] != $hd[.]))) as $dk
       | ((($allow | split(" ")) | any(.[]; ($d[.].added | length) > 0))
-         or ($d.workflow_permissions.added | any(.[]; test("write(-all)?$")))
+         or ($d.workflow_permissions.added | any(.[]; test("write(-all)?$|[|]inherit$")))
          or (($protect | split(" ")) | any(.[]; ($d[.].removed | length) > 0))) as $wide
       | ($all | any(.[]; ($d[.].added | length) + ($d[.].removed | length) > 0)) as $chg
       | {surface: (if $wide then "widened" elif $chg then "changed" else "unchanged" end),

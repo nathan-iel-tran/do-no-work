@@ -89,6 +89,7 @@
       {"file": "bin/team-dispatch", "name": "gather_answers"},
       {"file": "bin/team-dispatch", "name": "gate_sandbox"},
       {"file": "bin/team-dispatch", "name": "eng_sandbox_decide"},
+      {"file": "bin/team-dispatch", "name": "eng_sandbox_json"},
       {"file": "bin/team-miner", "name": "repo_private"},
       {"file": "bin/team-miner", "name": "has_private"},
       {"file": "bin/team-miner", "name": "body_safe"},

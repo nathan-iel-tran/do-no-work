@@ -51,7 +51,7 @@ main() {
     | def names($a): $a | join(", ");
       [ ($t.no_growth[] as $s | select(($d.sets[$s].added | length) > 0) | "breach: \($s) added: \(names($d.sets[$s].added))"),
         ($t.no_write_growth[] as $s
-         | ($d.sets[$s].added | map(select(test("write(-all)?$")))) as $w
+         | ($d.sets[$s].added | map(select(test("write(-all)?$|[|]inherit$")))) as $w
          | select(($w | length) > 0) | "breach: \($s) write added: \(names($w))"),
         ($t.no_removal[] as $s | select(($d.sets[$s].removed | length) > 0) | "breach: \($s) removed: \(names($d.sets[$s].removed))"),
         (($d.sets.tools.added | length) as $n
