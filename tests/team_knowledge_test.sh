@@ -502,6 +502,13 @@ gh issue edit -R o/app --title -b https://github.com/other/x/issues/3
 gh issue comment -R o/app --body -t https://github.com/other/x/issues/3 --body hi
 gh issue comment -R o/app 12 --body 'fixed in https://github.com/o/app/pull/3'
 gh search code token -- -R o/app
+gh search issues -R o/app secret OR is:issue
+gh search code -R o/app secret or language:go
+gh search code -R o/app '(secret' OR token
+gh search issues -R o/app 'a)'
+gh issue edit -R o/engine.git 12 --add-label ready
+gh search code -R o/Engine.GIT secret
+gh issue create -R o/app --label=REVIEWED --title x --body-file @SCRATCH@/b.md
 gh search issues secret -- -R o/app
 gh issue edit 12 --add-label x -- -R o/app
 gh search code -R o/app --owner o token

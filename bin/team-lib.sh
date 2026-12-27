@@ -2228,6 +2228,7 @@ _team_bash_gh_repo() {
   [ "$_TB_GH_SCOPED" = 1 ] || return 0
   _TB_GH_REPO=1
   [[ "$1" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || rc=1
+  case "$1" in *.[Gg][Ii][Tt]) rc=1 ;; esac
   [ "$rc" -ne 0 ] || err="$(team_repo_allowed_local "$1" 2>&1)" || rc=$?
   [ "$rc" -ne 0 ] || return 0
   _team_bash_fail "gh -R $1 is not a repo the chief may write to or search: it must be one plain owner/repo matching allow_repos and not in deny_repos, the engine repo or the private config repo${err:+ ($err)}"
@@ -2263,6 +2264,7 @@ _team_bash_gh_words() {
       "search issues" | "search code")
         case "$lower" in
           --owner | --owner=*) _team_bash_fail "gh $pair takes no --owner: it adds a user: qualifier that widens the search past -R" || return 1 ;;
+          or | *'('* | *')'*) _team_bash_fail "gh $pair takes no OR or parentheses, '$w': a boolean query can widen the search past -R" || return 1 ;;
           *repo:* | *org:* | *user:*) _team_bash_fail "gh $pair takes no repo:, org: or user: qualifier, '$w': -R is the only repo it may name" || return 1 ;;
         esac
         ;;
