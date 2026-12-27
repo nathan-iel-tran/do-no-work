@@ -59,7 +59,7 @@ decided() { [ "$rc" -eq 0 ] && [ "$(grep -c '^skip=' "$TMP/out")" = 1 ] && [ "$(
 artifact_put() {
   printf '%s\n' "$@" | jq -R -s --arg tree "$TREE" '{total_count: 0, artifacts: (split("\n") | map(select(length > 0)) | map(split(" ") | {name: ("tested-tree-" + $tree), expired: (.[1] == "expired"), workflow_run: {id: (.[0] | tonumber)}}))}' > "$FAKE/artifacts.json"
 }
-run_put() { printf '{"id": %s, "event": "%s", "workflow_id": %s, "head_repository": {"full_name": "%s"}}\n' "$1" "$2" "${4:-7}" "$3" > "$FAKE/run-$1.json"; }
+run_put() { printf '{"id": %s, "event": "%s", "workflow_id": %s, "head_repository": {"full_name": "%s"}, "pull_requests": [{"number": %s}]}\n' "$1" "$2" "${4:-7}" "$3" "${5:-5}" > "$FAKE/run-$1.json"; }
 jobs_put() {
   local id="$1"
   shift
@@ -74,7 +74,7 @@ good_run() {
 }
 lookup() {
   rc=0
-  GITHUB_OUTPUT="$TMP/gho" "$TD" lookup o/r "$TREE" ci.yml "$UBU" "$MAC" > "$TMP/out" 2> "$TMP/err" || rc=$?
+  GITHUB_OUTPUT="$TMP/gho" "$TD" lookup o/r "$TREE" ci.yml 5 "$UBU" "$MAC" > "$TMP/out" 2> "$TMP/err" || rc=$?
 }
 
 echo "-- lookup: a hit"
@@ -126,6 +126,21 @@ jobs_put 101 "$UBU=success" "$MAC=failure"
 lookup
 check "a second qualifying run is enough" '[ "$(skip)" = true ] && decided'
 
+echo "-- lookup: a run of another pull request is rejected"
+good_run
+run_put 101 pull_request o/r 7 9
+lookup
+check "a same-repository run of another pull request: skip=false" '[ "$(skip)" = false ] && decided && reason | grep -q "another pull request"'
+check "that run's jobs are never read" '! grep -q "runs/101/jobs" "$FAKE/calls.log"'
+good_run
+printf '{"id": 101, "event": "pull_request", "workflow_id": 7, "head_repository": {"full_name": "o/r"}, "pull_requests": []}\n' > "$FAKE/run-101.json"
+lookup
+check "a run with no pull request attached: skip=false" '[ "$(skip)" = false ] && decided'
+good_run
+bad_pr=0
+GITHUB_OUTPUT="$TMP/gho" "$TD" lookup o/r "$TREE" ci.yml x "$UBU" > /dev/null 2>&1 || bad_pr=$?
+check "a non-numeric pull request number exits 2" '[ "$bad_pr" = 2 ]'
+
 echo "-- lookup: a fork run is rejected"
 good_run
 run_put 101 pull_request evil/r
@@ -133,7 +148,7 @@ lookup
 check "head repository is a fork: skip=false" '[ "$(skip)" = false ] && decided && reason | grep -q "head repository evil/r"'
 check "a fork run never has its jobs read" '! grep -q "runs/101/jobs" "$FAKE/calls.log"'
 good_run
-echo '{"id": 101, "event": "pull_request", "workflow_id": 7, "head_repository": null}' > "$FAKE/run-101.json"
+echo '{"id": 101, "event": "pull_request", "workflow_id": 7, "head_repository": null, "pull_requests": [{"number": 5}]}' > "$FAKE/run-101.json"
 lookup
 check "a deleted fork (no head repository): skip=false" '[ "$(skip)" = false ] && decided'
 
@@ -169,10 +184,10 @@ check "an unreadable workflow id: skip=false with a warning" '[ "$(skip)" = fals
 
 echo "-- usage"
 rc=0
-"$TD" lookup o/r "$TREE" ci.yml > /dev/null 2>&1 || rc=$?
+"$TD" lookup o/r "$TREE" ci.yml 5 > /dev/null 2>&1 || rc=$?
 check "lookup without a job name exits 2" '[ "$rc" = 2 ]'
 rc=0
-"$TD" lookup o/r abc ci.yml "$UBU" > /dev/null 2>&1 || rc=$?
+"$TD" lookup o/r abc ci.yml 5 "$UBU" > /dev/null 2>&1 || rc=$?
 check "a short tree exits 2" '[ "$rc" = 2 ]'
 rc=0
 "$TD" bogus > /dev/null 2>&1 || rc=$?

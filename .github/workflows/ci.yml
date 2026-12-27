@@ -44,7 +44,11 @@ jobs:
         if: github.event_name == 'merge_group'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: scripts/ci-tree-dedupe.sh lookup "$GITHUB_REPOSITORY" "$(git rev-parse 'HEAD^{tree}')" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+        run: |
+          pr="${HEAD_REF#gh-readonly-queue/*/pr-}"
+          pr="${pr%%-*}"
+          scripts/ci-tree-dedupe.sh lookup "$GITHUB_REPOSITORY" "$(git rev-parse 'HEAD^{tree}')" ci.yml "$pr" 'test (ubuntu-latest)' 'test (macos-latest)'
 
   static:
     needs: dedupe

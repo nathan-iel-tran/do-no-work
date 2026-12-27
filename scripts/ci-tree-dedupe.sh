@@ -4,13 +4,13 @@ set -uo pipefail
 usage() {
   cat <<'USAGE'
 Usage: ci-tree-dedupe.sh record
-       ci-tree-dedupe.sh lookup <owner/repo> <tree> <workflow-file> <job-name>...
+       ci-tree-dedupe.sh lookup <owner/repo> <tree> <workflow-file> <pr-number> <job-name>...
 Lets a merge group skip the tests when a pull request run already passed the same git tree with the full suite.
 record: run in the checkout of a pull request merge commit. Prints record=true and tree=<sha of HEAD's tree> only when
 HEAD is a merge commit and ci-touched-suites.sh prints "full" for the HEAD^1..HEAD diff (a scoped macOS pass must not
 let the merge group skip its full macOS run). Otherwise prints record=false and reason=<one line>.
 lookup: prints skip=true only when the artifacts list holds an unexpired artifact named tested-tree-<tree> of a
-pull_request run of <workflow-file> whose head repository is <owner/repo> and in whose latest attempt every <job-name>
+pull_request run of <workflow-file> for pull request <pr-number> (the one in the merge group) whose head repository is <owner/repo> and in whose latest attempt every <job-name>
 job concluded success. Every other outcome prints skip=false and reason=<one line>; a failed request or unreadable
 answer also writes a ::warning::, so the tests run.
 Both print to stdout and append to $GITHUB_OUTPUT when it is set. Exit 0 once decided, 2 for wrong arguments.
@@ -68,12 +68,13 @@ judge_jobs() {
 }
 
 lookup() {
-  [ $# -ge 4 ] || die "lookup needs <owner/repo> <tree> <workflow-file> and at least one <job-name>"
-  local repo=$1 tree=$2 workflow=$3 id workflow_id verdict_rc bad notes=""
-  shift 3
+  [ $# -ge 5 ] || die "lookup needs <owner/repo> <tree> <workflow-file> <pr-number> and at least one <job-name>"
+  local repo=$1 tree=$2 workflow=$3 pr=$4 id workflow_id verdict_rc bad notes=""
+  shift 4
   [[ "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "bad repo: $repo"
   [[ "$tree" =~ ^[0-9a-f]{40}$ ]] || die "tree must be the full 40 hex characters"
   [[ "$workflow" =~ ^[A-Za-z0-9._-]+\.ya?ml$ ]] || die "bad workflow file: $workflow"
+  [[ "$pr" =~ ^[0-9]+$ ]] || die "pr-number must be digits: $pr"
   NAMES_JSON=$(printf '%s\n' "$@" | jq -R . | jq -s -c .) || cannot_verify "cannot read the job names (is jq installed?)"
   NAME_COUNT=$(printf '%s' "$NAMES_JSON" | jq 'length') || cannot_verify "cannot count the job names"
   WORK=$(mktemp -d) || cannot_verify "cannot make a temp directory"
@@ -94,9 +95,10 @@ lookup() {
     [[ "$id" =~ ^[0-9]+$ ]] || cannot_verify "run id is not a number: $id"
     fetch "repos/$repo/actions/runs/$id" "$WORK/run.json"
     verdict_rc=0
-    jq -n -r --arg repo "$repo" --argjson wf "$workflow_id" 'input
+    jq -n -r --arg repo "$repo" --argjson wf "$workflow_id" --argjson pr "$pr" 'input
       | if .event != "pull_request" then "event " + (.event // "null" | tostring)
         elif .workflow_id != $wf then "another workflow"
+        elif ((.pull_requests // []) | map(.number) | index($pr)) == null then "another pull request"
         elif .head_repository.full_name != $repo then "head repository " + (.head_repository.full_name // "null" | tostring)
         else "ok" end' "$WORK/run.json" > "$WORK/run-verdict" 2> "$WORK/err" || verdict_rc=$?
     [ "$verdict_rc" -eq 0 ] || cannot_verify "unreadable run: $(one_line "$WORK/err")"
