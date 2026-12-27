@@ -263,7 +263,7 @@ if [ "$RUN_RC" -eq 2 ]; then ok "a bad DNW_HOST_SLOTS is rejected"; else bad "ba
 MK="$T/mk"
 mkdir -p "$MK" "$T/mk-tmp"
 # shellcheck disable=SC2016 # expanded by the generated suite, not here
-mk_suite "$MK" 'type -p mktemp >"$MK_OUT/which"; mktemp -d >"$MK_OUT/bare"; mktemp "$MK_OUT/tpl.XXXXXX" >"$MK_OUT/tpl"; mktemp -u >"$MK_OUT/dry"; mktemp -q -d >"$MK_OUT/quiet"' mk
+mk_suite "$MK" 'type -t mktemp >"$MK_OUT/which"; mktemp -d >"$MK_OUT/bare"; mktemp "$MK_OUT/tpl.XXXXXX" >"$MK_OUT/tpl"; mktemp -u >"$MK_OUT/dry"; mktemp -q -d >"$MK_OUT/quiet"' mk
 
 run_mk() {
   RUN_RC=0
@@ -273,7 +273,7 @@ run_mk() {
 seen() { cat "$T/$1" 2>/dev/null || true; }
 
 run_mk DNW_FORCE_MKTEMP_SHIM=1 TMPDIR="$T/mk-tmp/"
-case "$(seen which)" in */shim/mktemp) ok "the forced run resolves mktemp to the runner's shim" ;; *) bad "forced run mktemp is: $(seen which) (rc=$RUN_RC)" ;; esac
+case "$(seen which)" in function) ok "the forced run resolves mktemp to the runner's exported function" ;; *) bad "forced run mktemp is: $(seen which) (rc=$RUN_RC)" ;; esac
 case "$(seen bare)" in "$T/mk-tmp/tmp."*) ok "a suite's bare mktemp -d lands under TMPDIR" ;; *) bad "bare mktemp -d gave: $(seen bare)" ;; esac
 case "$(seen tpl)" in "$T/tpl."*) ok "mktemp with a template is left alone" ;; *) bad "templated mktemp changed: $(seen tpl)" ;; esac
 dry="$(seen dry)"
@@ -286,10 +286,10 @@ rm -rf "$(seen bare)" "$(seen quiet)"
 
 if [ "$(uname -s)" != Darwin ]; then
   run_mk TMPDIR="$T/mk-tmp"
-  case "$(seen which)" in */shim/mktemp) bad "the shim was installed on $(uname -s) without being forced" ;; *) ok "the shim is not installed off Darwin unless forced" ;; esac
+  case "$(seen which)" in function) bad "the function was exported on $(uname -s) without being forced" ;; *) ok "the function is not exported off Darwin unless forced" ;; esac
 else
   run_mk TMPDIR="$T/mk-tmp"
-  case "$(seen which)" in "$T/mk-tmp/tmp."*/shim/mktemp) ok "Darwin installs the runner's shim without being forced" ;; *) bad "unforced Darwin run mktemp is: $(seen which) (rc=$RUN_RC)" ;; esac
+  case "$(seen which)" in function) ok "Darwin exports the runner's mktemp function without being forced" ;; *) bad "unforced Darwin run mktemp is: $(seen which) (rc=$RUN_RC)" ;; esac
   case "$(seen bare)" in "$T/mk-tmp/tmp."*) ok "unforced Darwin bare mktemp -d lands under TMPDIR" ;; *) bad "unforced Darwin bare mktemp -d gave: $(seen bare)" ;; esac
 fi
 
