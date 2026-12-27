@@ -80,6 +80,16 @@ put "$FX" tests/other_test.sh 'bash bin/sharedtool'
 put "$FX" bin/sharedtool 'echo sharedtool'
 put "$FX" bin/helperonly 'echo helperonly'
 put "$FX" hdir/a 'echo a'
+put "$FX" tests/y_fixture.sh 'bash bin/fixtool'
+put "$FX" tests/y_test.sh '. "$(dirname "$0")/y_fixture.sh"'
+put "$FX" bin/fixtool 'echo fixtool'
+put "$FX" tests/chain_base.sh 'bash bin/chainedtool'
+put "$FX" tests/chain_top.sh '. "$(dirname "$0")/chain_base.sh"'
+put "$FX" tests/chain_test.sh '. "$(dirname "$0")/chain_top.sh"'
+put "$FX" bin/chainedtool 'echo chainedtool'
+put "$FX" tests/fixtures/sub/setup.sh 'bash bin/subtool'
+put "$FX" tests/sub_test.sh 'FIXT=tests/fixtures/sub/setup.sh; . "$FIXT"'
+put "$FX" bin/subtool 'echo subtool'
 put "$FX" tests/ci_workflow_test.sh 'echo reads every workflow'
 put "$FX" .github/workflows/other.yml 'name: other'
 put "$FX" install.sh 'echo install'
@@ -148,6 +158,9 @@ expect "a file named only by a suite helper selects the suites that source it" "
 expect "a file in a directory a suite helper globs selects the suites that source it" "$SMOKE,x_2_test.sh,x_test.sh" hdir/a
 expect "a doc a suite helper names selects the suites that source it" "$SMOKE,x_2_test.sh,x_test.sh" docs/libdoc.md
 expect "a suite helper itself runs everything" full tests/x_lib.sh
+expect "a helper not named _lib.sh selects the suites that source it" "$SMOKE,y_test.sh" bin/fixtool
+expect "a helper sourced by another helper selects the suites that source the outer one" "chain_test.sh,$SMOKE" bin/chainedtool
+expect "a helper under tests/fixtures selects the suites that name it" "$SMOKE,sub_test.sh" bin/subtool
 
 expect "empty input runs everything" full ""
 expect "a path with a space runs everything" full "docs/a b.md"

@@ -53,12 +53,26 @@ suites_naming() {
   tracked_grep -lIE -e "$1" -- 'tests/*_test.sh' | sed -n 's#^tests/\([^/]*_test\.sh\)$#\1#p'
 }
 
+helpers_naming() {
+  tracked_grep -lIE -e "$1" -- tests ':(exclude)tests/*_test.sh' ':(exclude)tests/run-all.sh' | sed -n 's#^tests/\(.*\)$#\1#p'
+}
+
 suites_matching() {
-  local lib
+  local queue="$WORK/helper-queue" seen="$WORK/helper-seen" path base re
   suites_naming "$1"
-  while IFS= read -r lib; do
-    suites_naming "$(word_re "$lib")"
-  done < <(tracked_grep -lIE -e "$1" -- 'tests/*_lib.sh' | sed -n 's#^tests/\([^/]*_lib\.sh\)$#\1#p')
+  helpers_naming "$1" >"$queue"
+  : >"$seen"
+  while [ -s "$queue" ]; do
+    path="$(sed -n 1p "$queue")"
+    sed '1d' "$queue" >"$queue.rest"
+    mv "$queue.rest" "$queue"
+    if grep -qxF -- "$path" "$seen"; then continue; fi
+    printf '%s\n' "$path" >>"$seen"
+    base="$(basename "$path")"
+    re="$(word_re "$base")"
+    suites_naming "$re"
+    helpers_naming "$re" >>"$queue"
+  done
 }
 
 is_prose() {
