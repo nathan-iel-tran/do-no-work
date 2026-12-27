@@ -202,6 +202,7 @@ check "an explicit SUITE_SECONDS beats the OS file" '[ "$(fake_order env SUITE_S
 check "the OS file for this machine exists in the repo" '[ -f "$REPO/tests/suite-seconds.$OS.txt" ] || [ "$OS" != Linux ]'
 check "the Linux file lines are '<suite> <seconds>'" '! grep -vE "^(#.*|[A-Za-z0-9_.-]+ [0-9]+)$" "$REPO/tests/suite-seconds.Linux.txt" | grep -q .'
 check "--check-parts 3 passes on the real suites" '"$RUNNER" --check-parts 3 > "$T/chk3" 2>&1'
+check "--check-parts 4 passes on the real suites" '"$RUNNER" --check-parts 4 > "$T/chk4" 2>&1'
 check "--check-parts 2 passes on the real suites again" '"$RUNNER" --check-parts 2 > "$T/chk2b" 2>&1'
 
 if [ "$fail" -ne 0 ]; then
