@@ -39,6 +39,17 @@ printf '%s %s\n' "$method" "$url" >>"$A/requests.log"
 [ -z "$body" ] || printf '%s\n' "$body" >>"$A/bodies.log"
 
 jwt="$(printf '%s\n' "$cfg" | sed -n 's/^header = "Authorization: Bearer \(.*\)"$/\1/p')"
+case "$url" in
+  https://api.github.com/users/*)
+    printf '%s\n' "$jwt" >>"$A/users-auth.log"
+    case "$jwt" in
+      ghs_FakeToken*) ;;
+      *) reply 401 '{"message":"Bad credentials"}' ;;
+    esac
+    [ ! -f "$A/bot_status" ] || reply "$(cat "$A/bot_status")" '{"message":"Not Found"}'
+    reply 200 '{"id":777,"login":"fake-eng-app[bot]","type":"Bot"}'
+    ;;
+esac
 printf '%s\n' "$jwt" >>"$A/jwts.log"
 signed="${jwt%.*}"
 payload="${signed#*.}"
@@ -53,6 +64,10 @@ echo "$valid" >>"$A/jwt-valid.log"
 [ "$valid" = true ] || reply 401 '{"message":"A JSON web token could not be decoded"}'
 
 case "$url" in
+  https://api.github.com/app)
+    [ ! -f "$A/app_status" ] || reply "$(cat "$A/app_status")" '{"message":"Not Found"}'
+    reply 200 "$(jq -nc --arg s "$(cat "$A/slug" 2>/dev/null || echo fake-eng-app)" '{id: 99, slug: $s}')"
+    ;;
   https://api.github.com/repos/*/installation)
     [ ! -f "$A/installation_status" ] || reply "$(cat "$A/installation_status")" '{"message":"Not Found"}'
     reply 200 '{"id":4242,"account":{"login":"o"}}'
