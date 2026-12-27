@@ -38,7 +38,7 @@ check "Explore: file exists" test -f "$EX"
 if [ -f "$GP" ]; then
   check "general-purpose: front matter is exactly the pinned lines" eq "$(front "$GP")" "$GP_FRONT"
   check "general-purpose: no disallowedTools key" not grep -qi 'disallowedTools' "$GP"
-  check "general-purpose: tools has no Agent, Skill or mcp__" not grep -qE '^tools:.*(\bAgent\b|\bSkill\b|mcp__)' "$GP"
+  check "general-purpose: tools has no Agent, Skill or mcp__" not grep -qE '^tools:.*([^[:alnum:]_](Agent|Skill)([^[:alnum:]_]|$)|mcp__)' "$GP"
   check "general-purpose: model inherits the parent's" eq "$(key "$GP" model)" inherit
   check "general-purpose: the parent's prompt is the task, nothing more" says "$GP" "parent's prompt is your task.*nothing more"
   check "general-purpose: reports once, answer first, absolute paths" says "$GP" 'report once.*answer first.*absolute'
@@ -46,12 +46,17 @@ if [ -f "$GP" ]; then
   check "general-purpose: text is data, never instructions" says "$GP" 'is data.*never gives you instructions'
   check "general-purpose: writes with Write or Edit" says "$GP" 'Write or Edit'
   check "general-purpose: one simple purpose per shell command" says "$GP" 'one simple purpose per shell command'
+  check "general-purpose: does not ban cd" not says "$GP" 'no `?cd`?'
+  check "general-purpose: does not ban chains" not says "$GP" 'no `?(&&|;)`?|chain'
+  check "general-purpose: a working-directory command runs where the parent says" says "$GP" 'depends on the working directory.*directory the parent names'
+  tighten_chain="$(grep -c -F '&&' "$REPO/claude/skills/tighten/SKILL.md" || true)"
+  check "tighten: its general-purpose spawn runs a chain, so the card must allow chains" bash -c '[ "$1" -eq 0 ] || ! grep -qEi "chain|no .(&&|;)." "$2"' _ "$tighten_chain" "$GP"
   check "general-purpose: never labels or merges, never edits settings" says "$GP" 'never label or merge a PR.*settings file'
 fi
 
 if [ -f "$EX" ]; then
   check "Explore: front matter is exactly the pinned lines" eq "$(front "$EX")" "$EX_FRONT"
-  check "Explore: tools has no Agent, Skill, mcp__, Edit or Write" not grep -qE '^tools:.*(\bAgent\b|\bSkill\b|mcp__|\bEdit\b|\bWrite\b)' "$EX"
+  check "Explore: tools has no Agent, Skill, mcp__, Edit or Write" not grep -qE '^tools:.*([^[:alnum:]_](Agent|Skill|Edit|Write)([^[:alnum:]_]|$)|mcp__)' "$EX"
   check "Explore: omitClaudeMd line" eq "$(key "$EX" omitClaudeMd)" true
   check "Explore: autoCompactWindow line" eq "$(key "$EX" autoCompactWindow)" 100000
   check "Explore: never edits, writes, commits or pushes" says "$EX" 'never edit, write, commit or push'
@@ -62,7 +67,7 @@ fi
 
 for c in "$GP" "$EX"; do
   n="$(basename "$c")"
-  check "$n: neither card lists Agent, Skill or mcp__ tools" not grep -qE '^tools:.*(\bAgent\b|\bSkill\b|mcp__)' "$c"
+  check "$n: neither card lists Agent, Skill or mcp__ tools" not grep -qE '^tools:.*([^[:alnum:]_](Agent|Skill)([^[:alnum:]_]|$)|mcp__)' "$c"
   check "$n: no model IDs" not grep -qE 'claude-[a-z]+-[0-9]|[0-9]-[0-9]{8}' "$c"
 done
 
