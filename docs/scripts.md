@@ -1172,7 +1172,7 @@ Decides the shard matrix of `ci.yml`, so a pull request holds only the Mac Mini 
 
 Picks which test suites the macOS leg of a pull request runs, from the files the pull request changes.
 
-| When it runs | CI, in the macOS entries of the `shard` job of `ci.yml`, on a pull request only |
+| When it runs | CI, called by [`ci-plan.sh`](#ci-plansh) in the `plan` job of `ci.yml`, on a pull request that is not prose-only and touches no CI file |
 |---|---|
 | **Disable** | Make `ci-plan.sh` print `full` for a pull request (or drop the `plan` job's `SUITES` output); the `Tests` step then runs everything |
 | **Source** | [`scripts/ci-touched-suites.sh`](../scripts/ci-touched-suites.sh) |
@@ -1186,7 +1186,7 @@ Picks which test suites the macOS leg of a pull request runs, from the files the
 - A suite that `tests/isolation-suites.sh` lists is replaced by the `test_isolation` shard that runs it, so it runs under the empty `HOME` as in a full run. `portability_test.sh`, the bash 3.2 and BSD scan of every script, is always in the list: a docs-only change runs it and nothing else, and the list is never empty.
 - The list holds only files that exist in `tests/`, sorted. A path is never echoed unless it passed the character check, so a file name cannot write a workflow command into the log.
 - Try it: `git diff --no-renames --name-only origin/main...HEAD | scripts/ci-touched-suites.sh` shows what the macOS leg of your branch would run.
-- Test: `tests/ci_touched_suites_test.sh` (throwaway repositories for each rule, and the real tree for the shared files, the skills and the isolation shards); `tests/ci_workflow_test.sh` for the step's event condition, the step run against a real merge commit (and a plain commit and a failing script), and how `Tests` takes the list.
+- Test: `tests/ci_touched_suites_test.sh` (throwaway repositories for each rule, and the real tree for the shared files, the skills and the isolation shards); `tests/ci_plan_test.sh` for the `plan` step run against a real merge commit (and a plain commit and a failing script), and `tests/ci_workflow_test.sh` for how `Tests` takes the list.
 
 </details>
 
