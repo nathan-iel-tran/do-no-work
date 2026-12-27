@@ -200,7 +200,7 @@ Verification is the loop: an engineer that cannot run the app can only claim its
 
 ## Checks and permissions
 
-An engineer runs with `--permission-mode dontAsk` and an explicit `--allowedTools` list: a command that is not on the list is denied at once and the run never waits on a prompt. A repo whose checks need `pnpm`, `cargo`, `docker compose` or `golangci-lint` declares them, so the engineer can run exactly those and the dispatcher knows what "done" means.
+An engineer runs with `--permission-mode dontAsk` and an explicit `--allowedTools` list: a command that is not on the list is denied at once and the run never waits on a prompt. A repo whose checks need `pnpm`, `docker compose` or `golangci-lint` declares them, so the engineer can run exactly those and the dispatcher knows what "done" means.
 
 - **Declare.** Commit `.claude/team.json` to the repo's default branch (examples for [Go](../examples/team/team-json/go.json), [Node](../examples/team/team-json/node.json) and [Python](../examples/team/team-json/python.json)):
 
