@@ -1,0 +1,1 @@
+The three longest suites (`team_chief_answer`, `team_security`, `review_eval_adversarial`) are each split into two roughly equal suites with a sourced `*_lib.sh`, and `tests/suite-seconds.txt` holds the mean Mini seconds of four CI runs, so the macOS shards end sooner and sit further from `TEST_TIMEOUT`.

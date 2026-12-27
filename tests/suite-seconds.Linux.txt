@@ -54,7 +54,8 @@ pr_wait_merged_test.sh 2
 precommit_install_test.sh 0
 public_safety_test.sh 1
 research_hooks_test.sh 0
-review_eval_adversarial_test.sh 113
+review_eval_adversarial_2_test.sh 59
+review_eval_adversarial_test.sh 54
 review_eval_run_test.sh 12
 review_eval_test.sh 28
 review_pass_test.sh 1
@@ -69,7 +70,8 @@ team_app_token_test.sh 20
 team_branch_protection_test.sh 13
 team_checks_parse_test.sh 13
 team_checks_run_test.sh 73
-team_chief_answer_test.sh 125
+team_chief_answer_2_test.sh 69
+team_chief_answer_test.sh 56
 team_coverage_test.sh 3
 team_deny_rules_test.sh 1
 team_dispatch_answer_test.sh 52
@@ -97,7 +99,8 @@ team_roles_test.sh 37
 team_schedule_next_test.sh 4
 team_schedule_test.sh 4
 team_scope_test.sh 0
-team_security_test.sh 88
+team_security_2_test.sh 46
+team_security_test.sh 42
 team_status_checks_test.sh 1
 team_status_scope_json_test.sh 5
 team_status_test.sh 5

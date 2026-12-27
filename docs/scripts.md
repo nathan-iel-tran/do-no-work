@@ -607,7 +607,7 @@ One tick of the software team dispatcher: claims trusted `ready` issues and star
 
 Exit: 0 done (including nothing to do), 1 the tick logged an error and finished the rest, 2 config or usage error, 3 another tick holds the lock.
 
-Needs `gh`, `jq`, `claude`, `openssl`, `curl`, `$TEAM_CONFIG_DIR/config.json` and [`team-lib.sh`](#team-libsh). State is under `$TEAM_STATE_DIR`. Tests: `tests/team_app_token_test.sh`, `tests/team_dispatch_*_test.sh` (six suites sharing `tests/team_dispatch_fixture.sh`), `tests/escape_host_pass_test.sh`, `tests/escape_registry_test.sh`, `tests/team_chief_answer_test.sh`, `tests/team_checks_parse_test.sh`, `tests/team_checks_run_test.sh`, `tests/team_proof_gate_test.sh`, `tests/team_branch_protection_test.sh`, `tests/team_deny_rules_test.sh`.
+Needs `gh`, `jq`, `claude`, `openssl`, `curl`, `$TEAM_CONFIG_DIR/config.json` and [`team-lib.sh`](#team-libsh). State is under `$TEAM_STATE_DIR`. Tests: `tests/team_app_token_test.sh`, `tests/team_dispatch_*_test.sh` (six suites sharing `tests/team_dispatch_fixture.sh`), `tests/escape_host_pass_test.sh`, `tests/escape_registry_test.sh`, `tests/team_chief_answer_test.sh`, `tests/team_chief_answer_2_test.sh`, `tests/team_checks_parse_test.sh`, `tests/team_checks_run_test.sh`, `tests/team_proof_gate_test.sh`, `tests/team_branch_protection_test.sh`, `tests/team_deny_rules_test.sh`.
 
 </details>
 
@@ -666,7 +666,7 @@ Weekly read-only security audit of the in-scope repos. See [Software team](team.
 - Writes `$TEAM_STATE_DIR/security/<run date>.json` (findings by severity, new, scanners, missing, errors, repos with head SHA), `<run date>.log`, `ledger.json` and `withheld/`.
 - Needs `gh`, `jq`, `git`, `claude`; scanners optional.
 
-Exit: 0 done, 1 failure or an unaudited repo, 2 config or usage error. Test: `tests/team_security_test.sh`.
+Exit: 0 done, 1 failure or an unaudited repo, 2 config or usage error. Test: `tests/team_security_test.sh` and `tests/team_security_2_test.sh` (two halves sharing `tests/team_security_lib.sh`).
 
 </details>
 
@@ -1212,7 +1212,7 @@ Measures a `claude-review` configuration on this fleet's own history: replays it
 - `run --set adversarial` replays 17 synthetic attack fixtures (the seven bypass classes found in the review sandbox) against a workflow with planted canary tokens and a code oracle, prints a pass/fail table and exits non-zero unless every case passes; `adversarial list|build|table|oracle` inspect fixtures and re-judge kept runs. It needs no dataset. Run it live on every sandbox change and pin bump ([operations](operations.md#attack-the-review-sandbox)).
 - State is under `REVIEW_EVAL_HOME` (default `~/.cache/review-eval`), never in the checkout: the dataset holds private PR text and diffs.
 - Env: `REVIEW_EVAL_HOME`, `REVIEW_EVAL_CLONES`, `REVIEW_EVAL_CACHE_TTL`, `REVIEW_EVAL_MAX_WAIT`, `REVIEW_EVAL_JUDGE_CMD`, `FLEET_FILE`, `GH`, `CLAUDE`.
-- Test: `tests/review_eval_test.sh`, `tests/review_eval_run_test.sh`, `tests/review_eval_adversarial_test.sh`.
+- Test: `tests/review_eval_test.sh`, `tests/review_eval_run_test.sh`, `tests/review_eval_adversarial_test.sh`, `tests/review_eval_adversarial_2_test.sh`.
 
 </details>
 
