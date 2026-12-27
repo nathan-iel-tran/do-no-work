@@ -127,17 +127,18 @@ recovery_requeue_pass() {
 }
 
 recovery_finalize_done() {
-  local key="$1" repo="$2" url n state created purl issue_created issue_state
+  local key="$1" repo="$2" url n state created purl issue_created issue_state pr_json
   url="$(jq -r '(.pr // "") | if type == "string" then . else "" end' "$(io_dir "$key")/result.json")"
   if ! pr_url_ok "$repo" "$url"; then
     conclude "$key" failed "pr url is not a pull request of $repo"
     return
   fi
   n="$(rec_get "$key" '.issue')" || return 1
-  if ! gh_run pr view "$url" --json state,createdAt,url; then
+  if ! gh_run pr view "$url" --json state,createdAt,url,closingIssuesReferences; then
     conclude "$key" failed "cannot read PR: $(clean "$GH_ERR" 200)"
     return
   fi
+  pr_json="$GH_OUT"
   IFS=$'\t' read -r state created purl <<<"$(jq -r '[.state // "", .createdAt // "", .url // ""] | @tsv' <<<"$GH_OUT")"
   if [ "$state" != MERGED ]; then
     conclude "$key" failed "the PR is not merged (state ${state:-unknown})"
@@ -156,7 +157,12 @@ recovery_finalize_done() {
     conclude "$key" failed "the PR was created before the issue"
     return
   fi
-  if ! gh_run issue comment "$n" -R "$repo" --body "Team dispatcher: run done: $url is merged and was created after this issue, so there is nothing left to do."; then
+  if ! jq -e --arg want "https://github.com/$repo/issues/$n" \
+    '[(.closingIssuesReferences // [])[] | (.url // "") | ascii_downcase] | index($want | ascii_downcase) != null' <<<"$pr_json" >/dev/null; then
+    conclude "$key" failed "the PR does not close this issue"
+    return
+  fi
+  if ! gh_run issue comment "$n" -R "$repo" --body "Team dispatcher: run done: $url is merged and closes this issue, so there is nothing left to do."; then
     conclude "$key" failed "cannot comment: $(clean "$GH_ERR" 200)"
     return
   fi

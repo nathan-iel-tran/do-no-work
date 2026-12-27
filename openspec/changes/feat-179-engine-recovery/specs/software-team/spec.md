@@ -35,10 +35,10 @@ Before a run starts the dispatcher SHALL write `lessons.md` in the run directory
 - **THEN** `lessons.md` holds the first cap bytes and a clipped marker
 
 ### Requirement: Done result
-A result `{"status":"done","pr":"<url>"}` SHALL be accepted only when the URL is a pull request of the run's repo and one `gh pr view` shows it `MERGED`, in the same repo and created after the issue was created. The dispatcher SHALL then comment the link on the issue, close it (unless it is already closed), remove `claimed:eng`, and record the run `done` with the PR URL, with no `needs-human`. A missing or foreign URL, a PR that is not merged, one created before the issue or an unreadable PR SHALL conclude the run `failed` with the reason.
+A result `{"status":"done","pr":"<url>"}` SHALL be accepted only when the URL is a pull request of the run's repo and one `gh pr view` shows it `MERGED`, in the same repo, created after the issue was created, and tied to this issue: its `closingIssuesReferences` SHALL include the issue's URL in the run's repo. The dispatcher SHALL then comment the link on the issue, close it (unless it is already closed), remove `claimed:eng`, and record the run `done` with the PR URL, with no `needs-human`. A missing or foreign URL, a PR that is not merged, one created before the issue, one that does not close this issue or an unreadable PR SHALL conclude the run `failed` with the reason.
 
 #### Scenario: Merged and newer
-- **WHEN** the PR is merged, in the run's repo and created after the issue
+- **WHEN** the PR is merged, in the run's repo, created after the issue and closes it
 - **THEN** the issue gets one comment with the link, is closed and loses `claimed:eng`, and the record is `done`
 
 #### Scenario: Not merged
@@ -48,6 +48,10 @@ A result `{"status":"done","pr":"<url>"}` SHALL be accepted only when the URL is
 #### Scenario: Older than the issue
 - **WHEN** the PR was created before the issue
 - **THEN** the record is `failed` and the issue stays open
+
+#### Scenario: Unrelated merged PR
+- **WHEN** the PR is merged and newer than the issue but its `closingIssuesReferences` do not include this issue
+- **THEN** the record is `failed` with reason `the PR does not close this issue`, the issue is not commented on or closed and gets `needs-human`
 
 ### Requirement: Cost ledger and daily budget
 The dispatcher SHALL copy `total_cost_usd`, `num_turns` and `duration_ms` from the attempt's own segment of the run log into the attempt entry (zero when the segment has no result), and append one line per attempt to `$TEAM_STATE_DIR/ledger.ndjson`, which SHALL outlive the run record. Config key `daily_budget_usd` (number, at least 0, default 0 meaning no cap) SHALL be validated with the other keys. When the sum of the day's ledger cost reaches it, a tick SHALL claim no new issue and SHALL log the spend, the cap and the day; runs in flight and handoff resumes SHALL continue. `team-status` SHALL print one `cost` line with dollars per day for the last seven days and the budget when one is set.
