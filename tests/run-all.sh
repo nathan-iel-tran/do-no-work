@@ -16,15 +16,16 @@ export CLAUDE_GUARD_LOG="$WORK_DIR/guard-log.jsonl"
 
 # macOS mktemp with no template ignores TMPDIR and uses _CS_DARWIN_USER_TEMP_DIR (https://ss64.com/mac/mktemp.html).
 mktemp() {
-  local a base
+  local a base real=mktemp
+  type -P mktemp >/dev/null || real=/usr/bin/mktemp
   for a in "$@"; do
     case "$a" in
       -d|-u|-q) ;;
-      *) /usr/bin/mktemp "$@"; return ;;
+      *) command "$real" "$@"; return ;;
     esac
   done
   base="${TMPDIR:-/tmp}"
-  /usr/bin/mktemp "$@" "${base%/}/tmp.XXXXXXXXXX"
+  command "$real" "$@" "${base%/}/tmp.XXXXXXXXXX"
 }
 
 # An exported function, not a `#!` wrapper: each exec of a `#!` script by path leaks wired kernel memory on macOS 15/26 (https://github.com/anthropics/claude-code/issues/66020).
