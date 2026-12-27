@@ -533,6 +533,13 @@ run_lib
 check "detached HEAD: exit 1" eq "$RC" 1
 check "detached HEAD: says so" has "$ERR" "detached HEAD"
 new_world
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- HEAD-LESSON\n'
+cfg_git remote set-head origin -d >/dev/null
+run_lib
+check "origin/HEAD unset: exit 1" eq "$RC" 1
+check "origin/HEAD unset: says how to fix it" has "$ERR" "git remote set-head origin -a"
+check "origin/HEAD unset: agent not run" eq "$(claude_calls)" 0
+new_world
 mkdir -p "$TMP/plain"
 cp "$TEAM_CONFIG_DIR/config.json" "$TMP/plain/config.json"
 TEAM_CONFIG_DIR="$TMP/plain" run_lib

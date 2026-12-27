@@ -321,7 +321,7 @@ check_default_branch() {
   local current default
   current="$(cgit branch --show-current 2>&1)" || fail "cannot read the checked-out branch of $TEAM_CONFIG_DIR: $current"
   [ -n "$current" ] || fail "config repo is on a detached HEAD, check out the default branch"
-  default="$(cgit symbolic-ref --short refs/remotes/origin/HEAD 2>&1)" || fail "cannot find the default branch of $TEAM_CONFIG_DIR (origin/HEAD unset): $(last_lines "$default")"
+  default="$(cgit symbolic-ref --short refs/remotes/origin/HEAD 2>&1)" || fail "cannot find the default branch of $TEAM_CONFIG_DIR (origin/HEAD unset; git remote set-head origin -a sets it): $(last_lines "$default")"
   default="${default#origin/}"
   [ "$current" = "$default" ] || fail "config repo is on branch $current, not $default; check out $default"
 }
