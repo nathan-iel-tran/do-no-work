@@ -1,7 +1,7 @@
 #!/bin/bash
 # Render, install, remove or show the timers that run the software team's
 # dispatcher (every dispatch_every_minutes), nightly librarian (librarian_at) and
-# weekly miner (Sundays at miner_at).
+# weekly miner (Sundays at miner_at) and the daily worktree gc (04:30, team-dispatch --gc).
 #
 # Usage: team-schedule <print|install|remove|status|next>
 #
@@ -24,11 +24,12 @@ set -uo pipefail
 # shellcheck source=bin/team-lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/team-lib.sh"
 
-SYSTEMD_UNITS=(dnw-team-dispatch.service dnw-team-dispatch.timer dnw-team-librarian.service dnw-team-librarian.timer dnw-team-miner.service dnw-team-miner.timer)
-SYSTEMD_TIMERS=(dnw-team-dispatch.timer dnw-team-librarian.timer dnw-team-miner.timer)
-LAUNCHD_LABELS=(dev.do-no-work.team-dispatch dev.do-no-work.team-librarian dev.do-no-work.team-miner)
+SYSTEMD_UNITS=(dnw-team-dispatch.service dnw-team-dispatch.timer dnw-team-librarian.service dnw-team-librarian.timer dnw-team-miner.service dnw-team-miner.timer dnw-team-gc.service dnw-team-gc.timer)
+SYSTEMD_TIMERS=(dnw-team-dispatch.timer dnw-team-librarian.timer dnw-team-miner.timer dnw-team-gc.timer)
+LAUNCHD_LABELS=(dev.do-no-work.team-dispatch dev.do-no-work.team-librarian dev.do-no-work.team-miner dev.do-no-work.team-gc)
 MINER_WEEKDAY_NAME=Sun
 MINER_WEEKDAY_NUM=0
+GC_AT=04:30
 
 CMD=""
 SCHEDULER=""
@@ -251,15 +252,31 @@ WantedBy=timers.target
 EOF
 }
 
+unit_gc_timer() {
+  cat <<EOF
+[Unit]
+Description=do-no-work team worktree gc timer
+
+[Timer]
+OnCalendar=*-*-* $GC_AT:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+}
+
 render_systemd() {
   case "$1" in
     # KillMode=process lets the detached engineer runs outlive the tick: https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html
     dnw-team-dispatch.service) unit_service "team dispatcher tick" team-dispatch KillMode=process ;;
     dnw-team-librarian.service) unit_service "team librarian run" team-librarian ;;
     dnw-team-miner.service) unit_service "team miner run" team-miner ;;
+    dnw-team-gc.service) unit_service "team worktree gc" "team-dispatch --gc" ;;
     dnw-team-dispatch.timer) unit_dispatch_timer ;;
     dnw-team-librarian.timer) unit_librarian_timer ;;
     dnw-team-miner.timer) unit_miner_timer ;;
+    dnw-team-gc.timer) unit_gc_timer ;;
     *)
       say "no template for unit $1"
       return 1
@@ -351,7 +368,7 @@ plist_head() {
     <string>/usr/bin/env</string>
     <string>bash</string>
     <string>-lc</string>
-    <string>$BIN_DIR/team-$1</string>
+    <string>$BIN_DIR/${2:-team-$1}</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
@@ -396,6 +413,11 @@ render_launchd() {
       plist_head miner
       plist_calendar "$MINER_AT" "$MINER_WEEKDAY_NUM"
       plist_tail miner
+      ;;
+    dev.do-no-work.team-gc)
+      plist_head gc "team-dispatch --gc"
+      plist_calendar "$GC_AT"
+      plist_tail gc
       ;;
     *)
       say "no template for agent $1"
@@ -482,6 +504,8 @@ $fields TEAM_CONFIG_DIR=$CONFIG_DIR /usr/bin/env bash -lc '$BIN_DIR/team-dispatc
 $(minute_of "$AT") $(hour_of "$AT") * * * TEAM_CONFIG_DIR=$CONFIG_DIR /usr/bin/env bash -lc '$BIN_DIR/team-librarian'
 # do-no-work team miner (Sundays at $MINER_AT)
 $(minute_of "$MINER_AT") $(hour_of "$MINER_AT") * * $MINER_WEEKDAY_NUM TEAM_CONFIG_DIR=$CONFIG_DIR /usr/bin/env bash -lc '$BIN_DIR/team-miner'
+# do-no-work team worktree gc (daily at $GC_AT)
+$(minute_of "$GC_AT") $(hour_of "$GC_AT") * * * TEAM_CONFIG_DIR=$CONFIG_DIR /usr/bin/env bash -lc '$BIN_DIR/team-dispatch --gc'
 EOF
 }
 
