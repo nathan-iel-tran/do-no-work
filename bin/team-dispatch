@@ -2137,8 +2137,10 @@ fail "reap kick gave up: another tick held the lock for $tries tries, the timer 
 
 watch_exit() {
   local key="$1" pid="$2"
+  [ -z "$ONCE" ] || return 0
   [ "$(team_cfg .reap_on_exit)" = true ] || return 0
-  bash -c "$REAP_WATCHER" team-reap "$RUNS/$key.exit" "$pid" "$SELF_DIR/$(basename "${BASH_SOURCE[0]}")" "$REAP_KICK_TRIES" "$REAP_KICK_WAIT" \
+  bash -c "$REAP_WATCHER" team-reap "$RUNS/$key.exit" "$pid" "$SELF_DIR/$(basename "${BASH_SOURCE[0]}")" \
+    "${TEAM_REAP_KICK_TRIES:-$REAP_KICK_TRIES}" "${TEAM_REAP_KICK_WAIT:-$REAP_KICK_WAIT}" \
     "$(io_dir "$key")/result.json" "$RUNS/$key.log" "${TEAM_REAP_HANDOFF_DELAY:-$REAP_HANDOFF_DELAY}" \
     >>"$STATE/reap-kick.log" 2>&1 </dev/null &
 }

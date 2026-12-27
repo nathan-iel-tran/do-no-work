@@ -71,6 +71,61 @@ kill "$(cat "$FAKE/claude/sleep.pid")"
 check "the run is finalised once it exits" wait_for finalised o__app__1
 
 new_env
+cfg '. + {concurrency: 2, reap_on_exit: true}'
+trusted_issue o/app 1 ready
+trusted_issue o/app 2 ready
+add_pr o/app 34 "$GOOD_BODY"
+tick --once o/app#1
+check "--once starts the one run" wait_for nclaude_is eng 1
+wait_run o__app__1
+sleep 3
+check "--once leaves the run for the next tick" eq "$(rec o__app__1 .status)" running
+check "--once does not claim another issue" nclaude_is eng 1
+
+new_env
+cfg '. + {reap_on_exit: true}'
+trusted_issue o/app 1 ready
+add_pr o/app 34 "$GOOD_BODY"
+export FAKE_CLAUDE_MODE=sleep
+tick
+wait_for test -s "$FAKE/claude/sleep.pid"
+watcher_gone() { ! pgrep -f "$TEAM_STATE_DIR/runs/o__app__1.exit" >/dev/null; }
+check "a watcher is waiting on the live run" eval '! watcher_gone'
+kill -9 "$(cat "$TEAM_STATE_DIR/runs/o__app__1.pid")"
+kill "$(cat "$FAKE/claude/sleep.pid")" 2>/dev/null || :
+check "the watcher exits when the run dies without an exit file" wait_for watcher_gone
+check "a dead run with no exit file is left for the timer" eq "$(rec o__app__1 .status)" running
+
+new_env
+export TEAM_REAP_KICK_TRIES=2 TEAM_REAP_KICK_WAIT=1
+cfg '. + {reap_on_exit: true}'
+trusted_issue o/app 1 ready
+add_pr o/app 34 "$GOOD_BODY"
+export FAKE_CLAUDE_MODE=sleep
+tick
+wait_for test -s "$FAKE/claude/sleep.pid"
+mkdir "$TEAM_STATE_DIR/lock"
+printf '%s\n' "$$" >"$TEAM_STATE_DIR/lock/pid"
+kill "$(cat "$FAKE/claude/sleep.pid")"
+logged_give_up() { grep -q 'reap kick gave up' "$TEAM_STATE_DIR/runs/o__app__1.log"; }
+check "a watcher that cannot get the lock logs that it gave up" wait_for logged_give_up
+check "the run stays for the timer after giving up" eq "$(rec o__app__1 .status)" running
+rm -rf "$TEAM_STATE_DIR/lock"
+unset TEAM_REAP_KICK_TRIES TEAM_REAP_KICK_WAIT
+
+new_env
+cfg '. + {reap_on_exit: true}'
+trusted_issue o/app 1 ready
+add_pr o/app 34 "$GOOD_BODY"
+export FAKE_CLAUDE_MODE=sleep
+tick
+wait_for test -s "$FAKE/claude/sleep.pid"
+printf '{broken' >"$TEAM_CONFIG_DIR/config.json"
+kill "$(cat "$FAKE/claude/sleep.pid")"
+logged_failed() { grep -q 'reap kick failed' "$TEAM_STATE_DIR/runs/o__app__1.log"; }
+check "a tick that cannot run is logged in the run log" wait_for logged_failed
+
+new_env
 trusted_issue o/app 1 ready
 add_pr o/app 34 "$GOOD_BODY"
 tick
