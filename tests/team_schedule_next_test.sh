@@ -203,6 +203,17 @@ printf '%s\n' "#*/10 * * * * $BIN/team-dispatch" "30 2 * * * TEAM_CONFIG_DIR=$TE
 run "$SCHEDULE" next
 check "cron with only the librarian line nulls dispatch" eq "$(jq -c '[.dispatch, (.unknown.dispatch | length > 0)]' <<<"$OUT")" '[null,true]'
 check "cron without a miner line nulls it with a reason" eq "$(jq -c '[.miner, (.unknown.miner | length > 0)]' <<<"$OUT")" '[null,true]'
+GC_LINE="30 4 * * * TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR /usr/bin/env bash -lc '$BIN/team-dispatch --gc'"
+printf '%s\n' "$GC_LINE" >"$FAKE_CRONTAB"
+run "$SCHEDULE" next
+check "cron with only the gc line is no team timer" eq "$RC" 1
+printf '%s\n' "$GC_LINE" "*/10 * * * * TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR /usr/bin/env bash -lc '$BIN/team-dispatch'" >"$FAKE_CRONTAB"
+run "$SCHEDULE" next
+d="$(jq -r .dispatch <<<"$OUT")"
+check "a gc line above the dispatch line is not read as the dispatcher" test "$(epoch "$d")" -gt 0 -a $(($(epoch "$d") % 600)) -eq 0
+printf '%s\n' "#*/10 * * * * $BIN/team-dispatch" "$GC_LINE" "30 2 * * * TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR /usr/bin/env bash -lc '$BIN/team-librarian'" >"$FAKE_CRONTAB"
+run "$SCHEDULE" next
+check "a paused dispatcher with a gc line still nulls dispatch" eq "$(jq -c '[.dispatch, (.unknown.dispatch | length > 0)]' <<<"$OUT")" '[null,true]'
 printf '%s\n' "30 3 * * 7 $BIN/team-miner" >"$FAKE_CRONTAB"
 run "$SCHEDULE" next
 check "a miner line alone is a known time, exit 0" eq "$RC" 0
