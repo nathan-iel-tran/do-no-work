@@ -149,24 +149,29 @@ echo "-- the tests run in parts"
 ok "the shard job has a matrix row for every OS the required checks name" test "$(awk '{ print $1 }' <<< "$ROWS" | sort -u | tr '\n' ' ')" = "macos-latest ubuntu-latest "
 ok "ubuntu-latest rows are parts 1 to n of the same n" rows_complete ubuntu-latest
 ok "macos-latest rows are parts 1 to n of the same n" rows_complete macos-latest
-ok "ubuntu-latest runs in 3 parts" test "$(parts_of ubuntu-latest)" = 3
+ok "ubuntu-latest runs in 4 parts" test "$(parts_of ubuntu-latest)" = 4
 ok "macos-latest runs in 2 parts" test "$(parts_of macos-latest)" = 2
 ROWS_SAVED="$ROWS"
 ROWS="$(sed '$d' <<< "$ROWS_SAVED")"
 ok "a missing last row is caught" incomplete macos-latest
 ROWS="$(sed 's/^macos-latest 2 2$/macos-latest 2 3/' <<< "$ROWS_SAVED")"
 ok "a row whose n disagrees is caught" incomplete macos-latest
-ROWS="$(sed 's/^ubuntu-latest 2 3$/ubuntu-latest 1 3/' <<< "$ROWS_SAVED")"
+ROWS="$(sed 's/^ubuntu-latest 2 4$/ubuntu-latest 1 4/' <<< "$ROWS_SAVED")"
 ok "a repeated part is caught" incomplete ubuntu-latest
-ROWS="$(grep -v '^ubuntu-latest 3 3$' <<< "$ROWS_SAVED")"
-ok "a missing ubuntu part 3 is caught" incomplete ubuntu-latest
+ROWS="$(grep -v '^ubuntu-latest 4 4$' <<< "$ROWS_SAVED")"
+ok "a missing ubuntu part 4 is caught" incomplete ubuntu-latest
 ROWS="$ROWS_SAVED"
 ok "no job is named like a required check except the aggregator" test "$(grep -c '^    name: test (' "$WF")" = 1
 ok "the shard job is not named test" lacks '^    name: test' "$(job shard)"
 ok "the shard job name carries the part" has '^    name: shard \(\$\{\{ matrix\.os \}\} \$\{\{ matrix\.part \}\}/\$\{\{ matrix\.parts \}\}\)$' "$(job shard)"
-CHECK_STEP="$(step_with 'name: Check the parts cover every suite')"
-ok "every shard checks that the parts cover every suite" has 'run-all\.sh --check-parts \$\{\{ matrix\.parts \}\}' "$CHECK_STEP"
-ok "that check comes before the tests" before "$(step_index 'name: Check the parts')" "$(step_index 'name: Tests')"
+STATIC="$(job static)"
+ok "a static job checks that the parts cover every suite, for every part count in the matrix" test "$(grep -c 'run-all\.sh --check-parts' <<< "$STATIC")" = 2
+ok "the static job checks the Ubuntu part count" has 'run-all\.sh --check-parts 4$' "$STATIC"
+ok "the static job checks the macOS part count with the macOS seconds" has 'SUITE_SECONDS=tests/suite-seconds\.txt \./tests/run-all\.sh --check-parts 2$' "$STATIC"
+ok "the static job runs the shell syntax check" has 'bash -n' "$STATIC"
+ok "the static job runs the changelog check" has 'scripts/changelog\.sh check' "$STATIC"
+ok "the static job is skipped as the shards are" has 'needs\.dedupe\.outputs\.skip != .true.' "$STATIC"
+ok "no shard step runs the static checks" lacks 'bash -n|--check-parts|changelog\.sh check' "$(job shard)"
 ok "the Tests step runs only its part" has 'run-all\.sh --part "\$PART"' "$(step_with 'name: Tests')"
 ok "the Linux Tests step runs only its part" has 'setsid -w \./tests/run-all\.sh --part "\$PART" </dev/null' "$(step_with 'name: Tests without a terminal')"
 ok "PART is the matrix part over the part count (Tests)" has 'PART: \$\{\{ matrix\.part \}\}/\$\{\{ matrix\.parts \}\}' "$(step_with 'name: Tests')"
@@ -179,9 +184,9 @@ agg_runs() {
   evaluate "$AGG_IF" "{\"needs\":{\"dedupe\":{\"outputs\":$outputs}},\"__cancelled\":$1}"
 }
 ok "the required checks come from one job named test (<os>) over exactly the two OSes" test "$(sed -n 's/^        os: \[\(.*\)\]$/\1/p' <<< "$AGG")" = "ubuntu-latest, macos-latest"
-ok "test (<os>) needs the dedupe and shard jobs" has '^    needs: \[dedupe, shard\]$' "$AGG"
+ok "test (<os>) needs the dedupe, static and shard jobs" has '^    needs: \[dedupe, static, shard\]$' "$AGG"
 ok "test (<os>) runs on a hosted Ubuntu runner" has '^    runs-on: ubuntu-latest$' "$AGG"
-ok "test (<os>) reads the result of the shard job" has 'SHARDS: \$\{\{ needs\.shard\.result \}\}' "$AGG"
+ok "test (<os>) reads the result of the shard and static jobs" has "SHARDS: \\$\\{\\{ needs\\.shard\\.result == 'success' && needs\\.static\\.result == 'success' && 'success' \\|\\| 'failure' \\}\\}" "$AGG"
 AGG_RUN="$(awk '/^        run: [|]$/ { on = 1; next } on && !/^          / { exit } on { sub(/^          /, ""); print }' <<< "$AGG")"
 agg_exit() { SHARDS="$1" bash -c "$AGG_RUN" > /dev/null 2>&1; echo $?; }
 ok "test (<os>) has a script to run" test -n "$AGG_RUN"
@@ -261,7 +266,7 @@ CLEAN_STEP="$(step_with 'name: Remove the job temp directory')"
 ok "a final self-hosted step removes it even when the job failed or was cancelled" has "if: always\\(\\) && runner.environment == 'self-hosted'" "$CLEAN_STEP"
 ok "it removes only the directory this job made" has 'rm -rf "\$DNW_JOB_TMP"' "$CLEAN_STEP"
 ok "it never runs when DNW_JOB_TMP is unset" has '\[ -n "\$\{DNW_JOB_TMP:-\}" \]' "$CLEAN_STEP"
-ok "it is the last step" before "$(step_index 'name: Changelog fragments')" "$(step_index 'name: Remove the job temp directory')"
+ok "it is the last step" before "$(step_index 'name: Tests without a terminal')" "$(step_index 'name: Remove the job temp directory')"
 ok "the npm cache is under RUNNER_TEMP" has 'npm_config_cache=\$RUNNER_TEMP/' "$ENV_STEP"
 ok "the uv cache is under RUNNER_TEMP" has 'UV_CACHE_DIR=\$RUNNER_TEMP/' "$ENV_STEP"
 ok "that step comes after setup-uv, so nothing setup-uv exports overrides it" before "$(step_index 'astral-sh/setup-uv')" "$(step_index 'name: Keep temp files')"
@@ -279,7 +284,6 @@ ok "stdin is /dev/null" has '</dev/null' "$LINUX_TESTS"
 ok "TMPDIR is a symlink to the real directory, as /var is on macOS" has 'ln -s "\$real" "\$real\.link"' "$LINUX_TESTS"
 ok "TMPDIR is outside the runner's home, which team-security refuses as a scratch directory" has 'mktemp -d /tmp/' "$LINUX_TESTS"
 ok "TMPDIR has a trailing slash, as on macOS, and is set for the run" has 'TMPDIR="\$real\.link/" setsid' "$LINUX_TESTS"
-ok "the Linux Tests step is before the changelog check" before "$(step_index 'name: Tests without a terminal')" "$(step_index 'name: Changelog fragments')"
 
 echo "-- steps do not depend on the event, except the one that picks the touched suites"
 SCOPE_STEP="$(step_with 'name: Pick the suites this pull request touches')"
