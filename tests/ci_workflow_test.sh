@@ -126,7 +126,7 @@ ok "the other jobs run on hosted runners" test "$(grep -c 'runs-on: \(ubuntu\|wi
 
 echo "-- the self-hosted label appears once"
 WF_DIR="$(dirname "$WF")"
-LABEL_LINES="$(grep -n 'self-hosted' "$WF_DIR"/*.yml | grep -v "runner\.environment == 'self-hosted'" | grep -v -e '--cache-key')"
+LABEL_LINES="$(grep -n 'self-hosted' "$WF_DIR"/*.yml | grep -v "runner\.environment == 'self-hosted'" | grep -v -F '"$RUNNER_ENVIRONMENT" = self-hosted')"
 ok "exactly one workflow line names the self-hosted label" test "$(grep -c . <<< "$LABEL_LINES")" = 1
 ok "that line is the runs-on of the shard job in ci.yml" has "^$WF_DIR/$(basename "$WF"):[0-9]+:    runs-on: " "$LABEL_LINES"
 OTHER_RUNS_ON="$(for f in "$WF_DIR"/*.yml; do [ "$f" = "$WF" ] || grep -hE '^ +runs[-_]on: .+' "$f"; done | grep -vE "ubuntu-latest|fromJSON\(inputs\.runs-on\)")"
@@ -249,8 +249,8 @@ ok "the checkout lists the script" has_fixed "            scripts/ci-push-dedupe
 ok "dedupe hashes that file the way the cache key does" has_fixed "DRIVE_LOCK_HASH: $HASH_EXPR" "$DEDUPE"
 ok "dedupe looks in the ref that was pushed" has_fixed '--cache-ref "$GITHUB_REF"' "$DEDUPE_CALL"
 ok "dedupe needs the Linux cache a push run on a hosted runner saves" has_fixed "--cache-key \"$(cache_key_for Linux X64 github-hosted)\"" "$DEDUPE_CALL"
-ok "dedupe needs the macOS cache a push run on the Mini saves" has_fixed "--cache-key \"$(cache_key_for macOS ARM64 self-hosted)\"" "$DEDUPE_CALL"
-ok "dedupe asks for those two caches and no other" test "$(grep -o -e '--cache-key' <<< "$DEDUPE_CALL" | grep -c .)" = 2
+ok "dedupe does not need a macOS cache, which the Mini no longer saves" lacks 'self-hosted' "$DEDUPE_CALL"
+ok "dedupe asks for the Linux cache and no other" test "$(grep -o -e '--cache-key' <<< "$DEDUPE_CALL" | grep -c .)" = 1
 for os in $(job test | sed -n 's/^        os: \[\(.*\)\]$/\1/p' | tr -d ','); do
   ok "dedupe asks for the required check test ($os)" has "'test \\($os\\)'" "$DEDUPE_CALL"
 done
@@ -288,6 +288,13 @@ ok "that step comes before the Tests step" before "$(step_index 'name: Keep temp
 CACHE_STEP="$(step_with 'name: Restore drive runtime')"
 ok "the drive runtime cache key is split by runner environment" has 'key: dnw-drive-.*runner\.environment' "$CACHE_STEP"
 ok "the drive runtime cache key is split by architecture" has 'key: dnw-drive-.*runner\.arch' "$CACHE_STEP"
+ok "the drive runtime cache is restored on hosted runners only" has "if: runner.environment == 'github-hosted'" "$CACHE_STEP"
+BUILD_STEP="$(step_with 'name: Build drive runtime')"
+ok "a self-hosted runner keeps the drive runtime under its own tool cache, which survives jobs" has 'RUNNER_TOOL_CACHE/dnw-drive' "$BUILD_STEP"
+ok "that choice is made on the runner environment" has 'RUNNER_ENVIRONMENT' "$BUILD_STEP"
+ok "a hosted runner keeps the drive runtime under RUNNER_TEMP, where the cache restores it" has 'RUNNER_TEMP/dnw-drive-runtime' "$BUILD_STEP"
+ok "the chosen directory is exported as DNW_DRIVE_HOME for later steps" has 'DNW_DRIVE_HOME=.* >> "\$GITHUB_ENV"' "$BUILD_STEP"
+ok "the build runs setup against the chosen directory" has 'DNW_DRIVE_HOME="\$home" DNW_DRIVE_ENGINE=drive bin/dnw-drive setup' "$BUILD_STEP"
 
 echo "-- Linux tests run without a terminal"
 LINUX_TESTS="$(step_with 'name: Tests without a terminal')"
