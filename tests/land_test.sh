@@ -860,7 +860,7 @@ split guard "gate workflows" .github/workflows/auto-fix-gate.yml .github/workflo
 split sensitive "token handling" bin/team-app-token lib/team-app-token.sh .github/workflows/app-token.yml
 split guard "the sandbox" sandbox/profile.sb bin/team-gate-sandbox
 split workflow "local actions" .github/actions/setup/action.yml
-split guard "land evals look-alikes outside the land skill" bin/skills/land/evals/x drive/skills/land/evals/x.mjs .github/skills/land/evals/run.sh src/skills/land/evals/handler.go
+split guard "land evals look-alikes outside the land skill" bin/skills/land/evals/x .claude/skills/land/evals/x drive/skills/land/evals/x.mjs .github/skills/land/evals/run.sh src/skills/land/evals/handler.go
 split other "installed scripts with a lock-like name" bin/pr-lock.sh bin/review-lock.sh drive/src/file-lock.mjs
 split build-config "named lockfiles in an installed tree" drive/package-lock.json drive/yarn.lock
 

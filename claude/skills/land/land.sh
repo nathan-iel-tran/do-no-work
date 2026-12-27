@@ -111,7 +111,7 @@ class_of() {
   n=$(norm "$1")
   base=${p##*/}
   hit "/$n" "$GUARD_DEEP" && { echo guard; return; }
-  hit "/$n" "$(deep "$LAND_SELF")" && ! hit "$n" "$LAND_EVALS" && { echo guard; return; }
+  hit "/$n" "$(deep "$LAND_SELF")" && ! hit "$p" "$LAND_EVALS" && { echo guard; return; }
   case "$p" in .github/actions/* | .github/workflows/*/*) echo workflow; return ;; esac
   case "$base" in action.yml | action.yaml) echo workflow; return ;; esac
   hit "/$n" "$SENSITIVE_DEEP" && { echo sensitive; return; }
@@ -126,7 +126,7 @@ class_of() {
       hit "/$p" "$INSTALLED_TREES" || { echo build-config; return; }
       ;;
   esac
-  hit "$n" "$LAND_EVALS" && { echo test; return; }
+  hit "$p" "$LAND_EVALS" && { echo test; return; }
   is_test "$p" "$1" && { echo test; return; }
   hit "$p" "$ALLOW" && { echo allow; return; }
   echo other
