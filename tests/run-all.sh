@@ -9,10 +9,31 @@ if [ -z "${SUITE_SECONDS:-}" ]; then
   [ -f "$SUITE_SECONDS" ] || SUITE_SECONDS="$REPO/tests/suite-seconds.txt"
 fi
 DEFAULT_SECONDS=5
-WORK_DIR="$(mktemp -d)"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tmp.XXXXXXXXXX")"
 SLOTS_ON=0
 trap 'release_all_slots; rm -rf "$WORK_DIR"' EXIT
 export CLAUDE_GUARD_LOG="$WORK_DIR/guard-log.jsonl"
+
+# macOS mktemp with no template ignores TMPDIR and uses _CS_DARWIN_USER_TEMP_DIR (https://ss64.com/mac/mktemp.html).
+install_mktemp_shim() {
+  if [ "$(uname -s)" != Darwin ] && [ -z "${DNW_FORCE_MKTEMP_SHIM:-}" ]; then return 0; fi
+  mkdir -p "$WORK_DIR/shim"
+  cat >"$WORK_DIR/shim/mktemp" <<'SHIM'
+#!/bin/bash
+for a in "$@"; do
+  case "$a" in
+    -d|-u|-q) ;;
+    *) exec /usr/bin/mktemp "$@" ;;
+  esac
+done
+base="${TMPDIR:-/tmp}"
+exec /usr/bin/mktemp "$@" "${base%/}/tmp.XXXXXXXXXX"
+SHIM
+  chmod +x "$WORK_DIR/shim/mktemp"
+  PATH="$WORK_DIR/shim:$PATH"
+  export PATH
+}
+install_mktemp_shim
 
 EXTRA=(
   "wanderlog|python3|0|claude/skills/wanderlog|python3 -m unittest -q test_wl"
