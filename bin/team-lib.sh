@@ -2226,19 +2226,46 @@ _team_bash_scope_path() {
 _team_bash_gh_repo() {
   local rc=0
   [ "$_TB_GH_SCOPED" = 1 ] || return 0
-  team_repo_allowed_local "$1" 2>/dev/null || rc=$?
   _TB_GH_REPO=1
+  [[ "$1" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || rc=1
+  [ "$rc" -ne 0 ] || team_repo_allowed_local "$1" 2>/dev/null || rc=$?
   [ "$rc" -ne 0 ] || return 0
   _team_bash_fail "gh -R $1 is not a repo the chief may write to or search: it must match allow_repos and not be in deny_repos, the engine repo or the private config repo"
 }
 
 _team_bash_gh_label() {
   local label
+  case "$1" in
+    *'"'*)
+      _team_bash_fail "a label value with a double quote is not allowed: gh reads it as CSV, so a quote can hide a label name"
+      return
+      ;;
+  esac
   while IFS= read -r label; do
     case "$(printf '%s' "$label" | tr '[:upper:]' '[:lower:]')" in
       reviewed) _team_bash_fail "the REVIEWED label is applied by the review check or the owner, never by the chief" || return 1 ;;
     esac
   done <<<"${1//,/$'\n'}"
+}
+
+_team_bash_gh_words() {
+  local pair="$1" i w lower
+  for ((i = 3; i < ${#TB_WORDS[@]}; i++)); do
+    w="${TB_WORDS[$i]}"
+    lower="$(printf '%s' "$w" | tr '[:upper:]' '[:lower:]')"
+    case "$pair" in
+      "issue comment" | "issue edit")
+        case "$lower" in
+          *://* | *github.com*) _team_bash_fail "gh $pair takes an issue number, not '$w': a URL names its own repo and overrides -R" || return 1 ;;
+        esac
+        ;;
+      "search issues" | "search code")
+        case "$lower" in
+          *repo:* | *org:* | *user:*) _team_bash_fail "gh $pair takes no repo:, org: or user: qualifier, '$w': -R is the only repo it may name" || return 1 ;;
+        esac
+        ;;
+    esac
+  done
 }
 
 _team_bash_gh_flags() {
@@ -2350,6 +2377,7 @@ _team_bash_gh() {
     "issue create" | "issue comment" | "issue edit" | "search issues" | "search code") _TB_GH_SCOPED=1 ;;
   esac
   _team_bash_gh_flags 3 || return 1
+  [ "$_TB_GH_SCOPED" = 0 ] || _team_bash_gh_words "$pair" || return 1
   [ "$_TB_GH_SCOPED" = 0 ] || [ "$_TB_GH_REPO" = 1 ] || _team_bash_fail "gh $pair needs -R <owner/repo> so the target repo can be checked"
 }
 

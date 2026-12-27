@@ -489,6 +489,15 @@ gh issue edit -R o/app 12 --add-label ready,Reviewed
 gh issue edit -R o/app 12 --add-label ready --add-label REVIEWED
 gh issue create -R o/app --label REVIEWED --title x --body-file @SCRATCH@/b.md
 gh issue create -R o/app -l REVIEWED --title x --body-file @SCRATCH@/b.md
+gh search code -R o/app,o/engine secret
+gh search issues --repo o/app,someone/else secret
+gh issue edit -R o/app 12 --add-label '"REVIEWED"'
+gh issue edit -R o/app 12 --add-label 'ready,"Reviewed"'
+gh issue comment -R o/app https://github.com/o/engine/issues/1 --body-file @SCRATCH@/b.md
+gh issue edit -R o/app https://github.com/someone/else/issues/3 --title x
+gh search code -R o/app 'repo:o/engine token'
+gh search issues -R o/app 'org:someone widget'
+gh search issues -R o/app 'USER:someone widget'
 gh issue
 gh
 git
