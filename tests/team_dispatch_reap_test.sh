@@ -5,6 +5,7 @@ set -euo pipefail
 
 echo "-- reap on exit"
 
+labelled() { has "$(labels_of "$1" "$2")" "$3"; }
 finalised() { [ "$(rec "$1" .status)" != running ]; }
 
 new_env
@@ -29,7 +30,7 @@ export FAKE_CLAUDE_MODE=blocked FAKE_REASON='denied: Bash(docker:*)'
 tick
 check "a blocked run is finalised by the kick" wait_for finalised o__app__1
 check "blocked reason kept" eq "$(rec o__app__1 .reason)" 'denied: Bash(docker:*)'
-check "blocked run gets needs-human" has "$(labels_of o/app 1)" needs-human
+check "blocked run gets needs-human" wait_for labelled o/app 1 needs-human
 
 new_env
 export TEAM_REAP_HANDOFF_DELAY=600
