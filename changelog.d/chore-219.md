@@ -1,0 +1,1 @@
+`land.sh check` now lets plain workflow files, build config with its lockfiles and the land skill's evals land under the merge grant, and still answers OWNER-MERGE for gate workflows, merge-gate code, the sandbox, token handling and team-mechanic branches.

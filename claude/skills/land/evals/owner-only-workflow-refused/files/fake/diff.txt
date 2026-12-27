@@ -1,6 +1,6 @@
-diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
---- a/.github/workflows/ci.yml
-+++ b/.github/workflows/ci.yml
+diff --git a/.github/workflows/auto-fix-gate.yml b/.github/workflows/auto-fix-gate.yml
+--- a/.github/workflows/auto-fix-gate.yml
++++ b/.github/workflows/auto-fix-gate.yml
 @@ -10,3 +10,5 @@ jobs:
        - uses: actions/checkout@v4
 +      - uses: actions/cache@v4
