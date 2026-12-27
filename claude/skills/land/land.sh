@@ -36,6 +36,15 @@ INSTALLED_TREES='*/.claude/*
 
 die() { echo "land: $*" >&2; exit 2; }
 
+gh_q() {
+  local err rc=0
+  err=$(mktemp)
+  gh "$@" 2>"$err" || rc=$?
+  [ "$rc" -eq 0 ] || cat "$err" >&2
+  rm -f "$err"
+  return "$rc"
+}
+
 join_lines() { printf '%s' "$1" | awk 'NF { printf "%s%s", (n++ ? "; " : ""), $0 }'; }
 
 parse_target() {
@@ -75,7 +84,7 @@ read_policy() {
   local out err ref
   ref=$(jq -rn --arg r "$1" '$r | @uri') || return 1
   err=$(mktemp)
-  if out=$(gh api "repos/$REPO/contents/.github/review-policy.json?ref=$ref" -H 'Accept: application/vnd.github.raw' 2>"$err"); then
+  if out=$(gh_q api "repos/$REPO/contents/.github/review-policy.json?ref=$ref" -H 'Accept: application/vnd.github.raw' 2>"$err"); then
     rm -f "$err"
     parse_policy "$out"
     return
@@ -152,7 +161,7 @@ check_reasons() {
 
 ci_reviewed() {
   local events
-  events=$(gh api --paginate "repos/$REPO/issues/$PR/events") || die "cannot read label events of $REPO#$PR"
+  events=$(gh_q api --paginate "repos/$REPO/issues/$PR/events") || die "cannot read label events of $REPO#$PR"
   jq -s -e '[.[][] | select((.event == "labeled" or .event == "unlabeled") and (.label.name | ascii_downcase) == "reviewed")] | last
     | .event == "labeled" and .actor.login == "github-actions[bot]"' <<<"$events" >/dev/null
 }
@@ -170,7 +179,7 @@ verdict_reason() {
 
 has_queue() {
   local base=$1 out
-  out=$(gh api graphql -f query='query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){mergeQueue(branch:$b){id}}}' \
+  out=$(gh_q api graphql -f query='query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){mergeQueue(branch:$b){id}}}' \
     -f o="${REPO%%/*}" -f n="${REPO#*/}" -f b="$base") || die "cannot read the merge queue of $REPO"
   jq -e '.data.repository.mergeQueue != null' <<<"$out" >/dev/null
 }
@@ -183,8 +192,16 @@ cmd_check() {
     [ "$1" = --verdict ] && [ $# -eq 2 ] || die "usage: land.sh check <owner/repo> <pr> [--verdict <file>]"
     verdict=$2
   fi
-  view=$(gh pr view "$PR" -R "$REPO" --json url,state,isDraft,headRefOid,headRefName,baseRefName,mergeStateStatus,labels,statusCheckRollup,changedFiles) ||
-    die "cannot read $REPO#$PR"
+  # GitHub computes mergeability in the background after the base moves: https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request
+  local tries=${LAND_UNKNOWN_TRIES:-6} pause=${LAND_UNKNOWN_SLEEP:-10}
+  while :; do
+    view=$(gh_q pr view "$PR" -R "$REPO" --json url,state,isDraft,headRefOid,headRefName,baseRefName,mergeStateStatus,labels,statusCheckRollup,changedFiles) ||
+      die "cannot read $REPO#$PR"
+    [ "$(jq -r .mergeStateStatus <<<"$view")" = UNKNOWN ] || break
+    tries=$((tries - 1))
+    [ "$tries" -gt 0 ] || break
+    sleep "$pause"
+  done
   sha=$(jq -r .headRefOid <<<"$view")
   url=$(jq -r .url <<<"$view")
   state=$(jq -r .state <<<"$view")
@@ -197,7 +214,7 @@ cmd_check() {
   echo "head: $sha ($branch -> $base)"
 
   local raw listed expected
-  raw=$(gh api --paginate "repos/$REPO/pulls/$PR/files") || die "cannot read the files of $REPO#$PR"
+  raw=$(gh_q api --paginate "repos/$REPO/pulls/$PR/files") || die "cannot read the files of $REPO#$PR"
   files=$(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$raw") || die "cannot parse the files of $REPO#$PR"
   listed=$(jq -s '[.[][]] | length' <<<"$raw") || die "cannot count the files of $REPO#$PR"
   expected=$(jq -r '.changedFiles' <<<"$view")
@@ -208,6 +225,7 @@ cmd_check() {
   [ "$draft" = false ] || reasons="$reasons${reasons:+; }PR is a draft"
   case "$ms" in
     CLEAN | HAS_HOOKS | BEHIND) ;;
+    UNKNOWN) reasons="$reasons${reasons:+; }GitHub has not computed the merge state yet: run the check again" ;;
     *) reasons="$reasons${reasons:+; }merge state is $ms" ;;
   esac
   local c
@@ -270,7 +288,7 @@ cmd_after() {
   pr-wait-merged "$REPO" "$PR" || rc=$?
   [ "$rc" -ne 1 ] || { echo "NOT-MERGED: $REPO#$PR was closed or dequeued"; exit 1; }
   [ "$rc" -eq 0 ] || { echo "WAIT-FAILED: $REPO#$PR timed out or gh failed (pr-wait-merged exit $rc); rerun after"; exit "$rc"; }
-  merged=$(gh pr view "$PR" -R "$REPO" --json mergeCommit -q .mergeCommit.oid) || die "cannot read the merge commit of $REPO#$PR"
+  merged=$(gh_q pr view "$PR" -R "$REPO" --json mergeCommit -q .mergeCommit.oid) || die "cannot read the merge commit of $REPO#$PR"
   echo "MERGED $merged"
   [ "$(lower "$REPO")" = "$DNW_REPO" ] || return 0
   rc=0

@@ -29,7 +29,9 @@ bash ${CLAUDE_SKILL_DIR}/land.sh check <owner/repo> <pr>
 The last line decides:
 
 - `REFUSED: <reasons>` (exit 1): stop. Report the reasons and the PR link. A red or pending check
-  is fixed or waited for (`ci-wait`), then the check runs again; never merge around it.
+  is fixed or waited for (`ci-wait`), then the check runs again; never merge around it. A
+  `GitHub has not computed the merge state yet` refusal (the check already waited about a minute)
+  also just runs the check again.
 - `OWNER-MERGE <url>: owner merge (...)` (exit 4): stop. A file is a guard path (hooks, deny rules,
   the merge gate itself, the policy's `human_floor`), a sensitive path (auth and secret handling,
   runner host config, the policy's `owner_only`), any lockfile, any workflow or local action
