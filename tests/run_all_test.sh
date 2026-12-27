@@ -287,6 +287,10 @@ rm -rf "$(seen bare)" "$(seen quiet)"
 if [ "$(uname -s)" != Darwin ]; then
   run_mk TMPDIR="$T/mk-tmp"
   case "$(seen which)" in */shim/mktemp) bad "the shim was installed on $(uname -s) without being forced" ;; *) ok "the shim is not installed off Darwin unless forced" ;; esac
+else
+  run_mk TMPDIR="$T/mk-tmp"
+  case "$(seen which)" in "$T/mk-tmp/tmp."*/shim/mktemp) ok "Darwin installs the runner's shim without being forced" ;; *) bad "unforced Darwin run mktemp is: $(seen which) (rc=$RUN_RC)" ;; esac
+  case "$(seen bare)" in "$T/mk-tmp/tmp."*) ok "unforced Darwin bare mktemp -d lands under TMPDIR" ;; *) bad "unforced Darwin bare mktemp -d gave: $(seen bare)" ;; esac
 fi
 
 exit "$fail"
