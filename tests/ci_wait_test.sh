@@ -5,7 +5,7 @@ fail=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
 TMP="$(mktemp -d)"
-mkdir "$TMP/bin" "$TMP/seq"
+mkdir "$TMP/bin" "$TMP/seq" "$TMP/hintbin"
 cat > "$TMP/bin/gh" <<'FAKE'
 #!/bin/bash
 n=$(( $(cat "$FAKE_SEQ/count" 2>/dev/null || echo 0) + 1 ))
@@ -57,6 +57,30 @@ echo "-- timeout"
 seq_reset; put 1 "$(wrap "$run")"
 rc=0; CI_WAIT_TIMEOUT=0 "$CW" 5 > "$TMP/out" 2>/dev/null || rc=$?
 check "exit 1 on timeout" "[ $rc -eq 1 ]"
+
+cat > "$TMP/hintbin/gh" <<'FAKE'
+#!/bin/bash
+echo "hint: use gh event listen instead of polling" >&2
+[ -f "$FAKE_SEQ/fail" ] && { echo "gh: HTTP 502 from api" >&2; exit 1; }
+n=$(( $(cat "$FAKE_SEQ/count" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "$FAKE_SEQ/count"
+f="$FAKE_SEQ/$n.json"
+[ -f "$f" ] || f=$(ls "$FAKE_SEQ"/*.json | sort -V | tail -1)
+cat "$f"
+FAKE
+chmod +x "$TMP/hintbin/gh"
+
+echo "-- gh prints a hint on stderr each poll"
+seq_reset; put 1 "$(wrap "$run")"; put 2 "$(wrap "$run")"; put 3 "$(wrap "$ok")"
+rc=0; PATH="$TMP/hintbin:$PATH" "$CW" 5 > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "exit 0 after the hinted polls" "[ $rc -eq 0 ]"
+check "gh's hint never reaches the caller" "! grep -q 'hint:' '$TMP/err'"
+
+echo "-- a failed fetch keeps gh's own error"
+seq_reset; put 1 "$(wrap "$ok")"; : > "$TMP/seq/fail"
+rc=0; PATH="$TMP/hintbin:$PATH" "$CW" 5 > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "exit 2 on a failed fetch" "[ $rc -eq 2 ]"
+check "the failed fetch shows gh's error" "grep -q 'HTTP 502' '$TMP/err'"
 
 mv "$TMP" "$HOME/.trash/ci_wait_test.$$" 2>/dev/null || true
 exit $fail
