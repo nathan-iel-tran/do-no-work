@@ -204,6 +204,70 @@ code "cancelled row without a run id: refused" 1
 has "no run id stays red" "red: claude-review / second-check (cancelled)"
 
 reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' review FAILURE 300),$(row 'claude-review / review' review CANCELLED 400),$(row 'claude-review / review' review SUCCESS 500)]"
+run check o/r 7
+code "failure, cancelled, then newest success: ready" 0
+hasnt "replaced failure not red" "red:"
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' review FAILURE 300),$(row 'claude-review / review' review SUCCESS 500)]"
+run check o/r 7
+code "failure replaced by newer success: ready" 0
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' review TIMED_OUT 300),$(row 'claude-review / review' review SUCCESS 500)]"
+run check o/r 7
+code "timed out replaced by newer success: ready" 0
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' review SUCCESS 300),$(row 'claude-review / review' review FAILURE 500)]"
+run check o/r 7
+code "success then newer failure: refused" 1
+has "newer failure red" "red: claude-review / review (failure)"
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' review FAILURE 300),$(row 'claude-review / review' review SKIPPED 500)]"
+run check o/r 7
+code "failure then newer skipped: refused" 1
+has "skipped never clears a failure" "red: claude-review / review (failure)"
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' review FAILURE 300),$(row 'claude-review / review' review NEUTRAL 500)]"
+run check o/r 7
+code "failure then newer neutral: refused" 1
+has "neutral never clears a failure" "red: claude-review / review (failure)"
+
+reset
+view '["REVIEWED"]' '[{"name":"build","workflowName":"CI","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/runs/5"},{"name":"build","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/o/r/actions/runs/200/job/9"}]'
+run check o/r 7
+code "failing row without a run id: refused" 1
+has "failing row no run id red" "red: build (failure)"
+
+reset
+view '["REVIEWED"]' '[{"name":"build","workflowName":"CI","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/100/job/9"},{"name":"build","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/o/r/runs/5"}]'
+run check o/r 7
+code "passing row without a run id: refused" 1
+has "passing row no run id red" "red: build (failure)"
+
+reset
+view '["REVIEWED"]' '[{"name":"build","status":"COMPLETED","conclusion":"FAILURE"},{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"}]'
+run check o/r 7
+code "status contexts without run ids: refused" 1
+has "status context stays red" "red: build (failure)"
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' review FAILURE 300),$(row 'claude-review / review' other SUCCESS 500)]"
+run check o/r 7
+code "same name, other workflow: refused" 1
+has "other workflow stays red" "red: claude-review / review (failure)"
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' review FAILURE 300),$(row 'unrelated' review SUCCESS 500)]"
+run check o/r 7
+code "failure with no other row of its name: refused" 1
+has "lone failure red" "red: claude-review / review (failure)"
+
+reset
 view '["REVIEWED"]' '[]'
 run check o/r 7
 code "no checks: refused" 1

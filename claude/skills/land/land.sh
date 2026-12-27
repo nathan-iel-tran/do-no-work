@@ -145,6 +145,7 @@ check_reasons() {
           elif $x.c | IN("SUCCESS", "NEUTRAL", "SKIPPED") then empty
           elif $x.c == "CANCELLED" and any($all[]; .n == $x.n and .w == $x.w and .c == "SUCCESS") then empty
           elif $x.c == "CANCELLED" and $x.w != "" and $x.r != null and any($all[]; .w == $x.w and .r != null and .r > $x.r) then empty
+          elif $x.r != null and any($all[]; .n == $x.n and .w == $x.w and .c == "SUCCESS" and .r != null and .r > $x.r) then empty
           else "red: \($x.n) (\($x.c | ascii_downcase))" end)
       end' <<<"$1"
 }
