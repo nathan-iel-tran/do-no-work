@@ -1642,9 +1642,24 @@ claim_issue() {
   fi
 }
 
+PLAN_LIMIT_ERR="Upgrade to GitHub Pro or make this repository public"
+PLAN_LIMIT=0
+PREFLIGHT_OK=""
+PREFLIGHT_BAD=""
+
+plan_limit_reason() {
+  PLAN_LIMIT=1
+  FAIL_REASON="$1 is private on a plan without branch protection (GitHub: $PLAN_LIMIT_ERR), so the team cannot work it. The owner can make it public, upgrade the plan or remove it from scope"
+}
+
 protection_read() {
   local repo="$1" branch="$2"
+  PLAN_LIMIT=0
   if ! gh_run api "repos/$repo/rules/branches/$branch" || ! jq -e 'type == "array"' <<<"$GH_OUT" >/dev/null 2>&1; then
+    if [[ "$GH_ERR" == *"$PLAN_LIMIT_ERR"* ]]; then
+      plan_limit_reason "$repo"
+      return 1
+    fi
     FAIL_REASON="cannot verify the protection of the default branch $branch of $repo: ${GH_ERR:-the rules are not a JSON array}"
     return 1
   fi
@@ -1658,6 +1673,9 @@ protection_read() {
   [ -n "$PROTECTION_MISSING" ] || return 0
   if gh_run api "repos/$repo/branches/$branch/protection"; then
     PROTECTION_CLASSIC="$GH_OUT"
+  elif [[ "$GH_ERR" == *"$PLAN_LIMIT_ERR"* ]]; then
+    plan_limit_reason "$repo"
+    return 1
   elif [[ "$GH_ERR" != *"Branch not protected"* ]]; then
     FAIL_REASON="cannot verify the protection of the default branch $branch of $repo: $GH_ERR"
     return 1
@@ -1676,6 +1694,20 @@ check_default_branch_protected() {
   FAIL_REASON="the default branch $branch of $repo is not protected, missing $PROTECTION_MISSING: add a ruleset or branch protection that requires a pull request, blocks force pushes and deletion and applies to administrators, then put the issue back to ready"
   return 1
 }
+
+protection_preflight() {
+  local repo="$1"
+  case "$PREFLIGHT_OK" in *"|$repo|"*) return 0 ;; esac
+  case "$PREFLIGHT_BAD" in *"|$repo|"*) return 1 ;; esac
+  default_branch_of "$repo" || { PREFLIGHT_OK="$PREFLIGHT_OK|$repo|"; return 0; }
+  protection_read "$repo" "$DEFAULT_BRANCH" || [ "$PLAN_LIMIT" -eq 0 ] || {
+    PREFLIGHT_BAD="$PREFLIGHT_BAD|$repo|"
+    skip "$FAIL_REASON"
+    return 1
+  }
+  PREFLIGHT_OK="$PREFLIGHT_OK|$repo|"
+}
+
 io_dir() { printf '%s/%s.io\n' "$RUNS" "$1"; }
 
 default_branch_of() {
@@ -2271,6 +2303,7 @@ consider() {
   repo_gate "$repo" || return 0
   trusted_actor "$repo" "$n" || return 0
   approved_text "$repo" "$n" || return 0
+  protection_preflight "$repo" || return 0
   if [ "$DRY" -eq 1 ]; then
     if has_question "$(team_key "$repo" "$n")"; then
       dry_answer_resume "$repo" "$n"

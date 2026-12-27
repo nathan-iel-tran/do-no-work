@@ -119,7 +119,10 @@ case "${pos[0]:-}" in
         ;;
       repos/*/rules/branches/*)
         pk2="$(fk "$(printf '%s' "$path" | sed -E 's#^repos/([^/]+/[^/]+)/.*#\1#')")"
-        [ ! -f "$G/protection/$pk2.rules_fail" ] || die "gh: HTTP 500"
+        if [ -f "$G/protection/$pk2.rules_fail" ]; then
+          rules_msg="$(cat "$G/protection/$pk2.rules_fail")"
+          die "gh: ${rules_msg:-HTTP 500}"
+        fi
         if [ -f "$G/protection/$pk2.rules" ]; then cat "$G/protection/$pk2.rules"; else echo '[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"pull_request"}]'; fi
         ;;
       repos/*/branches/*/protection)
