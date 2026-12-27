@@ -280,7 +280,7 @@ workflow_blocks() {
       if (indent($0) > blockind) {
         line = $0
         gsub(/["\047]/, "", line)
-        if (line !~ /^ *[A-Za-z-]+:[ \t]*[a-z-]+[ \t]*(#.*)?$/) {
+        if (line !~ /^ *[A-Za-z-]+:[ \t]*[a-z-]+[ \t]*([#].*)?$/) {
           print rel ": cannot parse the permissions line: " $0 > "/dev/stderr"
           bad = 1
           next
