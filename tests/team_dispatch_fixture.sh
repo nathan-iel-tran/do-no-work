@@ -327,6 +327,7 @@ new_env() {
   cp "$REPO/claude/agents/"*.md "$T/home/.claude/agents/"
   export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"
   export PATH="$FAKEBIN:$ORIG_PATH"
+  export TEAM_REAP_ON_EXIT=0
   export FAKE_PR_URL="https://github.com/o/app/pull/34"
   unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REVIEWER_EXIT FAKE_NO_HANDOFF_MD FAKE_REASON FAKE_QUESTION FAKE_RESULT_JSON TEAM_FENCE
   write_cfg "$BASE"

@@ -1,0 +1,85 @@
+#!/bin/bash
+set -euo pipefail
+# shellcheck source=tests/team_dispatch_fixture.sh
+. "$(dirname "${BASH_SOURCE[0]}")/team_dispatch_fixture.sh"
+
+echo "-- reap on exit"
+
+finalised() { [ "$(rec "$1" .status)" != running ]; }
+resumed() { [ "$(rec "$1" .runs)" = 2 ]; }
+
+new_env
+export TEAM_REAP_ON_EXIT=1
+trusted_issue o/app 1 ready
+add_pr o/app 34 "$GOOD_BODY"
+start="$(date +%s)"
+tick
+check "first tick starts the run" eq "$RC" 0
+check "a run that exits is finalised with no further tick" wait_for finalised o__app__1
+elapsed=$(($(date +%s) - start))
+check "finalised within seconds, not a timer interval" test "$elapsed" -lt 20
+check "finalised record is pr" eq "$(rec o__app__1 .status)" pr
+check "finalised record has the PR url" eq "$(rec o__app__1 .pr)" "https://github.com/o/app/pull/34"
+check "pid file removed by the kicked tick" wait_for test ! -e "$TEAM_STATE_DIR/runs/o__app__1.pid"
+check "a successful kick logs no failure" test "$(grep -c 'reap kick' "$TEAM_STATE_DIR/runs/o__app__1.log" || true)" -eq 0
+
+new_env
+export TEAM_REAP_ON_EXIT=1
+trusted_issue o/app 1 ready
+export FAKE_CLAUDE_MODE=blocked FAKE_REASON='denied: Bash(docker:*)'
+tick
+check "a blocked run is finalised by the kick" wait_for finalised o__app__1
+check "blocked reason kept" eq "$(rec o__app__1 .reason)" 'denied: Bash(docker:*)'
+check "blocked run gets needs-human" has "$(labels_of o/app 1)" needs-human
+
+new_env
+export TEAM_REAP_ON_EXIT=1
+trusted_issue o/app 1 ready
+add_pr o/app 34 "$GOOD_BODY"
+cfg '. + {concurrency: 2}'
+export FAKE_CLAUDE_MODE=handoff
+tick
+check "a handed-off run is resumed by the kick" wait_for resumed o__app__1
+
+new_env
+export TEAM_REAP_ON_EXIT=1
+trusted_issue o/app 1 ready
+add_pr o/app 34 "$GOOD_BODY"
+export FAKE_CLAUDE_MODE=sleep
+tick
+wait_for test -s "$FAKE/claude/sleep.pid"
+mkdir "$TEAM_STATE_DIR/lock"
+printf '%s\n' "$$" >"$TEAM_STATE_DIR/lock/pid"
+export FAKE_CLAUDE_MODE=pr
+kill "$(cat "$FAKE/claude/sleep.pid")"
+sleep 3
+check "a held lock keeps the kick from running a second tick" eq "$(rec o__app__1 .status)" running
+rm -rf "$TEAM_STATE_DIR/lock"
+check "the kick retries and finalises once the lock is free" eq "$(wait_for finalised o__app__1 && rec o__app__1 .status)" failed
+
+new_env
+export TEAM_REAP_ON_EXIT=1
+trusted_issue o/app 1 ready
+add_pr o/app 34 "$GOOD_BODY"
+export FAKE_CLAUDE_MODE=sleep
+tick
+wait_for test -s "$FAKE/claude/sleep.pid"
+check "a live run is not finalised early" eq "$(rec o__app__1 .status)" running
+kill "$(cat "$FAKE/claude/sleep.pid")"
+check "the run is finalised once it exits" wait_for finalised o__app__1
+
+new_env
+trusted_issue o/app 1 ready
+add_pr o/app 34 "$GOOD_BODY"
+export TEAM_REAP_ON_EXIT=0
+tick
+wait_run o__app__1
+sleep 3
+check "TEAM_REAP_ON_EXIT=0 leaves the run for the next tick" eq "$(rec o__app__1 .status)" running
+tick
+check "the next tick still finalises it" eq "$(rec o__app__1 .status)" pr
+
+echo
+# shellcheck disable=SC2154 # pass and fail are set by the sourced fixture
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]

@@ -2112,6 +2112,34 @@ RESUME_WT=0
 KEEP_WT=0
 RUNNER='cd "$1" || exit 66; ex="$2"; shift 2; rc=0; "$@" || rc=$?; echo "$rc" >"$ex.tmp" && mv "$ex.tmp" "$ex"'
 
+REAP_KICK_TRIES=60
+REAP_KICK_WAIT=5
+REAP_WATCHER='ex="$1"; pid="$2"; self="$3"; tries="$4"; wait_s="$5"
+stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+while [ ! -e "$ex" ]; do
+  kill -0 "$pid" 2>/dev/null || [ -e "$ex" ] || exit 0
+  sleep 1
+done
+i=0
+while [ "$i" -lt "$tries" ]; do
+  rc=0
+  "$self" || rc=$?
+  case "$rc" in
+    0 | 1) exit 0 ;;
+    3) i=$((i + 1)); sleep "$wait_s" ;;
+    *) echo "== $(stamp) reap kick failed: tick exited $rc, the timer finalises this run" >&2; exit 1 ;;
+  esac
+done
+echo "== $(stamp) reap kick gave up: another tick held the lock for $tries tries, the timer finalises this run" >&2
+exit 1'
+
+watch_exit() {
+  local key="$1" pid="$2"
+  [ "${TEAM_REAP_ON_EXIT:-1}" != 0 ] || return 0
+  bash -c "$REAP_WATCHER" team-reap "$RUNS/$key.exit" "$pid" "$SELF_DIR/$(basename "${BASH_SOURCE[0]}")" "$REAP_KICK_TRIES" "$REAP_KICK_WAIT" \
+    >>"$RUNS/$key.log" 2>&1 </dev/null &
+}
+
 trusted_role_labels() {
   local repo="$1" n="$2" labels="$3" actors kind label actor
   if ! gh_run api "repos/$repo/issues/$n/events" --paginate; then
@@ -2210,6 +2238,7 @@ $(checks_prompt "$key")" >>"$RUNS/$key.log" 2>&1 </dev/null &
     kill "$pid" 2>/dev/null || :
     return 1
   }
+  watch_exit "$key" "$pid"
   team_log "$repo#$n: engineer started (pid $pid, run $(rec_get "$key" .runs))"
 }
 
