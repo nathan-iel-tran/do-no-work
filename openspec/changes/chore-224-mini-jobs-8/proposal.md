@@ -13,4 +13,6 @@ The Mini shard jobs at JOBS=5 took 235-304 s in 10 full-suite runs (for example 
 
 ## Impact
 
+Merge order: this change merges after #225 (chore-222, splits `team_chief_answer_test.sh`) and #218. Merged on the unsplit suite it can time out a Mini shard; the PR states the same under Risk. `TEST_TIMEOUT` is not raised to cover it.
+
 No check names change. `TEST_TIMEOUT` is untouched. The longest suite must stay under about 240 s (80% of the timeout) at JOBS=8; if it does not, the change falls back to 7.
