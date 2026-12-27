@@ -91,7 +91,7 @@ check "the breach reports the 10 percent limit, not 3" out_has beyond "limit 2"
 
 scenario host bin/team-dispatch "/^ENG_SANDBOX_DOMAINS=/s/'\$/ extra.example.com'/"
 check "one new host is a breach" rc_is host 1
-check "the host breach names it" out_has host "breach: hosts added: extra.example.com"
+check "the host breach names it" out_has host "breach: hosts added: bin/team-dispatch|extra.example.com"
 scenario hide bin/team-lib.sh "/^TEAM_HIDE_DIRS=/s/ \\.ssh//"
 check "a removal from TEAM_HIDE_DIRS is a breach" rc_is hide 1
 check "the hide breach names it" out_has hide "breach: hide removed: .ssh"

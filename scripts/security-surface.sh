@@ -79,8 +79,12 @@ string_array() {
   jq -r 'if type == "array" and all(.[]; type == "string") then .[] else error("not an array of strings") end'
 }
 
+PLACE_LABEL=""
+
 add_set() {
-  awk -v s="$1" '{ print s "\t" $0 }' >>"$WORK/sets.tsv"
+  local label=""
+  case "$1" in env | hosts) label="$PLACE_LABEL|" ;; esac
+  awk -v s="$1" -v l="$label" '{ print s "\t" l $0 }' >>"$WORK/sets.tsv"
 }
 
 single_def() {
@@ -90,6 +94,21 @@ single_def() {
     $0 ~ "^[ \t]*function[ \t]+" n "([ \t{(]|$)" { c++; next }
     $0 ~ "^" ia "((readonly|declare|export|local|typeset)[ \t]+(-[A-Za-z-]+[ \t]+)*)?" n "\\+?=" { c++ }
     END { exit (c == 1) ? 0 : 3 }' "$TREE/$file" || die "$file: $name is not defined exactly once (a second definition, assignment or spelling would win at run time)"
+  local other loader
+  case "${file##*/}" in
+    team-authority.sh | team-lib.sh) loader='team-(authority|lib)[.]sh' ;;
+    *) loader="$(printf '%s' "${file##*/}" | sed 's/[.]/[.]/g')" ;;
+  esac
+  for other in "$TREE"/bin/team-*; do
+    [ -f "$other" ] || continue
+    [ "${other#"$TREE"/}" != "$file" ] || continue
+    grep -qE "^[ 	]*(\\.|source)[ 	].*($loader)" "$other" || continue
+    awk -v n="$name" -v ia="$ia" '
+      $0 ~ "^[ \t]*(function[ \t]+)?" n "[ \t]*\\(\\)" { c++; next }
+      $0 ~ "^[ \t]*function[ \t]+" n "([ \t{(]|$)" { c++; next }
+      $0 ~ "^" ia "((readonly|declare|export|local|typeset)[ \t]+(-[A-Za-z-]+[ \t]+)*)?" n "\\+?=" { c++ }
+      END { exit (c == 0) ? 0 : 3 }' "$other" || die "${other#"$TREE"/}: redefines $name from $file (it would win at run time once sourced)"
+  done
 }
 
 shellvar_raw() {
@@ -200,12 +219,17 @@ place_frontmatter() {
 }
 
 place_kvmap() {
-  local set="$1" file="$2" fn="$3" anchor="$4" prefix="$5" body frag pairs
+  local set="$1" file="$2" fn="$3" anchor="$4" prefix="$5" body frag pairs inner entries
   body="$(func_body "$file" "$fn")"
   frag="$(printf '%s\n' "$body" | grep -oE -e "$anchor" | head -n 1 || true)"
   [ -n "$frag" ] || die "$file: $fn has no text matching $anchor"
   pairs="$(printf '%s\n' "$frag" | grep -oE '"?[A-Za-z_]+"?: *"[A-Za-z_-]+"' | sed -E 's/"//g; s/: */:/' || true)"
   [ -n "$pairs" ] || die "$file: $fn: no permission pairs in $anchor"
+  inner="${frag#*\{}"
+  inner="${inner%%\}*}"
+  entries="$(printf '%s' "$inner" | tr -cd ',' | wc -c | tr -d ' ')"
+  [ "$((entries + 1))" -eq "$(printf '%s\n' "$pairs" | wc -l | tr -d ' ')" ] ||
+    die "$file: $fn: an entry of $anchor is not a quoted permission pair"
   printf '%s\n' "$pairs" | sed "s/^/$prefix:/" | add_set "$set"
 }
 
@@ -223,8 +247,9 @@ workflow_blocks() {
     }
     /^[ \t]*#/ { next }
     /^jobs:/ { close_block(); injobs = 1; next }
-    injobs && /^  [A-Za-z0-9_-]+:[ \t]*$/ { close_block(); close_job(); job = $1; sub(/:$/, "", job); next }
-    /^[ \t]*permissions:/ && (indent($0) == 0 || (injobs && indent($0) == 4)) {
+    injobs && jind == 0 && /^[ \t]+[A-Za-z0-9_-]+:/ { jind = indent($0) }
+    injobs && jind > 0 && indent($0) == jind && /^[ \t]+[A-Za-z0-9_-]+:[ \t]*$/ { close_block(); close_job(); job = $1; sub(/:$/, "", job); njobs++; next }
+    /^[ \t]*permissions:/ && (indent($0) == 0 || (injobs && indent($0) == jind + 2)) {
       close_block()
       if (injobs && indent($0) > 0) jobperm = 1
       ind = indent($0)
@@ -270,7 +295,7 @@ workflow_blocks() {
       }
       close_block()
     }
-    END { close_block(); close_job(); if (bad) exit 3 }' "$TREE/$1" || die "$1: a permissions block cannot be parsed"
+    END { close_block(); close_job(); if (injobs && !njobs) { print rel ": jobs: holds no job it can read" > "/dev/stderr"; bad = 1 }; if (bad) exit 3 }' "$TREE/$1" || die "$1: a permissions block cannot be parsed"
 }
 
 place_workflows() {
@@ -289,6 +314,7 @@ read_places() {
   local US=$'\037' set kind file name key path optional glob absent fn anchor prefix
   while IFS="$US" read -r set kind file name key path optional glob absent fn anchor prefix; do
     case " $SETS " in *" $set "*) ;; *) die "policy: place has unknown set \"$set\"" ;; esac
+    PLACE_LABEL="$file"
     case "$kind" in
       shellvar) place_shellvar "$set" "$file" "$name" ;;
       shelljson) place_shelljson "$set" "$file" "$name" ;;

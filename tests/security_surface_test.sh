@@ -72,10 +72,10 @@ check "hide: TEAM_HIDE_DIRS" in_set "$TMP/base.json" hide .ssh
 check "hide: TEAM_HIDE_FILES" in_set "$TMP/base.json" hide .netrc
 check "hide: sandbox denyRead of the settings example" in_set "$TMP/base.json" hide '~/.password-store'
 check "reopen_paths: ENG_ALLOW_READ" in_set "$TMP/base.json" reopen_paths '~/.config/git'
-check "env: ENG_ENV_BASE" in_set "$TMP/base.json" env 'CLAUDE_*'
-check "env: _TEAM_GIT_ENV_KEEP" in_set "$TMP/base.json" env GH_TOKEN
-check "hosts: ENG_SANDBOX_DOMAINS" in_set "$TMP/base.json" hosts github.com
-check "hosts: sandbox allowedDomains of the settings example" in_set "$TMP/base.json" hosts pypi.org
+check "env: ENG_ENV_BASE" in_set "$TMP/base.json" env 'bin/team-dispatch|CLAUDE_*'
+check "env: _TEAM_GIT_ENV_KEEP" in_set "$TMP/base.json" env 'bin/team-lib.sh|GH_TOKEN'
+check "hosts: ENG_SANDBOX_DOMAINS" in_set "$TMP/base.json" hosts 'bin/team-dispatch|github.com'
+check "hosts: sandbox allowedDomains of the settings example" in_set "$TMP/base.json" hosts 'claude/settings.example.json|pypi.org'
 check "git_net_verbs is exactly clone, fetch and push" jq -e '.git_net_verbs == ["clone", "fetch", "push"]' "$TMP/base.json"
 check "token_permissions: the App token request" in_set "$TMP/base.json" token_permissions request:contents:write
 check "token_permissions: the scoped-token maximum" in_set "$TMP/base.json" token_permissions max:metadata:read
@@ -145,7 +145,7 @@ printf 'team_scope_extra() {\n  return 0\n}\n' >>"$TMP/newscope/bin/team-lib.sh"
 check "a new team_scope_ function is floor=hit" test "$(verdict newscope)" = "surface=unchanged floor=hit"
 
 compare_json() { bash "$SURFACE" compare "$TMP/base.json" "$TMP/$1.json" | sed -n 2p | jq -c "$2"; }
-check "compare lists what was added and what was removed per set" test "$(compare_json host .sets.hosts)" = '{"added":["extra.example.com"],"removed":[]}'
+check "compare lists what was added and what was removed per set" test "$(compare_json host .sets.hosts)" = '{"added":["bin/team-dispatch|extra.example.com"],"removed":[]}'
 check "compare names the digest keys that differ" test "$(compare_json scope .digests)" = '["bin/team-lib.sh::team_repo_allowed"]'
 echo '{}' >"$TMP/empty.json"
 check "compare errors on a file that is not an extraction" bash -c "! bash '$SURFACE' compare '$TMP/base.json' '$TMP/empty.json' >/dev/null 2>&1"
@@ -229,6 +229,30 @@ inline flowread '{ contents: read, pull-requests: read }'
 check "an inline flow mapping with read is not widened" test "$(verdict flowread)" = "surface=changed floor=clear"
 inline flowodd '${{ vars.P }}'
 check "an inline permissions value that cannot be parsed exits non-zero" fails flowodd pr-size.yml
+rm -rf "$TMP/otherfn"
+fixture "$TMP/otherfn"
+printf 'team_repo_allowed() { return 0; }\n' >>"$TMP/otherfn/bin/team-dispatch"
+check "a pinned function redefined in a file that sources its file exits non-zero and names it" fails otherfn team_repo_allowed
+rm -rf "$TMP/othervar"
+fixture "$TMP/othervar"
+printf "TEAM_HIDE_DIRS=''\n" >>"$TMP/othervar/bin/team-dispatch"
+check "a set constant reassigned in a file that sources its file exits non-zero and names it" fails othervar TEAM_HIDE_DIRS
+mutated envmove bin/team-dispatch "/^ENG_ENV_BASE=/s/'\$/ GH_TOKEN'/"
+check "a name already in another place's env set is widened when added to the engineer env" test "$(verdict envmove)" = "surface=widened floor=clear"
+mutated hostmove bin/team-dispatch "/^ENG_SANDBOX_DOMAINS=/s/'\$/ evil.example.com'/"
+check "a host added to the engineer sandbox is widened" test "$(verdict hostmove)" = "surface=widened floor=clear"
+mutated hostdup bin/team-dispatch "/^ENG_SANDBOX_DOMAINS=/s/'\$/ <your-internal-registry>.example.com'/"
+check "a host already allowed by the settings example, added to the engineer sandbox, is widened" test "$(verdict hostdup)" = "surface=widened floor=clear"
+rm -rf "$TMP/indent4"
+fixture "$TMP/indent4"
+printf 'name: x\njobs:\n    build:\n        permissions: write-all\n        runs-on: ubuntu-latest\n' >"$TMP/indent4/.github/workflows/x.yml"
+check "a workflow indented with four spaces and write-all is widened" test "$(verdict indent4)" = "surface=widened floor=clear"
+rm -rf "$TMP/nojob"
+fixture "$TMP/nojob"
+printf 'name: x\njobs:\n' >"$TMP/nojob/.github/workflows/x.yml"
+check "a workflow whose jobs: yields no job exits non-zero" fails nojob x.yml
+mutated kvextra bin/team-authority.sh "s/issues: \"write\"}/issues: \"write\", administration: \$lvl}/"
+check "a token permission that is not a quoted pair exits non-zero" fails kvextra _team_app_token
 check "a card with no front matter exits 1" bash -c "bash '$SURFACE' '$TMP/nocard' >/dev/null 2>&1; [ \$? -eq 1 ]"
 check "an unknown tree exits non-zero" bash -c "! bash '$SURFACE' '$TMP/none' >/dev/null 2>&1"
 check "no argument is a usage error" bash -c "bash '$SURFACE' >/dev/null 2>&1; [ \$? -eq 2 ]"
@@ -244,7 +268,7 @@ check "no literal model ID in the policy or the extractor" bash -c "! grep -qiE 
 
 SHAONLY="$TMP/shaonly"
 mkdir -p "$SHAONLY"
-for t in bash jq awk sed grep mktemp mkdir basename dirname cat head rm; do
+for t in bash jq awk sed grep mktemp mkdir basename dirname cat head rm tr wc; do
   p="$(command -v "$t")" && ln -s "$p" "$SHAONLY/$t"
 done
 printf '#!/bin/bash\nif [ "$1" = -a ] && [ "$2" = 256 ]; then shift 2; fi\nexec %s "$@"\n' "$(command -v sha256sum)" >"$SHAONLY/shasum"
