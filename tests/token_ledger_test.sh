@@ -16,7 +16,6 @@ n=0
 fresh() { n=$((n + 1)); P="$TMP/p$n"; mkdir -p "$P/proj"; F="$P/proj/s.jsonl"; : > "$F"; }
 run() { rc=0; "$TL" --projects "$P" --since "$SINCE" --until "$UNTIL" "$@" > "$TMP/out" 2> "$TMP/err" || rc=$?; }
 ts() { printf '2026-01-%02dT%02d:%02d:%02dZ' $((1 + $1 / 86400)) $(($1 % 86400 / 3600)) $(($1 % 3600 / 60)) $(($1 % 60)); }
-# asst FILE REQID SECONDS MODEL INPUT OUTPUT READ WRITE WRITE_1H [TOOL_COMMAND [TOOL_NAME]]
 asst() {
   local tool='[]'
   if [ -n "${10:-}" ]; then
