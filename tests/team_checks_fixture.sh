@@ -329,7 +329,7 @@ fx_new_env() {
   : >"$T/fake/gh/comments.log"
   cp "$REPO/tests/fixtures/fleet-comment-check/"* "$T/fake/checker/"
   printf '%s' "$T/tmp" >"$FAKEBIN/bwrap.dir"
-  cp "$REPO/bin/team-lib.sh" "$T/bin/"
+  cp "$REPO/bin/team-lib.sh" "$REPO/bin/team-authority.sh" "$T/bin/"
   fx_install "$REPO/bin/team-dispatch" "$T/bin"
   fx_install "$FAKEBIN/swr" "$T/bin/safe-worktree-remove"
   export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"

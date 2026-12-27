@@ -317,7 +317,7 @@ new_env() {
   cp "$REPO/tests/fixtures/fleet-comment-check/"* "$T/fake/checker/"
   : >"$T/fake/gh/calls.log"
   : >"$T/fake/gh/comments.log"
-  cp "$REPO/bin/team-lib.sh" "$T/bin/"
+  cp "$REPO/bin/team-lib.sh" "$REPO/bin/team-authority.sh" "$T/bin/"
   fx_install "$REPO/bin/team-dispatch" "$T/bin"
   fx_install "$FAKEBIN/swr" "$T/bin/safe-worktree-remove"
   mkdir -p "$T/home/.claude/agents"
