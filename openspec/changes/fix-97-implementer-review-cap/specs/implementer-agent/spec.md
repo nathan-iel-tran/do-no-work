@@ -19,7 +19,7 @@ The implementer SHALL NOT run `git push` until an independent `reviewer` agent h
 - **WHEN** two rounds block on the same class of finding
 - **THEN** the implementer says in `Blocked` that the approach is wrong instead of patching a third time
 
-#### Scenario: Docs-only delta
+#### Scenario: Changelog fragment delta
 - **WHEN** a delta after a reviewer PASS changes only files under `changelog.d/`
 - **THEN** the implementer takes no new round, pushes it and names it under `Open`
 
