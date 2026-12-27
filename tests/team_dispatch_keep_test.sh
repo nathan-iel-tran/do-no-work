@@ -40,7 +40,8 @@ echo "-- a failed run that left dirty files resumes in place"
 new_env
 trusted_issue o/app 1 ready
 tick
-settle_failed failed
+settle_failed blocked
+git -C "$(wt1)" reset -q --hard HEAD~1
 printf 'half done\n' >"$(wt1)/dirty.txt"
 tick
 check "dirty: second engineer started" wait_for nclaude_is eng 2
