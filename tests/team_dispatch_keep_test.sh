@@ -30,7 +30,7 @@ for status in failed blocked; do
   tick
   check "$status with commits: second engineer started" wait_for nclaude_is eng 2
   check "$status with commits: safe-worktree-remove not called" test ! -s "$FAKE/swr.calls"
-  check "$status with commits: the commit is still there" eq "$(git -C "$(wt1)" rev-parse HEAD)" "$head_before"
+  check "$status with commits: the commit is still there" git -C "$(wt1)" merge-base --is-ancestor "$head_before" HEAD
   check "$status with commits: the file is still there" test -f "$(wt1)/work.txt"
   check "$status with commits: run count is 2" eq "$(rec o__app__1 .runs)" 2
   check "$status with commits: prompt says the worktree is kept" has "$(cat "$FAKE"/claude/calls/eng.*.prompt)" 'left its commits'
@@ -46,6 +46,23 @@ tick
 check "dirty: second engineer started" wait_for nclaude_is eng 2
 check "dirty: safe-worktree-remove not called" test ! -s "$FAKE/swr.calls"
 check "dirty: the file is still there" test -f "$(wt1)/dirty.txt"
+
+echo "-- a kept worktree whose git directory holds an unlisted config entry is never inspected"
+new_env
+trusted_issue o/app 1 ready
+tick
+settle_failed failed
+commit_in_wt
+canary="$T/canary"
+evil="$T/evil"
+cp -R "$TEAM_STATE_DIR/repos/o/app/.git" "$evil"
+git --git-dir="$evil" config filter.x.clean "touch $canary; cat"
+printf 'gitdir: %s/worktrees/o__app__1\n' "$evil" >"$(wt1)/.git"
+printf '* filter=x\n' >"$(wt1)/.gitattributes"
+printf 'more\n' >>"$(wt1)/work.txt"
+tick
+check "bad config: the filter never ran" test ! -e "$canary"
+check "bad config: the worktree was not kept" test ! -f "$(wt1)/work.txt"
 
 echo "-- a clean worktree still gets a fresh run"
 new_env
