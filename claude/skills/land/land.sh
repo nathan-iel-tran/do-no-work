@@ -7,6 +7,7 @@ FILES_API_CAP=3000
 
 LAND_ALLOW='claude/skills/*
 claude/agents/*
+bin/*
 docs/*
 changelog.d/*
 openspec/*
@@ -22,7 +23,8 @@ GUARD=$(words 'claude/hooks/* claude/rules.d/* claude/commands/* githooks/* git-
   settings.json settings.local.json settings.example.json managed-settings* *-guard* *_guard* *guardrail*
   *-gate* *_gate* *review-pass* *review-policy* *claude-review* *pr-size*
   github/workflows/*gate* github/workflows/*review* github/workflows/*merge* github/workflows/*queue*
-  github/workflows/*fork* github/workflows/*required*
+  github/workflows/*fork* github/workflows/*required* github/workflows/*approv*
+  bin/team-lib.sh bin/team-dispatch bin/repo-bootstrap bin/review-* bin/team-mechanic bin/dnw-apply bin/callrec
   codeowners github/rulesets/* github/settings.yml *gitleaks* *sandbox*')
 LAND_SELF='skills/land/*'
 LAND_EVALS='claude/skills/land/evals/*'
