@@ -1,13 +1,13 @@
 ---
 name: land
 description: >
-  Land one PR under the fleet merge rule: check the final head is green, mergeable and only
-  touches allowlisted paths, get a fresh independent reviewer PASS on that exact head when CI did not apply
+  Land one PR under the fleet merge rule: check the final head is green, mergeable and tiered
+  auto, veto or hold, get a fresh independent reviewer PASS on that exact head when CI did not apply
   REVIEWED, add REVIEWED as its own command, merge pinned with --match-head-commit (squash only
   without a merge queue), wait for MERGED and run dnw-apply for do-no-work. Use it for every merge
   a session does: when a hand-back reports CI green and Review PASS, or the user says "land #N",
-  "merge it", "get it in", "merge the ready ones". Refuses red, pending and BLOCKED, and prints
-  "owner merge" with the link for any file off the allowlist or a team-mechanic branch.
+  "merge it", "get it in", "merge the ready ones". Refuses red, pending and BLOCKED, and answers
+  NEEDS-CARD, VETO-WAIT or HOLD-WAIT with the link while a veto or hold PR waits on the owner.
 argument-hint: "<owner/repo> <pr>"
 ---
 
@@ -32,23 +32,38 @@ The last line decides:
   is fixed or waited for (`ci-wait`), then the check runs again; never merge around it. A
   `GitHub has not computed the merge state yet` refusal (the check already waited about a minute)
   also just runs the check again.
-- `OWNER-MERGE <url>: owner merge (...)` (exit 4): stop. A file is a guard path (hooks, deny rules,
-  the push guard, merge-gate code and gate workflows such as `auto-fix-gate.yml`,
-  `golden-review-gate.yml`, `claude-review` and the fork-guard template, `review-pass`, `land.sh`
-  itself, the sandbox, the policy's `human_floor`), a sensitive path (auth, token and secret
-  handling, runner host config, the policy's `owner_only`), a local action (`.github/actions/` or
-  any `action.yml`), a workflow in a subdirectory of `.github/workflows/`, or off the allowlist (an app repo widens it with `land_allow` in
-  `.github/review-policy.json` on the base branch); or it is a team-mechanic branch. Only
-  exact-case named test files (`*_test.go`, `*.test.ts` and the like) that are not dotfiles, not
-  sensitive, under a `test`, `tests`, `__tests__`, `spec` or `e2e` directory and not under `.claude/`,
-  `claude/`, `bin/`, `drive/` or `.github/` land by name. Other `bin/` scripts (`bin/ci-wait`) land by the allowlist; `bin/team-lib.sh`, `bin/team-dispatch`, `bin/repo-bootstrap`, `bin/review-*`, `bin/team-mechanic`, `bin/dnw-apply`, `bin/callrec`, `bin/team-security` and the gate, guard, review-pass, sandbox and token scripts stay owner merge. Plain workflow files (`ci.yml`, `deploy-sites.yml`, `evals.yml`, test and
-  build workflows), build config and lockfiles (`Cargo.toml`, `Cargo.lock`, `package.json`,
-  `go.mod` and the like) and the land skill's own `evals/` land under the grant. A workflow whose
-  name says it is a gate (`gate`, `guard`, `review`, `merge`, `queue`, `fork`, `required`, `approv`) is
-  merge-gate code and stays an owner merge. A PR that edits a plain workflow never counts the CI-applied `REVIEWED` label (a workflow on the PR can apply it): it answers `NEEDS-REVIEW` and needs the fresh full-diff verdict. Report the link and "owner merge". Do not review, label or merge it.
+- `NEEDS-CARD <tier> <url>: <reasons>` (exit 4): stop. The PR needs an intent card, a PR comment
+  that starts with `<!-- intent-card -->` and has the lines `What:`, `Why:`, `Risk:`, `Files:` (comma
+  separated globs, `*` also matches `/`) and `Tier:`, and an owner reply `Decision: go` naming the
+  card's comment id. A card is needed when the tier is veto or hold, or the PR changes more than 3
+  files. The reasons say what is missing: no card, no go (an edited card or reply voids it), or
+  files outside the card's `Files`. Post the card if you are the author, report the link and the
+  reasons, and do not review, label or merge. Never write an owner reply yourself.
+- `VETO-WAIT <h>h <url>` (exit 5, the line before it is `veto: ready at <time>`): stop. The PR is
+  go'd and passed review; the owner has 12 hours from the review PASS to veto. Report the ready
+  time and run the check again then.
+- `HOLD-WAIT <url>` (exit 6): stop. The PR is go'd and passed review and waits for an owner reply
+  `Decision: yes` naming the current head, created after the review PASS. Report the link.
 - `NEEDS-REVIEW <sha>` (exit 3): go to step 2.
 - `READY <sha>` (exit 0): go to step 3.
 - Exit 2 is a usage or `gh` error: report it.
+
+The line `tier: auto|veto|hold (<reasons>)` after `head:` says why. Tier hold is credentials, secrets,
+tokens, keys, auth, runner and launchd host config, data-deleting schema paths (`migrations/`,
+`alembic/versions/`, `db/migrate/`, `*.sql`), the policy's `owner_only`, a `!` policy entry and an
+incomplete file list. Tier veto is guard hooks and deny rules (every `claude/hooks/` file except the
+three context hooks, `claude/rules.d/`, settings files), push-guard and autonomy gates, the land
+skill itself (not its `evals/`), `review-pass`, `bin/review-*`, review-policy files, gate, guard,
+sandbox and allowlist-named files, `bin/team-lib.sh`, `bin/repo-bootstrap`, `bin/dnw-apply`,
+`bin/callrec`, `bin/team-security`, ruleset and CODEOWNERS files, the policy's `human_floor`, a
+team-mechanic branch, and a workflow or local action whose patch weakens a check (`if:`,
+`continue-on-error`, triggers and filters, a removed job, a renamed job, any mention of the review
+label, `needs-human`, `review-pass` or `independent-review`, a removed or renamed file, or no
+patch). Everything else is tier auto, workflows included.
+
+A veto or hold PR never counts the CI-applied `REVIEWED` label; its review evidence is the
+`independent-review` status on the head (posted by `review-pass`) or a full `--verdict`. An auto PR
+that changes a workflow or local action file does not count that label either.
 
 ## 2. Fresh reviewer on the head (only on NEEDS-REVIEW)
 
@@ -79,6 +94,11 @@ Then run the check again with the verdict:
 ```bash
 bash ${CLAUDE_SKILL_DIR}/land.sh check <owner/repo> <pr> --verdict <file>
 ```
+
+For a veto or hold PR with no `independent-review` status yet, the check prints
+`run: review-pass <repo> <pr> <sha> <file> <reviewer-agent-id>` and then `VETO-WAIT` or `HOLD-WAIT`.
+Run that line with the reviewer's agent id in place of the placeholder; the status it posts starts
+the 12 hour veto clock and is what later checks accept as the review.
 
 ## 3. Run the printed commands
 

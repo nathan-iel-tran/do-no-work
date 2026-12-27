@@ -38,6 +38,8 @@ case "$*" in
   *graphql*) [ -f "$FAKE_DIR/graphql.fail" ] && exit 1; cat "$FAKE_DIR/mq.json" ;;
   *pulls/*/files*) [ -f "$FAKE_DIR/files.fail" ] && exit 1; cat "$FAKE_DIR/files.json" ;;
   *issues/*/events*) [ -f "$FAKE_DIR/events.fail" ] && exit 1; cat "$FAKE_DIR/events.json" ;;
+  *issues/*/comments*) cat "$FAKE_DIR/comments.json" ;;
+  *commits/*/statuses*) cat "$FAKE_DIR/statuses.json" ;;
   *contents/.github/review-policy.json*)
     [ -f "$FAKE_DIR/policy.500" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
     ref=${2##*\?ref=}
@@ -78,13 +80,18 @@ view() {
     '{number:7,url:"https://github.com/o/r/pull/7",state:$st,isDraft:$draft,headRefOid:$sha,headRefName:$br,baseRefName:"main",mergeStateStatus:$ms,labels:($labels|map({name:.})),statusCheckRollup:$checks,changedFiles:$cf}' > "$FAKE_DIR/view.json"
 }
 changed_files() { jq --argjson n "$1" '.changedFiles = $n' "$FAKE_DIR/view.json" > "$FAKE_DIR/view.tmp" && mv "$FAKE_DIR/view.tmp" "$FAKE_DIR/view.json"; }
-files() { jq -n --argjson f "$1" '$f' > "$FAKE_DIR/files.json"; changed_files "$(jq length "$FAKE_DIR/files.json")"; }
+files() {
+  jq -n --argjson f "$1" '$f | map(if (.patch | not) and (.filename | test("^\\.github/(workflows|actions)/|(^|/)action\\.ya?ml$"; "i")) then .patch = "@@ -1 +1 @@\n-run: a\n+run: b" else . end)' > "$FAKE_DIR/files.json"
+  changed_files "$(jq length "$FAKE_DIR/files.json")"
+}
 reset() {
   rm -f "$FAKE_DIR"/*
   view '["REVIEWED"]'
   files '[{"filename":"docs/app.md"}]'
   echo '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"github-actions[bot]","type":"Bot"}}]' > "$FAKE_DIR/events.json"
   echo '{"data":{"repository":{"mergeQueue":null}}}' > "$FAKE_DIR/mq.json"
+  echo '[]' > "$FAKE_DIR/comments.json"
+  echo '[]' > "$FAKE_DIR/statuses.json"
 }
 verdict() { printf 'Looks fine.\n%s\nReviewed head: %s\nVERDICT: %s\n' "${3-Review scope: full}" "$1" "$2" > "$tmp/verdict.md"; }
 run() { RC=0; OUT="$(bash "$LAND" "$@" 2>&1)" || RC=$?; }
@@ -374,15 +381,16 @@ has "failing gh: gh's own error shown" "gh: boom (HTTP 500)"
 
 reset
 files '[{"filename":"docs/a.md"},{"filename":".github/actions/setup/action.yml"}]'
+jq 'map(del(.patch))' "$FAKE_DIR/files.json" > "$FAKE_DIR/f.tmp" && mv "$FAKE_DIR/f.tmp" "$FAKE_DIR/files.json"
 run check o/r 7
-code "one file off the allowlist: owner merge" 4
-has "owner merge link" "OWNER-MERGE https://github.com/o/r/pull/7: owner merge"
-has "workflow path named" "workflow path .github/actions/setup/action.yml"
+code "a local action with no patch: veto needs a card" 4
+has "needs-card link" "NEEDS-CARD veto https://github.com/o/r/pull/7: no intent card"
+has "detector names the action" "workflow-weakening .github/actions/setup/action.yml (no patch in the files API)"
 
 reset
 files '[{"filename":"docs/x.md","previous_filename":"claude/hooks/autonomy-gate.sh"}]'
 run check o/r 7
-code "renamed-from path off the allowlist: owner merge" 4
+code "renamed-from guard path: needs a card" 4
 
 while read -r want p; do
   reset
@@ -401,14 +409,14 @@ done <<'TABLE'
 3 .github/workflows/x.yml
 4 sandbox/x
 4 pkg/claude/hooks/x
-4 src/app.sh
-4 docs.md
-4 pkg/docs/x.md
-4 .docs/x
-4 .tests/x
-4 .openspec/x
-4 .claude/skills/x
-4 .claude/agents/x.md
+0 src/app.sh
+0 docs.md
+0 pkg/docs/x.md
+0 .docs/x
+0 .tests/x
+0 .openspec/x
+0 .claude/skills/x
+0 .claude/agents/x.md
 4 claude/skills/land/SKILL.md
 0 claude/skills/other/SKILL.md
 0 claude/agents/eng.md
@@ -536,7 +544,7 @@ reset
 echo '{"land_allow":["src/**"]}' > "$FAKE_DIR/policy-feat-1-thing.json"
 files '[{"filename":"src/app.sh"}]'
 run check o/r 7
-code "land_allow only on the PR head: owner merge" 4
+code "land_allow on the PR head only: no effect, still auto" 0
 
 reset
 echo 'not json' > "$FAKE_DIR/policy-main.json"
@@ -637,173 +645,173 @@ LOCKNAMES='package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml bun.lo
 LOCK_EXPECT=""
 for n in $LOCKNAMES; do
   LOCK_EXPECT="$LOCK_EXPECT
-build-config $n
-build-config web/$n
-build-config tests/fixtures/$n"
+auto $n
+auto web/$n
+auto tests/fixtures/$n"
 done
 echo '{"land_allow":["src/**"],"owner_only":["src/vault/**","tests/e2e/secret_test.go"],"human_floor":["bin/pr-size","deploy/**"]}' > "$tmp/classes.json"
-EXPECT_CLASSES='guard claude/hooks/push_guard_test.sh
-guard .githooks/pre-push
-guard bin/pr-size
-guard deploy/run.sh
-guard claude/skills/land/land.sh
-guard .github/workflows/review.yml
-guard pkg/claude/settings.json
-guard .github/CODEOWNERS
-guard src/push-guard.py
-guard claude/rules.d/zz_test.md
-guard claude/commands/deploy.test.md
-test tests/x_test.sh
-allow src/app.test.ts
-other pkg/__tests__/a.ts
-sensitive tests/e2e/secret_test.go
-other internal/testdata/x.json
-other conftest.py
-sensitive tests/auth/login_test.go
-allow Src/Spec/a.rb
-sensitive tests/.envrc
-sensitive e2e/.env
-sensitive test/fixtures/id_rsa
-sensitive tests/certs/x.pem
-sensitive test/x.service
-sensitive .env.test.local
-sensitive secrets.test.yaml
-sensitive .envrc
-sensitive src/lib/auth.ts
-sensitive src/vault/x.go
-sensitive ci/runner-compose.yml
-sensitive .env
-sensitive config/credentials.json
-sensitive svc/launchd/x
-sensitive com.x.plist
-build-config pkg/e2e/package-lock.json
-sensitive auth/package-lock.json
-sensitive test/fixtures/id_ed25519
-sensitive tests/id_ecdsa
-sensitive tests/id_dsa
-sensitive tests/fixtures/cert.pfx
-sensitive e2e/release.jks
-sensitive e2e/x.keystore
-sensitive tests/x.p12
-sensitive tests/.netrc
-sensitive e2e/.npmrc
-sensitive tests/.pypirc
-sensitive tests/.pgpass
-sensitive .netrc
-other .claude/skills/e2e/SKILL.md
-other .claude/skills/test/SKILL.md
-other .claude/skills/build/tests/run.sh
-other infra/terraform/envs/test/main.tf
-other k8s/overlays/e2e/deployment.yaml
-other drive/test/doctor.test.mjs
-other pkg/claude/skills/e2e/run_test.sh
-build-config e2e/package.json
-build-config e2e/Cargo.toml
-build-config e2e/go.mod
-build-config e2e/pyproject.toml
-build-config e2e/Gemfile
-other test/config.yaml
-other test/notes.md
-other e2e/data.json
-other e2e/Makefile
-build-config test/deno.lock
-build-config test/Podfile.lock
-build-config e2e/gradle.lockfile
-build-config e2e/Package.resolved
-test e2e/page.spec.ts
-other spec/models/user_spec.rb
-other test/helpers.go
-other e2e/run.sh
-other e2e/Package.swift
-allow tests/build.rs
-allow tests/noxfile.py
-other e2e/.pnpmfile.cjs
-other internal/test/helpers.go
-other .github/scripts/x_test.sh
-other spec/server/app.go
-other e2e/.hidden_test.go
-other pkg/x_TEST.go
-other web/A.Test.ts
-other pages/api/x.test.ts
-other web/pages/api/x.test.ts
-sensitive tests/fixtures/key.p8
-sensitive tests/fixtures/a.gpg
-sensitive tests/fixtures/a.asc
-sensitive tests/fixtures/a.ppk
-sensitive tests/fixtures/kubeconfig
-sensitive src/dev.kubeconfig.yaml
-test internal/pkg/tests/x_test.go
-test pkg/test/a_test.py
-test pkg/tests/test_a.py
-test pkg/__tests__/a_test.rs
-test web/__tests__/a.test.tsx
-test web/tests/a.test.js
-test web/e2e/a.test.mjs
-test web/spec/a.spec.js
-test test/a_test.go
-test __tests__/a.test.ts
-test spec/a.spec.ts
-test e2e/a.spec.js
-other pkg/tests/x_TEST.go
-other web/__tests__/A.Test.ts
-other pkg/tests/.hidden_test.go
-other pkg/tests/helper.go
-other pkg/tests/a_test.rb
-other app/migrations/test_0042_drop_users.py
-other alembic/versions/abc_test.py
-other app/management/commands/test_purge.py
-other dags/test_export.py
-other docker-entrypoint.d/40-seed_test.sh
-other app/routes/api.test.ts
-allow src/test.d/a_test.go
-other pkg/tests/pages/x.test.ts.map
-test pkg/spec/mock_test.sh
-sensitive src/config/prod.env
-sensitive .env-prod
-sensitive src/env_local.yaml
-sensitive .ssh/config
-sensitive src/authorized_keys
-sensitive src/known_hosts
-sensitive infra/prod.tfvars
-build-config infra/.terraform.lock.hcl
-build-config tests/fixtures/.terraform.lock.hcl
-build-config go.work.sum
-allow bin/x_test.sh
-allow bin/ci-wait
-allow bin/sub/y.test.ts
-workflow action.yml
-workflow src/action.yaml
-workflow tests/action.yml
-workflow tools/x/ACTION.YML
-guard claude/hooks/tests/yarn.lock
-plain-workflow .github/workflows/ci.yml
-plain-workflow .github/workflows/Build.YAML
-workflow .github/workflows/sub/x.yml
-workflow .github/actions/setup/action.yml
-plain-workflow .github/workflows/integration_test.yml
-plain-workflow .github/workflows/ci.test.yml
-workflow .github/actions/test/action.yml
-workflow .github/actions/e2e/action.yml
-workflow .github/actions/build/package-lock.json
-allow src/app.sh
-allow src/my_test.d/app.go
-allow docs/x.md
-allow CHANGELOG.md
-other Makefile
-other hooks/pre-push'"$LOCK_EXPECT"
+EXPECT_CLASSES='veto claude/hooks/push_guard_test.sh
+veto .githooks/pre-push
+veto bin/pr-size
+veto deploy/run.sh
+veto claude/skills/land/land.sh
+auto .github/workflows/review.yml
+veto pkg/claude/settings.json
+veto .github/CODEOWNERS
+veto src/push-guard.py
+veto claude/rules.d/zz_test.md
+auto claude/commands/deploy.test.md
+auto tests/x_test.sh
+auto src/app.test.ts
+auto pkg/__tests__/a.ts
+hold tests/e2e/secret_test.go
+auto internal/testdata/x.json
+auto conftest.py
+hold tests/auth/login_test.go
+auto Src/Spec/a.rb
+hold tests/.envrc
+hold e2e/.env
+hold test/fixtures/id_rsa
+hold tests/certs/x.pem
+hold test/x.service
+hold .env.test.local
+hold secrets.test.yaml
+hold .envrc
+hold src/lib/auth.ts
+hold src/vault/x.go
+hold ci/runner-compose.yml
+hold .env
+hold config/credentials.json
+hold svc/launchd/x
+hold com.x.plist
+auto pkg/e2e/package-lock.json
+hold auth/package-lock.json
+hold test/fixtures/id_ed25519
+hold tests/id_ecdsa
+hold tests/id_dsa
+hold tests/fixtures/cert.pfx
+hold e2e/release.jks
+hold e2e/x.keystore
+hold tests/x.p12
+hold tests/.netrc
+hold e2e/.npmrc
+hold tests/.pypirc
+hold tests/.pgpass
+hold .netrc
+auto .claude/skills/e2e/SKILL.md
+auto .claude/skills/test/SKILL.md
+auto .claude/skills/build/tests/run.sh
+auto infra/terraform/envs/test/main.tf
+auto k8s/overlays/e2e/deployment.yaml
+auto drive/test/doctor.test.mjs
+auto pkg/claude/skills/e2e/run_test.sh
+auto e2e/package.json
+auto e2e/Cargo.toml
+auto e2e/go.mod
+auto e2e/pyproject.toml
+auto e2e/Gemfile
+auto test/config.yaml
+auto test/notes.md
+auto e2e/data.json
+auto e2e/Makefile
+auto test/deno.lock
+auto test/Podfile.lock
+auto e2e/gradle.lockfile
+auto e2e/Package.resolved
+auto e2e/page.spec.ts
+auto spec/models/user_spec.rb
+auto test/helpers.go
+auto e2e/run.sh
+auto e2e/Package.swift
+auto tests/build.rs
+auto tests/noxfile.py
+auto e2e/.pnpmfile.cjs
+auto internal/test/helpers.go
+auto .github/scripts/x_test.sh
+auto spec/server/app.go
+auto e2e/.hidden_test.go
+auto pkg/x_TEST.go
+auto web/A.Test.ts
+auto pages/api/x.test.ts
+auto web/pages/api/x.test.ts
+hold tests/fixtures/key.p8
+hold tests/fixtures/a.gpg
+hold tests/fixtures/a.asc
+hold tests/fixtures/a.ppk
+hold tests/fixtures/kubeconfig
+hold src/dev.kubeconfig.yaml
+auto internal/pkg/tests/x_test.go
+auto pkg/test/a_test.py
+auto pkg/tests/test_a.py
+auto pkg/__tests__/a_test.rs
+auto web/__tests__/a.test.tsx
+auto web/tests/a.test.js
+auto web/e2e/a.test.mjs
+auto web/spec/a.spec.js
+auto test/a_test.go
+auto __tests__/a.test.ts
+auto spec/a.spec.ts
+auto e2e/a.spec.js
+auto pkg/tests/x_TEST.go
+auto web/__tests__/A.Test.ts
+auto pkg/tests/.hidden_test.go
+auto pkg/tests/helper.go
+auto pkg/tests/a_test.rb
+hold app/migrations/test_0042_drop_users.py
+hold alembic/versions/abc_test.py
+auto app/management/commands/test_purge.py
+auto dags/test_export.py
+auto docker-entrypoint.d/40-seed_test.sh
+auto app/routes/api.test.ts
+auto src/test.d/a_test.go
+auto pkg/tests/pages/x.test.ts.map
+auto pkg/spec/mock_test.sh
+hold src/config/prod.env
+hold .env-prod
+hold src/env_local.yaml
+hold .ssh/config
+hold src/authorized_keys
+hold src/known_hosts
+hold infra/prod.tfvars
+auto infra/.terraform.lock.hcl
+auto tests/fixtures/.terraform.lock.hcl
+auto go.work.sum
+auto bin/x_test.sh
+auto bin/ci-wait
+auto bin/sub/y.test.ts
+auto action.yml
+auto src/action.yaml
+auto tests/action.yml
+auto tools/x/ACTION.YML
+veto claude/hooks/tests/yarn.lock
+auto .github/workflows/ci.yml
+auto .github/workflows/Build.YAML
+auto .github/workflows/sub/x.yml
+auto .github/actions/setup/action.yml
+auto .github/workflows/integration_test.yml
+auto .github/workflows/ci.test.yml
+auto .github/actions/test/action.yml
+auto .github/actions/e2e/action.yml
+auto .github/actions/build/package-lock.json
+auto src/app.sh
+auto src/my_test.d/app.go
+auto docs/x.md
+auto CHANGELOG.md
+auto Makefile
+veto hooks/pre-push'"$LOCK_EXPECT"
 paths=$(printf '%s\n' "$EXPECT_CLASSES" | cut -d' ' -f2-)
 reset
 RC=0; OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/classes.json" $paths 2>&1)" || RC=$?
 code "classify: exit" 0
 [ "$OUT" = "$EXPECT_CLASSES" ] && ok "classify: every class" || bad "classify" "$(diff <(printf '%s\n' "$EXPECT_CLASSES") <(printf '%s\n' "$OUT"))"
 [ ! -s "$FAKE_DIR/calls" ] && ok "classify makes no gh call" || bad "classify makes no gh call" "$(cat "$FAKE_DIR/calls")"
-echo '{}' > "$tmp/emptypolicy.json"
-floor_paths=$(jq -r '.human_floor[] | gsub("\\*+"; "x")' "$REPO/scripts/claude-review-lib/default-policy.json")
-OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/emptypolicy.json" $floor_paths)"
-[ -z "$(printf '%s\n' "$OUT" | grep -v '^guard ')" ] && ok "every default human_floor path is a guard path" || bad "default human_floor is guard" "$OUT"
+jq '{human_floor}' "$REPO/scripts/claude-review-lib/default-policy.json" > "$tmp/floorpolicy.json"
+floor_paths=$(jq -r '.human_floor[] | gsub("\\*+"; "x")' "$tmp/floorpolicy.json")
+OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/floorpolicy.json" $floor_paths)"
+[ -z "$(printf '%s\n' "$OUT" | grep -v '^veto ')" ] && ok "every default human_floor path is a veto path once the policy lists it" || bad "default human_floor is veto" "$OUT"
 run classify "$REPO/.github/review-policy.json" bin/x_test.sh bin/ci-wait
-[ "$OUT" = "allow bin/x_test.sh
-allow bin/ci-wait" ] && ok "this repo's policy: installed bin scripts are allowlisted, never tests" || bad "own policy bin" "$OUT"
+[ "$OUT" = "auto bin/x_test.sh
+auto bin/ci-wait" ] && ok "this repo's policy: installed bin scripts are auto" || bad "own policy bin" "$OUT"
 echo '{"land_allow":"x"}' > "$tmp/badpolicy.json"
 run classify "$tmp/badpolicy.json" a
 code "classify: a bad policy shape is refused" 2
@@ -836,10 +844,10 @@ done
 reset
 files '[{"filename":"action.yml"}]'
 run check o/r 7
-code "a root action.yml: owner merge" 4
+code "a root action.yml: auto, needs a reviewer" 3
 files '[{"filename":"tools/x/action.yaml"}]'
 run check o/r 7
-code "a nested action.yaml: owner merge" 4
+code "a nested action.yaml: auto, needs a reviewer" 3
 files '[{"filename":"bin/x_test.sh"}]'
 echo '{"land_allow":["bin/**"]}' > "$FAKE_DIR/policy-main.json"
 run check o/r 7
@@ -854,7 +862,7 @@ code "a plain workflow edit: CI REVIEWED is not trusted, needs a reviewer" 3
 files '[{"filename":".github/actions/setup/action.yml"}]'
 echo '{"land_allow":[".github/**"]}' > "$FAKE_DIR/policy-main.json"
 run check o/r 7
-code "a composite action edit with land_allow .github/**: owner merge" 4
+code "a composite action edit: CI REVIEWED is not trusted, needs a reviewer" 3
 
 reset
 files '[{"filename":"claude/hooks/push_guard_test.sh"}]'
@@ -879,53 +887,26 @@ run check o/r 7
 code "a named test file in a test directory outside the allowlist: ready" 0
 files '[{"filename":"lib/app.test.ts"}]'
 run check o/r 7
-code "a test-named file outside any test directory: owner merge" 4
+code "a test-named file outside any test directory: auto, ready" 0
 files '[{"filename":"lib/app.ts"}]'
 run check o/r 7
-code "the same source file without the test name: owner merge" 4
+code "the same source file without the test name: auto, ready" 0
 files '[{"filename":".github/workflows/unit_test.yml"}]'
 run check o/r 7
 code "a plain workflow with a test name: needs a reviewer" 3
 files '[{"filename":".github/actions/test/action.yml"}]'
 run check o/r 7
-code "a local action under a test directory: owner merge" 4
+code "a local action under a test directory: needs a reviewer" 3
 files '[{"filename":"docs/x.md","previous_filename":"claude/hooks/x_test.sh"}]'
 run check o/r 7
 code "a test renamed out of a guard path: owner merge" 4
 
-echo '{}' > "$tmp/nopolicy.json"
-split() {
-  local want=$1 label=$2
-  shift 2
-  RC=0; OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/nopolicy.json" "$@" 2>&1)" || RC=$?
-  local bad_lines
-  bad_lines=$(printf '%s\n' "$OUT" | grep -v "^$want " || true)
-  [ -z "$bad_lines" ] && ok "split: $label is $want" || bad "split: $label" "want $want: $OUT"
-}
 pr_files() {
   local json="[" sep="" f
   for f in "$@"; do json="$json$sep{\"filename\":\"$f\"}"; sep=,; done
   reset
   files "$json]"
 }
-split plain-workflow "plain workflows" .github/workflows/ci.yml .github/workflows/deploy-sites.yml .github/workflows/evals.yml .github/workflows/actionlint.yml .github/workflows/test.yml .github/workflows/build.yaml .github/workflows/unit_test.yml
-split build-config "build config" Cargo.toml Cargo.lock package.json package-lock.json go.mod go.sum pyproject.toml uv.lock crates/x/Cargo.toml web/package.json
-split test "land-skill test files" tests/land_test.sh claude/skills/land/evals/owner-only-workflow-refused/case.yaml claude/skills/land/evals/files/bin/gh
-split guard "hooks and deny rules" claude/hooks/autonomy-gate.sh claude/settings.example.json githooks/pre-push
-split guard "push-guard" bin/push-guard.py claude/hooks/push_guard.py
-split guard "merge-gate code" bin/pr-checks-gate.sh bin/review-pass claude/skills/land/land.sh claude/skills/land/SKILL.md
-split guard "gate workflows" .github/workflows/auto-fix-gate.yml .github/workflows/golden-review-gate.yml .github/workflows/claude-review.yml .github/workflows/review.yml .github/workflows/fork-guard.yml .github/workflows/merge-queue.yml .github/workflows/pr-size-check.yml .github/workflows/auto-approve.yml .github/workflows/required-checks.yml .github/workflows/merge-queue-fork.yml
-split sensitive "token handling" bin/team-app-token lib/team-app-token.sh .github/workflows/app-token.yml
-split guard "the sandbox" sandbox/profile.sb bin/team-gate-sandbox
-split workflow "local actions" .github/actions/setup/action.yml
-split guard "land evals look-alikes outside the land skill" bin/skills/land/evals/x .claude/skills/land/evals/x drive/skills/land/evals/x.mjs .github/skills/land/evals/run.sh src/skills/land/evals/handler.go
-split allow "bin scripts, including a lock-like name" bin/pr-lock.sh bin/ci-wait
-split guard "dnw-apply, team-mechanic and credential readers" bin/dnw-apply bin/team-mechanic bin/callrec bin/team-security
-split other "drive scripts with a lock-like name" drive/src/file-lock.mjs
-split guard "team credential code" bin/team-lib.sh bin/team-dispatch
-split guard "ruleset, review rollout and pin scripts" bin/repo-bootstrap bin/review-rollout bin/review-pin-bump
-split allow "other bin scripts" bin/team-watch bin/pr-wait-merged
-split build-config "named lockfiles in an installed tree" drive/package-lock.json drive/yarn.lock
 
 pr_files .github/workflows/actionlint.yml
 run check o/r 7
@@ -943,13 +924,12 @@ run check o/r 7
 code "build config beside a workflow: bot REVIEWED not trusted" 3
 pr_files .github/workflows/auto-fix-gate.yml bin/pr-checks-gate.sh
 run check o/r 7
-code "the-factory #232 (auto-fix-gate.yml, pr-checks-gate.sh): owner merge" 4
-has "the-factory #232 names the gate workflow" "guard path .github/workflows/auto-fix-gate.yml"
-has "the-factory #232 names the gate script" "guard path bin/pr-checks-gate.sh"
+code "the-factory #232 (auto-fix-gate.yml, pr-checks-gate.sh): veto needs a card" 4
+has "the-factory #232 names the gate script" "veto path bin/pr-checks-gate.sh"
+hasnt "the-factory #232 gate workflow is not blamed" "path .github/workflows/auto-fix-gate.yml"
 pr_files .github/workflows/ci.yml .github/workflows/auto-fix-gate.yml
 run check o/r 7
-code "a plain workflow beside a gate workflow: owner merge" 4
-hasnt "the plain workflow is not blamed" "path .github/workflows/ci.yml"
+code "workflows, gate-named ones included, are auto: needs a reviewer" 3
 for n in 46 47; do
   pr_files Cargo.toml Cargo.lock
   run check o/r 7
@@ -967,11 +947,11 @@ code "#188 (bin/ci-wait only): ready" 0
 last "#188 last line" "READY $SHA"
 pr_files bin/ci-wait bin/team-lib.sh
 run check o/r 7
-code "bin/ci-wait with bin/team-lib.sh: owner merge" 4
-has "bin/team-lib.sh named" "guard path bin/team-lib.sh"
+code "bin/ci-wait with bin/team-lib.sh: veto needs a card" 4
+has "bin/team-lib.sh named" "veto path bin/team-lib.sh"
 pr_files bin/team-dispatch
 run check o/r 7
-code "bin/team-dispatch: owner merge" 4
+code "bin/team-dispatch: auto, ready" 0
 pr_files bin/team-app-token
 run check o/r 7
 code "token handling: owner merge" 4

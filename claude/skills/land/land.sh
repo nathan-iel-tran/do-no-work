@@ -4,42 +4,28 @@ set -uo pipefail
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 DNW_REPO=nathan-iel-tran/do-no-work
 FILES_API_CAP=3000
+CARD_MARKER='<!-- intent-card -->'
+VETO_HOURS=12
+ROUTING_CODES='t2|review_config|human_floor|unseen|size'
+WORKFLOW_RE='^\.github/(actions|workflows)/|(^|/)action\.ya?ml$'
 
-LAND_ALLOW='claude/skills/*
-claude/agents/*
-bin/*
-docs/*
-changelog.d/*
-openspec/*
-tests/*
-changelog.md
-readme.md
-todo.md
-plan.md'
 OWNER_BRANCHES='mechanic-fix-*
 role-*'
 words() { printf '%s\n' "$1" | tr -s '[:space:]' '\n'; }
-GUARD=$(words 'claude/hooks/* claude/rules.d/* claude/commands/* githooks/* git-hooks/* husky/* pre-commit-config.yaml lefthook.yml lefthook.yaml
-  settings.json settings.local.json settings.example.json managed-settings* *-guard* *_guard* *guardrail*
-  *-gate* *_gate* *review-pass* *review-policy* *claude-review* *pr-size*
-  github/workflows/*gate* github/workflows/*review* github/workflows/*merge* github/workflows/*queue*
-  github/workflows/*fork* github/workflows/*required* github/workflows/*approv*
-  bin/team-lib.sh bin/team-dispatch bin/repo-bootstrap bin/review-* bin/team-mechanic bin/dnw-apply bin/callrec bin/team-security
-  codeowners github/rulesets/* github/settings.yml *gitleaks* *sandbox*')
+VETO=$(words 'pre-commit-config.yaml lefthook.yml lefthook.yaml settings*.json managed-settings* *-guard* *_guard* *guardrail*
+  *-gate* *_gate* *review-pass* *review-policy* *claude-review* *sandbox* *gitleaks*
+  *allowlist* *allow-list* *allow_list* *egress* *firewall* pf.conf
+  bin/team-lib.sh bin/repo-bootstrap bin/review-* bin/dnw-apply bin/callrec bin/team-security
+  codeowners github/rulesets/* github/settings.yml')
+GUARD_DIRS=$(words 'claude/hooks/* claude/rules.d/* githooks/* git-hooks/* husky/*')
+CONTEXT_HOOKS=$(words 'claude/hooks/team-chief-context.sh claude/hooks/team-context-budget.sh claude/hooks/compact-reinject.sh')
 LAND_SELF='skills/land/*'
 LAND_EVALS='claude/skills/land/evals/*'
-BUILD_NAMES='package.json cargo.toml go.mod go.work pyproject.toml gemfile'
-SENSITIVE=$(words 'auth/* *auth.* *auth_* *auth-* *-auth* *_auth* *oauth* *login* *secret* *credential*
+HOLD=$(words 'auth/* *auth.* *auth_* *auth-* *-auth* *_auth* *oauth* *login* *secret* *credential*
   *password* *passwd* *token* *session* *jwt* *crypto* *encrypt* *keychain* *keyring* *apikey* *api-key*
   *api_key* *admin-key* env envrc env.* *.pem *.key *.p12 *id_rsa* *id_ed25519* *id_ecdsa* *id_dsa* *.pfx *.jks *.keystore netrc npmrc pypirc pgpass *.env env-* env_* ssh/* authorized_keys* known_hosts *.tfvars *.p8 *.gpg *.asc *.ppk *kubeconfig* *runner*compose* *compose*runner*
   *runner*setup* *setup*runner* *.plist launchd/* launchagents/* launchdaemons/* systemd/* *.service
-  *.timer *.socket')
-
-INSTALLED_TREES='*/.claude/*
-*/claude/*
-*/bin/*
-*/drive/*
-*/.github/*'
+  *.timer *.socket migrations/* alembic/versions/* db/migrate/* *.sql')
 
 die() { echo "land: $*" >&2; exit 2; }
 
@@ -74,17 +60,20 @@ hit() {
 }
 
 parse_policy() {
-  jq -e 'type == "object" and (. as $o | all("owner_only", "owner_only_branches", "land_allow", "human_floor", "first_party_owners"; . as $k | ($o | has($k) | not) or ($o[$k] | type == "array" and all(type == "string"))))' <<<"$1" >/dev/null 2>&1 || return 1
+  jq -e 'type == "object" and (. as $o | all("owner_only", "owner_only_branches", "land_allow", "human_floor", "first_party_owners", "approvers"; . as $k | ($o | has($k) | not) or ($o[$k] | type == "array" and all(type == "string"))))' <<<"$1" >/dev/null 2>&1 || return 1
   POLICY_PATHS=$(jq -r '(.owner_only // [])[] | sub("^/"; "")' <<<"$1") || return 1
   POLICY_BRANCHES=$(jq -r '(.owner_only_branches // [])[]' <<<"$1") || return 1
   POLICY_ALLOW=$(jq -r '(.land_allow // [])[] | sub("^/"; "")' <<<"$1") || return 1
   POLICY_FLOOR=$(jq -r '(.human_floor // [])[] | sub("^/"; "")' <<<"$1") || return 1
-  ALLOW=$(lower "$LAND_ALLOW
-$POLICY_ALLOW")
-  GUARD_DEEP=$(deep "$GUARD
-$(norm "$POLICY_FLOOR")")
-  SENSITIVE_DEEP=$(deep "$SENSITIVE
-$(norm "$POLICY_PATHS")")
+  POLICY_APPROVERS=$(jq -r '(.approvers // [])[]' <<<"$1") || return 1
+  POLICY_HAS_APPROVERS=$(jq -r 'has("approvers")' <<<"$1") || return 1
+  FLOOR_DEEP=$(deep "$(norm "$POLICY_FLOOR")")
+  OWNER_DEEP=$(deep "$(norm "$POLICY_PATHS")")
+  VETO_DEEP=$(deep "$VETO")
+  GUARD_DIRS_DEEP=$(deep "$GUARD_DIRS")
+  CONTEXT_DEEP=$(deep "$CONTEXT_HOOKS")
+  LAND_SELF_DEEP=$(deep "$LAND_SELF")
+  HOLD_DEEP=$(deep "$HOLD")
 }
 
 read_policy() {
@@ -102,65 +91,59 @@ read_policy() {
   return 1
 }
 
-is_test() {
-  local f=${2##*/}
-  hit "/$1" "$INSTALLED_TREES" && return 1
-  case "/${1%/*}/" in
-    */test/* | */tests/* | */__tests__/* | */spec/* | */e2e/*) ;;
-    *) return 1 ;;
-  esac
-  case "$f" in
-    .*) return 1 ;;
-    *_test.go | *_test.sh | *_test.py | test_*.py | *_test.rs | *.test.ts | *.test.tsx | *.test.js | *.test.mjs | *.spec.ts | *.spec.js) return 0 ;;
-  esac
-  return 1
-}
+is_workflow() { [[ "$1" =~ $WORKFLOW_RE ]]; }
 
-class_of() {
-  local p n base
+tier_of() {
+  local p n
   p=$(lower "$1")
   n=$(norm "$1")
-  base=${p##*/}
-  hit "/$n" "$GUARD_DEEP" && { echo guard; return; }
-  hit "/$n" "$(deep "$LAND_SELF")" && ! hit "$p" "$LAND_EVALS" && { echo guard; return; }
-  case "$p" in .github/actions/* | .github/workflows/*/*) echo workflow; return ;; esac
-  case "$base" in action.yml | action.yaml) echo workflow; return ;; esac
-  hit "/$n" "$SENSITIVE_DEEP" && { echo sensitive; return; }
-  case "$p" in .github/workflows/*) echo plain-workflow; return ;; esac
-  case " $BUILD_NAMES " in *" $base "*) echo build-config; return ;; esac
-  case "$base" in
-    package-lock.json | npm-shrinkwrap.json | pnpm-lock.yaml | bun.lockb | go.sum | go.work.sum | packages.lock.json | package.resolved | cargo.lock | yarn.lock | bun.lock | uv.lock | poetry.lock)
-      echo build-config
-      return
-      ;;
-    *.lock | *.lockfile | *.lock.* | *-lock.*)
-      hit "/$p" "$INSTALLED_TREES" || { echo build-config; return; }
-      ;;
-  esac
-  hit "$p" "$LAND_EVALS" && { echo test; return; }
-  is_test "$p" "$1" && { echo test; return; }
-  hit "$p" "$ALLOW" && { echo allow; return; }
-  echo other
+  hit "/$n" "$FLOOR_DEEP" && { echo veto; return; }
+  hit "/$n" "$OWNER_DEEP" && { echo hold; return; }
+  is_workflow "$p" && { echo auto; return; }
+  case "/$n" in /hooks/* | /home/*) echo veto; return ;; esac
+  hit "/$n" "$GUARD_DIRS_DEEP" && ! hit "/$n" "$CONTEXT_DEEP" && { echo veto; return; }
+  hit "/$n" "$VETO_DEEP" && { echo veto; return; }
+  hit "/$n" "$LAND_SELF_DEEP" && ! hit "$p" "$LAND_EVALS" && { echo veto; return; }
+  hit "/$n" "$HOLD_DEEP" && { echo hold; return; }
+  echo auto
 }
 
-owner_only_reasons() {
-  local f c
+weakening() {
+  local f
+  while IFS= read -r f; do
+    jq -r --arg f "$f" '
+      def trig($l): [["if:", "(^|[^A-Za-z0-9_-])if:", ""], ["continue-on-error", "continue-on-error", ""],
+        ["paths:", "(^|[^A-Za-z0-9_-])paths:", ""], ["paths-ignore:", "paths-ignore:", ""],
+        ["branches:", "(^|[^A-Za-z0-9_-])branches:", ""], ["branches-ignore:", "branches-ignore:", ""],
+        ["types:", "(^|[^A-Za-z0-9_-])types:", ""], ["review gate name", "reviewed|needs-human|review-pass|independent-review", "i"],
+        ["job name:", "^ {4}name:", ""]] as $t
+        | [$t[] | . as $x | select(any($l[]; sub("^[+-]"; "") | test($x[1]; $x[2]))) | $x[0]];
+      .[] | select(.filename == $f)
+      | if .status == "removed" or .status == "renamed" or (.previous_filename // "") != "" then "file \(.status // "renamed")"
+        elif (.patch // "") == "" then "no patch in the files API"
+        else (.patch | split("\n") | map(select(test("^[+-]")))) as $l
+          | (trig($l) + (if any($l[]; test("^-  [A-Za-z0-9_-]+:[ \t]*$")) then ["job key removed"] else [] end)) | join(", ")
+        end | select(. != "") | "veto\tworkflow-weakening \($f) (\(.))"' <<<"$1"
+  done < <(jq -r --arg re "$WORKFLOW_RE" '.[] | select([.filename, (.previous_filename // "")] | any(test($re; "i"))) | .filename' <<<"$1")
+}
+
+tier_scan() {
+  local f t
   hit "$(norm "$1")" "$(norm "$OWNER_BRANCHES
-$POLICY_BRANCHES")" && echo "team-mechanic or owner-only branch $1"
-  printf '%s\n%s\n%s\n%s\n' "$POLICY_PATHS" "$POLICY_ALLOW" "$POLICY_BRANCHES" "$POLICY_FLOOR" | grep -q '^!' && echo "policy has a ! entry, which land does not support"
+$POLICY_BRANCHES")" && printf 'veto\tteam-mechanic or owner-only branch %s\n' "$1"
+  printf '%s\n%s\n%s\n%s\n' "$POLICY_PATHS" "$POLICY_ALLOW" "$POLICY_BRANCHES" "$POLICY_FLOOR" | grep -q '^!' && printf 'hold\tpolicy has a ! entry, which land does not support\n'
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    c=$(class_of "$f")
-    case "$c" in
-      guard | sensitive | workflow) echo "$c path $f" ;;
-      other) echo "not on the land allowlist: $f" ;;
-    esac
+    t=$(tier_of "$f")
+    [ "$t" = auto ] || printf '%s\t%s path %s\n' "$t" "$t" "$f"
   done <<<"$2"
+  weakening "$3"
 }
 
-check_reasons() {
+check_rows() {
   jq -r '
     [.statusCheckRollup[]? | {n:(.name // .context), w:(.workflowName // ""),
+      j:((.detailsUrl // "" | capture("/actions/runs/[0-9]+/job/(?<j>[0-9]+)$").j)? // ""),
       r:((.detailsUrl // "" | capture("/actions/runs/(?<r>[0-9]+)(/|$)").r | tonumber)? // null),
       s:((.status // "COMPLETED") | ascii_upcase), c:((.conclusion // .state // "") | ascii_upcase)}] as $all
     | if ($all | length) == 0 then "no checks reported on the head" else
@@ -170,8 +153,31 @@ check_reasons() {
           elif $x.c == "CANCELLED" and any($all[]; .n == $x.n and .w == $x.w and .c == "SUCCESS") then empty
           elif $x.c == "CANCELLED" and $x.w != "" and $x.r != null and any($all[]; .w == $x.w and .r != null and .r > $x.r) then empty
           elif $x.r != null and any($all[]; .n == $x.n and .w == $x.w and .c == "SUCCESS" and .r != null and .r > $x.r) then empty
-          else "red: \($x.n) (\($x.c | ascii_downcase))" end)
+          else "red: \($x.n) (\($x.c | ascii_downcase))\t\($x.j)" end)
       end' <<<"$1"
+}
+
+routing_only() {
+  local ann
+  ann=$(gh_q api --paginate "repos/$REPO/check-runs/$1/annotations") || return 1
+  jq -s -e --arg codes "$ROUTING_CODES" '
+    [.[][] | select(.annotation_level == "failure") | .message] as $m
+    | any($m[]; test("^not auto-approved, labelled needs-human: (" + $codes + ")(, (" + $codes + "))*$"))
+      and all($m[]; . == "Process completed with exit code 1." or test("^not auto-approved, labelled needs-human: (" + $codes + ")(, (" + $codes + "))*$"))' <<<"$ann" >/dev/null
+}
+
+check_reasons() {
+  local line text job rows
+  rows=$(check_rows "$1") || return 1
+  while IFS= read -r line; do
+    text=${line%%$'\t'*}
+    job=""
+    case "$line" in *$'\t'*) job=${line#*$'\t'} ;; esac
+    if [ "$2" = 1 ] && [ "$text" = "red: claude-review / review (failure)" ] && [[ "$job" =~ ^[0-9]+$ ]] && routing_only "$job"; then
+      continue
+    fi
+    printf '%s\n' "$text"
+  done <<<"$rows"
 }
 
 ci_reviewed() {
@@ -199,14 +205,62 @@ has_queue() {
   jq -e '.data.repository.mergeQueue != null' <<<"$out" >/dev/null
 }
 
+pass_time() {
+  local out
+  out=$(gh_q api --paginate "repos/$REPO/commits/$1/statuses") || die "cannot read the statuses of $REPO@$1"
+  jq -s -r '[.[][] | select(.context == "independent-review" and .state == "success") | .created_at] | max // ""' <<<"$out"
+}
+
+approvers() {
+  if [ "$POLICY_HAS_APPROVERS" = true ]; then
+    printf '%s\n' "$POLICY_APPROVERS"
+    return
+  fi
+  case "$1" in *"$CARD_MARKER"*) gh_q api user -q .login || die "cannot read the gh user" ;; esac
+}
+
+card_state() {
+  local ap
+  ap=$(printf '%s\n' "$2" | jq -Rn '[inputs | ascii_downcase | select(. != "")]') || return 1
+  jq -s --arg sha "$3" --arg pass "$4" --arg marker "$CARD_MARKER" --argjson ap "$ap" '
+    def kv($b; $k): ($b | gsub("\r"; "") | split("\n") | map(select(startswith($k + ": ")) | .[($k | length) + 2:] | sub("\\s+$"; ""))[0] // "");
+    def eff: if .updated_at != .created_at then .updated_at else .created_at end;
+    [.[][]] as $c
+    | ([$c[] | select(.body | startswith($marker))] | sort_by(.created_at) | last) as $card
+    | if $card == null then {card: false} else
+      ($card.id | tostring) as $id
+      | [$c[] | select((.body | startswith("<!-- owner-reply -->")) and .updated_at == .created_at and (.user.login | ascii_downcase | IN($ap[])))
+          | {id, t: .created_at, d: kv(.body; "Decision"), c: kv(.body; "Card"), h: kv(.body; "Head")}] as $r
+      | ([$r[] | select(.d == "go" and .c == $id and .t > ($card | eff)) | .t] | max) as $go
+      | ([$r[] | select((.d == "no" or .d == "veto") and .c == $id and .t > ($go // ($card | eff)))] | first) as $veto
+      | {card: true, id: $id, go: ($go != null and $veto == null), vetoed: ($veto != null), veto_id: ($veto.id // ""),
+         yes: ($pass != "" and any($r[]; .d == "yes" and .h == $sha and .t > $pass)),
+         files: (kv($card.body; "Files") | split(",") | map(sub("^\\s+"; "") | sub("\\s+$"; "")) | map(select(. != "")))}
+      end' <<<"$1"
+}
+
+card_outside() {
+  local f out=""
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    hit "$f" "$2" || out="$out${out:+, }$f"
+  done <<<"$1"
+  printf '%s' "$out"
+}
+
+iso() { jq -rn --argjson e "$1" '$e | todate'; }
+epoch() { jq -rn --arg t "$1" '$t | fromdateiso8601'; }
+
 cmd_check() {
   parse_target "$@"
   shift 2
-  local verdict="" view sha url state draft branch base ms labels files reasons owner mflag
+  local verdict="" view sha url state draft branch base ms labels files reasons
   if [ $# -gt 0 ]; then
     [ "$1" = --verdict ] && [ $# -eq 2 ] || die "usage: land.sh check <owner/repo> <pr> [--verdict <file>]"
     verdict=$2
   fi
+  local now=${LAND_NOW:-$(date +%s)}
+  [[ "$now" =~ ^[0-9]+$ ]] || die "bad LAND_NOW: $now"
   # GitHub computes mergeability in the background after the base moves: https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request
   local tries=${LAND_UNKNOWN_TRIES:-6} pause=${LAND_UNKNOWN_SLEEP:-10}
   while :; do
@@ -228,12 +282,56 @@ cmd_check() {
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "no head sha for $REPO#$PR"
   echo "head: $sha ($branch -> $base)"
 
-  local raw listed expected
+  local raw fjson listed expected
   raw=$(gh_q api --paginate "repos/$REPO/pulls/$PR/files") || die "cannot read the files of $REPO#$PR"
-  files=$(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$raw") || die "cannot parse the files of $REPO#$PR"
-  listed=$(jq -s '[.[][]] | length' <<<"$raw") || die "cannot count the files of $REPO#$PR"
+  fjson=$(jq -s '[.[][]]' <<<"$raw") || die "cannot parse the files of $REPO#$PR"
+  files=$(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$fjson") || die "cannot parse the files of $REPO#$PR"
+  listed=$(jq length <<<"$fjson") || die "cannot count the files of $REPO#$PR"
   expected=$(jq -r '.changedFiles' <<<"$view")
   read_policy "$base" || { echo "REFUSED: cannot read .github/review-policy.json on $base"; exit 1; }
+
+  local lines tier=auto why f wf=0
+  lines=$(tier_scan "$branch" "$files" "$fjson")
+  if jq -e 'any(.[]; (.filename, (.previous_filename // "")) | contains("\n"))' <<<"$fjson" >/dev/null; then
+    lines="$lines
+hold	a file name contains a newline"
+  fi
+  if [ "$listed" != "$expected" ] || [ "$listed" -eq 0 ] || [ "$listed" -ge "$FILES_API_CAP" ]; then
+    lines="$lines
+hold	$listed files listed of $expected changed, so owner-only paths cannot be ruled out"
+  fi
+  printf '%s\n' "$lines" | grep -q "^veto$(printf '\t')" && tier=veto
+  printf '%s\n' "$lines" | grep -q "^hold$(printf '\t')" && tier=hold
+  why=$(join_lines "$(printf '%s\n' "$lines" | cut -s -f2-)")
+  echo "tier: $tier (${why:-no veto or hold path})"
+  jq -e --arg re "$WORKFLOW_RE" 'any(.[]; [.filename, (.previous_filename // "")] | any(test($re; "i")))' <<<"$fjson" >/dev/null && wf=1
+
+  local pass="" vok=0
+  [ "$tier" = auto ] || pass=$(pass_time "$sha")
+  [ -z "$verdict" ] || [ -n "$(verdict_reason "$verdict" "$sha")" ] || vok=1
+
+  local comments ap cs
+  comments=$(gh_q api --paginate "repos/$REPO/issues/$PR/comments") || die "cannot read the comments of $REPO#$PR"
+  ap=$(approvers "$comments") || exit 2
+  cs=$(card_state "$comments" "$ap" "$sha" "$pass") || die "cannot parse the comments of $REPO#$PR"
+  local has_card vetoed go yes card_id veto_id
+  read -r has_card vetoed go yes card_id veto_id <<<"$(jq -r '[.card, (.vetoed // false), (.go // false), (.yes // false), (.id // "-"), (.veto_id // "-")] | @tsv' <<<"$cs")"
+  if [ "$vetoed" = true ]; then
+    echo "REFUSED: vetoed by owner reply $veto_id"
+    exit 1
+  fi
+  local need=0 creasons="" outside
+  [ "$tier" = auto ] && [ "$listed" -le 3 ] || need=1
+  if [ "$need" = 1 ] || [ "$go" = true ]; then
+    if [ "$has_card" != true ]; then
+      creasons="no intent card"
+    else
+      [ "$go" = true ] || creasons="intent card $card_id has no owner go"
+      outside=$(card_outside "$files" "$(jq -r '.files[]' <<<"$cs")")
+      [ -z "$outside" ] || creasons="$creasons${creasons:+; }files outside the card: $outside"
+    fi
+  fi
+  [ -z "$creasons" ] || { echo "NEEDS-CARD $tier $url: $creasons"; exit 4; }
 
   reasons=""
   [ "$state" = OPEN ] || reasons="PR is $state"
@@ -243,44 +341,57 @@ cmd_check() {
     UNKNOWN) reasons="$reasons${reasons:+; }GitHub has not computed the merge state yet: run the check again" ;;
     *) reasons="$reasons${reasons:+; }merge state is $ms" ;;
   esac
-  local c
-  c=$(check_reasons "$view") || die "cannot parse the checks of $REPO#$PR"
+  local c covered=0
+  { [ "$vok" = 1 ] || [ -n "$pass" ]; } && covered=1
+  c=$(check_reasons "$view" "$covered") || die "cannot parse the checks of $REPO#$PR"
   c=$(join_lines "$c")
   [ -z "$c" ] || reasons="$reasons${reasons:+; }$c"
-
-  owner=$(join_lines "$(owner_only_reasons "$branch" "$files")")
-  if jq -s -e 'any(.[][]; (.filename, (.previous_filename // "")) | contains("\n"))' <<<"$raw" >/dev/null; then
-    owner="${owner}${owner:+; }a file name contains a newline"
-  fi
-  if [ "$listed" != "$expected" ] || [ "$listed" -eq 0 ] || [ "$listed" -ge "$FILES_API_CAP" ]; then
-    owner="${owner}${owner:+; }$listed files listed of $expected changed, so owner-only paths cannot be ruled out"
-  fi
-  if [ -n "$owner" ]; then
-    echo "OWNER-MERGE $url: owner merge ($owner${reasons:+; $reasons})"
-    exit 4
-  fi
   [ -z "$reasons" ] || { echo "REFUSED: $reasons"; exit 1; }
 
-  local cmds="" nh=0 wf=0 f
+  local cmds="" rp="" nh=0 vr
   printf '%s\n' "$labels" | grep -qx needs-human && nh=1
-  while IFS= read -r f; do
-    [ -n "$f" ] && [ "$(class_of "$f")" = plain-workflow ] && wf=1
-  done <<<"$files"
-  if [ "$wf" = 0 ] && [ "$nh" = 0 ] && printf '%s\n' "$labels" | grep -qx reviewed && ci_reviewed; then
-    echo "review: CI applied REVIEWED"
-  else
-    [ -n "$verdict" ] || { echo "review: needs-human, a workflow edit or no CI REVIEWED; spawn a fresh reviewer on $sha and pass --verdict <file>"; echo "NEEDS-REVIEW $sha"; exit 3; }
-    local vr
-    vr=$(verdict_reason "$verdict" "$sha")
-    [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }
-    echo "review: verdict PASS on $sha"
-    if [ "$(lower "$REPO")" = "$DNW_REPO" ] && [ "$nh" = 1 ]; then
-      cmds="review-pass $REPO $PR $sha $(printf '%q' "$verdict")"
-    fi
-    printf '%s\n' "$labels" | grep -qx reviewed || cmds="$cmds${cmds:+
+  if [ "$tier" = auto ]; then
+    if [ "$wf" = 0 ] && [ "$nh" = 0 ] && printf '%s\n' "$labels" | grep -qx reviewed && ci_reviewed; then
+      echo "review: CI applied REVIEWED"
+    else
+      [ -n "$verdict" ] || { echo "review: needs-human, a workflow edit or no CI REVIEWED; spawn a fresh reviewer on $sha and pass --verdict <file>"; echo "NEEDS-REVIEW $sha"; exit 3; }
+      vr=$(verdict_reason "$verdict" "$sha")
+      [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }
+      echo "review: verdict PASS on $sha"
+      if [ "$(lower "$REPO")" = "$DNW_REPO" ] && [ "$nh" = 1 ]; then
+        cmds="review-pass $REPO $PR $sha $(printf '%q' "$verdict")"
+      fi
+      printf '%s\n' "$labels" | grep -qx reviewed || cmds="$cmds${cmds:+
 }gh pr edit $PR -R $REPO --add-label REVIEWED"
+    fi
+  else
+    if [ -n "$pass" ]; then
+      echo "review: independent-review PASS on $sha at $pass"
+    else
+      [ -n "$verdict" ] || { echo "review: a $tier PR needs a fresh reviewer PASS on $sha (CI REVIEWED does not count); pass --verdict <file>"; echo "NEEDS-REVIEW $sha"; exit 3; }
+      vr=$(verdict_reason "$verdict" "$sha")
+      [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }
+      echo "review: verdict PASS on $sha"
+      rp="review-pass $REPO $PR $sha $(printf '%q' "$verdict") <reviewer-agent-id>"
+    fi
+    printf '%s\n' "$labels" | grep -qx reviewed || cmds="gh pr edit $PR -R $REPO --add-label REVIEWED"
+    if [ "$tier" = veto ]; then
+      local ready=$now
+      [ -z "$pass" ] || ready=$(epoch "$pass")
+      ready=$((ready + VETO_HOURS * 3600))
+      if [ "$now" -lt "$ready" ]; then
+        [ -z "$rp" ] || echo "run: $rp"
+        echo "veto: ready at $(iso "$ready")"
+        echo "VETO-WAIT $(((ready - now + 3599) / 3600))h $url"
+        exit 5
+      fi
+    elif [ -z "$pass" ] || [ "$yes" != true ]; then
+      [ -z "$rp" ] || echo "run: $rp"
+      echo "HOLD-WAIT $url"
+      exit 6
+    fi
   fi
-  mflag="--squash "
+  local mflag="--squash "
   has_queue "$base" && mflag=""
   cmds="$cmds${cmds:+
 }gh pr merge $PR -R $REPO ${mflag}--match-head-commit $sha
@@ -296,7 +407,7 @@ cmd_classify() {
   parse_policy "$json" || die "bad policy file $1"
   shift
   local f
-  for f in "$@"; do printf '%s %s\n' "$(class_of "$f")" "$f"; done
+  for f in "$@"; do printf '%s %s\n' "$(tier_of "$f")" "$f"; done
 }
 
 cmd_after() {
