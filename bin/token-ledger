@@ -91,7 +91,6 @@ def role_of(path):
 
 
 def read_requests(path):
-    """Deduplicated API requests of one transcript, in order, each with the tool class that preceded it."""
     seen = {}
     order = []
     last_tool = "start"
@@ -118,7 +117,7 @@ def read_requests(path):
             if usage and rid and d.get("timestamp"):
                 if rid not in seen:
                     order.append(rid)
-                    seen[rid] = dict(ts=d["timestamp"], model=msg.get("model"), usage=usage, before=last_tool)
+                    seen[rid] = dict(id=rid, ts=d["timestamp"], model=msg.get("model"), usage=usage, before=last_tool)
                 else:
                     seen[rid]["usage"] = usage
             for b in msg.get("content") or []:
@@ -160,7 +159,8 @@ def main():
     miss_before = collections.Counter()
     miss_role = collections.Counter()
     unpriced = collections.Counter()
-    for path in files:
+    counted = set()
+    for path in sorted(files, key=os.path.getmtime):
         if os.path.getmtime(path) < since.timestamp():
             continue
         reqs = read_requests(path)
@@ -168,16 +168,14 @@ def main():
             continue
         role = role_of(path)
         prev_ts = None
-        run_calls = 0
-        run_peak = 0
-        run_first = None
-        run_key = None
+        file_runs = {}
         for n, q in enumerate(reqs):
             t = parse_ts(q["ts"])
             gap = (t - prev_ts).total_seconds() if prev_ts else None
             prev_ts = t
-            if t < since or t > until:
+            if t < since or t > until or q["id"] in counted:
                 continue
+            counted.add(q["id"])
             key, p = price_for(q["model"])
             if not p:
                 unpriced[q["model"] or "none"] += 1
@@ -214,13 +212,11 @@ def main():
             else:
                 kind = "incremental"
             cause[kind] += int(d_write * 1e6)
-            run_calls += 1
-            run_peak = max(run_peak, r + w + i)
-            if run_first is None:
-                run_first = r + w + i
-            run_key = k
-        if run_key:
-            runs[run_key].append((run_calls, run_peak, run_first))
+            fr = file_runs.setdefault(k, [0, 0, r + w + i])
+            fr[0] += 1
+            fr[1] = max(fr[1], r + w + i)
+        for k, fr in file_runs.items():
+            runs[k].append(tuple(fr))
 
     def usd(micro):
         return micro / 1e6

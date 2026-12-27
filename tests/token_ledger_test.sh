@@ -61,6 +61,25 @@ done
 run
 check "message.id is the fallback key" "grep -Eq '^main +opus-5-5 +1 +1 +20.00 ' '$TMP/out'"
 
+echo "-- the same request in two transcripts counts once"
+fresh
+asst "$F" r1 100 claude-opus-5-5 0 1000000 0 0 0
+asst "$P/proj/resumed.jsonl" r1 100 claude-opus-5-5 0 1000000 0 0 0
+asst "$P/proj/resumed.jsonl" r2 200 claude-opus-5-5 0 1000000 0 0 0
+touch -t 202601011200 "$F"
+run
+check "a resumed copy is not counted twice" "grep -q '^total: \$40 over 2 requests' '$TMP/out'"
+
+echo "-- runs and calls per run are kept per model"
+fresh
+asst "$F" r1 100 claude-opus-5-5 0 0 100 0 0
+asst "$F" r2 150 claude-opus-5-5 0 0 100 0 0
+asst "$F" r3 200 claude-opus-5-5 0 0 100 0 0
+asst "$F" r4 250 claude-sonnet-5-5 0 0 100 0 0
+run
+check "opus row has 1 run of 3 calls" "grep -Eq '^main +opus-5-5 +1 +3 .* +3/3 ' '$TMP/out'"
+check "sonnet row has 1 run of 1 call" "grep -Eq '^main +sonnet-5-5 +1 +1 .* +1/1 ' '$TMP/out'"
+
 echo "-- role from meta.json, unknown fallback"
 fresh
 mkdir -p "$P/proj/sess/subagents"
@@ -142,7 +161,7 @@ touch "$TMP/fail"
 run --merged-prs auto
 check "a gh failure exits non-zero" "[ $rc -ne 0 ]"
 check "a gh failure shows gh's own message" "grep -q 'gh: HTTP 502 boom' '$TMP/err'"
-check "a gh failure prints no report" "! grep -q 'merged PRs' '$TMP/out'"
+check "a gh failure prints no report" "! grep -q '^total:' '$TMP/out'"
 rm "$TMP/fail"
 run --merged-prs lots
 check "a bad --merged-prs value is refused" "[ $rc -ne 0 ]"
