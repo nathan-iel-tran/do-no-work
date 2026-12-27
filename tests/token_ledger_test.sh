@@ -137,7 +137,7 @@ echo "-- merged PRs"
 fresh
 asst "$F" r1 100 $O 0 1000000 0 0 0
 run --merged-prs 4
-check "--merged-prs N divides the total" "grep -q 'merged PRs in window: 4   \$ per merged PR: 5.00' '$TMP/out'"
+check "--merged-prs N divides the total" "grep -q 'merged PRs 2026-01-01..2026-01-02: 4   \$ per merged PR: 5.00' '$TMP/out'"
 run
 check "no merged PR line without the option" "! grep -q 'merged PRs' '$TMP/out'"
 
@@ -146,6 +146,7 @@ cat > "$TMP/fakebin/gh" <<'FAKE'
 echo "$*" > "$FAKE_GH_DIR/args"
 env > "$FAKE_GH_DIR/env"
 if [ -f "$FAKE_GH_DIR/fail" ]; then echo "gh: HTTP 502 boom" >&2; exit 4; fi
+if [ -f "$FAKE_GH_DIR/big" ]; then printf '[%s]\n' "$(seq 1 1000 | sed 's/.*/{"number":&}/' | paste -sd, -)"; exit 0; fi
 echo '[{"number":1},{"number":2},{"number":3},{"number":4},{"number":5}]'
 FAKE
 chmod +x "$TMP/fakebin/gh"
@@ -153,8 +154,16 @@ export FAKE_GH_DIR="$TMP" PATH="$TMP/fakebin:$PATH" AI_AGENT=x CLAUDECODE=1
 
 echo "-- merged PRs auto"
 run --merged-prs auto
-check "auto counts the PRs gh returns" "grep -q 'merged PRs in window: 5   \$ per merged PR: 4.00' '$TMP/out'"
-check "auto asks gh for the author's merged PRs since the window start" "grep -q 'search prs --merged --author @me --merged-at >=2026-01-01 --limit 1000 --json number' '$TMP/args'"
+check "auto counts the PRs gh returns" "grep -q 'merged PRs 2026-01-01..2026-01-02: 5   \$ per merged PR: 4.00' '$TMP/out'"
+check "auto asks gh for the author's merged PRs between the window's days" "grep -q 'search prs --merged --author @me --merged-at 2026-01-01..2026-01-02 --limit 1000 --json number' '$TMP/args'"
+run --merged-prs auto --until 2026-01-08T00:00:00+00:00
+check "auto bounds the gh query by --until" "grep -q -- '--merged-at 2026-01-01..2026-01-08 ' '$TMP/args'"
+run --merged-prs auto --until 2026-01-08T05:00:00+10:00
+check "auto uses the UTC day of --until" "grep -q -- '--merged-at 2026-01-01..2026-01-07 ' '$TMP/args'"
+touch "$TMP/big"
+run --merged-prs auto
+check "a result at gh's limit is refused" "[ $rc -ne 0 ] && grep -q \"its limit\" '$TMP/err' && ! grep -q '^total:' '$TMP/out'"
+rm "$TMP/big"
 check "gh runs without AI_AGENT and CLAUDECODE" "! grep -q '^AI_AGENT=' '$TMP/env' && ! grep -q '^CLAUDECODE=' '$TMP/env'"
 touch "$TMP/fail"
 run --merged-prs auto
@@ -176,5 +185,108 @@ asst "$F" r1 100 $O 0 1000000 0 0 0
 before=$(find "$P" -type f | sort | xargs cksum)
 run
 check "no file in the projects directory changes" "[ \"\$before\" = \"\$(find '$P' -type f | sort | xargs cksum)\" ]"
+
+echo "-- every tool class is named when a miss follows it"
+fresh
+i=0
+for cmd in "pr-wait-settled 12" "gh pr checks 1 --watch" "sleep 30" "bash tests/run-all.sh" "gh pr view 3" "git status" "ls"; do
+  t=$((100 + i * 500))
+  asst "$F" "a$i" $t $O 0 0 0 0 0 "$cmd"
+  result "$F" $((t + 1))
+  asst "$F" "b$i" $((t + 400)) $O 0 0 0 1000000 0
+  i=$((i + 1))
+done
+run
+for cls in pr-wait gh-watch sleep test-build gh git other; do
+  check "a miss after bash:$cls is attributed to it" "grep -Eq '^  bash:$cls +\\$ +5\\.0\$' '$TMP/out'"
+done
+
+echo "-- percentiles are nearest rank, per run"
+fresh
+for j in 1 2 3 4 5 6 7 8 9; do asst "$P/proj/r$j.jsonl" "c$j" 100 $O 0 0 100 0 0; done
+for j in $(seq 1 20); do asst "$P/proj/r10.jsonl" "d$j" $((100 + j)) $O 0 0 100 0 0; done
+run
+check "ten runs of 1,1,1,1,1,1,1,1,1,20 calls: p50 1, p90 1" "grep -Eq '^main +opus-5-5 +10 +29 .* +1/1 ' '$TMP/out'"
+fresh
+asst "$P/proj/r1.jsonl" e1 100 $O 0 0 10000 0 0
+asst "$P/proj/r2.jsonl" e2 100 $O 0 0 200000 0 0
+asst "$P/proj/r2.jsonl" e3 110 $O 0 0 5000 0 0
+asst "$P/proj/r2.jsonl" e4 120 $O 0 0 5000 0 0
+run
+check "two runs of 1 and 3 calls: p50 1, p90 3; peak p50 10K, p90 200K; mean first turn 105K" "grep -Eq '^main +opus-5-5 +2 +4 .* +1/3 +10/200 +105\\.0\$' '$TMP/out'"
+
+echo "-- peak and first-turn context follow the model of the row"
+fresh
+asst "$F" m1 100 $O 0 0 10000 0 0
+asst "$F" m2 110 claude-sonnet-5-5 0 0 50000 0 0
+asst "$F" m3 120 $O 0 0 30000 0 0
+run
+check "opus row: 2 calls, peak 30K, first turn 10K" "grep -Eq '^main +opus-5-5 +1 +2 .* +2/2 +30/30 +10\\.0\$' '$TMP/out'"
+check "sonnet row: 1 call, peak 50K, first turn 50K" "grep -Eq '^main +sonnet-5-5 +1 +1 .* +1/1 +50/50 +50\\.0\$' '$TMP/out'"
+
+echo "-- transcript lines that are not JSON are counted and reported"
+fresh
+asst "$F" r1 100 $O 0 1000000 0 0 0
+printf 'not json\n{broken\n\n' >> "$F"
+asst "$F" r2 200 $O 0 1000000 0 0 0
+run
+check "the other lines still count" "grep -q '^total: \$40 over 2 requests' '$TMP/out'"
+check "two non-JSON lines are reported, the blank one is not" "grep -q '^skipped transcript lines: 2 not JSON, 0 assistant usage without request id or timestamp\$' '$TMP/out'"
+fresh
+printf '{"type":"assistant","timestamp":"%s","message":{"model":"claude-opus-5-5","usage":{"output_tokens":5}}}\n' "$(ts 100)" >> "$F"
+run
+check "usage with no request id is reported" "grep -q '^skipped transcript lines: 0 not JSON, 1 assistant usage' '$TMP/out'"
+fresh
+asst "$F" r1 100 $O 0 1000000 0 0 0
+run
+check "a clean transcript reports no skipped lines" "! grep -q 'skipped' '$TMP/out'"
+
+echo "-- a malformed line is an error that names the file"
+badline() {
+  fresh
+  printf '%s\n' "$1" >> "$F"
+  run
+  check "$2" "[ $rc -ne 0 ] && grep -q 's.jsonl line 1: $3' '$TMP/err' && ! grep -q Traceback '$TMP/err' && ! grep -q '^total:' '$TMP/out'"
+}
+badline '[]' "a JSON array line" "not a JSON object"
+badline '1' "a JSON number line" "not a JSON object"
+badline '{"type":"assistant","message":"x"}' "a string assistant message" "message is not an object"
+badline '{"type":"user","message":"x"}' "a string user message" "message is not an object"
+badline '{"type":"assistant","requestId":"r","timestamp":"n/a","message":{"usage":{"output_tokens":1}}}' "a bad timestamp" "bad timestamp"
+badline '{"type":"assistant","requestId":"r","timestamp":5,"message":{"usage":{"output_tokens":1}}}' "a numeric timestamp" "bad timestamp"
+badline '{"type":"assistant","requestId":"r","timestamp":"2026-01-01T00:01:00Z","message":{"usage":"x"}}' "a string usage" "usage is not an object"
+badline '{"type":"assistant","requestId":"r","timestamp":"2026-01-01T00:01:00Z","message":{"usage":{"output_tokens":"5"}}}' "a string token count" "usage output_tokens is not a number"
+badline '{"type":"assistant","requestId":["r"],"timestamp":"2026-01-01T00:01:00Z","message":{"usage":{"output_tokens":1}}}' "a list request id" "request id is not a string"
+fresh
+asst "$F" r1 100 $O 0 1000000 0 0 0
+printf '%s\n' '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":"oops"},{"type":"tool_use","name":["x"],"input":{"command":5}}]}}' >> "$F"
+asst "$F" r2 200 $O 0 1000000 0 0 0
+run
+check "tool calls with odd shapes do not fail the run" "[ $rc -eq 0 ] && grep -q '^total: \$40 over 2 requests' '$TMP/out'"
+
+echo "-- the subagents directory is found by position under the projects directory"
+P="$TMP/subagents/q"
+mkdir -p "$P/proj"
+F="$P/proj/s.jsonl"
+: > "$F"
+asst "$F" r1 100 $O 0 1000000 0 0 0
+run
+check "a projects path with a subagents component is still role main" "grep -Eq '^main +opus-5-5 +1 +1 +20.00 ' '$TMP/out'"
+
+echo "-- bad options are usage errors"
+fresh
+asst "$F" r1 100 $O 0 1000000 0 0 0
+usage_error() {
+  run "$@"
+  check "$* is a usage error" "[ $rc -eq 2 ] && grep -q '^usage:' '$TMP/err' && ! grep -q Traceback '$TMP/err' && ! grep -q '^total:' '$TMP/out'"
+}
+usage_error --since yesterday
+usage_error --until 2026-13-45
+usage_error --since 2026-01-03T00:00:00+00:00
+usage_error --days 0
+usage_error --days abc
+usage_error --days nan
+usage_error --days 1e30
+usage_error --projects "$TMP/missing"
 
 exit $fail

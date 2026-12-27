@@ -363,7 +363,9 @@ Reads local Claude Code transcripts and prints what they cost: $ per role and mo
 - Prices are the `PRICES` table at the top of the script: list price in $ per million tokens on the date written, matched by model id substring. They are not what a subscription plan is billed. A model with no entry is counted under "unpriced requests", never priced by guess; edit the table when a model or a price changes.
 - A cache write is `first` (first request of a file), `miss` (gap to the previous request over 300 s, or over 3600 s when it wrote any 1-hour cache) or `incremental`. A miss is attributed to the last tool call before it: `bash:ci-wait`, `bash:pr-wait`, `bash:gh-watch`, `bash:sleep`, `bash:test-build`, `bash:gh`, `bash:git`, `bash:other`, a tool name such as `Agent`, or `user-or-notification`.
 - Hit rate is cache read over read, write and uncached input.
-- `--merged-prs N` prints the total over N. `--merged-prs auto` counts `gh search prs --merged --author @me` since the window's start date, with `AI_AGENT` and `CLAUDECODE` removed from gh's environment; a gh failure exits non-zero with gh's own message, never a 0.
+- `--merged-prs N` prints the total over N. `--merged-prs auto` counts `gh search prs --merged --author @me --merged-at <since day>..<until day>` (UTC days, both inclusive, so the count can span slightly more than the window), with `AI_AGENT` and `CLAUDECODE` removed from gh's environment; a gh failure, or a result at gh's 1000 limit, exits non-zero with a message, never a 0.
+- Columns: `runs` is transcript files per model, `calls/run` and `peakK` are nearest-rank p50/p90 over runs, `firstK` is the mean context (read, write and input tokens) of a run's first call on that model.
+- A line that is not JSON is skipped and the count is printed (`skipped transcript lines`). A line that is not an object, a bad `message`, `usage` or timestamp stops the run with the file and line. A bad `--since`, `--until`, `--days` or `--projects` is a usage error.
 
 Test: `tests/token_ledger_test.sh`.
 

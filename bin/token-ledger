@@ -40,10 +40,34 @@ def parse_ts(s):
     return t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)
 
 
-def count_merged_prs(since):
+def iso_arg(s):
+    try:
+        return parse_ts(s)
+    except ValueError:
+        raise argparse.ArgumentTypeError("not an ISO timestamp: %r" % s)
+
+
+def days_arg(s):
+    try:
+        v = float(s)
+    except ValueError:
+        raise argparse.ArgumentTypeError("not a number: %r" % s)
+    if not 0 < v <= 36500:
+        raise argparse.ArgumentTypeError("must be above 0 and at most 36500: %r" % s)
+    return v
+
+
+def utc_day(t):
+    return t.astimezone(datetime.timezone.utc).date().isoformat()
+
+
+PR_LIMIT = 1000
+
+
+def count_merged_prs(since, until):
     env = {k: v for k, v in os.environ.items() if k not in ("AI_AGENT", "CLAUDECODE")}
-    cmd = ["gh", "search", "prs", "--merged", "--author", "@me", "--merged-at", ">=" + since.date().isoformat(),
-           "--limit", "1000", "--json", "number"]
+    cmd = ["gh", "search", "prs", "--merged", "--author", "@me", "--merged-at", "%s..%s" % (utc_day(since), utc_day(until)),
+           "--limit", str(PR_LIMIT), "--json", "number"]
     try:
         r = subprocess.run(cmd, env=env, capture_output=True, text=True)
     except OSError as e:
@@ -51,15 +75,24 @@ def count_merged_prs(since):
     if r.returncode != 0:
         sys.exit("token-ledger: gh failed: %s" % (r.stderr.strip() or "exit %d" % r.returncode))
     try:
-        return len(json.loads(r.stdout))
+        found = json.loads(r.stdout)
     except ValueError as e:
         sys.exit("token-ledger: gh printed no JSON list: %s" % e)
+    if not isinstance(found, list):
+        sys.exit("token-ledger: gh printed no JSON list")
+    if len(found) >= PR_LIMIT:
+        sys.exit("token-ledger: gh returned %d merged PRs, its limit; narrow the window or pass --merged-prs N" % len(found))
+    return len(found)
 
 
 def tool_class(name, inp):
+    if not isinstance(name, str):
+        return "unknown-tool"
     if name != "Bash":
         return name
-    cmd = (inp or {}).get("command", "")
+    cmd = inp.get("command") if isinstance(inp, dict) else None
+    if not isinstance(cmd, str):
+        return "bash:other"
     if re.search(r"\bci-wait\b", cmd):
         return "bash:ci-wait"
     if re.search(r"\bpr-wait-(settled|merged)\b", cmd):
@@ -77,8 +110,9 @@ def tool_class(name, inp):
     return "bash:other"
 
 
-def role_of(path):
-    if "/subagents/" not in path:
+def role_of(path, projects):
+    parts = os.path.relpath(path, projects).split(os.sep)
+    if not (len(parts) == 4 and parts[2] == "subagents"):
         return "main"
     meta = path[: -len(".jsonl")] + ".meta.json"
     if not os.path.exists(meta):
@@ -90,19 +124,63 @@ def role_of(path):
         return "subagent:unknown"
 
 
+def bad(path, no, why):
+    sys.exit("token-ledger: %s line %d: %s" % (path, no, why))
+
+
+def count_field(path, no, holder, key):
+    v = holder.get(key)
+    if v is None:
+        return 0
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        bad(path, no, "usage %s is not a number" % key)
+    return int(v)
+
+
+def read_usage(path, no, usage):
+    if not isinstance(usage, dict):
+        bad(path, no, "usage is not an object")
+    cc = usage.get("cache_creation")
+    if cc is not None and not isinstance(cc, dict):
+        bad(path, no, "usage cache_creation is not an object")
+    return dict(
+        i=count_field(path, no, usage, "input_tokens"),
+        o=count_field(path, no, usage, "output_tokens"),
+        r=count_field(path, no, usage, "cache_read_input_tokens"),
+        w=count_field(path, no, usage, "cache_creation_input_tokens"),
+        w1h=count_field(path, no, cc or {}, "ephemeral_1h_input_tokens"),
+    )
+
+
 def read_requests(path):
     seen = {}
     order = []
     last_tool = "start"
     pending_tool = None
-    with open(path, errors="replace") as fh:
-        for line in fh:
+    not_json = 0
+    incomplete = 0
+    try:
+        fh = open(path, errors="replace")
+    except OSError as e:
+        sys.exit("token-ledger: cannot read %s: %s" % (path, e))
+    with fh:
+        for no, line in enumerate(fh, 1):
+            if not line.strip():
+                continue
             try:
                 d = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
+                not_json += 1
                 continue
+            if not isinstance(d, dict):
+                bad(path, no, "not a JSON object")
             kind = d.get("type")
-            msg = d.get("message") or {}
+            msg = d.get("message")
+            if kind in ("user", "assistant"):
+                if msg is None:
+                    msg = {}
+                elif not isinstance(msg, dict):
+                    bad(path, no, "message is not an object")
             if kind == "user":
                 content = msg.get("content")
                 has_result = isinstance(content, list) and any(
@@ -114,30 +192,45 @@ def read_requests(path):
                 continue
             usage = msg.get("usage")
             rid = d.get("requestId") or msg.get("id")
-            if usage and rid and d.get("timestamp"):
-                if rid not in seen:
-                    order.append(rid)
-                    seen[rid] = dict(id=rid, ts=d["timestamp"], model=msg.get("model"), usage=usage, before=last_tool)
+            if usage:
+                if not (rid and d.get("timestamp")):
+                    incomplete += 1
                 else:
-                    seen[rid]["usage"] = usage
-            for b in msg.get("content") or []:
+                    if not isinstance(rid, str):
+                        bad(path, no, "request id is not a string")
+                    model = msg.get("model")
+                    if model is not None and not isinstance(model, str):
+                        bad(path, no, "model is not a string")
+                    counts = read_usage(path, no, usage)
+                    if rid not in seen:
+                        raw = d["timestamp"]
+                        try:
+                            ts = parse_ts(raw)
+                        except (ValueError, AttributeError, TypeError):
+                            bad(path, no, "bad timestamp %r" % (raw,))
+                        order.append(rid)
+                        seen[rid] = dict(id=rid, ts=ts, model=model, usage=counts, before=last_tool)
+                    else:
+                        seen[rid]["usage"] = counts
+            content = msg.get("content")
+            for b in content if isinstance(content, list) else []:
                 if isinstance(b, dict) and b.get("type") == "tool_use":
                     pending_tool = tool_class(b.get("name", ""), b.get("input"))
-    return [seen[r] for r in order]
+    return [seen[r] for r in order], not_json, incomplete
 
 
-def pct(values, q):
+def pct(values, percent):
     if not values:
         return 0
     s = sorted(values)
-    return s[min(len(s) - 1, int(len(s) * q))]
+    return s[max(0, -(-percent * len(s) // 100) - 1)]
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--days", type=float, default=7)
-    ap.add_argument("--since")
-    ap.add_argument("--until")
+    ap.add_argument("--days", type=days_arg, default=7)
+    ap.add_argument("--since", type=iso_arg)
+    ap.add_argument("--until", type=iso_arg)
     ap.add_argument("--projects", default=os.path.expanduser("~/.claude/projects"))
     ap.add_argument("--merged-prs", default="0", help="N, or auto to count with gh")
     ap.add_argument("--tsv", action="store_true")
@@ -145,10 +238,14 @@ def main():
     if a.merged_prs != "auto" and not a.merged_prs.isdigit():
         ap.error("--merged-prs takes a count or auto")
     now = datetime.datetime.now(datetime.timezone.utc)
-    until = parse_ts(a.until) if a.until else now
-    since = parse_ts(a.since) if a.since else until - datetime.timedelta(days=a.days)
+    until = a.until or now
+    since = a.since or until - datetime.timedelta(days=a.days)
+    if since > until:
+        ap.error("--since is later than --until")
+    if not os.path.isdir(a.projects):
+        ap.error("--projects is not a directory: %s" % a.projects)
 
-    merged_prs = count_merged_prs(since) if a.merged_prs == "auto" else int(a.merged_prs)
+    merged_prs = count_merged_prs(since, until) if a.merged_prs == "auto" else int(a.merged_prs)
 
     files = glob.glob(os.path.join(a.projects, "*", "*.jsonl")) + glob.glob(
         os.path.join(a.projects, "*", "*", "subagents", "agent-*.jsonl")
@@ -160,17 +257,21 @@ def main():
     miss_role = collections.Counter()
     unpriced = collections.Counter()
     counted = set()
+    not_json = 0
+    incomplete = 0
     for path in sorted(files, key=os.path.getmtime):
         if os.path.getmtime(path) < since.timestamp():
             continue
-        reqs = read_requests(path)
+        reqs, nj, inc = read_requests(path)
+        not_json += nj
+        incomplete += inc
         if not reqs:
             continue
-        role = role_of(path)
+        role = role_of(path, a.projects)
         prev_ts = None
         file_runs = {}
         for n, q in enumerate(reqs):
-            t = parse_ts(q["ts"])
+            t = q["ts"]
             gap = (t - prev_ts).total_seconds() if prev_ts else None
             prev_ts = t
             if t < since or t > until or q["id"] in counted:
@@ -181,12 +282,8 @@ def main():
                 unpriced[q["model"] or "none"] += 1
                 continue
             u = q["usage"]
-            r = u.get("cache_read_input_tokens", 0) or 0
-            w = u.get("cache_creation_input_tokens", 0) or 0
-            w1h = (u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens", 0) or 0
+            r, w, w1h, i, o = u["r"], u["w"], u["w1h"], u["i"], u["o"]
             w5 = max(0, w - w1h)
-            i = u.get("input_tokens", 0) or 0
-            o = u.get("output_tokens", 0) or 0
             d_read = r * p["r"] / 1e6
             d_write = (w5 * p["w5"] + w1h * p["w1h"]) / 1e6
             d_out = o * p["o"] / 1e6
@@ -241,7 +338,7 @@ def main():
         hit = 100.0 * c["r"] / max(1, c["r"] + c["w"] + c["i"])
         print("%-18s %-11s %5d %6d %8.2f %7.0f %7.0f %7.0f %6.1f %7.0f %4d/%-4d %5d/%-5d %7.1f" % (
             role[:18], model, len(rr), c["calls"], usd(tot), usd(c["read_u"]), usd(c["write_u"]), usd(c["out_u"]),
-            hit, usd(c["miss_u"]), pct(calls, 0.5), pct(calls, 0.9), pct(peaks, 0.5) / 1000, pct(peaks, 0.9) / 1000,
+            hit, usd(c["miss_u"]), pct(calls, 50), pct(calls, 90), pct(peaks, 50) / 1000, pct(peaks, 90) / 1000,
             (sum(firsts) / max(1, len(firsts))) / 1000))
     print()
     print("cache writes by cause:")
@@ -255,13 +352,15 @@ def main():
         print("  %-22s $%7.1f" % (name, usd(v)))
     if unpriced:
         print("unpriced requests (not counted): %s" % dict(unpriced))
+    if not_json or incomplete:
+        print("skipped transcript lines: %d not JSON, %d assistant usage without request id or timestamp" % (not_json, incomplete))
     if merged_prs:
         print()
-        print("merged PRs in window: %d   $ per merged PR: %.2f" % (merged_prs, usd(total) / merged_prs))
+        print("merged PRs %s..%s: %d   $ per merged PR: %.2f" % (utc_day(since), utc_day(until), merged_prs, usd(total) / merged_prs))
     if a.tsv:
         print()
         print("\t".join(["day", "total", "read", "write", "output", "miss", "merged_prs"]))
-        print("\t".join([until.date().isoformat(), "%.2f" % usd(total)] + ["%.2f" % usd(sum(c[f] for c in agg.values())) for f in ("read_u", "write_u", "out_u", "miss_u")] + [str(merged_prs)]))
+        print("\t".join([utc_day(until), "%.2f" % usd(total)] + ["%.2f" % usd(sum(c[f] for c in agg.values())) for f in ("read_u", "write_u", "out_u", "miss_u")] + [str(merged_prs)]))
 
 
 if __name__ == "__main__":
