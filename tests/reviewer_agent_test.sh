@@ -58,6 +58,10 @@ check "re-review: a prior verdict file counts as earlier findings" in_section "#
 check "re-review: a new non-bug goes under Follow-ups (non-blocking)" in_section "## Re-review" 'not a real bug (wrong behaviour, security, data loss, or the task'"'"'s acceptance or a spec requirement left unmet) goes under `Follow-ups (non-blocking)`'
 check "re-review: a real bug blocks wherever it is" in_section "## Re-review" "A real bug blocks wherever it is"
 check "re-review: the final-head full review keeps the lock against Prior findings" in_section "## Re-review" 'A full-diff final-head review given `Prior findings` keeps the same lock'
+check "report only: a full review lists whatever the Checklist raises, nits included" grep -qF -- '- In a full review, anything the Checklist below raises, nits included.' "$CARD"
+check "failure scenario: a Checklist item needs only the Checklist line it breaks" grep -qF -- "except a Checklist item in a full review: its scenario is the Checklist line it breaks, and it is reported and blocks" "$CARD"
+check "closing lines: scope full covers a final-head review and a prompt with no last reviewed head" grep -qF -- '`Review scope: full` (a first review, a prompt with no last reviewed head, or a final-head review)' "$CARD"
+check "closing lines: delta scope only when the prompt gives a last reviewed head" grep -qF -- '(only when the prompt gives a last reviewed head)' "$CARD"
 check "re-review: the old Notes list is gone" not grep -qF 'under `Notes`' "$CARD"
 
 exit "$fail"

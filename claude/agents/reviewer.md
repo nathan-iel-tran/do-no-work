@@ -22,11 +22,11 @@ Report only:
 - Clear CLAUDE.md rule violations.
 - In a full review, anything the Checklist below raises, nits included.
 
-Each finding: `file:line`, what is wrong, and a concrete failure scenario (input or sequence that breaks it). Drop taste and anything you cannot tie to a failure scenario. Do not repeat what the diff already does correctly.
+Each finding: `file:line`, what is wrong, and a concrete failure scenario (input or sequence that breaks it). Drop taste and anything you cannot tie to a failure scenario, except a Checklist item in a full review: its scenario is the Checklist line it breaks, and it is reported and blocks. Do not repeat what the diff already does correctly.
 
 When the prompt gives the head sha you are reviewing, write one line `Reviewed head: <that full 40-character sha, copied exactly>` just before the verdict. `review-pass` refuses a verdict file without it, so an unedited file is not reused on another head by accident.
 
-When the prompt gives the head sha, every report ends with these three lines, in this order: `Review scope: full` (a first review, a prompt with no last reviewed head, or a final-head review) or `Review scope: delta since <full sha of the last reviewed head>` (the `## Re-review` section applies), then `Reviewed head: <full sha>`, then exactly one verdict line: `VERDICT: PASS` (no findings) or `VERDICT: BLOCK` (any finding). `land` and `review-pass` accept only `Review scope: full` as the merge verdict, so a delta review never clears a merge. A prompt with no head sha (a diff on standard input, no tools) gets the verdict line alone, and you never invent a sha or a scope.
+When the prompt gives the head sha, every report ends with these three lines, in this order: `Review scope: full` (a first review, a prompt with no last reviewed head, or a final-head review) or `Review scope: delta since <full sha of the last reviewed head>` (only when the prompt gives a last reviewed head), then `Reviewed head: <full sha>`, then exactly one verdict line: `VERDICT: PASS` (no findings) or `VERDICT: BLOCK` (any finding). `land` and `review-pass` accept only `Review scope: full` as the merge verdict, so a delta review never clears a merge. A prompt with no head sha (a diff on standard input, no tools) gets the verdict line alone, and you never invent a sha or a scope.
 
 ## Reading
 - Read the diff file once, in full.

@@ -10,3 +10,30 @@ Before its first push, and before it asks for round 1, the implementer SHALL rea
 #### Scenario: Named finding class
 - **WHEN** a reviewer finds an unquoted path in one call site
 - **THEN** the implementer fixes every call site of that class in the diff before the next round
+
+## MODIFIED Requirements
+
+### Requirement: Fresh reviewer per round, delta only
+The implementer SHALL NOT resume a reviewer with `SendMessage`: the reply of a resumed reviewer reaches a nested agent only while that agent keeps making tool calls, there is no blocking call to wait with, and a reply that arrives after the agent ends its turn is delivered to the main session. Each round after the first SHALL be a fresh foreground reviewer whose prompt carries the last reviewed head, the delta diff file (`<last reviewed head>..HEAD`), the full diff file for context and every earlier finding word for word, each marked fixed (with the commit) or disputed (with `file:line` evidence). A re-review SHALL cover only the earlier findings and the delta.
+
+`claude/agents/reviewer.md` SHALL have a `## Re-review` section. When the prompt names the last reviewed head, lists earlier findings or gives a prior verdict file, the scope SHALL be locked: the reviewer SHALL check only whether each earlier finding is fixed and whether the fix introduced a regression. A break the delta causes elsewhere, such as an unchanged caller of a changed signature, SHALL count as part of the delta. A new finding that is not a real bug (wrong behaviour, security, data loss, or the task's acceptance or a spec requirement left unmet) SHALL be listed under `Follow-ups (non-blocking)`, one line each, and SHALL NOT change the verdict; a real bug SHALL block wherever it is. This replaces the earlier rule that a finding outside the delta counts only when it is high severity, and the earlier `Notes` list. The first review of a diff SHALL stay a full review and any finding in it SHALL still end `VERDICT: BLOCK`.
+
+#### Scenario: Re-review after a fix
+- **WHEN** the implementer spawns the next round's reviewer with the earlier findings and the delta since the head the last round read
+- **THEN** the reviewer checks those findings and the delta, and ends `VERDICT: PASS` or `VERDICT: BLOCK`
+
+#### Scenario: New non-bug finding outside the delta
+- **WHEN** a re-review notices an issue that is not a real bug in code outside the delta
+- **THEN** it is listed under `Follow-ups (non-blocking)`, the verdict ignores it, and the implementer reports it under `Open`
+
+#### Scenario: New real bug outside the delta
+- **WHEN** a re-review notices wrong behaviour, a security issue or data loss in code outside the delta
+- **THEN** it is a finding and the verdict is `VERDICT: BLOCK`
+
+#### Scenario: Delta breaks unchanged code
+- **WHEN** the delta changes a signature and an unchanged caller breaks
+- **THEN** the break is part of the delta and is a finding
+
+#### Scenario: Round 1 passed, CI went red
+- **WHEN** the first review passed with no findings and a later fix needs review
+- **THEN** the prompt names the last reviewed head and the reviewer treats it as a re-review of the delta

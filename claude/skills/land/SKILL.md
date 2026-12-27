@@ -63,7 +63,7 @@ needs an independent reviewer PASS on this exact head.
   one a hand-back gave you). Spawn it with `model: sonnet` (a delta is cheap to read; the first and the final full-diff reviews take no `model`, so they run on the card's Opus), and give it
   the last reviewed head, the delta since that head (`git diff <last>..<head>`) in a file, the full
   diff file for context and each earlier finding verbatim with its fix commit. The card's
-  `Re-review` section then reads the delta, still blocks on a high finding outside it and ends with
+  `Re-review` section then is scope-locked to the earlier findings and the delta, lists a new non-bug finding under `Follow-ups (non-blocking)`, still blocks on a real bug anywhere and ends with
   `Review scope: delta since <last>`.
 - A re-review PASS clears that round only and is never passed to `land.sh check --verdict`. Before
   the merge, spawn one more fresh reviewer, with no `model` so it runs on the card's Opus, for a full-diff review of the final head, with no

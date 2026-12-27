@@ -14,4 +14,4 @@
 
 ## Impact
 - `claude/agents/reviewer.md`, `claude/agents/implementer.md`, `claude/skills/autobuild/SKILL.md`, `claude/skills/land/SKILL.md`, `docs/skills.md`, `tests/reviewer_agent_test.sh`, `tests/implementer_agent_test.sh`, `changelog.d/chore-230.md`.
-- Specs: new `reviewer-agent` capability; one ADDED requirement on the unarchived `implementer-agent` capability from feat-65. The Review-before-push requirement of fix-97 is not contradicted; the old card rule "a finding outside the delta counts only if high" is replaced by the real-bug rule in the `reviewer-agent` delta.
+- Specs: new `reviewer-agent` capability; on the unarchived `implementer-agent` capability from feat-65, one ADDED requirement (self-review) and one MODIFIED requirement, "Fresh reviewer per round, delta only", whose "outside the delta counts only when high" rule and `Notes` list it replaces with the real-bug rule and `Follow-ups (non-blocking)`. It archives after feat-65. fix-97's review-cap requirement is not contradicted.
