@@ -126,6 +126,18 @@ check "gh list failure exits 2" "[ \$rc -eq 2 ]"
 check "gh list failure reported on stdout" "grep -q '^Errors:' <<<\"\$out\" && grep -q 'o/a: gh pr list' <<<\"\$out\""
 check "no Nothing line on failure" "! grep -q '^Nothing' <<<\"\$out\""
 
+echo "-- partial gh failure and bad land"
+reset
+merged o_b "$(mpr 9 'other repo' o/b "$NOW1")"
+open o_b "$(opr 31 'lonely' o/b)"
+land o/b 31 0 'READY abc'
+rc=0; out=$("$FD" daily --repos o/a,o/b 2>/dev/null) || rc=$?
+check "other repos still reported after a failing repo" "grep -q '^o/b#9 other repo' <<<\"\$out\" && grep -q '^Errors:' <<<\"\$out\" && [ \$rc -eq 2 ]"
+rc=0; out=$(LAND_SH="$TMP/bin/missing.sh" "$FD" daily --repos o/b 2>&1) || rc=$?
+check "land.sh exit above 6 goes under Errors" "grep -q 'o/b#31 lonely  land.sh check exit 127' <<<\"\$out\""
+rc=0; "$FD" spotcheck --repos o/a >/dev/null 2>&1 || rc=$?
+check "spotcheck gh list failure exits 2" "[ \$rc -eq 2 ]"
+
 echo "-- repo list"
 rc=0; "$FD" daily >/dev/null 2>&1 || rc=$?
 check "no repo list exits 2" "[ \$rc -eq 2 ]"
@@ -167,7 +179,7 @@ comments o/a 3 "[$(card auto 2026-12-20T00:00:00Z)]"
 comments o/a 4 "[$(card veto 2026-12-20T00:00:00Z),$(card auto 2026-12-21T00:00:00Z)]"
 all=""
 for s in 1 2 3 4 5 6 7 8 9 10 11 12; do
-  all="$all $("$FD" spotcheck --repos o/a --seed "$s" | head -n 1 | sed 's/.*  \(auto\|recarded\)  merged.*/\1/')"
+  all="$all $("$FD" spotcheck --repos o/a --seed "$s" | head -n 1 | sed -E 's/.*  (auto|recarded)  merged.*/\1/')"
 done
 check "veto and hold PRs never picked" "! grep -qE 'vetoed|held' <<<\"\$all\""
 check "newest card decides (veto then auto is eligible)" "grep -q recarded <<<\"\$all\""
@@ -189,6 +201,13 @@ reset
 merged o_a "$(mpr 1 'x' o/a "$NOW1")"
 rc=0; out=$("$FD" spotcheck --repos o/a 2>/dev/null) || rc=$?
 check "card read failure is reported, not picked" "grep -q 'No auto-merged' <<<\"\$out\" && grep -q '^Errors:' <<<\"\$out\" && grep -q 'o/a#1' <<<\"\$out\""
+
+echo "-- spotcheck unparseable comments"
+reset
+merged o_a "$(mpr 1 'vetoed' o/a "$NOW1")"
+echo '<html>oops' > "$TMP/data/o_a.1.comments.json"
+out=$("$FD" spotcheck --repos o/a)
+check "unparseable comments never picked" "grep -q 'No auto-merged' <<<\"\$out\" && grep -q 'o/a#1' <<<\"\$out\""
 
 rm -rf "$TMP"
 exit $fail

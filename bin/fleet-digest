@@ -135,7 +135,7 @@ merged_section() {
 land_state() {
   local repo="$1" num="$2" out rc last ready
   LAND_KIND=""; LAND_DETAIL=""
-  out=$(LAND_UNKNOWN_TRIES=1 "${LAND_SH:-$HOME/.claude/skills/land/land.sh}" check "$repo" "$num" 2>&1)
+  out=$(LAND_UNKNOWN_TRIES=1 "${LAND_SH:-$HOME/.claude/skills/land/land.sh}" check "$repo" "$num" 2>&1 </dev/null)
   rc=$?
   last=$(printf '%s\n' "$out" | awk 'NF { l = $0 } END { print l }')
   if [ "$rc" -eq 2 ] || [ "$rc" -gt 6 ]; then
@@ -198,14 +198,11 @@ cmd_daily() {
 
 card_tier() {
   local repo="$1" num="$2" json
-  if ! json=$(gh api --paginate "repos/$repo/issues/$num/comments" 2>&1); then
-    return 1
-  fi
+  json=$(gh api --paginate "repos/$repo/issues/$num/comments" 2>/dev/null) || return 1
   jq -s -r '(add // [])
     | [.[] | select((.body // "") | startswith("<!-- intent-card -->"))]
     | sort_by(.created_at) | last // {} | (.body // "")
-    | capture("(?m)^Tier: (?<t>[a-z]+)[ \t\r]*$") | .t' <<<"$json" 2>/dev/null
-  return 0
+    | (capture("(?m)^Tier: (?<t>[a-z]+)[ \t\r]*$")? // {t: ""}) | .t' <<<"$json" 2>/dev/null
 }
 
 pick_index() {
