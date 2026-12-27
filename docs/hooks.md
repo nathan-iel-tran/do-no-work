@@ -389,6 +389,7 @@ Loads your last daily-log entry, active todos and the repo's handoff note at ses
 - Skips the KB part if the folder is missing. Only the HANDOFF part then applies.
 - Lines are clipped at 180 characters.
 - The KB path is hard-coded. Edit `KB` in the script.
+- Prints nothing when `DNW_TEAM_ROLE` is set to anything but `chief`, so unattended engineer runs get no routine and no daily-log content.
 - Effect: a new session opens with context in place, so Claude asks about meetings and goals instead of reading three files.
 
 </details>

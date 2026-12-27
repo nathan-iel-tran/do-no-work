@@ -1,5 +1,7 @@
 #!/bin/bash
 
+[ -n "${DNW_TEAM_ROLE:-}" ] && [ "$DNW_TEAM_ROLE" != "chief" ] && exit 0
+
 KB="$HOME/Github/personal-kb"
 
 CLIP=180
