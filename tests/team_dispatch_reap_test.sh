@@ -6,7 +6,6 @@ set -euo pipefail
 echo "-- reap on exit"
 
 finalised() { [ "$(rec "$1" .status)" != running ]; }
-resumed() { [ "$(rec "$1" .runs)" = 2 ]; }
 
 new_env
 export TEAM_REAP_ON_EXIT=1
@@ -33,13 +32,15 @@ check "blocked reason kept" eq "$(rec o__app__1 .reason)" 'denied: Bash(docker:*
 check "blocked run gets needs-human" has "$(labels_of o/app 1)" needs-human
 
 new_env
-export TEAM_REAP_ON_EXIT=1
+export TEAM_REAP_ON_EXIT=1 TEAM_REAP_HANDOFF_DELAY=600
 trusted_issue o/app 1 ready
-add_pr o/app 34 "$GOOD_BODY"
 cfg '. + {concurrency: 2}'
 export FAKE_CLAUDE_MODE=handoff
 tick
-check "a handed-off run is resumed by the kick" wait_for resumed o__app__1
+wait_run o__app__1
+sleep 3
+check "a handoff is not resumed at once, so a run that hands off at once cannot loop" eq "$(rec o__app__1 .runs)" 1
+unset TEAM_REAP_HANDOFF_DELAY
 
 new_env
 export TEAM_REAP_ON_EXIT=1

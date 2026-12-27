@@ -35,6 +35,7 @@ cleanup() {
     p="$(cat "$f")"
     for i in $(seq 1 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.1; done
   done
+  pkill -f "team-reap $TMP" 2>/dev/null || true
   rm -rf "$TMP"
 }
 trap cleanup EXIT
