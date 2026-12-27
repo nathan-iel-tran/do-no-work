@@ -1,0 +1,12 @@
+## 1. Tests first
+- [x] 1.1 `tests/reviewer_agent_test.sh`: the `## Checklist` items, the `Nothing else found.` line, the scope lock, `Follow-ups (non-blocking)` and the real-bug rule (red before the card change)
+- [x] 1.2 `tests/implementer_agent_test.sh`: the self-review against the reviewer checklist before the first push, every instance of a finding class, `Follow-ups` under Open
+
+## 2. Cards and skills
+- [x] 2.1 `claude/agents/reviewer.md`
+- [x] 2.2 `claude/agents/implementer.md`
+- [x] 2.3 `claude/skills/autobuild/SKILL.md` and `claude/skills/land/SKILL.md`: final-head reviewer may get `Prior findings`
+
+## 3. Docs and gates
+- [x] 3.1 `docs/skills.md`, `changelog.d/chore-230.md`
+- [x] 3.2 `openspec validate chore-230-review-round1 --strict` clean; `tests/run-all.sh --only '*review*'`, `--only '*agent*'`, `--only 'land*'`

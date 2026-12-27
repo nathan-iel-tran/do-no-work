@@ -150,7 +150,7 @@ touch the same files at once. For each finished PR, in merge order (smallest bla
 3. In do-no-work, once feat-59 lands, run `review-pass <owner/repo> <pr> <full-head-sha> <verdict-file> <reviewer-agent-id>`
    (on PATH). The verdict file is the reviewer agent's own output, verbatim: the main session never writes
    or edits a verdict. It must end `Review scope: full`: a delta re-review never clears the merge, so the final-head
-   reviewer gets no Re-review inputs.
+   reviewer gets no Re-review inputs (no last reviewed head or delta), only round 1's findings as `Prior findings`.
 4. Confirm CI is green on that head (`gh pr checks <N> -R <repo>`; `fleet ready` tracks many PRs). Red means fix, never merge.
 5. The `claude-review` CI check applies `REVIEWED` when it passes; never add the label yourself
    (a repo with a standing self-label grant in `~/CLAUDE.md` is the only exception). Once the

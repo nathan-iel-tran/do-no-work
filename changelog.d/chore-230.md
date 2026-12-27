@@ -1,0 +1,1 @@
+The `reviewer` card gets a checklist and reports every finding in round 1, later rounds are scope-locked with non-bug findings under `Follow-ups (non-blocking)`, and the `implementer` runs the checklist on its own diff before round 1.

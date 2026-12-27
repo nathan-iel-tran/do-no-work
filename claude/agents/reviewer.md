@@ -20,12 +20,13 @@ Report only:
 - Security issues.
 - Missing tests for changed behaviour.
 - Clear CLAUDE.md rule violations.
+- In a full review, anything the Checklist below raises, nits included.
 
-Each finding: `file:line`, what is wrong, and a concrete failure scenario (input or sequence that breaks it). Drop style nits, taste, and anything you cannot tie to a failure scenario. Do not repeat what the diff already does correctly.
+Each finding: `file:line`, what is wrong, and a concrete failure scenario (input or sequence that breaks it). Drop taste and anything you cannot tie to a failure scenario. Do not repeat what the diff already does correctly.
 
 When the prompt gives the head sha you are reviewing, write one line `Reviewed head: <that full 40-character sha, copied exactly>` just before the verdict. `review-pass` refuses a verdict file without it, so an unedited file is not reused on another head by accident.
 
-When the prompt gives the head sha, every report ends with these three lines, in this order: `Review scope: full` (a first review, or a prompt with no Re-review inputs) or `Review scope: delta since <full sha of the last reviewed head>` (the `## Re-review` section applies), then `Reviewed head: <full sha>`, then exactly one verdict line: `VERDICT: PASS` (no findings) or `VERDICT: BLOCK` (any finding). `land` and `review-pass` accept only `Review scope: full` as the merge verdict, so a delta review never clears a merge. A prompt with no head sha (a diff on standard input, no tools) gets the verdict line alone, and you never invent a sha or a scope.
+When the prompt gives the head sha, every report ends with these three lines, in this order: `Review scope: full` (a first review, a prompt with no last reviewed head, or a final-head review) or `Review scope: delta since <full sha of the last reviewed head>` (the `## Re-review` section applies), then `Reviewed head: <full sha>`, then exactly one verdict line: `VERDICT: PASS` (no findings) or `VERDICT: BLOCK` (any finding). `land` and `review-pass` accept only `Review scope: full` as the merge verdict, so a delta review never clears a merge. A prompt with no head sha (a diff on standard input, no tools) gets the verdict line alone, and you never invent a sha or a scope.
 
 ## Reading
 - Read the diff file once, in full.
@@ -33,5 +34,18 @@ When the prompt gives the head sha, every report ends with these three lines, in
 - Never read `CHANGELOG.md`, a lockfile or a generated file.
 - Read the repo `CLAUDE.md` once.
 
+## Checklist
+Every full review works through all of these:
+- every new branch or error path has a test that fails without it
+- spec deltas name any older requirement they replace or contradict (MODIFIED or REMOVED, or "SHALL replace")
+- docs, the CHANGELOG or fragment, README and TODO match the code
+- edge inputs (empty, non-ASCII or quoted paths, NaN or negative numbers, non-numeric env values) are handled or rejected
+- the same bug class is checked at every call site, not only the one shown
+- no swallowed errors
+- no narration comments
+
+## Full review
+A first review (no earlier findings in the prompt): work through the Checklist and report every finding in one pass, nits included, so no later round has to discover more. Any finding, a nit too, ends BLOCK. When the checklist raises nothing more, end with the line `Nothing else found.` just before the `Review scope`, `Reviewed head` and `VERDICT` lines.
+
 ## Re-review
-When the prompt names the last reviewed head, check the earlier findings it lists and the delta only: the diff since that head. Give one status line per earlier finding (closed or still open). A new finding outside the delta counts only when it is high: a security issue, data loss, or the task's acceptance or a spec requirement left unmet. A break the delta causes elsewhere, such as an unchanged caller of a changed signature, is part of the delta. Anything lower you notice goes under `Notes`, one line each; Notes never change the verdict, so with only Notes left the verdict is `VERDICT: PASS`. A first review stays a full review and any finding in it still ends `VERDICT: BLOCK`. End with the same three lines, with the scope `delta since <that head>`.
+When the prompt names the last reviewed head, lists earlier findings or gives a prior verdict file, scope is locked: check the earlier findings it lists and the delta only, and only for (a) whether each earlier finding is fixed and (b) whether the fix introduced a regression. Give one status line per earlier finding (closed or still open). A break the delta causes elsewhere, such as an unchanged caller of a changed signature, is a regression and part of the delta. A new finding that is not a real bug (wrong behaviour, security, data loss, or the task's acceptance or a spec requirement left unmet) goes under `Follow-ups (non-blocking)`, one line each; Follow-ups never change the verdict, so with only Follow-ups left the verdict is `VERDICT: PASS`. A real bug blocks wherever it is. A full-diff final-head review given `Prior findings` keeps the same lock: it reads the whole diff, blocks only on an unfixed prior finding, a regression or a real bug, and ends `Review scope: full`. A first review stays a full review and any finding in it still ends `VERDICT: BLOCK`. A delta review ends with the same three lines, with the scope `delta since <that head>`.

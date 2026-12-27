@@ -110,11 +110,14 @@ if [ -f "$CARD" ]; then
   check "review: the prompt names the acceptance, never its own conclusion" section_says "$CARD" 'Review before the first push' 'acceptance.*never your own conclusion'
   check "review: a pass is a final line beginning VERDICT: PASS" section_says "$CARD" 'Review before the first push' 'pass is a final line that begins .VERDICT: PASS.'
   check "review: one record per lane" section_says "$CARD" 'Review before the first push' 'one record per review lane.*lens.*earlier findings.*head last reviewed'
-  check "review: notes go under Open" section_says "$CARD" 'Review before the first push' 'notes.*under Open'
+  check "review: runs the reviewer card's Checklist on its own diff before the first push and before round 1" section_says "$CARD" 'Review before the first push' 'Before the first push and before round 1, Read the reviewer card.s .## Checklist. \(.~/.claude/agents/reviewer.md.\) and run it on your own diff'
+  check "review: fixes every instance of a named finding class across the diff" section_says "$CARD" 'Review before the first push' 'every instance of a finding class across the diff, not just the cited line'
+  check "review: the checklist is not copied into the implementer card" not says "$CARD" 'spec deltas name any older requirement'
+  check "review: follow-ups go under Open" section_says "$CARD" 'Review before the first push' 'follow-ups.*under Open'
   check "review: a re-review is a fresh reviewer with the round history" section_says "$CARD" 'Review before the first push' 'spawn a fresh reviewer.*last reviewed head.*delta file.*full diff file.*every earlier finding verbatim.*fixed.*disputed'
   check "review: never resumes a reviewer, a nested reply goes to the main session" section_says "$CARD" 'Review before the first push' 'never resume a reviewer with .SendMessage.*reaches you only while you keep making tool calls.*lands in the main session'
   check "review: re-review covers only earlier findings and the delta" section_says "$CARD" 'Review before the first push' 'earlier findings and the delta only'
-  check "review: a finding outside the delta only if high" section_says "$CARD" 'Review before the first push' 'finding outside the delta counts only if high'
+  check "review: a new finding outside the earlier ones blocks only as a real bug" section_says "$CARD" 'Review before the first push' 'new finding that is not a real bug is a follow-up'
   check "review: every pushed head carries a pass" section_says "$CARD" 'Review before the first push' 'every head you push.*review the delta first, then push'
   check "review: a merge of main is reviewed by its own diff" section_says "$CARD" 'Review before the first push' 'merge of origin/main is a delta of its own.*remerge-diff.*out of scope'
   check "review: no Agent tool means no push and a needs review hand-back" section_says "$CARD" 'Review before the first push' 'No Agent tool.*do not push.*needs review'
@@ -183,10 +186,10 @@ if [ -f "$REVIEWER" ]; then
   check "reviewer: tools unchanged" eq "$(tools "$REVIEWER")" 'Glob Grep Read'
   check "reviewer: has a re-review section" says "$REVIEWER" '## Re-review'
   check "reviewer: re-review keys on the last reviewed head, earlier findings and the delta only" section_says "$REVIEWER" Re-review 'names the last reviewed head.*earlier findings it lists and the delta only'
-  check "reviewer: a finding outside the delta blocks only when high" section_says "$REVIEWER" Re-review 'outside the delta counts only when it is high'
+  check "reviewer: a new finding blocks only as a real bug" section_says "$REVIEWER" Re-review 'real bug blocks wherever it is'
   check "reviewer: a break the delta causes elsewhere is part of the delta" section_says "$REVIEWER" Re-review 'break the delta causes elsewhere.*part of the delta'
-  check "reviewer: high is security, data loss or unmet acceptance" section_says "$REVIEWER" Re-review 'high.*security issue.*data loss.*acceptance or a spec requirement'
-  check "reviewer: lower findings go under Notes and leave the verdict alone" section_says "$REVIEWER" Re-review 'Notes.*one line each.*never change the verdict'
+  check "reviewer: a real bug is wrong behaviour, security, data loss or unmet acceptance" section_says "$REVIEWER" Re-review 'real bug.*wrong behaviour, security, data loss.*acceptance or a spec requirement'
+  check "reviewer: other findings go under Follow-ups and leave the verdict alone" section_says "$REVIEWER" Re-review 'Follow-ups.*one line each.*never change the verdict'
   check "reviewer: a first review stays full and any finding blocks" section_says "$REVIEWER" Re-review 'first review.*full review.*any finding.*BLOCK'
   check "reviewer: still ends with exactly one verdict line" says_re "$REVIEWER" 'three lines.*Review scope: full.*Reviewed head: <full sha>.*exactly one verdict line: .VERDICT: PASS.*VERDICT: BLOCK'
 fi
@@ -204,6 +207,9 @@ forbids_review() { grep -v 'never tells it not to run its own reviewer' "$1" | t
 check "autobuild: no brief text says not to review" not forbids_review "$SKILL"
 check "autobuild: the wording check catches a dont start your own reviewer brief" forbids_review <(printf '%s\n' "Don't start your own reviewer: I run it.")
 check "autobuild: the wording check catches a skip your own review brief" forbids_review <(printf '%s\n' 'Skip your own review before pushing.')
+check "autobuild: the final-head reviewer gets round 1's findings as Prior findings only" bash -c 'tr "\n" " " <"$1" | grep -qE "no Re-review inputs \(no last reviewed head or delta\), only round 1.s findings as .Prior findings."' _ "$SKILL"
+check "land: the final-head reviewer gets Prior findings and keeps the scope lock" bash -c 'tr "\n" " " <"$1" | grep -qE "Give it round 1.s findings as .Prior findings.: it keeps +the scope lock"' _ "$REPO/claude/skills/land/SKILL.md"
+check "docs: the reviewer card documents the checklist and Follow-ups" bash -c 'grep -qF "Follow-ups (non-blocking)" "$1" && grep -qF "Nothing else found." "$1"' _ "$SKILLS_DOC"
 check "autobuild: rule 7 is pasted with its foreground form alone" bash -c 'tr "\n" " " <"$1" | grep -qE "paste rule 7 with its foreground form alone"' _ "$SKILL"
 check "autobuild: a fresh reviewer per round, delta only" bash -c 'tr "\n" " " <"$1" | grep -qE "a fresh .reviewer. per round, delta only"' _ "$SKILL"
 check "autobuild: needs review is resumed by the parent, which spawned the reviewer and stays running" bash -c 'tr "\n" " " <"$1" | grep -qE "needs review. and has pushed nothing.*resume that same reviewer with .SendMessage.*you spawned it and stay running, +so its reply reaches you"' _ "$SKILL"
@@ -232,7 +238,7 @@ check "docs: the template's targeted-tests rule excludes the implementer" grep -
 check "docs: the template says the implementer runs the full suite and is reviewed before its first push" grep -qE 'implementer. runs the full suite and gets its review passed before its first push' "$REPO/claude/CLAUDE.md.example"
 reviewer_doc() { awk '$0 == "### `reviewer`" { on = 1; next } /^### / { on = 0 } on { print }' "$SKILLS_DOC"; }
 reviewer_doc_says() { reviewer_doc | tr '\n' ' ' | grep -qE "$1"; }
-check "docs: the reviewer card says re-review keys on the prompt naming the last reviewed head" reviewer_doc_says 'Re-review. section applies when the prompt names the last reviewed head.*outside the delta.*break the delta causes elsewhere counts as delta'
+check "docs: the reviewer card says re-review keys on the prompt naming the last reviewed head" reviewer_doc_says 'Re-review. section applies when the prompt names the last reviewed head.*scope is locked.*break the delta causes elsewhere counts as delta'
 check "docs: the needs review resume sends the last reviewed head, the delta file and the findings" doc_says 'sending the last reviewed head, the delta file and each earlier finding with its status'
 git_in() { local repo="$1"; shift; git -C "$repo" -c user.email=t@example.invalid -c user.name=t -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
 remerge_supported() { git --version | awk '{ split($3, v, "."); exit !(v[1] > 2 || (v[1] == 2 && v[2] >= 36)) }'; }
