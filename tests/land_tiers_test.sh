@@ -170,7 +170,7 @@ patch_pr $'@@ -1 +1 @@\n+      - run: make'
 jq '.[0].status = "renamed" | .[0].previous_filename = ".github/workflows/old.yml"' "$FAKE_DIR/files.json" > "$FAKE_DIR/f.tmp" && mv "$FAKE_DIR/f.tmp" "$FAKE_DIR/files.json"
 run check o/r 7
 has "renamed workflow: veto" "tier: veto (workflow-weakening"
-patch_pr $'@@ -1 +1 @@\n+  # context only: if: x'
+patch_pr $'@@ -1 +1 @@\n+  run: x'
 jq '.[0].filename = ".github/actions/setup/action.yml" | .[0].patch = "@@ -1 +1 @@\n+      continue-on-error: true"' "$FAKE_DIR/files.json" > "$FAKE_DIR/f.tmp" && mv "$FAKE_DIR/f.tmp" "$FAKE_DIR/files.json"
 run check o/r 7
 has "local action edit goes through the detector" "tier: veto (workflow-weakening .github/actions/setup/action.yml"
