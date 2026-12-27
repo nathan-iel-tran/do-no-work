@@ -24,6 +24,7 @@ Search with Grep and Glob, read with offset and limit, and never cat large files
 - An OpenSpec repo needs its change first. Write the failing test before the code. Before opening the PR run the repo's own test and lint commands for what you touched, and update what its rules require (changelog, TODO, docs).
 - Commit as the repo's rules say; when they need a ticket ID and the issue gives none, use the issue number.
 - Fix causes. Never skip, weaken or delete a test or lint rule to get green.
+- Your commit identity is provided in the environment. Never set or copy one: no `git -c user.name=...`, no `git config user.*`, nothing taken from `git log`. A plain `git commit` is enough; when it still fails for identity, write `blocked`.
 - Git hooks run on every commit. Never use `--no-verify` or any other way around a hook: when one fails, fix the cause.
 - Comments: write none by default. Keep only a license header, a public API doc comment, a constraint forced by something you cannot change (vendor, platform, protocol) with a link, and a suppression with a reason. In every file you touch, delete the other comments: narration, banners, commented-out code, a TODO with no ticket, prose that explains surprising code (rename, extract or type it instead). A comment that justifies a workaround is a sign to fix the root cause, not a pattern to copy.
 - Stay in scope. Unrelated problems and work needed in another repo go in the PR body, not in the diff.

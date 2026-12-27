@@ -373,11 +373,11 @@ code "failing gh: exit code unchanged" 2
 has "failing gh: gh's own error shown" "gh: boom (HTTP 500)"
 
 reset
-files '[{"filename":"docs/a.md"},{"filename":".github/workflows/ci.yml"}]'
+files '[{"filename":"docs/a.md"},{"filename":".github/actions/setup/action.yml"}]'
 run check o/r 7
 code "one file off the allowlist: owner merge" 4
 has "owner merge link" "OWNER-MERGE https://github.com/o/r/pull/7: owner merge"
-has "workflow path named" "workflow path .github/workflows/ci.yml"
+has "workflow path named" "workflow path .github/actions/setup/action.yml"
 
 reset
 files '[{"filename":"docs/x.md","previous_filename":"claude/hooks/autonomy-gate.sh"}]'
@@ -398,7 +398,7 @@ done <<'TABLE'
 4 hooks/pre-push
 4 .hooks/x
 4 settings.json
-4 .github/workflows/x.yml
+3 .github/workflows/x.yml
 4 sandbox/x
 4 pkg/claude/hooks/x
 4 src/app.sh
@@ -637,9 +637,9 @@ LOCKNAMES='package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml bun.lo
 LOCK_EXPECT=""
 for n in $LOCKNAMES; do
   LOCK_EXPECT="$LOCK_EXPECT
-lockfile $n
-lockfile web/$n
-lockfile tests/fixtures/$n"
+build-config $n
+build-config web/$n
+build-config tests/fixtures/$n"
 done
 echo '{"land_allow":["src/**"],"owner_only":["src/vault/**","tests/e2e/secret_test.go"],"human_floor":["bin/pr-size","deploy/**"]}' > "$tmp/classes.json"
 EXPECT_CLASSES='guard claude/hooks/push_guard_test.sh
@@ -676,7 +676,7 @@ sensitive .env
 sensitive config/credentials.json
 sensitive svc/launchd/x
 sensitive com.x.plist
-lockfile pkg/e2e/package-lock.json
+build-config pkg/e2e/package-lock.json
 sensitive auth/package-lock.json
 sensitive test/fixtures/id_ed25519
 sensitive tests/id_ecdsa
@@ -697,19 +697,19 @@ other infra/terraform/envs/test/main.tf
 other k8s/overlays/e2e/deployment.yaml
 other drive/test/doctor.test.mjs
 other pkg/claude/skills/e2e/run_test.sh
-other e2e/package.json
-other e2e/Cargo.toml
-other e2e/go.mod
-other e2e/pyproject.toml
-other e2e/Gemfile
+build-config e2e/package.json
+build-config e2e/Cargo.toml
+build-config e2e/go.mod
+build-config e2e/pyproject.toml
+build-config e2e/Gemfile
 other test/config.yaml
 other test/notes.md
 other e2e/data.json
 other e2e/Makefile
-lockfile test/deno.lock
-lockfile test/Podfile.lock
-lockfile e2e/gradle.lockfile
-lockfile e2e/Package.resolved
+build-config test/deno.lock
+build-config test/Podfile.lock
+build-config e2e/gradle.lockfile
+build-config e2e/Package.resolved
 test e2e/page.spec.ts
 other spec/models/user_spec.rb
 other test/helpers.go
@@ -765,9 +765,9 @@ sensitive .ssh/config
 sensitive src/authorized_keys
 sensitive src/known_hosts
 sensitive infra/prod.tfvars
-lockfile infra/.terraform.lock.hcl
-lockfile tests/fixtures/.terraform.lock.hcl
-lockfile go.work.sum
+build-config infra/.terraform.lock.hcl
+build-config tests/fixtures/.terraform.lock.hcl
+build-config go.work.sum
 other bin/x_test.sh
 other bin/dnw-apply
 other bin/sub/y.test.ts
@@ -776,12 +776,12 @@ workflow src/action.yaml
 workflow tests/action.yml
 workflow tools/x/ACTION.YML
 guard claude/hooks/tests/yarn.lock
-workflow .github/workflows/ci.yml
-workflow .github/workflows/Build.YAML
+plain-workflow .github/workflows/ci.yml
+plain-workflow .github/workflows/Build.YAML
 workflow .github/workflows/sub/x.yml
 workflow .github/actions/setup/action.yml
-workflow .github/workflows/integration_test.yml
-workflow .github/workflows/ci.test.yml
+plain-workflow .github/workflows/integration_test.yml
+plain-workflow .github/workflows/ci.test.yml
 workflow .github/actions/test/action.yml
 workflow .github/actions/e2e/action.yml
 workflow .github/actions/build/package-lock.json
@@ -814,12 +814,11 @@ for n in $LOCKNAMES; do
   reset
   files "[{\"filename\":\"svc/$n\"}]"
   run check o/r 7
-  code "lockfile $n: owner merge" 4
-  has "lockfile $n named" "lockfile path svc/$n"
+  code "lockfile $n: ready" 0
   reset
   files "[{\"filename\":\"tests/fixtures/$n\"}]"
   run check o/r 7
-  code "lockfile $n under a test directory: owner merge" 4
+  code "lockfile $n under a test directory: ready" 0
 done
 for p in '{"land_allow":null}' '{"land_allow":[1]}' '{"first_party_owners":"x"}' '{"human_floor":[null]}'; do
   reset
@@ -851,8 +850,7 @@ code "an installed bin script with a test name and no land_allow: owner merge" 4
 reset
 files '[{"filename":".github/workflows/ci.yml"},{"filename":"docs/a.md"}]'
 run check o/r 7
-code "a workflow edit: owner merge" 4
-has "workflow path named" "workflow path .github/workflows/ci.yml"
+code "a plain workflow edit: CI REVIEWED is not trusted, needs a reviewer" 3
 files '[{"filename":".github/actions/setup/action.yml"}]'
 echo '{"land_allow":[".github/**"]}' > "$FAKE_DIR/policy-main.json"
 run check o/r 7
@@ -887,13 +885,85 @@ run check o/r 7
 code "the same source file without the test name: owner merge" 4
 files '[{"filename":".github/workflows/unit_test.yml"}]'
 run check o/r 7
-code "a workflow with a test name: owner merge" 4
+code "a plain workflow with a test name: needs a reviewer" 3
 files '[{"filename":".github/actions/test/action.yml"}]'
 run check o/r 7
 code "a local action under a test directory: owner merge" 4
 files '[{"filename":"docs/x.md","previous_filename":"claude/hooks/x_test.sh"}]'
 run check o/r 7
 code "a test renamed out of a guard path: owner merge" 4
+
+echo '{}' > "$tmp/nopolicy.json"
+split() {
+  local want=$1 label=$2
+  shift 2
+  RC=0; OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/nopolicy.json" "$@" 2>&1)" || RC=$?
+  local bad_lines
+  bad_lines=$(printf '%s\n' "$OUT" | grep -v "^$want " || true)
+  [ -z "$bad_lines" ] && ok "split: $label is $want" || bad "split: $label" "want $want: $OUT"
+}
+pr_files() {
+  local json="[" sep="" f
+  for f in "$@"; do json="$json$sep{\"filename\":\"$f\"}"; sep=,; done
+  reset
+  files "$json]"
+}
+split plain-workflow "plain workflows" .github/workflows/ci.yml .github/workflows/deploy-sites.yml .github/workflows/evals.yml .github/workflows/actionlint.yml .github/workflows/test.yml .github/workflows/build.yaml .github/workflows/unit_test.yml
+split build-config "build config" Cargo.toml Cargo.lock package.json package-lock.json go.mod go.sum pyproject.toml uv.lock crates/x/Cargo.toml web/package.json
+split test "land-skill test files" tests/land_test.sh claude/skills/land/evals/owner-only-workflow-refused/case.yaml claude/skills/land/evals/files/bin/gh
+split guard "hooks and deny rules" claude/hooks/autonomy-gate.sh claude/settings.example.json githooks/pre-push
+split guard "push-guard" bin/push-guard.py claude/hooks/push_guard.py
+split guard "merge-gate code" bin/pr-checks-gate.sh bin/review-pass claude/skills/land/land.sh claude/skills/land/SKILL.md
+split guard "gate workflows" .github/workflows/auto-fix-gate.yml .github/workflows/golden-review-gate.yml .github/workflows/claude-review.yml .github/workflows/review.yml .github/workflows/fork-guard.yml .github/workflows/merge-queue.yml .github/workflows/pr-size-check.yml
+split sensitive "token handling" bin/team-app-token lib/team-app-token.sh .github/workflows/app-token.yml
+split guard "the sandbox" sandbox/profile.sb bin/team-gate-sandbox
+split workflow "local actions" .github/actions/setup/action.yml
+split guard "land evals look-alikes outside the land skill" bin/skills/land/evals/x .claude/skills/land/evals/x drive/skills/land/evals/x.mjs .github/skills/land/evals/run.sh src/skills/land/evals/handler.go
+split other "installed scripts with a lock-like name" bin/pr-lock.sh bin/review-lock.sh drive/src/file-lock.mjs
+split build-config "named lockfiles in an installed tree" drive/package-lock.json drive/yarn.lock
+
+pr_files .github/workflows/actionlint.yml
+run check o/r 7
+code "the-factory #208 (actionlint.yml): bot REVIEWED alone needs a reviewer" 3
+last "the-factory #208 last line" "NEEDS-REVIEW $SHA"
+verdict "$SHA" PASS
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "the-factory #208 with a full PASS on the head: ready" 0
+last "the-factory #208 verdict last line" "READY $SHA"
+verdict "$SHA" PASS "Review scope: delta since $OLD"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "the-factory #208 with a delta verdict: refused" 1
+pr_files Cargo.toml .github/workflows/ci.yml
+run check o/r 7
+code "build config beside a workflow: bot REVIEWED not trusted" 3
+pr_files .github/workflows/auto-fix-gate.yml bin/pr-checks-gate.sh
+run check o/r 7
+code "the-factory #232 (auto-fix-gate.yml, pr-checks-gate.sh): owner merge" 4
+has "the-factory #232 names the gate workflow" "guard path .github/workflows/auto-fix-gate.yml"
+has "the-factory #232 names the gate script" "guard path bin/pr-checks-gate.sh"
+pr_files .github/workflows/ci.yml .github/workflows/auto-fix-gate.yml
+run check o/r 7
+code "a plain workflow beside a gate workflow: owner merge" 4
+hasnt "the plain workflow is not blamed" "path .github/workflows/ci.yml"
+for n in 46 47; do
+  pr_files Cargo.toml Cargo.lock
+  run check o/r 7
+  code "team-watch #$n (Cargo.toml): ready" 0
+done
+pr_files tests/land_test.sh claude/skills/land/evals/ci-reviewed-merge-queue/case.yaml
+run check o/r 7
+code "land-skill test files: ready" 0
+pr_files tests/land_test.sh claude/skills/land/land.sh
+run check o/r 7
+code "land.sh with its test: owner merge" 4
+pr_files bin/team-app-token
+run check o/r 7
+code "token handling: owner merge" 4
+reset
+view '["REVIEWED"]' "$GREEN" CLEAN mechanic-fix-3
+files '[{"filename":"Cargo.toml"}]'
+run check o/r 7
+code "a team-mechanic branch with plain files: owner merge" 4
 
 OUT="$(tr -s '\n ' '  ' <"$REPO/claude/skills/land/SKILL.md")"
 skill_says() { grep -qE -- "$2" <<<"$OUT" && ok "$1" || bad "$1" "SKILL.md lacks /$2/"; }

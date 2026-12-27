@@ -142,4 +142,12 @@ mkdir -p "$N/changelog.d"
 echo x > "$N/changelog.d/fix-3.md"
 check "outside a git repo uses local files" '[ "$(nx "$N" fix)" = fix-4 ]'
 
+E="$TMP/empty"
+mkdir -p "$E"
+check "outside a repo with no changelog fails with no ID" '! out=$(cd "$E" && "$CL" next fix 2>/dev/null) && [ -z "$out" ]'
+check "outside a repo with no changelog says why" 'err=$(cd "$E" && "$CL" next fix 2>&1 >/dev/null || true); echo "$err" | grep -q "no changelog"'
+check "check outside a repo with no changelog fails" '! (cd "$E" && "$CL" check >/dev/null 2>&1)'
+check "compile outside a repo with no changelog fails and creates nothing" '! (cd "$E" && "$CL" compile >/dev/null 2>&1) && [ ! -e "$E/CHANGELOG.md" ]'
+check "absolute path from a checkout subdirectory still resolves the repo" '[ "$(cd "$R" && mkdir -p sub && cd sub && "$CL" next fix)" = fix-21 ]'
+
 exit "$fail"

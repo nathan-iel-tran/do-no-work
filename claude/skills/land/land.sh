@@ -20,8 +20,13 @@ role-*'
 words() { printf '%s\n' "$1" | tr -s '[:space:]' '\n'; }
 GUARD=$(words 'claude/hooks/* claude/rules.d/* claude/commands/* githooks/* git-hooks/* husky/* pre-commit-config.yaml lefthook.yml lefthook.yaml
   settings.json settings.local.json settings.example.json managed-settings* *-guard* *_guard* *guardrail*
-  *-gate* *_gate* *review-pass* *review-policy* *claude-review* *pr-size* skills/land/*
-  github/workflows/review.yml codeowners github/rulesets/* github/settings.yml *gitleaks* *sandbox*')
+  *-gate* *_gate* *review-pass* *review-policy* *claude-review* *pr-size*
+  github/workflows/*gate* github/workflows/*review* github/workflows/*merge* github/workflows/*queue*
+  github/workflows/*fork* github/workflows/*required*
+  codeowners github/rulesets/* github/settings.yml *gitleaks* *sandbox*')
+LAND_SELF='skills/land/*'
+LAND_EVALS='claude/skills/land/evals/*'
+BUILD_NAMES='package.json cargo.toml go.mod go.work pyproject.toml gemfile'
 SENSITIVE=$(words 'auth/* *auth.* *auth_* *auth-* *-auth* *_auth* *oauth* *login* *secret* *credential*
   *password* *passwd* *token* *session* *jwt* *crypto* *encrypt* *keychain* *keyring* *apikey* *api-key*
   *api_key* *admin-key* env envrc env.* *.pem *.key *.p12 *id_rsa* *id_ed25519* *id_ecdsa* *id_dsa* *.pfx *.jks *.keystore netrc npmrc pypirc pgpass *.env env-* env_* ssh/* authorized_keys* known_hosts *.tfvars *.p8 *.gpg *.asc *.ppk *kubeconfig* *runner*compose* *compose*runner*
@@ -110,19 +115,27 @@ is_test() {
 }
 
 class_of() {
-  local p n
+  local p n base
   p=$(lower "$1")
   n=$(norm "$1")
+  base=${p##*/}
   hit "/$n" "$GUARD_DEEP" && { echo guard; return; }
-  case "$p" in .github/workflows/* | .github/actions/*) echo workflow; return ;; esac
-  case "${p##*/}" in action.yml | action.yaml) echo workflow; return ;; esac
+  hit "/$n" "$(deep "$LAND_SELF")" && ! hit "$p" "$LAND_EVALS" && { echo guard; return; }
+  case "$p" in .github/actions/* | .github/workflows/*/*) echo workflow; return ;; esac
+  case "$base" in action.yml | action.yaml) echo workflow; return ;; esac
   hit "/$n" "$SENSITIVE_DEEP" && { echo sensitive; return; }
-  case "${p##*/}" in
-    package-lock.json | npm-shrinkwrap.json | pnpm-lock.yaml | bun.lockb | go.sum | go.work.sum | packages.lock.json | package.resolved | *.lock | *.lockfile | *.lock.* | *-lock.*)
-      echo lockfile
+  case "$p" in .github/workflows/*) echo plain-workflow; return ;; esac
+  case " $BUILD_NAMES " in *" $base "*) echo build-config; return ;; esac
+  case "$base" in
+    package-lock.json | npm-shrinkwrap.json | pnpm-lock.yaml | bun.lockb | go.sum | go.work.sum | packages.lock.json | package.resolved | cargo.lock | yarn.lock | bun.lock | uv.lock | poetry.lock)
+      echo build-config
       return
       ;;
+    *.lock | *.lockfile | *.lock.* | *-lock.*)
+      hit "/$p" "$INSTALLED_TREES" || { echo build-config; return; }
+      ;;
   esac
+  hit "$p" "$LAND_EVALS" && { echo test; return; }
   is_test "$p" "$1" && { echo test; return; }
   hit "$p" "$ALLOW" && { echo allow; return; }
   echo other
@@ -137,7 +150,7 @@ $POLICY_BRANCHES")" && echo "team-mechanic or owner-only branch $1"
     [ -n "$f" ] || continue
     c=$(class_of "$f")
     case "$c" in
-      guard | sensitive | workflow | lockfile) echo "$c path $f" ;;
+      guard | sensitive | workflow) echo "$c path $f" ;;
       other) echo "not on the land allowlist: $f" ;;
     esac
   done <<<"$2"
@@ -246,12 +259,15 @@ cmd_check() {
   fi
   [ -z "$reasons" ] || { echo "REFUSED: $reasons"; exit 1; }
 
-  local cmds="" nh=0
+  local cmds="" nh=0 wf=0 f
   printf '%s\n' "$labels" | grep -qx needs-human && nh=1
-  if [ "$nh" = 0 ] && printf '%s\n' "$labels" | grep -qx reviewed && ci_reviewed; then
+  while IFS= read -r f; do
+    [ -n "$f" ] && [ "$(class_of "$f")" = plain-workflow ] && wf=1
+  done <<<"$files"
+  if [ "$wf" = 0 ] && [ "$nh" = 0 ] && printf '%s\n' "$labels" | grep -qx reviewed && ci_reviewed; then
     echo "review: CI applied REVIEWED"
   else
-    [ -n "$verdict" ] || { echo "review: needs-human or no CI REVIEWED; spawn a fresh reviewer on $sha and pass --verdict <file>"; echo "NEEDS-REVIEW $sha"; exit 3; }
+    [ -n "$verdict" ] || { echo "review: needs-human, a workflow edit or no CI REVIEWED; spawn a fresh reviewer on $sha and pass --verdict <file>"; echo "NEEDS-REVIEW $sha"; exit 3; }
     local vr
     vr=$(verdict_reason "$verdict" "$sha")
     [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }
