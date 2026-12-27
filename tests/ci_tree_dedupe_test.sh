@@ -12,6 +12,10 @@ cat > "$TMP/bin/gh" <<'FAKE'
 echo "$*" >> "$FAKE/calls.log"
 [ "$1" = api ] || { echo "fake gh: unexpected call: $*" >&2; exit 64; }
 case "$2" in
+  */pulls/*)
+    [ ! -f "$FAKE/pull.fail" ] || { echo "gh: HTTP 502 pull" >&2; exit 1; }
+    cat "$FAKE/pull.json"
+    ;;
   */actions/artifacts\?*)
     [ ! -f "$FAKE/artifacts.fail" ] || { echo "gh: HTTP 502 Bad Gateway" >&2; exit 1; }
     cat "$FAKE/artifacts.json"
@@ -59,7 +63,7 @@ decided() { [ "$rc" -eq 0 ] && [ "$(grep -c '^skip=' "$TMP/out")" = 1 ] && [ "$(
 artifact_put() {
   printf '%s\n' "$@" | jq -R -s --arg tree "$TREE" '{total_count: 0, artifacts: (split("\n") | map(select(length > 0)) | map(split(" ") | {name: ("tested-tree-" + $tree), expired: (.[1] == "expired"), workflow_run: {id: (.[0] | tonumber)}}))}' > "$FAKE/artifacts.json"
 }
-run_put() { printf '{"id": %s, "event": "%s", "workflow_id": %s, "head_repository": {"full_name": "%s"}, "pull_requests": [{"number": %s}]}\n' "$1" "$2" "${4:-7}" "$3" "${5:-5}" > "$FAKE/run-$1.json"; }
+run_put() { printf '{"id": %s, "event": "%s", "workflow_id": %s, "head_repository": {"full_name": "%s"}, "head_sha": "%s", "pull_requests": [{"number": %s}]}\n' "$1" "$2" "${4:-7}" "$3" "${6:-cur}" "${5:-5}" > "$FAKE/run-$1.json"; }
 jobs_put() {
   local id="$1"
   shift
@@ -68,6 +72,7 @@ jobs_put() {
 good_run() {
   reset
   echo '{"id": 7}' > "$FAKE/workflow.json"
+  echo '{"number": 5, "head": {"sha": "cur"}}' > "$FAKE/pull.json"
   artifact_put "101 live"
   run_put 101 pull_request o/r
   jobs_put 101 "$UBU=success" "$MAC=success"
@@ -140,6 +145,32 @@ good_run
 bad_pr=0
 GITHUB_OUTPUT="$TMP/gho" "$TD" lookup o/r "$TREE" ci.yml x "$UBU" > /dev/null 2>&1 || bad_pr=$?
 check "a non-numeric pull request number exits 2" '[ "$bad_pr" = 2 ]'
+
+echo "-- lookup: a run of an older head is rejected"
+good_run
+run_put 101 pull_request o/r 7 5 old
+lookup
+check "a run on an older head sha: skip=false naming it" '[ "$(skip)" = false ] && decided && reason | grep -q "not the current head"'
+check "an older head run never has its jobs read" '! grep -q "runs/101/jobs" "$FAKE/calls.log"'
+good_run
+artifact_put "101 live" "102 live"
+run_put 101 pull_request o/r 7 5 old
+run_put 102 pull_request o/r
+jobs_put 102 "$UBU=success" "$MAC=success"
+lookup
+check "an older run plus a current-head run: skip=true" '[ "$(skip)" = true ] && decided'
+good_run
+echo '{"number": 5, "head": {"sha": "new"}}' > "$FAKE/pull.json"
+lookup
+check "the pull request head moved on: skip=false" '[ "$(skip)" = false ] && decided'
+good_run
+touch "$FAKE/pull.fail"
+lookup
+check "pull request request fails: skip=false with a warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
+good_run
+echo '{"number": 5}' > "$FAKE/pull.json"
+lookup
+check "a pull request answer with no head sha: skip=false with a warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
 
 echo "-- lookup: a fork run is rejected"
 good_run

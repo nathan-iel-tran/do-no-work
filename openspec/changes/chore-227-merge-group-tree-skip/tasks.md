@@ -1,5 +1,5 @@
 ## 1. Tests
-- [x] 1.1 `tests/ci_tree_dedupe_test.sh`: record only when full; lookup hit, miss, expired, fork run, wrong event, red job, API failure; usage errors
+- [x] 1.1 `tests/ci_tree_dedupe_test.sh`: record only when full; lookup hit, miss, expired, fork run, run of an older head sha, wrong event, red job, API failure; usage errors
 - [x] 1.2 `tests/ci_workflow_test.sh`: dedupe runs on merge_group, a tree-matched merge group still reports both test checks, the artifact is recorded only on pull requests
 
 ## 2. Script and workflow

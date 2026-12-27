@@ -10,7 +10,8 @@ record: run in the checkout of a pull request merge commit. Prints record=true a
 HEAD is a merge commit and ci-touched-suites.sh prints "full" for the HEAD^1..HEAD diff (a scoped macOS pass must not
 let the merge group skip its full macOS run). Otherwise prints record=false and reason=<one line>.
 lookup: prints skip=true only when the artifacts list holds an unexpired artifact named tested-tree-<tree> of a
-pull_request run of <workflow-file> for pull request <pr-number> (the one in the merge group) whose head repository is <owner/repo> and in whose latest attempt every <job-name>
+pull_request run of <workflow-file> for pull request <pr-number> (the one in the merge group) whose head repository is <owner/repo>,
+whose head_sha is the pull request's current head sha (read from repos/<owner/repo>/pulls/<pr-number>), and in whose latest attempt every <job-name>
 job concluded success. Every other outcome prints skip=false and reason=<one line>; a failed request or unreadable
 answer also writes a ::warning::, so the tests run.
 Both print to stdout and append to $GITHUB_OUTPUT when it is set. Exit 0 once decided, 2 for wrong arguments.
@@ -69,7 +70,7 @@ judge_jobs() {
 
 lookup() {
   [ $# -ge 5 ] || die "lookup needs <owner/repo> <tree> <workflow-file> <pr-number> and at least one <job-name>"
-  local repo=$1 tree=$2 workflow=$3 pr=$4 id workflow_id verdict_rc bad notes=""
+  local repo=$1 tree=$2 workflow=$3 pr=$4 id workflow_id head_sha verdict_rc bad notes=""
   shift 4
   [[ "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "bad repo: $repo"
   [[ "$tree" =~ ^[0-9a-f]{40}$ ]] || die "tree must be the full 40 hex characters"
@@ -88,6 +89,9 @@ lookup() {
     | .workflow_run.id // empty' "$WORK/artifacts.json" > "$WORK/ids" 2> "$WORK/err" || cannot_verify "unreadable artifacts list: $(one_line "$WORK/err")"
   [ -s "$WORK/ids" ] || decide false "no unexpired artifact tested-tree-$tree"
 
+  fetch "repos/$repo/pulls/$pr" "$WORK/pull.json"
+  head_sha=$(jq -r '.head.sha | if type == "string" and test("^[0-9A-Za-z]+$") then . else error("no head sha") end' "$WORK/pull.json" 2> "$WORK/err") || cannot_verify "unreadable pull request: $(one_line "$WORK/err")"
+
   fetch "repos/$repo/actions/workflows/$workflow" "$WORK/workflow.json"
   workflow_id=$(jq -r '.id | if type == "number" then tostring else error("no workflow id") end' "$WORK/workflow.json" 2> "$WORK/err") || cannot_verify "unreadable workflow: $(one_line "$WORK/err")"
 
@@ -95,11 +99,12 @@ lookup() {
     [[ "$id" =~ ^[0-9]+$ ]] || cannot_verify "run id is not a number: $id"
     fetch "repos/$repo/actions/runs/$id" "$WORK/run.json"
     verdict_rc=0
-    jq -n -r --arg repo "$repo" --argjson wf "$workflow_id" --argjson pr "$pr" 'input
+    jq -n -r --arg repo "$repo" --argjson wf "$workflow_id" --argjson pr "$pr" --arg head "$head_sha" 'input
       | if .event != "pull_request" then "event " + (.event // "null" | tostring)
         elif .workflow_id != $wf then "another workflow"
         elif ((.pull_requests // []) | map(.number) | index($pr)) == null then "another pull request"
         elif .head_repository.full_name != $repo then "head repository " + (.head_repository.full_name // "null" | tostring)
+        elif .head_sha != $head then "head " + (.head_sha // "null" | tostring) + " is not the current head"
         else "ok" end' "$WORK/run.json" > "$WORK/run-verdict" 2> "$WORK/err" || verdict_rc=$?
     [ "$verdict_rc" -eq 0 ] || cannot_verify "unreadable run: $(one_line "$WORK/err")"
     if [ "$(cat "$WORK/run-verdict")" != ok ]; then

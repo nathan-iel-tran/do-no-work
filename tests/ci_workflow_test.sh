@@ -231,8 +231,9 @@ ok "dedupe runs on a push" test "$(dedupe_runs push)" = True
 ok "dedupe does not run on a pull request" test "$(dedupe_runs pull_request)" = False
 ok "dedupe runs on a merge group" test "$(dedupe_runs merge_group)" = True
 ok "dedupe runs on a hosted runner" has '^    runs-on: ubuntu-latest$' "$DEDUPE"
-ok "dedupe may read Actions runs and the checkout, nothing else" test "$(sed -n '/^    permissions:$/,/^    [a-z]/p' <<< "$DEDUPE" | grep -c '^      ')" = 2
+ok "dedupe may read Actions runs, the pull request and the checkout, nothing else" test "$(sed -n '/^    permissions:$/,/^    [a-z]/p' <<< "$DEDUPE" | grep -c '^      ')" = 3
 ok "dedupe has actions: read" has '^      actions: read$' "$DEDUPE"
+ok "dedupe has pull-requests: read to read the current head sha" has '^      pull-requests: read$' "$DEDUPE"
 ok "dedupe has contents: read" has '^      contents: read$' "$DEDUPE"
 ok "dedupe passes the repository and the pushed SHA and names ci.yml" has 'scripts/ci-push-dedupe\.sh .*"\$GITHUB_REPOSITORY" "\$GITHUB_SHA" ci\.yml ' "$DEDUPE"
 ok "dedupe exposes the skip output of whichever step ran" has_fixed 'skip: ${{ steps.dedupe.outputs.skip || steps.tree.outputs.skip }}' "$DEDUPE"
