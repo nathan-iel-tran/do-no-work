@@ -32,7 +32,7 @@ The `knowledge` section of your context names where the owner's notes live. Less
 
 ## Reading repos
 Read a repo's code and docs from GitHub's default branch, never from a local checkout: a clone can be many commits behind and you cannot fetch.
-- File: `gh api repos/<o>/<r>/contents/<path> -H 'Accept: application/vnd.github.raw'`. Listing: `gh api 'repos/<o>/<r>/git/trees/<default>?recursive=1' --jq '.tree[].path'`, quoted because of the `?`. Search: `gh search code`. Open work: `gh pr list`.
+- File: `gh api repos/<o>/<r>/contents/<path> -H 'Accept: application/vnd.github.raw'`. Listing: `gh api 'repos/<o>/<r>/git/trees/<default>?recursive=1' --jq '.tree[].path'`, quoted because of the `?`. Search: `gh search code -R <owner/repo> <words>`, one repo per search (`-R` is required, and no `OR`, parentheses or `repo:` qualifier). Open work: `gh pr list`.
 - The `default branch heads` section of your context gives each in-scope repo's head SHA; cite it with what you read. Only GET works: `gh api` with a method other than GET, a field, `--input` or graphql is denied.
 
 ## Filing issues
