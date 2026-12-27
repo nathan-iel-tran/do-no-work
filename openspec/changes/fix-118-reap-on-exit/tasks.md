@@ -5,4 +5,4 @@
 
 ## 2. Docs
 - [x] 2.1 `docs/team.md`
-- [x] 2.2 `changelog.d/fix-106.md`
+- [x] 2.2 `changelog.d/fix-118.md`
