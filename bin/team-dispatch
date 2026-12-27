@@ -1930,7 +1930,7 @@ eng_gh_env() {
       GH_TOKEN=* | GITHUB_TOKEN=* | GH_CONFIG_DIR=*) ;;
       GIT_CONFIG_COUNT=*)
         n="${e#GIT_CONFIG_COUNT=}"
-        case "$n" in '' | *[!0-9]*) n=0 ;; esac
+        case "$n" in '' | *[!0-9]*) n=0 ;; *) n=$((10#$n)) ;; esac
         ;;
       *) keep+=("$e") ;;
     esac

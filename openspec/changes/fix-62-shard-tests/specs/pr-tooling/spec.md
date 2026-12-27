@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Test parts
-`tests/run-all.sh --part <i>/<n>` SHALL run only the suites of part i of n (1 <= i <= n). The split SHALL deal the suites out longest first, each to the part with the least recorded seconds so far and, on a tie, the lowest part number, with ties between equal seconds broken by suite name, using the seconds in `tests/suite-seconds.txt` (one `<suite> <seconds>` per line, `#` lines ignored) and 5 seconds for a suite with no entry. The same inputs SHALL give the same split on every call and on every OS. `--list --part <i>/<n>` SHALL print that part's suite names. `--part` SHALL combine with `--only` (both must match); a part that holds none of the `--only` suites SHALL print `part <i>/<n> holds no suite that matches --only <glob>` and exit 0, while an `--only` that matches no suite of `--list` SHALL still exit 2. `--check-parts <n>` SHALL print one line per part and exit 0 only when every suite of `--list` is in exactly one of the n parts, no part is empty and no part holds a name that is not in `--list`; otherwise it SHALL name the problem and exit 1. A malformed `--part` or `--check-parts` value SHALL exit 2. A suite SHALL never be left out of every part: a new `tests/*_test.sh` with no entry in `tests/suite-seconds.txt` lands in a part.
+`tests/run-all.sh --part <i>/<n>` SHALL run only the suites of part i of n (1 <= i <= n). The split SHALL deal the suites out longest first, each to the part with the least recorded seconds so far and, on a tie, the lowest part number, with ties between equal seconds broken by suite name, using the seconds in `tests/suite-seconds.$(uname -s).txt` when that file exists, else `tests/suite-seconds.txt`, unless `SUITE_SECONDS` names another file (one `<suite> <seconds>` per line, `#` lines ignored) and 5 seconds for a suite with no entry. The same inputs SHALL give the same split on every call. Within a run, `tests/run-all.sh` SHALL launch the suites of the selected part longest recorded seconds first, ties by suite name, then the skill suites. `--list --part <i>/<n>` SHALL print that part's suite names. `--part` SHALL combine with `--only` (both must match); a part that holds none of the `--only` suites SHALL print `part <i>/<n> holds no suite that matches --only <glob>` and exit 0, while an `--only` that matches no suite of `--list` SHALL still exit 2. `--check-parts <n>` SHALL print one line per part and exit 0 only when every suite of `--list` is in exactly one of the n parts, no part is empty and no part holds a name that is not in `--list`; otherwise it SHALL name the problem and exit 1. A malformed `--part` or `--check-parts` value SHALL exit 2. A suite SHALL never be left out of every part: a new `tests/*_test.sh` with no entry in the seconds file lands in a part.
 
 #### Scenario: Parts cover the suite list
 - **WHEN** the suites of parts 1 to n of n are listed, for n from 1 to 5
@@ -12,8 +12,16 @@
 - **THEN** the larger is at most 1.2 times the smaller
 
 #### Scenario: New suite
-- **WHEN** a suite has no entry in `tests/suite-seconds.txt`
+- **WHEN** a suite has no entry in the seconds file
 - **THEN** it counts as 5 seconds and is in exactly one part
+
+#### Scenario: Seconds file per OS
+- **WHEN** `tests/suite-seconds.<uname -s>.txt` exists and `SUITE_SECONDS` is unset
+- **THEN** it is the seconds file; without it `tests/suite-seconds.txt` is used, and an explicit `SUITE_SECONDS` always wins
+
+#### Scenario: Launch order
+- **WHEN** a part runs
+- **THEN** its suites start in order of recorded seconds, highest first, ties by name
 
 #### Scenario: Bad value
 - **WHEN** `--part 3/2`, `--part 0/2`, `--part 1`, or `--check-parts 0` is given

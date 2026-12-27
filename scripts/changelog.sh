@@ -24,16 +24,40 @@ fragments() {
   done
 }
 
+sibling_ids() {
+  local worktrees refs dir inside
+  if ! inside="$(git rev-parse --is-inside-work-tree 2>&1)"; then
+    case "$inside" in
+      *"not a git repository"*) return 0 ;;
+      *) printf '%s\n' "$inside" >&2; return 1 ;;
+    esac
+  fi
+  [ "$inside" = true ] || return 0
+  worktrees="$(git worktree list --porcelain)" || return 1
+  refs="$(git for-each-ref --format='%(refname)' refs/heads refs/remotes/origin)" || return 1
+  while IFS= read -r dir; do
+    [ -d "$dir/changelog.d" ] || continue
+    printf '%s\n' "$dir"/changelog.d/*.md
+  done < <(printf '%s\n' "$worktrees" | sed -n 's/^worktree //p') |
+    sed -nE 's#.*/((feat|fix|docs|chore)-[0-9]+)\.md$#\1#p'
+  printf '%s\n' "$refs" | sed -nE 's#^refs/(heads|remotes/origin)/((feat|fix|docs|chore)-[0-9]+)(-.*)?$#\2#p'
+  return 0
+}
+
 used_ids() {
+  local siblings
+  siblings="$(sibling_ids)" || return 1
   { grep -oE '(feat|fix|docs|chore)-[0-9]+' CHANGELOG.md 2>/dev/null || true
     fragments | sed -E 's#.*/##; s#\.md$##'
+    printf '%s\n' "$siblings"
   } | sort -u
 }
 
 cmd_next() {
-  local type="${1:-}" max
+  local type="${1:-}" max ids
   case " $TYPES " in *" $type "*) ;; *) echo "unknown type: $type" >&2; return 2 ;; esac
-  max="$(used_ids | grep -E "^$type-[0-9]+$" | sed -E 's/.*-//' | sort -n | tail -1 || true)"
+  ids="$(used_ids)" || return 1
+  max="$(printf '%s\n' "$ids" | grep -E "^$type-[0-9]+$" | sed -E 's/.*-//' | sort -n | tail -1 || true)"
   echo "$type-$(( ${max:-0} + 1 ))"
 }
 

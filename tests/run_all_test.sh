@@ -130,6 +130,13 @@ if [ -n "$iso_all" ] && [ "$iso_all" = "$iso_dealt" ] && [ -z "$(sort <<<"$iso_d
 if [ "$(bash "$ISO" --shards | wc -l | tr -d ' ')" = "$(bash "$ISO" --shard-count)" ] && [ -f "$REPO/tests/$(bash "$ISO" --shards | tail -n 1)" ]; then ok "every isolation shard has a suite file"; else bad "isolation shard files missing"; fi
 iso_files="$(cd "$REPO/tests" && find . -maxdepth 1 -name 'test_isolation*_test.sh' | sed 's#^\./##' | sort)"
 if [ -n "$iso_files" ] && [ "$(bash "$ISO" --shards | sort)" = "$iso_files" ]; then ok "--shards lists exactly the test_isolation shard files on disk"; else bad "--shards differs from the files on disk: $(bash "$ISO" --shards | tr '\n' ' ')"; fi
+iso_unrecorded=""
+for shard_file in $(bash "$ISO" --shards); do
+  for seconds_file in suite-seconds.txt suite-seconds.Linux.txt; do
+    if ! grep -qE "^$shard_file [0-9]+$" "$REPO/tests/$seconds_file"; then iso_unrecorded="$iso_unrecorded $seconds_file:$shard_file"; fi
+  done
+done
+if [ -z "$iso_unrecorded" ]; then ok "every isolation shard has a recorded seconds line in both seconds files"; else bad "isolation shards with no seconds line:$iso_unrecorded"; fi
 iso_timed_shard="$(bash "$ISO" --timed-shard)"
 iso_untimed_dealt="$(for k in $(seq "$(bash "$ISO" --shard-count)"); do if [ "$k" != "$iso_timed_shard" ]; then bash "$ISO" --shard "$k"; fi; done | sort)"
 if [ -z "$(bash "$ISO" --shard "$iso_timed_shard")" ] && [ -n "$(bash "$ISO" --timed)" ] && [ "$iso_untimed_dealt" = "$(bash "$ISO" --untimed | sort)" ]; then ok "the timed shard deals no untimed suite and the other shards deal no timed suite"; else bad "timed shard mixes timed and untimed suites"; fi

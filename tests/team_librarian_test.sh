@@ -460,19 +460,22 @@ refuse "file outside lessons/" "librarian touched notes.txt" "mkdir -p lessons
 printf 'x\n' >lessons/alpha.md
 printf 'stray\n' >notes.txt
 $RESULT_ONE"
-check "file outside lessons/: tree left as the agent made it" test -f "$TEAM_CONFIG_DIR/notes.txt"
-check "file outside lessons/: lesson left uncommitted" test -f "$TEAM_CONFIG_DIR/lessons/alpha.md"
+check "file outside lessons/: the stray file is left for the owner" test -f "$TEAM_CONFIG_DIR/notes.txt"
+check "file outside lessons/: the new lesson is removed" missing "$TEAM_CONFIG_DIR/lessons/alpha.md"
 refuse "tracked file outside lessons/" "librarian touched config.json" "printf '\n' >>config.json
 $RESULT_ONE"
 refuse "lessons README" "librarian touched lessons/README.md" "printf 'x\n' >>lessons/README.md
 $RESULT_ONE"
+check "lessons README: the config repo is clean" cfg_clean
 refuse "deleted lesson" "librarian deleted lessons/existing.md" "rm lessons/existing.md
 $RESULT_ONE"
-check "deleted lesson: tree left as the agent made it" missing "$TEAM_CONFIG_DIR/lessons/existing.md"
+check "deleted lesson: the lesson is back and the config repo is clean" cfg_clean
 refuse "renamed lesson" "librarian deleted lessons/existing.md" "mv lessons/existing.md lessons/renamed.md
 $RESULT_ONE"
+check "renamed lesson: the config repo is clean" cfg_clean
 refuse "blanked lesson" "librarian blanked lessons/existing.md" ": >lessons/existing.md
 $RESULT_ONE"
+check "blanked lesson: the config repo is clean" cfg_clean
 refuse "agent crash" "agent run failed (exit 7)" "exit 7"
 refuse "no result file" "wrote no .librarian-result.json" "mkdir -p lessons
 printf 'x\n' >lessons/alpha.md"

@@ -255,7 +255,7 @@ files '[{"filename":"docs/a.md"},{"filename":".github/workflows/ci.yml"}]'
 run check o/r 7
 code "one file off the allowlist: owner merge" 4
 has "owner merge link" "OWNER-MERGE https://github.com/o/r/pull/7: owner merge"
-has "off-list path named" "not on the land allowlist: .github/workflows/ci.yml"
+has "workflow path named" "workflow path .github/workflows/ci.yml"
 
 reset
 files '[{"filename":"docs/x.md","previous_filename":"claude/hooks/autonomy-gate.sh"}]'
@@ -287,7 +287,8 @@ done <<'TABLE'
 4 .openspec/x
 4 .claude/skills/x
 4 .claude/agents/x.md
-0 claude/skills/land/SKILL.md
+4 claude/skills/land/SKILL.md
+0 claude/skills/other/SKILL.md
 0 claude/agents/eng.md
 0 docs/x.md
 0 changelog.d/feat-1.md
@@ -362,7 +363,7 @@ echo '{"owner_only":["!docs/**"]}' > "$FAKE_DIR/policy-main.json"
 run check o/r 7
 code "policy ! entry: owner merge" 4
 
-for p in '{"land_allow":["!docs/**"]}' '{"owner_only_branches":["!main"]}'; do
+for p in '{"land_allow":["!docs/**"]}' '{"owner_only_branches":["!main"]}' '{"human_floor":["!bin/pr-size"]}'; do
   reset
   echo "$p" > "$FAKE_DIR/policy-main.json"
   run check o/r 7
@@ -509,6 +510,268 @@ echo 1 > "$FAKE_DIR/apply.code"
 run after nathan-iel-tran/do-no-work 7
 code "dnw-apply failure: its exit status" 1
 has "dnw-apply failure: last line shown" "dnw-apply: dnw-doctor: 41 ok, 0 fail"
+
+LOCKNAMES='package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml bun.lock bun.lockb go.sum Cargo.lock uv.lock poetry.lock Pipfile.lock pdm.lock Gemfile.lock composer.lock packages.lock.json flake.lock mix.lock pubspec.lock'
+LOCK_EXPECT=""
+for n in $LOCKNAMES; do
+  LOCK_EXPECT="$LOCK_EXPECT
+lockfile $n
+lockfile web/$n
+lockfile tests/fixtures/$n"
+done
+echo '{"land_allow":["src/**"],"owner_only":["src/vault/**","tests/e2e/secret_test.go"],"human_floor":["bin/pr-size","deploy/**"]}' > "$tmp/classes.json"
+EXPECT_CLASSES='guard claude/hooks/push_guard_test.sh
+guard .githooks/pre-push
+guard bin/pr-size
+guard deploy/run.sh
+guard claude/skills/land/land.sh
+guard .github/workflows/review.yml
+guard pkg/claude/settings.json
+guard .github/CODEOWNERS
+guard src/push-guard.py
+guard claude/rules.d/zz_test.md
+guard claude/commands/deploy.test.md
+test tests/x_test.sh
+allow src/app.test.ts
+other pkg/__tests__/a.ts
+sensitive tests/e2e/secret_test.go
+other internal/testdata/x.json
+other conftest.py
+sensitive tests/auth/login_test.go
+allow Src/Spec/a.rb
+sensitive tests/.envrc
+sensitive e2e/.env
+sensitive test/fixtures/id_rsa
+sensitive tests/certs/x.pem
+sensitive test/x.service
+sensitive .env.test.local
+sensitive secrets.test.yaml
+sensitive .envrc
+sensitive src/lib/auth.ts
+sensitive src/vault/x.go
+sensitive ci/runner-compose.yml
+sensitive .env
+sensitive config/credentials.json
+sensitive svc/launchd/x
+sensitive com.x.plist
+lockfile pkg/e2e/package-lock.json
+sensitive auth/package-lock.json
+sensitive test/fixtures/id_ed25519
+sensitive tests/id_ecdsa
+sensitive tests/id_dsa
+sensitive tests/fixtures/cert.pfx
+sensitive e2e/release.jks
+sensitive e2e/x.keystore
+sensitive tests/x.p12
+sensitive tests/.netrc
+sensitive e2e/.npmrc
+sensitive tests/.pypirc
+sensitive tests/.pgpass
+sensitive .netrc
+other .claude/skills/e2e/SKILL.md
+other .claude/skills/test/SKILL.md
+other .claude/skills/build/tests/run.sh
+other infra/terraform/envs/test/main.tf
+other k8s/overlays/e2e/deployment.yaml
+other drive/test/doctor.test.mjs
+other pkg/claude/skills/e2e/run_test.sh
+other e2e/package.json
+other e2e/Cargo.toml
+other e2e/go.mod
+other e2e/pyproject.toml
+other e2e/Gemfile
+other test/config.yaml
+other test/notes.md
+other e2e/data.json
+other e2e/Makefile
+lockfile test/deno.lock
+lockfile test/Podfile.lock
+lockfile e2e/gradle.lockfile
+lockfile e2e/Package.resolved
+test e2e/page.spec.ts
+other spec/models/user_spec.rb
+other test/helpers.go
+other e2e/run.sh
+other e2e/Package.swift
+allow tests/build.rs
+allow tests/noxfile.py
+other e2e/.pnpmfile.cjs
+other internal/test/helpers.go
+other .github/scripts/x_test.sh
+other spec/server/app.go
+other e2e/.hidden_test.go
+other pkg/x_TEST.go
+other web/A.Test.ts
+other pages/api/x.test.ts
+other web/pages/api/x.test.ts
+sensitive tests/fixtures/key.p8
+sensitive tests/fixtures/a.gpg
+sensitive tests/fixtures/a.asc
+sensitive tests/fixtures/a.ppk
+sensitive tests/fixtures/kubeconfig
+sensitive src/dev.kubeconfig.yaml
+test internal/pkg/tests/x_test.go
+test pkg/test/a_test.py
+test pkg/tests/test_a.py
+test pkg/__tests__/a_test.rs
+test web/__tests__/a.test.tsx
+test web/tests/a.test.js
+test web/e2e/a.test.mjs
+test web/spec/a.spec.js
+test test/a_test.go
+test __tests__/a.test.ts
+test spec/a.spec.ts
+test e2e/a.spec.js
+other pkg/tests/x_TEST.go
+other web/__tests__/A.Test.ts
+other pkg/tests/.hidden_test.go
+other pkg/tests/helper.go
+other pkg/tests/a_test.rb
+other app/migrations/test_0042_drop_users.py
+other alembic/versions/abc_test.py
+other app/management/commands/test_purge.py
+other dags/test_export.py
+other docker-entrypoint.d/40-seed_test.sh
+other app/routes/api.test.ts
+allow src/test.d/a_test.go
+other pkg/tests/pages/x.test.ts.map
+test pkg/spec/mock_test.sh
+sensitive src/config/prod.env
+sensitive .env-prod
+sensitive src/env_local.yaml
+sensitive .ssh/config
+sensitive src/authorized_keys
+sensitive src/known_hosts
+sensitive infra/prod.tfvars
+lockfile infra/.terraform.lock.hcl
+lockfile tests/fixtures/.terraform.lock.hcl
+lockfile go.work.sum
+other bin/x_test.sh
+other bin/dnw-apply
+other bin/sub/y.test.ts
+workflow action.yml
+workflow src/action.yaml
+workflow tests/action.yml
+workflow tools/x/ACTION.YML
+guard claude/hooks/tests/yarn.lock
+workflow .github/workflows/ci.yml
+workflow .github/workflows/Build.YAML
+workflow .github/workflows/sub/x.yml
+workflow .github/actions/setup/action.yml
+workflow .github/workflows/integration_test.yml
+workflow .github/workflows/ci.test.yml
+workflow .github/actions/test/action.yml
+workflow .github/actions/e2e/action.yml
+workflow .github/actions/build/package-lock.json
+allow src/app.sh
+allow src/my_test.d/app.go
+allow docs/x.md
+allow CHANGELOG.md
+other Makefile
+other hooks/pre-push'"$LOCK_EXPECT"
+paths=$(printf '%s\n' "$EXPECT_CLASSES" | cut -d' ' -f2-)
+reset
+RC=0; OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/classes.json" $paths 2>&1)" || RC=$?
+code "classify: exit" 0
+[ "$OUT" = "$EXPECT_CLASSES" ] && ok "classify: every class" || bad "classify" "$(diff <(printf '%s\n' "$EXPECT_CLASSES") <(printf '%s\n' "$OUT"))"
+[ ! -s "$FAKE_DIR/calls" ] && ok "classify makes no gh call" || bad "classify makes no gh call" "$(cat "$FAKE_DIR/calls")"
+echo '{}' > "$tmp/emptypolicy.json"
+floor_paths=$(jq -r '.human_floor[] | gsub("\\*+"; "x")' "$REPO/scripts/claude-review-lib/default-policy.json")
+OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/emptypolicy.json" $floor_paths)"
+[ -z "$(printf '%s\n' "$OUT" | grep -v '^guard ')" ] && ok "every default human_floor path is a guard path" || bad "default human_floor is guard" "$OUT"
+run classify "$REPO/.github/review-policy.json" bin/x_test.sh bin/dnw-apply
+[ "$OUT" = "other bin/x_test.sh
+other bin/dnw-apply" ] && ok "this repo's policy: installed bin scripts are never tests" || bad "own policy bin" "$OUT"
+echo '{"land_allow":"x"}' > "$tmp/badpolicy.json"
+run classify "$tmp/badpolicy.json" a
+code "classify: a bad policy shape is refused" 2
+run classify "$tmp/none.json" a
+code "classify: a missing policy file is refused" 2
+
+for n in $LOCKNAMES; do
+  reset
+  files "[{\"filename\":\"svc/$n\"}]"
+  run check o/r 7
+  code "lockfile $n: owner merge" 4
+  has "lockfile $n named" "lockfile path svc/$n"
+  reset
+  files "[{\"filename\":\"tests/fixtures/$n\"}]"
+  run check o/r 7
+  code "lockfile $n under a test directory: owner merge" 4
+done
+for p in '{"land_allow":null}' '{"land_allow":[1]}' '{"first_party_owners":"x"}' '{"human_floor":[null]}'; do
+  reset
+  files '[{"filename":"docs/a.md"}]'
+  echo "$p" > "$FAKE_DIR/policy-main.json"
+  run check o/r 7
+  code "policy shape $p: refused" 1
+done
+for f in tests/.envrc e2e/.env test/fixtures/id_rsa tests/certs/x.pem test/x.service .env.test.local secrets.test.yaml; do
+  reset
+  files "[{\"filename\":\"$f\"}]"
+  run check o/r 7
+  code "sensitive $f beats the test class: owner merge" 4
+done
+reset
+files '[{"filename":"action.yml"}]'
+run check o/r 7
+code "a root action.yml: owner merge" 4
+files '[{"filename":"tools/x/action.yaml"}]'
+run check o/r 7
+code "a nested action.yaml: owner merge" 4
+files '[{"filename":"bin/x_test.sh"}]'
+echo '{"land_allow":["bin/**"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "an installed bin script with a test name is not a test; land_allow lets it land" 0
+echo '{}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "an installed bin script with a test name and no land_allow: owner merge" 4
+reset
+files '[{"filename":".github/workflows/ci.yml"},{"filename":"docs/a.md"}]'
+run check o/r 7
+code "a workflow edit: owner merge" 4
+has "workflow path named" "workflow path .github/workflows/ci.yml"
+files '[{"filename":".github/actions/setup/action.yml"}]'
+echo '{"land_allow":[".github/**"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "a composite action edit with land_allow .github/**: owner merge" 4
+
+reset
+files '[{"filename":"claude/hooks/push_guard_test.sh"}]'
+echo '{"land_allow":["claude/**"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "a test inside a guard path: owner merge" 4
+files '[{"filename":"bin/pr-size"}]'
+echo '{"land_allow":["bin/**"],"human_floor":["bin/pr-size"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "a human_floor path: owner merge" 4
+files '[{"filename":"tests/test_deploy_auth.py"}]'
+echo '{"owner_only":["tests/test_deploy_auth.py"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "an owner_only test: owner merge" 4
+files '[{"filename":"src/lib/auth.ts"}]'
+echo '{"land_allow":["src/**"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "auth source: owner merge" 4
+files '[{"filename":"lib/__tests__/app.test.ts"}]'
+echo '{}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "a named test file in a test directory outside the allowlist: ready" 0
+files '[{"filename":"lib/app.test.ts"}]'
+run check o/r 7
+code "a test-named file outside any test directory: owner merge" 4
+files '[{"filename":"lib/app.ts"}]'
+run check o/r 7
+code "the same source file without the test name: owner merge" 4
+files '[{"filename":".github/workflows/unit_test.yml"}]'
+run check o/r 7
+code "a workflow with a test name: owner merge" 4
+files '[{"filename":".github/actions/test/action.yml"}]'
+run check o/r 7
+code "a local action under a test directory: owner merge" 4
+files '[{"filename":"docs/x.md","previous_filename":"claude/hooks/x_test.sh"}]'
+run check o/r 7
+code "a test renamed out of a guard path: owner merge" 4
 
 OUT="$(tr -s '\n ' '  ' <"$REPO/claude/skills/land/SKILL.md")"
 skill_says() { grep -qE -- "$2" <<<"$OUT" && ok "$1" || bad "$1" "SKILL.md lacks /$2/"; }

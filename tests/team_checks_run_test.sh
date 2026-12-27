@@ -161,7 +161,7 @@ fx_remote_file o/app .claude/team.json '{"allow":["Bash(pnpm test:*)"]}'
 export FAKE_CLAUDE_MODE=pr
 fx_run
 unset FAKE_CLAUDE_MODE
-cp "$REPO/bin/safe-worktree-remove" "$T/bin/safe-worktree-remove"
+fx_install "$REPO/bin/safe-worktree-remove" "$T/bin/safe-worktree-remove"
 git -C "$TEAM_STATE_DIR/repos/o/app" config filter.x.clean "touch $FAKE/marker"
 printf '* filter=x\n' >>"$TEAM_STATE_DIR/repos/o/app/.git/info/attributes"
 printf 'x\n' >>"$(wt1)/README.md"

@@ -50,6 +50,8 @@ Refuses:
 
 `safe-worktree-remove ../repo-task --branch` removes the worktree and deletes its branch. Needs `/proc` or `lsof` for the in-use check.
 
+`safe-worktree-remove --sweep [--dry-run] [<repo-path>]` clears a repo of finished worktrees. It prunes worktrees whose directory is gone, asks GitHub once for the merged PRs, and removes a linked worktree only when its branch has a merged PR whose head commit is the worktree's HEAD (same refusals as above, never `--force`; the local branch goes too). Detached HEADs, branches with no merged PR, open or closed PRs and worktrees with work added after the merge are kept. It prints `removed|would remove <path>` or `kept <path>: <reason>` per worktree, then `sweep: <n> removed, <n> kept, <n> pruned`. `--dry-run` changes nothing. Needs `gh` and `jq`; exits 1 when `gh` fails.
+
 </details>
 
 ### `repo-bootstrap`
@@ -162,7 +164,7 @@ Checks:
 - missing or stale installed files
 - hooks from `settings.example.json` not wired into `~/.claude/settings.json`
 - missing `statusLine` or deny rules
-- git identity, the shell rc source line, tools on PATH (`gh jq git node uv gitleaks shellcheck perl`; `perl` is how `team-dispatch` puts each check in its own session, and it ships with macOS and most Linux distributions)
+- git identity, the shell rc source line, tools on PATH (`gh jq git node uv gitleaks shellcheck perl openssl curl`; `perl` is how `team-dispatch` puts each check in its own session, and `openssl` and `curl` mint the engineer's GitHub App token; all three ship with macOS and most Linux distributions)
 - the [`dnw-drive`](#dnw-drive) runtime: `ok tools drive runtime <key>`, or a warning with the fix `dnw-drive setup` when none was ever built (`missing`) or none matches the installed engine (`stale`). It never fails, and never starts a browser or calls `npm`
 - the overlay: ignored non-overlayable files, shadowed repo files that changed since seeding, missing provenance (see [Personal overlay](install.md#personal-overlay))
 - the team timers, only when a [team config](config.md#team_config_dirconfigjson) exists: `ok team next librarian <time>, miner <time>` from `team-schedule next`, or a warning with the fix `team-schedule install` when the librarian or miner timer has no next run (`dispatch` is not checked; launchd cannot report it). When `team-schedule next` itself fails it warns with the reason, and the fix is `team-schedule install` only when the reason says to run it (no timer installed, or only the launchd dispatch agent loaded). It never fails and never changes the schedule
@@ -1183,7 +1185,7 @@ Each PR adds `changelog.d/<type-N>.md` holding one line, with no ID. Types: `fea
 
 | Subcommand | Does |
 |---|---|
-| `next <type>` | Prints the next free ID: `scripts/changelog.sh next docs` prints `docs-3` |
+| `next <type>` | Prints the next free ID: `scripts/changelog.sh next docs` prints `docs-3`; it also counts fragments in sibling worktrees and IDs that start a local or `origin` branch name, so a branch named `<id>-<slug>` reserves the ID |
 | `check` | Validates names, one-line content, duplicates, and IDs already in the changelog |
 | `compile [--version vX.Y.Z]` | Folds fragments into `CHANGELOG.md` and removes them; `--version v1.0.0` adds a `## v1.0.0 - <date>` block |
 

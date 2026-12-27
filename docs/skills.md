@@ -110,7 +110,8 @@ Lands one PR under the fleet merge rule: final head green and reviewed, label an
 <details>
 <summary>Details and examples</summary>
 
-- `land.sh check <owner/repo> <pr> [--verdict <file>]` only reads. It refuses a red, pending or missing check, a draft, a closed PR and a merge state other than clean, behind or has-hooks, and answers `OWNER-MERGE <url>` unless every file (renamed-from paths count) is on the allowlist: `claude/skills/`, `claude/agents/`, `docs/`, `changelog.d/`, `openspec/`, `tests/`, `CHANGELOG.md`, `README.md`, `TODO.md`, `PLAN.md`, plus `land_allow` globs from `.github/review-policy.json` on the PR's base branch. A policy `owner_only` path or `owner_only_branches` / team-mechanic branch is owner merge even when allowlisted. A file list shorter than the PR's changed-file count, or at the API's 3000-file cap, is also owner merge.
+- `land.sh check <owner/repo> <pr> [--verdict <file>]` only reads. It refuses a red, pending or missing check, a draft, a closed PR and a merge state other than clean, behind or has-hooks, and answers `OWNER-MERGE <url>` unless every file (renamed-from paths count) lands. Each path takes the first class that matches: guard (hooks, `claude/rules.d/`, `claude/commands/`, deny rules, `skills/land/`, `review-pass`, `pr-size`, the policy's `human_floor`; owner merge, tests included), workflow (`.github/workflows/` and `.github/actions/`, and any `action.yml` or `action.yaml`, whatever the directory; owner merge), sensitive (auth, secret and key names, runner host config, the policy's `owner_only`; owner merge, tests included), lockfile (`package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `bun.lockb`, `go.sum`, `packages.lock.json`, `Package.resolved`, `go.work.sum`, and any `*.lock`, `*.lockfile`, `*.lock.*` or `*-lock.*`, wherever they sit; owner merge), test (a basename of `*_test.go`, `*_test.sh`, `*_test.py`, `test_*.py`, `*_test.rs`, `*.test.ts`, `*.test.tsx`, `*.test.js`, `*.test.mjs`, `*.spec.ts` or `*.spec.js`; and some directory segment is `test`, `tests`, `__tests__`, `spec` or `e2e`; lands; the name is matched in its original case, never a dotfile, never under `.claude/`, `claude/`, `bin/`, `drive/` or `.github/`; a test name outside such a directory, and any other file inside one, falls to the allowlist or owner merge), allowlist (`claude/skills/`, `claude/agents/`, `docs/`, `changelog.d/`, `openspec/`, `tests/`, `CHANGELOG.md`, `README.md`, `TODO.md`, `PLAN.md`, plus `land_allow` globs from `.github/review-policy.json` on the PR's base branch) and anything else (owner merge). A `owner_only_branches` / team-mechanic branch is owner merge. A file list shorter than the PR's changed-file count, or at the API's 3000-file cap, is also owner merge.
+- `land.sh classify <policy-file> <path>...` prints each path's class without calling `gh`.
 - `REVIEWED` counts as CI-applied only when its newest label or unlabel event is a label by `github-actions[bot]` and the PR is not `needs-human`. Otherwise the skill spawns a fresh `reviewer` on the head and passes its report as `--verdict`; the file's `Review scope:` line must be exactly `Review scope: full`, its `Reviewed head:` line must equal the head sha and its last verdict must be `VERDICT: PASS`. The first and the final full-diff reviews run on the card's model (Opus); a round after a BLOCK is a delta re-review spawned with `model: sonnet`; its PASS clears that round only, and a delta verdict (`Review scope: delta since <sha>`) or one with no scope line is refused, so the merge verdict is always a fresh full-diff review of the final head.
 - On `READY` it prints the commands to run, one call each: `review-pass` (do-no-work `needs-human`), the `REVIEWED` label when missing, `gh pr merge --match-head-commit <sha>` (`--squash` only without a merge queue), then `land.sh after`. The session runs them so [`gate-self-merge`](hooks.md#gate-self-merge) still sees the label and the merge.
 - `land.sh after <owner/repo> <pr>` runs [`pr-wait-merged`](scripts.md#pr-wait-merged), prints `MERGED <sha>`, `NOT-MERGED` (closed or dequeued) or `WAIT-FAILED` (timeout or error, rerun), and for do-no-work runs `dnw-apply` and prints its last line.
@@ -240,6 +241,27 @@ Implements one task in its own worktree, has an independent reviewer pass the di
 - Never labels or merges. The parent still runs a fresh final-head review, `review-pass` and the merge.
 - With no Agent tool it does not push: it hands back `needs review` with its diff file, and the parent, which spawned the reviewer and so receives its replies, runs it and resumes that same reviewer for later rounds, sending the last reviewed head, the delta file and each earlier finding with its status. The reviewer you resume keeps the model it started on (Opus), so those rounds are not on Sonnet.
 - For one GitHub issue on an unattended run use [`eng`](#eng).
+
+</details>
+
+### `investigator`
+
+Measures a lane or a question, ranks what to fix, hands each fix to an `implementer` in the foreground and hands back once with the findings and the PRs.
+
+| When it runs | The parent delegates a lane: "use the investigator agent on CI time in this repo" |
+|---|---|
+| **Disable** | Delete `~/.claude/agents/investigator.md` |
+| **Source** | [`claude/agents/investigator.md`](../claude/agents/investigator.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Tools: Read, Glob, Grep, Bash, Write, Agent(implementer, reviewer). Model: opus. No Edit and no SendMessage; Write is for files in a scratch directory.
+- Read-only on every checkout. Every finding carries a number and how it was measured, and findings are ranked by saving.
+- Spawns each [`implementer`](#implementer) with `run_in_background: false`, every builder of a batch in one message (the parent's cap, else 3). A sub-agent is made to hand back when its turn ends, so a background builder would outlive it and report to the main session; it never waits with `sleep`, a reminder, Monitor or an output file.
+- Each builder gets its own worktree from a fetched `origin/main`, its own branch and ID, and files disjoint from the other builders and from open PRs.
+- Runs a [`reviewer`](#reviewer) on a builder's `needs review` diff, never fixes a builder's PR, and re-reviews a follow-up builder's new head up to 3 review rounds per PR (a PASS at the cap still goes to a builder to push) and lists any unpushed or unreviewed head in the PRs table.
+- Hands back once as three tables: findings, PRs, owner decisions. Never labels or merges.
 
 </details>
 

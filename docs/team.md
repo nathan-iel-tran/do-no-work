@@ -36,6 +36,8 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 | `miner` | Weekly timer, Sundays at `miner_at` ([`team-miner`](scripts.md#team-miner)) | Groups the week's corrections into classes. No tools; the script files the draft issues | none |
 | `security` | By hand or a weekly timer you add ([`team-security`](scripts.md#team-security)) | Reads one repo clone with Read, Grep and Glob and returns findings as JSON. The script reports them | none |
 
+The `reviewer` pass runs on Opus, the model in its card, and reads the whole PR diff, so each unattended review costs more than a Sonnet pass. Change the `model:` line in `claude/agents/reviewer.md` to trade accuracy for cost.
+
 Agent cards: [`chief`, `chief-answer`, `designer`, `eng`, `librarian`, `miner`, `mechanic`, `security`](skills.md#agents).
 
 ## Labels

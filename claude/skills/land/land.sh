@@ -17,6 +17,22 @@ todo.md
 plan.md'
 OWNER_BRANCHES='mechanic-fix-*
 role-*'
+words() { printf '%s\n' "$1" | tr -s '[:space:]' '\n'; }
+GUARD=$(words 'claude/hooks/* claude/rules.d/* claude/commands/* githooks/* git-hooks/* husky/* pre-commit-config.yaml lefthook.yml lefthook.yaml
+  settings.json settings.local.json settings.example.json managed-settings* *-guard* *_guard* *guardrail*
+  *-gate* *_gate* *review-pass* *review-policy* *claude-review* *pr-size* skills/land/*
+  github/workflows/review.yml codeowners github/rulesets/* github/settings.yml *gitleaks* *sandbox*')
+SENSITIVE=$(words 'auth/* *auth.* *auth_* *auth-* *-auth* *_auth* *oauth* *login* *secret* *credential*
+  *password* *passwd* *token* *session* *jwt* *crypto* *encrypt* *keychain* *keyring* *apikey* *api-key*
+  *api_key* *admin-key* env envrc env.* *.pem *.key *.p12 *id_rsa* *id_ed25519* *id_ecdsa* *id_dsa* *.pfx *.jks *.keystore netrc npmrc pypirc pgpass *.env env-* env_* ssh/* authorized_keys* known_hosts *.tfvars *.p8 *.gpg *.asc *.ppk *kubeconfig* *runner*compose* *compose*runner*
+  *runner*setup* *setup*runner* *.plist launchd/* launchagents/* launchdaemons/* systemd/* *.service
+  *.timer *.socket')
+
+INSTALLED_TREES='*/.claude/*
+*/claude/*
+*/bin/*
+*/drive/*
+*/.github/*'
 
 die() { echo "land: $*" >&2; exit 2; }
 
@@ -30,6 +46,7 @@ parse_target() {
 
 lower() { printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]'; }
 norm() { lower "$1" | sed -E 's#(^|/)\.#\1#g'; }
+deep() { printf '%s\n' "$1" | sed 's#\*\*/#*#g; s#^.#*/&#'; }
 
 hit() {
   local g
@@ -40,36 +57,80 @@ hit() {
   return 1
 }
 
+parse_policy() {
+  jq -e 'type == "object" and (. as $o | all("owner_only", "owner_only_branches", "land_allow", "human_floor", "first_party_owners"; . as $k | ($o | has($k) | not) or ($o[$k] | type == "array" and all(type == "string"))))' <<<"$1" >/dev/null 2>&1 || return 1
+  POLICY_PATHS=$(jq -r '(.owner_only // [])[] | sub("^/"; "")' <<<"$1") || return 1
+  POLICY_BRANCHES=$(jq -r '(.owner_only_branches // [])[]' <<<"$1") || return 1
+  POLICY_ALLOW=$(jq -r '(.land_allow // [])[] | sub("^/"; "")' <<<"$1") || return 1
+  POLICY_FLOOR=$(jq -r '(.human_floor // [])[] | sub("^/"; "")' <<<"$1") || return 1
+  ALLOW=$(lower "$LAND_ALLOW
+$POLICY_ALLOW")
+  GUARD_DEEP=$(deep "$GUARD
+$(norm "$POLICY_FLOOR")")
+  SENSITIVE_DEEP=$(deep "$SENSITIVE
+$(norm "$POLICY_PATHS")")
+}
+
 read_policy() {
   local out err ref
   ref=$(jq -rn --arg r "$1" '$r | @uri') || return 1
   err=$(mktemp)
   if out=$(gh api "repos/$REPO/contents/.github/review-policy.json?ref=$ref" -H 'Accept: application/vnd.github.raw' 2>"$err"); then
     rm -f "$err"
-    POLICY_PATHS=$(jq -r '(.owner_only // [])[] | sub("^/"; "")' <<<"$out" 2>/dev/null) || return 1
-    POLICY_BRANCHES=$(jq -r '(.owner_only_branches // [])[]' <<<"$out" 2>/dev/null) || return 1
-    POLICY_ALLOW=$(jq -r '(.land_allow // [])[] | sub("^/"; "")' <<<"$out" 2>/dev/null) || return 1
-    return 0
+    parse_policy "$out"
+    return
   fi
-  grep -q 'HTTP 404' "$err" && { rm -f "$err"; POLICY_PATHS="" POLICY_BRANCHES="" POLICY_ALLOW=""; return 0; }
+  grep -q 'HTTP 404' "$err" && { rm -f "$err"; parse_policy '{}'; return; }
   cat "$err" >&2
   rm -f "$err"
   return 1
 }
 
+is_test() {
+  local f=${2##*/}
+  hit "/$1" "$INSTALLED_TREES" && return 1
+  case "/${1%/*}/" in
+    */test/* | */tests/* | */__tests__/* | */spec/* | */e2e/*) ;;
+    *) return 1 ;;
+  esac
+  case "$f" in
+    .*) return 1 ;;
+    *_test.go | *_test.sh | *_test.py | test_*.py | *_test.rs | *.test.ts | *.test.tsx | *.test.js | *.test.mjs | *.spec.ts | *.spec.js) return 0 ;;
+  esac
+  return 1
+}
+
+class_of() {
+  local p n
+  p=$(lower "$1")
+  n=$(norm "$1")
+  hit "/$n" "$GUARD_DEEP" && { echo guard; return; }
+  case "$p" in .github/workflows/* | .github/actions/*) echo workflow; return ;; esac
+  case "${p##*/}" in action.yml | action.yaml) echo workflow; return ;; esac
+  hit "/$n" "$SENSITIVE_DEEP" && { echo sensitive; return; }
+  case "${p##*/}" in
+    package-lock.json | npm-shrinkwrap.json | pnpm-lock.yaml | bun.lockb | go.sum | go.work.sum | packages.lock.json | package.resolved | *.lock | *.lockfile | *.lock.* | *-lock.*)
+      echo lockfile
+      return
+      ;;
+  esac
+  is_test "$p" "$1" && { echo test; return; }
+  hit "$p" "$ALLOW" && { echo allow; return; }
+  echo other
+}
+
 owner_only_reasons() {
-  local f n allow deny
+  local f c
   hit "$(norm "$1")" "$(norm "$OWNER_BRANCHES
 $POLICY_BRANCHES")" && echo "team-mechanic or owner-only branch $1"
-  printf '%s\n%s\n%s\n' "$POLICY_PATHS" "$POLICY_ALLOW" "$POLICY_BRANCHES" | grep -q '^!' && echo "policy has a ! entry, which land does not support"
-  allow=$(lower "$LAND_ALLOW
-$POLICY_ALLOW")
-  deny=$(norm "$POLICY_PATHS" | sed 's#\*\*/#*#g; s#^.#*/&#')
+  printf '%s\n%s\n%s\n%s\n' "$POLICY_PATHS" "$POLICY_ALLOW" "$POLICY_BRANCHES" "$POLICY_FLOOR" | grep -q '^!' && echo "policy has a ! entry, which land does not support"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    n=$(norm "$f")
-    if hit "/$n" "$deny"; then echo "owner-only path $f"
-    elif ! hit "$(lower "$f")" "$allow"; then echo "not on the land allowlist: $f"; fi
+    c=$(class_of "$f")
+    case "$c" in
+      guard | sensitive | workflow | lockfile) echo "$c path $f" ;;
+      other) echo "not on the land allowlist: $f" ;;
+    esac
   done <<<"$2"
 }
 
@@ -191,6 +252,16 @@ bash $(printf '%q' "$SELF") after $REPO $PR"
   echo "READY $sha"
 }
 
+cmd_classify() {
+  [ $# -ge 2 ] || die "usage: land.sh classify <policy-file> <path>..."
+  local json
+  json=$(cat "$1") || die "cannot read $1"
+  parse_policy "$json" || die "bad policy file $1"
+  shift
+  local f
+  for f in "$@"; do printf '%s %s\n' "$(class_of "$f")" "$f"; done
+}
+
 cmd_after() {
   parse_target "$@"
   [ $# -eq 2 ] || die "usage: land.sh after <owner/repo> <pr>"
@@ -210,5 +281,6 @@ cmd_after() {
 case "${1:-}" in
   check) shift; cmd_check "$@" ;;
   after) shift; cmd_after "$@" ;;
-  *) die "usage: land.sh check <owner/repo> <pr> [--verdict <file>] | land.sh after <owner/repo> <pr>" ;;
+  classify) shift; cmd_classify "$@" ;;
+  *) die "usage: land.sh check <owner/repo> <pr> [--verdict <file>] | land.sh after <owner/repo> <pr> | land.sh classify <policy-file> <path>..." ;;
 esac
