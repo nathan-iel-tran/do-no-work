@@ -670,7 +670,7 @@ next_launchd() {
 }
 
 cron_line() {
-  grep -v '^[[:space:]]*#' <<<"$1" | grep -F -m 1 "$2" || true
+  grep -v '^[[:space:]]*#' <<<"$1" | grep -vF -- ' --gc' | grep -F -m 1 "$2" || true
 }
 
 cron_line_epoch() {

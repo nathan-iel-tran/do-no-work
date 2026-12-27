@@ -9,4 +9,4 @@ Issue #177: no timer ever runs `team-dispatch --gc`, so the worktree and record 
 ## Impact
 - Affected spec: `software-team`.
 - Affected code: `bin/team-schedule`, `tests/team_schedule_test.sh`, `tests/team_dispatch_handoff_test.sh`, `docs/scripts.md`, `docs/team.md`.
-- No new installed file, so no installer change. `next` is unchanged.
+- No new installed file, so no installer change. `next` ignores the gc job, including the cron gc line, which is not read as the dispatcher line.

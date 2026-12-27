@@ -118,7 +118,7 @@ Host tools: `gh`, `jq`, `git`, `claude` and `perl` (each check runs in its own s
 6. **Check by hand.** `team-dispatch --dry-run` lists what would run and changes nothing. `team-dispatch --once owner/repo#12` runs one issue, still actor-checked.
 7. **Schedule it.** `team-schedule print` shows the units; `team-schedule install` writes and enables them: the dispatcher every `dispatch_every_minutes`, the librarian nightly at `librarian_at` and the miner on Sundays at `miner_at`, plus a daily `team-dispatch --gc` at 04:30 that removes the worktrees and records of closed issues and merged or closed PRs and leaves any worktree with unpushed commits in place, reporting it. Run `team-miner --dry-run` once first. A host installed before the miner timer existed runs `team-schedule install` again; it leaves the other units unchanged and `dnw-doctor` warns until it has (on `cron`, until you add the printed miner line to your crontab). On Linux with systemd run `loginctl enable-linger "$USER"` once (the script prints the hint but never runs it) so timers survive logout.
 
-`scheduler` is `auto`, `systemd`, `launchd` or `cron`. `cron` only prints the three lines to add yourself.
+`scheduler` is `auto`, `systemd`, `launchd` or `cron`. `cron` only prints the four lines to add yourself.
 
 ## Engineer token
 
