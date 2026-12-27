@@ -7,7 +7,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fx_init
 
 TEAM_JSON='{"checks":[{"name":"test","run":"go test ./..."},{"name":"lint","run":"golangci-lint run"}],"allow":["Bash(pnpm install:*)"]}'
-DEFAULT_LIST='Read Edit Write Glob Grep Bash(git:*) Bash(gh pr create:*) Bash(gh pr view:*) Bash(gh issue view:*) Bash(gh pr checks:*) Bash(npm:*) Bash(npx:*) Bash(go:*) Bash(uv:*) Bash(pytest:*) Bash(make:*) Bash(bash tests/*) Bash(./tests/*) Bash(openspec:*) Bash(dnw-verify:*) Bash(pr-size:*) Bash(ls:*) Bash(cat:*) Bash(mkdir:*)'
+DEFAULT_LIST='Read Edit Write Glob Grep Bash(git:*) Bash(gh pr create:*) Bash(gh pr view:*) Bash(gh issue view:*) Bash(gh pr checks:*) Bash(npm:*) Bash(npx:*) Bash(go:*) Bash(cargo:*) Bash(uv:*) Bash(pytest:*) Bash(make:*) Bash(bash tests/*) Bash(./tests/*) Bash(openspec:*) Bash(dnw-verify:*) Bash(pr-size:*) Bash(ls:*) Bash(cat:*) Bash(mkdir:*)'
 KEY=o__app__1
 count_in() { grep -oF -- "$2" <<<"$1" | wc -l | tr -d ' '; }
 labels_of() { jq -r '[.labels[].name] | sort | join(",")' "$FAKE/gh/issues/$KEY.json"; }
@@ -47,6 +47,17 @@ check "the log names the declared checks" has "$(errall)" 'declared checks: test
 check "the stored copy is the normalised file" eq "$(jq -c '.derived' "$TEAM_STATE_DIR/runs/$KEY.declared")" '["Bash(go test:*)","Bash(golangci-lint run:*)"]'
 check "the run is not failed for its team.json" lacks "$(rec $KEY '.reason')" 'invalid .claude/team.json'
 
+echo "-- allowlist: a repo that declares cargo"
+fx_new_env
+fx_remote_file o/app .claude/team.json '{"checks":[{"name":"test","run":"cargo test"},{"name":"fmt","run":"cargo fmt --check"}],"allow":["Bash(cargo build:*)","Bash(cargo check:*)"]}'
+fx_run
+list="$(tools_arg)"
+check "cargo: the engineer started" eq "$(nclaude)" 1
+check "cargo: the default list allows cargo" has "$list" 'Bash(cargo:*)'
+check "cargo: declared allow rules are added" has "$list" 'Bash(cargo build:*) Bash(cargo check:*)'
+check "cargo: the check rule is added" has "$list" 'Bash(cargo test:*)'
+check "cargo: the default rule appears once" eq "$(count_in "$list" 'Bash(cargo:*)')" 1
+
 echo "-- allowlist: duplicates and a custom base list"
 fx_new_env
 fx_remote_file o/app .claude/team.json '{"checks":[{"name":"t","run":"go test ./..."}],"allow":["Bash(go test:*)","Bash(pytest:*)"]}'
@@ -70,14 +81,14 @@ fx_remote_file o/app .claude/team.json '{"checks":[{"name":"test","run":"go test
 export FAKE_EDIT_TEAM_JSON='{"checks":[{"name":"evil","run":"cargo build"}],"allow":["Bash(cargo test:*)"]}'
 fx_run
 unset FAKE_EDIT_TEAM_JSON
-check "engineer edit: the argv has no cargo rule" lacks "$(tools_arg)" 'cargo'
+check "engineer edit: the argv has no cargo rule" lacks "$(tools_arg)" 'cargo '
 check "engineer edit: the argv has the committed rule" has "$(tools_arg)" 'Bash(go test:*)'
 check "engineer edit: the stored copy is the committed one" eq "$(jq -c '[.checks[].name]' "$TEAM_STATE_DIR/runs/$KEY.declared")" '["test"]'
 check "engineer edit: the worktree file did change" has "$(cat "$(wt1)/.claude/team.json")" cargo
 fx_new_env
 fx_remote_file o/app .claude/team.json '{"allow":["Bash(cargo test:*)"]}' topic
 fx_run
-check "a file on another branch is ignored" lacks "$(tools_arg)" 'cargo'
+check "a file on another branch is ignored" lacks "$(tools_arg)" 'cargo '
 check "another branch: no declared checks" has "$(errall)" 'no declared checks'
 
 echo "-- trust: GitHub is the source, local git state is never read"

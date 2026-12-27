@@ -419,6 +419,22 @@ check "gc keeps the record when safe-worktree-remove refuses" test -f "$TEAM_STA
 check "gc reports the refusal with exit 1" eq "$RC" 1
 
 new_env
+trusted_issue o/app 1 ready
+tick
+wait_run o__app__1
+tick
+set_issue_state o/app 1 CLOSED
+wt="$TEAM_STATE_DIR/worktrees/o__app__1"
+cp -f "$REPO/bin/safe-worktree-remove" "$T/bin/safe-worktree-remove"
+check "the engineer left an unpushed commit" test -n "$(git -C "$wt" log --oneline '@{u}..HEAD' 2>/dev/null || git -C "$wt" log --oneline -1 origin/main..HEAD)"
+tick --gc
+check "gc keeps the worktree that holds unpushed commits" test -d "$wt"
+check "gc keeps the record of a worktree with unpushed commits" test -f "$TEAM_STATE_DIR/runs/o__app__1.json"
+check "gc reports the worktree it kept" has "$ERR" "o__app__1: safe-worktree-remove refused"
+check "gc says why" has "$ERR" "commits that are not pushed"
+check "gc exits 1 so the timer unit shows the failure" eq "$RC" 1
+
+new_env
 export FAKE_CLAUDE_MODE=sleep
 trusted_issue o/app 1 ready
 tick
