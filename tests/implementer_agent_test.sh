@@ -143,7 +143,10 @@ if [ -f "$CARD" ]; then
   check "card: no wait command is given anywhere" not says_re "$CARD" 'CI_WAIT_TIMEOUT|ci-wait <PR>|--watch --interval|sleep [0-9]'
   check "after push: red means log, cause, local run, delta review, one push" section_says "$CARD" 'After the push' 'log-failed.*cause.*run that suite locally.*review the delta.*push once'
   check "after push: main is merged in only when a check needs it" section_says "$CARD" 'After the push' 'origin/main in only when'
-  check "after push: a fix run is a brief naming the PR, worktree, head and red check names" section_says "$CARD" 'After the push' 'Fix run.*names an existing PR, its worktree, its head and the red check names.*log-failed.*push once.*hand back .CI: pending. again'
+  check "after push: a fix run is a brief naming the PR, worktree, head and red check names" section_says "$CARD" 'After the push' 'Fix run.*names an existing PR, its worktree, its head, the red check names and the PR.s BLOCK count so far.*log-failed.*push once.*hand back .CI: pending. again'
+  check "after push: a fix run counts BLOCKs from the brief and stops at 3" section_says "$CARD" 'After the push' 'count review BLOCKs from that number toward the cap.*at 3 already, start no round, push nothing and hand back .Blocked: review cap.'
+  check "after push: a fix-run brief without the BLOCK count is refused" section_says "$CARD" 'After the push' 'without the BLOCK count gets .Blocked: brief lacks the BLOCK count. and no work'
+  check "review: the cap says a fix run starts from the brief's count" section_says "$CARD" 'Review before the first push' 'a fix run starts from the BLOCK count its brief names'
 
   check "hand-back: once" says "$CARD" '## Hand back once'
   check "hand-back: PR line" section_says "$CARD" 'Hand back once' 'PR: <url>'
@@ -157,7 +160,9 @@ if [ -f "$CARD" ]; then
   check "hand-back: a round is one reviewer verdict, the first included" section_says "$CARD" 'Hand back once' 'round is one reviewer verdict, the first included'
   check "hand-back: a Review line may carry one parenthetical" section_says "$CARD" 'Hand back once' 'at most one parenthetical'
   check "hand-back: early only on owner, hard rule or three rounds" section_says "$CARD" 'Hand back once' 'only when blocked on the owner.*hard rule.*three rounds'
-  check "hand-back: three rounds means the same finding or the same check" section_says "$CARD" 'Hand back once' 'three BLOCKs on the same finding, or three red runs of one check'
+  check "hand-back: three rounds means the same finding" section_says "$CARD" 'Hand back once' 'three BLOCKs on the same finding\)'
+  check "hand-back: no red-check condition no builder can see" not says_re "$CARD" 'three red runs|same check|red runs of one check'
+  check "hand-back: a red check is never a reason, the parent limits fix runs" section_says "$CARD" 'Hand back once' 'red check is never a reason: the parent limits fix runs'
   check "hand-back: an early one adds a Blocked line" section_says "$CARD" 'Hand back once' 'add .Blocked: '
   check "hand-back: needs review has its six fields" section_says "$CARD" 'Hand back once' 'needs review. is a hand-back before any push, not the report and not an early hand-back, and replaces the lines above: .Worktree.*Base.*Head.*not pushed.*Diff.*full diff file.*Tests.*Task'
   check "hand-back: needs review from round 2 adds the last reviewed head, the delta and the findings" section_says "$CARD" 'Hand back once' 'From round 2 add .Last reviewed.*head the parent.s reviewer last read.*Delta.*diff file since that head.*Findings.*fixed with its commit or disputed with'
@@ -200,6 +205,13 @@ check "autobuild: needs review resume carries the last reviewed head, the delta 
 check "autobuild: the PASS message carries the reviewer agent ID" bash -c 'tr "\n" " " <"$1" | grep -qE "message the agent .PASS. with the reviewer.s agent ID, or the findings"' _ "$SKILL"
 check "autobuild: a brief never forbids the agent's own reviewer" bash -c 'grep -qF "never tells it not to run its own reviewer" "$1"' _ "$SKILL"
 check "autobuild: the implementer ends at the push and never waits for CI" bash -c 'tr "\n" " " <"$1" | grep -qE "ends at the push with .CI: pending. and never waits for CI"' _ "$SKILL"
+check "autobuild: the watcher runs once for the batch with run_in_background" bash -c 'tr "\n" " " <"$1" | grep -qE "run .pr-wait-settled <owner/repo> <pr>\.\.\.. once for the +batch with .run_in_background."' _ "$SKILL"
+check "autobuild: a pending line runs the watcher again with run_in_background" bash -c 'tr "\n" " " <"$1" | grep -qE "A .pending:. line means the 1200 s default timeout +passed: run it again with .run_in_background."' _ "$SKILL"
+check "autobuild: exit 2 is not retried and reported as unwatched" bash -c 'tr "\n" " " <"$1" | grep -qE "Exit 2 .*is not retried: +report those PRs as unwatched with its stderr line"' _ "$SKILL"
+check "autobuild: a red PR gets a fresh implementer with PR, worktree, head, red checks and BLOCK count" bash -c 'tr "\n" " " <"$1" | grep -qE "red PR send a fresh .implementer. +\(.subagent_type: implementer.\) with the PR, its worktree, its head, the red check names and the PR.s BLOCK count so +far"' _ "$SKILL"
+check "autobuild: at most 3 fix runs per PR" bash -c 'tr "\n" " " <"$1" | grep -qE "At most 3 fix runs per +PR; after that report the PR red as it stands"' _ "$SKILL"
+check "autobuild: no early hand-back on a failing check" not bash -c 'tr "\n" " " <"$1" | grep -qE "3 rounds fail on the same check"' _ "$SKILL"
+check "autobuild: the early hand-back names the review cap" bash -c 'tr "\n" " " <"$1" | grep -qE "blocked on the user, a hard rule, or the review cap \(3 BLOCK verdicts per PR\)"' _ "$SKILL"
 forbids_review() { grep -v 'never tells it not to run its own reviewer' "$1" | tr '\n' ' ' | grep -qiE "(don.t|do not|never|skip|without)[a-z ]{0,16}(your own|an own|own|a|its) review|no (own )?review before"; }
 check "autobuild: no brief text says not to review" not forbids_review "$SKILL"
 check "autobuild: the wording check catches a dont start your own reviewer brief" forbids_review <(printf '%s\n' "Don't start your own reviewer: I run it.")
@@ -216,6 +228,8 @@ check "docs: the card says it reviews before its first push" doc_says 'before it
 check "docs: the card says a fresh reviewer per round, delta only" doc_says 'fresh reviewer.*only the diff since'
 check "docs: the card says why it never resumes a reviewer" doc_says 'no SendMessage because a reply reaches a nested agent only while it keeps making tool calls.*lands in the main session.*never resumes a reviewer'
 check "docs: the card says it hands back at once with CI pending" doc_says 'hands back at once.*CI: pending.*never runs .ci-wait.'
+check "docs: the card says a fix run brief carries the BLOCK count" doc_says "red check names and the PR's BLOCK count so far is a fix run"
+check "docs: the card no longer reports early after failed rounds on one check" not doc_says 'failed rounds on one check'
 check "docs: the card lists the six hand-back lines" doc_says 'PR.*Head.*CI.*Review.*Tests.*Open'
 check "docs: the card says its PR body ends with Lessons" doc_says 'PR body ends with a .## Lessons. section'
 check "docs: the card says it never labels or merges" doc_says 'never labels or merges'

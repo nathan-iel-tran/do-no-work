@@ -73,7 +73,7 @@ check "implementer: at the cap no fourth round, no push, hands back Blocked: rev
 check "implementer: the same class of finding twice means the approach is wrong" says_re implementer "$SAMECLASS"
 check "implementer: a changelog.d delta takes no new round and is named under Open" says_re implementer "$PROSE"
 check "implementer: the later-push pass exempts changelog.d deltas" says_re implementer 'Every head you push after that carries a pass too, except a delta after a pass that changes only files under'
-check "implementer: the early hand-back list names the review cap and keeps the old sentence" says_re implementer 'only when blocked on the owner.*hard rule.*three rounds.*three BLOCKs on the same finding, or three red runs of one check.*review cap'
+check "implementer: the early hand-back list names the review cap and keeps the old sentence" says_re implementer 'only when blocked on the owner.*hard rule.*three rounds.*three BLOCKs on the same finding.*review cap'
 check "implementer: the PR body is refreshed with pr-proof then gh pr edit then push" says_re implementer "$REFRESH"
 check "implementer: the refresh is because CI reads the body when the push event fires" says_re implementer 'CI.s review reads the body as it stands when the push event fires'
 check "implementer: the changelog.d exemption sits after the push gate, not in the BLOCK loop" not says_re implementer 'never another round\. Three.*review cap.*takes no new round.*5\. Then push'

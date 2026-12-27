@@ -121,7 +121,7 @@ self-contained and include:
   8. Never rm, push main, merge or label. Don't hit live or external services. A read-only run
      against a *copy* of real state is fine and makes the best Proof.
 - Loop until done. The `implementer` hands back once, at the push: PR, Head, CI, Review, Tests, Open (the card defines each
-  line). It reports early only if blocked on the user or a hard rule, or 3 rounds fail on the same check. An
+  line). It reports early only if blocked on the user, a hard rule, or the review cap (3 BLOCK verdicts per PR). An
   agent without the Agent tool hands back `needs review` and has pushed nothing: run one `reviewer` on its
   `Diff` file, and message the agent `PASS` with the reviewer's agent ID, or the findings. Its next
   `needs review` carries `Last reviewed`, `Delta` and `Findings`: resume that same reviewer with `SendMessage`
@@ -133,9 +133,13 @@ While they run, don't touch their files. Report the launch in a few lines.
 
 When the implementers have handed back `CI: pending`, run `pr-wait-settled <owner/repo> <pr>...` once for the
 batch with `run_in_background`; its exit arrives when every PR has settled, with one line per PR (`green`,
-`red: <check> (run <id>)`, `pending: <n>` or `none reported`). For a red PR send a fresh `implementer`
-(`subagent_type: implementer`) with the PR, its worktree, its head and the red check names; it fixes, has the delta
-reviewed, pushes once and hands back `CI: pending` again, then run the watcher again for it.
+`red: <check> (run <id>)`, `pending: <n>` or `none reported`). A `pending:` line means the 1200 s default timeout
+passed: run it again with `run_in_background`. Exit 2 (usage, a missing tool or a failed fetch) is not retried:
+report those PRs as unwatched with its stderr line. For a red PR send a fresh `implementer`
+(`subagent_type: implementer`) with the PR, its worktree, its head, the red check names and the PR's BLOCK count so
+far (every BLOCK in its hand-backs and your own reviews; a fix run counts from it); it fixes, has the delta
+reviewed, pushes once and hands back `CI: pending` again, then run the watcher again for it. At most 3 fix runs per
+PR; after that report the PR red as it stands.
 
 ## 4. Final review and merge (you, one PR at a time)
 

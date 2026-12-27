@@ -12,8 +12,16 @@ After the review passes and the implementer has pushed and opened the PR, it SHA
 - **THEN** the card wins and the implementer hands back with `CI: pending`
 
 ### Requirement: Fix run
-A brief that names an existing PR, its worktree, its head and the red check names SHALL make the run a fix run. The implementer SHALL read `gh run view <run> -R <owner/repo> --log-failed`, fix the cause, run that suite locally, commit, have the delta reviewed as for any later push with the named head as the last reviewed head, regenerate Proof and update the PR body when the body's facts changed, push once and hand back `CI: pending` again. It SHALL NOT wait for CI.
+A brief that names an existing PR, its worktree, its head, the red check names and the PR's BLOCK count so far SHALL make the run a fix run. The implementer SHALL count review `VERDICT: BLOCK` verdicts from that number toward the cap of three per PR, and at 3 already SHALL start no round, push nothing and hand back `Blocked: review cap`. A fix-run brief without the BLOCK count SHALL get `Blocked: brief lacks the BLOCK count` and no work. A red check SHALL NOT be a reason to hand back early, since the parent limits fix runs; the early hand-back conditions are the owner, a hard rule, three BLOCKs on one finding and the review cap. The implementer SHALL read `gh run view <run> -R <owner/repo> --log-failed`, fix the cause, run that suite locally, commit, have the delta reviewed as for any later push with the named head as the last reviewed head, regenerate Proof and update the PR body when the body's facts changed, push once and hand back `CI: pending` again. It SHALL NOT wait for CI.
 
 #### Scenario: Red check named in the brief
-- **WHEN** a brief names PR 7, its worktree, its head and the red check `test`
+- **WHEN** a brief names PR 7, its worktree, its head, the red check `test` and 1 BLOCK so far
 - **THEN** the implementer reads the failed log, fixes the cause, reviews the delta, pushes once and hands back `CI: pending` on the new head
+
+#### Scenario: Cap already reached
+- **WHEN** a fix-run brief says the PR has 3 BLOCKs so far
+- **THEN** the implementer starts no review round, pushes nothing and hands back `Blocked: review cap`
+
+#### Scenario: Count missing
+- **WHEN** a brief names a PR and red checks but no BLOCK count
+- **THEN** the implementer hands back `Blocked: brief lacks the BLOCK count`

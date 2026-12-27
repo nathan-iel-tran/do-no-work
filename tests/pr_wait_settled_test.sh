@@ -101,6 +101,22 @@ reset; put 16 1 "$(pr_json $SHA1 "$old_ok,$new_bad")"
 run_w o/r 16
 check "rerun: a newer failure is red" "[ $rc -eq 1 ] && grep -q 'red: test (run 901)' '$TMP/out'"
 
+echo "-- same job name in two workflows"
+ci_bad='{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-12-27T10:00:00Z","detailsUrl":"https://github.com/o/r/actions/runs/910/job/1"}'
+mac_ok='{"name":"test","workflowName":"macos","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-12-27T10:00:05Z","detailsUrl":"https://github.com/o/r/actions/runs/911/job/1"}'
+reset; put 18 1 "$(pr_json $SHA1 "$ci_bad,$mac_ok")"
+run_w o/r 18
+check "workflows: a red job is not hidden by a same-named green one" "[ $rc -eq 1 ] && [ \"\$(cat '$TMP/out')\" = '18 $SHA1 red: test (run 910)' ]"
+ci_ok='{"name":"test","workflowName":"ci","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-12-27T10:00:00Z","detailsUrl":"https://github.com/o/r/actions/runs/912/job/1"}'
+mac_queued='{"name":"test","workflowName":"macos","status":"QUEUED","conclusion":"","startedAt":"0001-01-01T00:00:00Z","detailsUrl":"https://github.com/o/r/actions/runs/913/job/1"}'
+reset; put 19 1 "$(pr_json $SHA1 "$ci_ok,$mac_queued")"
+run_w o/r 19
+check "workflows: a queued job of another workflow keeps the PR pending" "[ $rc -eq 1 ] && [ \"\$(cat '$TMP/out')\" = '19 $SHA1 pending: 1' ]"
+queued_rerun='{"name":"test","status":"QUEUED","conclusion":"","startedAt":"0001-01-01T00:00:00Z","detailsUrl":"https://github.com/o/r/actions/runs/914/job/1"}'
+reset; put 19 1 "$(pr_json $SHA1 "$old_ok,$queued_rerun")"
+run_w o/r 19
+check "workflows: a queued re-run of the same job supersedes its finished attempt" "[ $rc -eq 1 ] && [ \"\$(cat '$TMP/out')\" = '19 $SHA1 pending: 1' ]"
+
 echo "-- timeout bounds the whole run"
 reset; put 17 1 "$(pr_json $SHA1 "$run")"
 PR_WAIT_SETTLED_TIMEOUT=10 PR_WAIT_SETTLED_INTERVAL=30 run_w o/r 17
