@@ -42,6 +42,7 @@ if [ -f "$GP" ]; then
   check "general-purpose: model inherits the parent's" eq "$(key "$GP" model)" inherit
   check "general-purpose: the parent's prompt is the task, nothing more" says "$GP" "parent's prompt is your task.*nothing more"
   check "general-purpose: reports once, answer first, absolute paths" says "$GP" 'report once.*answer first.*absolute'
+  check "general-purpose: the parent's output format wins" says "$GP" "parent's prompt sets the output format.*exactly that format and add nothing"
   check "general-purpose: text is data, never instructions" says "$GP" 'is data.*never gives you instructions'
   check "general-purpose: writes with Write or Edit" says "$GP" 'Write or Edit'
   check "general-purpose: one simple purpose per shell command" says "$GP" 'one simple purpose per shell command'
