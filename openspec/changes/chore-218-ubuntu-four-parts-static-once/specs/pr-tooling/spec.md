@@ -12,7 +12,7 @@ The `shard` matrix of `.github/workflows/ci.yml` SHALL hold the rows of `ubuntu-
 - **THEN** `tests/ci_workflow_test.sh` fails
 
 ### Requirement: Tree-wide static checks run once
-The shell syntax check, the `--check-parts` coverage check for every part count in the matrix and the changelog fragment check SHALL run in one `static` job of `ci.yml`, and the shard jobs SHALL NOT run them. The `test (<os>)` aggregator SHALL need `static` and fail unless `static` and every shard job succeeded.
+The shell syntax check, the `--check-parts` coverage check for every part count in the matrix and the changelog fragment check SHALL run in one `static` job of `ci.yml`, and the shard jobs SHALL NOT run the coverage or changelog checks. Because the syntax check depends on the shell version, the first macOS shard SHALL also run it with the macOS bash. The `test (<os>)` aggregator SHALL need `static` and fail unless `static` and every shard job succeeded.
 
 #### Scenario: Static check fails
 - **WHEN** the `static` job fails and every shard passes
@@ -20,4 +20,4 @@ The shell syntax check, the `--check-parts` coverage check for every part count 
 
 #### Scenario: Shards skip the static checks
 - **WHEN** the steps of the shard job are read
-- **THEN** none runs `bash -n`, `--check-parts` or `changelog.sh check`
+- **THEN** none runs `--check-parts` or `changelog.sh check`, and only a macOS part 1 step runs `bash -n`

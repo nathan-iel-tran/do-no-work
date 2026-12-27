@@ -8,7 +8,7 @@ The slowest hosted Ubuntu shard sets the wall time of the `test (ubuntu-latest)`
 ## What Changes
 
 - `.github/workflows/ci.yml`: the `shard` matrix rows for `ubuntu-latest` become parts 1 to 4 of 4. macOS stays 1 and 2 of 2.
-- `.github/workflows/ci.yml`: a `static` job runs the shell syntax check, `--check-parts 4` for Ubuntu, `--check-parts 2` for macOS (with the macOS seconds file) and the changelog fragment check once; the shards no longer run them. `test (<os>)` needs `static` and fails unless it and every shard passed.
+- `.github/workflows/ci.yml`: a `static` job runs the shell syntax check, `--check-parts 4` for Ubuntu, `--check-parts 2` for macOS (with the macOS seconds file) and the changelog fragment check once; the shards no longer run the coverage and changelog checks. The shell syntax check also stays in macOS part 1, so scripts still parse under the macOS bash (3.2 on hosted runners). `test (<os>)` needs `static` and fails unless it and every shard passed.
 - `tests/ci_workflow_test.sh`: asserts 4 Ubuntu parts, the `static` job and the aggregator reading both results.
 - `docs/config.md`, `docs/operations.md`: describe the four parts and the static job.
 

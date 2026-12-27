@@ -4,6 +4,7 @@
 ## 2. Workflow
 - [x] 2.1 `.github/workflows/ci.yml`: ubuntu-latest parts 1 to 4 of 4
 - [x] 2.2 `.github/workflows/ci.yml`: `static` job; `test (<os>)` needs it
+- [x] 2.3 `.github/workflows/ci.yml`: macOS part 1 keeps the `bash -n` step, on the macOS bash
 
 ## 3. Docs
 - [x] 3.1 `docs/config.md`, `docs/operations.md`: part count and static job

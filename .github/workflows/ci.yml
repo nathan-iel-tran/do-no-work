@@ -88,6 +88,9 @@ jobs:
             echo "npm_config_cache=$RUNNER_TEMP/npm-cache"
             echo "UV_CACHE_DIR=$RUNNER_TEMP/uv-cache"
           } >> "$GITHUB_ENV"
+      - name: Shell syntax on the macOS shell
+        if: runner.os == 'macOS' && matrix.part == 1
+        run: for f in install.sh tests/*.sh bin/* claude/hooks/*.sh; do head -1 "$f" | grep -q bash && bash -n "$f"; done
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24

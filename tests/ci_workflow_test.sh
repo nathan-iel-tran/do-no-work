@@ -170,8 +170,15 @@ ok "the static job checks the Ubuntu part count" has 'run-all\.sh --check-parts 
 ok "the static job checks the macOS part count with the macOS seconds" has 'SUITE_SECONDS=tests/suite-seconds\.txt \./tests/run-all\.sh --check-parts 2$' "$STATIC"
 ok "the static job runs the shell syntax check" has 'bash -n' "$STATIC"
 ok "the static job runs the changelog check" has 'scripts/changelog\.sh check' "$STATIC"
-ok "the static job is skipped as the shards are" has 'needs\.dedupe\.outputs\.skip != .true.' "$STATIC"
-ok "no shard step runs the static checks" lacks 'bash -n|--check-parts|changelog\.sh check' "$(job shard)"
+STATIC_IF="$(expr_of "$(setting if static)")"
+static_runs() { evaluate "$STATIC_IF" "{\"needs\":{\"dedupe\":{\"outputs\":$1}},\"__cancelled\":false}"; }
+ok "the static job runs on a pull request, where dedupe is skipped" test "$(static_runs '{}')" = True
+ok "the static job runs on a push whose dedupe said skip=false" test "$(static_runs '{"skip":"false"}')" = True
+ok "the static job is skipped on a push whose merge group already passed" test "$(static_runs '{"skip":"true"}')" = False
+ok "no shard step runs the parts or changelog checks" lacks '--check-parts|changelog\.sh check' "$(job shard)"
+SYNTAX_STEP="$(step_with 'name: Shell syntax on the macOS shell')"
+ok "macOS part 1 runs the syntax check with its own bash" has "if: runner.os == 'macOS' && matrix.part == 1" "$SYNTAX_STEP"
+ok "that step runs bash -n over the scripts" has 'bash -n' "$SYNTAX_STEP"
 ok "the Tests step runs only its part" has 'run-all\.sh --part "\$PART"' "$(step_with 'name: Tests')"
 ok "the Linux Tests step runs only its part" has 'setsid -w \./tests/run-all\.sh --part "\$PART" </dev/null' "$(step_with 'name: Tests without a terminal')"
 ok "PART is the matrix part over the part count (Tests)" has 'PART: \$\{\{ matrix\.part \}\}/\$\{\{ matrix\.parts \}\}' "$(step_with 'name: Tests')"
@@ -189,6 +196,13 @@ ok "test (<os>) runs on a hosted Ubuntu runner" has '^    runs-on: ubuntu-latest
 ok "test (<os>) reads the result of the shard and static jobs" has "SHARDS: \\$\\{\\{ needs\\.shard\\.result == 'success' && needs\\.static\\.result == 'success' && 'success' \\|\\| 'failure' \\}\\}" "$AGG"
 AGG_RUN="$(awk '/^        run: [|]$/ { on = 1; next } on && !/^          / { exit } on { sub(/^          /, ""); print }' <<< "$AGG")"
 agg_exit() { SHARDS="$1" bash -c "$AGG_RUN" > /dev/null 2>&1; echo $?; }
+SHARDS_EXPR="$(expr_of "$(grep 'SHARDS: ' <<< "$AGG")")"
+combined() { evaluate "$SHARDS_EXPR" "{\"needs\":{\"shard\":{\"result\":\"$1\"},\"static\":{\"result\":\"$2\"}}}"; }
+ok "the aggregator reads success when static and the shards succeeded" test "$(combined success success)" = success
+for bad in failure cancelled skipped; do
+  ok "the aggregator reads failure when static is $bad and every shard passed" test "$(combined success $bad)" = failure
+  ok "the aggregator reads failure when the shards are $bad and static passed" test "$(combined $bad success)" = failure
+done
 ok "test (<os>) has a script to run" test -n "$AGG_RUN"
 ok "test (<os>) passes when every shard job succeeded" test "$(agg_exit success)" = 0
 for result in failure cancelled skipped ""; do
