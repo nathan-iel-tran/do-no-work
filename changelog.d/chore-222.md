@@ -1,0 +1,1 @@
+This repo's `review.yml` skips `claude-review` on a title or body edit and still re-runs it when the PR is retargeted (`github.event.changes.base`): about 30% of runs (roughly 112 a week fleet-wide) re-reviewed an unchanged head. The example caller for other repos is unchanged.

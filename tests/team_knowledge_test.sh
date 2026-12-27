@@ -324,10 +324,13 @@ gh issue create -R o/app -t x -F @SCRATCH@/body.md
 gh issue comment -R o/app 12 --body-file @NOTES@/c.md
 gh issue comment -R o/app 12 --body-file=@STAGE@
 gh issue edit -R o/app 12 --add-label ready --remove-label question
-gh search issues --state open --label ready --owner o --json repository,number,title --limit 100
+gh search issues --state open --label ready -R o/app --json repository,number,title --limit 100
+gh search issues --repo o/app widget
+gh issue edit --repo o/app 12 --add-label ready
+gh issue edit -R O/App 12 --add-label ready
 gh pr view -R o/app 5 --json state
 gh pr list -R o/app --state open
-gh search code --owner o 'repo:o/app widget' --json path,repository
+gh search code -R o/app widget --json path,repository
 gh api repos/o/app/contents/README.md -H 'Accept: application/vnd.github.raw'
 gh api repos/o/app/contents/docs/a.md --jq .content
 gh api 'repos/o/app/git/trees/main?recursive=1' --jq '.tree[].path'
@@ -458,6 +461,59 @@ gh issue create -R o/app --body-file
 gh issue create -R o/app --recover @SCRATCH@/b.md
 gh issue create -R o/app --web
 gh secret set X
+gh issue create --title x --body-file @SCRATCH@/b.md
+gh issue comment 12 --body-file @NOTES@/c.md
+gh issue edit 12 --add-label ready
+gh search issues --owner o --state open
+gh search code --owner o widget
+gh issue create -R someone/else --title x --body-file @SCRATCH@/b.md
+gh issue comment -R someone/else 12 --body-file @NOTES@/c.md
+gh issue edit -R someone/else 12 --add-label ready
+gh issue edit --repo someone/else 12 --add-label ready
+gh issue edit --repo=someone/else 12 --add-label ready
+gh search issues -R someone/else widget
+gh search code --repo someone/else widget
+gh issue create -R o/engine --title x --body-file @SCRATCH@/b.md
+gh issue comment -R o/engine 12 --body-file @NOTES@/c.md
+gh issue edit -R o/engine 12 --add-label ready
+gh search issues -R o/engine widget
+gh issue edit -R o/app 12 --add-label ready -R someone/else
+gh issue edit -R o/app/extra 12 --add-label ready
+gh issue edit -R app 12 --add-label ready
+gh issue edit -R 12 --add-label ready
+gh issue edit -R
+gh issue edit -R o/app 12 --add-label REVIEWED
+gh issue edit -R o/app 12 --add-label reviewed
+gh issue edit -R o/app 12 --add-label=REVIEWED
+gh issue edit -R o/app 12 --add-label ready,Reviewed
+gh issue edit -R o/app 12 --add-label ready --add-label REVIEWED
+gh issue create -R o/app --label REVIEWED --title x --body-file @SCRATCH@/b.md
+gh issue create -R o/app -l REVIEWED --title x --body-file @SCRATCH@/b.md
+gh search code -R o/app,o/engine secret
+gh search issues --repo o/app,someone/else secret
+gh issue edit -R o/app 12 --add-label '"REVIEWED"'
+gh issue edit -R o/app 12 --add-label 'ready,"Reviewed"'
+gh issue comment -R o/app https://github.com/o/engine/issues/1 --body-file @SCRATCH@/b.md
+gh issue edit -R o/app https://github.com/someone/else/issues/3 --title x
+gh search code -R o/app 'repo:o/engine token'
+gh search issues -R o/app 'org:someone widget'
+gh search issues -R o/app 'USER:someone widget'
+gh issue edit -R o/app --title -b https://github.com/other/x/issues/3
+gh issue comment -R o/app --body -t https://github.com/other/x/issues/3 --body hi
+gh issue comment -R o/app 12 --body 'fixed in https://github.com/o/app/pull/3'
+gh search code token -- -R o/app
+gh search issues -R o/app secret OR is:issue
+gh search code -R o/app secret or language:go
+gh search code -R o/app '(secret' OR token
+gh search issues -R o/app 'a)'
+gh search issues -R o/app 'secret OR is:issue'
+gh issue edit -R o/engine.git 12 --add-label ready
+gh search code -R o/Engine.GIT secret
+gh issue create -R o/app --label=REVIEWED --title x --body-file @SCRATCH@/b.md
+gh search issues secret -- -R o/app
+gh issue edit 12 --add-label x -- -R o/app
+gh search code -R o/app --owner o token
+gh search issues -R o/app --owner=o token
 gh issue
 gh
 git
@@ -508,6 +564,39 @@ run_in "$(bin_in "gh issue list")" "$GUARD"
 check "bash denied: missing lib" denied
 mv "$HOME/.local/bin/team-lib.sh.off" "$HOME/.local/bin/team-lib.sh"
 check "bash guard reason names the command head" has "$(run_in "$(bin_in "tee x")" "$GUARD"; printf '%s' "$OUT")" "tee"
+
+echo "-- bash guard: target repo"
+write_cfg "$(jq -c '. + {deny_repos: ["o/secrets", "x/*"], allow_repos: ["o/*", "x/*"]}' <<<"$BASE")"
+git init -q "$TEAM_CONFIG_DIR"
+git -C "$TEAM_CONFIG_DIR" remote add origin https://github.com/o/private-cfg.git
+for verb in "issue create --title t" "issue comment 12 --body t" "issue edit 12 --title t" "search issues widget" "search code widget"; do
+  run_in "$(bin_in "gh $verb -R o/secrets")" "$GUARD"
+  check "repo guard: deny_repos entry denied: gh $verb" denied
+  run_in "$(bin_in "gh $verb -R x/anything")" "$GUARD"
+  check "repo guard: deny_repos wildcard denied: gh $verb" denied
+  run_in "$(bin_in "gh $verb -R o/private-cfg")" "$GUARD"
+  check "repo guard: private config repo denied: gh $verb" denied
+  run_in "$(bin_in "gh $verb -R O/Private-Cfg")" "$GUARD"
+  check "repo guard: private config repo denied in other case: gh $verb" denied
+  run_in "$(bin_in "gh $verb -R o/engine")" "$GUARD"
+  check "repo guard: engine repo denied: gh $verb" denied
+  run_in "$(bin_in "gh $verb -R elsewhere/app")" "$GUARD"
+  check "repo guard: repo outside allow_repos denied: gh $verb" denied
+  run_in "$(bin_in "gh $verb")" "$GUARD"
+  check "repo guard: missing -R denied: gh $verb" denied
+  run_in "$(bin_in "gh $verb -R o/app")" "$GUARD"
+  check "repo guard: allowed repo passes: gh $verb" silent_ok
+done
+run_in "$(bin_in "gh issue edit -R o/app 12 --add-label REVIEWED")" "$GUARD"
+check "repo guard: REVIEWED denial names the label" has "$OUT" "REVIEWED"
+run_in "$(bin_in "gh issue create")" "$GUARD"
+check "repo guard: missing -R reason says -R" has "$OUT" "-R"
+run_in "$(bin_in "gh issue edit -R o/secrets 12")" "$GUARD"
+check "repo guard: denial names the repo" has "$OUT" "o/secrets"
+run_in "$(bin_in "gh issue view -R o/secrets 12")" "$GUARD"
+check "repo guard: reads of other verbs are unchanged" silent_ok
+rm -rf "$TEAM_CONFIG_DIR/.git"
+write_cfg "$BASE"
 
 echo "-- after-write hook"
 ain() { jq -nc --arg t "${3-Edit}" --arg p "$1" --arg a "${2-chief}" \

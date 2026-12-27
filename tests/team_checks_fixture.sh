@@ -119,13 +119,19 @@ case "${pos[0]:-}" in
         ;;
       repos/*/rules/branches/*)
         pk2="$(fk "$(printf '%s' "$path" | sed -E 's#^repos/([^/]+/[^/]+)/.*#\1#')")"
-        [ ! -f "$G/protection/$pk2.rules_fail" ] || die "gh: HTTP 500"
+        if [ -f "$G/protection/$pk2.rules_fail" ]; then
+          rules_msg="$(cat "$G/protection/$pk2.rules_fail")"
+          die "gh: ${rules_msg:-HTTP 500}"
+        fi
         if [ -f "$G/protection/$pk2.rules" ]; then cat "$G/protection/$pk2.rules"; else echo '[{"type":"deletion"},{"type":"non_fast_forward"},{"type":"pull_request"}]'; fi
         ;;
       repos/*/branches/*/protection)
         pk2="$(fk "$(printf '%s' "$path" | sed -E 's#^repos/([^/]+/[^/]+)/.*#\1#')")"
         printf '%s\n' "$path" >>"$G/protection/classic.calls"
-        [ ! -f "$G/protection/$pk2.classic_fail" ] || die "gh: Resource not accessible by personal access token (HTTP 403)"
+        if [ -f "$G/protection/$pk2.classic_fail" ]; then
+          classic_msg="$(cat "$G/protection/$pk2.classic_fail")"
+          die "gh: ${classic_msg:-Resource not accessible by personal access token (HTTP 403)}"
+        fi
         if [ -f "$G/protection/$pk2.classic" ]; then cat "$G/protection/$pk2.classic"; else die "gh: Branch not protected (HTTP 404)"; fi
         ;;
       repos/*/contents/.github/workflows/review.yml) echo 'uses: claude-review.yml' ;;
@@ -191,10 +197,21 @@ exit "${FAKE_CLAUDE_EXIT:-0}"
 EOF
 }
 
+fx_chain_exit_trap() {
+  local add="$1" prev
+  prev="$(trap -p EXIT)"
+  if [ -n "$prev" ]; then
+    eval "set -- $prev"
+    prev="$3"
+  fi
+  # shellcheck disable=SC2064 # the trap text is built now on purpose: it carries the earlier trap and a fixed path
+  trap "${prev:+$prev$'\n'}$add" EXIT
+}
+
 fx_init() {
   export FAKE_GH_LIB="$REPO/tests/team_fake_gh_repo.sh"
   TMP="$(mktemp -d)"
-  trap 'rm -rf "$TMP"' EXIT
+  fx_chain_exit_trap "rm -rf '$TMP'"
   FAKEBIN="$TMP/fakebin"
   ORIG_PATH="$PATH"
   mkdir -p "$FAKEBIN"

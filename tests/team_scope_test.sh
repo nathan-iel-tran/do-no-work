@@ -107,6 +107,7 @@ world() {
   git init -q -b main "$TEAM_CONFIG_DIR"
   git -C "$TEAM_CONFIG_DIR" add -A
   git -C "$TEAM_CONFIG_DIR" commit -q -m seed
+  git -C "$TEAM_CONFIG_DIR" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
   jq -sc '.' <(topic o/app false) <(topic o/old true) <(topic o/secrets false) <(topic o/engine false) >"$W/repos-o.json"
   jq -sc '.' <(topic p/api false) >"$W/repos-p.json"
   jq -sc '.' <(issue o/app 1) <(issue o/other 2) <(issue o/old 3) <(issue o/secrets 4) <(issue o/engine 5) >"$W/issues-o-ready.json"

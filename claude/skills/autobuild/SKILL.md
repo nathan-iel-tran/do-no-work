@@ -117,8 +117,9 @@ self-contained and include:
      paste `$ <command>`, its full output and `(exit N)`; the summary claims only what that output shows,
      and notes counts that differ under root (CI runs as root). Resolve tool paths first
      (`~/go/bin` for golangci-lint). The CI reviewer blocks on any mismatch (the-factory #197, 7 Dec 2026).
-  7. Wait for CI in the background: `ci-wait <PR>` with `run_in_background`, or `CI_WAIT_TIMEOUT=570 ci-wait <PR>`
-     in the foreground (a foreground Bash call is capped at 10 minutes). Fix and push until every required
+  7. Wait for CI in the background: `ci-wait <PR>` with `run_in_background`, or `CI_WAIT_TIMEOUT=270 ci-wait <PR>`
+     in the foreground with a Bash timeout of 300000, calling it again on `timed out` (a foreground Bash call
+     is capped at 10 minutes and a subagent's prompt cache expires after 5). Fix and push until every required
      check is green. Merge origin/main in when main moves.
   8. Never rm, push main, merge or label. Don't hit live or external services. A read-only run
      against a *copy* of real state is fine and makes the best Proof.
