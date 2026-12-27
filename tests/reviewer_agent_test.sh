@@ -10,6 +10,7 @@ check() {
   if "$@"; then echo "ok   $name"; else echo "FAIL $name"; fail=1; fi
 }
 
+not() { ! "$@"; }
 front() { awk 'NR==1 { if ($0 != "---") exit; next } $0 == "---" { exit } { print }' "$CARD"; }
 section() { awk -v h="$1" '$0 == h { on = 1; next } /^## / { on = 0 } on' "$CARD"; }
 has_line() { grep -qxF -- "$1" "$CARD"; }
