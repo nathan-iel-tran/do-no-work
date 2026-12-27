@@ -328,8 +328,6 @@ gh search issues --state open --label ready -R o/app --json repository,number,ti
 gh search issues --repo o/app widget
 gh issue edit --repo o/app 12 --add-label ready
 gh issue edit -R O/App 12 --add-label ready
-gh issue comment -R o/app 12 --body 'fixed in https://github.com/o/app/pull/3'
-gh issue create -R o/app --title 'see https://github.com/o/app/issues/1' --body-file @SCRATCH@/b.md
 gh pr view -R o/app 5 --json state
 gh pr list -R o/app --state open
 gh search code -R o/app widget --json path,repository
@@ -500,6 +498,9 @@ gh issue edit -R o/app https://github.com/someone/else/issues/3 --title x
 gh search code -R o/app 'repo:o/engine token'
 gh search issues -R o/app 'org:someone widget'
 gh search issues -R o/app 'USER:someone widget'
+gh issue edit -R o/app --title -b https://github.com/other/x/issues/3
+gh issue comment -R o/app --body -t https://github.com/other/x/issues/3 --body hi
+gh issue comment -R o/app 12 --body 'fixed in https://github.com/o/app/pull/3'
 gh search code token -- -R o/app
 gh search issues secret -- -R o/app
 gh issue edit 12 --add-label x -- -R o/app

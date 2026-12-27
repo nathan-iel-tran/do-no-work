@@ -2249,20 +2249,15 @@ _team_bash_gh_label() {
 }
 
 _team_bash_gh_words() {
-  local pair="$1" i w lower prev=""
+  local pair="$1" i w lower
   for ((i = 3; i < ${#TB_WORDS[@]}; i++)); do
     w="${TB_WORDS[$i]}"
     lower="$(printf '%s' "$w" | tr '[:upper:]' '[:lower:]')"
     [ "$w" != -- ] || _team_bash_fail "gh $pair takes no '--': flags after it are read as search words or arguments, so -R would not bind" || return 1
     case "$pair" in
       "issue comment" | "issue edit")
-        case "$prev" in
-          --body | -b | --title | -t) ;;
-          *)
-            case "$lower" in
-              *://* | *github.com*) _team_bash_fail "gh $pair takes an issue number, not '$w': a URL names its own repo and overrides -R" || return 1 ;;
-            esac
-            ;;
+        case "$lower" in
+          *://* | *github.com*) _team_bash_fail "gh $pair takes no URL, '$w': an issue URL names its own repo and overrides -R, so put links in the --body-file" || return 1 ;;
         esac
         ;;
       "search issues" | "search code")
@@ -2272,7 +2267,6 @@ _team_bash_gh_words() {
         esac
         ;;
     esac
-    prev="$w"
   done
 }
 
