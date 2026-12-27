@@ -409,6 +409,23 @@ ok "the test job's if reads no matrix value, so each leg reports under its own n
 ok "the test job's if does not read the event, so no pull request skips a leg" lacks 'github\.event_name' "$(setting if)"
 ok "the test job has no other job-level condition" test "$(job test | grep -c '^    if: ')" = 1
 
+echo "-- which runner gets which drive runtime directory"
+BUILD_RUN="$(run_block "$BUILD_STEP")"
+build_step_run() {
+  rm -rf "$WORKT/drive"
+  mkdir -p "$WORKT/drive/bin"
+  : > "$WORKT/drive/env"
+  : > "$WORKT/drive/setup"
+  printf '#!/bin/bash\necho "$DNW_DRIVE_HOME $DNW_DRIVE_ENGINE $*" > "$SETUP_LOG"\n' > "$WORKT/drive/bin/dnw-drive"
+  chmod +x "$WORKT/drive/bin/dnw-drive"
+  (cd "$WORKT/drive" && RUNNER_ENVIRONMENT="$1" RUNNER_TOOL_CACHE=/tool RUNNER_TEMP=/temp GITHUB_ENV="$WORKT/drive/env" SETUP_LOG="$WORKT/drive/setup" bash -e -c "$BUILD_RUN" > /dev/null 2>&1)
+  echo "$(cat "$WORKT/drive/env"):$(cat "$WORKT/drive/setup")"
+}
+ok "the build step has a script to run" test -n "$BUILD_RUN"
+ok "the Mini (self-hosted) exports its tool cache directory and runs setup there" test "$(build_step_run self-hosted)" = "DNW_DRIVE_HOME=/tool/dnw-drive:/tool/dnw-drive drive setup"
+ok "a hosted runner exports the directory the cache restores and runs setup there" test "$(build_step_run github-hosted)" = "DNW_DRIVE_HOME=/temp/dnw-drive-runtime:/temp/dnw-drive-runtime drive setup"
+ok "the hosted directory is the path the cache step restores" has_fixed "path: \${{ runner.temp }}/dnw-drive-runtime" "$CACHE_STEP"
+
 echo "-- JOBS"
 ok "Ubuntu leaves JOBS to the core count" test "$(jobs_value ubuntu-latest github-hosted)" = ""
 ok "hosted macOS runs 4 suites at once (3 cores)" test "$(jobs_value macos-latest github-hosted)" = "4"
