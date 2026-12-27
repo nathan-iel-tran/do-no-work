@@ -43,11 +43,13 @@ parse_args() {
 
 JQ_SUMMARY='
   def passing: . == "success" or . == "skipped" or . == "neutral";
-  [.statusCheckRollup[]? | {
+  ([.statusCheckRollup[]? | {
     name: (.name // .context),
+    at: (.startedAt // .completedAt // ""),
     done: ((.status == "COMPLETED") or (.state != null and .state != "PENDING" and .state != "EXPECTED")),
     result: ((.conclusion // .state // "pending") | ascii_downcase),
-    run: (([(.detailsUrl // .targetUrl // "") | capture("/runs/(?<id>[0-9]+)").id] | .[0]) // "unknown")}] as $c
+    run: (([(.detailsUrl // .targetUrl // "") | capture("/runs/(?<id>[0-9]+)").id] | .[0]) // "unknown")}]
+    | sort_by(.at) | group_by(.name) | map(last)) as $c
   | [.headRefOid,
      ($c | length),
      ([$c[] | select(.done | not)] | length),
@@ -100,7 +102,7 @@ wait_loop() {
     now=$(date +%s)
     elapsed=$((now - start))
     unsettled "$elapsed" || break
-    [ "$elapsed" -ge "$TIMEOUT" ] && break
+    [ $((elapsed + INTERVAL)) -ge "$TIMEOUT" ] && break
     sleep "$INTERVAL"
   done
 }

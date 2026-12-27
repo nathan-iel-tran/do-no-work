@@ -70,7 +70,7 @@ check "settles after a poll: exit 0" "[ $rc -eq 0 ]"
 check "settles after a poll: prints nothing per poll" "[ \"\$(wc -l < '$TMP/out' | tr -d ' ')\" = 1 ]"
 
 echo "-- timeout"
-reset; put 8 1 "$(pr_json $SHA1 "$run,$run")"
+reset; put 8 1 "$(pr_json $SHA1 "$run,${run/\"test\"/\"build\"}")"
 PR_WAIT_SETTLED_TIMEOUT=0 run_w o/r 8
 check "timeout: exit 1" "[ $rc -eq 1 ]"
 check "timeout: pending count" "[ \"\$(cat '$TMP/out')\" = '8 $SHA1 pending: 2' ]"
@@ -88,6 +88,23 @@ check "several: exit 1 when one is red" "[ $rc -eq 1 ]"
 check "several: one line per PR in order" "[ \"\$(cat '$TMP/out')\" = '10 $SHA1 green
 11 $SHA2 red: lint (run 777)
 12 $SHA1 green' ]"
+
+echo "-- re-run check"
+old_bad='{"name":"test","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-12-27T10:00:00Z","detailsUrl":"https://github.com/o/r/actions/runs/900/job/1"}'
+new_ok='{"name":"test","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-12-27T10:05:00Z","detailsUrl":"https://github.com/o/r/actions/runs/901/job/1"}'
+reset; put 16 1 "$(pr_json $SHA1 "$new_ok,$old_bad")"
+run_w o/r 16
+check "rerun: newer success hides the older failure" "[ $rc -eq 0 ] && [ \"\$(cat '$TMP/out')\" = '16 $SHA1 green' ]"
+new_bad='{"name":"test","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-12-27T10:05:00Z","detailsUrl":"https://github.com/o/r/actions/runs/901/job/1"}'
+old_ok='{"name":"test","status":"COMPLETED","conclusion":"SUCCESS","startedAt":"2026-12-27T10:00:00Z","detailsUrl":"https://github.com/o/r/actions/runs/900/job/1"}'
+reset; put 16 1 "$(pr_json $SHA1 "$old_ok,$new_bad")"
+run_w o/r 16
+check "rerun: a newer failure is red" "[ $rc -eq 1 ] && grep -q 'red: test (run 901)' '$TMP/out'"
+
+echo "-- timeout bounds the whole run"
+reset; put 17 1 "$(pr_json $SHA1 "$run")"
+PR_WAIT_SETTLED_TIMEOUT=10 PR_WAIT_SETTLED_INTERVAL=30 run_w o/r 17
+check "bound: no sleep that would pass the timeout" "[ $rc -eq 1 ] && [ \"\$(cat '$TMP/fake/17.count')\" = 1 ]"
 
 echo "-- failed fetch"
 reset; : > "$TMP/fake/13.fail"
