@@ -21,3 +21,5 @@ The shell syntax check, the `--check-parts` coverage check for every part count 
 #### Scenario: Shards skip the static checks
 - **WHEN** the steps of the shard job are read
 - **THEN** none runs `--check-parts` or `changelog.sh check`, and only a macOS part 1 step runs `bash -n`
+
+These requirements replace, for the pending changes `chore-213-ubuntu-three-parts` (the Ubuntu rows are parts 1 to 3 of 3, and the `--check-parts` argument of every shard is its row's part count) and `fix-62-shard-tests` (each shard runs `--check-parts <n>` before `--part`; `test (<os>)` needs `dedupe` and `shard` and fails unless `shard` succeeded), what they say about those points: the Ubuntu rows are parts 1 to 4 of 4, the coverage check runs once in `static`, and `test (<os>)` needs `dedupe`, `static` and `shard` and fails unless `static` and `shard` both succeeded.
