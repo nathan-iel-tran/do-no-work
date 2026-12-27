@@ -99,6 +99,10 @@ tier_of() {
   n=$(norm "$1")
   hit "/$n" "$FLOOR_DEEP" && { echo veto; return; }
   hit "/$n" "$OWNER_DEEP" && { echo hold; return; }
+  case "$p" in
+    .github/actions/*.yml | .github/actions/*.yaml) ;;
+    .github/actions/*) hit "/$n" "$HOLD_DEEP" && { echo hold; return; } ;;
+  esac
   is_workflow "$p" && { echo auto; return; }
   case "/$n" in /hooks/* | /home/*) echo veto; return ;; esac
   hit "/$n" "$GUARD_DIRS_DEEP" && ! hit "/$n" "$CONTEXT_DEEP" && { echo veto; return; }
@@ -112,17 +116,20 @@ weakening() {
   local f
   while IFS= read -r f; do
     jq -r --arg f "$f" '
-      def trig($l): [["if:", "(^|[^A-Za-z0-9_-])if:", ""], ["continue-on-error", "continue-on-error", ""],
-        ["paths:", "(^|[^A-Za-z0-9_-])paths:", ""], ["paths-ignore:", "paths-ignore:", ""],
-        ["branches:", "(^|[^A-Za-z0-9_-])branches:", ""], ["branches-ignore:", "branches-ignore:", ""],
-        ["types:", "(^|[^A-Za-z0-9_-])types:", ""], ["review gate name", "reviewed|needs-human|review-pass|independent-review", "i"],
+      def k($n): "(^|[^A-Za-z0-9_-])[\"\\x27]?" + $n + "[\"\\x27]?[ \\t]*:";
+      def trig($l): [["if:", k("if"), ""], ["continue-on-error", "continue-on-error", ""],
+        ["paths:", k("paths"), ""], ["paths-ignore:", k("paths-ignore"), ""],
+        ["branches:", k("branches"), ""], ["branches-ignore:", k("branches-ignore"), ""],
+        ["types:", k("types"), ""], ["on:", "^[\"\\x27]?on[\"\\x27]?[ \\t]*:", ""],
+        ["permissions or secrets", "permissions|secrets:|id-token|pull_request_target|write-all", "i"],
+        ["review gate name", "reviewed|needs-human|review-pass|independent-review", "i"],
         ["job name:", "^ {4}name:", ""]] as $t
         | [$t[] | . as $x | select(any($l[]; sub("^[+-]"; "") | test($x[1]; $x[2]))) | $x[0]];
       .[] | select(.filename == $f)
       | if .status == "removed" or .status == "renamed" or (.previous_filename // "") != "" then "file \(.status // "renamed")"
         elif (.patch // "") == "" then "no patch in the files API"
         else (.patch | split("\n") | map(select(test("^[+-]")))) as $l
-          | (trig($l) + (if any($l[]; test("^-  [A-Za-z0-9_-]+:[ \t]*$")) then ["job key removed"] else [] end)) | join(", ")
+          | (trig($l) + (if any($l[]; test("^-  +[\"\\x27]?[A-Za-z0-9_-]+[\"\\x27]?:[ \\t]*(#.*)?$")) then ["job key removed"] else [] end)) | join(", ")
         end | select(. != "") | "veto\tworkflow-weakening \($f) (\(.))"' <<<"$1"
   done < <(jq -r --arg re "$WORKFLOW_RE" '.[] | select([.filename, (.previous_filename // "")] | any(test($re; "i"))) | .filename' <<<"$1")
 }
@@ -208,7 +215,7 @@ has_queue() {
 pass_time() {
   local out
   out=$(gh_q api --paginate "repos/$REPO/commits/$1/statuses") || die "cannot read the statuses of $REPO@$1"
-  jq -s -r '[.[][] | select(.context == "independent-review" and .state == "success") | .created_at] | max // ""' <<<"$out"
+  jq -s -r '[.[][] | select(.context == "independent-review" and .state == "success" and .creator.type == "User") | .created_at] | max // ""' <<<"$out"
 }
 
 approvers() {
@@ -233,7 +240,9 @@ card_state() {
           | {id, t: .created_at, d: kv(.body; "Decision"), c: kv(.body; "Card"), h: kv(.body; "Head")}] as $r
       | ([$r[] | select(.d == "go" and .c == $id and .t > ($card | eff)) | .t] | max) as $go
       | ([$r[] | select((.d == "no" or .d == "veto") and .c == $id and .t > ($go // ($card | eff)))] | first) as $veto
-      | {card: true, id: $id, go: ($go != null and $veto == null), vetoed: ($veto != null), veto_id: ($veto.id // ""),
+      | ([$c[] | select((.body | startswith($marker)) and .id != $card.id) | (.id | tostring)] | . as $old
+          | [$r[] | select((.d == "no" or .d == "veto") and (.c | IN($old[])))] | first) as $pv
+      | {card: true, id: $id, go: ($go != null and $veto == null), vetoed: ($veto != null or ($go == null and $pv != null)), veto_id: ($veto.id // $pv.id // ""),
          yes: ($pass != "" and any($r[]; .d == "yes" and .h == $sha and .t > $pass)),
          files: (kv($card.body; "Files") | split(",") | map(sub("^\\s+"; "") | sub("\\s+$"; "")) | map(select(. != "")))}
       end' <<<"$1"
@@ -359,7 +368,7 @@ hold	$listed files listed of $expected changed, so owner-only paths cannot be ru
       [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }
       echo "review: verdict PASS on $sha"
       if [ "$(lower "$REPO")" = "$DNW_REPO" ] && [ "$nh" = 1 ]; then
-        cmds="review-pass $REPO $PR $sha $(printf '%q' "$verdict")"
+        cmds="review-pass $REPO $PR $sha $(printf '%q' "$verdict") <reviewer-agent-id>"
       fi
       printf '%s\n' "$labels" | grep -qx reviewed || cmds="$cmds${cmds:+
 }gh pr edit $PR -R $REPO --add-label REVIEWED"

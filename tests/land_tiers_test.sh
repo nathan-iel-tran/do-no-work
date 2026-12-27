@@ -72,7 +72,7 @@ reset() {
   echo '{"data":{"repository":{"mergeQueue":null}}}' > "$FAKE_DIR/mq.json"
   files claude/hooks/push-guard.py
 }
-status_at() { jq -n --arg t "$1" '[{context:"independent-review",state:"success",created_at:$t}]' > "$FAKE_DIR/statuses.json"; }
+status_at() { jq -n --arg t "$1" --arg ty "${2:-User}" '[{context:"independent-review",state:"success",created_at:$t,creator:{type:$ty}}]' > "$FAKE_DIR/statuses.json"; }
 comment() {
   jq --argjson id "$1" --arg u "$2" --arg c "$3" --arg up "$4" --arg b "$5" '. + [{id:$id,user:{login:$u},created_at:$c,updated_at:$up,body:$b}]' "$FAKE_DIR/comments.json" > "$FAKE_DIR/c.tmp"
   mv "$FAKE_DIR/c.tmp" "$FAKE_DIR/comments.json"
@@ -106,7 +106,7 @@ tiers veto claude/hooks/autonomy-gate.sh claude/hooks/worktree-guard.sh hooks/pr
   sandbox/profile.sb bin/team-gate-sandbox infra/egress-allowlist.txt src/allow-list.go cfg/allow_list.yml net/firewall.sh pf.conf \
   .github/rulesets/main.json .github/CODEOWNERS .github/settings.yml bin/pr-size deploy/run.sh githooks/pre-push .gitleaks.toml bin/review-pin-bump \
   bin/skills/land/evals/x .claude/skills/land/evals/x drive/skills/land/evals/x.mjs .github/skills/land/evals/run.sh src/skills/land/evals/handler.go
-tiers hold src/auth/token.ts migrations/001.sql alembic/versions/a.py db/migrate/1.rb schema.sql src/vault/x.go .env config/credentials.json \
+tiers hold src/auth/token.ts migrations/001.sql alembic/versions/a.py db/migrate/1.rb schema.sql src/vault/x.go .env .github/actions/x/.env config/credentials.json \
   ci/runner-compose.yml com.x.plist id_rsa tests/.envrc secrets.test.yaml src/lib/auth.ts
 tiers auto bin/team-dispatch bin/team-mechanic bin/team-watch bin/ci-wait claude/commands/deploy.md claude/agents/eng.md claude/skills/other/SKILL.md \
   claude/skills/land/evals/x/case.yaml claude/hooks/team-chief-context.sh claude/hooks/team-context-budget.sh claude/hooks/compact-reinject.sh \
@@ -147,6 +147,16 @@ detect "REVIEWED" $'@@ -5,7 +5,2 @@\n+      - run: gh pr edit --add-label REVIEW
 detect "needs-human" $'@@ -5,7 +5,2 @@\n+      - run: echo needs-human'
 detect "review-pass" $'@@ -5,7 +5,2 @@\n+      - run: review-pass'
 detect "Independent-Review" $'@@ -5,7 +5,2 @@\n-      - run: echo Independent-Review'
+detect "quoted if" $'@@ -1 +1 @@\n+    "if": false'
+detect "single-quoted if" $'@@ -1 +1 @@\n+    \'if\': false'
+detect "spaced if" $'@@ -1 +1 @@\n+    if : false'
+detect "quoted paths" $'@@ -1 +1 @@\n-    "paths": [a]'
+detect "on line" $'@@ -1 +1 @@\n-on: pull_request\n+on: pull_request_target'
+detect "removed 4-space job" $'@@ -1 +1 @@\n-    lint:'
+detect "removed job with comment" $'@@ -1 +1 @@\n-  lint: # x'
+detect "removed quoted job" $'@@ -1 +1 @@\n-  "lint":'
+detect "permissions" $'@@ -1 +1 @@\n+permissions: write-all'
+detect "secrets inherit" $'@@ -1 +1 @@\n+    secrets: inherit'
 detect "no patch" ""
 patch_pr $'@@ -1 +1 @@\n-      - run: make test\n+      - run: make test-all'
 run check o/r 7
@@ -309,6 +319,40 @@ reply 12 "$(at PE-1*H)" go 11
 reply 13 "$(at PE+2*H)" yes 11 owner "$SHA"
 run check o/r 7
 code "hold, yes but no PASS yet: needs review" 3
+verdict
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "hold, verdict and no status: wait" 6
+has "hold prints the review-pass line" "run: review-pass o/r 7 $SHA $tmp/verdict.md <reviewer-agent-id>"
+last "hold wait after the run line" "HOLD-WAIT $URL"
+reset
+files src/auth/token.ts
+card 11 "$(at PE-2*H)" 'src/auth/*'
+reply 12 "$(at PE-1*H)" go 11
+status_at "$P" Bot
+LAND_NOW=$((PE + 13 * H)); run check o/r 7
+code "a status posted by a bot is not review evidence" 3
+
+reset
+card 11 "$(at PE-2*H)" 'claude/*'
+reply 12 "$(at PE-1*H)" go 11
+status_at "$P"
+LAND_NOW=$((PE + 3 * H)); run check o/r 7
+code "card glob: * crosses /" 5
+reset
+card 11 "$(at PE-2*H)" 'claude/hooks/*'
+reply 12 "$(at PE-1*H)" no 11
+run check o/r 7
+lastis "owner no with no go: refused" "REFUSED: vetoed by owner reply 12"
+reset
+jq -n '[{filename:"docs/a.md"}]' > "$FAKE_DIR/files.json"; view '["REVIEWED"]'
+card 11 "$(at PE-3*H)" 'docs/*'
+reply 12 "$(at PE-2*H)" veto 11
+card 14 "$(at PE-1*H)" 'docs/*'
+run check o/r 7
+lastis "a newer card does not undo an owner veto" "REFUSED: vetoed by owner reply 12"
+reply 15 "$(at PE-30)" go 14
+run check o/r 7
+code "an owner go on the newer card clears it" 0
 
 reset
 jq -n '[{filename:"docs/a.md"}]' > "$FAKE_DIR/files.json"; view '["REVIEWED"]'

@@ -38,7 +38,7 @@ The last line decides:
   card's comment id. A card is needed when the tier is veto or hold, or the PR changes more than 3
   files. The reasons say what is missing: no card, no go (an edited card or reply voids it), or
   files outside the card's `Files`. Post the card if you are the author, report the link and the
-  reasons, and do not review, label or merge. Never write an owner reply yourself.
+  reasons, and do not review, label or merge. Write an owner reply only from the owner's own words, never a go of your own.
 - `VETO-WAIT <h>h <url>` (exit 5, the line before it is `veto: ready at <time>`): stop. The PR is
   go'd and passed review; the owner has 12 hours from the review PASS to veto. Report the ready
   time and run the check again then.
@@ -57,12 +57,12 @@ skill itself (not its `evals/`), `review-pass`, `bin/review-*`, review-policy fi
 sandbox and allowlist-named files, `bin/team-lib.sh`, `bin/repo-bootstrap`, `bin/dnw-apply`,
 `bin/callrec`, `bin/team-security`, ruleset and CODEOWNERS files, the policy's `human_floor`, a
 team-mechanic branch, and a workflow or local action whose patch weakens a check (`if:`,
-`continue-on-error`, triggers and filters, a removed job, a renamed job, any mention of the review
+`continue-on-error`, triggers (`on:`) and filters, permissions and secrets, a removed job key, a renamed job, any mention of the review
 label, `needs-human`, `review-pass` or `independent-review`, a removed or renamed file, or no
 patch). Everything else is tier auto, workflows included.
 
 A veto or hold PR never counts the CI-applied `REVIEWED` label; its review evidence is the
-`independent-review` status on the head (posted by `review-pass`) or a full `--verdict`. An auto PR
+`independent-review` status on the head (posted by `review-pass`, creator a user, not a workflow token) or a full `--verdict`. An auto PR
 that changes a workflow or local action file does not count that label either.
 
 ## 2. Fresh reviewer on the head (only on NEEDS-REVIEW)
