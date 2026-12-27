@@ -72,7 +72,7 @@ $1 ~ /^[A-Za-z0-9_.+-]+$/ && NF == 3 && $2 ~ /^(pass|FAIL|skip|covered)$/ && $3 
 /[0-9]+ (passed|failed|errors?)/ && / in [0-9.]+s/ {
   sum = 1; so = grab($0, "passed"); sf = grab($0, "failed") + grab($0, "errors?")
 }
-$1 == "ℹ" && NF == 3 && $3 ~ /^[0-9]+$/ && ($2 == "pass" || $2 == "fail") {
+($1 == "ℹ" || $1 == "#") && NF == 3 && $3 ~ /^[0-9]+$/ && ($2 == "pass" || $2 == "fail") {
   node = 1
   if ($2 == "pass") no += $3; else nf += $3
 }
