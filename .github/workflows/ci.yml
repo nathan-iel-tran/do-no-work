@@ -124,7 +124,7 @@ jobs:
           fi
         env:
           PART: ${{ matrix.part }}/${{ matrix.parts }}
-          JOBS: ${{ runner.environment == 'self-hosted' && '5' || matrix.os == 'macos-latest' && '4' || '' }}
+          JOBS: ${{ runner.environment == 'self-hosted' && '8' || matrix.os == 'macos-latest' && '4' || '' }}
           SUITES: ${{ steps.scope.outputs.suites }}
       - name: Tests without a terminal
         if: runner.os == 'Linux'

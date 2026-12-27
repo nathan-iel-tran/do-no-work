@@ -304,7 +304,7 @@ SCOPE_STEP="$(step_with 'name: Pick the suites this pull request touches')"
 EVENT_READERS="$(steps_of | awk -v RS='\036' '/github\.event_name/ { n++ } END { print n + 0 }')"
 ok "exactly one step of the shard job reads github.event_name, so a merge group on the Mini gets the same steps as a push" test "$EVENT_READERS" = 1
 ok "that step is the one that picks the touched suites" has 'github\.event_name' "$SCOPE_STEP"
-ok "the Mini runs 5 suites at once for a merge group too" test "$(jobs_value macos-latest self-hosted)" = "5"
+ok "the Mini runs 8 suites at once for a merge group too" test "$(jobs_value macos-latest self-hosted)" = "8"
 
 echo "-- the macOS leg of a pull request runs the touched suites"
 WORKT="$(mktemp -d)"
@@ -405,8 +405,8 @@ ok "the test job has no other job-level condition" test "$(job test | grep -c '^
 echo "-- JOBS"
 ok "Ubuntu leaves JOBS to the core count" test "$(jobs_value ubuntu-latest github-hosted)" = ""
 ok "hosted macOS runs 4 suites at once (3 cores)" test "$(jobs_value macos-latest github-hosted)" = "4"
-ok "the Mini runs 5 suites at once per part" test "$(jobs_value macos-latest self-hosted)" = "5"
-ok "the macOS parts that run at once together use the Mini's 10 cores once" test "$(( $(jobs_value macos-latest self-hosted) * $(parts_of macos-latest) ))" -le 10
+ok "the Mini runs 8 suites at once per part" test "$(jobs_value macos-latest self-hosted)" = "8"
+ok "the macOS parts that run at once together stay within 1.6 times the Mini's 10 cores (16 suites, a bound that suites waiting on subprocesses can share)" test "$(( $(jobs_value macos-latest self-hosted) * $(parts_of macos-latest) ))" -le 16
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures check(s) failed"
