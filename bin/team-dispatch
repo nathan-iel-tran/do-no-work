@@ -1919,9 +1919,9 @@ eng_app_token() {
   case "$key" in *"PRIVATE KEY-----"*) ;; *) app_refuse "${prefix}eng_app_key_command did not print a private key"; return 1 ;; esac
   team_app_token "$repo" "$id" "$key" "$SCRATCH" "$want" || rc=$?
   key=""
-  [ "$rc" -eq 0 ] || { app_refuse "cannot get the engineer GitHub App token: $TEAM_APP_WHY"; return 1; }
+  [ "$rc" -eq 0 ] || { TEAM_APP_TOKEN=""; app_refuse "cannot get the engineer GitHub App token: $TEAM_APP_WHY"; return 1; }
   [ -z "$want" ] || { name="$TEAM_APP_GIT_NAME"; email="$TEAM_APP_GIT_EMAIL"; }
-  _team_identity_ok "$name" "$email" || { app_refuse "cannot resolve the engineer git identity: the name or email is empty or has a control character, angle bracket or stray space"; return 1; }
+  _team_identity_ok "$name" "$email" || { TEAM_APP_TOKEN=""; app_refuse "cannot resolve the engineer git identity: the name or email is empty or has a control character, angle bracket or stray space"; return 1; }
   ENG_TOKEN="$TEAM_APP_TOKEN"
   ENG_GIT_NAME="$name" ENG_GIT_EMAIL="$email"
   TEAM_APP_TOKEN=""

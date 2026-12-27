@@ -59,6 +59,7 @@ check "no file in the scratch directory held the key while the requests ran" eq 
 
 echo "-- the engineer commits as the App's bot"
 fx_new_env
+fx_cfg '. + {eng_env: ["FAKE*", "GIT_*"]}'
 export FAKE_ENGINEER_CMD='printf x >note.txt; git add note.txt; git commit -q -m plain >"$FAKE/commit.out" 2>&1; echo "$?" >"$FAKE/commit.rc"; git log -1 --format="%an|%ae|%cn|%ce" >"$FAKE/commit.who"'
 fx_run
 unset FAKE_ENGINEER_CMD
@@ -77,7 +78,7 @@ export FAKE_ENGINEER_CMD='printf x >note.txt; git add note.txt; git commit -q -m
 fx_run
 unset FAKE_ENGINEER_CMD
 check "override: author and committer are the configured identity" eq "$(cat "$FAKE/commit.who")" "Team Bot|bot@example.com|Team Bot|bot@example.com"
-check "override: the bot was not looked up" eq "$(fake_app_requests | grep -c 'api.github.com/app$\|/users/')" 0
+check "override: the bot was not looked up" eq "$(fake_app_requests | grep -cE 'api.github.com/app$|/users/')" 0
 
 echo "-- no identity: the run is refused before launch"
 fx_new_env
