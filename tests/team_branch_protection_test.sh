@@ -36,7 +36,7 @@ fx_new_env
 fx_run
 check "the engineer started" eq "$(nclaude)" 1
 check "the run did not fail" bash -c '[ "$1" != failed ]' _ "$(rec $KEY '.status')"
-check "the dispatcher read the rules of the default branch" eq "$(api_calls 'rules/branches/main')" 1
+check "the dispatcher read the rules of the default branch at preflight and again at launch" eq "$(api_calls 'rules/branches/main')" 2
 check "complete rulesets need no classic call" eq "$(api_calls 'branches/main/protection')" 0
 
 echo "-- an unprotected default branch is refused before any engineer starts"
@@ -50,7 +50,7 @@ check "the reason names the missing protections" has "$(rec $KEY '.reason')" 'di
 check "the reason says what to add" has "$(rec $KEY '.reason')" 'ruleset or branch protection'
 check "the issue needs a human" has "$(labels_of)" needs-human
 check "the comment carries the reason" has "$(comments)" 'is not protected'
-check "the classic API was asked too" eq "$(api_calls 'branches/main/protection')" 1
+check "the classic API was asked at preflight and at launch" eq "$(api_calls 'branches/main/protection')" 2
 check "no worktree was created" test ! -d "$(wt1)"
 
 echo "-- rulesets that miss one protection name only that one"
