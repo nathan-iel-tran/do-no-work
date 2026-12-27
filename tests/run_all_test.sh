@@ -282,7 +282,7 @@ case "$(seen quiet)" in "$T/mk-tmp/tmp."*) ok "mktemp -q -d lands under TMPDIR" 
 
 run_mk -u TMPDIR DNW_FORCE_MKTEMP_SHIM=1
 case "$(seen bare)" in /tmp/tmp.*) ok "with TMPDIR unset the shim falls back to /tmp" ;; *) bad "unset TMPDIR gave: $(seen bare) (rc=$RUN_RC)" ;; esac
-rm -rf "$(seen bare)"
+rm -rf "$(seen bare)" "$(seen quiet)"
 
 if [ "$(uname -s)" != Darwin ]; then
   run_mk TMPDIR="$T/mk-tmp"
