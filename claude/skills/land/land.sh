@@ -241,12 +241,15 @@ cmd_check() {
   fi
   [ -z "$reasons" ] || { echo "REFUSED: $reasons"; exit 1; }
 
-  local cmds="" nh=0
+  local cmds="" nh=0 wf=0 f
   printf '%s\n' "$labels" | grep -qx needs-human && nh=1
-  if [ "$nh" = 0 ] && printf '%s\n' "$labels" | grep -qx reviewed && ci_reviewed; then
+  while IFS= read -r f; do
+    [ -n "$f" ] && [ "$(class_of "$f")" = plain-workflow ] && wf=1
+  done <<<"$files"
+  if [ "$wf" = 0 ] && [ "$nh" = 0 ] && printf '%s\n' "$labels" | grep -qx reviewed && ci_reviewed; then
     echo "review: CI applied REVIEWED"
   else
-    [ -n "$verdict" ] || { echo "review: needs-human or no CI REVIEWED; spawn a fresh reviewer on $sha and pass --verdict <file>"; echo "NEEDS-REVIEW $sha"; exit 3; }
+    [ -n "$verdict" ] || { echo "review: needs-human, a workflow edit or no CI REVIEWED; spawn a fresh reviewer on $sha and pass --verdict <file>"; echo "NEEDS-REVIEW $sha"; exit 3; }
     local vr
     vr=$(verdict_reason "$verdict" "$sha")
     [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }

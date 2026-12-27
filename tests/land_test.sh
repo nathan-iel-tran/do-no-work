@@ -340,7 +340,7 @@ done <<'TABLE'
 4 hooks/pre-push
 4 .hooks/x
 4 settings.json
-0 .github/workflows/x.yml
+3 .github/workflows/x.yml
 4 sandbox/x
 4 pkg/claude/hooks/x
 4 src/app.sh
@@ -792,7 +792,7 @@ code "an installed bin script with a test name and no land_allow: owner merge" 4
 reset
 files '[{"filename":".github/workflows/ci.yml"},{"filename":"docs/a.md"}]'
 run check o/r 7
-code "a plain workflow edit: ready" 0
+code "a plain workflow edit: CI REVIEWED is not trusted, needs a reviewer" 3
 files '[{"filename":".github/actions/setup/action.yml"}]'
 echo '{"land_allow":[".github/**"]}' > "$FAKE_DIR/policy-main.json"
 run check o/r 7
@@ -827,7 +827,7 @@ run check o/r 7
 code "the same source file without the test name: owner merge" 4
 files '[{"filename":".github/workflows/unit_test.yml"}]'
 run check o/r 7
-code "a plain workflow with a test name: ready" 0
+code "a plain workflow with a test name: needs a reviewer" 3
 files '[{"filename":".github/actions/test/action.yml"}]'
 run check o/r 7
 code "a local action under a test directory: owner merge" 4
@@ -866,8 +866,18 @@ split build-config "named lockfiles in an installed tree" drive/package-lock.jso
 
 pr_files .github/workflows/actionlint.yml
 run check o/r 7
-code "the-factory #208 (actionlint.yml): ready" 0
-last "the-factory #208 last line" "READY $SHA"
+code "the-factory #208 (actionlint.yml): bot REVIEWED alone needs a reviewer" 3
+last "the-factory #208 last line" "NEEDS-REVIEW $SHA"
+verdict "$SHA" PASS
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "the-factory #208 with a full PASS on the head: ready" 0
+last "the-factory #208 verdict last line" "READY $SHA"
+verdict "$SHA" PASS "Review scope: delta since $OLD"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "the-factory #208 with a delta verdict: refused" 1
+pr_files Cargo.toml .github/workflows/ci.yml
+run check o/r 7
+code "build config beside a workflow: bot REVIEWED not trusted" 3
 pr_files .github/workflows/auto-fix-gate.yml bin/pr-checks-gate.sh
 run check o/r 7
 code "the-factory #232 (auto-fix-gate.yml, pr-checks-gate.sh): owner merge" 4

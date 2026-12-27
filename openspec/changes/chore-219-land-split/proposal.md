@@ -6,4 +6,5 @@
 - `land.sh check` and `classify` add the classes `plain-workflow` (a file directly in `.github/workflows/` that is not a gate workflow, not sensitive) and `build-config` (manifests and lockfiles). Both land.
 - A workflow whose name contains `gate`, `guard`, `review`, `merge`, `queue`, `fork` or `required` is class guard. `.github/actions/`, `action.yml` and workflows in a subdirectory stay class workflow (owner merge). A sensitive name (token, secret, runner setup) still beats plain-workflow and build-config.
 - `claude/skills/land/evals/` lands as class test; the rest of `claude/skills/land/` (`land.sh`, `SKILL.md`) stays guard.
-- `.github/review-policy.json` does not exist in this repo, so there is no `owner_only` list to update; the built-in lists carry the split.
+- A PR that changes a plain workflow never takes the CI-applied `REVIEWED` label as the review: a workflow on the PR runs with the same actor that applies the label, so `check` answers `NEEDS-REVIEW` until a full-scope verdict on the head is passed.
+- This repo's `.github/review-policy.json` has no `owner_only` list, so there is nothing to update there; the built-in lists carry the split.

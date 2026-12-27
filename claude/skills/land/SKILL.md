@@ -43,7 +43,7 @@ The last line decides:
   build workflows), build config and lockfiles (`Cargo.toml`, `Cargo.lock`, `package.json`,
   `go.mod` and the like) and the land skill's own `evals/` land under the grant. A workflow whose
   name says it is a gate (`gate`, `guard`, `review`, `merge`, `queue`, `fork`, `required`) is
-  merge-gate code and stays an owner merge. Report the link and "owner merge". Do not review, label or merge it.
+  merge-gate code and stays an owner merge. A PR that edits a plain workflow never counts the CI-applied `REVIEWED` label (a workflow on the PR can apply it): it answers `NEEDS-REVIEW` and needs the fresh full-diff verdict. Report the link and "owner merge". Do not review, label or merge it.
 - `NEEDS-REVIEW <sha>` (exit 3): go to step 2.
 - `READY <sha>` (exit 0): go to step 3.
 - Exit 2 is a usage or `gh` error: report it.
