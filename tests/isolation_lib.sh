@@ -5,13 +5,15 @@ ISO_FAIL=0
 ISO_NPM_CACHE="${npm_config_cache:-$HOME/.npm}"
 
 iso_run_one() {
-  local f="$1" s home path rc=0
+  local f="$1" s home path rc=0 t0
   s=$(basename "$f" _test.sh)
   home="$ISO_TMP/$s-home"
   mkdir -p "$home"
   case "$f" in /*) path="$f" ;; *) path="$REPO/$f" ;; esac
+  t0=$(date +%s)
   (cd "$REPO" && env -u CLAUDE_GUARD_LOG HOME="$home" npm_config_cache="$ISO_NPM_CACHE" bash "$path" </dev/null >"$ISO_TMP/$s.out" 2>&1) || rc=$?
   echo "$rc" >"$ISO_TMP/$s.rc"
+  echo $(($(date +%s) - t0)) >"$ISO_TMP/$s.sec"
 }
 
 iso_report() {
@@ -19,6 +21,7 @@ iso_report() {
   s=$(basename "$f" _test.sh)
   home="$ISO_TMP/$s-home"
   rc=$(cat "$ISO_TMP/$s.rc")
+  echo "time $s $(cat "$ISO_TMP/$s.sec")s"
   if [ "$rc" = 0 ]; then echo "ok   $s passes under a fresh HOME"; else echo "FAIL $s passes under a fresh HOME"; ISO_FAIL=1; fi
   if [ ! -e "$home/.claude/guard-log.jsonl" ]; then echo "ok   $s leaves no guard log under a fresh HOME"; else echo "FAIL $s leaves no guard log under a fresh HOME"; ISO_FAIL=1; fi
   if [ "$rc" != 0 ]; then
