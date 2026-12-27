@@ -82,7 +82,7 @@ def security_problems:
     (select(has("knowledge")) | .knowledge | knowledge_problems),
     (select(has("security")) | .security | security_problems),
     (select(has("team_identity")) | .team_identity | identity_problems("team_identity")),
-    (select(has("eng_git_identity")) | .eng_git_identity | identity_problems("eng_git_identity"))
+    (select(has("eng_git_identity") and .eng_git_identity != null) | .eng_git_identity | identity_problems("eng_git_identity"))
   ) end
 '
 
@@ -1575,7 +1575,7 @@ _team_app_bot_identity() {
   _team_app_answered "the App lookup" 200 || { TEAM_APP_WHY="$why: $TEAM_APP_WHY"; return 1; }
   slug="$(printf '%s' "$TEAM_APP_BODY" | jq -er '.slug | select(type == "string")' 2>/dev/null)" || slug=""
   case "$slug" in '' | *[!a-z0-9-]*) TEAM_APP_WHY="$why: the App has no usable slug"; return 1 ;; esac
-  _team_app_call "$TEAM_APP_JWT" "https://api.github.com/users/$slug%5Bbot%5D" || { TEAM_APP_WHY="$why: $TEAM_APP_WHY"; return 1; }
+  _team_app_call "$TEAM_APP_TOKEN" "https://api.github.com/users/$slug%5Bbot%5D" || { TEAM_APP_WHY="$why: $TEAM_APP_WHY"; return 1; }
   _team_app_answered "the bot user lookup" 200 || { TEAM_APP_WHY="$why: $TEAM_APP_WHY"; return 1; }
   botid="$(printf '%s' "$TEAM_APP_BODY" | jq -er '.id | select(type == "number" and . == floor and . > 0) | tostring' 2>/dev/null)" || botid=""
   case "$botid" in '' | *[!0-9]*) TEAM_APP_WHY="$why: the bot user has no id"; return 1 ;; esac

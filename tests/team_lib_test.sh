@@ -297,6 +297,8 @@ reject "team_identity email angle" "$(patch '.team_identity = {name: "B", email:
 
 echo "-- team_config_load: eng_git_identity"
 check "eng_git_identity is unset by default" rc_is 1 team_cfg .eng_git_identity
+load_ok "$(patch '.eng_git_identity = null')"
+check "eng_git_identity null reads as unset" rc_is 1 team_cfg .eng_git_identity
 load_ok "$(patch '.eng_git_identity = {name: "Team Bot", email: "bot@example.com"}')"
 check "eng_git_identity email applies" eq "$(team_cfg .eng_git_identity.email)" "bot@example.com"
 reject "eng_git_identity email missing" "$(patch '.eng_git_identity = {name: "Bot"}')" "eng_git_identity.email is required"
@@ -349,6 +351,7 @@ check "examples/team/chief.md exists" test -s "$REPO/examples/team/chief.md"
 check "examples/team/lessons/README.md exists" test -s "$REPO/examples/team/lessons/README.md"
 check "lesson README documents last_verified" grep -q last_verified "$REPO/examples/team/lessons/README.md"
 check "lesson README documents stale" grep -q 'stale: true' "$REPO/examples/team/lessons/README.md"
+check "example config carries no eng_git_identity object" eq "$(jq -r '.eng_git_identity | type' "$REPO/examples/team/config.json")" null
 check "example config uses placeholder owner only" grep -q example-owner "$REPO/examples/team/config.json"
 mkdir -p "$TMP/ex"
 cp "$REPO/examples/team/config.json" "$TMP/ex/config.json"

@@ -38,8 +38,9 @@ fx_run
 check "the engineer started" eq "$(nclaude)" 1
 check "the installation is looked up for the repo, one token is requested, then the bot is named" eq "$(fake_app_requests)" "$(printf 'GET https://api.github.com/repos/o/app/installation\nPOST https://api.github.com/app/installations/4242/access_tokens\nGET https://api.github.com/app\nGET https://api.github.com/users/fake-eng-app%%5Bbot%%5D')"
 check "the token request names one repo and three permissions, nothing else" eq "$(jq -cS . <<<"$(fake_app_bodies)")" '{"permissions":{"contents":"write","issues":"write","pull_requests":"write"},"repositories":["app"]}'
-check "both requests carried a JWT that verifies against the App's key" eq "$(sort -u "$(app)/jwt-valid.log")" true
-check "that is four JWT-signed requests" eq "$(wc -l <"$(app)/jwt-valid.log" | tr -d ' ')" 4
+check "the App endpoints carried a JWT that verifies against the App's key" eq "$(sort -u "$(app)/jwt-valid.log")" true
+check "that is three JWT-signed requests" eq "$(wc -l <"$(app)/jwt-valid.log" | tr -d ' ')" 3
+check "the bot user lookup carried the installation token, not the JWT" eq "$(cat "$(app)/users-auth.log")" ghs_FakeToken1
 env_text="$(cat "$(claude_file fullenv)")"
 check "GH_TOKEN is the minted token" has "$env_text" 'GH_TOKEN=ghs_FakeToken1'
 check "GITHUB_TOKEN is the minted token" has "$env_text" 'GITHUB_TOKEN=ghs_FakeToken1'
