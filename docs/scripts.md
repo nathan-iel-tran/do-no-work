@@ -1174,7 +1174,7 @@ Picks which test suites the macOS leg of a pull request runs, from the files the
 
 | When it runs | CI, in the macOS entries of the `shard` job of `ci.yml`, on a pull request only |
 |---|---|
-| **Disable** | Delete the `Pick the suites this pull request touches` step; the `Tests` step then runs everything |
+| **Disable** | Make `ci-plan.sh` print `full` for a pull request (or drop the `plan` job's `SUITES` output); the `Tests` step then runs everything |
 | **Source** | [`scripts/ci-touched-suites.sh`](../scripts/ci-touched-suites.sh) |
 
 <details>
