@@ -26,6 +26,7 @@ run_mode() {
   check "drive runner installed and executable" "[ -x '$home/.local/bin/dnw-drive' ]"
   check "drive engine installed with its lockfile" "cmp -s '$REPO/drive/package-lock.json' '$home/.local/share/do-no-work/drive/package-lock.json' && [ -f '$home/.local/share/do-no-work/drive/src/runtime-deps.mjs' ]"
   check "sourced lib installed beside the scripts" "[ -f '$home/.local/bin/team-lib.sh' ]"
+  check "authority lib installed beside the scripts" "[ -f '$home/.local/bin/team-authority.sh' ]"
   check "team hooks find the lib at the path they source" "HOME='$home' bash -c '. \"\$HOME/.local/bin/team-lib.sh\" && type team_config_load >/dev/null'"
   check "install does not make sourced libs executable in the checkout" "[ -z \"\$(sourced_libs_executable)\" ]"
   check "CLAUDE.md from template" "grep -q '<NAME>' '$home/CLAUDE.md'"
