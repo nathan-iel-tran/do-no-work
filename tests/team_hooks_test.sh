@@ -869,6 +869,18 @@ check "no entry runs team-context-budget.sh" jqt \
 check "existing SessionStart hooks stay wired" jqt \
   '[.hooks.SessionStart[].hooks[].command | select(test("session-context\\.sh|compact-reinject\\.sh|auto-ff-pull\\.sh|precommit-install\\.sh"))] | length == 4' "$EXAMPLE"
 
+echo "-- session-context skips team roles"
+SESSION_CTX="$REPO/claude/hooks/session-context.sh"
+mkdir -p "$HOME/Github/personal-kb"
+sc_run() { printf '{"cwd":"%s"}' "$TMP" | env "$@" bash "$SESSION_CTX" 2>/dev/null; }
+sc_status() { printf '{"cwd":"%s"}' "$TMP" | env "$@" bash "$SESSION_CTX" >/dev/null 2>&1 && echo 0 || echo 1; }
+check "eng role prints nothing" eq "$(sc_run DNW_TEAM_ROLE=eng)" ""
+check "eng role exits 0" eq "$(sc_status DNW_TEAM_ROLE=eng)" "0"
+check "designer role prints nothing" eq "$(sc_run DNW_TEAM_ROLE=designer)" ""
+check "designer role exits 0" eq "$(sc_status DNW_TEAM_ROLE=designer)" "0"
+check "chief role still injects" has "$(sc_run DNW_TEAM_ROLE=chief)" "Session started"
+check "unset role still injects" has "$(sc_run)" "Session started"
+
 echo "-- hook files"
 check "chief hook uses #!/bin/bash" eq "$(head -n 1 "$CHIEF")" "#!/bin/bash"
 check "budget hook uses #!/bin/bash" eq "$(head -n 1 "$BUDGET")" "#!/bin/bash"
