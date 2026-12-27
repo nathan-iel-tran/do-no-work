@@ -224,16 +224,29 @@ workflow_blocks() {
     /^[ \t]*#/ { next }
     /^jobs:/ { close_block(); injobs = 1; next }
     injobs && /^  [A-Za-z0-9_-]+:[ \t]*$/ { close_block(); close_job(); job = $1; sub(/:$/, "", job); next }
-    /^[ \t]*permissions:/ {
+    /^[ \t]*permissions:/ && (indent($0) == 0 || (injobs && indent($0) == 4)) {
       close_block()
       if (injobs && indent($0) > 0) jobperm = 1
       ind = indent($0)
       rest = $0
       sub(/^[ \t]*permissions:[ \t]*/, "", rest)
       sub(/[ \t]*#.*$/, "", rest)
+      gsub(/["\047]/, "", rest)
+      sub(/[ \t]+$/, "", rest)
       ctx = (ind == 0) ? "-" : job
       if (rest == "{}") print rel "|" ctx "|none"
-      else if (rest != "") print rel "|" ctx "|*:" rest
+      else if (rest ~ /^[a-z-]+$/) print rel "|" ctx "|*:" rest
+      else if (rest ~ /^\{.*\}$/) {
+        inner = substr(rest, 2, length(rest) - 2)
+        n = split(inner, parts, ",")
+        for (k = 1; k <= n; k++) {
+          pair = parts[k]
+          gsub(/^[ \t]+|[ \t]+$/, "", pair)
+          if (pair !~ /^[A-Za-z-]+:[ \t]*[a-z-]+$/) { print rel ": cannot parse the permissions value: " rest > "/dev/stderr"; bad = 1; continue }
+          sub(/:[ \t]*/, ":", pair)
+          print rel "|" ctx "|" pair
+        }
+      } else if (rest != "") { print rel ": cannot parse the permissions value: " rest > "/dev/stderr"; bad = 1 }
       else { inblock = 1; blockind = ind; ctxb = ctx; nblk = 0 }
       next
     }

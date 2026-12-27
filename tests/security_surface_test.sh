@@ -216,6 +216,19 @@ rm -rf "$TMP/inherit"
 fixture "$TMP/inherit"
 printf '  extra:\n    runs-on: ubuntu-latest\n' >>"$TMP/inherit/.github/workflows/pr-size.yml"
 check "a job with no permissions block is widened" test "$(verdict inherit)" = "surface=widened floor=clear"
+inline() {
+  rm -rf "${TMP:?}/$1"
+  fixture "$TMP/$1"
+  printf '  extra:\n    permissions: %s\n    runs-on: ubuntu-latest\n' "$2" >>"$TMP/$1/.github/workflows/pr-size.yml"
+}
+inline flowwrite '{contents: write}'
+check "an inline flow mapping with write is widened" test "$(verdict flowwrite)" = "surface=widened floor=clear"
+inline quotedall '"write-all"'
+check "a quoted inline write-all is widened" test "$(verdict quotedall)" = "surface=widened floor=clear"
+inline flowread '{ contents: read, pull-requests: read }'
+check "an inline flow mapping with read is not widened" test "$(verdict flowread)" = "surface=changed floor=clear"
+inline flowodd '${{ vars.P }}'
+check "an inline permissions value that cannot be parsed exits non-zero" fails flowodd pr-size.yml
 check "a card with no front matter exits 1" bash -c "bash '$SURFACE' '$TMP/nocard' >/dev/null 2>&1; [ \$? -eq 1 ]"
 check "an unknown tree exits non-zero" bash -c "! bash '$SURFACE' '$TMP/none' >/dev/null 2>&1"
 check "no argument is a usage error" bash -c "bash '$SURFACE' >/dev/null 2>&1; [ \$? -eq 2 ]"
