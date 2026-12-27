@@ -2264,7 +2264,7 @@ _team_bash_gh_words() {
       "search issues" | "search code")
         case "$lower" in
           --owner | --owner=*) _team_bash_fail "gh $pair takes no --owner: it adds a user: qualifier that widens the search past -R" || return 1 ;;
-          or | *'('* | *')'*) _team_bash_fail "gh $pair takes no OR or parentheses, '$w': a boolean query can widen the search past -R" || return 1 ;;
+          or | "or "* | *" or "* | *" or" | *'('* | *')'*) _team_bash_fail "gh $pair takes no OR or parentheses, '$w': a boolean query can widen the search past -R" || return 1 ;;
           *repo:* | *org:* | *user:*) _team_bash_fail "gh $pair takes no repo:, org: or user: qualifier, '$w': -R is the only repo it may name" || return 1 ;;
         esac
         ;;

@@ -506,6 +506,7 @@ gh search issues -R o/app secret OR is:issue
 gh search code -R o/app secret or language:go
 gh search code -R o/app '(secret' OR token
 gh search issues -R o/app 'a)'
+gh search issues -R o/app 'secret OR is:issue'
 gh issue edit -R o/engine.git 12 --add-label ready
 gh search code -R o/Engine.GIT secret
 gh issue create -R o/app --label=REVIEWED --title x --body-file @SCRATCH@/b.md
