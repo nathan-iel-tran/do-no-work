@@ -5,6 +5,7 @@ block_secrets_test.sh 0
 bootstrap_test.sh 1
 changelog_test.sh 1
 ci_discovery_test.sh 1
+ci_plan_test.sh 6
 ci_wait_test.sh 1
 ci_workflow_test.sh 0
 claude_notify_test.sh 0

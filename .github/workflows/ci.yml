@@ -56,20 +56,40 @@ jobs:
       - name: Changelog fragments
         run: ./scripts/changelog.sh check
 
-  shard:
-    name: shard (${{ matrix.os }} ${{ matrix.part }}/${{ matrix.parts }})
+  plan:
     needs: dedupe
     if: ${{ !cancelled() && needs.dedupe.outputs.skip != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      suites: ${{ steps.plan.outputs.suites }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Plan the shards
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            git rev-parse --verify --quiet 'HEAD^2' > /dev/null || { echo "the checkout is not a merge commit, so there is no base to diff against" >&2; exit 1; }
+            changed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
+          else
+            changed=""
+          fi
+          plan="$(printf '%s\n' "$changed" | scripts/ci-plan.sh "$EVENT")"
+          printf '%s\n' "$plan" >> "$GITHUB_OUTPUT"
+
+  shard:
+    name: shard (${{ matrix.os }} ${{ matrix.part }}/${{ matrix.parts }})
+    needs: [dedupe, plan]
+    if: ${{ !cancelled() && needs.dedupe.outputs.skip != 'true' && needs.plan.result == 'success' }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, part: 1, parts: 4 }
-          - { os: ubuntu-latest, part: 2, parts: 4 }
-          - { os: ubuntu-latest, part: 3, parts: 4 }
-          - { os: ubuntu-latest, part: 4, parts: 4 }
-          - { os: macos-latest, part: 1, parts: 2 }
-          - { os: macos-latest, part: 2, parts: 2 }
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os == 'macos-latest' && (github.event_name == 'push' || github.event_name == 'merge_group' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type == 'User')) && fromJSON('["self-hosted","macOS","ARM64","mini"]') || matrix.os }}
     timeout-minutes: 30
     steps:
@@ -106,14 +126,6 @@ jobs:
       - name: Stop Spotlight indexing
         if: runner.os == 'macOS' && runner.environment == 'github-hosted'
         run: sudo mdutil -a -i off
-      - name: Pick the suites this pull request touches
-        id: scope
-        if: github.event_name == 'pull_request' && matrix.os == 'macos-latest'
-        run: |
-          git rev-parse --verify --quiet 'HEAD^2' > /dev/null || { echo "the checkout is not a merge commit, so there is no base to diff against" >&2; exit 1; }
-          changed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
-          suites="$(printf '%s\n' "$changed" | scripts/ci-touched-suites.sh)"
-          echo "suites=$suites" >> "$GITHUB_OUTPUT"
       - name: Tests
         if: runner.os != 'Linux'
         run: |
@@ -125,7 +137,7 @@ jobs:
         env:
           PART: ${{ matrix.part }}/${{ matrix.parts }}
           JOBS: ${{ runner.environment == 'self-hosted' && '5' || matrix.os == 'macos-latest' && '4' || '' }}
-          SUITES: ${{ steps.scope.outputs.suites }}
+          SUITES: ${{ needs.plan.outputs.suites }}
       - name: Tests without a terminal
         if: runner.os == 'Linux'
         env:
