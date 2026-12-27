@@ -281,6 +281,7 @@ ok "the push step runs on a push only" has_fixed "if: github.event_name == 'push
 ok "the tree step looks up the group commit's tree and pull request for this repository in ci.yml" has_fixed "ci-tree-dedupe.sh lookup \"\$GITHUB_REPOSITORY\" \"\$(git rev-parse 'HEAD^{tree}')\" ci.yml \"\$pr\" 'test (ubuntu-latest)' 'test (macos-latest)'" "$TREE_STEP"
 ok "the tree step reads the pull request number from the merge group head ref" has_fixed 'HEAD_REF: ${{ github.event.merge_group.head_ref }}' "$TREE_STEP"
 PR_PARSE="$(sed -n 's/^          \(pr=.*\)$/\1/p' <<< "$TREE_STEP")"
+ok "the full head ref refs/heads/gh-readonly-queue/main/pr-42-<sha> yields pull request 42" test "$(HEAD_REF=refs/heads/gh-readonly-queue/main/pr-42-0123abc bash -c "$PR_PARSE"'; echo "$pr"')" = 42
 ok "the head ref gh-readonly-queue/main/pr-42-<sha> yields pull request 42" test "$(HEAD_REF=gh-readonly-queue/main/pr-42-0123abc bash -c "$PR_PARSE"'; echo "$pr"')" = 42
 ok "the tree step has a token to read artifacts" has_fixed 'GH_TOKEN: ${{ github.token }}' "$TREE_STEP"
 ok "test (<os>) runs on a merge group whose tree matched, so both required checks report" test "$(agg_runs false '{"skip":"true"}' merge_group)" = True
