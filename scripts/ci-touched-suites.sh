@@ -64,7 +64,7 @@ is_prose() {
 
 is_shared_path() {
   case "$1" in
-    .github/workflows/ci.yml | install.sh | install.ps1 | scripts/install-manifest.sh) return 0 ;;
+    .github/workflows/ci.yml | install.sh | install.ps1 | scripts/install-manifest.sh | bin/team-authority.sh) return 0 ;;
     claude/hooks/*.py | claude/skills/wanderlog/* | claude/skills/backlog/* | claude/skills/tighten/*) return 0 ;;
     *lib*) return 0 ;;
   esac

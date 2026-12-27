@@ -97,6 +97,7 @@ expect() {
 }
 
 expect "bin/team-lib.sh, a sourced library, is shared code" full bin/team-lib.sh
+expect "bin/team-authority.sh, sourced by team-lib.sh, is shared code" full bin/team-authority.sh
 expect "a test helper is shared code" full tests/shared_helper.sh
 expect "the test runner is shared code" full tests/run-all.sh
 expect "a test fixture is shared code" full tests/fixtures/data.json
