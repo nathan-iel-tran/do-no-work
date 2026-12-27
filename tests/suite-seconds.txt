@@ -59,7 +59,8 @@ team_agents_test.sh 2
 team_branch_protection_test.sh 12
 team_checks_parse_test.sh 12
 team_checks_run_test.sh 72
-team_chief_answer_test.sh 117
+team_chief_answer_2_test.sh 53
+team_chief_answer_test.sh 64
 team_coverage_test.sh 3
 team_deny_rules_test.sh 1
 team_dispatch_answer_test.sh 39
