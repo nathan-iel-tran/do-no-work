@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Finalise a run when it exits
-When `team-dispatch` starts an engineer run it SHALL also start a detached watcher in the dispatcher's environment. When the run's exit file is written the watcher SHALL run one tick of the same script, retrying every 5 seconds up to 60 times while another tick holds the lock (exit 3). A tick that cannot run SHALL be logged in the run's log and SHALL leave the run for the timer. `TEAM_REAP_ON_EXIT=0` SHALL start no watcher.
+When `team-dispatch` starts an engineer run it SHALL also start a detached watcher in the dispatcher's environment. When the run's exit file is written the watcher SHALL run one tick of the same script, retrying every 5 seconds up to 60 times while another tick holds the lock (exit 3). A tick that cannot run SHALL be logged in the run's log and SHALL leave the run for the timer. The watcher SHALL start only when the config key `reap_on_exit` is true (default false).
 
 #### Scenario: Run exits between ticks
 - **WHEN** an engineer run exits and writes its result

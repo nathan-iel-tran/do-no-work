@@ -8,7 +8,7 @@ echo "-- reap on exit"
 finalised() { [ "$(rec "$1" .status)" != running ]; }
 
 new_env
-export TEAM_REAP_ON_EXIT=1
+cfg '. + {reap_on_exit: true}'
 trusted_issue o/app 1 ready
 add_pr o/app 34 "$GOOD_BODY"
 start="$(date +%s)"
@@ -23,7 +23,7 @@ check "pid file removed by the kicked tick" wait_for test ! -e "$TEAM_STATE_DIR/
 check "a successful kick logs no failure" test "$(grep -c 'reap kick' "$TEAM_STATE_DIR/runs/o__app__1.log" || true)" -eq 0
 
 new_env
-export TEAM_REAP_ON_EXIT=1
+cfg '. + {reap_on_exit: true}'
 trusted_issue o/app 1 ready
 export FAKE_CLAUDE_MODE=blocked FAKE_REASON='denied: Bash(docker:*)'
 tick
@@ -32,9 +32,9 @@ check "blocked reason kept" eq "$(rec o__app__1 .reason)" 'denied: Bash(docker:*
 check "blocked run gets needs-human" has "$(labels_of o/app 1)" needs-human
 
 new_env
-export TEAM_REAP_ON_EXIT=1 TEAM_REAP_HANDOFF_DELAY=600
+export TEAM_REAP_HANDOFF_DELAY=600
 trusted_issue o/app 1 ready
-cfg '. + {concurrency: 2}'
+cfg '. + {concurrency: 2, reap_on_exit: true}'
 export FAKE_CLAUDE_MODE=handoff
 tick
 wait_run o__app__1
@@ -43,7 +43,7 @@ check "a handoff is not resumed at once, so a run that hands off at once cannot 
 unset TEAM_REAP_HANDOFF_DELAY
 
 new_env
-export TEAM_REAP_ON_EXIT=1
+cfg '. + {reap_on_exit: true}'
 trusted_issue o/app 1 ready
 add_pr o/app 34 "$GOOD_BODY"
 export FAKE_CLAUDE_MODE=sleep
@@ -59,7 +59,7 @@ rm -rf "$TEAM_STATE_DIR/lock"
 check "the kick retries and finalises once the lock is free" eq "$(wait_for finalised o__app__1 && rec o__app__1 .status)" failed
 
 new_env
-export TEAM_REAP_ON_EXIT=1
+cfg '. + {reap_on_exit: true}'
 trusted_issue o/app 1 ready
 add_pr o/app 34 "$GOOD_BODY"
 export FAKE_CLAUDE_MODE=sleep
@@ -72,11 +72,10 @@ check "the run is finalised once it exits" wait_for finalised o__app__1
 new_env
 trusted_issue o/app 1 ready
 add_pr o/app 34 "$GOOD_BODY"
-export TEAM_REAP_ON_EXIT=0
 tick
 wait_run o__app__1
 sleep 3
-check "TEAM_REAP_ON_EXIT=0 leaves the run for the next tick" eq "$(rec o__app__1 .status)" running
+check "reap_on_exit false leaves the run for the next tick" eq "$(rec o__app__1 .status)" running
 tick
 check "the next tick still finalises it" eq "$(rec o__app__1 .status)" pr
 
