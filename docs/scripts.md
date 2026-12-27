@@ -1201,7 +1201,7 @@ Compiles every `scripts/claude-review-lib/*.jq` file and fails on a compile erro
 
 Tells a push to `main` whether its merge group already passed the tests on the same commit, so the push run can skip them.
 
-| When it runs | CI, as the `dedupe` job of `ci.yml`, on a push only |
+| When it runs | CI, as the `dedupe` job of `ci.yml`, on a push (a merge group runs `ci-tree-dedupe.sh` there instead) |
 |---|---|
 | **Disable** | Delete the `dedupe` job, the `needs` and `if` lines of the `shard` job, and `dedupe` from the `needs` and `if` lines of the `test` job |
 | **Source** | [`scripts/ci-push-dedupe.sh`](../scripts/ci-push-dedupe.sh) |
@@ -1236,6 +1236,26 @@ Decides the shard matrix of `ci.yml`, so a pull request holds only the Mac Mini 
 - A `ci-touched-suites.sh` that fails or prints nothing fails the script, so the `plan` job fails, `shard` is skipped and both required checks fail; nothing falls back to another plan. Any other event exits 2.
 - Try it: `git diff --no-renames --name-only origin/main...HEAD | scripts/ci-plan.sh pull_request` shows the matrix your branch would get.
 - Test: `tests/ci_plan_test.sh` (each rule against a stubbed `ci-touched-suites.sh`, the real one for three paths, the `plan` job's wiring, and its step against a real merge commit).
+
+</details>
+
+### `ci-tree-dedupe.sh`
+
+Records the tree a pull request run tested with the full suite, and lets a merge group skip the tests when its commit has that exact tree.
+
+| When it runs | CI, `record` in the `test` job of a pull request run and `lookup` in the `dedupe` job of a merge group run |
+|---|---|
+| **Disable** | Delete the `tree` step of `dedupe`, the record and upload steps of `test`, and `|| github.event_name == 'merge_group'` from the `if` of `test` |
+| **Source** | [`scripts/ci-tree-dedupe.sh`](../scripts/ci-tree-dedupe.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `scripts/ci-tree-dedupe.sh record` prints `record=true` and `tree=<sha>` only when `HEAD` is a merge commit and `ci-touched-suites.sh` prints `full` for the `HEAD^1..HEAD` diff, because a scoped macOS pass must not let the merge group skip its full macOS run. `ci.yml` then uploads the artifact `tested-tree-<sha>` (7 days) from the ubuntu `test` entry of an own-repository pull request, after `static` and every shard passed.
+- `scripts/ci-tree-dedupe.sh lookup <owner/repo> <tree> <workflow-file> <job-name>...` prints `skip=true` only when an unexpired artifact `tested-tree-<tree>` belongs to a `pull_request` run of the workflow whose head repository is `<owner/repo>` (a fork run runs fork-controlled workflow code and never counts) and whose latest attempt has every named job at `success`. A miss, a red or running job or a failed request prints `skip=false` with a `reason=` line; a failed or unreadable request also writes a `::warning::`. Exit 2 for wrong arguments.
+- A merge group that matches still reports `test (ubuntu-latest)` and `test (macos-latest)` as success, because `test` runs when `dedupe` said `skip=true` on a `merge_group` and passes when `static` and the shards were skipped. The later push to `main` still finds those two green jobs in the merge group run.
+- Try it: `scripts/ci-tree-dedupe.sh lookup owner/repo "$(git rev-parse 'origin/main^{tree}')" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'` (needs `gh` and `jq`).
+- Test: `tests/ci_tree_dedupe_test.sh` (a fake `gh` and scope script); `tests/ci_workflow_test.sh` evaluates the `if` and `TREE_SKIP` expressions.
 
 </details>
 

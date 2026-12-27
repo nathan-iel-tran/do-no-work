@@ -9,6 +9,7 @@ changelog_test.sh 2
 ci_discovery_test.sh 1
 ci_plan_test.sh 3
 ci_push_dedupe_test.sh 4
+ci_tree_dedupe_test.sh 3
 ci_touched_suites_test.sh 15
 ci_wait_test.sh 2
 ci_workflow_test.sh 2
