@@ -69,7 +69,8 @@ team_app_token_test.sh 20
 team_branch_protection_test.sh 13
 team_checks_parse_test.sh 13
 team_checks_run_test.sh 73
-team_chief_answer_test.sh 125
+team_chief_answer_2_test.sh 57
+team_chief_answer_test.sh 68
 team_coverage_test.sh 3
 team_deny_rules_test.sh 1
 team_dispatch_answer_test.sh 52
