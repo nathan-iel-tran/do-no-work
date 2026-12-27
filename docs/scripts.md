@@ -286,7 +286,7 @@ Blocks until a PR's checks finish, and exits 1 on any failure.
 
 - Polls and prints each result: `ci-wait 42 -R owner/repo` prints `test (ubuntu-latest): success` and so on.
 - Exit 0 only if all passed (success, skipped, neutral). Exit 1 on failure, timeout or no checks. Exit 2 on bad usage.
-- A foreground Bash call is capped at 10 minutes, below the 1200 s default: run `ci-wait <PR>` with `run_in_background`, or `CI_WAIT_TIMEOUT=570 ci-wait <PR>` in the foreground.
+- A foreground Bash call is capped at 10 minutes, below the 1200 s default: run `ci-wait <PR>` with `run_in_background`, or `CI_WAIT_TIMEOUT=270 ci-wait <PR>` in the foreground with a Bash timeout of 300000 (a subagent's prompt cache expires after 5 minutes), calling it again on `timed out`.
 
 | Env | Default |
 |---|---|
@@ -336,7 +336,7 @@ Runs a test command, or reads a saved output file, and prints the PR body's Proo
 <summary>Details and examples</summary>
 
 - `pr-proof -C <worktree> -- ./tests/run-all.sh` prints `80 ok, 0 FAIL, exit 0, head 1571ba7aa12c`, a blank line, then `<details><summary>Full output</summary>` holding the command, the output and a footer `pr-proof: <the summary line>`. `-C DIR` runs the command and reads the head in `DIR`; `--sha SHA` overrides the head; `--file FILE` reads saved output (no `exit` field).
-- Counts come from the output, in this order: the result rows of a `run-all.sh` table (`pass` and `covered` are ok, `skip` is ignored), a pytest or jest summary, `ok` / `FAIL` lines. Output with none of these prints nothing and exits 2.
+- Counts come from the output, in this order: the result rows of a `run-all.sh` table (`pass` and `covered` are ok, `skip` is ignored), a pytest or jest summary, the `ℹ pass N` / `ℹ fail N` blocks of `node --test` (summed over blocks), `Results: N passed, M failed` lines (summed), `ok` / `FAIL` lines. Output with none of these prints nothing and exits 2.
 - A dirty tree is marked `(dirty tree)` after the head. Output over 40000 bytes keeps its first 100 and last 400 lines and, if that is still over 40000 bytes (or it had 500 lines or fewer), its first 10000 and last 30000 bytes, and says how much it elided. `-C` is the worktree whose head is stamped; without it the current directory is used.
 - Exit status is the command's, or 1 when the output counts a failure.
 
