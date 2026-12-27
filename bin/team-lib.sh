@@ -454,6 +454,13 @@ team_scope_repos() {
 }
 
 team_repo_allowed() {
+  local rc=0
+  team_repo_allowed_local "${1:-}" || rc=$?
+  [ "$rc" -eq 0 ] || return "$rc"
+  _team_in_topic_scope "${1:-}"
+}
+
+team_repo_allowed_local() {
   local repo="${1:-}" cfgrepo rc=0
   _team_need_cfg || return 2
   case "$repo" in
@@ -468,11 +475,7 @@ team_repo_allowed() {
   cfgrepo="$(_team_config_repo)" || return 2
   jq -e --arg repo "$repo" --arg cfgrepo "$cfgrepo" "$_TEAM_ALLOWED_CHECK" <<<"$TEAM_CFG" >/dev/null || rc=$?
   case "$rc" in
-    0)
-      _team_in_topic_scope "$repo"
-      return
-      ;;
-    1) return 1 ;;
+    0 | 1) return "$rc" ;;
   esac
   echo "team: repo allow check failed for $repo (jq exit $rc)" >&2
   return 2
@@ -2220,12 +2223,40 @@ _team_bash_scope_path() {
   _team_bash_fail "a body file must be inside knowledge.write_paths, the staging file or the chief scratch dir: ${out#team: knowledge: }"
 }
 
+_team_bash_gh_repo() {
+  local rc=0
+  [ "$_TB_GH_SCOPED" = 1 ] || return 0
+  team_repo_allowed_local "$1" 2>/dev/null || rc=$?
+  _TB_GH_REPO=1
+  [ "$rc" -ne 0 ] || return 0
+  _team_bash_fail "gh -R $1 is not a repo the chief may write to or search: it must match allow_repos and not be in deny_repos, the engine repo or the private config repo"
+}
+
+_team_bash_gh_label() {
+  local label
+  while IFS= read -r label; do
+    case "$(printf '%s' "$label" | tr '[:upper:]' '[:lower:]')" in
+      reviewed) _team_bash_fail "the REVIEWED label is applied by the review check or the owner, never by the chief" || return 1 ;;
+    esac
+  done <<<"${1//,/$'\n'}"
+}
+
 _team_bash_gh_flags() {
   local i="$1" w
   while [ "$i" -lt "${#TB_WORDS[@]}" ]; do
     w="${TB_WORDS[$i]}"
     i=$((i + 1))
     case "$w" in
+      -R | --repo | --add-label | --label | -l)
+        [ "$i" -lt "${#TB_WORDS[@]}" ] || _team_bash_fail "$w needs a value" || return 1
+        case "$w" in
+          -R | --repo) _team_bash_gh_repo "${TB_WORDS[$i]}" || return 1 ;;
+          *) _team_bash_gh_label "${TB_WORDS[$i]}" || return 1 ;;
+        esac
+        i=$((i + 1))
+        ;;
+      --repo=*) _team_bash_gh_repo "${w#--repo=}" || return 1 ;;
+      --add-label=* | --label=*) _team_bash_gh_label "${w#*=}" || return 1 ;;
       --body-file | -F)
         [ "$i" -lt "${#TB_WORDS[@]}" ] || _team_bash_fail "$w needs a file" || return 1
         _team_bash_scope_path "${TB_WORDS[$i]}" || return 1
@@ -2313,7 +2344,13 @@ _team_bash_gh() {
       return
       ;;
   esac
-  _team_bash_gh_flags 3
+  _TB_GH_REPO=0
+  _TB_GH_SCOPED=0
+  case "$pair" in
+    "issue create" | "issue comment" | "issue edit" | "search issues" | "search code") _TB_GH_SCOPED=1 ;;
+  esac
+  _team_bash_gh_flags 3 || return 1
+  [ "$_TB_GH_SCOPED" = 0 ] || [ "$_TB_GH_REPO" = 1 ] || _team_bash_fail "gh $pair needs -R <owner/repo> so the target repo can be checked"
 }
 
 _TB_GIT_DENIED_LONG="--output --ext-diff --textconv --open-files-in-pager"
