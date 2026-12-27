@@ -710,9 +710,9 @@ sensitive infra/prod.tfvars
 build-config infra/.terraform.lock.hcl
 build-config tests/fixtures/.terraform.lock.hcl
 build-config go.work.sum
-other bin/x_test.sh
-other bin/dnw-apply
-other bin/sub/y.test.ts
+allow bin/x_test.sh
+allow bin/ci-wait
+allow bin/sub/y.test.ts
 workflow action.yml
 workflow src/action.yaml
 workflow tests/action.yml
@@ -743,9 +743,9 @@ echo '{}' > "$tmp/emptypolicy.json"
 floor_paths=$(jq -r '.human_floor[] | gsub("\\*+"; "x")' "$REPO/scripts/claude-review-lib/default-policy.json")
 OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/emptypolicy.json" $floor_paths)"
 [ -z "$(printf '%s\n' "$OUT" | grep -v '^guard ')" ] && ok "every default human_floor path is a guard path" || bad "default human_floor is guard" "$OUT"
-run classify "$REPO/.github/review-policy.json" bin/x_test.sh bin/dnw-apply
-[ "$OUT" = "other bin/x_test.sh
-other bin/dnw-apply" ] && ok "this repo's policy: installed bin scripts are never tests" || bad "own policy bin" "$OUT"
+run classify "$REPO/.github/review-policy.json" bin/x_test.sh bin/ci-wait
+[ "$OUT" = "allow bin/x_test.sh
+allow bin/ci-wait" ] && ok "this repo's policy: installed bin scripts are allowlisted, never tests" || bad "own policy bin" "$OUT"
 echo '{"land_allow":"x"}' > "$tmp/badpolicy.json"
 run classify "$tmp/badpolicy.json" a
 code "classify: a bad policy shape is refused" 2
@@ -788,7 +788,7 @@ run check o/r 7
 code "an installed bin script with a test name is not a test; land_allow lets it land" 0
 echo '{}' > "$FAKE_DIR/policy-main.json"
 run check o/r 7
-code "an installed bin script with a test name and no land_allow: owner merge" 4
+code "an installed bin script with a test name and no land_allow: lands as bin/" 0
 reset
 files '[{"filename":".github/workflows/ci.yml"},{"filename":"docs/a.md"}]'
 run check o/r 7
@@ -856,12 +856,17 @@ split test "land-skill test files" tests/land_test.sh claude/skills/land/evals/o
 split guard "hooks and deny rules" claude/hooks/autonomy-gate.sh claude/settings.example.json githooks/pre-push
 split guard "push-guard" bin/push-guard.py claude/hooks/push_guard.py
 split guard "merge-gate code" bin/pr-checks-gate.sh bin/review-pass claude/skills/land/land.sh claude/skills/land/SKILL.md
-split guard "gate workflows" .github/workflows/auto-fix-gate.yml .github/workflows/golden-review-gate.yml .github/workflows/claude-review.yml .github/workflows/review.yml .github/workflows/fork-guard.yml .github/workflows/merge-queue.yml .github/workflows/pr-size-check.yml
+split guard "gate workflows" .github/workflows/auto-fix-gate.yml .github/workflows/golden-review-gate.yml .github/workflows/claude-review.yml .github/workflows/review.yml .github/workflows/fork-guard.yml .github/workflows/merge-queue.yml .github/workflows/pr-size-check.yml .github/workflows/auto-approve.yml .github/workflows/required-checks.yml .github/workflows/merge-queue-fork.yml
 split sensitive "token handling" bin/team-app-token lib/team-app-token.sh .github/workflows/app-token.yml
 split guard "the sandbox" sandbox/profile.sb bin/team-gate-sandbox
 split workflow "local actions" .github/actions/setup/action.yml
 split guard "land evals look-alikes outside the land skill" bin/skills/land/evals/x .claude/skills/land/evals/x drive/skills/land/evals/x.mjs .github/skills/land/evals/run.sh src/skills/land/evals/handler.go
-split other "installed scripts with a lock-like name" bin/pr-lock.sh bin/review-lock.sh drive/src/file-lock.mjs
+split allow "bin scripts, including a lock-like name" bin/pr-lock.sh bin/ci-wait
+split guard "dnw-apply, team-mechanic and credential readers" bin/dnw-apply bin/team-mechanic bin/callrec bin/team-security
+split other "drive scripts with a lock-like name" drive/src/file-lock.mjs
+split guard "team credential code" bin/team-lib.sh bin/team-dispatch
+split guard "ruleset, review rollout and pin scripts" bin/repo-bootstrap bin/review-rollout bin/review-pin-bump
+split allow "other bin scripts" bin/team-watch bin/pr-wait-merged
 split build-config "named lockfiles in an installed tree" drive/package-lock.json drive/yarn.lock
 
 pr_files .github/workflows/actionlint.yml
@@ -898,6 +903,17 @@ code "land-skill test files: ready" 0
 pr_files tests/land_test.sh claude/skills/land/land.sh
 run check o/r 7
 code "land.sh with its test: owner merge" 4
+pr_files bin/ci-wait
+run check o/r 7
+code "#188 (bin/ci-wait only): ready" 0
+last "#188 last line" "READY $SHA"
+pr_files bin/ci-wait bin/team-lib.sh
+run check o/r 7
+code "bin/ci-wait with bin/team-lib.sh: owner merge" 4
+has "bin/team-lib.sh named" "guard path bin/team-lib.sh"
+pr_files bin/team-dispatch
+run check o/r 7
+code "bin/team-dispatch: owner merge" 4
 pr_files bin/team-app-token
 run check o/r 7
 code "token handling: owner merge" 4
