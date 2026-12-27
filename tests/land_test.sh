@@ -862,7 +862,7 @@ split guard "the sandbox" sandbox/profile.sb bin/team-gate-sandbox
 split workflow "local actions" .github/actions/setup/action.yml
 split guard "land evals look-alikes outside the land skill" bin/skills/land/evals/x .claude/skills/land/evals/x drive/skills/land/evals/x.mjs .github/skills/land/evals/run.sh src/skills/land/evals/handler.go
 split allow "bin scripts, including a lock-like name" bin/pr-lock.sh bin/ci-wait
-split guard "dnw-apply, team-mechanic and credential readers" bin/dnw-apply bin/team-mechanic bin/callrec
+split guard "dnw-apply, team-mechanic and credential readers" bin/dnw-apply bin/team-mechanic bin/callrec bin/team-security
 split other "drive scripts with a lock-like name" drive/src/file-lock.mjs
 split guard "team credential code" bin/team-lib.sh bin/team-dispatch
 split guard "ruleset, review rollout and pin scripts" bin/repo-bootstrap bin/review-rollout bin/review-pin-bump
