@@ -41,7 +41,7 @@ The last line decides:
   `.github/review-policy.json` on the base branch); or it is a team-mechanic branch. Only
   exact-case named test files (`*_test.go`, `*.test.ts` and the like) that are not dotfiles, not
   sensitive, under a `test`, `tests`, `__tests__`, `spec` or `e2e` directory and not under `.claude/`,
-  `claude/`, `bin/`, `drive/` or `.github/` land by name. Other `bin/` scripts (`bin/ci-wait`) land by the allowlist; `bin/team-lib.sh`, `bin/team-dispatch`, `bin/repo-bootstrap`, `bin/review-*`, `bin/team-mechanic`, `bin/dnw-apply`, `bin/callrec`, `bin/team-security` and the gate, guard, review-pass, sandbox and token scripts stay owner merge. Plain workflow files (`ci.yml`, `deploy-sites.yml`, `evals.yml`, test and
+  `claude/`, `bin/`, `drive/` or `.github/` land by name. Other `bin/` scripts (`bin/ci-wait`) land by the allowlist; `bin/team-lib.sh`, `bin/team-authority.sh`, `bin/team-dispatch`, `bin/repo-bootstrap`, `bin/review-*`, `bin/team-mechanic`, `bin/dnw-apply`, `bin/callrec`, `bin/team-security` and the gate, guard, review-pass, sandbox and token scripts stay owner merge. Plain workflow files (`ci.yml`, `deploy-sites.yml`, `evals.yml`, test and
   build workflows), build config and lockfiles (`Cargo.toml`, `Cargo.lock`, `package.json`,
   `go.mod` and the like) and the land skill's own `evals/` land under the grant. A workflow whose
   name says it is a gate (`gate`, `guard`, `review`, `merge`, `queue`, `fork`, `required`, `approv`) is
