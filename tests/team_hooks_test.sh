@@ -33,7 +33,7 @@ export TEAM_TODAY="2026-12-16"
 export GH_LOG="$TMP/gh.log"
 export GH_DIR="$TMP/gh"
 FAKEBIN="$TMP/fakebin"
-unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_FENCE TEAM_CFG DNW_TEAM_ROLE GH_SLEEP GH_SLEEP_HEAD GH_FAIL GH_SLEEP_LABEL GH_SLEEP_LIST GH_FAIL_LABEL GH_CONC_DIR GH_CONC_LOG GH_SLEEP_SEARCH
+unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_FENCE TEAM_CFG DNW_TEAM_ROLE GH_SLEEP GH_SLEEP_HEAD GH_FAIL GH_SLEEP_LABEL GH_SLEEP_LIST GH_FAIL_LABEL GH_FAIL_ONCE GH_CONC_DIR GH_CONC_LOG GH_SLEEP_SEARCH
 mkdir -p "$HOME/.local/bin" "$HOME/mem" "$HOME/kb" "$TEAM_CONFIG_DIR" "$GH_DIR" "$FAKEBIN"
 ln -s "$REPO/bin/team-lib.sh" "$HOME/.local/bin/team-lib.sh"
 export PATH="$FAKEBIN:$PATH"
@@ -109,6 +109,10 @@ fi
 f="$GH_DIR/$owner.${label//:/-}.json"
 if [ "$sub" = "search issues" ]; then
   case " ${GH_FAIL_LABEL:-} " in *" $label "*) echo "gh: HTTP 502 for $label" >&2; exit 1 ;; esac
+  if [ "${GH_FAIL_ONCE:-}" = "$label" ] && mkdir "$GH_DIR/once.$label" 2>/dev/null; then
+    echo "gh: HTTP 502 once for $label" >&2
+    exit 1
+  fi
   if [ -n "${GH_CONC_DIR:-}" ]; then
     touch "$GH_CONC_DIR/$$"
     sleep "${GH_SLEEP_SEARCH:-1}"
@@ -422,6 +426,11 @@ check "a failing fetch still exits 0" eq "$RC" 0
 GH_FAIL_LABEL="ready claimed:eng" run_hook "$CHIEF" "$(start_input startup chief)"
 C="$(ctx)"
 check "with several failures the first in serial order is reported" has "$C" "gh exited 1: gh: HTTP 502 for ready"
+write_cfg "$(jq -c '.owners = ["o", "o"]' <<<"$CFG")"
+GH_FAIL_ONCE=ready run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "a duplicate owner keeps its own scratch files, so one failed call is reported" has "$C" "gh exited 1: gh: HTTP 502 once for ready"
+rm -rf "$GH_DIR/once.ready"
 rm -f "$GH_DIR/p.ready.json" "$GH_DIR/p.claimed-eng.json" "$GH_DIR/p.question.json" "$GH_DIR/list.p.json"
 write_cfg "$CFG"
 

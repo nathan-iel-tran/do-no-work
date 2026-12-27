@@ -247,7 +247,7 @@ section_lessons() {
 }
 
 board_fetch_start() {
-  local label="$1" owner="$2" out="$SCRATCH/gh.$2.$1.json"
+  local label="$1" owner="$2" out="$SCRATCH/gh.$3.$2.$1.json"
   (
     rc=0
     team_gh_timed "$GH_TIMEOUT" "$out" search issues --state open --label "$label" --owner "$owner" \
@@ -257,7 +257,7 @@ board_fetch_start() {
 }
 
 board_fetch() {
-  local label="$1" owner="$2" out="$SCRATCH/gh.$2.$1.json" rc=0
+  local label="$1" owner="$2" out="$SCRATCH/gh.$3.$2.$1.json" rc=0
   rc="$(cat "$out.rc" 2>/dev/null)" || {
     BOARD_ERROR="gh search for $label in $owner left no result"
     return 1
@@ -285,21 +285,24 @@ board_fetch() {
 }
 
 board_collect() {
-  local owner label owners
+  local owner label owners n=0
   : >"$SCRATCH/board.tsv"
   owners="$(team_cfg '.owners[]' 2>"$SCRATCH/owners.err")" || {
     BOARD_ERROR="cannot read owners: $(head -n 1 "$SCRATCH/owners.err" | clip)"
     return 1
   }
   while IFS= read -r owner; do
+    n=$((n + 1))
     for label in question ready claimed:eng; do
-      board_fetch_start "$label" "$owner"
+      board_fetch_start "$label" "$owner" "$n"
     done
   done <<<"$owners"
   wait
+  n=0
   while IFS= read -r owner; do
+    n=$((n + 1))
     for label in question ready claimed:eng; do
-      board_fetch "$label" "$owner" || return 1
+      board_fetch "$label" "$owner" "$n" || return 1
     done
   done <<<"$owners"
 }
