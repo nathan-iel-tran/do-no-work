@@ -1530,6 +1530,13 @@ mkdir -p "$AS/bin" "$AS/home"
 cp "$AUTH" "$AS/bin/team-authority.sh"
 ln -s "$LIB" "$AS/home/team-lib.sh"
 check "a symlink to team-lib.sh finds team-authority.sh beside the target" bash -c '. "$1"; declare -F team_app_token >/dev/null' _ "$AS/home/team-lib.sh"
+mkdir -p "$AS/rel/real" "$AS/rel/home"
+cp "$LIB" "$AS/rel/real/team-lib.sh"
+cp "$AUTH" "$AS/rel/real/team-authority.sh"
+ln -s ../real/team-lib.sh "$AS/rel/home/team-lib.sh"
+check "a relative symlink finds team-authority.sh beside its target" bash -c '. "$1"; declare -F team_app_token >/dev/null' _ "$AS/rel/home/team-lib.sh"
+ln -s team-lib.sh "$AS/rel/real/alias.sh"
+check "a bare-name symlink finds team-authority.sh beside its target" bash -c '. "$1"; declare -F team_app_token >/dev/null' _ "$AS/rel/real/alias.sh"
 rm -rf "$AS"
 
 echo
