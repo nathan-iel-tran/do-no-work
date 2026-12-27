@@ -12,4 +12,4 @@
 ## Impact
 - `.github/workflows/review.yml` (review gate, owner merge), `tests/claude_review_workflow_test.sh`, changelog fragment.
 - A body-only or title-only edit on a PR in this repo no longer starts a CI review, so `REVIEWED` and the review check stay as the last push left them.
-- Retargeting a PR to another base no longer removes `REVIEWED` here; the verdict script still refuses to label a PR whose base changed during a run.
+- Retargeting a PR to another base no longer removes `REVIEWED` here. The verdict script refuses to label a PR whose base changed during a run, but nothing re-checks a retarget after the label is applied, so a PR retargeted after review keeps a review of a different diff. The owner asked for the plain drop; the alternative that keeps most of the saving is to keep `edited` and skip the job unless the action is not `edited` or the base changed (`github.event.changes.base`). `docs/operations.md`, `docs/config.md` and `TODO.md` say so.
