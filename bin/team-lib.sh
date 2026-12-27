@@ -7,7 +7,7 @@ _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","miner_at":"03:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"eng_sandbox_domains":[],"eng_sandbox_allow_read":[],"eng_app_id_command":"cat \"$HOME/.config/do-no-work/engineer-app/app-id\"","eng_app_key_command":"cat \"$HOME/.config/do-no-work/engineer-app/private-key.pem\"","memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"team_identity":null,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"librarian_timeout_seconds":1800,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","miner_at":"03:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"eng_sandbox_domains":[],"eng_sandbox_allow_read":[],"eng_app_id_command":"cat \"$HOME/.config/do-no-work/engineer-app/app-id\"","eng_app_key_command":"cat \"$HOME/.config/do-no-work/engineer-app/private-key.pem\"","memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"team_identity":null,"eng_git_identity":null,"allow_topic":"","chief_answers":true,"chief_answer_seconds":300,"librarian_timeout_seconds":1800,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -29,12 +29,12 @@ def knowledge_problems:
     kbad("after_write"; type == "string"; "must be a string")
   ) end;
 def identity_ok: type == "string" and length > 0 and (test("[\\x00-\\x1f\\x7f<>]") | not) and (test("^\\s|\\s$") | not);
-def identity_problems:
-  if type != "object" then "team_identity must be an object" else (
-    (keys_unsorted[] | select(. != "name" and . != "email") | "team_identity.\(.) is not a known key"),
-    (["name","email"][] as $k | select(has($k) | not) | "team_identity.\($k) is required"),
-    (select(has("name") and (.name | identity_ok | not)) | "team_identity.name must be a non-empty string without control characters, angle brackets or surrounding whitespace"),
-    (select(has("email") and (.email | (identity_ok and test("^[^@]+@[^@]+$")) | not)) | "team_identity.email must be an address with one @ and no control characters, angle brackets or surrounding whitespace")
+def identity_problems($p):
+  if type != "object" then "\($p) must be an object" else (
+    (keys_unsorted[] | select(. != "name" and . != "email") | "\($p).\(.) is not a known key"),
+    (["name","email"][] as $k | select(has($k) | not) | "\($p).\($k) is required"),
+    (select(has("name") and (.name | identity_ok | not)) | "\($p).name must be a non-empty string without control characters, angle brackets or surrounding whitespace"),
+    (select(has("email") and (.email | (identity_ok and test("^[^@]+@[^@]+$")) | not)) | "\($p).email must be an address with one @ and no control characters, angle brackets or surrounding whitespace")
   ) end;
 def sbad($k; ok; $why): select(has($k) and (.[$k] | ok | not)) | "security.\($k) \($why)";
 def security_problems:
@@ -81,7 +81,8 @@ def security_problems:
     bad("librarian_timeout_seconds"; posint and . <= 86400; "must be an integer from 1 to 86400"),
     (select(has("knowledge")) | .knowledge | knowledge_problems),
     (select(has("security")) | .security | security_problems),
-    (select(has("team_identity")) | .team_identity | identity_problems)
+    (select(has("team_identity")) | .team_identity | identity_problems("team_identity")),
+    (select(has("eng_git_identity")) | .eng_git_identity | identity_problems("eng_git_identity"))
   ) end
 '
 
@@ -1568,8 +1569,22 @@ _team_app_scoped() {
       | $max != null and ($e.value == $max or $e.value == "read")))' >/dev/null 2>&1
 }
 
+_team_app_bot_identity() {
+  local slug botid why="cannot resolve the engineer git identity"
+  _team_app_call "$TEAM_APP_JWT" "https://api.github.com/app" || { TEAM_APP_WHY="$why: $TEAM_APP_WHY"; return 1; }
+  _team_app_answered "the App lookup" 200 || { TEAM_APP_WHY="$why: $TEAM_APP_WHY"; return 1; }
+  slug="$(printf '%s' "$TEAM_APP_BODY" | jq -er '.slug | select(type == "string")' 2>/dev/null)" || slug=""
+  case "$slug" in '' | *[!a-z0-9-]*) TEAM_APP_WHY="$why: the App has no usable slug"; return 1 ;; esac
+  _team_app_call "$TEAM_APP_JWT" "https://api.github.com/users/$slug%5Bbot%5D" || { TEAM_APP_WHY="$why: $TEAM_APP_WHY"; return 1; }
+  _team_app_answered "the bot user lookup" 200 || { TEAM_APP_WHY="$why: $TEAM_APP_WHY"; return 1; }
+  botid="$(printf '%s' "$TEAM_APP_BODY" | jq -er '.id | select(type == "number" and . == floor and . > 0) | tostring' 2>/dev/null)" || botid=""
+  case "$botid" in '' | *[!0-9]*) TEAM_APP_WHY="$why: the bot user has no id"; return 1 ;; esac
+  TEAM_APP_GIT_NAME="${slug}[bot]"
+  TEAM_APP_GIT_EMAIL="${botid}+${slug}[bot]@users.noreply.github.com"
+}
+
 _team_app_token() {
-  local repo="$1" id="$2" key="$3" dir="$4" name inst body
+  local repo="$1" id="$2" key="$3" dir="$4" want_bot="${5:-}" name inst body
   name="${repo#*/}"
   command -v openssl >/dev/null 2>&1 || { TEAM_APP_WHY="openssl is not installed"; return 1; }
   command -v curl >/dev/null 2>&1 || { TEAM_APP_WHY="curl is not installed"; return 1; }
@@ -1587,11 +1602,13 @@ _team_app_token() {
   _team_app_scoped "$name" || { TEAM_APP_WHY="GitHub returned a token that is not scoped to $repo"; return 1; }
   TEAM_APP_TOKEN="$(printf '%s' "$TEAM_APP_BODY" | jq -r '.token')" || return 1
   TEAM_APP_EXPIRES="$(printf '%s' "$TEAM_APP_BODY" | jq -r '.expires_at // ""')" || TEAM_APP_EXPIRES=""
+  [ "$want_bot" = bot ] || return 0
+  _team_app_bot_identity
 }
 
 team_app_token() {
   local rc=0
-  TEAM_APP_TOKEN="" TEAM_APP_EXPIRES="" TEAM_APP_WHY="" TEAM_APP_JWT="" TEAM_APP_HTTP="" TEAM_APP_BODY=""
+  TEAM_APP_TOKEN="" TEAM_APP_EXPIRES="" TEAM_APP_GIT_NAME="" TEAM_APP_GIT_EMAIL="" TEAM_APP_WHY="" TEAM_APP_JWT="" TEAM_APP_HTTP="" TEAM_APP_BODY=""
   _team_app_token "$@" || rc=$?
   rm -f "$4/jwt-input"
   TEAM_APP_JWT="" TEAM_APP_BODY=""

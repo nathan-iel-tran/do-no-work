@@ -36,10 +36,10 @@ echo "-- a run gets a token for its one repo"
 fx_new_env
 fx_run
 check "the engineer started" eq "$(nclaude)" 1
-check "the installation is looked up for the repo, then one token is requested" eq "$(fake_app_requests)" "$(printf 'GET https://api.github.com/repos/o/app/installation\nPOST https://api.github.com/app/installations/4242/access_tokens')"
+check "the installation is looked up for the repo, one token is requested, then the bot is named" eq "$(fake_app_requests)" "$(printf 'GET https://api.github.com/repos/o/app/installation\nPOST https://api.github.com/app/installations/4242/access_tokens\nGET https://api.github.com/app\nGET https://api.github.com/users/fake-eng-app%%5Bbot%%5D')"
 check "the token request names one repo and three permissions, nothing else" eq "$(jq -cS . <<<"$(fake_app_bodies)")" '{"permissions":{"contents":"write","issues":"write","pull_requests":"write"},"repositories":["app"]}'
 check "both requests carried a JWT that verifies against the App's key" eq "$(sort -u "$(app)/jwt-valid.log")" true
-check "that is two JWTs" eq "$(wc -l <"$(app)/jwt-valid.log" | tr -d ' ')" 2
+check "that is four JWT-signed requests" eq "$(wc -l <"$(app)/jwt-valid.log" | tr -d ' ')" 4
 env_text="$(cat "$(claude_file fullenv)")"
 check "GH_TOKEN is the minted token" has "$env_text" 'GH_TOKEN=ghs_FakeToken1'
 check "GITHUB_TOKEN is the minted token" has "$env_text" 'GITHUB_TOKEN=ghs_FakeToken1'
@@ -56,6 +56,48 @@ check "the scratch listing ran while the requests were made" has "$(cat "$(app)/
 check "the key command saw no secret file in the dispatcher's scratch directory" lacks "$(cat "$(app)/scratch.log")" app-secret
 check "the requests saw no response file there" lacks "$(cat "$(app)/scratch.log")" app-response
 check "no file in the scratch directory held the key while the requests ran" eq "$(cat "$(app)/scratch-key-files.log")" ""
+
+echo "-- the engineer commits as the App's bot"
+fx_new_env
+export FAKE_ENGINEER_CMD='printf x >note.txt; git add note.txt; git commit -q -m plain >"$FAKE/commit.out" 2>&1; echo "$?" >"$FAKE/commit.rc"; git log -1 --format="%an|%ae|%cn|%ce" >"$FAKE/commit.who"'
+fx_run
+unset FAKE_ENGINEER_CMD
+env_text="$(cat "$(claude_file fullenv)")"
+bot=fake-eng-app
+check "a plain git commit in the worktree succeeds" eq "$(cat "$FAKE/commit.rc")" 0
+check "author and committer are the bot" eq "$(cat "$FAKE/commit.who")" "$bot[bot]|777+$bot[bot]@users.noreply.github.com|$bot[bot]|777+$bot[bot]@users.noreply.github.com"
+check "one GIT_AUTHOR_NAME, the bot's" eq "$(printf '%s\n' "$env_text" | grep -c '^GIT_AUTHOR_NAME=')" 1
+check "the owner's identity variable is gone" lacks "$env_text" 'GIT_AUTHOR_NAME=t'
+check "the host's identity was not used" lacks "$(cat "$FAKE/commit.who")" 't@example.com'
+
+echo "-- eng_git_identity wins over the bot"
+fx_new_env
+fx_cfg '. + {eng_git_identity: {name: "Team Bot", email: "bot@example.com"}}'
+export FAKE_ENGINEER_CMD='printf x >note.txt; git add note.txt; git commit -q -m plain; git log -1 --format="%an|%ae|%cn|%ce" >"$FAKE/commit.who"'
+fx_run
+unset FAKE_ENGINEER_CMD
+check "override: author and committer are the configured identity" eq "$(cat "$FAKE/commit.who")" "Team Bot|bot@example.com|Team Bot|bot@example.com"
+check "override: the bot was not looked up" eq "$(fake_app_requests | grep -c 'api.github.com/app$\|/users/')" 0
+
+echo "-- no identity: the run is refused before launch"
+fx_new_env
+mkdir -p "$(app)"
+echo 404 >"$(app)/bot_status"
+fx_run
+blocked "bot user not found" 'cannot resolve the engineer git identity'
+check "bot user not found: the log says so" has "$(errall)" 'cannot resolve the engineer git identity'
+
+fx_new_env
+mkdir -p "$(app)"
+echo 404 >"$(app)/app_status"
+fx_run
+blocked "App not found" 'cannot resolve the engineer git identity'
+
+fx_new_env
+mkdir -p "$(app)"
+printf 'bad\nslug' >"$(app)/slug"
+fx_run
+blocked "slug with a newline" 'cannot resolve the engineer git identity'
 
 echo "-- git over https in the engineer env gets the token from the environment"
 fx_new_env

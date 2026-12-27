@@ -295,6 +295,17 @@ reject "team_identity name newline" "$(patch '.team_identity = {name: "A\nB", em
 reject "team_identity email without at" "$(patch '.team_identity = {name: "B", email: "bot"}')" "team_identity.email"
 reject "team_identity email angle" "$(patch '.team_identity = {name: "B", email: "b@e.com>"}')" "team_identity.email"
 
+echo "-- team_config_load: eng_git_identity"
+check "eng_git_identity is unset by default" rc_is 1 team_cfg .eng_git_identity
+load_ok "$(patch '.eng_git_identity = {name: "Team Bot", email: "bot@example.com"}')"
+check "eng_git_identity email applies" eq "$(team_cfg .eng_git_identity.email)" "bot@example.com"
+reject "eng_git_identity email missing" "$(patch '.eng_git_identity = {name: "Bot"}')" "eng_git_identity.email is required"
+reject "eng_git_identity unknown key" "$(patch '.eng_git_identity = {name: "B", email: "b@e.com", x: 1}')" "eng_git_identity.x is not a known key"
+reject "eng_git_identity as string" "$(patch '.eng_git_identity = "bot"')" "eng_git_identity must be an object"
+reject "eng_git_identity name newline" "$(patch '.eng_git_identity = {name: "A\nB", email: "b@e.com"}')" "eng_git_identity.name"
+reject "eng_git_identity name control" "$(patch '.eng_git_identity = {name: "A\u0007B", email: "b@e.com"}')" "eng_git_identity.name"
+reject "eng_git_identity email newline" "$(patch '.eng_git_identity = {name: "B", email: "b@e.com\nx"}')" "eng_git_identity.email"
+
 echo "-- team_config_load: missing file"
 rm -f "$TEAM_CONFIG_DIR/config.json"
 run team_config_load

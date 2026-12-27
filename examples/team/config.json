@@ -43,6 +43,10 @@
     "name": "Team Bot",
     "email": "team-bot@example.com"
   },
+  "eng_git_identity": {
+    "name": "Team Engineer",
+    "email": "team-engineer@example.com"
+  },
   "chief_answers": true,
   "chief_answer_seconds": 300,
   "librarian_timeout_seconds": 1800,
