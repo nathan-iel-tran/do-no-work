@@ -206,7 +206,7 @@ install_drive() {
     log "drive: run dnw-drive setup to drive a browser"
     return 0
   fi
-  "$HOME/.local/bin/dnw-drive" setup </dev/null || rc=$?
+  bash "$HOME/.local/bin/dnw-drive" setup </dev/null || rc=$?
   case "$rc" in
     0) ;;
     2) log "drive: setup skipped (dnw-drive exited 2, an environment problem; see its message above)" ;;

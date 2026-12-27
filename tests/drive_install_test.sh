@@ -155,7 +155,7 @@ fresh
 key="$(expected_key)"
 check "key is 16 hex characters" "printf '%s' '$key' | grep -Eq '^[0-9a-f]{16}\$'"
 for cmd in list run doctor open; do
-  run dd "$SHIM" "$cmd"
+  run dd /bin/bash "$SHIM" "$cmd"
   check "$cmd with no runtime exits 2 naming the key and setup" "[ $rc -eq 2 ] && has 'dnw-drive: runtime missing for this engine \\(key $key\\); run dnw-drive setup' && [ ! -s '$LOG' ]"
 done
 only_sha="$c/only-shasum"
@@ -169,6 +169,13 @@ hash_wrapper "$only_sum" sha256sum
 : > "$LOG"
 run dd PATH="$only_sum" /bin/bash "$SHIM" list
 check "key with only sha256sum on PATH" "[ $rc -eq 2 ] && has '\\(key $key\\)' && logged '^sha256sum \$'"
+both_hash="$c/both-hash"
+tools_dir "$both_hash" cat cut sed head tr uname dirname
+hash_wrapper "$both_hash" shasum
+hash_wrapper "$both_hash" sha256sum
+: > "$LOG"
+run dd PATH="$both_hash" /bin/bash "$SHIM" list
+check "key prefers sha256sum when both are on PATH" "[ $rc -eq 2 ] && logged '^sha256sum \$' && ! logged '^shasum'"
 run dd PATH="$bare" /bin/bash "$SHIM" list
 check "no hash tool exits 2 saying so" "[ $rc -eq 2 ] && has 'neither shasum nor sha256sum'"
 bump_lock
@@ -362,7 +369,7 @@ dst="$home/.local/share/do-no-work/drive"
 check "copy mode: a real directory, not a link" "[ -d '$dst' ] && [ ! -L '$dst' ]"
 check "copy mode: every file has the checkout's bytes" "diff -r -x node_modules '$REPO/drive' '$dst' >/dev/null"
 check "copy mode: package-lock.json is a regular file" "[ -f '$dst/package-lock.json' ] && [ ! -L '$dst/package-lock.json' ]"
-check "rerunning the copy install makes no backup" "run inst '$REPO/install.sh' --no-deps --copy; [ ! -d '$home/.dotfiles-backup' ]"
+check "rerunning the copy install makes no backup" "run inst /bin/bash '$REPO/install.sh' --no-deps --copy; [ ! -d '$home/.dotfiles-backup' ]"
 
 echo "-- install: setup after placement"
 fresh
