@@ -33,7 +33,7 @@ export TEAM_TODAY="2026-12-16"
 export GH_LOG="$TMP/gh.log"
 export GH_DIR="$TMP/gh"
 FAKEBIN="$TMP/fakebin"
-unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_FENCE TEAM_CFG DNW_TEAM_ROLE GH_SLEEP GH_SLEEP_HEAD GH_FAIL GH_SLEEP_LABEL GH_SLEEP_LIST
+unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_FENCE TEAM_CFG DNW_TEAM_ROLE GH_SLEEP GH_SLEEP_HEAD GH_FAIL GH_SLEEP_LABEL GH_SLEEP_LIST GH_FAIL_LABEL GH_CONC_DIR GH_CONC_LOG GH_SLEEP_SEARCH
 mkdir -p "$HOME/.local/bin" "$HOME/mem" "$HOME/kb" "$TEAM_CONFIG_DIR" "$GH_DIR" "$FAKEBIN"
 ln -s "$REPO/bin/team-lib.sh" "$HOME/.local/bin/team-lib.sh"
 export PATH="$FAKEBIN:$PATH"
@@ -107,6 +107,15 @@ if [ "$sub" = "search repos" ]; then
   exit 0
 fi
 f="$GH_DIR/$owner.${label//:/-}.json"
+if [ "$sub" = "search issues" ]; then
+  case " ${GH_FAIL_LABEL:-} " in *" $label "*) echo "gh: HTTP 502 for $label" >&2; exit 1 ;; esac
+  if [ -n "${GH_CONC_DIR:-}" ]; then
+    touch "$GH_CONC_DIR/$$"
+    sleep "${GH_SLEEP_SEARCH:-1}"
+    ls "$GH_CONC_DIR" | wc -l | tr -d ' ' >>"$GH_CONC_LOG"
+    rm -f "$GH_CONC_DIR/$$"
+  fi
+fi
 [ -f "$f" ] || { echo "fake gh: no fixture $f" >&2; exit 1; }
 cat "$f"
 GH
@@ -378,6 +387,43 @@ C="$(ctx)"
 check "empty board is stated" has "$C" "no open ready or claimed:eng issues"
 mv "$GH_DIR/o.ready.json.keep" "$GH_DIR/o.ready.json"
 printf '%s' '[{"repository":{"name":"api","nameWithOwner":"o/api"},"number":9,"title":"Fix auth"}]' >"$GH_DIR/o.claimed-eng.json"
+
+echo "-- chief hook: board fetches run in parallel"
+CFG2="$(jq -c '.owners = ["o", "p"] | .allow_repos = ["o/*", "p/*"]' <<<"$CFG")"
+write_cfg "$CFG2"
+printf '%s' '[{"repository":{"name":"web","nameWithOwner":"p/web"},"number":31,"title":"P ready"}]' >"$GH_DIR/p.ready.json"
+printf '%s' '[{"repository":{"name":"web","nameWithOwner":"p/web"},"number":32,"title":"P claimed"}]' >"$GH_DIR/p.claimed-eng.json"
+printf '%s' '[]' >"$GH_DIR/p.question.json"
+printf '%s' '[]' >"$GH_DIR/list.p.json"
+run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+board_part="$(printf '%s\n' "$C" | awk '/^=== board ===/ { on = 1; next } /^=== / { on = 0 } on' | grep '^[op]/')"
+expected_board="$(printf '%s\n' \
+  'o/app#12 [ready] Add dark mode' \
+  'o/api#7 [ready] line break [31m injected' \
+  'o/api#9 [claimed:eng] Fix auth' \
+  'p/web#31 [ready] P ready' \
+  'p/web#32 [claimed:eng] P claimed')"
+check "parallel board equals the serial board: owner order, then label order" eq "$board_part" "$expected_board"
+CONC="$TMP/conc"
+mkdir -p "$CONC"
+: >"$TMP/conc.log"
+GH_CONC_DIR="$CONC" GH_CONC_LOG="$TMP/conc.log" run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "the six board searches overlap" test "$(sort -n "$TMP/conc.log" | tail -n 1)" -ge 6
+check "six searches ran" eq "$(wc -l <"$TMP/conc.log" | tr -d ' ')" 6
+check "an overlapped board is the same board" has "$C" "p/web#32 [claimed:eng] P claimed"
+GH_FAIL_LABEL="claimed:eng" run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "a failing fetch is reported with its error" has "$C" "gh exited 1: gh: HTTP 502 for claimed:eng"
+check "a failing fetch makes both sections unavailable" eq "$(printf '%s\n' "$C" | grep -c 'board unavailable')" 2
+check "a failing fetch leaves no partial board lines" lacks "$C" "p/web#31"
+check "a failing fetch still exits 0" eq "$RC" 0
+GH_FAIL_LABEL="ready claimed:eng" run_hook "$CHIEF" "$(start_input startup chief)"
+C="$(ctx)"
+check "with several failures the first in serial order is reported" has "$C" "gh exited 1: gh: HTTP 502 for ready"
+rm -f "$GH_DIR/p.ready.json" "$GH_DIR/p.claimed-eng.json" "$GH_DIR/p.question.json" "$GH_DIR/list.p.json"
+write_cfg "$CFG"
 
 echo "-- chief hook: board cap"
 jq -nc '[range(1; 61) | {repository:{name:"app",nameWithOwner:"o/app"},number:.,title:"cap-\(.)"}]' >"$GH_DIR/o.ready.json"

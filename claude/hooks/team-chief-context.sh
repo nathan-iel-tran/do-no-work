@@ -246,10 +246,22 @@ section_lessons() {
   printf '<<<%s\n%s\n%s>>>\n' "$fence" "$lines" "$fence"
 }
 
+board_fetch_start() {
+  local label="$1" owner="$2" out="$SCRATCH/gh.$2.$1.json"
+  (
+    rc=0
+    team_gh_timed "$GH_TIMEOUT" "$out" search issues --state open --label "$label" --owner "$owner" \
+      --json repository,number,title --limit 100 || rc=$?
+    printf '%s\n' "$rc" >"$out.rc"
+  ) &
+}
+
 board_fetch() {
-  local label="$1" owner="$2" out="$SCRATCH/gh.json" rc=0
-  team_gh_timed "$GH_TIMEOUT" "$out" search issues --state open --label "$label" --owner "$owner" \
-    --json repository,number,title --limit 100 || rc=$?
+  local label="$1" owner="$2" out="$SCRATCH/gh.$2.$1.json" rc=0
+  rc="$(cat "$out.rc" 2>/dev/null)" || {
+    BOARD_ERROR="gh search for $label in $owner left no result"
+    return 1
+  }
   if [ "$rc" -eq 143 ]; then
     BOARD_ERROR="gh took longer than ${GH_TIMEOUT}s"
     return 1
@@ -273,13 +285,23 @@ board_fetch() {
 }
 
 board_collect() {
-  local owner label
+  local owner label owners
   : >"$SCRATCH/board.tsv"
+  owners="$(team_cfg '.owners[]' 2>"$SCRATCH/owners.err")" || {
+    BOARD_ERROR="cannot read owners: $(head -n 1 "$SCRATCH/owners.err" | clip)"
+    return 1
+  }
+  while IFS= read -r owner; do
+    for label in question ready claimed:eng; do
+      board_fetch_start "$label" "$owner"
+    done
+  done <<<"$owners"
+  wait
   while IFS= read -r owner; do
     for label in question ready claimed:eng; do
       board_fetch "$label" "$owner" || return 1
     done
-  done < <(team_cfg '.owners[]')
+  done <<<"$owners"
 }
 
 board_allowed_repos() {
