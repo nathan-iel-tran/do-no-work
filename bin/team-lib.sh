@@ -2224,13 +2224,13 @@ _team_bash_scope_path() {
 }
 
 _team_bash_gh_repo() {
-  local rc=0
+  local rc=0 err=""
   [ "$_TB_GH_SCOPED" = 1 ] || return 0
   _TB_GH_REPO=1
   [[ "$1" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || rc=1
-  [ "$rc" -ne 0 ] || team_repo_allowed_local "$1" 2>/dev/null || rc=$?
+  [ "$rc" -ne 0 ] || err="$(team_repo_allowed_local "$1" 2>&1)" || rc=$?
   [ "$rc" -ne 0 ] || return 0
-  _team_bash_fail "gh -R $1 is not a repo the chief may write to or search: it must match allow_repos and not be in deny_repos, the engine repo or the private config repo"
+  _team_bash_fail "gh -R $1 is not a repo the chief may write to or search: it must be one plain owner/repo matching allow_repos and not in deny_repos, the engine repo or the private config repo${err:+ ($err)}"
 }
 
 _team_bash_gh_label() {
@@ -2249,22 +2249,30 @@ _team_bash_gh_label() {
 }
 
 _team_bash_gh_words() {
-  local pair="$1" i w lower
+  local pair="$1" i w lower prev=""
   for ((i = 3; i < ${#TB_WORDS[@]}; i++)); do
     w="${TB_WORDS[$i]}"
     lower="$(printf '%s' "$w" | tr '[:upper:]' '[:lower:]')"
+    [ "$w" != -- ] || _team_bash_fail "gh $pair takes no '--': flags after it are read as search words or arguments, so -R would not bind" || return 1
     case "$pair" in
       "issue comment" | "issue edit")
-        case "$lower" in
-          *://* | *github.com*) _team_bash_fail "gh $pair takes an issue number, not '$w': a URL names its own repo and overrides -R" || return 1 ;;
+        case "$prev" in
+          --body | -b | --title | -t) ;;
+          *)
+            case "$lower" in
+              *://* | *github.com*) _team_bash_fail "gh $pair takes an issue number, not '$w': a URL names its own repo and overrides -R" || return 1 ;;
+            esac
+            ;;
         esac
         ;;
       "search issues" | "search code")
         case "$lower" in
+          --owner | --owner=*) _team_bash_fail "gh $pair takes no --owner: it adds a user: qualifier that widens the search past -R" || return 1 ;;
           *repo:* | *org:* | *user:*) _team_bash_fail "gh $pair takes no repo:, org: or user: qualifier, '$w': -R is the only repo it may name" || return 1 ;;
         esac
         ;;
     esac
+    prev="$w"
   done
 }
 
