@@ -199,7 +199,7 @@ fx_chain_exit_trap() {
     prev="$3"
   fi
   # shellcheck disable=SC2064 # the trap text is built now on purpose: it carries the earlier trap and a fixed path
-  trap "${prev:+$prev; }$add" EXIT
+  trap "${prev:+$prev$'\n'}$add" EXIT
 }
 
 fx_init() {
