@@ -13,7 +13,12 @@ Changelog fragments: one changelog.d/<type-N>.md per PR, merged into CHANGELOG.m
 USAGE
 }
 
-root() { git rev-parse --show-toplevel 2>/dev/null || pwd; }
+root() {
+  git rev-parse --show-toplevel 2>/dev/null && return 0
+  if [ -d changelog.d ] || [ -f CHANGELOG.md ]; then pwd; return 0; fi
+  echo "changelog.sh: $(pwd) is not in a git repo and holds no changelog.d or CHANGELOG.md; run it from the repo" >&2
+  return 1
+}
 
 fragments() {
   local f
@@ -152,7 +157,10 @@ cmd_compile() {
 }
 
 main() {
-  cd "$(root)"
+  local top
+  case "${1:-}" in -h|--help) usage; return 0 ;; esac
+  top="$(root)" || return 1
+  cd "$top"
   case "${1:-}" in
     next) shift; cmd_next "$@" ;;
     check) cmd_check ;;
