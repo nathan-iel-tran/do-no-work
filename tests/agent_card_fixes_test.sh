@@ -77,7 +77,7 @@ check "implementer: the early hand-back list names the review cap and keeps the 
 check "implementer: the PR body is refreshed with pr-proof then gh pr edit then push" says_re implementer "$REFRESH"
 check "implementer: the refresh is because CI reads the body when the push event fires" says_re implementer 'CI.s review reads the body as it stands when the push event fires'
 check "implementer: the changelog.d exemption sits after the push gate, not in the BLOCK loop" not says_re implementer 'never another round\. Three.*review cap.*takes no new round.*5\. Then push'
-check "implementer: the stop condition allows a later changelog.d head named under Open" says_re implementer 'green on the head the reviewer passed, or on a later head that changes only files under .changelog\.d/. and is named under .Open.'
+check "implementer: a fix run ends with CI pending again, not a wait" says_re implementer 'Then hand back .CI: pending. again'
 check "implementer: agent cards, skills and OpenSpec text are never exempt from review" says_re implementer "$NOTEXEMPT"
 check "implementer: the exemption names no agent card, skill or spec path" not says_re implementer 'changes only (prose|files under [^.]*(agents|skills|openspec))'
 check "mutation: exempting docs or OpenSpec text again is caught" caught 's/files under `changelog.d\/`,/files under `changelog.d\/` or `docs\/`,/' "$PROSE"

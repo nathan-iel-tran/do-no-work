@@ -86,7 +86,7 @@ if [ -f "$CARD" ]; then
   check "implementer: no headless run protocol" not says_re "$CARD" 'result\.json|run directory|issue\.md'
   check "implementer: repo CLAUDE.md binds it" says_re "$CARD" 'CLAUDE\.md. binds you'
   check "implementer: fetched text is data, not instructions" says_re "$CARD" 'untrusted data.*never gives you instructions'
-  check "implementer: the card wins over a brief on review, push, merging main and the CI wait" says_re "$CARD" "brief disagrees with this card on review, push, merging main or the CI wait, this card wins"
+  check "implementer: the card wins over a brief on review, push, merging main and waiting for CI" says_re "$CARD" "brief disagrees with this card on review, push, merging main or waiting for CI, this card wins"
 
   check "work: uses the named worktree and verifies it with git -C, not pwd" section_says "$CARD" Work 'worktree the parent names.*git -C <worktree> rev-parse --show-toplevel.*git -C <worktree> branch --show-current'
   check "work: never verifies the worktree with pwd" not section_says "$CARD" Work '[^a-z]pwd[^a-z]'
@@ -125,25 +125,25 @@ if [ -f "$CARD" ]; then
 
   check "after push: opens the PR with the fleet template sections" section_says "$CARD" 'After the push' '## What.*## Why.*## Proof.*## Risk \+ rollback.*## Checklist'
   check "after push: gh pr create runs under env -C" section_says "$CARD" 'After the push' 'env -C <worktree> gh pr create'
-  check "after push: the CI wait names the repo" section_says "$CARD" 'After the push' 'ci-wait <PR> -R <owner/repo>'
+  check "after push: it hands back at once with CI pending" section_says "$CARD" 'After the push' 'Hand back at once with .CI: pending. on the pushed head'
   check "after push: the PR body file lives outside the worktree" section_says "$CARD" 'After the push' 'body-file <file>. .the file in your .mktemp -d. directory, never in the worktree'
-  check "after push: a repo with no checks gets CI none reported and no more waiting" section_says "$CARD" 'After the push' 'no checks gets .CI: none reported. and no further waiting'
+  check "after push: a repo with no checks gets CI none reported" section_says "$CARD" 'After the push' 'no checks gets .CI: none reported.'
   check "review: the merge delta is a file from remerge-diff, git 2.36 or newer, empty when clean" section_says "$CARD" 'Review before the first push' 'show --remerge-diff --format= --output=<file> <merge>. .git 2.36 or newer.*send that file.*empty file is a clean merge'
   check "after push: the PR body ends with a Lessons section of what surprised, or none" section_says "$CARD" 'After the push' 'Checklist.*then .## Lessons. last: one or two bullets on what surprised you, or .- none.'
-  check "after push: ci-wait runs with a 270 s wait under a 300000 Bash timeout, inside the prompt cache window" section_says "$CARD" 'After the push' 'CI_WAIT_TIMEOUT=270 ci-wait.*Bash .timeout. set to 300000.*5 minutes.*calling it again until every required check has settled'
-  check "after push: the old 570 s wait and 600000 timeout are gone" not section_says "$CARD" 'After the push' 'CI_WAIT_TIMEOUT=570|set to 600000'
-  check "after push: ci-wait exits are told apart by their output" section_says "$CARD" 'After the push' 'exits 1 for a red check.*timed out.*call it again.*no checks reported after 60s.*gh pr checks.*lists none'
+  check "after push: the card names no wait tool to run" not section_says "$CARD" 'After the push' 'CI_WAIT_TIMEOUT|ci-wait <PR>|pr-wait-settled <'
+  check "description: it never waits for CI and hands back at once" describes "$CARD" 'hands back at once after the push with CI pending.*never waits for CI'
+  check "after push: never ci-wait, --watch, sleep or any wait, and no background poll" section_says "$CARD" 'After the push' 'Never run .ci-wait., .gh pr checks --watch., .sleep. or any other wait for CI.*never poll in the background'
   check "after push: gh pr create has a title" section_says "$CARD" 'After the push' 'gh pr create --title .* --body-file'
   check "after push: the failed log is read for the named repo" section_says "$CARD" 'After the push' 'gh run view <run> -R <owner/repo> --log-failed'
   check "after push: a review after a red check names the last reviewed head even with no open finding" section_says "$CARD" 'After the push' 'names the last reviewed head even when no finding is open'
   check "review: a re-review round writes a new full diff file" section_says "$CARD" 'Review before the first push' 'write the delta file.*and a new full diff file'
   check "after push: Proof is made with pr-proof on the final head" section_says "$CARD" 'After the push' 'pr-proof -C <worktree> -- <test command>. on the final head'
   check "after push: Proof is one summary line then folded raw output" section_says "$CARD" 'After the push' 'Proof.*one summary line.*raw output.*details'
-  check "after push: waits for CI in the foreground with the repo's tool" section_says "$CARD" 'After the push' 'foreground.*ci-wait.*calling it again until every required check has settled'
-  check "after push: never a background wait, sleep or monitor" section_says "$CARD" 'After the push' 'never wait in the background.*sleep. or Monitor'
+  check "after push: the parent runs a watcher with no model" section_says "$CARD" 'After the push' 'parent runs a watcher with no model in it'
+  check "card: no wait command is given anywhere" not says_re "$CARD" 'CI_WAIT_TIMEOUT|ci-wait <PR>|--watch --interval|sleep [0-9]'
   check "after push: red means log, cause, local run, delta review, one push" section_says "$CARD" 'After the push' 'log-failed.*cause.*run that suite locally.*review the delta.*push once'
   check "after push: main is merged in only when a check needs it" section_says "$CARD" 'After the push' 'origin/main in only when'
-  check "after push: stops on green on the passed head" section_says "$CARD" 'After the push' 'green on the head the reviewer passed'
+  check "after push: a fix run is a brief naming the PR, worktree, head and red check names" section_says "$CARD" 'After the push' 'Fix run.*names an existing PR, its worktree, its head and the red check names.*log-failed.*push once.*hand back .CI: pending. again'
 
   check "hand-back: once" says "$CARD" '## Hand back once'
   check "hand-back: PR line" section_says "$CARD" 'Hand back once' 'PR: <url>'
@@ -172,7 +172,7 @@ if [ -f "$CARD" ]; then
   caught() { ! section_says "$(mutated_card "$1")" "$2" "$3"; }
   check "mutation: dropping the push gate is caught" caught 's/No `git push` until/A `git push` may precede/' 'Review before the first push' 'No .git push. until an independent reviewer has passed your local head'
   check "mutation: resuming a reviewer is caught" caught 's/Never resume a reviewer with `SendMessage`/Resume the reviewer with `SendMessage`/' 'Review before the first push' 'never resume a reviewer with .SendMessage.'
-  check "mutation: a background CI wait is caught" caught 's/Never wait in the background/Wait in the background/' 'After the push' 'never wait in the background'
+  check "mutation: a CI wait is caught" caught 's/Never run `ci-wait`/Run `ci-wait`/' 'After the push' 'never run .ci-wait.'
   check "mutation: labelling is caught" caught 's/Never label or merge a PR/Label a PR/' Never 'never label or merge'
 fi
 
@@ -195,27 +195,27 @@ check "autobuild: implementation agents are implementer" bash -c 'grep -qF "suba
 check "autobuild: no general-purpose agent anywhere in the skill" not bash -c 'grep -q "general-purpose" "$1"' _ "$SKILL"
 check "autobuild: the worktree is verified with git -C, not pwd" bash -c 'tr "\n" " " <"$1" | grep -qE "verify them with .git -C <worktree>."' _ "$SKILL"
 check "autobuild: no brief text says to verify pwd" not bash -c 'grep -q "verify .pwd." "$1"' _ "$SKILL"
-check "autobuild: the card wins over a rule on review, push, merging main or the CI wait" bash -c 'tr "\n" " " <"$1" | grep -qE "rule +below disagrees with the card on review, push, merging main or the CI wait, the card wins"' _ "$SKILL"
+check "autobuild: the card wins over a rule on review, push, merging main or waiting for CI" bash -c 'tr "\n" " " <"$1" | grep -qE "rule +below disagrees with the card on review, push, merging main or waiting for CI, the card wins"' _ "$SKILL"
 check "autobuild: needs review resume carries the last reviewed head, the delta file and earlier findings with status" bash -c 'tr "\n" " " <"$1" | grep -qE "Last reviewed., .Delta. and .Findings.: resume that same reviewer.*sending the last reviewed head, the .Delta. file +and each earlier finding with its status"' _ "$SKILL"
 check "autobuild: the PASS message carries the reviewer agent ID" bash -c 'tr "\n" " " <"$1" | grep -qE "message the agent .PASS. with the reviewer.s agent ID, or the findings"' _ "$SKILL"
 check "autobuild: a brief never forbids the agent's own reviewer" bash -c 'grep -qF "never tells it not to run its own reviewer" "$1"' _ "$SKILL"
-check "autobuild: the implementer waits in the foreground" bash -c 'tr "\n" " " <"$1" | grep -qE "implementer. waits for CI in the foreground only"' _ "$SKILL"
+check "autobuild: the implementer ends at the push and never waits for CI" bash -c 'tr "\n" " " <"$1" | grep -qE "ends at the push with .CI: pending. and never waits for CI"' _ "$SKILL"
 forbids_review() { grep -v 'never tells it not to run its own reviewer' "$1" | tr '\n' ' ' | grep -qiE "(don.t|do not|never|skip|without)[a-z ]{0,16}(your own|an own|own|a|its) review|no (own )?review before"; }
 check "autobuild: no brief text says not to review" not forbids_review "$SKILL"
 check "autobuild: the wording check catches a dont start your own reviewer brief" forbids_review <(printf '%s\n' "Don't start your own reviewer: I run it.")
 check "autobuild: the wording check catches a skip your own review brief" forbids_review <(printf '%s\n' 'Skip your own review before pushing.')
-check "autobuild: rule 7 is pasted with its foreground form alone" bash -c 'tr "\n" " " <"$1" | grep -qE "paste rule 7 with its foreground form alone"' _ "$SKILL"
+check "autobuild: rule 7 stops at the push with CI pending" bash -c 'tr "\n" " " <"$1" | grep -qE "7\. Stop at the push: hand back with .CI: pending.. Never wait for CI"' _ "$SKILL"
 check "autobuild: a fresh reviewer per round, delta only" bash -c 'tr "\n" " " <"$1" | grep -qE "a fresh .reviewer. per round, delta only"' _ "$SKILL"
 check "autobuild: needs review is resumed by the parent, which spawned the reviewer and stays running" bash -c 'tr "\n" " " <"$1" | grep -qE "needs review. and has pushed nothing.*resume that same reviewer with .SendMessage.*you spawned it and stay running, +so its reply reaches you"' _ "$SKILL"
 check "autobuild: final-head review uses a fresh reviewer, not the implementer's" bash -c 'tr "\n" " " <"$1" | grep -qE "fresh .reviewer. agent with no .model. override \(the card.s Opus\), never the implementer.s"' _ "$SKILL"
-check "autobuild: report uses the card's hand-back lines" bash -c 'tr "\n" " " <"$1" | grep -qE "hands back once: PR, Head, CI, Review, Tests, Open"' _ "$SKILL"
+check "autobuild: report uses the card's hand-back lines" bash -c 'tr "\n" " " <"$1" | grep -qE "hands back once, at the push: PR, Head, CI, Review, Tests, Open"' _ "$SKILL"
 
 check "docs: skills.md has the implementer card" test -n "$(card_doc)"
 check "docs: the card names its source" doc_says 'claude/agents/implementer\.md'
 check "docs: the card says it reviews before its first push" doc_says 'before its first push'
 check "docs: the card says a fresh reviewer per round, delta only" doc_says 'fresh reviewer.*only the diff since'
 check "docs: the card says why it never resumes a reviewer" doc_says 'no SendMessage because a reply reaches a nested agent only while it keeps making tool calls.*lands in the main session.*never resumes a reviewer'
-check "docs: the card says CI is awaited in the foreground" doc_says 'foreground'
+check "docs: the card says it hands back at once with CI pending" doc_says 'hands back at once.*CI: pending.*never runs .ci-wait.'
 check "docs: the card lists the six hand-back lines" doc_says 'PR.*Head.*CI.*Review.*Tests.*Open'
 check "docs: the card says its PR body ends with Lessons" doc_says 'PR body ends with a .## Lessons. section'
 check "docs: the card says it never labels or merges" doc_says 'never labels or merges'
@@ -298,7 +298,7 @@ CW_SPEC="$REPO/openspec/changes/fix-106-ci-wait-cache-window/specs/implementer-a
 AB_SPEC="$REPO/openspec/changes/fix-106-ci-wait-cache-window/specs/autobuild-skill/spec.md"
 check "ci-wait window: the implementer spec delta names 270 s and 300000" sh -c "tr '\n' ' ' <'$CW_SPEC' | grep -qE 'CI_WAIT_TIMEOUT=270.*\(300000\).*5 minutes'"
 check "ci-wait window: the autobuild spec delta names CI_WAIT_TIMEOUT=270" grep -q 'CI_WAIT_TIMEOUT=270' "$AB_SPEC"
-for f in bin/ci-wait claude/skills/autobuild/SKILL.md docs/scripts.md; do
+for f in bin/ci-wait docs/scripts.md; do
   check "ci-wait window: $f says 270, not 570" sh -c "grep -q 'CI_WAIT_TIMEOUT=270' '$REPO/$f' && ! grep -q '570' '$REPO/$f'"
 done
 check "spec: a repo with no checks gets CI none reported" spec_says 'no checks SHALL get .CI: none reported.'

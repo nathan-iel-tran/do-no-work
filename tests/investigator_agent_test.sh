@@ -99,7 +99,7 @@ if [ -f "$CARD" ]; then
   check "builders: the brief does not restate the implementer card, the card wins" section_says "$CARD" 'Hand fixes to builders' "not restate the implementer card.s rules.*the card wins"
 
   check "collect: needs review gets a reviewer run by the investigator" section_says "$CARD" Collect 'needs review. gets a .reviewer. run by you on its diff file'
-  check "collect: never fixes a builder's PR, reports red as it stands" section_says "$CARD" Collect 'not fix a builder.s PR yourself.*red or blocked PR is reported as it stands'
+  check "collect: never fixes a builder's PR, reports red as it stands" section_says "$CARD" Collect 'not fix a builder.s PR yourself.*at most 3 fix runs per PR.*reported red as it stands'
   check "collect: a PASS or findings go to a fresh foreground implementer on the same worktree" section_says "$CARD" Collect 'cannot message a finished builder.*PASS.*spawn a fresh foreground .implementer. on the same worktree.*reviewer.s agent ID.*findings verbatim'
   check "collect: a second needs review gets another reviewer and builder up to 3 rounds" section_says "$CARD" Collect 'hands back .needs review. again gets another reviewer and another fresh builder, up to 3 review rounds per PR'
   check "collect: a PASS at the cap still goes to a builder" section_says "$CARD" Collect 'cap limits findings only: a PASS at the cap still goes to a fresh builder to push'

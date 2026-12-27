@@ -1,0 +1,127 @@
+#!/bin/bash
+# Wait until every check on every named PR has settled; print one line per PR at the end. No model, no output per poll.
+#
+# Usage: pr-wait-settled <owner/repo> <pr-number>...
+#
+# Line: "<pr> <full head sha> green | red: <check> (run <id>), ... | pending: <n> | none reported".
+# Exit 0 all green, 1 any red, pending or none reported, 2 on usage, a missing gh or jq, or a failed fetch.
+# A foreground Bash call is capped at 10 minutes: run it with run_in_background, or in the foreground with
+# PR_WAIT_SETTLED_TIMEOUT=270 and a Bash timeout of 300000, and call it again on pending.
+#
+# Env:
+#   PR_WAIT_SETTLED_TIMEOUT      overall timeout in seconds (default 1200)
+#   PR_WAIT_SETTLED_INTERVAL     poll interval in seconds (default 15)
+#   PR_WAIT_SETTLED_EMPTY_GRACE  seconds to keep waiting while a PR has no checks (default 60)
+# Passing conclusions: success, skipped, neutral.
+# gh runs without AI_AGENT and CLAUDECODE, so the wait hint it prints under them never reaches the caller.
+set -euo pipefail
+
+TIMEOUT="${PR_WAIT_SETTLED_TIMEOUT:-1200}"
+INTERVAL="${PR_WAIT_SETTLED_INTERVAL:-15}"
+EMPTY_GRACE="${PR_WAIT_SETTLED_EMPTY_GRACE:-60}"
+REPO=""
+PRS=()
+STATE=()
+LINE=()
+ERRFILE=""
+
+die() { echo "pr-wait-settled: $*" >&2; exit 2; }
+
+parse_args() {
+  [ $# -ge 2 ] || die "usage: pr-wait-settled <owner/repo> <pr-number>..."
+  REPO="$1"
+  shift
+  [[ "$REPO" =~ ^[^/[:space:]]+/[^/[:space:]]+$ ]] || die "usage: pr-wait-settled <owner/repo> <pr-number>..."
+  local pr
+  for pr in "$@"; do
+    [[ "$pr" =~ ^[0-9]+$ ]] || die "usage: pr-wait-settled <owner/repo> <pr-number>..."
+    PRS+=("$pr")
+    STATE+=("open")
+    LINE+=("")
+  done
+}
+
+JQ_SUMMARY='
+  def passing: . == "success" or . == "skipped" or . == "neutral";
+  [.statusCheckRollup[]? | {
+    name: (.name // .context),
+    done: ((.status == "COMPLETED") or (.state != null and .state != "PENDING" and .state != "EXPECTED")),
+    result: ((.conclusion // .state // "pending") | ascii_downcase),
+    run: (([(.detailsUrl // .targetUrl // "") | capture("/runs/(?<id>[0-9]+)").id] | .[0]) // "unknown")}] as $c
+  | [.headRefOid,
+     ($c | length),
+     ([$c[] | select(.done | not)] | length),
+     ([$c[] | select(.done and (.result | passing | not)) | "\(.name) (run \(.run))"] | join(", "))]
+  | @tsv'
+
+fetch_pr() {
+  env -u AI_AGENT -u CLAUDECODE gh pr view "$1" -R "$REPO" --json headRefOid,statusCheckRollup 2>"$ERRFILE" | jq -r "$JQ_SUMMARY"
+}
+
+poll_pr() {
+  local i="$1" pr="${PRS[$1]}" out sha total pending red
+  if ! out=$(fetch_pr "$pr"); then
+    cat "$ERRFILE" >&2
+    die "failed to fetch PR $pr"
+  fi
+  IFS=$'\t' read -r sha total pending red <<<"$out"
+  if [ -n "$red" ]; then
+    LINE[i]="$pr $sha red: $red"
+    STATE[i]=red
+  elif [ "$total" -eq 0 ]; then
+    LINE[i]="$pr $sha none reported"
+    STATE[i]=empty
+  elif [ "$pending" -gt 0 ]; then
+    LINE[i]="$pr $sha pending: $pending"
+    STATE[i]=pending
+  else
+    LINE[i]="$pr $sha green"
+    STATE[i]=green
+  fi
+}
+
+unsettled() {
+  local i
+  for i in "${!PRS[@]}"; do
+    case "${STATE[$i]}" in
+      green | red) ;;
+      pending | open) return 0 ;;
+      empty) [ "$1" -lt "$EMPTY_GRACE" ] && return 0 ;;
+    esac
+  done
+  return 1
+}
+
+wait_loop() {
+  local start now i elapsed
+  start=$(date +%s)
+  while :; do
+    for i in "${!PRS[@]}"; do poll_pr "$i"; done
+    now=$(date +%s)
+    elapsed=$((now - start))
+    unsettled "$elapsed" || break
+    [ "$elapsed" -ge "$TIMEOUT" ] && break
+    sleep "$INTERVAL"
+  done
+}
+
+report() {
+  local i status=0
+  for i in "${!PRS[@]}"; do
+    echo "${LINE[$i]}"
+    [ "${STATE[$i]}" = green ] || status=1
+  done
+  return "$status"
+}
+
+main() {
+  parse_args "$@"
+  command -v gh >/dev/null || die "gh not found"
+  command -v jq >/dev/null || die "jq not found"
+  ERRFILE=$(mktemp)
+  trap 'rm -f "$ERRFILE"' EXIT
+  wait_loop
+  report
+}
+
+main "$@"

@@ -91,8 +91,8 @@ to approve.
 Run one background `implementer` agent per feature (`subagent_type: implementer`), all in a single message.
 The card carries the review-before-push loop (a fresh `reviewer` per round, delta only) and the hand-back
 format; the rules below still go in the brief. A brief never tells it not to run its own reviewer, and the
-`implementer` waits for CI in the foreground only, so paste rule 7 with its foreground form alone. Where a rule
-below disagrees with the card on review, push, merging main or the CI wait, the card wins. Use the model
+`implementer` ends at the push with `CI: pending` and never waits for CI. Where a rule
+below disagrees with the card on review, push, merging main or waiting for CI, the card wins. Use the model
 from `~/.claude/rules/pstack-models.md` (`feature` role, currently sonnet). Each prompt must be
 self-contained and include:
 
@@ -117,13 +117,10 @@ self-contained and include:
      paste `$ <command>`, its full output and `(exit N)`; the summary claims only what that output shows,
      and notes counts that differ under root (CI runs as root). Resolve tool paths first
      (`~/go/bin` for golangci-lint). The CI reviewer blocks on any mismatch (the-factory #197, 7 Dec 2026).
-  7. Wait for CI in the background: `ci-wait <PR>` with `run_in_background`, or `CI_WAIT_TIMEOUT=270 ci-wait <PR>`
-     in the foreground with a Bash timeout of 300000, calling it again on `timed out` (a foreground Bash call
-     is capped at 10 minutes and a subagent's prompt cache expires after 5). Fix and push until every required
-     check is green. Merge origin/main in when main moves.
+  7. Stop at the push: hand back with `CI: pending`. Never wait for CI; the main session watches it.
   8. Never rm, push main, merge or label. Don't hit live or external services. A read-only run
      against a *copy* of real state is fine and makes the best Proof.
-- Loop until done. The `implementer` hands back once: PR, Head, CI, Review, Tests, Open (the card defines each
+- Loop until done. The `implementer` hands back once, at the push: PR, Head, CI, Review, Tests, Open (the card defines each
   line). It reports early only if blocked on the user or a hard rule, or 3 rounds fail on the same check. An
   agent without the Agent tool hands back `needs review` and has pushed nothing: run one `reviewer` on its
   `Diff` file, and message the agent `PASS` with the reviewer's agent ID, or the findings. Its next
@@ -133,6 +130,12 @@ self-contained and include:
   the model it started on (the card's Opus): these later rounds run on Opus, not Sonnet.
 
 While they run, don't touch their files. Report the launch in a few lines.
+
+When the implementers have handed back `CI: pending`, run `pr-wait-settled <owner/repo> <pr>...` once for the
+batch with `run_in_background`; its exit arrives when every PR has settled, with one line per PR (`green`,
+`red: <check> (run <id>)`, `pending: <n>` or `none reported`). For a red PR send a fresh `implementer`
+(`subagent_type: implementer`) with the PR, its worktree, its head and the red check names; it fixes, has the delta
+reviewed, pushes once and hands back `CI: pending` again, then run the watcher again for it.
 
 ## 4. Final review and merge (you, one PR at a time)
 
@@ -162,7 +165,7 @@ touch the same files at once. For each finished PR, in merge order (smallest bla
    A `claude-review` finding is a red check: fix and push. A `needs-human` label (T2 paths, a diff over
    the cap, files the reviewer did not open) means a human merges: report the PR and move on.
 6. Next PR: merge the new origin/main in, keep both sides of CHANGELOG/README/TODO conflicts, combine code
-   conflicts, rerun the suites, push, and wait for CI again.
+   conflicts, rerun the suites, push, and run `pr-wait-settled` again.
 
 If the user interrupts or rejects a tool call, stop the loop. Report state as PRs, CI and
 what's next, then wait.
