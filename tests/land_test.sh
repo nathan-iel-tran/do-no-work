@@ -434,6 +434,9 @@ done <<'TABLE'
 4 db/migrate/001_drop.rb
 4 bin/team-lib.sh
 4 bin/team-security
+4 home/gitconfig
+4 home/bashrc.d/dotfiles.sh
+0 src/home/Banner.tsx
 4 infra/egress-allowlist.txt
 4 infra/firewall.conf
 4 claude/skills/land/SKILL.md

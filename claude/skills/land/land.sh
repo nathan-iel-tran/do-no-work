@@ -117,7 +117,7 @@ class_of() {
   n=$(norm "$1")
   base=${p##*/}
   hit "/$n" "$GUARD_DEEP" && { echo guard; return; }
-  case "/$n" in /hooks/*) echo guard; return ;; esac
+  case "/$n" in /hooks/* | /home/*) echo guard; return ;; esac
   hit "/$n" "$GUARD_DIRS_DEEP" && ! hit "/$n" "$CONTEXT_DEEP" && { echo guard; return; }
   hit "/$n" "$(deep "$LAND_SELF")" && ! hit "$p" "$LAND_EVALS" && { echo guard; return; }
   case "$p" in .github/actions/* | .github/workflows/*/*) echo workflow; return ;; esac
