@@ -32,11 +32,13 @@ The dispatcher removes `needs-human` and adds `ready` with its own `gh` login. T
 ### Skip when a person has spoken
 `gh issue view` comments are read for each candidate; any comment after `ended` by a `label_actors` login that does not start with `Team dispatcher: run ` stops the requeue. The dispatcher's own failure comment carries that prefix, and `label_actors` logins are the only ones that can approve work, so a person's answer, a relabel or a deliberate park is respected.
 
+The relabel carries the dispatcher's login, so it would also vouch for text an outsider edited after the owner's approval. Before relabelling, the requeue runs `check_stored_text` against the approved title and body kept in `$RUNS/<key>.approved`; an edit, a rename or a missing approved copy skips the requeue and leaves `needs-human` in place, with the reason logged.
+
 ### Lessons reuse
 `chief_src_lessons` takes an optional directory (default the chief scratch directory) and keeps its selection, eight files at most, newest `last_verified` first, stale ones dropped, clipped to `CHIEF_CLIP_LESSONS` bytes. The engineer copy is fenced with `fence_into` and the run's existing fence, so `team_fence` and `team_fenced_file` remain the only fence code. The prompt names the file and repeats the untrusted-data sentence used for `issue.md`.
 
 ### Done check
-`finalize_done` accepts a PR URL in the run's repo (`pr_url_ok`), reads `state`, `createdAt` and `url` with one `gh pr view`, and the issue's `createdAt` and `state` with one `gh issue view`. State must be `MERGED`, the returned URL must still be in the same repo, and the PR must be created strictly after the issue. A closed issue is only commented on and unlabelled. Reopening an issue is free, which bounds a wrong close.
+`finalize_done` accepts a PR URL in the run's repo (`pr_url_ok`), reads `state`, `createdAt` and `url` with one `gh pr view`, and the issue's `createdAt` and `state` with one `gh issue view`. State must be `MERGED`, the returned URL must still be in the same repo, and the PR must be created strictly after the issue and its `closingIssuesReferences` must list this issue. A closed issue is only commented on and unlabelled. Reopening an issue is free, which bounds a wrong close.
 
 ### Cost ledger
 Cost is read from the last result object of the attempt's segment of the run log, only when the segment started at or after the record's `started`, so a launch failure never inherits the previous segment's cost. `attempts[]` is upserted by run number; the first insert for a run also appends one line to `$TEAM_STATE_DIR/ledger.ndjson` (`day`, `key`, `run`, `status`, `cost_usd`, `turns`, `duration_ms`, `engine_sha`). The ledger is separate because `gc_one` drops the record when its issue closes. The day is `team_today`.

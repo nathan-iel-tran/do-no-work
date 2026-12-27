@@ -103,6 +103,11 @@ recovery_requeue_one() {
     *) return 0 ;;
   esac
   key="$(team_key "$repo" "$n")" || return 0
+  check_stored_text "$repo" "$n" "$key" requeue || return 0
+  if [ -n "$STORED_REASON" ]; then
+    skip "$repo#$n: not requeued, $STORED_REASON"
+    return 0
+  fi
   team_record "$key" '.requeues = ((.requeues // []) + [{sha: $s, at: $a}])' --arg s "$cur" --arg a "$(now)" || {
     err "$key: cannot record the requeue"
     return 0
