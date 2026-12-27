@@ -141,13 +141,13 @@ echo "-- help and version need no runtime and no node"
 fresh
 bare="$c/bare"
 tools_dir "$bare" awk cat cut sed head tr uname dirname
-run dd PATH="$bare" "$SHIM" --help
+run dd PATH="$bare" /bin/bash "$SHIM" --help
 check "--help exits 0 with usage" "[ $rc -eq 0 ] && has 'Usage: dnw-drive' && has 'setup \\[--offline\\] \\[--no-browser\\]'"
-run dd PATH="$bare" "$SHIM" --version
+run dd PATH="$bare" /bin/bash "$SHIM" --version
 check "--version prints the engine version" "[ $rc -eq 0 ] && [ \"\$out\" = 'dnw-drive 1.0.0' ]"
-run dd PATH="$bare" "$SHIM"
+run dd PATH="$bare" /bin/bash "$SHIM"
 check "no command exits 2 with usage" "[ $rc -eq 2 ] && has 'Usage: dnw-drive'"
-run dd DNW_DRIVE_ENGINE="$c/nope" "$SHIM" --version
+run dd DNW_DRIVE_ENGINE="$c/nope" /bin/bash "$SHIM" --version
 check "missing engine exits 2" "[ $rc -eq 2 ] && has 'engine not found at $c/nope'"
 
 echo "-- the key"
@@ -161,15 +161,15 @@ done
 only_sha="$c/only-shasum"
 tools_dir "$only_sha" cat cut sed head tr uname dirname
 hash_wrapper "$only_sha" shasum
-run dd PATH="$only_sha" "$SHIM" list
+run dd PATH="$only_sha" /bin/bash "$SHIM" list
 check "key with only shasum on PATH" "[ $rc -eq 2 ] && has '\\(key $key\\)' && logged '^shasum -a 256\$'"
 only_sum="$c/only-sha256sum"
 tools_dir "$only_sum" cat cut sed head tr uname dirname
 hash_wrapper "$only_sum" sha256sum
 : > "$LOG"
-run dd PATH="$only_sum" "$SHIM" list
+run dd PATH="$only_sum" /bin/bash "$SHIM" list
 check "key with only sha256sum on PATH" "[ $rc -eq 2 ] && has '\\(key $key\\)' && logged '^sha256sum \$'"
-run dd PATH="$bare" "$SHIM" list
+run dd PATH="$bare" /bin/bash "$SHIM" list
 check "no hash tool exits 2 saying so" "[ $rc -eq 2 ] && has 'neither shasum nor sha256sum'"
 bump_lock
 check "changing the lockfile changes the key" "[ '$(expected_key)' != '$key' ]"
@@ -191,7 +191,7 @@ check "a hash tool that prints nothing fails with a message" "has 'no usable dig
 printf '#!/bin/bash\ncat > /dev/null\necho "oops  -"\n' > "$empty_hash/shasum"
 run dd PATH="$empty_hash" /bin/bash -c "$key_probe" _ "$SHIM" "$engine"
 check "a hash tool that prints a non-digest fails" "has 'no usable digest' && has '^failed key=\\[\\]\$'"
-run dd PATH="$empty_hash" "$SHIM" list
+run dd PATH="$empty_hash" /bin/bash "$SHIM" list
 check "list then exits 2 saying the key could not be computed" "[ $rc -eq 2 ] && has 'could not compute the runtime key'"
 mkdir -p "$c/no-lock/src"
 run dd /bin/bash -c "$key_probe" _ "$SHIM" "$c/no-lock"
@@ -199,30 +199,30 @@ check "an engine without a lockfile fails with a message" "has 'cannot read the 
 
 echo "-- node and npm checks"
 fresh
-run dd FAKE_NODE_VERSION=20.18.0 "$SHIM" setup
+run dd FAKE_NODE_VERSION=20.18.0 /bin/bash "$SHIM" setup
 check "node 20.18.0 exits 2 naming the minimum" "[ $rc -eq 2 ] && has '22\\.12' && has '20\\.18\\.0'"
 check "no npm ran" "[ \"\$(logcount '^npm')\" = 0 ]"
-run dd FAKE_NODE_VERSION=22.11.9 "$SHIM" setup
+run dd FAKE_NODE_VERSION=22.11.9 /bin/bash "$SHIM" setup
 check "node 22.11.9 is too old" "[ $rc -eq 2 ]"
-run dd FAKE_NODE_VERSION=22.12.0 "$SHIM" setup --no-browser
+run dd FAKE_NODE_VERSION=22.12.0 /bin/bash "$SHIM" setup --no-browser
 check "node 22.12.0 is accepted" "[ $rc -eq 0 ]"
-run dd FAKE_NODE_VERSION=25.8.1 "$SHIM" setup --no-browser
+run dd FAKE_NODE_VERSION=25.8.1 /bin/bash "$SHIM" setup --no-browser
 check "node 25 is accepted" "[ $rc -eq 0 ]"
 fresh
-run dd PATH="$bare" "$SHIM" setup
+run dd PATH="$bare" /bin/bash "$SHIM" setup
 check "no node exits 2" "[ $rc -eq 2 ] && has 'node not found'"
 nonpm="$c/nonpm"
 tools_dir "$nonpm" cat cut sed head tr uname dirname
 cp "$FB/node" "$nonpm/node"
-run dd PATH="$nonpm" "$SHIM" setup
+run dd PATH="$nonpm" /bin/bash "$SHIM" setup
 check "no npm exits 2" "[ $rc -eq 2 ] && has 'npm not found'"
-run dd "$SHIM" setup --bogus
+run dd /bin/bash "$SHIM" setup --bogus
 check "unknown setup flag exits 2" "[ $rc -eq 2 ] && has 'unknown flag for setup: --bogus'"
 
 echo "-- setup builds the runtime"
 fresh
 key="$(expected_key)"
-run dd "$SHIM" setup
+run dd /bin/bash "$SHIM" setup
 check "setup exits 0" "[ $rc -eq 0 ]"
 check "npm argv is exactly ci --ignore-scripts --no-audit --no-fund" "[ \"\$(grep '^npm ' '$LOG')\" = 'npm ci --ignore-scripts --no-audit --no-fund' ]"
 check "npm ran in a temporary sibling" "logged '^npm-cwd $rt/deps/$key\\.tmp\\.[0-9]+\$'"
@@ -234,46 +234,46 @@ check "READY exists in the final directory" "[ -f '$rt/deps/$key/READY' ] && [ \
 check "READY holds key, node, playwright, browser and date" "grep -qx 'key=$key' '$rt/deps/$key/READY' && grep -qx 'node=v24.1.0' '$rt/deps/$key/READY' && grep -qx 'playwright=1.66.0' '$rt/deps/$key/READY' && grep -qx 'browser=chromium-headless-shell 1259' '$rt/deps/$key/READY' && grep -Eq '^date=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\$' '$rt/deps/$key/READY'"
 check "the runtime holds node_modules, the checkout does not gain one" "[ -d '$rt/deps/$key/node_modules/playwright' ] && [ ! -e '$engine/node_modules' ]"
 : > "$LOG"
-run dd "$SHIM" setup
+run dd /bin/bash "$SHIM" setup
 check "setup again is a no-op for npm" "[ $rc -eq 0 ] && [ \"\$(logcount '^npm ')\" = 0 ] && has 'ready'"
 check "setup again still verifies the browser" "[ \"\$(logcount '^node .*install chromium --only-shell')\" = 1 ]"
 : > "$LOG"
-run dd "$SHIM" setup --no-browser
+run dd /bin/bash "$SHIM" setup --no-browser
 check "ready plus --no-browser runs nothing" "[ $rc -eq 0 ] && [ ! -s '$LOG' ]"
 
 echo "-- setup flags"
 fresh
-run dd "$SHIM" setup --offline
+run dd /bin/bash "$SHIM" setup --offline
 check "--offline is appended to npm" "[ \"\$(grep '^npm ' '$LOG')\" = 'npm ci --ignore-scripts --no-audit --no-fund --offline' ]"
 fresh
 key="$(expected_key)"
-run dd "$SHIM" setup --no-browser
+run dd /bin/bash "$SHIM" setup --no-browser
 check "--no-browser skips the browser step" "[ $rc -eq 0 ] && [ \"\$(logcount '^node ')\" = 0 ] && [ -f '$rt/deps/$key/READY' ]"
 check "the script never runs sudo or --with-deps" "! grep -Eq 'sudo|with-deps' '$SHIM'"
 
 echo "-- a failed setup is never ready"
 fresh
 key="$(expected_key)"
-run dd FAKE_NPM_CI_RC=1 "$SHIM" setup
+run dd FAKE_NPM_CI_RC=1 /bin/bash "$SHIM" setup
 check "failing npm exits 1" "[ $rc -eq 1 ]"
 check "no deps entry and no temporary directory remain" "[ -z \"\$(ls -A '$rt/deps')\" ]"
 check "no browser step ran" "[ \"\$(logcount '^node ')\" = 0 ]"
-run dd "$SHIM" list
+run dd /bin/bash "$SHIM" list
 check "list still exits 2 naming setup" "[ $rc -eq 2 ] && has 'run dnw-drive setup'"
-run dd FAKE_NODE_RC=3 "$SHIM" setup
+run dd FAKE_NODE_RC=3 /bin/bash "$SHIM" setup
 check "failing browser step exits 1 with no READY" "[ $rc -eq 1 ] && [ -z \"\$(ls -A '$rt/deps')\" ]"
 
 echo "-- old runtimes are pruned"
 fresh
-run dd "$SHIM" setup --no-browser
+run dd /bin/bash "$SHIM" setup --no-browser
 keyA="$(expected_key)"
 touch -t 202001010000 "$rt/deps/$keyA"
 bump_lock
-run dd "$SHIM" setup --no-browser
+run dd /bin/bash "$SHIM" setup --no-browser
 keyB="$(expected_key)"
 touch -t 202101010000 "$rt/deps/$keyB"
 bump_lock
-run dd "$SHIM" setup --no-browser
+run dd /bin/bash "$SHIM" setup --no-browser
 keyC="$(expected_key)"
 check "the oldest of three is removed" "[ ! -e '$rt/deps/$keyA' ] && [ -f '$rt/deps/$keyB/READY' ] && [ -f '$rt/deps/$keyC/READY' ]"
 
@@ -286,7 +286,7 @@ dead=$!
 wait "$dead"
 mkdir -p "$rt/deps/aaaa.tmp.$dead" "$rt/deps/bbbb.tmp.$$" "$rt/deps/cccc.tmp.$dead" "$rt/deps/dddd.tmp.notapid"
 touch -t 202001010000 "$rt/deps/aaaa.tmp.$dead" "$rt/deps/bbbb.tmp.$$" "$rt/deps/dddd.tmp.notapid"
-run dd "$SHIM" setup --no-browser
+run dd /bin/bash "$SHIM" setup --no-browser
 check "an old directory of a dead pid is removed" "[ ! -e '$rt/deps/aaaa.tmp.$dead' ]"
 check "an old directory of a live pid is kept" "[ -d '$rt/deps/bbbb.tmp.$$' ]"
 check "a recent directory is kept" "[ -d '$rt/deps/cccc.tmp.$dead' ]"
@@ -295,40 +295,40 @@ check "the runtime itself is ready" "[ $rc -eq 0 ] && [ -f '$rt/deps/$key/READY'
 
 echo "-- the engine changed under a ready runtime"
 fresh
-run dd "$SHIM" setup --no-browser
+run dd /bin/bash "$SHIM" setup --no-browser
 bump_lock
 newkey="$(expected_key)"
 : > "$LOG"
-run dd "$SHIM" run --base-url http://127.0.0.1:1
+run dd /bin/bash "$SHIM" run --base-url http://127.0.0.1:1
 check "run exits 2 with the new key and launches nothing" "[ $rc -eq 2 ] && has '\\(key $newkey\\)' && [ ! -s '$LOG' ]"
 
 echo "-- handing off to node"
 fresh
 key="$(expected_key)"
-run dd "$SHIM" setup --no-browser
+run dd /bin/bash "$SHIM" setup --no-browser
 : > "$LOG"
-run dd "$SHIM" doctor --flag value
+run dd /bin/bash "$SHIM" doctor --flag value
 check "node runs the engine's cli.mjs with the arguments" "[ $rc -eq 0 ] && logged '^node $engine/src/cli\\.mjs doctor --flag value\$'"
 check "DNW_DRIVE_DEPS and PLAYWRIGHT_BROWSERS_PATH are exported" "logged '^env browsers=$rt/browsers deps=$rt/deps/$key\$'"
-run dd FAKE_NODE_RC=7 "$SHIM" doctor
+run dd FAKE_NODE_RC=7 /bin/bash "$SHIM" doctor
 check "the exit code of node is the exit code of the shim" "[ $rc -eq 7 ]"
-run dd FAKE_NODE_VERSION=20.18.0 "$SHIM" doctor
+run dd FAKE_NODE_VERSION=20.18.0 /bin/bash "$SHIM" doctor
 check "a ready runtime with node 20 still exits 2" "[ $rc -eq 2 ] && has '22\\.12'"
 
 echo "-- Git Bash paths"
 fresh
 key="$(expected_key)"
-run dd FAKE_UNAME=MINGW64_NT-10.0-20348 "$SHIM" setup
+run dd FAKE_UNAME=MINGW64_NT-10.0-20348 /bin/bash "$SHIM" setup
 check "setup passes node a converted path" "logged '^node WIN\\($rt/deps/$key\\.tmp\\.[0-9]+/node_modules/playwright/cli\\.js\\) install chromium --only-shell\$' && logged '^env browsers=WIN\\($rt/browsers\\) '"
 check "every cygpath call is cygpath -w" "[ \"\$(logcount '^cygpath ')\" -gt 0 ] && [ \"\$(logcount '^cygpath -w ')\" = \"\$(logcount '^cygpath ')\" ]"
 check "npm got no path argument" "[ \"\$(grep '^npm ' '$LOG')\" = 'npm ci --ignore-scripts --no-audit --no-fund' ]"
 : > "$LOG"
-run dd FAKE_UNAME=MINGW64_NT-10.0-20348 "$SHIM" doctor
+run dd FAKE_UNAME=MINGW64_NT-10.0-20348 /bin/bash "$SHIM" doctor
 check "run passes node converted cli.mjs and deps paths" "logged '^node WIN\\($engine/src/cli\\.mjs\\) doctor\$' && logged '^env browsers=WIN\\($rt/browsers\\) deps=WIN\\($rt/deps/$key\\)\$'"
 fresh
-run dd "$SHIM" setup --no-browser
+run dd /bin/bash "$SHIM" setup --no-browser
 : > "$LOG"
-run dd "$SHIM" doctor
+run dd /bin/bash "$SHIM" doctor
 check "no cygpath call off Windows" "[ \"\$(logcount '^cygpath ')\" = 0 ]"
 
 echo "-- engine and runtime locations"
@@ -337,11 +337,11 @@ mkdir -p "$home/.local/share/do-no-work"
 cp -R "$engine" "$home/.local/share/do-no-work/drive"
 key="$(expected_key)"
 bump_lock
-run dd DNW_DRIVE_ENGINE= DNW_DRIVE_HOME= "$SHIM" list
+run dd DNW_DRIVE_ENGINE= DNW_DRIVE_HOME= /bin/bash "$SHIM" list
 check "default engine is ~/.local/share/do-no-work/drive" "[ $rc -eq 2 ] && has '\\(key $key\\)' && [ '$key' != \"$(expected_key)\" ]"
-run dd DNW_DRIVE_ENGINE= DNW_DRIVE_HOME= "$SHIM" setup --no-browser
+run dd DNW_DRIVE_ENGINE= DNW_DRIVE_HOME= /bin/bash "$SHIM" setup --no-browser
 check "default runtime is ~/.local/share/do-no-work/drive-runtime" "[ $rc -eq 0 ] && [ -d '$home/.local/share/do-no-work/drive-runtime/deps' ]"
-run dd DNW_DRIVE_ENGINE= DNW_DRIVE_HOME= XDG_DATA_HOME="$c/xdg" "$SHIM" setup --no-browser
+run dd DNW_DRIVE_ENGINE= DNW_DRIVE_HOME= XDG_DATA_HOME="$c/xdg" /bin/bash "$SHIM" setup --no-browser
 check "XDG_DATA_HOME moves the runtime" "[ $rc -eq 0 ] && [ -d '$c/xdg/do-no-work/drive-runtime/deps' ]"
 
 echo "-- install: link and copy placement"
@@ -351,13 +351,13 @@ inst() {
 }
 nm_before="$(cd "$REPO" && find drive -name node_modules | LC_ALL=C sort)"
 fresh
-run inst "$REPO/install.sh" --no-deps
+run inst /bin/bash "$REPO/install.sh" --no-deps
 dst="$home/.local/share/do-no-work/drive"
 check "link mode: the engine is a symlink to the checkout's drive/" "[ -L '$dst' ] && [ \"\$(readlink '$dst')\" = '$REPO/drive' ]"
 check "dnw-drive is installed and executable" "[ -x '$home/.local/bin/dnw-drive' ]"
 check "--no-deps runs no setup and prints the reminder" "[ \"\$(logcount '^npm ')\" = 0 ] && has 'drive: run dnw-drive setup to drive a browser'"
 fresh
-run inst "$REPO/install.sh" --no-deps --copy
+run inst /bin/bash "$REPO/install.sh" --no-deps --copy
 dst="$home/.local/share/do-no-work/drive"
 check "copy mode: a real directory, not a link" "[ -d '$dst' ] && [ ! -L '$dst' ]"
 check "copy mode: every file has the checkout's bytes" "diff -r -x node_modules '$REPO/drive' '$dst' >/dev/null"
@@ -366,7 +366,7 @@ check "rerunning the copy install makes no backup" "run inst '$REPO/install.sh' 
 
 echo "-- install: setup after placement"
 fresh
-run inst "$REPO/install.sh"
+run inst /bin/bash "$REPO/install.sh"
 check "install exits 0" "[ $rc -eq 0 ]"
 check "the package steps were stubbed" "logged '^brew install ' && logged '^npm install -g '"
 check "setup ran exactly once" "[ \"\$(logcount '^npm ci ')\" = 1 ]"
@@ -375,15 +375,15 @@ check "the browser step ran from the runtime" "logged '^node .*/node_modules/pla
 check "the runtime is under the throwaway home" "[ -n \"\$(ls '$home/.local/share/do-no-work/drive-runtime/deps')\" ]"
 check "the reminder is not printed" "! has 'drive: run dnw-drive setup'"
 fresh
-run inst FAKE_NPM_CI_RC=1 "$REPO/install.sh"
+run inst FAKE_NPM_CI_RC=1 /bin/bash "$REPO/install.sh"
 check "a failing setup is logged and the install exits 0" "[ $rc -eq 0 ] && has 'dnw-drive setup failed \\(continuing\\)' && has 'done\\. Open a new shell'"
 fresh
-run inst FAKE_NODE_VERSION=20.18.0 "$REPO/install.sh"
+run inst FAKE_NODE_VERSION=20.18.0 /bin/bash "$REPO/install.sh"
 check "node too old: setup is skipped with the reason and the install exits 0" "[ $rc -eq 0 ] && [ \"\$(logcount '^npm ci ')\" = 0 ] && has '22\\.12' && has 'drive: setup skipped'"
 
 fresh
 drive_log_lines() { grep '^==> drive:' <<<"$out" || true; }
-run inst DNW_DRIVE_ENGINE="$c/missing-engine" "$REPO/install.sh"
+run inst DNW_DRIVE_ENGINE="$c/missing-engine" /bin/bash "$REPO/install.sh"
 check "engine not found: the shim says so and the install continues" "[ $rc -eq 0 ] && has 'engine not found at $c/missing-engine' && has 'done\\. Open a new shell'"
 check "engine not found: the installer does not blame node or npm" "drive_log_lines | grep -q 'drive: setup skipped' && ! drive_log_lines | grep -Eiq 'node|npm'"
 
@@ -395,7 +395,7 @@ mkdir -p "$cp_repo"
 tar -xf "$cp_repo.tar" -C "$cp_repo"
 mkdir -p "$cp_repo/drive/node_modules/dev-only"
 echo x > "$cp_repo/drive/node_modules/dev-only/index.js"
-run inst "$cp_repo/install.sh" --no-deps --copy
+run inst /bin/bash "$cp_repo/install.sh" --no-deps --copy
 check "copy mode skips a developer's node_modules" "[ -f '$home/.local/share/do-no-work/drive/package.json' ] && [ -z \"\$(find '$home/.local/share/do-no-work/drive' -name node_modules)\" ]"
 nm_after="$(cd "$REPO" && find drive -name node_modules | LC_ALL=C sort)"
 check "no install created node_modules in the checkout" "[ '$nm_before' = '$nm_after' ]"

@@ -119,7 +119,7 @@ place_manifest() {
     detach_linked_parent "$dst"
     place "$src" "$dst"
     [ "$origin" = overlay ] && n=$((n + 1))
-  done < <("$REPO/scripts/install-manifest.sh" "$REPO")
+  done < <(bash "$REPO/scripts/install-manifest.sh" "$REPO")
   [ "$n" -eq 0 ] || log "$n files from overlay $OVERLAY"
   return 0
 }
@@ -145,7 +145,7 @@ seed_overlay() {
     else
       seed_one "$src" "$root${dst#"$HOME"}"
     fi
-  done < <(DOTFILES_OVERLAY=/nonexistent/dnw-no-overlay "$REPO/scripts/install-manifest.sh" "$REPO")
+  done < <(DOTFILES_OVERLAY=/nonexistent/dnw-no-overlay bash "$REPO/scripts/install-manifest.sh" "$REPO")
 }
 
 seed_report() {

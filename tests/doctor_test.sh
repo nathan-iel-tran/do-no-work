@@ -10,13 +10,13 @@ check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 doctor() {
   local tc=(-u TEAM_CONFIG_DIR)
   [ -z "${DOC_TEAM_CONFIG_DIR:-}" ] || tc=(TEAM_CONFIG_DIR="$DOC_TEAM_CONFIG_DIR")
-  env -u DNW_DRIVE_HOME -u DNW_DRIVE_ENGINE -u XDG_DATA_HOME -u XDG_CONFIG_HOME "${tc[@]}" HOME="$home" "$DOC" "$@" </dev/null
+  env -u DNW_DRIVE_HOME -u DNW_DRIVE_ENGINE -u XDG_DATA_HOME -u XDG_CONFIG_HOME "${tc[@]}" HOME="$home" /bin/bash "$DOC" "$@" </dev/null
 }
 has() { grep -Eq -- "$1" <<<"$out"; }
 snap() { out="$(doctor "$@" || true)"; }
 install_home() {
   home="$(mktemp -d)"
-  HOME="$home" GIT_NAME=T GIT_EMAIL=t@example.com DOTFILES_SKIP_UPSTREAM=1 "$REPO/install.sh" --no-deps "$@" >/dev/null </dev/null
+  HOME="$home" GIT_NAME=T GIT_EMAIL=t@example.com DOTFILES_SKIP_UPSTREAM=1 /bin/bash "$REPO/install.sh" --no-deps "$@" >/dev/null </dev/null
 }
 write_settings() { jq "$1" "$REPO/claude/settings.example.json" > "$home/.claude/settings.json"; }
 
@@ -111,7 +111,7 @@ echo "-- drive runtime"
 install_home
 write_settings .
 drive_rt="$home/.local/share/do-no-work/drive-runtime"
-drive_key="$(env -u DNW_DRIVE_HOME -u DNW_DRIVE_ENGINE -u XDG_DATA_HOME HOME="$home" "$home/.local/bin/dnw-drive" list 2>&1 | sed -n 's/.*(key \([0-9a-f]*\)).*/\1/p' || true)"
+drive_key="$(env -u DNW_DRIVE_HOME -u DNW_DRIVE_ENGINE -u XDG_DATA_HOME HOME="$home" /bin/bash "$home/.local/bin/dnw-drive" list 2>&1 | sed -n 's/.*(key \([0-9a-f]*\)).*/\1/p' || true)"
 spy="$(mktemp -d)"
 printf '#!/bin/bash\necho "$0" >> "%s/called"\n' "$spy" > "$spy/npm"
 cp "$spy/npm" "$spy/node"
