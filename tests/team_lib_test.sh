@@ -1513,6 +1513,23 @@ check "team_realpath of a name under a symlinked directory's .. is physical" eq 
 check "a loop fails" rc_is 1 team_resolve_link "$RL/home/loop-a"
 check "a dangling link resolves to its target path" eq "$(team_resolve_link "$RL/home/dangling")" "$RL/nowhere/gone"
 
+echo "-- authority split"
+AUTH="$REPO/bin/team-authority.sh"
+check "team-authority.sh exists" test -f "$AUTH"
+for name in 'DENY_RULES=' '_TEAM_HARD_DENY=' 'team_protection_missing()' '_team_b64url()' 'team_app_jwt()' '_team_app_call()' '_team_app_answered()' '_team_app_scoped()' '_team_app_bot_identity()' '_team_app_token()' 'team_app_token()'; do
+  check "team-lib.sh no longer defines $name" bash -c '! awk -v n="$2" "index(\$0, n) == 1 { f = 1 } END { exit !f }" "$1"' _ "$LIB" "$name"
+  check "team-authority.sh defines $name" bash -c 'awk -v n="$2" "index(\$0, n) == 1 { f = 1 } END { exit !f }" "$1"' _ "$AUTH" "$name"
+done
+check "sourcing team-lib.sh defines the moved functions and constants" bash -c '. "$1"; [ -n "$DENY_RULES" ] && [ -n "$_TEAM_HARD_DENY" ] && declare -F team_protection_missing team_app_jwt team_app_token _team_app_token >/dev/null' _ "$LIB"
+AS="$(mktemp -d)"
+cp "$LIB" "$AS/team-lib.sh"
+check "team-lib.sh without team-authority.sh beside it fails loudly" bash -c 'out="$(bash -c ". \"\$1\"" _ "$1" 2>&1)" && exit 1; case "$out" in *team-authority.sh*) exit 0 ;; esac; exit 1' _ "$AS/team-lib.sh"
+mkdir -p "$AS/bin" "$AS/home"
+cp "$AUTH" "$AS/bin/team-authority.sh"
+ln -s "$LIB" "$AS/home/team-lib.sh"
+check "a symlink to team-lib.sh finds team-authority.sh beside the target" bash -c '. "$1"; declare -F team_app_token >/dev/null' _ "$AS/home/team-lib.sh"
+rm -rf "$AS"
+
 echo
 echo "$pass ok, $fail FAIL"
 [ "$fail" -eq 0 ]

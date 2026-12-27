@@ -335,7 +335,7 @@ new_env() {
   cp "$REPO/tests/fixtures/fleet-comment-check/"* "$T/fake/checker/"
   : >"$T/fake/gh/calls.log"
   : >"$T/fake/gh/comments.log"
-  cp "$REPO/bin/team-dispatch" "$REPO/bin/team-lib.sh" "$T/bin/"
+  cp "$REPO/bin/team-dispatch" "$REPO/bin/team-lib.sh" "$REPO/bin/team-authority.sh" "$T/bin/"
   cp "$FAKEBIN/swr" "$T/bin/safe-worktree-remove"
   export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"
   export PATH="$FAKEBIN:$ORIG_PATH"
