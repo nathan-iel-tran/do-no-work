@@ -14,10 +14,22 @@ OLD=fedcba9876543210fedcba9876543210fedcba98
 cat > "$tmp/bin/gh" <<'GH'
 #!/bin/bash
 echo "gh $*" >> "$FAKE_DIR/calls"
+[ -f "$FAKE_DIR/hint" ] && echo "hint: if you need to wait for this pull request, use gh event listen" >&2
+[ -f "$FAKE_DIR/gh.fail" ] && { echo "gh: boom (HTTP 500)" >&2; exit 1; }
 case "$1 $2" in
   "pr view")
     [ -f "$FAKE_DIR/view.fail" ] && { echo "HTTP 502" >&2; exit 1; }
-    case "$*" in *mergeCommit*) echo 'aaaabbbbccccddddeeeeffff0000111122223333' ;; *) cat "$FAKE_DIR/view.json" ;; esac
+    case "$*" in
+      *mergeCommit*) echo 'aaaabbbbccccddddeeeeffff0000111122223333' ;;
+      *)
+        n=$(cat "$FAKE_DIR/view.reads" 2>/dev/null || echo 0)
+        echo $((n + 1)) > "$FAKE_DIR/view.reads"
+        if [ "$n" -lt "$(cat "$FAKE_DIR/unknown.reads" 2>/dev/null || echo 0)" ]; then
+          jq '.mergeStateStatus = "UNKNOWN" | .headRefOid = "fedcba9876543210fedcba9876543210fedcba98" | .labels = [] | .statusCheckRollup = []' "$FAKE_DIR/view.json"
+        else
+          cat "$FAKE_DIR/view.json"
+        fi ;;
+    esac
     exit 0 ;;
   "pr edit"|"pr merge"|"pr comment") echo "WRITE $*" >> "$FAKE_DIR/writes"; exit 0 ;;
 esac
@@ -313,6 +325,52 @@ view '["REVIEWED"]' "$GREEN" BLOCKED
 run check o/r 7
 code "BLOCKED merge state: refused" 1
 has "blocked reason" "BLOCKED"
+hasnt "blocked is not the unknown-state reason" "not computed"
+
+export LAND_UNKNOWN_SLEEP=0 LAND_UNKNOWN_TRIES=4
+
+reset
+echo 2 > "$FAKE_DIR/unknown.reads"
+run check o/r 7
+code "UNKNOWN then CLEAN: same decision as CLEAN" 0
+last "UNKNOWN then CLEAN: ready on the settled read's head" "READY $SHA"
+hasnt "UNKNOWN then CLEAN: nothing from the unknown read" "$OLD"
+[ "$(cat "$FAKE_DIR/view.reads")" = 3 ] && ok "UNKNOWN then CLEAN: three reads" || bad "three reads" "$(cat "$FAKE_DIR/view.reads")"
+
+reset
+view '["needs-human"]'
+echo '[]' > "$FAKE_DIR/events.json"
+echo 1 > "$FAKE_DIR/unknown.reads"
+run check o/r 7
+code "UNKNOWN then CLEAN, needs-human: needs review" 3
+
+reset
+files '[{"filename":"claude/hooks/x.sh"}]'
+echo 1 > "$FAKE_DIR/unknown.reads"
+run check o/r 7
+code "UNKNOWN then CLEAN, guard path: owner merge" 4
+
+reset
+echo 99 > "$FAKE_DIR/unknown.reads"
+run check o/r 7
+code "UNKNOWN every read: refused" 1
+has "UNKNOWN every read: says not computed" "GitHub has not computed the merge state yet"
+has "UNKNOWN every read: says run again" "run the check again"
+[ "$(cat "$FAKE_DIR/view.reads")" = 4 ] && ok "UNKNOWN every read: bounded by the tries" || bad "bounded" "$(cat "$FAKE_DIR/view.reads")"
+
+reset
+touch "$FAKE_DIR/hint"
+run check o/r 7
+code "hinted gh: check ready" 0
+hasnt "hinted gh: check prints no hint" "hint:"
+run after o/r 7
+hasnt "hinted gh: after prints no hint" "hint:"
+
+reset
+touch "$FAKE_DIR/hint" "$FAKE_DIR/gh.fail"
+run check o/r 7
+code "failing gh: exit code unchanged" 2
+has "failing gh: gh's own error shown" "gh: boom (HTTP 500)"
 
 reset
 files '[{"filename":"docs/a.md"},{"filename":".github/actions/setup/action.yml"}]'
