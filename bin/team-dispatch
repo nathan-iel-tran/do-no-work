@@ -2122,7 +2122,7 @@ while [ ! -e "$ex" ]; do
   kill -0 "$pid" 2>/dev/null || [ -e "$ex" ] || exit 0
   sleep 1
 done
-if grep -q "\"status\" *: *\"handoff\"" "$res" 2>/dev/null; then sleep "$delay"; fi
+if [ "$(cat "$ex" 2>/dev/null)" != 0 ] || ! grep -q "\"status\" *: *\"pr\"" "$res" 2>/dev/null; then sleep "$delay"; fi
 i=0
 while [ "$i" -lt "$tries" ]; do
   rc=0

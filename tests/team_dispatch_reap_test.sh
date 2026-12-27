@@ -5,6 +5,7 @@ set -euo pipefail
 
 echo "-- reap on exit"
 
+export TEAM_REAP_HANDOFF_DELAY=1
 labelled() { has "$(labels_of "$1" "$2")" "$3"; }
 finalised() { [ "$(rec "$1" .status)" != running ]; }
 
@@ -41,7 +42,21 @@ tick
 wait_run o__app__1
 sleep 3
 check "a handoff is not resumed at once, so a run that hands off at once cannot loop" eq "$(rec o__app__1 .runs)" 1
-unset TEAM_REAP_HANDOFF_DELAY
+export TEAM_REAP_HANDOFF_DELAY=1
+
+new_env
+export TEAM_REAP_HANDOFF_DELAY=600
+cfg '. + {concurrency: 1, reap_on_exit: true}'
+trusted_issue o/app 1 ready
+trusted_issue o/app 2 ready
+export FAKE_CLAUDE_EXIT=1
+tick
+wait_run o__app__1
+sleep 3
+check "a failing run does not cascade into the next claim at once" nclaude_is eng 1
+check "a failing run is left for the delayed kick" eq "$(rec o__app__1 .status)" running
+unset FAKE_CLAUDE_EXIT
+export TEAM_REAP_HANDOFF_DELAY=1
 
 new_env
 cfg '. + {reap_on_exit: true}'
