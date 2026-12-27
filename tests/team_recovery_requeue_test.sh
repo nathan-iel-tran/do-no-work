@@ -1,0 +1,144 @@
+#!/bin/bash
+set -euo pipefail
+# shellcheck source=tests/team_dispatch_fixture.sh
+. "$(dirname "${BASH_SOURCE[0]}")/team_dispatch_fixture.sh"
+
+echo "-- requeue after an engine change"
+
+set_sha() {
+  mkdir -p "$HOME/.local/state/do-no-work"
+  printf '%s\n' "$1" >"$HOME/.local/state/do-no-work/applied"
+}
+fail_run() {
+  tick
+  wait_run o__app__1
+  tick
+}
+age_failure() {
+  local f="$TEAM_STATE_DIR/runs/o__app__1.json"
+  jq -c '.ended = "2026-01-01T00:00:00Z"' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+}
+readied() { ncalls '--add-label ready'; }
+
+new_env
+export FAKE_CLAUDE_MODE=nores
+trusted_issue o/app 1 ready
+set_sha aaaa
+fail_run
+check "first failure: failed" eq "$(rec o__app__1 .status)" failed
+check "first failure: record carries the engine sha" eq "$(rec o__app__1 .engine_sha)" aaaa
+check "first failure: attempt entry keeps the sha and reason" eq "$(rec o__app__1 '.attempts[0] | "\(.run) \(.status) \(.engine_sha) \(.reason)"')" "1 failed aaaa no result file"
+check "first failure: needs-human" has "$(labels_of o/app 1)" needs-human
+tick
+check "same sha: not requeued" eq "$(readied)" 0
+check "same sha: no requeue recorded" eq "$(rec o__app__1 '(.requeues // []) | length')" 0
+
+set_sha bbbb
+tick
+check "new sha: ready added once" eq "$(readied)" 1
+check "new sha: requeue recorded for the sha" eq "$(rec o__app__1 '.requeues | map(.sha) | join(",")')" bbbb
+check "new sha: the issue is claimed again" eq "$(rec o__app__1 .runs)" 2
+check "new sha: the new attempt runs under the new sha" eq "$(rec o__app__1 .engine_sha)" bbbb
+wait_run o__app__1
+tick
+check "second failure: needs-human again" has "$(labels_of o/app 1)" needs-human
+check "second failure under the same sha: not requeued again" eq "$(readied)" 1
+
+set_sha cccc
+tick
+check "third sha: second requeue" eq "$(rec o__app__1 '.requeues | length')" 2
+wait_run o__app__1
+tick
+set_sha dddd
+tick
+check "two per issue ever: no third requeue" eq "$(rec o__app__1 '.requeues | length')" 2
+check "two per issue ever: ready added twice in all" eq "$(readied)" 2
+check "two per issue ever: still needs-human" has "$(labels_of o/app 1)" needs-human
+
+new_env
+export FAKE_CLAUDE_MODE=blocked FAKE_REASON="needs a decision"
+trusted_issue o/app 1 ready
+set_sha aaaa
+fail_run
+check "blocked run: blocked" eq "$(rec o__app__1 .status)" blocked
+set_sha bbbb
+tick
+check "blocked is never requeued" eq "$(readied)" 0
+
+new_env
+export FAKE_CLAUDE_MODE=nores
+trusted_issue o/app 1 ready
+fail_run
+check "no applied sha: attempt has an empty sha" eq "$(rec o__app__1 '.engine_sha // ""')" ""
+set_sha bbbb
+tick
+check "no sha at the failure: not requeued" eq "$(readied)" 0
+
+new_env
+export FAKE_CLAUDE_MODE=nores
+trusted_issue o/app 1 ready
+set_sha aaaa
+fail_run
+age_failure
+add_comment o/app 1 alice "I am parking this one"
+set_sha bbbb
+tick
+check "label_actors comment after the failure: not requeued" eq "$(readied)" 0
+check "label_actors comment after the failure: skip is logged" has "$ERR" 'o/app#1'
+
+new_env
+export FAKE_CLAUDE_MODE=nores
+trusted_issue o/app 1 ready
+set_sha aaaa
+fail_run
+age_failure
+add_comment o/app 1 mallory "please retry"
+set_sha bbbb
+tick
+check "comment by someone outside label_actors: requeued" eq "$(readied)" 1
+
+new_env
+export FAKE_CLAUDE_MODE=nores
+trusted_issue o/app 1 ready
+set_sha aaaa
+fail_run
+age_failure
+add_comment o/app 1 alice "Team dispatcher: run failed: no result file. Log: o__app__1.log"
+set_sha bbbb
+tick
+check "the dispatcher's own failure comment under a label_actors login: requeued" eq "$(readied)" 1
+
+new_env
+export FAKE_CLAUDE_MODE=nores
+trusted_issue o/app 1 ready
+set_sha aaaa
+fail_run
+set_issue_state o/app 1 CLOSED
+set_sha bbbb
+tick
+check "closed issue: not requeued" eq "$(readied)" 0
+
+new_env
+export FAKE_CLAUDE_MODE=nores
+trusted_issue o/app 1 ready
+set_sha aaaa
+fail_run
+set_labels o/app 1 ""
+set_sha bbbb
+tick
+check "a person already removed needs-human: not requeued" eq "$(readied)" 0
+
+new_env
+export FAKE_CLAUDE_MODE=nores
+trusted_issue o/app 1 ready
+set_sha aaaa
+fail_run
+set_sha bbbb
+tick --dry-run
+check "dry run: nothing relabelled" eq "$(readied)" 0
+check "dry run: no requeue recorded" eq "$(rec o__app__1 '(.requeues // []) | length')" 0
+
+echo
+# shellcheck disable=SC2154 # pass and fail are set by the sourced fixture
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]

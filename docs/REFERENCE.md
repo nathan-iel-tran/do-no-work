@@ -117,6 +117,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`team-knowledge`](scripts.md#team-knowledge) | Look up the owner's notes for the chief: search MCP, else grep |
 | [`team-lib.sh`](scripts.md#team-libsh) | Shared library the team scripts and hooks source, including `team_read_trusted` (a repo file from GitHub by sha) `team_git_trusted` (hardened host git) and `team_git_seed` (own clone per run) and `team_out_copy` (no-follow, size-capped copy-out) |
 | [`team-authority.sh`](scripts.md#team-libsh) | Authority code `team-lib.sh` sources: deny rules, branch-protection check and engineer App token; owner-merge only |
+| [`team-recovery-lib.sh`](scripts.md#team-libsh) | Recovery code `team-dispatch` sources: requeue after an engine change, the `done` check, the cost ledger and the daily budget; owner-merge only |
 | [`engraph-*` helpers](scripts.md#engraph--helpers) | enqueue, reindex-drain, relink, refresh, nightly-index, mcp-watchdog, mcp-proxy |
 
 ## Repo scripts (scripts/)
