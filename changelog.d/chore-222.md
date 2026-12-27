@@ -1,0 +1,1 @@
+This repo's `review.yml` no longer runs `claude-review` on the `edited` pull_request event: about 30% of runs (roughly 112 a week) re-reviewed an unchanged head. A title or body edit, or a retarget, now gets no fresh CI review here; the example caller for other repos keeps `edited`.
