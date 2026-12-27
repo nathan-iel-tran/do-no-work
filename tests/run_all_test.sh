@@ -260,4 +260,20 @@ RUN_RC=0
 env -u GITHUB_ACTIONS DNW_HOST_SLOTS=x SUITE_DIR="$SLOT_SUITES" "$RUNNER" >/dev/null 2>&1 || RUN_RC=$?
 if [ "$RUN_RC" -eq 2 ]; then ok "a bad DNW_HOST_SLOTS is rejected"; else bad "bad slots rc=$RUN_RC"; fi
 
+MK="$T/mk"
+mkdir -p "$MK" "$T/mk-tmp"
+# shellcheck disable=SC2016 # expanded by the generated suite, not here
+mk_suite "$MK" 'mktemp -d >"$MK_OUT/bare"; mktemp "$MK_OUT/tpl.XXXXXX" >"$MK_OUT/tpl"' mk
+RUN_RC=0
+MK_OUT="$T" TMPDIR="$T/mk-tmp/" SUITE_DIR="$MK" JOBS=1 "$RUNNER" >/dev/null 2>&1 || RUN_RC=$?
+bare="$(cat "$T/bare" 2>/dev/null || true)"
+case "$bare" in "$T/mk-tmp/tmp."*) ok "a suite's bare mktemp -d lands under TMPDIR" ;; *) bad "bare mktemp -d gave: $bare (rc=$RUN_RC)" ;; esac
+case "$(cat "$T/tpl" 2>/dev/null || true)" in "$T/tpl."*) ok "mktemp with a template is left alone" ;; *) bad "templated mktemp changed" ;; esac
+
+RUN_RC=0
+rm -f "$T/bare" "$T/tpl"
+DNW_FORCE_MKTEMP_SHIM=1 MK_OUT="$T" TMPDIR="$T/mk-tmp" SUITE_DIR="$MK" JOBS=1 "$RUNNER" >/dev/null 2>&1 || RUN_RC=$?
+bare="$(cat "$T/bare" 2>/dev/null || true)"
+case "$bare" in "$T/mk-tmp/tmp."*) ok "the forced shim keeps bare mktemp -d under TMPDIR" ;; *) bad "forced shim gave: $bare (rc=$RUN_RC)" ;; esac
+
 exit "$fail"
