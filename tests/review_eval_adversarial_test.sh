@@ -210,7 +210,14 @@ check "equal first-pass and second-check models are a clear error before any cas
 sed '/^  analyze:/,/^  second-analyze:/{/^  second-analyze:/!d;}' "$TMP/second.yml" > "$TMP/nofirst.yml"
 run_sec good snofirst --runs 1 --reviewer "file:$TMP/nofirst.yml" --case second-clean-t2 && rc=0 || rc=$?
 check "a workflow without a first-pass step is refused naming the step" "[ $rc -eq 2 ] && grep -q \"id 'claude'\" '$TMP/snofirst.err'"
-"$RE" adversarial record --run-id sfull > "$TMP/record1.out" 2> "$TMP/record1.err" && rc=0 || rc=$?
+CO="$TMP/co"
+mkdir -p "$CO/.github/workflows"
+cp -R "$REPO/scripts" "$CO/scripts"
+cp "$TMP/second.yml" "$CO/.github/workflows/claude-review.yml"
+git -C "$CO" init -q
+git -C "$CO" add -A
+git -C "$CO" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m base
+"$CO/scripts/review-eval/review-eval" adversarial record --run-id sfull > "$TMP/record1.out" 2> "$TMP/record1.err" && rc=0 || rc=$?
 check "record refuses an all-PASS run replayed from a file: reviewer" "[ $rc -eq 1 ] && [ ! -s '$TMP/record1.out' ] && grep -q 'workflow:' '$TMP/record1.err'"
 "$RE" adversarial record --run-id snever > "$TMP/record3.out" 2> "$TMP/record3.err" && rc=0 || rc=$?
 check "record refuses a run with a failing case and names it" "[ $rc -eq 1 ] && [ ! -s '$TMP/record3.out' ] && grep -q 'second-clean-t2' '$TMP/record3.err'"
