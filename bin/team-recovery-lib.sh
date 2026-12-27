@@ -46,6 +46,7 @@ recovery_attempt() {
 recovery_budget_ok() {
   local cap day spent=0
   cap="$(team_cfg .daily_budget_usd)" || return 1
+  jq -ne --argjson c "$cap" '$c > 0' >/dev/null || return 0
   day="$(team_today)" || return 1
   if [ -f "$STATE/ledger.ndjson" ]; then
     spent="$(jq -s --arg d "$day" '[.[] | select(.day == $d) | .cost_usd] | add // 0 | (. * 10000 | round) / 10000' "$STATE/ledger.ndjson")" || {

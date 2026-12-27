@@ -92,6 +92,14 @@ check "no budget set: claimed whatever the ledger holds" claimed 1
 
 new_env
 export TEAM_TODAY=2026-12-27
+mkdir -p "$TEAM_STATE_DIR"
+printf '{"day":"2026-12-27","key":"o__app__1"\n' >"$TEAM_STATE_DIR/ledger.ndjson"
+trusted_issue o/app 1 ready
+tick
+check "no budget set: an unreadable ledger holds nothing back" claimed 1
+
+new_env
+export TEAM_TODAY=2026-12-27
 cfg '. + {daily_budget_usd: 1, concurrency: 2}'
 export FAKE_CLAUDE_MODE=handoff
 trusted_issue o/app 1 ready
