@@ -144,8 +144,10 @@ if [ -z "$(bash "$ISO" --shard "$iso_timed_shard")" ] && [ -n "$(bash "$ISO" --t
 DEAL="$T/deal"
 mkdir -p "$DEAL/tests"
 cp "$REPO/tests/isolation-suites.sh" "$DEAL/tests/isolation-suites.sh"
-for n in a b c d e f g h; do echo '# /claude/hooks' >"$DEAL/tests/${n}_test.sh"; done
-echo '# /claude/hooks want under 1ms' >"$DEAL/tests/z_test.sh"
+covered_mark="/claude/""hooks"
+timed_mark="want ""under"
+for n in a b c d e f g h; do echo "# $covered_mark" >"$DEAL/tests/${n}_test.sh"; done
+echo "# $covered_mark $timed_mark 1ms" >"$DEAL/tests/z_test.sh"
 deal_out="$(for k in 1 2 3 4 5 6; do echo "$k: $(WEIGHTS='a:100 b:60 c:50 d:40 e:30 f:20 g:10 h:5' bash "$DEAL/tests/isolation-suites.sh" --shard "$k" | sed 's#^tests/##; s#_test.sh##' | tr '\n' ' ')"; done)"
 if [ "$deal_out" = "$(printf '1: a \n2: b \n3: c h \n4: d g \n5: e f \n6: ')" ]; then ok "suites are dealt heaviest first, each to the least-loaded untimed shard"; else bad "deal: $deal_out"; fi
 
