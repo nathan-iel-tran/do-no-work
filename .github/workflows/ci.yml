@@ -36,7 +36,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DRIVE_LOCK_HASH: ${{ hashFiles('drive/package-lock.json') }}
-        run: scripts/ci-push-dedupe.sh --cache-ref "$GITHUB_REF" --cache-key "dnw-drive-Linux-X64-github-hosted-$DRIVE_LOCK_HASH" --cache-key "dnw-drive-macOS-ARM64-self-hosted-$DRIVE_LOCK_HASH" "$GITHUB_REPOSITORY" "$GITHUB_SHA" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'
+        run: scripts/ci-push-dedupe.sh --cache-ref "$GITHUB_REF" --cache-key "dnw-drive-Linux-X64-github-hosted-$DRIVE_LOCK_HASH" "$GITHUB_REPOSITORY" "$GITHUB_SHA" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'
 
   static:
     needs: dedupe
@@ -95,14 +95,20 @@ jobs:
         with:
           node-version: 24
       - name: Restore drive runtime
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/dnw-drive-runtime
           key: dnw-drive-${{ runner.os }}-${{ runner.arch }}-${{ runner.environment }}-${{ hashFiles('drive/package-lock.json') }}
       - name: Build drive runtime
         run: |
-          echo "DNW_DRIVE_HOME=$RUNNER_TEMP/dnw-drive-runtime" >> "$GITHUB_ENV"
-          DNW_DRIVE_HOME="$RUNNER_TEMP/dnw-drive-runtime" DNW_DRIVE_ENGINE=drive bin/dnw-drive setup
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            home="$RUNNER_TOOL_CACHE/dnw-drive"
+          else
+            home="$RUNNER_TEMP/dnw-drive-runtime"
+          fi
+          echo "DNW_DRIVE_HOME=$home" >> "$GITHUB_ENV"
+          DNW_DRIVE_HOME="$home" DNW_DRIVE_ENGINE=drive bin/dnw-drive setup
       - name: Stop Spotlight indexing
         if: runner.os == 'macOS' && runner.environment == 'github-hosted'
         run: sudo mdutil -a -i off
