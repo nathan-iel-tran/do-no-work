@@ -45,6 +45,24 @@ check "jest summary" '[ "$(printf "%s\n" "$out" | head -n 1)" = "5 ok, 1 FAIL, e
 run -- bash -c 'printf "ok   inner1\nok   inner2\nok   inner3\n\nname    result seconds\na_test.sh  pass   3\nb_test.sh  pass   4\nc_test.sh  FAIL   5\nd_test.sh  skip   0\ne_test.sh  covered 0\n"; exit 1'
 check "run-all table wins over inner lines; skip ignored, covered counts" '[ "$(printf "%s\n" "$out" | head -n 1)" = "3 ok, 1 FAIL, exit 1, head $SHA" ]'
 
+run -- bash -c 'printf "ℹ tests 21\nℹ suites 0\nℹ pass 21\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\n"; printf "ℹ tests 4\nℹ pass 3\nℹ fail 1\nℹ duration_ms 90\n"; exit 1'
+check "node:test blocks are summed across files" '[ "$(printf "%s\n" "$out" | head -n 1)" = "24 ok, 1 FAIL, exit 1, head $SHA" ]'
+
+run -- bash -c 'printf "Results: 29 passed, 0 failed\n"'
+check "Results line" '[ "$(printf "%s\n" "$out" | head -n 1)" = "29 ok, 0 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "Results: 5 passed, 1 failed\nResults: 2 passed, 0 failed\n"; exit 1'
+check "Results lines are summed" '[ "$(printf "%s\n" "$out" | head -n 1)" = "7 ok, 1 FAIL, exit 1, head $SHA" ]'
+
+run -- bash -c 'printf "ok   a\nok   b\nok   c\nℹ pass 9\nℹ fail 0\nResults: 4 passed, 0 failed\n"'
+check "node:test summary wins over Results and ok lines" '[ "$(printf "%s\n" "$out" | head -n 1)" = "9 ok, 0 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "ok   a\nok   b\nResults: 4 passed, 1 failed\n"; exit 1'
+check "Results wins over ok lines" '[ "$(printf "%s\n" "$out" | head -n 1)" = "4 ok, 1 FAIL, exit 1, head $SHA" ]'
+
+run -- bash -c 'printf "ℹ pass 9\nℹ fail 0\n5 passed in 0.10s\n"'
+check "pytest summary wins over node:test" '[ "$(printf "%s\n" "$out" | head -n 1)" = "5 ok, 0 FAIL, exit 0, head $SHA" ]'
+
 run -- bash -c 'printf "\033[32mok\033[0m   a\r\nok   b\r\n"'
 check "ANSI and CR are stripped" '[ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 0 FAIL, exit 0, head $SHA" ]'
 

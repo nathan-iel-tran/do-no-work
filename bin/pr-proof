@@ -6,7 +6,8 @@ usage() {
 Usage: pr-proof [-C DIR] [--sha SHA] -- CMD [ARG...]   run CMD in DIR and print the PR Proof block
        pr-proof [-C DIR] [--sha SHA] --file FILE       the same from a saved output file
 Counts come from the output: the result rows of a tests/run-all.sh table, else a pytest or jest summary,
-else lines that begin with `ok` or `FAIL`. Prints `N ok, M FAIL, exit E, head SHA`, then the full output
+else the `ℹ pass N` / `ℹ fail N` blocks of node --test (summed over blocks), else `Results: N passed, M failed`
+lines (summed), else lines that begin with `ok` or `FAIL`. Prints `N ok, M FAIL, exit E, head SHA`, then the full output
 folded in <details>, ending with a footer line that repeats the summary. With --file there is no command,
 so the summary has no `exit E` field. Exit: the command's status,
 2 when no counts are found, there is no head SHA or the arguments are wrong (no block is printed).
@@ -71,10 +72,17 @@ $1 ~ /^[A-Za-z0-9_.+-]+$/ && NF == 3 && $2 ~ /^(pass|FAIL|skip|covered)$/ && $3 
 /[0-9]+ (passed|failed|errors?)/ && / in [0-9.]+s/ {
   sum = 1; so = grab($0, "passed"); sf = grab($0, "failed") + grab($0, "errors?")
 }
+$1 == "ℹ" && NF == 3 && $3 ~ /^[0-9]+$/ && ($2 == "pass" || $2 == "fail") {
+  node = 1
+  if ($2 == "pass") no += $3; else nf += $3
+}
+/^Results: [0-9]+ passed, [0-9]+ failed/ { res = 1; ro += grab($0, "passed"); rf += grab($0, "failed") }
 /^(ok|FAIL)[ \t]/ { if ($1 == "ok") lo++; else lf++; lines = 1 }
 END {
   if (table && to + tf > 0) print to + 0, tf + 0
   else if (sum) print so, sf
+  else if (node) print no + 0, nf + 0
+  else if (res) print ro + 0, rf + 0
   else if (lines) print lo + 0, lf + 0
 }' "$CLEAN")"
 
@@ -83,7 +91,7 @@ if [ -z "$COUNTS" ]; then
     echo "pr-proof: the command exited $RC; the last 40 lines of its output:" >&2
     tail -n 40 "$CLEAN" >&2
   fi
-  die "no counts found in the output (run-all table, pytest or jest summary, or ok/FAIL lines)"
+  die "no counts found in the output (run-all table, pytest, jest or node --test summary, Results line, or ok/FAIL lines)"
 fi
 OK="${COUNTS% *}"
 NFAIL="${COUNTS#* }"
