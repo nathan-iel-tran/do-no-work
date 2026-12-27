@@ -958,7 +958,7 @@ split guard "land evals look-alikes outside the land skill" bin/skills/land/eval
 split allow "bin scripts, including a lock-like name" bin/pr-lock.sh bin/ci-wait
 split guard "dnw-apply and credential readers" bin/dnw-apply bin/callrec bin/team-security
 split allow "drive scripts with a lock-like name" drive/src/file-lock.mjs
-split guard "team credential code" bin/team-lib.sh
+split guard "team credential code" bin/team-lib.sh bin/team-authority.sh
 split guard "ruleset, review rollout and pin scripts" bin/repo-bootstrap bin/review-rollout bin/review-pin-bump
 split allow "other bin scripts" bin/team-watch bin/pr-wait-merged bin/team-dispatch bin/team-mechanic claude/commands/x.md
 split build-config "named lockfiles in an installed tree" drive/package-lock.json drive/yarn.lock

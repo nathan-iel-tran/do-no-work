@@ -14,7 +14,7 @@ GUARD=$(words 'pre-commit-config.yaml lefthook.yml lefthook.yaml
   *-gate* *_gate* *review-pass* *review-policy* *claude-review* *pr-size*
   github/workflows/*gate* github/workflows/*review* github/workflows/*merge* github/workflows/*queue*
   github/workflows/*fork* github/workflows/*required* github/workflows/*approv*
-  bin/team-lib.sh bin/repo-bootstrap bin/review-* bin/dnw-apply bin/callrec bin/team-security
+  bin/team-lib.sh bin/team-authority.sh bin/repo-bootstrap bin/review-* bin/dnw-apply bin/callrec bin/team-security
   codeowners github/rulesets/* github/settings.yml *gitleaks* *sandbox*
   *allowlist* *allow-list* *allow_list* *egress* *firewall* pf.conf
   install.sh install.ps1 overlay-lib.sh install-manifest.sh

@@ -231,7 +231,7 @@ Installs merged main onto this machine, and alerts you when a guard hook changed
 
 Output: `applied 1a2b3c4..5d6e7f8, 3 files changed, overlay seeded no, guard change no, doctor 0 fail / 1 warn`.
 
-**Guard alert.** If `autonomy-gate.sh`, `autonomy_gate.py`, `autonomy-toggle.sh`, `gate-self-merge.sh`, `openspec-autonomy.sh`, `push-guard.py`, `settings.example.json`, or a software-team file that decides what an unattended agent may do (`bin/team-dispatch`, `bin/team-lib.sh`, `claude/agents/eng.md`) changed since the last applied commit:
+**Guard alert.** If `autonomy-gate.sh`, `autonomy_gate.py`, `autonomy-toggle.sh`, `gate-self-merge.sh`, `openspec-autonomy.sh`, `push-guard.py`, `settings.example.json`, or a software-team file that decides what an unattended agent may do (`bin/team-dispatch`, `bin/team-lib.sh`, `bin/team-authority.sh`, `claude/agents/eng.md`) changed since the last applied commit:
 
 - it appends `<ISO time> <old>..<new> <files>` to `audit.log` in the same state dir
 - it DMs you `do-no-work applied <old>..<new>: guard hooks changed: <files>. Audit: <path>` through `claude-notify.sh --message`
@@ -845,6 +845,7 @@ Shared library the four team commands and both team hooks source. Not a command.
 <summary>Details and examples</summary>
 
 - Installs to `~/.local/bin/team-lib.sh` like every `bin/` file, and stays mode 644: `install.sh` does not mark `bin/*.sh` executable.
+- Sources [`bin/team-authority.sh`](../bin/team-authority.sh) from its own directory (the target's directory when `team-lib.sh` is a link), and returns 1 with `team-lib.sh: missing <path>` when that file is absent. `team-authority.sh` holds the authority code, so a path check can tell it from the rest of the library: `DENY_RULES`, `_TEAM_HARD_DENY`, `team_protection_missing` and the engineer token functions (`team_app_token` and its helpers). It is guard-class in `land.sh`, a `dnw-apply` alert file and refused by the mechanic. Same mode 644, same install.
 - Config: `team_config_load` validates `$TEAM_CONFIG_DIR/config.json` and exits 2 with `team: config: <reason>` on any problem; `team_cfg` reads a value; `team_repo_allowed` applies `allow_repos`, the permanent denials and, when `allow_topic` is set, the topic scope (0 in scope, 1 not, 2 cannot decide).
 - Scope: `team_scope_init <scratch-dir> [gh-timeout]` gives the per-process cache a home; `team_scope_resolve` runs one `gh search repos --owner <o> --topic <t>` per owner, once; `team_scope_repos` lists the in-scope repos and `team_scope_failed` the owners whose search failed. `team_gh_timed <seconds> <out> <gh args>` runs `gh` with a time limit (143 on timeout).
 - Verify coverage: `team_verify_probe <owner/repo>` prints `with`, `without` or `unknown <reason>` from one `gh api` contents lookup; `team_verify_report <scratch-dir>` probes every in-scope repo (the topic set with `allow_topic`, else `allow_repos`) in batches of 10 and prints `repo<TAB>answer<TAB>reason` rows, `without` first, returning 1 when any is `unknown`. `TEAM_VERIFY_GH_TIMEOUT` (default 30) bounds each call.

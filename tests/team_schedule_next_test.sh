@@ -30,7 +30,7 @@ FAKES="$TMP/fakes"
 export FAKE_LOG="$TMP/fake.log"
 export FAKE_STATE="$TMP/fake-state"
 mkdir -p "$BIN" "$FAKES" "$FAKE_STATE"
-cp "$REPO/bin/team-schedule" "$REPO/bin/team-lib.sh" "$BIN/"
+cp "$REPO/bin/team-schedule" "$REPO/bin/team-lib.sh" "$REPO/bin/team-authority.sh" "$BIN/"
 for tool in team-dispatch team-librarian team-miner; do
   printf '#!/bin/bash\nexit 0\n' >"$BIN/$tool"
   chmod +x "$BIN/$tool"
