@@ -560,10 +560,16 @@ has "needs-human with CI REVIEWED: review-pass printed" "review-pass nathan-iel-
 hasnt "needs-human with REVIEWED on: no label step" "--add-label"
 
 reset
-echo '{"land_allow":["claude/**"]}' > "$FAKE_DIR/policy-feat-1-thing.json"
-files '[{"filename":"claude/hooks/x.sh"}]'
+echo '{"human_floor":["src/**"]}' > "$FAKE_DIR/policy-feat-1-thing.json"
+files '[{"filename":"src/app.js"}]'
 run check o/r 7
-code "land_allow only on the PR head: owner merge" 4
+code "human_floor only on the PR head is ignored: ready" 0
+
+reset
+echo '{"human_floor":["src/**"]}' > "$FAKE_DIR/policy-main.json"
+files '[{"filename":"src/app.js"}]'
+run check o/r 7
+code "human_floor on the base: owner merge" 4
 
 reset
 echo 'not json' > "$FAKE_DIR/policy-main.json"
