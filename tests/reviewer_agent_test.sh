@@ -20,6 +20,9 @@ check "frontmatter has omitClaudeMd: true exactly" in_front "omitClaudeMd: true"
 check "frontmatter keeps model: opus" in_front "model: opus"
 check "frontmatter keeps tools" in_front "tools: Read, Grep, Glob"
 
+keys() { front | awk -F: '/^[A-Za-z]+:/ { print $1 }' | paste -sd' ' -; }
+check "frontmatter keys are exactly the known set (no effort key)" [ "$(keys)" = "name description tools model omitClaudeMd" ]
+
 check "the card says it must Read the repo CLAUDE.md itself" grep -q "you must Read it yourself, because no CLAUDE.md is loaded for you" "$CARD"
 
 check "has a ## Reading section" has_line "## Reading"
