@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""token-ledger: $ per role, cache hit rate, cache-rebuild cost by cause and $ per merged PR.
+
+Read-only over local Claude Code transcripts; writes no file and sends nothing anywhere.
+usage: token-ledger [--days N] [--since ISO] [--until ISO] [--projects DIR] [--merged-prs N|auto] [--tsv]
+
+PRICES are list price in $ per million tokens on 27 Dec 2026: i input, w5 5-minute write,
+w1h 1-hour write, r cache read, o output. A model matching no key is counted as unpriced.
+"""
+import argparse
+import collections
+import datetime
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+
+PRICES = {
+    "opus-5-5": dict(i=4.0, w5=5.0, w1h=8.0, r=0.20, o=20.0),
+    "sonnet-5-5": dict(i=2.0, w5=2.5, w1h=4.0, r=0.10, o=10.0),
+    "fable-5-2": dict(i=8.0, w5=10.0, w1h=16.0, r=0.20, o=40.0),
+    "haiku-5-5": dict(i=0.10, w5=0.125, w1h=0.20, r=0.01, o=0.50),
+}
+GAP_5M = 300
+GAP_1H = 3600
+
+
+def price_for(model):
+    m = (model or "").lower()
+    for key, p in PRICES.items():
+        if key in m:
+            return key, p
+    return None, None
+
+
+def parse_ts(s):
+    t = datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+    return t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)
+
+
+def count_merged_prs(since):
+    env = {k: v for k, v in os.environ.items() if k not in ("AI_AGENT", "CLAUDECODE")}
+    cmd = ["gh", "search", "prs", "--merged", "--author", "@me", "--merged-at", ">=" + since.date().isoformat(),
+           "--limit", "1000", "--json", "number"]
+    try:
+        r = subprocess.run(cmd, env=env, capture_output=True, text=True)
+    except OSError as e:
+        sys.exit("token-ledger: cannot run gh: %s" % e)
+    if r.returncode != 0:
+        sys.exit("token-ledger: gh failed: %s" % (r.stderr.strip() or "exit %d" % r.returncode))
+    try:
+        return len(json.loads(r.stdout))
+    except ValueError as e:
+        sys.exit("token-ledger: gh printed no JSON list: %s" % e)
+
+
+def tool_class(name, inp):
+    if name != "Bash":
+        return name
+    cmd = (inp or {}).get("command", "")
+    if re.search(r"\bci-wait\b", cmd):
+        return "bash:ci-wait"
+    if re.search(r"\bpr-wait-(settled|merged)\b", cmd):
+        return "bash:pr-wait"
+    if re.search(r"--watch\b", cmd):
+        return "bash:gh-watch"
+    if re.search(r"(^|[;&|]\s*)sleep\s", cmd):
+        return "bash:sleep"
+    if re.search(r"run-all\.sh|_test\.sh|\b(pytest|go test|cargo (test|build)|npm (test|run)|pnpm|vitest|make)\b", cmd):
+        return "bash:test-build"
+    if re.search(r"(^|\s)gh\s", cmd):
+        return "bash:gh"
+    if re.search(r"(^|\s)git\s", cmd):
+        return "bash:git"
+    return "bash:other"
+
+
+def role_of(path):
+    if "/subagents/" not in path:
+        return "main"
+    meta = path[: -len(".jsonl")] + ".meta.json"
+    if not os.path.exists(meta):
+        return "subagent:unknown"
+    try:
+        with open(meta) as fh:
+            return json.load(fh).get("agentType") or "subagent:unknown"
+    except (OSError, ValueError):
+        return "subagent:unknown"
+
+
+def read_requests(path):
+    """Deduplicated API requests of one transcript, in order, each with the tool class that preceded it."""
+    seen = {}
+    order = []
+    last_tool = "start"
+    pending_tool = None
+    with open(path, errors="replace") as fh:
+        for line in fh:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            kind = d.get("type")
+            msg = d.get("message") or {}
+            if kind == "user":
+                content = msg.get("content")
+                has_result = isinstance(content, list) and any(
+                    isinstance(b, dict) and b.get("type") == "tool_result" for b in content
+                )
+                last_tool = pending_tool if has_result and pending_tool else "user-or-notification"
+                continue
+            if kind != "assistant":
+                continue
+            usage = msg.get("usage")
+            rid = d.get("requestId") or msg.get("id")
+            if usage and rid and d.get("timestamp"):
+                if rid not in seen:
+                    order.append(rid)
+                    seen[rid] = dict(ts=d["timestamp"], model=msg.get("model"), usage=usage, before=last_tool)
+                else:
+                    seen[rid]["usage"] = usage
+            for b in msg.get("content") or []:
+                if isinstance(b, dict) and b.get("type") == "tool_use":
+                    pending_tool = tool_class(b.get("name", ""), b.get("input"))
+    return [seen[r] for r in order]
+
+
+def pct(values, q):
+    if not values:
+        return 0
+    s = sorted(values)
+    return s[min(len(s) - 1, int(len(s) * q))]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--days", type=float, default=7)
+    ap.add_argument("--since")
+    ap.add_argument("--until")
+    ap.add_argument("--projects", default=os.path.expanduser("~/.claude/projects"))
+    ap.add_argument("--merged-prs", default="0", help="N, or auto to count with gh")
+    ap.add_argument("--tsv", action="store_true")
+    a = ap.parse_args()
+    if a.merged_prs != "auto" and not a.merged_prs.isdigit():
+        ap.error("--merged-prs takes a count or auto")
+    now = datetime.datetime.now(datetime.timezone.utc)
+    until = parse_ts(a.until) if a.until else now
+    since = parse_ts(a.since) if a.since else until - datetime.timedelta(days=a.days)
+
+    merged_prs = count_merged_prs(since) if a.merged_prs == "auto" else int(a.merged_prs)
+
+    files = glob.glob(os.path.join(a.projects, "*", "*.jsonl")) + glob.glob(
+        os.path.join(a.projects, "*", "*", "subagents", "agent-*.jsonl")
+    )
+    agg = collections.defaultdict(collections.Counter)
+    runs = collections.defaultdict(list)
+    cause = collections.Counter()
+    miss_before = collections.Counter()
+    miss_role = collections.Counter()
+    unpriced = collections.Counter()
+    for path in files:
+        if os.path.getmtime(path) < since.timestamp():
+            continue
+        reqs = read_requests(path)
+        if not reqs:
+            continue
+        role = role_of(path)
+        prev_ts = None
+        run_calls = 0
+        run_peak = 0
+        run_first = None
+        run_key = None
+        for n, q in enumerate(reqs):
+            t = parse_ts(q["ts"])
+            gap = (t - prev_ts).total_seconds() if prev_ts else None
+            prev_ts = t
+            if t < since or t > until:
+                continue
+            key, p = price_for(q["model"])
+            if not p:
+                unpriced[q["model"] or "none"] += 1
+                continue
+            u = q["usage"]
+            r = u.get("cache_read_input_tokens", 0) or 0
+            w = u.get("cache_creation_input_tokens", 0) or 0
+            w1h = (u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens", 0) or 0
+            w5 = max(0, w - w1h)
+            i = u.get("input_tokens", 0) or 0
+            o = u.get("output_tokens", 0) or 0
+            d_read = r * p["r"] / 1e6
+            d_write = (w5 * p["w5"] + w1h * p["w1h"]) / 1e6
+            d_out = o * p["o"] / 1e6
+            d_in = i * p["i"] / 1e6
+            k = (role, key)
+            c = agg[k]
+            c["calls"] += 1
+            c["r"] += r
+            c["w"] += w
+            c["i"] += i
+            c["read_u"] += int(d_read * 1e6)
+            c["write_u"] += int(d_write * 1e6)
+            c["out_u"] += int(d_out * 1e6)
+            c["in_u"] += int(d_in * 1e6)
+            if n == 0:
+                kind = "first"
+            elif gap is not None and gap > (GAP_1H if w1h > 0 else GAP_5M):
+                kind = "miss"
+                miss_before[q["before"]] += int(d_write * 1e6)
+                miss_role[role] += int(d_write * 1e6)
+                c["miss_u"] += int(d_write * 1e6)
+                c["miss_n"] += 1
+            else:
+                kind = "incremental"
+            cause[kind] += int(d_write * 1e6)
+            run_calls += 1
+            run_peak = max(run_peak, r + w + i)
+            if run_first is None:
+                run_first = r + w + i
+            run_key = k
+        if run_key:
+            runs[run_key].append((run_calls, run_peak, run_first))
+
+    def usd(micro):
+        return micro / 1e6
+
+    total = sum(c["read_u"] + c["write_u"] + c["out_u"] + c["in_u"] for c in agg.values())
+    print("window: %s .. %s" % (since.isoformat(timespec="minutes"), until.isoformat(timespec="minutes")))
+    print("total: $%.0f over %d requests" % (usd(total), sum(c["calls"] for c in agg.values())))
+    for name, field in (("cache reads", "read_u"), ("cache writes", "write_u"), ("output", "out_u"), ("uncached input", "in_u")):
+        part = sum(c[field] for c in agg.values())
+        print("  %-15s $%7.0f  %3.0f%%" % (name, usd(part), 100.0 * part / max(1, total)))
+    print()
+    hdr = "%-18s %-11s %5s %6s %8s %7s %7s %7s %6s %7s %9s %11s %7s" % (
+        "role", "model", "runs", "calls", "$", "$read", "$write", "$out", "hit%", "$miss", "calls/run", "peakK", "firstK")
+    print(hdr)
+    rows = sorted(agg.items(), key=lambda kv: -(kv[1]["read_u"] + kv[1]["write_u"] + kv[1]["out_u"] + kv[1]["in_u"]))
+    for (role, model), c in rows:
+        rr = runs[(role, model)]
+        calls = [x[0] for x in rr]
+        peaks = [x[1] for x in rr]
+        firsts = [x[2] for x in rr]
+        tot = c["read_u"] + c["write_u"] + c["out_u"] + c["in_u"]
+        hit = 100.0 * c["r"] / max(1, c["r"] + c["w"] + c["i"])
+        print("%-18s %-11s %5d %6d %8.2f %7.0f %7.0f %7.0f %6.1f %7.0f %4d/%-4d %5d/%-5d %7.1f" % (
+            role[:18], model, len(rr), c["calls"], usd(tot), usd(c["read_u"]), usd(c["write_u"]), usd(c["out_u"]),
+            hit, usd(c["miss_u"]), pct(calls, 0.5), pct(calls, 0.9), pct(peaks, 0.5) / 1000, pct(peaks, 0.9) / 1000,
+            (sum(firsts) / max(1, len(firsts))) / 1000))
+    print()
+    print("cache writes by cause:")
+    for kind in ("incremental", "miss", "first"):
+        print("  %-12s $%7.0f" % (kind, usd(cause[kind])))
+    print("rebuild after an expired cache, by what ran just before:")
+    for name, v in miss_before.most_common(12):
+        print("  %-22s $%7.1f" % (name, usd(v)))
+    print("rebuild after an expired cache, by role:")
+    for name, v in miss_role.most_common(8):
+        print("  %-22s $%7.1f" % (name, usd(v)))
+    if unpriced:
+        print("unpriced requests (not counted): %s" % dict(unpriced))
+    if merged_prs:
+        print()
+        print("merged PRs in window: %d   $ per merged PR: %.2f" % (merged_prs, usd(total) / merged_prs))
+    if a.tsv:
+        print()
+        print("\t".join(["day", "total", "read", "write", "output", "miss", "merged_prs"]))
+        print("\t".join([until.date().isoformat(), "%.2f" % usd(total)] + ["%.2f" % usd(sum(c[f] for c in agg.values())) for f in ("read_u", "write_u", "out_u", "miss_u")] + [str(merged_prs)]))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

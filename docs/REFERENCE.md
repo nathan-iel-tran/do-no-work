@@ -100,6 +100,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`pr-wait-merged`](scripts.md#pr-wait-merged) | Wait until a queued PR is merged, or report it dequeued |
 | [`pr-size`](scripts.md#pr-size) | Count a PR's changed lines against the 500-line code and 1000-line test limits |
 | [`pr-proof`](scripts.md#pr-proof) | Run a test command and print the PR Proof block from its real counts and the head SHA |
+| [`token-ledger`](scripts.md#token-ledger) | Read-only $ per role, cache hit rate, expired-cache rebuild cost and $ per merged PR from local transcripts |
 | [`fleet`](scripts.md#fleet) | Open PRs across many repos |
 | [`callrec`](scripts.md#callrec) | OBS call recording from WSL |
 | [`transcribe`](scripts.md#transcribe) | Local Parakeet transcription |

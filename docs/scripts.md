@@ -1,6 +1,6 @@
 # Scripts
 
-CLI scripts in `bin/` install to `~/.local/bin/`. Most are bash; `engraph-mcp-proxy` is Python. Repo scripts in `scripts/` and the installers run from the checkout. [Back to the catalogue](REFERENCE.md).
+CLI scripts in `bin/` install to `~/.local/bin/`. Most are bash; `engraph-mcp-proxy` and `token-ledger` are Python. Repo scripts in `scripts/` and the installers run from the checkout. [Back to the catalogue](REFERENCE.md).
 
 - [CLI scripts (bin/)](#cli-scripts-bin)
 - [engraph helpers](#engraph--helpers)
@@ -341,6 +341,31 @@ Runs a test command, or reads a saved output file, and prints the PR body's Proo
 - Exit status is the command's, or 1 when the output counts a failure.
 
 Test: `tests/pr_proof_test.sh`.
+
+</details>
+
+### `token-ledger`
+
+Reads local Claude Code transcripts and prints what they cost: $ per role and model, cache hit rate, the cost of cache rebuilt after it expired (by what ran just before), and $ per merged PR. It is the before and after measure for a token-saving change.
+
+| When it runs | By hand, for example weekly with `--tsv` appended to a trend file |
+|---|---|
+| **Disable** | Stop calling it; nothing else depends on it |
+| **Source** | [`bin/token-ledger`](../bin/token-ledger) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Python 3, standard library only. Read-only: it writes no file and sends no transcript content anywhere.
+- `token-ledger --days 7 --merged-prs auto` reports the last 7 days. `--since` and `--until` take ISO timestamps (no zone means UTC), `--projects DIR` replaces `~/.claude/projects`, `--tsv` adds a header and one tab-separated row (day, total, read, write, output, miss, merged_prs).
+- Only files modified inside the window are read. Main transcripts are role `main`; subagent transcripts take `agentType` from the sibling `agent-*.meta.json`, or `subagent:unknown`.
+- One request per `requestId` (else `message.id`): the first line's timestamp, the last line's usage.
+- Prices are the `PRICES` table at the top of the script: list price in $ per million tokens on the date written, matched by model id substring. They are not what a subscription plan is billed. A model with no entry is counted under "unpriced requests", never priced by guess; edit the table when a model or a price changes.
+- A cache write is `first` (first request of a file), `miss` (gap to the previous request over 300 s, or over 3600 s when it wrote any 1-hour cache) or `incremental`. A miss is attributed to the last tool call before it: `bash:ci-wait`, `bash:pr-wait`, `bash:gh-watch`, `bash:sleep`, `bash:test-build`, `bash:gh`, `bash:git`, `bash:other`, a tool name such as `Agent`, or `user-or-notification`.
+- Hit rate is cache read over read, write and uncached input.
+- `--merged-prs N` prints the total over N. `--merged-prs auto` counts `gh search prs --merged --author @me` since the window's start date, with `AI_AGENT` and `CLAUDECODE` removed from gh's environment; a gh failure exits non-zero with gh's own message, never a 0.
+
+Test: `tests/token_ledger_test.sh`.
 
 </details>
 
