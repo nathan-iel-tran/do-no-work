@@ -191,10 +191,21 @@ exit "${FAKE_CLAUDE_EXIT:-0}"
 EOF
 }
 
+fx_chain_exit_trap() {
+  local add="$1" prev
+  prev="$(trap -p EXIT)"
+  if [ -n "$prev" ]; then
+    eval "set -- $prev"
+    prev="$3"
+  fi
+  # shellcheck disable=SC2064 # the trap text is built now on purpose: it carries the earlier trap and a fixed path
+  trap "${prev:+$prev; }$add" EXIT
+}
+
 fx_init() {
   export FAKE_GH_LIB="$REPO/tests/team_fake_gh_repo.sh"
   TMP="$(mktemp -d)"
-  trap 'rm -rf "$TMP"' EXIT
+  fx_chain_exit_trap "rm -rf '$TMP'"
   FAKEBIN="$TMP/fakebin"
   ORIG_PATH="$PATH"
   mkdir -p "$FAKEBIN"
