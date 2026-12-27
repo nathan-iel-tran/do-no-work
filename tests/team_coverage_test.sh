@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 LIB="$REPO/bin/team-lib.sh"
@@ -33,7 +34,7 @@ export GH_FIX="$TMP/fix"
 unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_CFG TEAM_VERIFY_GH_TIMEOUT
 mkdir -p "$HOME" "$TEAM_CONFIG_DIR" "$TEAM_STATE_DIR" "$GH_FIX" "$TMP/fakebin"
 
-cat >"$TMP/fakebin/gh" <<'GH'
+stub_install "$TMP/fakebin" gh <<'GH'
 #!/bin/bash
 printf '%s\n' "$*" >>"$GH_LOG"
 [ -z "${GH_SLEEP:-}" ] || sleep "$GH_SLEEP"
@@ -78,7 +79,6 @@ fi
 [ -f "$GH_FIX/$key.json" ] || { echo "fake gh: no fixture $key" >&2; exit 1; }
 cat "$GH_FIX/$key.json"
 GH
-chmod +x "$TMP/fakebin/gh"
 export PATH="$TMP/fakebin:$PATH"
 
 fix() { printf '%s\n' "$2" >"$GH_FIX/$1"; }

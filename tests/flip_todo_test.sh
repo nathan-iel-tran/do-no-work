@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPT="$REPO/claude/skills/backlog/flip-todo-on-merge.sh"
@@ -9,7 +10,7 @@ export HOME="$tmp/home"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 mkdir -p "$HOME" "$tmp/bin" "$tmp/repo"
 
-cat > "$tmp/bin/gh" <<'GH'
+stub_install "$tmp/bin" gh <<'GH'
 #!/bin/bash
 echo "$*" >> "$FAKE_DIR/calls"
 case "$1 $2" in
@@ -21,7 +22,6 @@ case "$1 $2" in
   *) exit 1 ;;
 esac
 GH
-chmod +x "$tmp/bin/gh"
 export PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp/fake"
 mkdir -p "$FAKE_DIR"
 git -C "$tmp/repo" init -q

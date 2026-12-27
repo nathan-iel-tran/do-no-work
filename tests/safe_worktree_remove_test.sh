@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SWR="$REPO/bin/safe-worktree-remove"
@@ -8,7 +9,7 @@ check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 TMP="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'kill $(jobs -p) 2>/dev/null || true; rm -rf "$TMP"' EXIT
 mkdir "$TMP/bin"
-cat > "$TMP/bin/gh" <<'FAKE'
+stub_install "$TMP/bin" gh <<'FAKE'
 #!/bin/bash
 echo "$PWD $*" >> "$FAKE_GH/calls.log"
 [ ! -f "$FAKE_GH/fail" ] || { echo "gh: HTTP 502" >&2; exit 1; }
@@ -18,7 +19,6 @@ case "$*" in
   *) echo "gh: unexpected: $*" >&2; exit 1 ;;
 esac
 FAKE
-chmod +x "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH" FAKE_GH="$TMP/gh"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null

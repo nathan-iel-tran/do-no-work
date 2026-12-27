@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 # shellcheck disable=SC2016 # single-quoted bash -c bodies and jq programs: the dollar variables belong to the inner program
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -47,7 +48,7 @@ unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_FENCE TEAM_CFG GIT_DIR GIT_WORK_TREE C
 mkdir -p "$TMP/bin"
 export PATH="$TMP/bin:$PATH"
 
-cat >"$TMP/bin/gh" <<'EOF'
+stub_install "$TMP/bin" gh <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >>"$FAKE_DIR/gh.log"
 if [ "${1:-}" != search ] || { [ "${2:-}" != prs ] && [ "${2:-}" != repos ]; }; then
@@ -82,7 +83,7 @@ case "$window" in
 esac
 EOF
 
-cat >"$TMP/bin/claude" <<'EOF'
+stub_install "$TMP/bin" claude <<'EOF'
 #!/bin/bash
 {
   printf -- '--call--\n'
@@ -101,7 +102,7 @@ if [ -f "$FAKE_DIR/claude.script" ]; then . "$FAKE_DIR/claude.script"; fi
 exit 0
 EOF
 
-cat >"$TMP/bin/git" <<'EOF'
+stub_install "$TMP/bin" git <<'EOF'
 #!/bin/bash
 if [ -z "${GIT_LOG_OFF:-}" ]; then printf '%s\n' "$*" >>"$FAKE_DIR/git.log"; fi
 if [ -n "${GIT_FAIL_CHECKOUT:-}" ]; then
@@ -123,7 +124,6 @@ touch "$FAKE_DIR/reindexed"
 exit "${REINDEX_EXIT:-0}"
 EOF
 export TMP_REMOTE="$TMP/remote.git"
-chmod +x "$TMP/bin/gh" "$TMP/bin/claude" "$TMP/bin/git"
 
 BASE_CFG='{"owners":["o","p"],"allow_repos":["o/*","p/*"],"deny_repos":["o/secret"],"engine_repo":"o/engine","label_actors":["o"],"stale_after_days":45,"daily_log":""}'
 

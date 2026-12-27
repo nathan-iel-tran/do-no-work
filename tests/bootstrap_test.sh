@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0
@@ -6,7 +7,7 @@ check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
 TMP="$(mktemp -d)"
 mkdir "$TMP/bin"
-cat > "$TMP/bin/gh" <<'FAKE'
+stub_install "$TMP/bin" gh <<'FAKE'
 #!/bin/bash
 echo "$*" >> "$GH_LOG"
 if [[ "$*" == *"--input -"* ]]; then cat >> "$GH_BODY"; echo >> "$GH_BODY"; fi
@@ -20,7 +21,6 @@ case "$*" in
   *) echo '{}' ;;
 esac
 FAKE
-chmod +x "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH"
 export GH_LOG="$TMP/log" GH_BODY="$TMP/body" FAKE_WORKFLOW="$TMP/wf.yml"
 BS="$REPO/bin/repo-bootstrap"

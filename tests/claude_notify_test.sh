@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOK="$REPO/claude/hooks/claude-notify.sh"
@@ -7,7 +8,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 mkdir -p "$tmp/bin"
-cat >"$tmp/bin/curl" <<'SH'
+stub_install "$tmp/bin" curl <<'SH'
 #!/bin/bash
 url=""; data=""
 while [ $# -gt 0 ]; do
@@ -19,7 +20,6 @@ case "$url" in
   */messages) printf '%s' "$data" >>"$FAKE_CURL_OUT"; echo '{"id":"msg1"}' ;;
 esac
 SH
-chmod +x "$tmp/bin/curl"
 printf 'DISCORD_BOT_TOKEN=x\nDISCORD_OWNER_ID=1\n' >"$tmp/env"
 
 export CLAUDE_NOTIFY_ENV="$tmp/env" CLAUDE_NOTIFY_STATE="$tmp/state" CLAUDE_NOTIFY_SYNC=1

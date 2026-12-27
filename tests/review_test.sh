@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0
@@ -10,7 +11,7 @@ SHA_A=1111111111111111111111111111111111111111
 SHA_B=2222222222222222222222222222222222222222
 printf 'steps:\n  - uses: anthropics/claude-code-action@%s # v1\n' "$SHA_A" > "$TMP/cr.yml"
 printf 'runs:\n  steps:\n    - uses: oven-sh/setup-bun@%s # v2\n' "$SHA_B" > "$TMP/action.yml"
-cat > "$TMP/bin/gh" <<'FAKE'
+stub_install "$TMP/bin" gh <<'FAKE'
 #!/bin/bash
 echo "$*" >> "$GH_LOG"
 DEFAULT_LABELS='[{"name":"REVIEWED"}]'
@@ -43,7 +44,6 @@ case "$*" in
   *) echo '{}' ;;
 esac
 FAKE
-chmod +x "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH"
 export GH_LOG="$TMP/log" GH_BODY="$TMP/body" GH_PRBODY="$TMP/prbody" GH_STDIN="$TMP/stdin"
 export FAKE_CR="$TMP/cr.yml" FAKE_ACTION="$TMP/action.yml" FAKE_SELECTED="$TMP/sel.json"

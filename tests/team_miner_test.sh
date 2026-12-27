@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 # shellcheck disable=SC2016 # fake tools and jq programs in single quotes: the dollar variables belong to the inner program
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -50,17 +51,16 @@ FAKE_TOKEN="${TOKEN_HEAD}p_$TOKEN_BODY"
 mkdir -p "$TMP/bin" "$TMP/jqfail"
 REAL_JQ="$(command -v jq)"
 export REAL_JQ
-cat >"$TMP/jqfail/jq" <<'EOF'
+stub_install "$TMP/jqfail" jq <<'EOF'
 #!/bin/bash
 for a in "$@"; do
   case "$a" in *"and .private)"*) exit 5 ;; esac
 done
 exec "$REAL_JQ" "$@"
 EOF
-chmod +x "$TMP/jqfail/jq"
 export PATH="$TMP/bin:$PATH"
 
-cat >"$TMP/bin/gh" <<'EOF'
+stub_install "$TMP/bin" gh <<'EOF'
 #!/bin/bash
 printf '%s\n' "$*" >>"$FAKE_DIR/gh.log"
 case "$1 ${2:-}" in
@@ -136,7 +136,7 @@ case "$1 ${2:-}" in
 esac
 EOF
 
-cat >"$TMP/bin/claude" <<'EOF'
+stub_install "$TMP/bin" claude <<'EOF'
 #!/bin/bash
 {
   printf -- '--call--\n'
@@ -169,7 +169,7 @@ cp -R "$FAKE_DIR/dataset" "$REVIEW_EVAL_HOME/dataset"
 echo "TOTAL: repos 2"
 EOF
 cp "$REPO/scripts/public-safety-check.sh" "$TMP/seed/scripts/public-safety-check.sh"
-chmod +x "$TMP/bin/gh" "$TMP/bin/claude" "$TMP/seed/scripts/review-eval/review-eval" "$TMP/seed/scripts/public-safety-check.sh"
+chmod +x "$TMP/seed/scripts/review-eval/review-eval" "$TMP/seed/scripts/public-safety-check.sh"
 
 BASE_CFG='{"owners":["o"],"allow_repos":["o/*"],"deny_repos":["o/secret"],"engine_repo":"o/engine","label_actors":["o"]}'
 TS1=2026-12-14T10:00:00.000Z

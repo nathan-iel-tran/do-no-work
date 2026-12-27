@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GUARD="$REPO/claude/hooks/team-chief-write-guard.sh"
@@ -37,8 +38,7 @@ unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_FENCE TEAM_CFG DNW_TEAM_ROLE CLAUDE_CO
 mkdir -p "$HOME/.local/bin" "$HOME/.claude" "$TEAM_CONFIG_DIR" "$TMP/fakebin" "$HOME/notes/inbox" "$HOME/other" "$HOME/staging"
 ln -s "$REPO/bin/team-lib.sh" "$HOME/.local/bin/team-lib.sh"
 export PATH="$TMP/fakebin:$PATH"
-printf '#!/bin/bash\necho "[]"\n' >"$TMP/fakebin/gh"
-chmod +x "$TMP/fakebin/gh"
+printf 'echo "[]"\n' | stub_install "$TMP/fakebin" gh
 
 BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["o"],"engine_repo":"o/engine"}'
 write_cfg() { printf '%s\n' "$1" >"$TEAM_CONFIG_DIR/config.json"; }

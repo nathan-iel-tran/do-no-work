@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
@@ -23,20 +24,19 @@ sha_of() {
 }
 
 mkdir -p "$work/bin" "$work/action/src/entrypoints" "$work/baked/2.1.332"
-cat > "$work/bin/uname" <<'SH'
+stub_install "$work/bin" uname <<'SH'
 #!/bin/bash
 case "$1" in
   -s) echo "${FAKE_OS:-Linux}" ;;
   -m) echo "${FAKE_ARCH:-x86_64}" ;;
 esac
 SH
-cat > "$work/bin/curl" <<'SH'
+stub_install "$work/bin" curl <<'SH'
 #!/bin/bash
 printf '%s\n' "$*" >> "$FAKE_CURL_LOG"
 [ "${FAKE_CURL_FAIL:-0}" = 1 ] && exit 22
 cat "$FAKE_MANIFEST"
 SH
-chmod +x "$work/bin/uname" "$work/bin/curl"
 
 printf '#!/bin/bash\necho 2.1.332\n' > "$work/baked/2.1.332/claude"
 chmod +x "$work/baked/2.1.332/claude"
