@@ -9,7 +9,7 @@ if [ -z "${SUITE_SECONDS:-}" ]; then
   [ -f "$SUITE_SECONDS" ] || SUITE_SECONDS="$REPO/tests/suite-seconds.txt"
 fi
 DEFAULT_SECONDS=5
-WORK_DIR="$(mktemp -d)"
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tmp.XXXXXXXXXX")"
 SLOTS_ON=0
 trap 'release_all_slots; rm -rf "$WORK_DIR"' EXIT
 export CLAUDE_GUARD_LOG="$WORK_DIR/guard-log.jsonl"

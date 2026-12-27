@@ -263,17 +263,30 @@ if [ "$RUN_RC" -eq 2 ]; then ok "a bad DNW_HOST_SLOTS is rejected"; else bad "ba
 MK="$T/mk"
 mkdir -p "$MK" "$T/mk-tmp"
 # shellcheck disable=SC2016 # expanded by the generated suite, not here
-mk_suite "$MK" 'mktemp -d >"$MK_OUT/bare"; mktemp "$MK_OUT/tpl.XXXXXX" >"$MK_OUT/tpl"' mk
-RUN_RC=0
-MK_OUT="$T" TMPDIR="$T/mk-tmp/" SUITE_DIR="$MK" JOBS=1 "$RUNNER" >/dev/null 2>&1 || RUN_RC=$?
-bare="$(cat "$T/bare" 2>/dev/null || true)"
-case "$bare" in "$T/mk-tmp/tmp."*) ok "a suite's bare mktemp -d lands under TMPDIR" ;; *) bad "bare mktemp -d gave: $bare (rc=$RUN_RC)" ;; esac
-case "$(cat "$T/tpl" 2>/dev/null || true)" in "$T/tpl."*) ok "mktemp with a template is left alone" ;; *) bad "templated mktemp changed" ;; esac
+mk_suite "$MK" 'type -p mktemp >"$MK_OUT/which"; mktemp -d >"$MK_OUT/bare"; mktemp "$MK_OUT/tpl.XXXXXX" >"$MK_OUT/tpl"; mktemp -u >"$MK_OUT/dry"; mktemp -q -d >"$MK_OUT/quiet"' mk
 
-RUN_RC=0
-rm -f "$T/bare" "$T/tpl"
-DNW_FORCE_MKTEMP_SHIM=1 MK_OUT="$T" TMPDIR="$T/mk-tmp" SUITE_DIR="$MK" JOBS=1 "$RUNNER" >/dev/null 2>&1 || RUN_RC=$?
-bare="$(cat "$T/bare" 2>/dev/null || true)"
-case "$bare" in "$T/mk-tmp/tmp."*) ok "the forced shim keeps bare mktemp -d under TMPDIR" ;; *) bad "forced shim gave: $bare (rc=$RUN_RC)" ;; esac
+run_mk() {
+  RUN_RC=0
+  rm -f "$T/which" "$T/bare" "$T/tpl" "$T/dry" "$T/quiet"
+  env "$@" MK_OUT="$T" SUITE_DIR="$MK" JOBS=1 "$RUNNER" >/dev/null 2>&1 || RUN_RC=$?
+}
+seen() { cat "$T/$1" 2>/dev/null || true; }
+
+run_mk DNW_FORCE_MKTEMP_SHIM=1 TMPDIR="$T/mk-tmp/"
+case "$(seen which)" in */shim/mktemp) ok "the forced run resolves mktemp to the runner's shim" ;; *) bad "forced run mktemp is: $(seen which) (rc=$RUN_RC)" ;; esac
+case "$(seen bare)" in "$T/mk-tmp/tmp."*) ok "a suite's bare mktemp -d lands under TMPDIR" ;; *) bad "bare mktemp -d gave: $(seen bare)" ;; esac
+case "$(seen tpl)" in "$T/tpl."*) ok "mktemp with a template is left alone" ;; *) bad "templated mktemp changed: $(seen tpl)" ;; esac
+dry="$(seen dry)"
+case "$dry" in "$T/mk-tmp/tmp."*) if [ ! -e "$dry" ]; then ok "mktemp -u names a path under TMPDIR without creating it"; else bad "mktemp -u created $dry"; fi ;; *) bad "mktemp -u gave: $dry" ;; esac
+case "$(seen quiet)" in "$T/mk-tmp/tmp."*) ok "mktemp -q -d lands under TMPDIR" ;; *) bad "mktemp -q -d gave: $(seen quiet)" ;; esac
+
+run_mk -u TMPDIR DNW_FORCE_MKTEMP_SHIM=1
+case "$(seen bare)" in /tmp/tmp.*) ok "with TMPDIR unset the shim falls back to /tmp" ;; *) bad "unset TMPDIR gave: $(seen bare) (rc=$RUN_RC)" ;; esac
+rm -rf "$(seen bare)"
+
+if [ "$(uname -s)" != Darwin ]; then
+  run_mk TMPDIR="$T/mk-tmp"
+  case "$(seen which)" in */shim/mktemp) bad "the shim was installed on $(uname -s) without being forced" ;; *) ok "the shim is not installed off Darwin unless forced" ;; esac
+fi
 
 exit "$fail"
