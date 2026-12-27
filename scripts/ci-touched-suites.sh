@@ -49,8 +49,16 @@ tracked_grep() {
   return 0
 }
 
-suites_matching() {
+suites_naming() {
   tracked_grep -lIE -e "$1" -- 'tests/*_test.sh' | sed -n 's#^tests/\([^/]*_test\.sh\)$#\1#p'
+}
+
+suites_matching() {
+  local lib
+  suites_naming "$1"
+  while IFS= read -r lib; do
+    suites_naming "$(word_re "$lib")"
+  done < <(tracked_grep -lIE -e "$1" -- 'tests/*_lib.sh' | sed -n 's#^tests/\([^/]*_lib\.sh\)$#\1#p')
 }
 
 is_prose() {
