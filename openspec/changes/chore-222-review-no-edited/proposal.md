@@ -1,15 +1,15 @@
 ## Why
 - Speed pass of 27 Dec: about 30% of `claude-review` runs, roughly 112 a week across the fleet, re-review a head that has not changed. The `edited` event on `pull_request` fires for every title, body or base change, and the review reads the same diff again.
+- A retarget is the one edit that changes what is reviewed: the diff against the new base differs, so the label from the old base must drop and the review must re-run.
 
 ## What Changes
-- `.github/workflows/review.yml` in this repo drops `edited` from the `pull_request` types: `[opened, synchronize, reopened, ready_for_review]`.
-- `tests/claude_review_workflow_test.sh` now asserts this repo's caller has no `edited` and keeps the other four types.
+- `.github/workflows/review.yml` in this repo keeps `edited` in the `pull_request` types and gates the job: `(github.event.action != 'edited' || github.event.changes.base) && <fork guard>`. A title or body edit skips the job; a retarget (`changes.base` is set) still runs it.
+- `tests/claude_review_workflow_test.sh` asserts `edited` stays in this repo's types and that the job's `if:` carries the base-change gate and the fork guard.
 
 ## Non-goals
-- `examples/claude-review-caller.yml` keeps `edited`; fleet callers are not changed here.
+- `examples/claude-review-caller.yml` and fleet callers are unchanged.
 - No change to `claude-review.yml` or the verdict script.
 
 ## Impact
 - `.github/workflows/review.yml` (review gate, owner merge), `tests/claude_review_workflow_test.sh`, changelog fragment.
-- A body-only or title-only edit on a PR in this repo no longer starts a CI review, so `REVIEWED` and the review check stay as the last push left them.
-- Retargeting a PR to another base no longer removes `REVIEWED` here. The verdict script refuses to label a PR whose base changed during a run, but nothing re-checks a retarget after the label is applied, so a PR retargeted after review keeps a review of a different diff. The owner asked for the plain drop; the alternative that keeps most of the saving is to keep `edited` and skip the job unless the action is not `edited` or the base changed (`github.event.changes.base`). `docs/operations.md`, `docs/config.md` and `TODO.md` say so.
+- A skipped caller job is a separate `claude-review` check and never replaces the `claude-review / review` result of an earlier run on the same head, the same as `pr-size`.

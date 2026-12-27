@@ -58,7 +58,7 @@ Fails a PR over 500 code lines or 1000 test lines, so review happens on pieces a
 
 Reusable workflow: Claude reviews the PR read-only and returns findings; code, not the model, decides whether `REVIEWED` is applied.
 
-| When it runs | Called on `pull_request` opened, synchronize, reopened, ready_for_review, edited (the example caller; this repo's own caller omits `edited`) |
+| When it runs | Called on `pull_request` opened, synchronize, reopened, ready_for_review, edited |
 |---|---|
 | **Disable** | Delete the caller (`.github/workflows/review.yml`) in that repo |
 | **Source** | [`.github/workflows/claude-review.yml`](../.github/workflows/claude-review.yml) |
