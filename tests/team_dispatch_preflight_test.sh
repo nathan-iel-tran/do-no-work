@@ -33,6 +33,15 @@ tick --dry-run --once o/app#1
 check "no would claim line" bash -c '[[ "$1" != *"would claim"* ]]' _ "$OUT"
 check "the dry run names the plan" has "$ERR" 'private on a plan without branch protection'
 
+echo "-- a plan limit on the classic protection read is skipped before the claim"
+fx_new_env
+fx_protection rules '[]'
+printf '%s' "$PLAN_403" >"$FAKE/gh/protection/o__app.classic_fail"
+tick --once o/app#1
+check "the issue is still ready" eq "$(labels_of)" ready
+check "claimed:eng was never added" eq "$(claims)" 0
+check "the skip says the repo is private on a plan without branch protection" has "$ERR" 'private on a plan without branch protection'
+
 echo "-- a protected repo dispatches as before"
 fx_new_env
 fx_run

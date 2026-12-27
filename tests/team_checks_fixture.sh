@@ -128,7 +128,10 @@ case "${pos[0]:-}" in
       repos/*/branches/*/protection)
         pk2="$(fk "$(printf '%s' "$path" | sed -E 's#^repos/([^/]+/[^/]+)/.*#\1#')")"
         printf '%s\n' "$path" >>"$G/protection/classic.calls"
-        [ ! -f "$G/protection/$pk2.classic_fail" ] || die "gh: Resource not accessible by personal access token (HTTP 403)"
+        if [ -f "$G/protection/$pk2.classic_fail" ]; then
+          classic_msg="$(cat "$G/protection/$pk2.classic_fail")"
+          die "gh: ${classic_msg:-Resource not accessible by personal access token (HTTP 403)}"
+        fi
         if [ -f "$G/protection/$pk2.classic" ]; then cat "$G/protection/$pk2.classic"; else die "gh: Branch not protected (HTTP 404)"; fi
         ;;
       repos/*/contents/.github/workflows/review.yml) echo 'uses: claude-review.yml' ;;
