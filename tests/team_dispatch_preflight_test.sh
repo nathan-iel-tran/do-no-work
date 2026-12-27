@@ -40,6 +40,16 @@ check "the engineer started" eq "$(nclaude)" 1
 check "the issue was claimed" eq "$(claims)" 1
 check "the run did not fail" bash -c '[ "$1" != failed ]' _ "$(rec $KEY '.status')"
 
+echo "-- a resume that meets the plan limit fails with the plain reason"
+fx_new_env
+export FAKE_CLAUDE_MODE=handoff FAKE_ENGINEER_CMD="printf '%s' '$PLAN_403' >\"\$FAKE/gh/protection/o__app.rules_fail\""
+fx_run
+unset FAKE_CLAUDE_MODE FAKE_ENGINEER_CMD
+check "the first engineer started" eq "$(nclaude)" 1
+check "the resume failed" eq "$(rec $KEY '.status')" failed
+check "the reason says the repo is private on a plan without branch protection" has "$(rec $KEY '.reason')" 'private on a plan without branch protection'
+check "the engineer was not started again" eq "$(nclaude)" 1
+
 echo "-- other protection failures keep their path"
 fx_new_env
 : >"$FAKE/gh/protection/o__app.rules_fail"
