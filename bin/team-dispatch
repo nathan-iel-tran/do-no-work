@@ -385,7 +385,7 @@ rec_get() {
 
 begin_record() {
   local key="$1" repo="$2" n="$3" wt="$4" mode="$5"
-  team_record "$key" '. + {repo: $r, issue: $n, status: "running", runs: ((.runs // 0) + 1), started: $s, ended: null, pr: "", reason: "", worktree: $w, engine_sha: $e}
+  team_record "$key" '. + {repo: $r, issue: $n, status: "running", runs: ((.runs // 0) + 1), started: $s, ended: null, pr: "", reason: "", worktree: $w, engine_sha: $e, attempt_open: true}
       | del(.question, .question_comment, .answer_comment, .answer_text, .checks)
       | .questions = (if $mode == "new" then 0 else (.questions // 0) end)
       | (if $mode == "new" then del(.chief_log) else . end)' \

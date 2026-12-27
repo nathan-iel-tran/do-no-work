@@ -42,7 +42,7 @@ The dispatcher removes `needs-human` and adds `ready` with its own `gh` login. T
 Cost is read from the last result object of the attempt's segment of the run log, only when the segment started at or after the record's `started`, so a launch failure never inherits the previous segment's cost. `attempts[]` is upserted by run number; the first insert for a run also appends one line to `$TEAM_STATE_DIR/ledger.ndjson` (`day`, `key`, `run`, `status`, `cost_usd`, `turns`, `duration_ms`, `engine_sha`). The ledger is separate because `gc_one` drops the record when its issue closes. The day is `team_today`.
 
 ### Budget check
-`recovery_budget_ok` runs once per tick, before the new-issue pass. At or over the cap it logs `daily budget reached: <spent> of <cap> USD on <day>, no new claims` and the pass is skipped. Handoff and answer resumes continue (their issues are already claimed) and runs in flight are never touched. Spend inside one tick can overshoot by the cost of the claims that tick starts, at most `concurrency` runs.
+`recovery_budget_ok` runs once per tick, before the new-issue pass. At or over the cap it logs `daily budget reached: <spent> of <cap> USD on <day>, no new claims` and the pass is skipped. Handoff resumes and chief-answered resumes continue (their issues are already claimed); an owner answer resumes through the new-issue pass and waits and runs in flight are never touched. Spend inside one tick can overshoot by the cost of the claims that tick starts, at most `concurrency` runs.
 
 ### Why not edit `conclude`
 `conclude` gets one call (`recovery_attempt`) and `finalize_run` one more, because a question or an answer ends a run without `conclude`. The upsert by run number makes the second call harmless.

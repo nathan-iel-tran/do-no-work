@@ -127,9 +127,28 @@ put_ledger 2026-12-27 0.55
 put_ledger 2026-12-26 2
 OUT="$("$REPO/bin/team-status")"
 check "team-status: dollars per day, newest first" has "$OUT" "cost  2026-12-27 \$1.25  2026-12-26 \$2.00"
+check "team-status: no budget, no cap shown" lacks "$OUT" "budget"
+cfg '. + {daily_budget_usd: 1.5}'
+OUT="$("$REPO/bin/team-status")"
+check "team-status: the budget follows the cost line" has "$OUT" 'cost  2026-12-27 $1.25  2026-12-26 $2.00  budget $1.5/day'
 rm "$TEAM_STATE_DIR/ledger.ndjson"
 OUT="$("$REPO/bin/team-status")"
 check "team-status: no ledger, no cost line" lacks "$OUT" "cost  "
+
+echo "-- a block before the run starts keeps the earlier attempt"
+new_env
+export FAKE_CLAUDE_MODE=question FAKE_QUESTION='Keep the old column order?'
+trusted_issue o/app 1 ready "Export" "ORIGINAL-BODY"
+asked
+add_comment o/app 1 alice 'Fresh answer'
+set_edited o/app 1 2025-12-31T00:00:00Z
+set_issue_text o/app 1 body "REWRITTEN-AFTER-THE-QUESTION"
+answered
+tick
+check "pre-start block: record is blocked" eq "$(rec o__app__1 .status)" blocked
+check "pre-start block: one attempt" eq "$(rec o__app__1 '.attempts | length')" 1
+check "pre-start block: the question attempt is kept" eq "$(rec o__app__1 '.attempts[0].status')" question
+check "pre-start block: one ledger line" eq "$(ledger_lines)" 1
 
 echo
 # shellcheck disable=SC2154 # pass and fail are set by the sourced fixture

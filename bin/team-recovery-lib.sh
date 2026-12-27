@@ -29,10 +29,11 @@ recovery_cost_of() {
 recovery_attempt() {
   local key="$1" file="$RUNS/$1.json" run fresh cost turns millis
   [ -f "$file" ] || return 0
+  jq -e '.attempt_open == true' "$file" >/dev/null || return 0
   run="$(jq -r '.runs // 0' "$file")" || return 1
   fresh="$(jq -r --argjson r "$run" '((.attempts // []) | any(.run == $r)) | not' "$file")" || return 1
   read -r cost turns millis <<<"$(recovery_cost_of "$RUNS/$key.log" "$(jq -r '.started // ""' "$file")")" || return 1
-  team_record "$key" '.attempts = (((.attempts // []) | map(select(.run != $run)))
+  team_record "$key" '.attempt_open = false | .attempts = (((.attempts // []) | map(select(.run != $run)))
       + [{run: $run, status: (.status // ""), reason: ((.reason // "")[0:300]), engine_sha: (.engine_sha // ""),
           started: (.started // ""), ended: (.ended // ""), cost_usd: $c, turns: $t, duration_ms: $d}])' \
     --argjson run "$run" --argjson c "$cost" --argjson t "$turns" --argjson d "$millis" || return 1

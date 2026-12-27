@@ -247,6 +247,14 @@ print_chief() {
   [ -z "$line" ] || printf '%s\n' "$line"
 }
 
+cost_budget() {
+  local cap
+  [ -f "$(_team_config_dir)/config.json" ] || return 0
+  team_config_load || return 0
+  cap="$(team_cfg .daily_budget_usd)" || return 0
+  jq -nr --argjson c "$cap" 'if $c > 0 then "  budget $\($c)/day" else "" end'
+}
+
 print_cost() {
   local line
   [ -f "$STATE/ledger.ndjson" ] || return 0
@@ -257,7 +265,7 @@ print_cost() {
     BAD=1
     return
   }
-  [ -z "$line" ] || printf '%s\n' "$line"
+  [ -z "$line" ] || printf '%s%s\n' "$line" "$(cost_budget)"
 }
 
 print_librarian() {
