@@ -512,6 +512,33 @@ printf 'stray\n' >"$TEAM_CONFIG_DIR/stray.txt"
 run_lib --dry-run
 check "dry run on a dirty repo exits 1" eq "$RC" 1
 check "dry run on a dirty repo does not notify" eq "$(wc -c <"$FAKE_DIR/notify.log" | tr -d ' ')" 0
+
+echo "-- config repo on a non-default branch"
+new_world
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- BRANCH-LESSON\n'
+cfg_git checkout -q -b sprites-sheet
+BEFORE="$(cfg_head)"
+BEFORE_REMOTE="$(remote_head)"
+run_lib
+check "off default branch: exit 1" eq "$RC" 1
+check "off default branch: names both branches" has "$ERR" "on branch sprites-sheet, not main"
+check "off default branch: agent not run" eq "$(claude_calls)" 0
+check "off default branch: head unchanged" eq "$(cfg_head)" "$BEFORE"
+check "off default branch: still on that branch" eq "$(cfg_git branch --show-current)" "sprites-sheet"
+check "off default branch: remote untouched" eq "$(remote_head)" "$BEFORE_REMOTE"
+check "off default branch: notify called" file_has "$FAKE_DIR/notify.log" "not main"
+new_world
+cfg_git checkout -q --detach
+run_lib
+check "detached HEAD: exit 1" eq "$RC" 1
+check "detached HEAD: says so" has "$ERR" "detached HEAD"
+new_world
+add_pr o/app 1 "Fix cache key" $'## Lessons\n- HEAD-LESSON\n'
+cfg_git remote set-head origin -d >/dev/null
+run_lib
+check "origin/HEAD unset: exit 1" eq "$RC" 1
+check "origin/HEAD unset: says how to fix it" has "$ERR" "git remote set-head origin -a"
+check "origin/HEAD unset: agent not run" eq "$(claude_calls)" 0
 new_world
 mkdir -p "$TMP/plain"
 cp "$TEAM_CONFIG_DIR/config.json" "$TMP/plain/config.json"
