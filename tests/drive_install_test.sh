@@ -124,7 +124,7 @@ fresh() {
 }
 
 dd() {
-  env -i HOME="$home" PATH="$FB:/usr/bin:/bin" FAKE_LOG="$LOG" DNW_DRIVE_ENGINE="$engine" DNW_DRIVE_HOME="$rt" "$@"
+  env -i HOME="$home" PATH="$FB:/usr/bin:/bin:/sbin" FAKE_LOG="$LOG" DNW_DRIVE_ENGINE="$engine" DNW_DRIVE_HOME="$rt" "$@"
 }
 
 run() { rc=0; out="$("$@" 2>&1)" || rc=$?; }
@@ -353,7 +353,7 @@ check "XDG_DATA_HOME moves the runtime" "[ $rc -eq 0 ] && [ -d '$c/xdg/do-no-wor
 
 echo "-- install: link and copy placement"
 inst() {
-  env -i HOME="$home" PATH="$FB:/usr/bin:/bin" FAKE_LOG="$LOG" FAKE_UNAME=Linux GIT_NAME=T GIT_EMAIL=t@example.com \
+  env -i HOME="$home" PATH="$FB:/usr/bin:/bin:/sbin" FAKE_LOG="$LOG" FAKE_UNAME=Linux GIT_NAME=T GIT_EMAIL=t@example.com \
     DOTFILES_SKIP_UPSTREAM=1 "$@" </dev/null
 }
 nm_before="$(cd "$REPO" && find drive -name node_modules | LC_ALL=C sort)"
