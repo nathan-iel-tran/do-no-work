@@ -16,8 +16,10 @@ GUARD=$(words 'pre-commit-config.yaml lefthook.yml lefthook.yaml
   github/workflows/*fork* github/workflows/*required* github/workflows/*approv*
   bin/team-lib.sh bin/repo-bootstrap bin/review-* bin/dnw-apply bin/callrec bin/team-security
   codeowners github/rulesets/* github/settings.yml *gitleaks* *sandbox*
-  *allowlist* *allow-list* *allow_list* *egress* *firewall* pf.conf')
-GUARD_DIRS=$(words 'claude/hooks/* hooks/* githooks/* git-hooks/* husky/* claude/rules.d/*')
+  *allowlist* *allow-list* *allow_list* *egress* *firewall* pf.conf
+  install.sh install.ps1 overlay-lib.sh install-manifest.sh
+  migrations/* alembic/versions/* db/migrate/* *.sql')
+GUARD_DIRS=$(words 'claude/hooks/* githooks/* git-hooks/* husky/* claude/rules.d/*')
 CONTEXT_HOOKS=$(words 'claude/hooks/team-chief-context.sh claude/hooks/team-context-budget.sh claude/hooks/compact-reinject.sh')
 LAND_SELF='skills/land/*'
 LAND_EVALS='claude/skills/land/evals/*'
@@ -115,6 +117,7 @@ class_of() {
   n=$(norm "$1")
   base=${p##*/}
   hit "/$n" "$GUARD_DEEP" && { echo guard; return; }
+  case "/$n" in /hooks/*) echo guard; return ;; esac
   hit "/$n" "$GUARD_DIRS_DEEP" && ! hit "/$n" "$CONTEXT_DEEP" && { echo guard; return; }
   hit "/$n" "$(deep "$LAND_SELF")" && ! hit "$p" "$LAND_EVALS" && { echo guard; return; }
   case "$p" in .github/actions/* | .github/workflows/*/*) echo workflow; return ;; esac

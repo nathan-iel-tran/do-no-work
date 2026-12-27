@@ -425,6 +425,13 @@ done <<'TABLE'
 4 claude/hooks/block-secrets.sh
 4 claude/hooks/deny-rules.sh
 4 hooks/x.sh
+0 src/hooks/useCart.ts
+4 install.sh
+4 install.ps1
+4 scripts/overlay-lib.sh
+4 scripts/install-manifest.sh
+4 supabase/migrations/20261227_x.sql
+4 db/migrate/001_drop.rb
 4 bin/team-lib.sh
 4 bin/team-security
 4 infra/egress-allowlist.txt
@@ -769,8 +776,8 @@ allow web/__tests__/A.Test.ts
 allow pkg/tests/.hidden_test.go
 allow pkg/tests/helper.go
 allow pkg/tests/a_test.rb
-allow app/migrations/test_0042_drop_users.py
-allow alembic/versions/abc_test.py
+guard app/migrations/test_0042_drop_users.py
+guard alembic/versions/abc_test.py
 allow app/management/commands/test_purge.py
 allow dags/test_export.py
 allow docker-entrypoint.d/40-seed_test.sh
@@ -1071,6 +1078,12 @@ view '["REVIEWED"]' "[$(row 'claude-review / second-check' claude-review FAILURE
 ann 9 '["not auto-approved, labelled needs-human: t2"]'
 run check o/r 7 --verdict "$tmp/verdict.md"
 code "routing text on another check: refused" 1
+
+reset
+view '["REVIEWED"]' '[{"name":"claude-review / review","workflowName":"claude-review","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/300"}]'
+ann 9 '["not auto-approved, labelled needs-human: t2"]'
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "routing red with no job id in its link: refused" 1
 
 reset
 view '["REVIEWED"]' "[$(row 'claude-review / review' claude-review FAILURE 300)]"
