@@ -138,6 +138,45 @@ Path in the caller repo: `.github/review-policy.json`. JSON, because the scripts
 
 </details>
 
+### `security-drift`
+
+Compares the permission surface of the default branch with the owner-approved baseline and tells the owner when it drifts.
+
+| When it runs | Push to `main`, weekly (Monday 03:23 UTC) and `workflow_dispatch` |
+|---|---|
+| **Disable** | Delete the workflow; nothing else reads it yet |
+| **Source** | [`.github/workflows/security-drift.yml`](../.github/workflows/security-drift.yml) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Top-level `permissions: {}`; the one job holds `contents: read` and `issues: write`, runs on `ubuntu-latest` and checks out the default branch with `persist-credentials: false`. No model, no PR code.
+- It runs [`security-judge-drift.sh`](scripts.md#security-judge-driftsh). On a breach (exit 1) it opens or updates one issue titled `Security surface drift from baseline`, labelled `needs-human`, and sends one Discord DM line through [`claude-notify.sh --message`](hooks.md) with the review workflow's `DISCORD_BOT_TOKEN` and `DISCORD_OWNER_ID` secrets. Exit 2 (an unreadable place) fails the job.
+- It never edits the baseline: refresh it in a PR with `bash scripts/security-surface.sh . > .github/security-judge/baseline.json`.
+- Test: `tests/security_drift_test.sh` (the workflow's shape and the drift thresholds).
+
+</details>
+
+### `.github/security-judge/policy.json` and `baseline.json`
+
+The owner-approved rules and permission surface that the security judge change builds on.
+
+| When it runs | Read by `scripts/security-surface.sh` (places and pinned names), `scripts/security-judge-drift.sh` (thresholds) and, later, the judge and `land.sh` |
+|---|---|
+| **Disable** | Not optional once the judge lands |
+| **Source** | [`policy.json`](../.github/security-judge/policy.json), [`baseline.json`](../.github/security-judge/baseline.json) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `policy.json` keys: `catastrophic` (exactly the ids `secret-exfiltration`, `network-widening`, `scope-widening`, `gate-weakening`, `data-destruction`, `floor-edit`, `owner-credential-reach`, each with a one-line `definition`), `floor` and `instruction_files` (globs), `places` (where each permission set is read), `pinned` (functions, constants and config defaults whose SHA-256 is part of the surface), `engine_authors` (empty), `veto_hours` (12) and `drift` (the thresholds).
+- A place has a `set` (`tools`, `deny`, `hide`, `reopen_paths`, `env`, `hosts`, `git_net_verbs`, `token_permissions` or `workflow_permissions`) and a `kind`: `shellvar`, `shelljson`, `cfgdefault`, `jsonpath`, `frontmatter`, `kvmap` or `workflows`. Agent card `disallowedTools` land in `deny`, so removing one reads as a widening. A pinned function name ending in `*` pins every function with that prefix, so a new `team_scope_` function changes the digests.
+- `drift`: zero growth for `hosts`, `token_permissions`, `env`, `git_net_verbs` and `reopen_paths`, zero new write entries in `workflow_permissions`, zero removals from `deny` and `hide`, and `tools` may grow by at most `tools_max_added` (3) entries or `tools_max_added_percent` (10) percent of the baseline count, whichever is smaller. A digest change alone is not a drift breach: it is a floor hit when a pull request is compared.
+- `baseline.json` is the output of `bash scripts/security-surface.sh .` on the tree the owner approved. Only the owner refreshes it, in a floor pull request.
+- Test: `tests/security_surface_test.sh` (the ids, the keys and every set), `tests/security_drift_test.sh`.
+
+</details>
+
 ### `review`
 
 This repo's own caller of `claude-review`.

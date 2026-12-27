@@ -133,6 +133,8 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`comment-check.sh`](scripts.md#comment-checksh) | The CI comment rule, run on the pushed commit as a pre-push hook |
 | [`ci-push-dedupe.sh`](scripts.md#ci-push-dedupesh) | Let a push to `main` skip the tests its merge group already passed on the same commit |
 | [`ci-touched-suites.sh`](scripts.md#ci-touched-suitessh) | Pick the test suites the macOS leg of a pull request runs; the merge group runs them all |
+| [`security-surface.sh`](scripts.md#security-surfacesh) | Permission surface of a source tree as JSON, with pinned function digests, and a base-versus-head compare |
+| [`security-judge-drift.sh`](scripts.md#security-judge-driftsh) | Compare the default branch's surface with the approved baseline under the drift threshold |
 | [`review-eval`](scripts.md#review-eval) | Replay and score `claude-review` on the fleet's reverted and fixed PRs, and attack its sandbox with synthetic fixtures |
 | [`install.sh`](scripts.md#installsh) | macOS, Linux, WSL installer |
 | [`install.ps1`](scripts.md#installps1) | Windows installer |
@@ -146,6 +148,8 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`pr-size`](config.md#pr-size) | Fails a PR over 500 code or 1000 test changed lines unless it carries `large-pr` |
 | [`claude-review`](config.md#claude-review) | Reusable Claude review; a coded policy applies `REVIEWED` or `needs-human` |
 | [`review-policy.json`](config.md#review-policyjson) | Optional per-repo risk tiers and size cap, read from the base branch |
+| [`security-drift`](config.md#security-drift) | On every push to `main` and weekly: the permission surface against the approved baseline; a breach opens one `needs-human` issue and DMs the owner |
+| [`security-judge/policy.json` and `baseline.json`](config.md#githubsecurity-judgepolicyjson-and-baselinejson) | The catastrophic list, floor, pinned names, drift threshold and the approved surface |
 | [`review`](config.md#review) | This repo's caller of `claude-review` |
 | [`dependabot`](config.md#dependabot) | Monthly grouped updates for the SHA-pinned actions |
 | [`claude-review-caller.yml`](config.md#claude-review-calleryml-example) | Caller template for other repos |

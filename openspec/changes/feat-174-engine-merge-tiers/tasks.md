@@ -4,18 +4,24 @@
 - [x] 1.3 `land.sh` guard list, `dnw-apply` alert list, `_TEAM_MECHANIC_PROTECTED_FILES`
 - [x] 1.4 Docs (`docs/scripts.md`, `docs/REFERENCE.md`), `changelog.d/chore-223.md`
 
-## 2. PR (b): judge, policy, baseline, drift (feat-174)
-- [ ] 2.1 Failing tests for the extractor, the verdict script, the policy ids, the workflow shape (trigger, permissions, trusted tools ref, model only from `vars`, no PR title/body/commits in the judge directory, no `statuses: write` in any workflow that runs PR code)
-- [ ] 2.2 `.github/security-judge/policy.json`, `judge.md`, `baseline.json` (generated from main by the extractor)
-- [ ] 2.3 `scripts/security-surface.sh`, `scripts/security-judge-verdict.sh`, `scripts/security-judge-drift.sh`
-- [ ] 2.4 `.github/workflows/security-judge.yml`, `.github/workflows/security-drift.yml`
-- [ ] 2.5 Docs (`docs/config.md`, `docs/operations.md`, `docs/REFERENCE.md`), `changelog.d/feat-174.md`
+## 2. PR (b1): surface, policy, baseline, drift (feat-174)
+- [x] 2.1 Failing tests for the extractor (each set, widened vs changed, pinned digests, missing name errors, never executes the tree), the policy ids and keys, the drift threshold, and the drift workflow shape
+- [x] 2.2 `.github/security-judge/policy.json`, `baseline.json` generated from the default branch by the extractor
+- [x] 2.3 `scripts/security-surface.sh`, `scripts/security-judge-drift.sh`
+- [x] 2.4 `.github/workflows/security-drift.yml` (push to the default branch and weekly; issue plus one DM line)
+- [x] 2.5 Docs, `changelog.d/feat-175.md`
 
-## 3. PR (c): floor and tiers in land and the policy (feat-175 or next free)
-- [ ] 3.1 Failing tests in `tests/land_test.sh` for each tier scenario in the spec, and in `tests/claude_review_policy_test.sh` for the new keys
-- [ ] 3.2 `review-policy.json`: floor paths in `owner_only`, new `engine_auto` and `engine_permission`; `policy-merge.jq` accepts them
-- [ ] 3.3 `land.sh`: floor class, engine tiers, judge status read, DM in `after`; drop the engine scripts from the hard-coded guard list
-- [ ] 3.4 `claude/skills/land/SKILL.md`, `docs/skills.md`, `docs/config.md`, `changelog.d/<id>.md`
+## 3. PR (b2): judge, verdict, canaries (next free feat id)
+- [ ] 3.1 Failing tests for the verdict script (schema, stale sha, model variable, status text) and the workflow shapes (triggers, per-job permissions, trusted tools ref, no repo checkout in the judge job, model only from `vars`, no PR title, body or commits, no `statuses: write` in any workflow that runs PR code)
+- [ ] 3.2 `.github/security-judge/judge.md`, `canaries/*`, the fixture render of effective permissions
+- [ ] 3.3 `scripts/security-judge-verdict.sh`, `.github/workflows/security-judge.yml`, `.github/workflows/security-judge-verdict.yml`, the canary step in `security-drift.yml`
+- [ ] 3.4 Docs, changelog fragment
 
-## 4. Proof
-- [ ] 4.1 Each PR: targeted suites, `openspec validate --all --strict`, round-1 Opus full-diff review, Sonnet deltas, fresh Opus final-head PASS
+## 4. PR (c): floor and tiers in land and the policy (next free feat id)
+- [ ] 4.1 Failing tests in `tests/land_test.sh` for each tier scenario, and in `tests/claude_review_policy_test.sh` for the new keys
+- [ ] 4.2 `review-policy.json`: floor paths in `owner_only`, `engine_auto`, `engine_permission`, `engine_authors`; `policy-merge.jq` accepts them
+- [ ] 4.3 `land.sh`: floor and instruction-file rules, authorship gate, canary issue check, judge status read, veto window, DM in `after`; drop the engine scripts from the hard-coded guard list
+- [ ] 4.4 `claude/skills/land/SKILL.md` (also names `bin/team-authority.sh`), `claude/agents/mechanic.md` guard-file list, `docs/skills.md`, `docs/config.md`, changelog fragment
+
+## 5. Proof
+- [ ] 5.1 Each PR: targeted suites, `openspec validate --all --strict`, round-1 Opus full-diff review, Sonnet deltas, fresh Opus final-head PASS

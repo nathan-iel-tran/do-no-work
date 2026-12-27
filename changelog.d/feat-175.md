@@ -1,0 +1,1 @@
+Add `scripts/security-surface.sh` (permission surface and pinned digests of a tree), the security-judge policy file and baseline, `scripts/security-judge-drift.sh` and the `security-drift` workflow that opens one `needs-human` issue and DMs the owner when `main` drifts from the baseline.

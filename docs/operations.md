@@ -10,6 +10,7 @@ Running the workflow day to day: PRs, changelog, new repos, the CI review, secre
 - [Claude review](#claude-review)
 - [Measure the review](#measure-the-review)
 - [Software team](#software-team)
+- [Security drift](#security-drift)
 - [Secrets](#secrets)
 - [Keeping it public-safe](#keeping-it-public-safe)
 - [Test](#test)
@@ -208,6 +209,16 @@ Unattended engineers build `ready` issues into PRs. Full guide: [Software team](
 - Long-lived auth comes from `claude setup-token`, set up by hand on the host. Engineers get GitHub access from a per-run token of a GitHub App you create once ([Engineer token](team.md#engineer-token)); without it their runs are `blocked`. Timers: `team-schedule install` (systemd, primary; `loginctl enable-linger "$USER"` once), launchd as the secondary. Change hosts by editing `scheduler` in `config.json`.
 - Engineers cannot edit labels or merge, and the dispatcher acts only on a `ready` label applied by a `label_actors` login: [Security model](team.md#security-model).
 - Tests: `tests/team_*_test.sh`. They fake `gh`, `claude`, `systemctl` and `launchctl`, so they need no model or network.
+
+## Security drift
+
+`security-drift.yml` compares the permission surface of `main` (tools, deny and hide lists, env allowlists, sandbox hosts, git network verbs, App token permissions, workflow `permissions:` blocks) with `.github/security-judge/baseline.json` on every push to `main` and weekly. Details: [`security-drift`](config.md#security-drift).
+
+- A breach opens or updates one issue titled `Security surface drift from baseline`, labelled `needs-human`, and sends you one DM line. The issue lists the `breach:` lines.
+- Read the lines, then either revert the change that widened the surface, or approve it by refreshing the baseline in a floor pull request: `bash scripts/security-surface.sh . > .github/security-judge/baseline.json`. The workflow never edits the baseline.
+- Check by hand: `bash scripts/security-judge-drift.sh` on a clean `main` checkout (exit 0 clear, 1 breach, 2 error).
+- A pull request that touches the policy file, the baseline, the extractor, the drift script or the workflow is owner-merge.
+- Tests: `tests/security_surface_test.sh`, `tests/security_drift_test.sh`.
 
 ## Secrets
 

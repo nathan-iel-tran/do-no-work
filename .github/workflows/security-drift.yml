@@ -1,0 +1,81 @@
+name: security-drift
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: security-drift
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - name: Compare the surface with the baseline
+        id: drift
+        run: |
+          rc=0
+          bash scripts/security-judge-drift.sh >"$RUNNER_TEMP/drift.txt" || rc=$?
+          cat "$RUNNER_TEMP/drift.txt"
+          echo "rc=$rc" >>"$GITHUB_OUTPUT"
+          if [ "$rc" -gt 1 ]; then exit "$rc"; fi
+
+      - name: Open or update the drift issue
+        id: issue
+        if: steps.drift.outputs.rc == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='Security surface drift from baseline'
+          {
+            echo 'The permission surface of the default branch differs from `.github/security-judge/baseline.json` beyond the policy threshold:'
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/drift.txt"
+            echo '```'
+            echo
+            echo "Run: $RUN_URL"
+            echo
+            echo 'Refresh the baseline in a floor pull request (`bash scripts/security-surface.sh . > .github/security-judge/baseline.json`) or revert the change. This workflow never edits the baseline.'
+          } >"$RUNNER_TEMP/issue.md"
+          number="$(gh issue list -R "$GITHUB_REPOSITORY" --label needs-human --state open --limit 200 --json number,title |
+            jq -r --arg t "$title" 'map(select(.title == $t)) | .[0].number // empty')"
+          if [ -n "$number" ]; then
+            gh issue edit "$number" -R "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/issue.md"
+            echo "url=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/issues/$number" >>"$GITHUB_OUTPUT"
+          else
+            url="$(gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --label needs-human --body-file "$RUNNER_TEMP/issue.md")"
+            echo "url=$url" >>"$GITHUB_OUTPUT"
+          fi
+
+      - name: Send the owner one DM line
+        if: steps.drift.outputs.rc == '1'
+        env:
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+          DISCORD_OWNER_ID: ${{ secrets.DISCORD_OWNER_ID }}
+          ISSUE_URL: ${{ steps.issue.outputs.url }}
+        run: |
+          if [ -z "$DISCORD_BOT_TOKEN" ] || [ -z "$DISCORD_OWNER_ID" ]; then
+            echo "DISCORD_BOT_TOKEN and DISCORD_OWNER_ID must both be set to send the DM" >&2
+            exit 1
+          fi
+          count="$(grep -c '^breach:' "$RUNNER_TEMP/drift.txt")"
+          (umask 077 && printf 'DISCORD_BOT_TOKEN=%q\nDISCORD_OWNER_ID=%q\n' "$DISCORD_BOT_TOKEN" "$DISCORD_OWNER_ID" >"$RUNNER_TEMP/notify.env")
+          CLAUDE_NOTIFY_ENV="$RUNNER_TEMP/notify.env" CLAUDE_NOTIFY_STATE="$RUNNER_TEMP/notify-state" \
+            bash claude/hooks/claude-notify.sh --message "security drift in $GITHUB_REPOSITORY: $count breach line(s) against the baseline. $ISSUE_URL"

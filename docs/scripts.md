@@ -1170,6 +1170,45 @@ Picks which test suites the macOS leg of a pull request runs, from the files the
 
 </details>
 
+### `security-surface.sh`
+
+Prints the permission surface of a source tree as JSON, and compares two of them.
+
+| When it runs | By hand, by `security-judge-drift.sh` and by the security judge workflows |
+|---|---|
+| **Disable** | Not optional once the judge lands |
+| **Source** | [`scripts/security-surface.sh`](../scripts/security-surface.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `scripts/security-surface.sh [--policy FILE] <tree>` reads the places and pinned names of [`policy.json`](config.md#githubsecurity-judgepolicyjson-and-baselinejson) in `<tree>` as data (awk, sed, grep and jq; it never sources, evaluates or runs a file of the tree) and prints one JSON object: the sets `tools`, `deny`, `hide`, `reopen_paths`, `env`, `hosts`, `git_net_verbs`, `token_permissions` and `workflow_permissions` (sorted, unique strings) and `digests`, the SHA-256 of each pinned function body (from `name() {` to the next line that is exactly `}`), pinned constant and pinned config default. The policy defaults to the one next to the script, so run it from a trusted checkout.
+- A missing or symlinked file, a missing or renamed place or pinned name, a function with no closing `}` line and unparseable JSON exit 1 and name the place on stderr. It never prints an empty set for a place it could not read.
+- `scripts/security-surface.sh compare <base.json> <head.json>` prints `surface=<widened|changed|unchanged> floor=<hit|clear>` and a JSON line with the added and removed entries of each set and the digest keys that differ. `widened` is an addition to `tools`, `reopen_paths`, `env`, `hosts`, `git_net_verbs` or `token_permissions`, a new write entry in `workflow_permissions`, or a removal from `deny` or `hide`; `floor=hit` is any digest that differs, appears or disappears.
+- Uses `sha256sum` or `shasum -a 256`, whichever exists; bash 3.2 and BSD tools are enough.
+- Test: `tests/security_surface_test.sh` (a fixture tree per mutation, a tree whose files would write a marker if run, the missing-place errors).
+
+</details>
+
+### `security-judge-drift.sh`
+
+Compares the surface of the default branch with the approved baseline under the policy's drift threshold.
+
+| When it runs | The `security-drift` workflow, or by hand on the default branch |
+|---|---|
+| **Disable** | Delete the workflow |
+| **Source** | [`scripts/security-judge-drift.sh`](../scripts/security-judge-drift.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `scripts/security-judge-drift.sh [tree [baseline.json]]` (defaults: this checkout and its `.github/security-judge/baseline.json`) prints `breach: ...` lines, or `security drift: none`. Exit 0: no breach. Exit 1: at least one breach. Exit 2: an error (no baseline, a place the extractor cannot read). It trusts the tree, so run it on the default branch only. It never edits the baseline.
+- Thresholds: [`drift` in the policy](config.md#githubsecurity-judgepolicyjson-and-baselinejson).
+- Try it: `bash scripts/security-judge-drift.sh` on a clean checkout of `main` prints `security drift: none`.
+- Test: `tests/security_drift_test.sh` (each threshold, the exit codes and the workflow's shape).
+
+</details>
+
 ### `changelog.sh` and `changelog.d/`
 
 Changelog fragments, so parallel PRs never conflict on `CHANGELOG.md`.
