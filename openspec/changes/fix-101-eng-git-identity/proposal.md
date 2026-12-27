@@ -3,7 +3,7 @@ On 25 Dec 2026 an engineer run on a fleet repo finished its work, then `git comm
 
 ## What Changes
 - The engineer environment carries `GIT_AUTHOR_*` and `GIT_COMMITTER_*` name and email, set beside the credential helper, and any such variable inherited through `eng_env` is dropped.
-- Default identity is the engineer GitHub App's bot: `<app-slug>[bot]` and `<bot-user-id>+<app-slug>[bot]@users.noreply.github.com`, resolved from GitHub with the App JWT in the same call sequence that mints the run's token.
+- Default identity is the engineer GitHub App's bot: `<app-slug>[bot]` and `<bot-user-id>+<app-slug>[bot]@users.noreply.github.com`, resolved from GitHub in the same call sequence that mints the run's token: the slug with the App JWT, the bot user's id with the minted installation token.
 - Config key `eng_git_identity` (`name`, `email`) overrides the bot default; it is validated like `team_identity`.
 - A run whose identity cannot be resolved or fails validation is refused before a worktree is made, with the reason logged and recorded. No host, `git log` or invented fallback.
 - The `eng` and `designer` cards say the identity is provided and must not be set or copied.
