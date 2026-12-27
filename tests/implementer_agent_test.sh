@@ -296,7 +296,7 @@ check "spec: the PR body ends with a Lessons section" spec_says 'followed by a l
 check "spec: ci-wait runs under the 10-minute Bash timeout" spec_says 'under the Bash tool.s 10-minute timeout \(600000\)'
 CW_SPEC="$REPO/openspec/changes/fix-106-ci-wait-cache-window/specs/implementer-agent/spec.md"
 AB_SPEC="$REPO/openspec/changes/fix-106-ci-wait-cache-window/specs/autobuild-skill/spec.md"
-check "ci-wait window: the implementer spec delta names 270 s and 300000" tr '\n' ' ' <"$CW_SPEC" | grep -qE 'CI_WAIT_TIMEOUT=270.*\(300000\).*5 minutes'
+check "ci-wait window: the implementer spec delta names 270 s and 300000" sh -c "tr '\n' ' ' <'$CW_SPEC' | grep -qE 'CI_WAIT_TIMEOUT=270.*\(300000\).*5 minutes'"
 check "ci-wait window: the autobuild spec delta names CI_WAIT_TIMEOUT=270" grep -q 'CI_WAIT_TIMEOUT=270' "$AB_SPEC"
 for f in bin/ci-wait claude/skills/autobuild/SKILL.md docs/scripts.md; do
   check "ci-wait window: $f says 270, not 570" sh -c "grep -q 'CI_WAIT_TIMEOUT=270' '$REPO/$f' && ! grep -q '570' '$REPO/$f'"

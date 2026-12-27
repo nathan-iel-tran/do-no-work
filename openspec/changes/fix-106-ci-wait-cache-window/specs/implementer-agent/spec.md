@@ -16,3 +16,11 @@ The implementer SHALL hand back once, when every required check is green on the 
 #### Scenario: Final hand-back
 - **WHEN** every required check is green on the head the reviewer passed
 - **THEN** the report is the six lines, with the PR link, the full head SHA, the CI state, the review verdict on that SHA, one test summary line and the open items
+
+#### Scenario: Three rounds on one check
+- **WHEN** three rounds have failed on the same check or finding
+- **THEN** the implementer hands back early with the same lines and a `Blocked` line
+
+#### Scenario: Later push changes the body's facts
+- **WHEN** a later push changes the Proof counts or anything else the PR body states
+- **THEN** the implementer runs `pr-proof` on the local head, runs `gh pr edit` with `--body-file`, then pushes
