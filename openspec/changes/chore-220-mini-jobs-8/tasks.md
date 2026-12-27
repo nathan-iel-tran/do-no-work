@@ -1,0 +1,3 @@
+- [x] 1.1 `tests/ci_workflow_test.sh`: the Mini runs 8 suites at once per part (fails on main)
+- [x] 1.2 `.github/workflows/ci.yml`: self-hosted `JOBS` 5 to 8
+- [x] 1.3 `docs/config.md` and `changelog.d/chore-220.md`
