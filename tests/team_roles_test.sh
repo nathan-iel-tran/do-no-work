@@ -684,87 +684,120 @@ proof_case() {
   tick
   check "proof gate: $name" eq "$(rec o__app__1 .status)" "$want"
 }
+PD_NAMES=()
+PD_WANTS=()
+PD="$TMP/pd"
+mkdir -p "$PD/fake/gh"
+: >"$PD/fake/gh/calls.log"
+proof_direct() {
+  local n=${#PD_NAMES[@]}
+  PD_NAMES+=("$1")
+  PD_WANTS+=("$4")
+  jq -nc --arg b "$3" '{body: $b, state: "OPEN"}' | jq -r '.body // ""' >"$PD/$n.body"
+}
+proof_direct_run() {
+  local rcs i rc want
+  rcs="$(
+    export FAKE="$PD/fake" PATH="$FAKEBIN:$ORIG_PATH" TMPDIR="$PD"
+    . "$REPO/bin/team-dispatch"
+    SCRATCH="$(mktemp -d "$PD/scratch.XXXXXX")"
+    for ((i = 0; i < ${#PD_NAMES[@]}; i++)); do
+      rc=0
+      proof_has_image o/app "$PD/$i.body" || rc=$?
+      printf '%s\n' "$rc"
+    done
+  )"
+  [ "$(printf '%s\n' "$rcs" | grep -c '')" = "${#PD_NAMES[@]}" ] || rcs=""
+  i=0
+  while [ "$i" -lt "${#PD_NAMES[@]}" ]; do
+    rc="$(printf '%s\n' "$rcs" | sed -n "$((i + 1))p")"
+    case "$rc" in 0) rc=pr ;; 1) rc=blocked ;; "") rc="no result" ;; *) rc="rc $rc" ;; esac
+    check "proof gate: ${PD_NAMES[$i]}" eq "$rc" "${PD_WANTS[$i]}"
+    i=$((i + 1))
+  done
+}
 proof_case "markdown image passes" '"screenshots"' "$IMG" pr
-proof_case "img tag passes" '"screenshots"' $'## Proof\n<img src="https://example.com/a.png">\n\n## Lessons\n- x' pr
+proof_direct "img tag passes" '"screenshots"' $'## Proof\n<img src="https://example.com/a.png">\n\n## Lessons\n- x' pr
 proof_case "text only blocked" '"screenshots"' $'## Proof\nit works\n\n## Lessons\n- x' blocked
-proof_case "image in another section blocked" '"screenshots"' $'## Summary\n![a](https://example.com/a.png)\n\n## Proof\nit works\n\n## Lessons\n- x' blocked
-proof_case "no Proof section blocked" '"screenshots"' $'## Lessons\n- x\n![a](https://example.com/a.png)' blocked
-proof_case "relative image blocked" '"screenshots"' $'## Proof\n![after](docs/after-390.png)\n\n## Lessons\n- x' blocked
-proof_case "image with a title passes" '"screenshots"' $'## Proof\n![after](https://example.com/a.png "after")\n\n## Lessons\n- x' pr
-proof_case "image in a code fence blocked" '"screenshots"' $'## Proof\n```\n![a](https://example.com/a.png)\n```\n\n## Lessons\n- x' blocked
-proof_case "image in a tilde fence blocked" '"screenshots"' $'## Proof\n~~~\n![a](https://example.com/a.png)\n~~~\n\n## Lessons\n- x' blocked
-proof_case "image in an html comment blocked" '"screenshots"' $'## Proof\n<!-- ![a](https://example.com/a.png) -->\n\n## Lessons\n- x' blocked
-proof_case "image in a multiline html comment blocked" '"screenshots"' $'## Proof\n<!--\n![a](https://example.com/a.png)\n-->\n\n## Lessons\n- x' blocked
-proof_case "image after a closed fence passes" '"screenshots"' $'## Proof\n```\ncode\n```\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
-proof_case "empty image url blocked" '"screenshots"' $'## Proof\n![a]()\n\n## Lessons\n- x' blocked
-proof_case "empty img src blocked" '"screenshots"' $'## Proof\n<img src="">\n\n## Lessons\n- x' blocked
-proof_case "javascript image url blocked" '"screenshots"' $'## Proof\n![a](javascript:alert(1))\n\n## Lessons\n- x' blocked
-proof_case "scheme-only url blocked" '"screenshots"' $'## Proof\n![a](https://)\n\n## Lessons\n- x' blocked
-proof_case "mixed fences: tilde around a backtick line blocked" '"screenshots"' $'## Proof\n~~~\n```\n![a](https://example.com/a.png)\n~~~\n\n## Lessons\n- x' blocked
-proof_case "mixed fences: backtick around a tilde line blocked" '"screenshots"' $'## Proof\n```\n~~~\n![a](https://example.com/a.png)\n```\n\n## Lessons\n- x' blocked
-proof_case "four-backtick fence around a three-backtick line blocked" '"screenshots"' $'## Proof\n````\n```\n![a](https://example.com/a.png)\n````\n\n## Lessons\n- x' blocked
-proof_case "longer closing fence closes" '"screenshots"' $'## Proof\n```\ncode\n`````\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
-proof_case "shorter closing fence does not close" '"screenshots"' $'## Proof\n````\ncode\n```\n![a](https://example.com/a.png)\n````\n\n## Lessons\n- x' blocked
-proof_case "unclosed fence runs to the end" '"screenshots"' $'## Proof\n```\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
-proof_case "indented code block blocked" '"screenshots"' $'## Proof\n\n    ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
-proof_case "tab indented code block blocked" '"screenshots"' $'## Proof\n\n\t![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
-proof_case "indented line continuing a paragraph is an image" '"screenshots"' $'## Proof\nafter:\n    ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
-proof_case "inline code span blocked" '"screenshots"' $'## Proof\n`![a](https://example.com/a.png)`\n\n## Lessons\n- x' blocked
-proof_case "double-backtick span blocked" '"screenshots"' $'## Proof\n``a ` ![a](https://example.com/a.png)``\n\n## Lessons\n- x' blocked
-proof_case "multi-line code span blocked" '"screenshots"' $'## Proof\n`text\n![a](https://example.com/a.png)\ntext`\n\n## Lessons\n- x' blocked
-proof_case "unmatched backtick is literal and the image counts" '"screenshots"' $'## Proof\n`oops ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
-proof_case "image next to a code span counts" '"screenshots"' $'## Proof\nrun `npm test` ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
-proof_case "image in a blockquote fence blocked" '"screenshots"' $'## Proof\n> ```\n> ![a](https://example.com/a.png)\n> ```\n\n## Lessons\n- x' blocked
-proof_case "image in a list fence blocked" '"screenshots"' $'## Proof\n- ```\n  ![a](https://example.com/a.png)\n  ```\n\n## Lessons\n- x' blocked
-proof_case "image in a pre block is rendered and passes" '"screenshots"' $'## Proof\n<pre><img src="https://example.com/a.png"></pre>\n\n## Lessons\n- x' pr
-proof_case "image in a multiline pre block is rendered and passes" '"screenshots"' $'## Proof\n<pre>\n<img src="https://example.com/a.png">\n</pre>\n\n## Lessons\n- x' pr
-proof_case "image in an html code tag is rendered and passes" '"screenshots"' $'## Proof\n<code>![a](https://example.com/a.png)</code>\n\n## Lessons\n- x' pr
-proof_case "image after a closed pre block passes" '"screenshots"' $'## Proof\n<pre>x</pre>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
-proof_case "image after a closed tilde fence passes" '"screenshots"' $'## Proof\n~~~\ncode\n~~~\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
-proof_case "details wrapper without a blank line blocked" '"screenshots"' $'## Proof\n<details><summary>Screenshots</summary>\n![after 390px](https://example.com/a.png)\n</details>\n\n## Lessons\n- x' blocked
-proof_case "details wrapper then blank line then image passes" '"screenshots"' $'## Proof\n<details><summary>Screenshots</summary>\n\n![after 390px](https://example.com/a.png)\n\n</details>\n\n## Lessons\n- x' pr
-proof_case "div wrapper without a blank line blocked" '"screenshots"' $'## Proof\n<div>\n![a](https://example.com/a.png)\n</div>\n\n## Lessons\n- x' blocked
-proof_case "table wrapper without a blank line blocked" '"screenshots"' $'## Proof\n<table>\n<tr><td>\n![a](https://example.com/a.png)\n</td></tr></table>\n\n## Lessons\n- x' blocked
-proof_case "p wrapper on one line blocked" '"screenshots"' $'## Proof\n<p>![a](https://example.com/a.png)</p>\n\n## Lessons\n- x' blocked
-proof_case "closing tag opens an html block blocked" '"screenshots"' $'## Proof\n</div>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
-proof_case "lone inline tag line opens an html block blocked" '"screenshots"' $'## Proof\n<span>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
-proof_case "img tag inside an html block passes" '"screenshots"' $'## Proof\n<div>\n<img src="https://example.com/a.png">\n</div>\n\n## Lessons\n- x' pr
-proof_case "inline tag in a paragraph does not open an html block" '"screenshots"' $'## Proof\nsee <span>x</span>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
-proof_case "html block in a blockquote ends at the quote blank line" '"screenshots"' $'## Proof\n> <div>\n>\n> ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
-proof_case "escaped bang is not an image" '"screenshots"' $'## Proof\n\![after](https://example.com/a.png)\n\n## Lessons\n- x' blocked
-proof_case "escaped backslash then bang is an image" '"screenshots"' $'## Proof\n\\\\![after](https://example.com/a.png)\n\n## Lessons\n- x' pr
-proof_case "indented code in a blockquote blocked" '"screenshots"' $'## Proof\n>     ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
-proof_case "indented code in a list item blocked" '"screenshots"' $'## Proof\n-     ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
-proof_case "list item with four spaces is a paragraph and passes" '"screenshots"' $'## Proof\n-    ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
-proof_case "html comment opened before the heading blocked" '"screenshots"' $'## Summary\n<!--\n## Proof\n![a](https://example.com/a.png)\n-->\n\n## Lessons\n- x' blocked
-proof_case "pre opened before the heading blocked" '"screenshots"' $'## Summary\n<pre>\n## Proof\n![a](https://example.com/a.png)\n</pre>\n\n## Lessons\n- x' blocked
-proof_case "html block opened before the heading blocked" '"screenshots"' $'## Summary\n<div>\n## Proof\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
-proof_case "comment closed before the heading passes" '"screenshots"' $'## Summary\n<!-- note -->\n## Proof\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
-proof_case "list continuation paragraph passes" '"screenshots"' $'## Proof\n- Mobile:\n\n    ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
-proof_case "bare relative image blocked" '"screenshots"' $'## Proof\n![a](a)\n\n## Lessons\n- x' blocked
-proof_case "protocol-relative image blocked" '"screenshots"' $'## Proof\n![a](//example.com/x.png)\n\n## Lessons\n- x' blocked
-proof_case "src after a src-less img tag blocked" '"screenshots"' $'## Proof\n<a href="https://example.com"><img alt="x"> src="https://example.com/a.png"</a>\n\n## Lessons\n- x' blocked
-proof_case "code span img tag blocked" '"screenshots"' $'## Proof\n`<img src="https://example.com/a.png">`\n\n## Lessons\n- x' blocked
-proof_case "escaped img tag blocked" '"screenshots"' $'## Proof\n\\<img src="https://example.com/a.png">\n\n## Lessons\n- x' blocked
-proof_case "heading Proof notes is not the section" '"screenshots"' $'## Proof notes\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
-proof_case "heading Proof with emphasis is not the section" '"screenshots"' $'## Proof *x*\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
-proof_case "h1 ends the section" '"screenshots"' $'## Proof\nit works\n\n# Next\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
-proof_case "text after an html closer on the same line blocked" '"screenshots"' $'## Proof\n<pre>x</pre> ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
-proof_case "comment closer then text on the same line blocked" '"screenshots"' $'## Proof\n<!-- x --> ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
-proof_case "type 4 declaration is stripped and the image passes" '"screenshots"' $'## Proof\n<!DOCTYPE x>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
-proof_case "quote marker inside a fence is content blocked" '"screenshots"' $'## Proof\n```\n> ```\n![a](https://example.com/a.png)\n```\n\n## Lessons\n- x' blocked
-proof_case "list marker inside a fence is content blocked" '"screenshots"' $'## Proof\n```\n- ```\n![a](https://example.com/a.png)\n```\n\n## Lessons\n- x' blocked
-proof_case "quote marker inside an html block is content blocked" '"screenshots"' $'## Proof\n<div>\n> ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
-proof_case "code span closing inside a comment blocked" '"screenshots"' $'## Proof\n<!-- `\n![a](https://example.com/a.png)\n--> `\n\n## Lessons\n- x' blocked
-proof_case "pre block interrupts a paragraph blocked" '"screenshots"' $'## Proof\ntext\n<pre>\n![a](https://example.com/a.png)\n</pre>\n\n## Lessons\n- x' blocked
-proof_case "comment block interrupts a paragraph blocked" '"screenshots"' $'## Proof\ntext\n<!--\n![a](https://example.com/a.png)\n-->\n\n## Lessons\n- x' blocked
-proof_case "link reference definition title blocked" '"screenshots"' $'## Proof\n[foo]: /url "title\n![a](https://example.com/a.png)\n"\n\n## Lessons\n- x' blocked
-proof_case "image text in a link title blocked" '"screenshots"' $'## Proof\n[x](https://example.com "![a](https://example.com/a.png)")\n\n## Lessons\n- x' blocked
-proof_case "image text in an autolink blocked" '"screenshots"' $'## Proof\n<https://example.com/?q=![a](https://example.com/a.png)>\n\n## Lessons\n- x' blocked
-proof_case "image text in an html attribute blocked" '"screenshots"' $'## Proof\n<a title="![a](https://example.com/a.png)">x</a>\n\n## Lessons\n- x' blocked
-proof_case "img data-src is not a src blocked" '"screenshots"' $'## Proof\n<img data-src="https://example.com/a.png">\n\n## Lessons\n- x' blocked
-proof_case "img alt containing src= is not a src blocked" '"screenshots"' $'## Proof\n<img alt="src=https://example.com/a.png">\n\n## Lessons\n- x' blocked
+proof_direct "image in another section blocked" '"screenshots"' $'## Summary\n![a](https://example.com/a.png)\n\n## Proof\nit works\n\n## Lessons\n- x' blocked
+proof_direct "no Proof section blocked" '"screenshots"' $'## Lessons\n- x\n![a](https://example.com/a.png)' blocked
+proof_direct "relative image blocked" '"screenshots"' $'## Proof\n![after](docs/after-390.png)\n\n## Lessons\n- x' blocked
+proof_direct "image with a title passes" '"screenshots"' $'## Proof\n![after](https://example.com/a.png "after")\n\n## Lessons\n- x' pr
+proof_direct "image in a code fence blocked" '"screenshots"' $'## Proof\n```\n![a](https://example.com/a.png)\n```\n\n## Lessons\n- x' blocked
+proof_direct "image in a tilde fence blocked" '"screenshots"' $'## Proof\n~~~\n![a](https://example.com/a.png)\n~~~\n\n## Lessons\n- x' blocked
+proof_direct "image in an html comment blocked" '"screenshots"' $'## Proof\n<!-- ![a](https://example.com/a.png) -->\n\n## Lessons\n- x' blocked
+proof_direct "image in a multiline html comment blocked" '"screenshots"' $'## Proof\n<!--\n![a](https://example.com/a.png)\n-->\n\n## Lessons\n- x' blocked
+proof_direct "image after a closed fence passes" '"screenshots"' $'## Proof\n```\ncode\n```\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_direct "empty image url blocked" '"screenshots"' $'## Proof\n![a]()\n\n## Lessons\n- x' blocked
+proof_direct "empty img src blocked" '"screenshots"' $'## Proof\n<img src="">\n\n## Lessons\n- x' blocked
+proof_direct "javascript image url blocked" '"screenshots"' $'## Proof\n![a](javascript:alert(1))\n\n## Lessons\n- x' blocked
+proof_direct "scheme-only url blocked" '"screenshots"' $'## Proof\n![a](https://)\n\n## Lessons\n- x' blocked
+proof_direct "mixed fences: tilde around a backtick line blocked" '"screenshots"' $'## Proof\n~~~\n```\n![a](https://example.com/a.png)\n~~~\n\n## Lessons\n- x' blocked
+proof_direct "mixed fences: backtick around a tilde line blocked" '"screenshots"' $'## Proof\n```\n~~~\n![a](https://example.com/a.png)\n```\n\n## Lessons\n- x' blocked
+proof_direct "four-backtick fence around a three-backtick line blocked" '"screenshots"' $'## Proof\n````\n```\n![a](https://example.com/a.png)\n````\n\n## Lessons\n- x' blocked
+proof_direct "longer closing fence closes" '"screenshots"' $'## Proof\n```\ncode\n`````\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_direct "shorter closing fence does not close" '"screenshots"' $'## Proof\n````\ncode\n```\n![a](https://example.com/a.png)\n````\n\n## Lessons\n- x' blocked
+proof_direct "unclosed fence runs to the end" '"screenshots"' $'## Proof\n```\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_direct "indented code block blocked" '"screenshots"' $'## Proof\n\n    ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_direct "tab indented code block blocked" '"screenshots"' $'## Proof\n\n\t![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_direct "indented line continuing a paragraph is an image" '"screenshots"' $'## Proof\nafter:\n    ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_direct "inline code span blocked" '"screenshots"' $'## Proof\n`![a](https://example.com/a.png)`\n\n## Lessons\n- x' blocked
+proof_direct "double-backtick span blocked" '"screenshots"' $'## Proof\n``a ` ![a](https://example.com/a.png)``\n\n## Lessons\n- x' blocked
+proof_direct "multi-line code span blocked" '"screenshots"' $'## Proof\n`text\n![a](https://example.com/a.png)\ntext`\n\n## Lessons\n- x' blocked
+proof_direct "unmatched backtick is literal and the image counts" '"screenshots"' $'## Proof\n`oops ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_direct "image next to a code span counts" '"screenshots"' $'## Proof\nrun `npm test` ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_direct "image in a blockquote fence blocked" '"screenshots"' $'## Proof\n> ```\n> ![a](https://example.com/a.png)\n> ```\n\n## Lessons\n- x' blocked
+proof_direct "image in a list fence blocked" '"screenshots"' $'## Proof\n- ```\n  ![a](https://example.com/a.png)\n  ```\n\n## Lessons\n- x' blocked
+proof_direct "image in a pre block is rendered and passes" '"screenshots"' $'## Proof\n<pre><img src="https://example.com/a.png"></pre>\n\n## Lessons\n- x' pr
+proof_direct "image in a multiline pre block is rendered and passes" '"screenshots"' $'## Proof\n<pre>\n<img src="https://example.com/a.png">\n</pre>\n\n## Lessons\n- x' pr
+proof_direct "image in an html code tag is rendered and passes" '"screenshots"' $'## Proof\n<code>![a](https://example.com/a.png)</code>\n\n## Lessons\n- x' pr
+proof_direct "image after a closed pre block passes" '"screenshots"' $'## Proof\n<pre>x</pre>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_direct "image after a closed tilde fence passes" '"screenshots"' $'## Proof\n~~~\ncode\n~~~\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_direct "details wrapper without a blank line blocked" '"screenshots"' $'## Proof\n<details><summary>Screenshots</summary>\n![after 390px](https://example.com/a.png)\n</details>\n\n## Lessons\n- x' blocked
+proof_direct "details wrapper then blank line then image passes" '"screenshots"' $'## Proof\n<details><summary>Screenshots</summary>\n\n![after 390px](https://example.com/a.png)\n\n</details>\n\n## Lessons\n- x' pr
+proof_direct "div wrapper without a blank line blocked" '"screenshots"' $'## Proof\n<div>\n![a](https://example.com/a.png)\n</div>\n\n## Lessons\n- x' blocked
+proof_direct "table wrapper without a blank line blocked" '"screenshots"' $'## Proof\n<table>\n<tr><td>\n![a](https://example.com/a.png)\n</td></tr></table>\n\n## Lessons\n- x' blocked
+proof_direct "p wrapper on one line blocked" '"screenshots"' $'## Proof\n<p>![a](https://example.com/a.png)</p>\n\n## Lessons\n- x' blocked
+proof_direct "closing tag opens an html block blocked" '"screenshots"' $'## Proof\n</div>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_direct "lone inline tag line opens an html block blocked" '"screenshots"' $'## Proof\n<span>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_direct "img tag inside an html block passes" '"screenshots"' $'## Proof\n<div>\n<img src="https://example.com/a.png">\n</div>\n\n## Lessons\n- x' pr
+proof_direct "inline tag in a paragraph does not open an html block" '"screenshots"' $'## Proof\nsee <span>x</span>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_direct "html block in a blockquote ends at the quote blank line" '"screenshots"' $'## Proof\n> <div>\n>\n> ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_direct "escaped bang is not an image" '"screenshots"' $'## Proof\n\![after](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_direct "escaped backslash then bang is an image" '"screenshots"' $'## Proof\n\\\\![after](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_direct "indented code in a blockquote blocked" '"screenshots"' $'## Proof\n>     ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_direct "indented code in a list item blocked" '"screenshots"' $'## Proof\n-     ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_direct "list item with four spaces is a paragraph and passes" '"screenshots"' $'## Proof\n-    ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_direct "html comment opened before the heading blocked" '"screenshots"' $'## Summary\n<!--\n## Proof\n![a](https://example.com/a.png)\n-->\n\n## Lessons\n- x' blocked
+proof_direct "pre opened before the heading blocked" '"screenshots"' $'## Summary\n<pre>\n## Proof\n![a](https://example.com/a.png)\n</pre>\n\n## Lessons\n- x' blocked
+proof_direct "html block opened before the heading blocked" '"screenshots"' $'## Summary\n<div>\n## Proof\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_direct "comment closed before the heading passes" '"screenshots"' $'## Summary\n<!-- note -->\n## Proof\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_direct "list continuation paragraph passes" '"screenshots"' $'## Proof\n- Mobile:\n\n    ![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_direct "bare relative image blocked" '"screenshots"' $'## Proof\n![a](a)\n\n## Lessons\n- x' blocked
+proof_direct "protocol-relative image blocked" '"screenshots"' $'## Proof\n![a](//example.com/x.png)\n\n## Lessons\n- x' blocked
+proof_direct "src after a src-less img tag blocked" '"screenshots"' $'## Proof\n<a href="https://example.com"><img alt="x"> src="https://example.com/a.png"</a>\n\n## Lessons\n- x' blocked
+proof_direct "code span img tag blocked" '"screenshots"' $'## Proof\n`<img src="https://example.com/a.png">`\n\n## Lessons\n- x' blocked
+proof_direct "escaped img tag blocked" '"screenshots"' $'## Proof\n\\<img src="https://example.com/a.png">\n\n## Lessons\n- x' blocked
+proof_direct "heading Proof notes is not the section" '"screenshots"' $'## Proof notes\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_direct "heading Proof with emphasis is not the section" '"screenshots"' $'## Proof *x*\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_direct "h1 ends the section" '"screenshots"' $'## Proof\nit works\n\n# Next\n![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_direct "text after an html closer on the same line blocked" '"screenshots"' $'## Proof\n<pre>x</pre> ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_direct "comment closer then text on the same line blocked" '"screenshots"' $'## Proof\n<!-- x --> ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_direct "type 4 declaration is stripped and the image passes" '"screenshots"' $'## Proof\n<!DOCTYPE x>\n![a](https://example.com/a.png)\n\n## Lessons\n- x' pr
+proof_direct "quote marker inside a fence is content blocked" '"screenshots"' $'## Proof\n```\n> ```\n![a](https://example.com/a.png)\n```\n\n## Lessons\n- x' blocked
+proof_direct "list marker inside a fence is content blocked" '"screenshots"' $'## Proof\n```\n- ```\n![a](https://example.com/a.png)\n```\n\n## Lessons\n- x' blocked
+proof_direct "quote marker inside an html block is content blocked" '"screenshots"' $'## Proof\n<div>\n> ![a](https://example.com/a.png)\n\n## Lessons\n- x' blocked
+proof_direct "code span closing inside a comment blocked" '"screenshots"' $'## Proof\n<!-- `\n![a](https://example.com/a.png)\n--> `\n\n## Lessons\n- x' blocked
+proof_direct "pre block interrupts a paragraph blocked" '"screenshots"' $'## Proof\ntext\n<pre>\n![a](https://example.com/a.png)\n</pre>\n\n## Lessons\n- x' blocked
+proof_direct "comment block interrupts a paragraph blocked" '"screenshots"' $'## Proof\ntext\n<!--\n![a](https://example.com/a.png)\n-->\n\n## Lessons\n- x' blocked
+proof_direct "link reference definition title blocked" '"screenshots"' $'## Proof\n[foo]: /url "title\n![a](https://example.com/a.png)\n"\n\n## Lessons\n- x' blocked
+proof_direct "image text in a link title blocked" '"screenshots"' $'## Proof\n[x](https://example.com "![a](https://example.com/a.png)")\n\n## Lessons\n- x' blocked
+proof_direct "image text in an autolink blocked" '"screenshots"' $'## Proof\n<https://example.com/?q=![a](https://example.com/a.png)>\n\n## Lessons\n- x' blocked
+proof_direct "image text in an html attribute blocked" '"screenshots"' $'## Proof\n<a title="![a](https://example.com/a.png)">x</a>\n\n## Lessons\n- x' blocked
+proof_direct "img data-src is not a src blocked" '"screenshots"' $'## Proof\n<img data-src="https://example.com/a.png">\n\n## Lessons\n- x' blocked
+proof_direct "img alt containing src= is not a src blocked" '"screenshots"' $'## Proof\n<img alt="src=https://example.com/a.png">\n\n## Lessons\n- x' blocked
 proof_case "null proof needs no image" null $'## Proof\nit works\n\n## Lessons\n- x' pr
+proof_direct_run
 new_env
 roles_cfg "{\"design\": $DESIGN}"
 role_issue ready,role:design role:design=alice

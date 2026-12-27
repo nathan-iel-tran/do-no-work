@@ -95,6 +95,50 @@ check "override chief_answer_seconds" eq "$(team_cfg .chief_answer_seconds)" 5
 check "TEAM_CFG is exported" bash -c '[ -n "${TEAM_CFG:-}" ]'
 load_ok "$MIN"
 
+echo "-- team_cfg: top-level scalars read without jq"
+same=1
+while IFS= read -r key; do
+  [ "$(team_cfg ".$key")" = "$(jq -r ".$key" <<<"$TEAM_CFG")" ] || { same=0; echo "differs: $key"; }
+done < <(jq -r 'to_entries[] | select(.value != null) | .key' <<<"$TEAM_CFG")
+check "every top-level key reads as jq -r prints it" eq "$same" 1
+mkdir -p "$TMP/jqlog"
+printf '#!/bin/bash\necho "$*" >>"%s/jqlog/calls"\nexec %s "$@"\n' "$TMP" "$(command -v jq)" >"$TMP/jqlog/jq"
+chmod +x "$TMP/jqlog/jq"
+: >"$TMP/jqlog/calls"
+PATH="$TMP/jqlog:$PATH" team_cfg .concurrency >/dev/null
+PATH="$TMP/jqlog:$PATH" team_cfg .engine_repo >/dev/null
+PATH="$TMP/jqlog:$PATH" team_cfg .allow_unsandboxed_checks >/dev/null
+check "a scalar key runs no jq" eq "$(wc -l <"$TMP/jqlog/calls" | tr -d ' ')" 0
+PATH="$TMP/jqlog:$PATH" team_cfg '.owners[0]' >/dev/null
+check "an expression still runs jq" eq "$(wc -l <"$TMP/jqlog/calls" | tr -d ' ')" 1
+: >"$TMP/jqlog/calls"
+PATH="$TMP/jqlog:$PATH" team_cfg .Concurrency >/dev/null 2>&1 || true
+check "an upper-case key goes to jq" eq "$(wc -l <"$TMP/jqlog/calls" | tr -d ' ')" 1
+check "an object value comes from jq" eq "$(team_cfg .knowledge | jq -c type)" '"object"'
+run team_cfg .no_such_key
+check "a missing key still fails" eq "$RC" 1
+check "a missing key still names the path" has "$ERR" "cannot read .no_such_key"
+run team_cfg .team_identity
+check "a null value still fails" eq "$RC $(jq -c .team_identity <<<"$TEAM_CFG")" "1 null"
+saved="$TEAM_CFG"
+TEAM_CFG="$(jq -c '.concurrency = 7' <<<"$saved")"
+check "a TEAM_CFG changed after load is read, not the loaded copy" eq "$(team_cfg .concurrency)" 7
+TEAM_CFG="$saved"
+check "the loaded copy is used again once TEAM_CFG matches" eq "$(team_cfg .concurrency)" 1
+load_ok "$(patch '.memory_index = "a\nb"')"
+check "a value with a newline reads as jq prints it" eq "$(team_cfg .memory_index)" "$(printf 'a\nb')"
+load_ok "$(patch '.memory_index = "a\tb"')"
+check "a value with a tab reads as jq prints it" eq "$(team_cfg .memory_index)" "$(printf 'a\tb')"
+load_ok "$(patch '.allow_topic = "x" | .concurrency = 2')"
+check "a reload replaces the cached values" eq "$(team_cfg .concurrency) $(team_cfg .allow_topic)" "2 x"
+for roles in '"{}"' '"x"' '[]'; do
+  write_cfg "$(patch ".roles = $roles")"
+  run team_config_load
+  check "roles $roles: rejected" eq "$RC" 2
+  check "roles $roles: says roles must be an object" has "$ERR" "roles must be an object"
+done
+load_ok "$MIN"
+
 echo "-- team_config_load: rejections"
 write_cfg "$(patch '. + {bogus: 1}')"
 run team_config_load
@@ -251,6 +295,19 @@ reject "team_identity name newline" "$(patch '.team_identity = {name: "A\nB", em
 reject "team_identity email without at" "$(patch '.team_identity = {name: "B", email: "bot"}')" "team_identity.email"
 reject "team_identity email angle" "$(patch '.team_identity = {name: "B", email: "b@e.com>"}')" "team_identity.email"
 
+echo "-- team_config_load: eng_git_identity"
+check "eng_git_identity is unset by default" rc_is 1 team_cfg .eng_git_identity
+load_ok "$(patch '.eng_git_identity = null')"
+check "eng_git_identity null reads as unset" rc_is 1 team_cfg .eng_git_identity
+load_ok "$(patch '.eng_git_identity = {name: "Team Bot", email: "bot@example.com"}')"
+check "eng_git_identity email applies" eq "$(team_cfg .eng_git_identity.email)" "bot@example.com"
+reject "eng_git_identity email missing" "$(patch '.eng_git_identity = {name: "Bot"}')" "eng_git_identity.email is required"
+reject "eng_git_identity unknown key" "$(patch '.eng_git_identity = {name: "B", email: "b@e.com", x: 1}')" "eng_git_identity.x is not a known key"
+reject "eng_git_identity as string" "$(patch '.eng_git_identity = "bot"')" "eng_git_identity must be an object"
+reject "eng_git_identity name newline" "$(patch '.eng_git_identity = {name: "A\nB", email: "b@e.com"}')" "eng_git_identity.name"
+reject "eng_git_identity name control" "$(patch '.eng_git_identity = {name: "A\u0007B", email: "b@e.com"}')" "eng_git_identity.name"
+reject "eng_git_identity email newline" "$(patch '.eng_git_identity = {name: "B", email: "b@e.com\nx"}')" "eng_git_identity.email"
+
 echo "-- team_config_load: missing file"
 rm -f "$TEAM_CONFIG_DIR/config.json"
 run team_config_load
@@ -294,6 +351,7 @@ check "examples/team/chief.md exists" test -s "$REPO/examples/team/chief.md"
 check "examples/team/lessons/README.md exists" test -s "$REPO/examples/team/lessons/README.md"
 check "lesson README documents last_verified" grep -q last_verified "$REPO/examples/team/lessons/README.md"
 check "lesson README documents stale" grep -q 'stale: true' "$REPO/examples/team/lessons/README.md"
+check "example config carries no eng_git_identity object" eq "$(jq -r '.eng_git_identity | type' "$REPO/examples/team/config.json")" null
 check "example config uses placeholder owner only" grep -q example-owner "$REPO/examples/team/config.json"
 mkdir -p "$TMP/ex"
 cp "$REPO/examples/team/config.json" "$TMP/ex/config.json"

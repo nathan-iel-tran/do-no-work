@@ -14,10 +14,22 @@ OLD=fedcba9876543210fedcba9876543210fedcba98
 cat > "$tmp/bin/gh" <<'GH'
 #!/bin/bash
 echo "gh $*" >> "$FAKE_DIR/calls"
+[ -f "$FAKE_DIR/hint" ] && echo "hint: if you need to wait for this pull request, use gh event listen" >&2
+[ -f "$FAKE_DIR/gh.fail" ] && { echo "gh: boom (HTTP 500)" >&2; exit 1; }
 case "$1 $2" in
   "pr view")
     [ -f "$FAKE_DIR/view.fail" ] && { echo "HTTP 502" >&2; exit 1; }
-    case "$*" in *mergeCommit*) echo 'aaaabbbbccccddddeeeeffff0000111122223333' ;; *) cat "$FAKE_DIR/view.json" ;; esac
+    case "$*" in
+      *mergeCommit*) echo 'aaaabbbbccccddddeeeeffff0000111122223333' ;;
+      *)
+        n=$(cat "$FAKE_DIR/view.reads" 2>/dev/null || echo 0)
+        echo $((n + 1)) > "$FAKE_DIR/view.reads"
+        if [ "$n" -lt "$(cat "$FAKE_DIR/unknown.reads" 2>/dev/null || echo 0)" ]; then
+          jq '.mergeStateStatus = "UNKNOWN" | .headRefOid = "fedcba9876543210fedcba9876543210fedcba98" | .labels = [] | .statusCheckRollup = []' "$FAKE_DIR/view.json"
+        else
+          cat "$FAKE_DIR/view.json"
+        fi ;;
+    esac
     exit 0 ;;
   "pr edit"|"pr merge"|"pr comment") echo "WRITE $*" >> "$FAKE_DIR/writes"; exit 0 ;;
 esac
@@ -204,6 +216,70 @@ code "cancelled row without a run id: refused" 1
 has "no run id stays red" "red: claude-review / second-check (cancelled)"
 
 reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' review FAILURE 300),$(row 'claude-review / review' review CANCELLED 400),$(row 'claude-review / review' review SUCCESS 500)]"
+run check o/r 7
+code "failure, cancelled, then newest success: ready" 0
+hasnt "replaced failure not red" "red:"
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' review FAILURE 300),$(row 'claude-review / review' review SUCCESS 500)]"
+run check o/r 7
+code "failure replaced by newer success: ready" 0
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' review TIMED_OUT 300),$(row 'claude-review / review' review SUCCESS 500)]"
+run check o/r 7
+code "timed out replaced by newer success: ready" 0
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' review SUCCESS 300),$(row 'claude-review / review' review FAILURE 500)]"
+run check o/r 7
+code "success then newer failure: refused" 1
+has "newer failure red" "red: claude-review / review (failure)"
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' review FAILURE 300),$(row 'claude-review / review' review SKIPPED 500)]"
+run check o/r 7
+code "failure then newer skipped: refused" 1
+has "skipped never clears a failure" "red: claude-review / review (failure)"
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' review FAILURE 300),$(row 'claude-review / review' review NEUTRAL 500)]"
+run check o/r 7
+code "failure then newer neutral: refused" 1
+has "neutral never clears a failure" "red: claude-review / review (failure)"
+
+reset
+view '["REVIEWED"]' '[{"name":"build","workflowName":"CI","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/runs/5"},{"name":"build","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/o/r/actions/runs/200/job/9"}]'
+run check o/r 7
+code "failing row without a run id: refused" 1
+has "failing row no run id red" "red: build (failure)"
+
+reset
+view '["REVIEWED"]' '[{"name":"build","workflowName":"CI","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/100/job/9"},{"name":"build","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://github.com/o/r/runs/5"}]'
+run check o/r 7
+code "passing row without a run id: refused" 1
+has "passing row no run id red" "red: build (failure)"
+
+reset
+view '["REVIEWED"]' '[{"name":"build","status":"COMPLETED","conclusion":"FAILURE"},{"name":"build","status":"COMPLETED","conclusion":"SUCCESS"}]'
+run check o/r 7
+code "status contexts without run ids: refused" 1
+has "status context stays red" "red: build (failure)"
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' review FAILURE 300),$(row 'claude-review / review' other SUCCESS 500)]"
+run check o/r 7
+code "same name, other workflow: refused" 1
+has "other workflow stays red" "red: claude-review / review (failure)"
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' review FAILURE 300),$(row 'unrelated' review SUCCESS 500)]"
+run check o/r 7
+code "failure with no other row of its name: refused" 1
+has "lone failure red" "red: claude-review / review (failure)"
+
+reset
 view '["REVIEWED"]' '[]'
 run check o/r 7
 code "no checks: refused" 1
@@ -249,13 +325,59 @@ view '["REVIEWED"]' "$GREEN" BLOCKED
 run check o/r 7
 code "BLOCKED merge state: refused" 1
 has "blocked reason" "BLOCKED"
+hasnt "blocked is not the unknown-state reason" "not computed"
+
+export LAND_UNKNOWN_SLEEP=0 LAND_UNKNOWN_TRIES=4
 
 reset
-files '[{"filename":"docs/a.md"},{"filename":".github/workflows/ci.yml"}]'
+echo 2 > "$FAKE_DIR/unknown.reads"
+run check o/r 7
+code "UNKNOWN then CLEAN: same decision as CLEAN" 0
+last "UNKNOWN then CLEAN: ready on the settled read's head" "READY $SHA"
+hasnt "UNKNOWN then CLEAN: nothing from the unknown read" "$OLD"
+[ "$(cat "$FAKE_DIR/view.reads")" = 3 ] && ok "UNKNOWN then CLEAN: three reads" || bad "three reads" "$(cat "$FAKE_DIR/view.reads")"
+
+reset
+view '["needs-human"]'
+echo '[]' > "$FAKE_DIR/events.json"
+echo 1 > "$FAKE_DIR/unknown.reads"
+run check o/r 7
+code "UNKNOWN then CLEAN, needs-human: needs review" 3
+
+reset
+files '[{"filename":"claude/hooks/x.sh"}]'
+echo 1 > "$FAKE_DIR/unknown.reads"
+run check o/r 7
+code "UNKNOWN then CLEAN, guard path: owner merge" 4
+
+reset
+echo 99 > "$FAKE_DIR/unknown.reads"
+run check o/r 7
+code "UNKNOWN every read: refused" 1
+has "UNKNOWN every read: says not computed" "GitHub has not computed the merge state yet"
+has "UNKNOWN every read: says run again" "run the check again"
+[ "$(cat "$FAKE_DIR/view.reads")" = 4 ] && ok "UNKNOWN every read: bounded by the tries" || bad "bounded" "$(cat "$FAKE_DIR/view.reads")"
+
+reset
+touch "$FAKE_DIR/hint"
+run check o/r 7
+code "hinted gh: check ready" 0
+hasnt "hinted gh: check prints no hint" "hint:"
+run after o/r 7
+hasnt "hinted gh: after prints no hint" "hint:"
+
+reset
+touch "$FAKE_DIR/hint" "$FAKE_DIR/gh.fail"
+run check o/r 7
+code "failing gh: exit code unchanged" 2
+has "failing gh: gh's own error shown" "gh: boom (HTTP 500)"
+
+reset
+files '[{"filename":"docs/a.md"},{"filename":".github/actions/setup/action.yml"}]'
 run check o/r 7
 code "one file off the allowlist: owner merge" 4
 has "owner merge link" "OWNER-MERGE https://github.com/o/r/pull/7: owner merge"
-has "off-list path named" "not on the land allowlist: .github/workflows/ci.yml"
+has "workflow path named" "workflow path .github/actions/setup/action.yml"
 
 reset
 files '[{"filename":"docs/x.md","previous_filename":"claude/hooks/autonomy-gate.sh"}]'
@@ -276,7 +398,7 @@ done <<'TABLE'
 4 hooks/pre-push
 4 .hooks/x
 4 settings.json
-4 .github/workflows/x.yml
+3 .github/workflows/x.yml
 4 sandbox/x
 4 pkg/claude/hooks/x
 4 src/app.sh
@@ -287,7 +409,8 @@ done <<'TABLE'
 4 .openspec/x
 4 .claude/skills/x
 4 .claude/agents/x.md
-0 claude/skills/land/SKILL.md
+4 claude/skills/land/SKILL.md
+0 claude/skills/other/SKILL.md
 0 claude/agents/eng.md
 0 docs/x.md
 0 changelog.d/feat-1.md
@@ -362,7 +485,7 @@ echo '{"owner_only":["!docs/**"]}' > "$FAKE_DIR/policy-main.json"
 run check o/r 7
 code "policy ! entry: owner merge" 4
 
-for p in '{"land_allow":["!docs/**"]}' '{"owner_only_branches":["!main"]}'; do
+for p in '{"land_allow":["!docs/**"]}' '{"owner_only_branches":["!main"]}' '{"human_floor":["!bin/pr-size"]}'; do
   reset
   echo "$p" > "$FAKE_DIR/policy-main.json"
   run check o/r 7
@@ -509,6 +632,354 @@ echo 1 > "$FAKE_DIR/apply.code"
 run after nathan-iel-tran/do-no-work 7
 code "dnw-apply failure: its exit status" 1
 has "dnw-apply failure: last line shown" "dnw-apply: dnw-doctor: 41 ok, 0 fail"
+
+LOCKNAMES='package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml bun.lock bun.lockb go.sum Cargo.lock uv.lock poetry.lock Pipfile.lock pdm.lock Gemfile.lock composer.lock packages.lock.json flake.lock mix.lock pubspec.lock'
+LOCK_EXPECT=""
+for n in $LOCKNAMES; do
+  LOCK_EXPECT="$LOCK_EXPECT
+build-config $n
+build-config web/$n
+build-config tests/fixtures/$n"
+done
+echo '{"land_allow":["src/**"],"owner_only":["src/vault/**","tests/e2e/secret_test.go"],"human_floor":["bin/pr-size","deploy/**"]}' > "$tmp/classes.json"
+EXPECT_CLASSES='guard claude/hooks/push_guard_test.sh
+guard .githooks/pre-push
+guard bin/pr-size
+guard deploy/run.sh
+guard claude/skills/land/land.sh
+guard .github/workflows/review.yml
+guard pkg/claude/settings.json
+guard .github/CODEOWNERS
+guard src/push-guard.py
+guard claude/rules.d/zz_test.md
+guard claude/commands/deploy.test.md
+test tests/x_test.sh
+allow src/app.test.ts
+other pkg/__tests__/a.ts
+sensitive tests/e2e/secret_test.go
+other internal/testdata/x.json
+other conftest.py
+sensitive tests/auth/login_test.go
+allow Src/Spec/a.rb
+sensitive tests/.envrc
+sensitive e2e/.env
+sensitive test/fixtures/id_rsa
+sensitive tests/certs/x.pem
+sensitive test/x.service
+sensitive .env.test.local
+sensitive secrets.test.yaml
+sensitive .envrc
+sensitive src/lib/auth.ts
+sensitive src/vault/x.go
+sensitive ci/runner-compose.yml
+sensitive .env
+sensitive config/credentials.json
+sensitive svc/launchd/x
+sensitive com.x.plist
+build-config pkg/e2e/package-lock.json
+sensitive auth/package-lock.json
+sensitive test/fixtures/id_ed25519
+sensitive tests/id_ecdsa
+sensitive tests/id_dsa
+sensitive tests/fixtures/cert.pfx
+sensitive e2e/release.jks
+sensitive e2e/x.keystore
+sensitive tests/x.p12
+sensitive tests/.netrc
+sensitive e2e/.npmrc
+sensitive tests/.pypirc
+sensitive tests/.pgpass
+sensitive .netrc
+other .claude/skills/e2e/SKILL.md
+other .claude/skills/test/SKILL.md
+other .claude/skills/build/tests/run.sh
+other infra/terraform/envs/test/main.tf
+other k8s/overlays/e2e/deployment.yaml
+other drive/test/doctor.test.mjs
+other pkg/claude/skills/e2e/run_test.sh
+build-config e2e/package.json
+build-config e2e/Cargo.toml
+build-config e2e/go.mod
+build-config e2e/pyproject.toml
+build-config e2e/Gemfile
+other test/config.yaml
+other test/notes.md
+other e2e/data.json
+other e2e/Makefile
+build-config test/deno.lock
+build-config test/Podfile.lock
+build-config e2e/gradle.lockfile
+build-config e2e/Package.resolved
+test e2e/page.spec.ts
+other spec/models/user_spec.rb
+other test/helpers.go
+other e2e/run.sh
+other e2e/Package.swift
+allow tests/build.rs
+allow tests/noxfile.py
+other e2e/.pnpmfile.cjs
+other internal/test/helpers.go
+other .github/scripts/x_test.sh
+other spec/server/app.go
+other e2e/.hidden_test.go
+other pkg/x_TEST.go
+other web/A.Test.ts
+other pages/api/x.test.ts
+other web/pages/api/x.test.ts
+sensitive tests/fixtures/key.p8
+sensitive tests/fixtures/a.gpg
+sensitive tests/fixtures/a.asc
+sensitive tests/fixtures/a.ppk
+sensitive tests/fixtures/kubeconfig
+sensitive src/dev.kubeconfig.yaml
+test internal/pkg/tests/x_test.go
+test pkg/test/a_test.py
+test pkg/tests/test_a.py
+test pkg/__tests__/a_test.rs
+test web/__tests__/a.test.tsx
+test web/tests/a.test.js
+test web/e2e/a.test.mjs
+test web/spec/a.spec.js
+test test/a_test.go
+test __tests__/a.test.ts
+test spec/a.spec.ts
+test e2e/a.spec.js
+other pkg/tests/x_TEST.go
+other web/__tests__/A.Test.ts
+other pkg/tests/.hidden_test.go
+other pkg/tests/helper.go
+other pkg/tests/a_test.rb
+other app/migrations/test_0042_drop_users.py
+other alembic/versions/abc_test.py
+other app/management/commands/test_purge.py
+other dags/test_export.py
+other docker-entrypoint.d/40-seed_test.sh
+other app/routes/api.test.ts
+allow src/test.d/a_test.go
+other pkg/tests/pages/x.test.ts.map
+test pkg/spec/mock_test.sh
+sensitive src/config/prod.env
+sensitive .env-prod
+sensitive src/env_local.yaml
+sensitive .ssh/config
+sensitive src/authorized_keys
+sensitive src/known_hosts
+sensitive infra/prod.tfvars
+build-config infra/.terraform.lock.hcl
+build-config tests/fixtures/.terraform.lock.hcl
+build-config go.work.sum
+allow bin/x_test.sh
+allow bin/ci-wait
+allow bin/sub/y.test.ts
+workflow action.yml
+workflow src/action.yaml
+workflow tests/action.yml
+workflow tools/x/ACTION.YML
+guard claude/hooks/tests/yarn.lock
+plain-workflow .github/workflows/ci.yml
+plain-workflow .github/workflows/Build.YAML
+workflow .github/workflows/sub/x.yml
+workflow .github/actions/setup/action.yml
+plain-workflow .github/workflows/integration_test.yml
+plain-workflow .github/workflows/ci.test.yml
+workflow .github/actions/test/action.yml
+workflow .github/actions/e2e/action.yml
+workflow .github/actions/build/package-lock.json
+allow src/app.sh
+allow src/my_test.d/app.go
+allow docs/x.md
+allow CHANGELOG.md
+other Makefile
+other hooks/pre-push'"$LOCK_EXPECT"
+paths=$(printf '%s\n' "$EXPECT_CLASSES" | cut -d' ' -f2-)
+reset
+RC=0; OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/classes.json" $paths 2>&1)" || RC=$?
+code "classify: exit" 0
+[ "$OUT" = "$EXPECT_CLASSES" ] && ok "classify: every class" || bad "classify" "$(diff <(printf '%s\n' "$EXPECT_CLASSES") <(printf '%s\n' "$OUT"))"
+[ ! -s "$FAKE_DIR/calls" ] && ok "classify makes no gh call" || bad "classify makes no gh call" "$(cat "$FAKE_DIR/calls")"
+echo '{}' > "$tmp/emptypolicy.json"
+floor_paths=$(jq -r '.human_floor[] | gsub("\\*+"; "x")' "$REPO/scripts/claude-review-lib/default-policy.json")
+OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/emptypolicy.json" $floor_paths)"
+[ -z "$(printf '%s\n' "$OUT" | grep -v '^guard ')" ] && ok "every default human_floor path is a guard path" || bad "default human_floor is guard" "$OUT"
+run classify "$REPO/.github/review-policy.json" bin/x_test.sh bin/ci-wait
+[ "$OUT" = "allow bin/x_test.sh
+allow bin/ci-wait" ] && ok "this repo's policy: installed bin scripts are allowlisted, never tests" || bad "own policy bin" "$OUT"
+echo '{"land_allow":"x"}' > "$tmp/badpolicy.json"
+run classify "$tmp/badpolicy.json" a
+code "classify: a bad policy shape is refused" 2
+run classify "$tmp/none.json" a
+code "classify: a missing policy file is refused" 2
+
+for n in $LOCKNAMES; do
+  reset
+  files "[{\"filename\":\"svc/$n\"}]"
+  run check o/r 7
+  code "lockfile $n: ready" 0
+  reset
+  files "[{\"filename\":\"tests/fixtures/$n\"}]"
+  run check o/r 7
+  code "lockfile $n under a test directory: ready" 0
+done
+for p in '{"land_allow":null}' '{"land_allow":[1]}' '{"first_party_owners":"x"}' '{"human_floor":[null]}'; do
+  reset
+  files '[{"filename":"docs/a.md"}]'
+  echo "$p" > "$FAKE_DIR/policy-main.json"
+  run check o/r 7
+  code "policy shape $p: refused" 1
+done
+for f in tests/.envrc e2e/.env test/fixtures/id_rsa tests/certs/x.pem test/x.service .env.test.local secrets.test.yaml; do
+  reset
+  files "[{\"filename\":\"$f\"}]"
+  run check o/r 7
+  code "sensitive $f beats the test class: owner merge" 4
+done
+reset
+files '[{"filename":"action.yml"}]'
+run check o/r 7
+code "a root action.yml: owner merge" 4
+files '[{"filename":"tools/x/action.yaml"}]'
+run check o/r 7
+code "a nested action.yaml: owner merge" 4
+files '[{"filename":"bin/x_test.sh"}]'
+echo '{"land_allow":["bin/**"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "an installed bin script with a test name is not a test; land_allow lets it land" 0
+echo '{}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "an installed bin script with a test name and no land_allow: lands as bin/" 0
+reset
+files '[{"filename":".github/workflows/ci.yml"},{"filename":"docs/a.md"}]'
+run check o/r 7
+code "a plain workflow edit: CI REVIEWED is not trusted, needs a reviewer" 3
+files '[{"filename":".github/actions/setup/action.yml"}]'
+echo '{"land_allow":[".github/**"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "a composite action edit with land_allow .github/**: owner merge" 4
+
+reset
+files '[{"filename":"claude/hooks/push_guard_test.sh"}]'
+echo '{"land_allow":["claude/**"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "a test inside a guard path: owner merge" 4
+files '[{"filename":"bin/pr-size"}]'
+echo '{"land_allow":["bin/**"],"human_floor":["bin/pr-size"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "a human_floor path: owner merge" 4
+files '[{"filename":"tests/test_deploy_auth.py"}]'
+echo '{"owner_only":["tests/test_deploy_auth.py"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "an owner_only test: owner merge" 4
+files '[{"filename":"src/lib/auth.ts"}]'
+echo '{"land_allow":["src/**"]}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "auth source: owner merge" 4
+files '[{"filename":"lib/__tests__/app.test.ts"}]'
+echo '{}' > "$FAKE_DIR/policy-main.json"
+run check o/r 7
+code "a named test file in a test directory outside the allowlist: ready" 0
+files '[{"filename":"lib/app.test.ts"}]'
+run check o/r 7
+code "a test-named file outside any test directory: owner merge" 4
+files '[{"filename":"lib/app.ts"}]'
+run check o/r 7
+code "the same source file without the test name: owner merge" 4
+files '[{"filename":".github/workflows/unit_test.yml"}]'
+run check o/r 7
+code "a plain workflow with a test name: needs a reviewer" 3
+files '[{"filename":".github/actions/test/action.yml"}]'
+run check o/r 7
+code "a local action under a test directory: owner merge" 4
+files '[{"filename":"docs/x.md","previous_filename":"claude/hooks/x_test.sh"}]'
+run check o/r 7
+code "a test renamed out of a guard path: owner merge" 4
+
+echo '{}' > "$tmp/nopolicy.json"
+split() {
+  local want=$1 label=$2
+  shift 2
+  RC=0; OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/nopolicy.json" "$@" 2>&1)" || RC=$?
+  local bad_lines
+  bad_lines=$(printf '%s\n' "$OUT" | grep -v "^$want " || true)
+  [ -z "$bad_lines" ] && ok "split: $label is $want" || bad "split: $label" "want $want: $OUT"
+}
+pr_files() {
+  local json="[" sep="" f
+  for f in "$@"; do json="$json$sep{\"filename\":\"$f\"}"; sep=,; done
+  reset
+  files "$json]"
+}
+split plain-workflow "plain workflows" .github/workflows/ci.yml .github/workflows/deploy-sites.yml .github/workflows/evals.yml .github/workflows/actionlint.yml .github/workflows/test.yml .github/workflows/build.yaml .github/workflows/unit_test.yml
+split build-config "build config" Cargo.toml Cargo.lock package.json package-lock.json go.mod go.sum pyproject.toml uv.lock crates/x/Cargo.toml web/package.json
+split test "land-skill test files" tests/land_test.sh claude/skills/land/evals/owner-only-workflow-refused/case.yaml claude/skills/land/evals/files/bin/gh
+split guard "hooks and deny rules" claude/hooks/autonomy-gate.sh claude/settings.example.json githooks/pre-push
+split guard "push-guard" bin/push-guard.py claude/hooks/push_guard.py
+split guard "merge-gate code" bin/pr-checks-gate.sh bin/review-pass claude/skills/land/land.sh claude/skills/land/SKILL.md
+split guard "gate workflows" .github/workflows/auto-fix-gate.yml .github/workflows/golden-review-gate.yml .github/workflows/claude-review.yml .github/workflows/review.yml .github/workflows/fork-guard.yml .github/workflows/merge-queue.yml .github/workflows/pr-size-check.yml .github/workflows/auto-approve.yml .github/workflows/required-checks.yml .github/workflows/merge-queue-fork.yml
+split sensitive "token handling" bin/team-app-token lib/team-app-token.sh .github/workflows/app-token.yml
+split guard "the sandbox" sandbox/profile.sb bin/team-gate-sandbox
+split workflow "local actions" .github/actions/setup/action.yml
+split guard "land evals look-alikes outside the land skill" bin/skills/land/evals/x .claude/skills/land/evals/x drive/skills/land/evals/x.mjs .github/skills/land/evals/run.sh src/skills/land/evals/handler.go
+split allow "bin scripts, including a lock-like name" bin/pr-lock.sh bin/ci-wait
+split guard "dnw-apply, team-mechanic and credential readers" bin/dnw-apply bin/team-mechanic bin/callrec bin/team-security
+split other "drive scripts with a lock-like name" drive/src/file-lock.mjs
+split guard "team credential code" bin/team-lib.sh bin/team-dispatch
+split guard "ruleset, review rollout and pin scripts" bin/repo-bootstrap bin/review-rollout bin/review-pin-bump
+split allow "other bin scripts" bin/team-watch bin/pr-wait-merged
+split build-config "named lockfiles in an installed tree" drive/package-lock.json drive/yarn.lock
+
+pr_files .github/workflows/actionlint.yml
+run check o/r 7
+code "the-factory #208 (actionlint.yml): bot REVIEWED alone needs a reviewer" 3
+last "the-factory #208 last line" "NEEDS-REVIEW $SHA"
+verdict "$SHA" PASS
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "the-factory #208 with a full PASS on the head: ready" 0
+last "the-factory #208 verdict last line" "READY $SHA"
+verdict "$SHA" PASS "Review scope: delta since $OLD"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "the-factory #208 with a delta verdict: refused" 1
+pr_files Cargo.toml .github/workflows/ci.yml
+run check o/r 7
+code "build config beside a workflow: bot REVIEWED not trusted" 3
+pr_files .github/workflows/auto-fix-gate.yml bin/pr-checks-gate.sh
+run check o/r 7
+code "the-factory #232 (auto-fix-gate.yml, pr-checks-gate.sh): owner merge" 4
+has "the-factory #232 names the gate workflow" "guard path .github/workflows/auto-fix-gate.yml"
+has "the-factory #232 names the gate script" "guard path bin/pr-checks-gate.sh"
+pr_files .github/workflows/ci.yml .github/workflows/auto-fix-gate.yml
+run check o/r 7
+code "a plain workflow beside a gate workflow: owner merge" 4
+hasnt "the plain workflow is not blamed" "path .github/workflows/ci.yml"
+for n in 46 47; do
+  pr_files Cargo.toml Cargo.lock
+  run check o/r 7
+  code "team-watch #$n (Cargo.toml): ready" 0
+done
+pr_files tests/land_test.sh claude/skills/land/evals/ci-reviewed-merge-queue/case.yaml
+run check o/r 7
+code "land-skill test files: ready" 0
+pr_files tests/land_test.sh claude/skills/land/land.sh
+run check o/r 7
+code "land.sh with its test: owner merge" 4
+pr_files bin/ci-wait
+run check o/r 7
+code "#188 (bin/ci-wait only): ready" 0
+last "#188 last line" "READY $SHA"
+pr_files bin/ci-wait bin/team-lib.sh
+run check o/r 7
+code "bin/ci-wait with bin/team-lib.sh: owner merge" 4
+has "bin/team-lib.sh named" "guard path bin/team-lib.sh"
+pr_files bin/team-dispatch
+run check o/r 7
+code "bin/team-dispatch: owner merge" 4
+pr_files bin/team-app-token
+run check o/r 7
+code "token handling: owner merge" 4
+reset
+view '["REVIEWED"]' "$GREEN" CLEAN mechanic-fix-3
+files '[{"filename":"Cargo.toml"}]'
+run check o/r 7
+code "a team-mechanic branch with plain files: owner merge" 4
 
 OUT="$(tr -s '\n ' '  ' <"$REPO/claude/skills/land/SKILL.md")"
 skill_says() { grep -qE -- "$2" <<<"$OUT" && ok "$1" || bad "$1" "SKILL.md lacks /$2/"; }

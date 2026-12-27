@@ -4,7 +4,10 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO"
 TEST_TIMEOUT="${TEST_TIMEOUT:-300}"
 SUITE_DIR="${SUITE_DIR:-tests}"
-SUITE_SECONDS="${SUITE_SECONDS:-$REPO/tests/suite-seconds.txt}"
+if [ -z "${SUITE_SECONDS:-}" ]; then
+  SUITE_SECONDS="$REPO/tests/suite-seconds.$(uname -s).txt"
+  [ -f "$SUITE_SECONDS" ] || SUITE_SECONDS="$REPO/tests/suite-seconds.txt"
+fi
 DEFAULT_SECONDS=5
 WORK_DIR="$(mktemp -d)"
 SLOTS_ON=0
@@ -16,22 +19,6 @@ EXTRA=(
   "backlog|uvx|0|claude/skills/backlog|uvx pytest -q test_generate.py -p no:cacheprovider"
   "tighten-preflight|bash|1|.|bash claude/skills/tighten/tests/preflight_test.sh"
   "tighten-tier|bash|1|.|bash claude/skills/tighten/tests/tier_test.sh"
-)
-
-SLOWEST_FIRST=(
-  test_isolation_test.sh
-  test_isolation_2_test.sh
-  test_isolation_3_test.sh
-  team_dispatch_handoff_test.sh
-  team_dispatch_answer_test.sh
-  team_dispatch_finalise_test.sh
-  team_dispatch_test.sh
-  team_dispatch_question_test.sh
-  team_dispatch_review_test.sh
-  team_roles_test.sh
-  review_eval_adversarial_test.sh
-  team_chief_answer_test.sh
-  team_security_test.sh
 )
 
 ONLY="*"
@@ -67,9 +54,11 @@ Runs every tests/*_test.sh plus the skill suites listed in EXTRA. TEST_TIMEOUT s
 JOBS=<n> runs up to n suites at once (default: core count); JOBS=1 runs them serially with live output.
 DNW_HOST_SLOTS=<n> caps the suites running at once across every run-all.sh on the host (default: half the cores, 0 turns it off; ignored when GITHUB_ACTIONS is set).
 SUITE_DIR=<dir> runs the *_test.sh files in another directory and skips the skill suites.
+Suites launch longest first by recorded seconds (ties by name), then the skill suites.
 --part <i>/<n> runs part i of n: suites are dealt out longest first, each to the part with the least recorded
-  time so far, from the seconds in tests/suite-seconds.txt (SUITE_SECONDS=<file> to use another; a suite with no
-  entry counts 5). With --list it prints that part.
+  time so far, from the seconds in tests/suite-seconds.$(uname -s).txt when that file exists, else
+  tests/suite-seconds.txt (SUITE_SECONDS=<file> to use another; a suite with no entry counts 5). With --list it
+  prints that part.
 --check-parts <n> exits 1 unless the n parts are together exactly the --list set, each suite in one part, none empty.
 USAGE
 }
@@ -140,15 +129,12 @@ list_names() {
 }
 
 ordered_suites() {
-  local n f
-  for n in "${SLOWEST_FIRST[@]}"; do
-    if [ -f "$SUITE_DIR/$n" ]; then echo "$SUITE_DIR/$n"; fi
-  done
+  local f tab
+  tab="$(printf '\t')"
   for f in "$SUITE_DIR"/*_test.sh; do
-    for n in "${SLOWEST_FIRST[@]}"; do
-      if [ "$(basename "$f")" = "$n" ]; then continue 2; fi
-    done
-    echo "$f"
+    basename "$f"
+  done | weigh | LC_ALL=C sort -t "$tab" -k1,1nr -k2,2 | while IFS="$tab" read -r _ f; do
+    echo "$SUITE_DIR/$f"
   done
 }
 

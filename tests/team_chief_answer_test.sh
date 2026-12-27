@@ -21,6 +21,8 @@ eq() { [ "$1" = "$2" ]; }
 has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 lacks() { ! has "$1" "$2"; }
 
+. "$REPO/tests/exec_cache_lib.sh"
+
 TMP="$(mktemp -d)"
 BGPIDS=()
 cleanup() {
@@ -293,8 +295,9 @@ new_env() {
     "$T/fake/gh/issues" "$T/fake/gh/events" "$T/fake/gh/visibility" "$T/fake/claude/calls"
   : >"$T/fake/gh/calls.log"
   : >"$T/fake/gh/comments.log"
-  cp "$REPO/bin/team-dispatch" "$REPO/bin/team-lib.sh" "$T/bin/"
-  cp "$FAKEBIN/swr" "$T/bin/safe-worktree-remove"
+  cp "$REPO/bin/team-lib.sh" "$T/bin/"
+  fx_install "$REPO/bin/team-dispatch" "$T/bin"
+  fx_install "$FAKEBIN/swr" "$T/bin/safe-worktree-remove"
   cp -R "$SEED.git" "$T/fake/remotes/o__app.git"
   mkdir -p "$T/home/.claude/agents"
   cp "$REPO/claude/agents/"*.md "$T/home/.claude/agents/"

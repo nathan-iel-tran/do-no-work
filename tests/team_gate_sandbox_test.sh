@@ -303,6 +303,7 @@ check "doublefork timeout: the orphaned sleep is gone" wait_for gone "$TIMEOUT_O
 check "doublefork timeout: a sleep that another run started is left alone" alive_pid "$OTHER_RUN_SLEEP"
 reap "$TIMEOUT_ORPHAN_PID"
 kill "$OTHER_RUN_SLEEP" 2>/dev/null || true
+wait "$OTHER_RUN_SLEEP" 2>/dev/null || true
 reset_engineer
 
 echo

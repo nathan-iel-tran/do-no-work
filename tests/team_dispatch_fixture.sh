@@ -2,6 +2,7 @@
 # shellcheck disable=SC2034,SC2119,SC2120 # state and helpers are used by the suites that source this file
 export GIT_ALLOW_PROTOCOL=file:https:ssh
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$REPO/tests/exec_cache_lib.sh"
 pass=0
 fail=0
 
@@ -316,8 +317,9 @@ new_env() {
   cp "$REPO/tests/fixtures/fleet-comment-check/"* "$T/fake/checker/"
   : >"$T/fake/gh/calls.log"
   : >"$T/fake/gh/comments.log"
-  cp "$REPO/bin/team-dispatch" "$REPO/bin/team-lib.sh" "$T/bin/"
-  cp "$FAKEBIN/swr" "$T/bin/safe-worktree-remove"
+  cp "$REPO/bin/team-lib.sh" "$T/bin/"
+  fx_install "$REPO/bin/team-dispatch" "$T/bin"
+  fx_install "$FAKEBIN/swr" "$T/bin/safe-worktree-remove"
   mkdir -p "$T/home/.claude/agents"
   cp "$REPO/claude/agents/"*.md "$T/home/.claude/agents/"
   export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"

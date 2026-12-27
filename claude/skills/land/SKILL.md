@@ -29,9 +29,23 @@ bash ${CLAUDE_SKILL_DIR}/land.sh check <owner/repo> <pr>
 The last line decides:
 
 - `REFUSED: <reasons>` (exit 1): stop. Report the reasons and the PR link. A red or pending check
-  is fixed or waited for (`ci-wait`), then the check runs again; never merge around it.
-- `OWNER-MERGE <url>: owner merge (...)` (exit 4): stop. A file is off the allowlist (an app repo
-  widens it with `land_allow` in `.github/review-policy.json` on the base branch), or it is a team-mechanic branch. Report the link and "owner merge". Do not review, label or merge it.
+  is fixed or waited for (`ci-wait`), then the check runs again; never merge around it. A
+  `GitHub has not computed the merge state yet` refusal (the check already waited about a minute)
+  also just runs the check again.
+- `OWNER-MERGE <url>: owner merge (...)` (exit 4): stop. A file is a guard path (hooks, deny rules,
+  the push guard, merge-gate code and gate workflows such as `auto-fix-gate.yml`,
+  `golden-review-gate.yml`, `claude-review` and the fork-guard template, `review-pass`, `land.sh`
+  itself, the sandbox, the policy's `human_floor`), a sensitive path (auth, token and secret
+  handling, runner host config, the policy's `owner_only`), a local action (`.github/actions/` or
+  any `action.yml`), a workflow in a subdirectory of `.github/workflows/`, or off the allowlist (an app repo widens it with `land_allow` in
+  `.github/review-policy.json` on the base branch); or it is a team-mechanic branch. Only
+  exact-case named test files (`*_test.go`, `*.test.ts` and the like) that are not dotfiles, not
+  sensitive, under a `test`, `tests`, `__tests__`, `spec` or `e2e` directory and not under `.claude/`,
+  `claude/`, `bin/`, `drive/` or `.github/` land by name. Other `bin/` scripts (`bin/ci-wait`) land by the allowlist; `bin/team-lib.sh`, `bin/team-dispatch`, `bin/repo-bootstrap`, `bin/review-*`, `bin/team-mechanic`, `bin/dnw-apply`, `bin/callrec`, `bin/team-security` and the gate, guard, review-pass, sandbox and token scripts stay owner merge. Plain workflow files (`ci.yml`, `deploy-sites.yml`, `evals.yml`, test and
+  build workflows), build config and lockfiles (`Cargo.toml`, `Cargo.lock`, `package.json`,
+  `go.mod` and the like) and the land skill's own `evals/` land under the grant. A workflow whose
+  name says it is a gate (`gate`, `guard`, `review`, `merge`, `queue`, `fork`, `required`, `approv`) is
+  merge-gate code and stays an owner merge. A PR that edits a plain workflow never counts the CI-applied `REVIEWED` label (a workflow on the PR can apply it): it answers `NEEDS-REVIEW` and needs the fresh full-diff verdict. Report the link and "owner merge". Do not review, label or merge it.
 - `NEEDS-REVIEW <sha>` (exit 3): go to step 2.
 - `READY <sha>` (exit 0): go to step 3.
 - Exit 2 is a usage or `gh` error: report it.

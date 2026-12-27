@@ -50,6 +50,8 @@ Refuses:
 
 `safe-worktree-remove ../repo-task --branch` removes the worktree and deletes its branch. Needs `/proc` or `lsof` for the in-use check.
 
+`safe-worktree-remove --sweep [--dry-run] [<repo-path>]` clears a repo of finished worktrees. It prunes worktrees whose directory is gone, asks GitHub once for the merged PRs, and removes a linked worktree only when its branch has a merged PR whose head commit is the worktree's HEAD (same refusals as above, never `--force`; the local branch goes too). Detached HEADs, branches with no merged PR, open or closed PRs and worktrees with work added after the merge are kept. It prints `removed|would remove <path>` or `kept <path>: <reason>` per worktree, then `sweep: <n> removed, <n> kept, <n> pruned`. `--dry-run` changes nothing. Needs `gh` and `jq`; exits 1 when `gh` fails.
+
 </details>
 
 ### `repo-bootstrap`
@@ -162,7 +164,7 @@ Checks:
 - missing or stale installed files
 - hooks from `settings.example.json` not wired into `~/.claude/settings.json`
 - missing `statusLine` or deny rules
-- git identity, the shell rc source line, tools on PATH (`gh jq git node uv gitleaks shellcheck perl`; `perl` is how `team-dispatch` puts each check in its own session, and it ships with macOS and most Linux distributions)
+- git identity, the shell rc source line, tools on PATH (`gh jq git node uv gitleaks shellcheck perl openssl curl`; `perl` is how `team-dispatch` puts each check in its own session, and `openssl` and `curl` mint the engineer's GitHub App token; all three ship with macOS and most Linux distributions)
 - the [`dnw-drive`](#dnw-drive) runtime: `ok tools drive runtime <key>`, or a warning with the fix `dnw-drive setup` when none was ever built (`missing`) or none matches the installed engine (`stale`). It never fails, and never starts a browser or calls `npm`
 - the overlay: ignored non-overlayable files, shadowed repo files that changed since seeding, missing provenance (see [Personal overlay](install.md#personal-overlay))
 - the team timers, only when a [team config](config.md#team_config_dirconfigjson) exists: `ok team next librarian <time>, miner <time>` from `team-schedule next`, or a warning with the fix `team-schedule install` when the librarian or miner timer has no next run (`dispatch` is not checked; launchd cannot report it). When `team-schedule next` itself fails it warns with the reason, and the fix is `team-schedule install` only when the reason says to run it (no timer installed, or only the launchd dispatch agent loaded). It never fails and never changes the schedule
@@ -825,7 +827,7 @@ Shared library the four team commands and both team hooks source. Not a command.
 - Knowledge: `team_knowledge_canon` resolves `..` and every symlink without `realpath`; `team_knowledge_write_ok <path>` says whether a chief edit is inside `knowledge.write_paths` or is the staging file (0 yes, 1 no, 2 error; never `~/.claude`, the team `config.json` or a `.git` path); `team_knowledge_bash_ok <command>` says whether a chief `Bash` call is on the allowlist; `team_knowledge_after_write`, `team_knowledge_search`, `team_knowledge_probe` and `team_knowledge_status` back the hooks and [`team-knowledge`](#team-knowledge).
 - State: `team_state_dir`, `team_key`, `team_record` (atomic run-record update), `team_lock_acquire` and `team_lock_release` (a `mkdir` lock, so it works on macOS), `team_spawn_detached <log> <command...>` (a `perl` launcher that calls `setsid`, ignores SIGHUP, points stdin at `/dev/null` and appends output to the log; setup failures print to stderr and return non-zero before it forks).
 - Host passes: `team_pass_agents <agent> <out> [notools]` builds the `--agents` file from the installed card (`notools` drops the card's `tools`, which would override `--tools ""`, and ends the prompt with a note that the pass has no tools), `team_pass_settings <out> [files]` writes the `--settings` file (hooks off; `files` adds the confinement for a pass that keeps file tools) and `team_pass_files <agent> <dir> <notools|files>` writes both into `<dir>`. Every `claude -p` in `bin/` is checked by `tests/escape_registry_test.sh`.
-- Engineer token: `team_app_token <owner/repo> <app-id> <key> <scratch-dir>` signs an App JWT with `openssl` (the key on standard input), looks up the repo's installation and requests a token for that one repo with `contents`, `pull_requests` and `issues` write. It sets `TEAM_APP_TOKEN` and `TEAM_APP_EXPIRES`, or `TEAM_APP_WHY` (a reason with no secret) and returns 1, including when the answer is not scoped to the repo. `team-dispatch` reads the ID and key from `eng_app_id_command` and `eng_app_key_command` and calls it; see [Engineer token](team.md#engineer-token).
+- Engineer token: `team_app_token <owner/repo> <app-id> <key> <scratch-dir> [bot]` signs an App JWT with `openssl` (the key on standard input), looks up the repo's installation and requests a token for that one repo with `contents`, `pull_requests` and `issues` write. With a fifth argument `bot` it then reads the App's slug (`GET /app`, App JWT) and the bot user's id (`GET /users/<slug>[bot]`, minted token) and sets `TEAM_APP_GIT_NAME` and `TEAM_APP_GIT_EMAIL`. It sets `TEAM_APP_TOKEN` and `TEAM_APP_EXPIRES`, or `TEAM_APP_WHY` (a reason with no secret) and returns 1, including when the answer is not scoped to the repo; when only the bot lookup fails it returns 1 with `TEAM_APP_TOKEN` already set, so the caller must clear it. `team-dispatch` reads the ID and key from `eng_app_id_command` and `eng_app_key_command` and calls it; see [Engineer token](team.md#engineer-token).
 - Fences: `team_fence` makes a random token; `team_fenced_file` writes a file between fence lines and returns `TEAM_EXIT_FENCE_COLLISION` (4) when the text contains the token.
 - Trusted read ([security model](team.md#security-model)): `team_read_trusted <owner/repo> <path> [<sha>]` reads a repo file through `gh api` at a full sha (the default branch head when none is given) and never from a local clone. An API error exits 1 with no fallback and a missing file exits 3. It asks for the raw media type, so a caller must validate what it reads (a directory path returns a listing), and it ignores stdout unless the exit is 0. The chief-answer `CLAUDE.md` read uses it.
 - Own clone per run, not yet called by a run: `team_git_seed <owner/repo> <sha> <dest> <name> <email>` initialises an empty `<dest>` with no template and fetches only `refs/remotes/origin/*` of `$TEAM_STATE_DIR/repos/<owner>/<repo>` (the host cache, refused unless its config passes the same allowlist) with the file protocol allowed on that one command, no reflogs and no `FETCH_HEAD`. It checks `<sha>` is reachable from those refs, checks it out detached and adds `origin` as `https://github.com/<owner>/<repo>.git`, so the cache path is never recorded and the cache's own HEAD and local branches are never followed. The check on `<dest>` and the fetch are not atomic: seed only into a directory no run can write. It refuses a non-empty, non-directory, mounted or symlink-parented `<dest>`, a cache inside a run directory or with an unsafe `.git` or config, and a sha that no remote ref of the cache contains. Download size: `team_read_trusted` reads at most 1 MiB and prints nothing unless gh exits 0.
@@ -1002,6 +1004,26 @@ Computes the review outcome in code and applies `REVIEWED` or `needs-human`. The
 
 </details>
 
+### `claude-review-baked-claude.sh`
+
+Points claude-code-action at a Claude Code build baked into a self-hosted runner image, so it skips its install.
+
+| When it runs | `analyze` and `second-analyze` jobs of the [`claude-review` workflow](config.md#claude-review), right before the Claude step (wired in chore-202 part 2) |
+|---|---|
+| **Disable** | Part of the workflow |
+| **Source** | [`scripts/claude-review-baked-claude.sh`](../scripts/claude-review-baked-claude.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Reads the version the action installs from its own downloaded source (`ACTION_DIR/src/entrypoints/run.ts`) and looks for `<BAKED_ROOT>/<version>/claude` (default `/opt/claude-code`).
+- Prints `path=<binary>` to `GITHUB_OUTPUT` only on linux-x64 when that file's sha256 equals the `linux-x64` checksum in the version's release manifest; the workflow passes it as `path_to_claude_code_executable`.
+- Prints `path=` (the action installs as before) when the runner is not linux-x64, the action source or version is missing, no build exists for that version, or the manifest cannot be fetched or read. A checksum mismatch exits 1.
+- Env: `ACTION_DIR`, `BAKED_ROOT`, `CLAUDE_RELEASES_URL`.
+- Test: `tests/claude_review_baked_claude_test.sh`.
+
+</details>
+
 ### `claude-review-inputs.sh`
 
 Writes the PR title, body and commit messages to fenced files the reviewer reads as untrusted data.
@@ -1163,7 +1185,7 @@ Each PR adds `changelog.d/<type-N>.md` holding one line, with no ID. Types: `fea
 
 | Subcommand | Does |
 |---|---|
-| `next <type>` | Prints the next free ID: `scripts/changelog.sh next docs` prints `docs-3` |
+| `next <type>` | Prints the next free ID: `scripts/changelog.sh next docs` prints `docs-3`; it also counts fragments in sibling worktrees and IDs that start a local or `origin` branch name, so a branch named `<id>-<slug>` reserves the ID |
 | `check` | Validates names, one-line content, duplicates, and IDs already in the changelog |
 | `compile [--version vX.Y.Z]` | Folds fragments into `CHANGELOG.md` and removes them; `--version v1.0.0` adds a `## v1.0.0 - <date>` block |
 

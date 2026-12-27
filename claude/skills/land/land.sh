@@ -7,6 +7,7 @@ FILES_API_CAP=3000
 
 LAND_ALLOW='claude/skills/*
 claude/agents/*
+bin/*
 docs/*
 changelog.d/*
 openspec/*
@@ -17,8 +18,39 @@ todo.md
 plan.md'
 OWNER_BRANCHES='mechanic-fix-*
 role-*'
+words() { printf '%s\n' "$1" | tr -s '[:space:]' '\n'; }
+GUARD=$(words 'claude/hooks/* claude/rules.d/* claude/commands/* githooks/* git-hooks/* husky/* pre-commit-config.yaml lefthook.yml lefthook.yaml
+  settings.json settings.local.json settings.example.json managed-settings* *-guard* *_guard* *guardrail*
+  *-gate* *_gate* *review-pass* *review-policy* *claude-review* *pr-size*
+  github/workflows/*gate* github/workflows/*review* github/workflows/*merge* github/workflows/*queue*
+  github/workflows/*fork* github/workflows/*required* github/workflows/*approv*
+  bin/team-lib.sh bin/team-dispatch bin/repo-bootstrap bin/review-* bin/team-mechanic bin/dnw-apply bin/callrec bin/team-security
+  codeowners github/rulesets/* github/settings.yml *gitleaks* *sandbox*')
+LAND_SELF='skills/land/*'
+LAND_EVALS='claude/skills/land/evals/*'
+BUILD_NAMES='package.json cargo.toml go.mod go.work pyproject.toml gemfile'
+SENSITIVE=$(words 'auth/* *auth.* *auth_* *auth-* *-auth* *_auth* *oauth* *login* *secret* *credential*
+  *password* *passwd* *token* *session* *jwt* *crypto* *encrypt* *keychain* *keyring* *apikey* *api-key*
+  *api_key* *admin-key* env envrc env.* *.pem *.key *.p12 *id_rsa* *id_ed25519* *id_ecdsa* *id_dsa* *.pfx *.jks *.keystore netrc npmrc pypirc pgpass *.env env-* env_* ssh/* authorized_keys* known_hosts *.tfvars *.p8 *.gpg *.asc *.ppk *kubeconfig* *runner*compose* *compose*runner*
+  *runner*setup* *setup*runner* *.plist launchd/* launchagents/* launchdaemons/* systemd/* *.service
+  *.timer *.socket')
+
+INSTALLED_TREES='*/.claude/*
+*/claude/*
+*/bin/*
+*/drive/*
+*/.github/*'
 
 die() { echo "land: $*" >&2; exit 2; }
+
+gh_q() {
+  local err rc=0
+  err=$(mktemp)
+  gh "$@" 2>"$err" || rc=$?
+  [ "$rc" -eq 0 ] || cat "$err" >&2
+  rm -f "$err"
+  return "$rc"
+}
 
 join_lines() { printf '%s' "$1" | awk 'NF { printf "%s%s", (n++ ? "; " : ""), $0 }'; }
 
@@ -30,6 +62,7 @@ parse_target() {
 
 lower() { printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]'; }
 norm() { lower "$1" | sed -E 's#(^|/)\.#\1#g'; }
+deep() { printf '%s\n' "$1" | sed 's#\*\*/#*#g; s#^.#*/&#'; }
 
 hit() {
   local g
@@ -40,36 +73,88 @@ hit() {
   return 1
 }
 
+parse_policy() {
+  jq -e 'type == "object" and (. as $o | all("owner_only", "owner_only_branches", "land_allow", "human_floor", "first_party_owners"; . as $k | ($o | has($k) | not) or ($o[$k] | type == "array" and all(type == "string"))))' <<<"$1" >/dev/null 2>&1 || return 1
+  POLICY_PATHS=$(jq -r '(.owner_only // [])[] | sub("^/"; "")' <<<"$1") || return 1
+  POLICY_BRANCHES=$(jq -r '(.owner_only_branches // [])[]' <<<"$1") || return 1
+  POLICY_ALLOW=$(jq -r '(.land_allow // [])[] | sub("^/"; "")' <<<"$1") || return 1
+  POLICY_FLOOR=$(jq -r '(.human_floor // [])[] | sub("^/"; "")' <<<"$1") || return 1
+  ALLOW=$(lower "$LAND_ALLOW
+$POLICY_ALLOW")
+  GUARD_DEEP=$(deep "$GUARD
+$(norm "$POLICY_FLOOR")")
+  SENSITIVE_DEEP=$(deep "$SENSITIVE
+$(norm "$POLICY_PATHS")")
+}
+
 read_policy() {
   local out err ref
   ref=$(jq -rn --arg r "$1" '$r | @uri') || return 1
   err=$(mktemp)
-  if out=$(gh api "repos/$REPO/contents/.github/review-policy.json?ref=$ref" -H 'Accept: application/vnd.github.raw' 2>"$err"); then
+  if out=$(gh_q api "repos/$REPO/contents/.github/review-policy.json?ref=$ref" -H 'Accept: application/vnd.github.raw' 2>"$err"); then
     rm -f "$err"
-    POLICY_PATHS=$(jq -r '(.owner_only // [])[] | sub("^/"; "")' <<<"$out" 2>/dev/null) || return 1
-    POLICY_BRANCHES=$(jq -r '(.owner_only_branches // [])[]' <<<"$out" 2>/dev/null) || return 1
-    POLICY_ALLOW=$(jq -r '(.land_allow // [])[] | sub("^/"; "")' <<<"$out" 2>/dev/null) || return 1
-    return 0
+    parse_policy "$out"
+    return
   fi
-  grep -q 'HTTP 404' "$err" && { rm -f "$err"; POLICY_PATHS="" POLICY_BRANCHES="" POLICY_ALLOW=""; return 0; }
+  grep -q 'HTTP 404' "$err" && { rm -f "$err"; parse_policy '{}'; return; }
   cat "$err" >&2
   rm -f "$err"
   return 1
 }
 
+is_test() {
+  local f=${2##*/}
+  hit "/$1" "$INSTALLED_TREES" && return 1
+  case "/${1%/*}/" in
+    */test/* | */tests/* | */__tests__/* | */spec/* | */e2e/*) ;;
+    *) return 1 ;;
+  esac
+  case "$f" in
+    .*) return 1 ;;
+    *_test.go | *_test.sh | *_test.py | test_*.py | *_test.rs | *.test.ts | *.test.tsx | *.test.js | *.test.mjs | *.spec.ts | *.spec.js) return 0 ;;
+  esac
+  return 1
+}
+
+class_of() {
+  local p n base
+  p=$(lower "$1")
+  n=$(norm "$1")
+  base=${p##*/}
+  hit "/$n" "$GUARD_DEEP" && { echo guard; return; }
+  hit "/$n" "$(deep "$LAND_SELF")" && ! hit "$p" "$LAND_EVALS" && { echo guard; return; }
+  case "$p" in .github/actions/* | .github/workflows/*/*) echo workflow; return ;; esac
+  case "$base" in action.yml | action.yaml) echo workflow; return ;; esac
+  hit "/$n" "$SENSITIVE_DEEP" && { echo sensitive; return; }
+  case "$p" in .github/workflows/*) echo plain-workflow; return ;; esac
+  case " $BUILD_NAMES " in *" $base "*) echo build-config; return ;; esac
+  case "$base" in
+    package-lock.json | npm-shrinkwrap.json | pnpm-lock.yaml | bun.lockb | go.sum | go.work.sum | packages.lock.json | package.resolved | cargo.lock | yarn.lock | bun.lock | uv.lock | poetry.lock)
+      echo build-config
+      return
+      ;;
+    *.lock | *.lockfile | *.lock.* | *-lock.*)
+      hit "/$p" "$INSTALLED_TREES" || { echo build-config; return; }
+      ;;
+  esac
+  hit "$p" "$LAND_EVALS" && { echo test; return; }
+  is_test "$p" "$1" && { echo test; return; }
+  hit "$p" "$ALLOW" && { echo allow; return; }
+  echo other
+}
+
 owner_only_reasons() {
-  local f n allow deny
+  local f c
   hit "$(norm "$1")" "$(norm "$OWNER_BRANCHES
 $POLICY_BRANCHES")" && echo "team-mechanic or owner-only branch $1"
-  printf '%s\n%s\n%s\n' "$POLICY_PATHS" "$POLICY_ALLOW" "$POLICY_BRANCHES" | grep -q '^!' && echo "policy has a ! entry, which land does not support"
-  allow=$(lower "$LAND_ALLOW
-$POLICY_ALLOW")
-  deny=$(norm "$POLICY_PATHS" | sed 's#\*\*/#*#g; s#^.#*/&#')
+  printf '%s\n%s\n%s\n%s\n' "$POLICY_PATHS" "$POLICY_ALLOW" "$POLICY_BRANCHES" "$POLICY_FLOOR" | grep -q '^!' && echo "policy has a ! entry, which land does not support"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    n=$(norm "$f")
-    if hit "/$n" "$deny"; then echo "owner-only path $f"
-    elif ! hit "$(lower "$f")" "$allow"; then echo "not on the land allowlist: $f"; fi
+    c=$(class_of "$f")
+    case "$c" in
+      guard | sensitive | workflow) echo "$c path $f" ;;
+      other) echo "not on the land allowlist: $f" ;;
+    esac
   done <<<"$2"
 }
 
@@ -84,13 +169,14 @@ check_reasons() {
           elif $x.c | IN("SUCCESS", "NEUTRAL", "SKIPPED") then empty
           elif $x.c == "CANCELLED" and any($all[]; .n == $x.n and .w == $x.w and .c == "SUCCESS") then empty
           elif $x.c == "CANCELLED" and $x.w != "" and $x.r != null and any($all[]; .w == $x.w and .r != null and .r > $x.r) then empty
+          elif $x.r != null and any($all[]; .n == $x.n and .w == $x.w and .c == "SUCCESS" and .r != null and .r > $x.r) then empty
           else "red: \($x.n) (\($x.c | ascii_downcase))" end)
       end' <<<"$1"
 }
 
 ci_reviewed() {
   local events
-  events=$(gh api --paginate "repos/$REPO/issues/$PR/events") || die "cannot read label events of $REPO#$PR"
+  events=$(gh_q api --paginate "repos/$REPO/issues/$PR/events") || die "cannot read label events of $REPO#$PR"
   jq -s -e '[.[][] | select((.event == "labeled" or .event == "unlabeled") and (.label.name | ascii_downcase) == "reviewed")] | last
     | .event == "labeled" and .actor.login == "github-actions[bot]"' <<<"$events" >/dev/null
 }
@@ -108,7 +194,7 @@ verdict_reason() {
 
 has_queue() {
   local base=$1 out
-  out=$(gh api graphql -f query='query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){mergeQueue(branch:$b){id}}}' \
+  out=$(gh_q api graphql -f query='query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){mergeQueue(branch:$b){id}}}' \
     -f o="${REPO%%/*}" -f n="${REPO#*/}" -f b="$base") || die "cannot read the merge queue of $REPO"
   jq -e '.data.repository.mergeQueue != null' <<<"$out" >/dev/null
 }
@@ -121,8 +207,16 @@ cmd_check() {
     [ "$1" = --verdict ] && [ $# -eq 2 ] || die "usage: land.sh check <owner/repo> <pr> [--verdict <file>]"
     verdict=$2
   fi
-  view=$(gh pr view "$PR" -R "$REPO" --json url,state,isDraft,headRefOid,headRefName,baseRefName,mergeStateStatus,labels,statusCheckRollup,changedFiles) ||
-    die "cannot read $REPO#$PR"
+  # GitHub computes mergeability in the background after the base moves: https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request
+  local tries=${LAND_UNKNOWN_TRIES:-6} pause=${LAND_UNKNOWN_SLEEP:-10}
+  while :; do
+    view=$(gh_q pr view "$PR" -R "$REPO" --json url,state,isDraft,headRefOid,headRefName,baseRefName,mergeStateStatus,labels,statusCheckRollup,changedFiles) ||
+      die "cannot read $REPO#$PR"
+    [ "$(jq -r .mergeStateStatus <<<"$view")" = UNKNOWN ] || break
+    tries=$((tries - 1))
+    [ "$tries" -gt 0 ] || break
+    sleep "$pause"
+  done
   sha=$(jq -r .headRefOid <<<"$view")
   url=$(jq -r .url <<<"$view")
   state=$(jq -r .state <<<"$view")
@@ -135,7 +229,7 @@ cmd_check() {
   echo "head: $sha ($branch -> $base)"
 
   local raw listed expected
-  raw=$(gh api --paginate "repos/$REPO/pulls/$PR/files") || die "cannot read the files of $REPO#$PR"
+  raw=$(gh_q api --paginate "repos/$REPO/pulls/$PR/files") || die "cannot read the files of $REPO#$PR"
   files=$(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$raw") || die "cannot parse the files of $REPO#$PR"
   listed=$(jq -s '[.[][]] | length' <<<"$raw") || die "cannot count the files of $REPO#$PR"
   expected=$(jq -r '.changedFiles' <<<"$view")
@@ -146,6 +240,7 @@ cmd_check() {
   [ "$draft" = false ] || reasons="$reasons${reasons:+; }PR is a draft"
   case "$ms" in
     CLEAN | HAS_HOOKS | BEHIND) ;;
+    UNKNOWN) reasons="$reasons${reasons:+; }GitHub has not computed the merge state yet: run the check again" ;;
     *) reasons="$reasons${reasons:+; }merge state is $ms" ;;
   esac
   local c
@@ -166,12 +261,15 @@ cmd_check() {
   fi
   [ -z "$reasons" ] || { echo "REFUSED: $reasons"; exit 1; }
 
-  local cmds="" nh=0
+  local cmds="" nh=0 wf=0 f
   printf '%s\n' "$labels" | grep -qx needs-human && nh=1
-  if [ "$nh" = 0 ] && printf '%s\n' "$labels" | grep -qx reviewed && ci_reviewed; then
+  while IFS= read -r f; do
+    [ -n "$f" ] && [ "$(class_of "$f")" = plain-workflow ] && wf=1
+  done <<<"$files"
+  if [ "$wf" = 0 ] && [ "$nh" = 0 ] && printf '%s\n' "$labels" | grep -qx reviewed && ci_reviewed; then
     echo "review: CI applied REVIEWED"
   else
-    [ -n "$verdict" ] || { echo "review: needs-human or no CI REVIEWED; spawn a fresh reviewer on $sha and pass --verdict <file>"; echo "NEEDS-REVIEW $sha"; exit 3; }
+    [ -n "$verdict" ] || { echo "review: needs-human, a workflow edit or no CI REVIEWED; spawn a fresh reviewer on $sha and pass --verdict <file>"; echo "NEEDS-REVIEW $sha"; exit 3; }
     local vr
     vr=$(verdict_reason "$verdict" "$sha")
     [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }
@@ -191,6 +289,16 @@ bash $(printf '%q' "$SELF") after $REPO $PR"
   echo "READY $sha"
 }
 
+cmd_classify() {
+  [ $# -ge 2 ] || die "usage: land.sh classify <policy-file> <path>..."
+  local json
+  json=$(cat "$1") || die "cannot read $1"
+  parse_policy "$json" || die "bad policy file $1"
+  shift
+  local f
+  for f in "$@"; do printf '%s %s\n' "$(class_of "$f")" "$f"; done
+}
+
 cmd_after() {
   parse_target "$@"
   [ $# -eq 2 ] || die "usage: land.sh after <owner/repo> <pr>"
@@ -198,7 +306,7 @@ cmd_after() {
   pr-wait-merged "$REPO" "$PR" || rc=$?
   [ "$rc" -ne 1 ] || { echo "NOT-MERGED: $REPO#$PR was closed or dequeued"; exit 1; }
   [ "$rc" -eq 0 ] || { echo "WAIT-FAILED: $REPO#$PR timed out or gh failed (pr-wait-merged exit $rc); rerun after"; exit "$rc"; }
-  merged=$(gh pr view "$PR" -R "$REPO" --json mergeCommit -q .mergeCommit.oid) || die "cannot read the merge commit of $REPO#$PR"
+  merged=$(gh_q pr view "$PR" -R "$REPO" --json mergeCommit -q .mergeCommit.oid) || die "cannot read the merge commit of $REPO#$PR"
   echo "MERGED $merged"
   [ "$(lower "$REPO")" = "$DNW_REPO" ] || return 0
   rc=0
@@ -210,5 +318,6 @@ cmd_after() {
 case "${1:-}" in
   check) shift; cmd_check "$@" ;;
   after) shift; cmd_after "$@" ;;
-  *) die "usage: land.sh check <owner/repo> <pr> [--verdict <file>] | land.sh after <owner/repo> <pr>" ;;
+  classify) shift; cmd_classify "$@" ;;
+  *) die "usage: land.sh check <owner/repo> <pr> [--verdict <file>] | land.sh after <owner/repo> <pr> | land.sh classify <policy-file> <path>..." ;;
 esac
