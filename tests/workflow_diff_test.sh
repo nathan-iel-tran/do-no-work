@@ -64,7 +64,7 @@ veto "the on key swapped" $'on: pull_request\njobs:\n  a:\n    steps:\n      - r
 veto "a trigger added under on" $'on:\n  push:\njobs:\n  a:\n    steps:\n      - run: x\n' $'on:\n  push:\n  workflow_dispatch:\njobs:\n  a:\n    steps:\n      - run: x\n'
 veto "a trigger removed from a list" $'on:\n  - push\n  - pull_request\njobs:\n  a:\n    steps:\n      - run: x\n' $'on:\n  - push\njobs:\n  a:\n    steps:\n      - run: x\n'
 veto "a trigger removed from a flow sequence" $'on: [push,\n  pull_request,\n  schedule]\njobs:\n  a:\n    steps:\n      - run: x\n' $'on: [push,\n  schedule]\njobs:\n  a:\n    steps:\n      - run: x\n'
-veto "a cron line far below its schedule key" $'on:\n  schedule:\n    # nightly\n    # run at one\n    # in the morning\n    # utc\n    - cron: "0 1 * * *"\njobs:\n  a:\n    steps:\n      - run: x\n' $'on:\n  schedule:\n    # nightly\n    # run at one\n    # in the morning\n    # utc\n    - cron: "* * * * *"\njobs:\n  a:\n    steps:\n      - run: x\n'
+veto "a cron line far below its schedule key" $'on:\n  schedule:\n    \x23 nightly\n    \x23 run at one\n    \x23 in the morning\n    \x23 utc\n    - cron: "0 1 * * *"\njobs:\n  a:\n    steps:\n      - run: x\n' $'on:\n  schedule:\n    \x23 nightly\n    \x23 run at one\n    \x23 in the morning\n    \x23 utc\n    - cron: "* * * * *"\njobs:\n  a:\n    steps:\n      - run: x\n'
 veto "a paths entry added" $'on:\n  push:\n    paths-ignore:\n      - docs/**\njobs:\n  a:\n    steps:\n      - run: x\n' $'on:\n  push:\n    paths-ignore:\n      - docs/**\n      - claude/**\njobs:\n  a:\n    steps:\n      - run: x\n'
 veto "a branches entry removed" $'on:\n  push:\n    branches:\n      - main\n      - dev\njobs:\n  a:\n    steps:\n      - run: x\n' $'on:\n  push:\n    branches:\n      - main\njobs:\n  a:\n    steps:\n      - run: x\n'
 veto "a multi-line flow paths list entry added" $'on:\n  push:\n    paths: [\n      "a",\n    ]\njobs:\n  a:\n    steps:\n      - run: x\n' $'on:\n  push:\n    paths: [\n      "a",\n      "b",\n    ]\njobs:\n  a:\n    steps:\n      - run: x\n'
@@ -144,9 +144,9 @@ hold "a with change on a gate action" $'on: push\njobs:\n  a:\n    steps:\n     
 hold "a with change on a local action" $'on: push\njobs:\n  a:\n    steps:\n      - uses: ./.github/actions/setup\n        with:\n          x: 1\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: ./.github/actions/setup\n        with:\n          x: 2\n'
 hold "a run that reads the persisted extraheader" "$BASE" "$(sub 'git config --get-all http.https://github.com/.extraheader')"
 hold "a run that reads .git/config" "$BASE" "$(sub 'cat .git/config')"
-error "a line separator U+2028 in the head" "$BASE" "$(printf 'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest #\xe2\x80\xa8    if: x\n    steps:\n      - run: x\n')"
-error "a paragraph separator U+2029 in the head" "$BASE" "$(printf 'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest #\xe2\x80\xa9    if: x\n    steps:\n      - run: x\n')"
-error "a next line U+0085 in the head" "$BASE" "$(printf 'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest #\xc2\x85    if: x\n    steps:\n      - run: x\n')"
+error "a line separator U+2028 in the head" "$BASE" "$(printf 'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest \x23\xe2\x80\xa8    if: x\n    steps:\n      - run: x\n')"
+error "a paragraph separator U+2029 in the head" "$BASE" "$(printf 'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest \x23\xe2\x80\xa9    if: x\n    steps:\n      - run: x\n')"
+error "a next line U+0085 in the head" "$BASE" "$(printf 'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest \x23\xc2\x85    if: x\n    steps:\n      - run: x\n')"
 GS=$'on: push\njobs:\n  a:\n    steps:\n      - uses: actions/github-script@v7\n        with:\n          script: return 1\n'
 auto "a script edit in a workflow with no review in its name or content" "$GS" "${GS/return 1/return 2}"
 NAME=.github/workflows/review.yml veto "a script edit in a workflow named review" "$GS" "${GS/return 1/return 2}"
