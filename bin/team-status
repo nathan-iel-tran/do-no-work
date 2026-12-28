@@ -24,8 +24,19 @@
 # 2 usage, no state dir or no team config.
 set -uo pipefail
 
+_src="${BASH_SOURCE[0]}"
+while [ -L "$_src" ]; do
+  _link="$(readlink "$_src")"
+  case "$_link" in
+    /*) _src="$_link" ;;
+    *) _src="$(dirname "$_src")/$_link" ;;
+  esac
+done
+_lib="$(cd -P "$(dirname "$_src")" && pwd)/team-lib.sh"
+[ -r "$_lib" ] || { echo "team-status: missing $_lib" >&2; exit 1; }
 # shellcheck source=bin/team-lib.sh
-. "$(dirname "${BASH_SOURCE[0]}")/team-lib.sh"
+. "$_lib"
+unset _src _link _lib
 
 JSON=0
 ALL=0

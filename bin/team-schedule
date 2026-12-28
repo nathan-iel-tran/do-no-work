@@ -21,8 +21,19 @@
 # Exit 0 ok, 1 failure, 2 usage or config error.
 set -uo pipefail
 
+_src="${BASH_SOURCE[0]}"
+while [ -L "$_src" ]; do
+  _link="$(readlink "$_src")"
+  case "$_link" in
+    /*) _src="$_link" ;;
+    *) _src="$(dirname "$_src")/$_link" ;;
+  esac
+done
+_lib="$(cd -P "$(dirname "$_src")" && pwd)/team-lib.sh"
+[ -r "$_lib" ] || { echo "team-schedule: missing $_lib" >&2; exit 1; }
 # shellcheck source=bin/team-lib.sh
-. "$(dirname "${BASH_SOURCE[0]}")/team-lib.sh"
+. "$_lib"
+unset _src _link _lib
 
 SYSTEMD_UNITS=(dnw-team-dispatch.service dnw-team-dispatch.timer dnw-team-librarian.service dnw-team-librarian.timer dnw-team-miner.service dnw-team-miner.timer dnw-team-gc.service dnw-team-gc.timer)
 SYSTEMD_TIMERS=(dnw-team-dispatch.timer dnw-team-librarian.timer dnw-team-miner.timer dnw-team-gc.timer)
