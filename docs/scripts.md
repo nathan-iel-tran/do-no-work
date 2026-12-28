@@ -358,8 +358,8 @@ Reads local Claude Code transcripts and prints what they cost: $ per role and mo
 
 - Python 3, standard library only. Read-only: it writes no file and sends no transcript content anywhere.
 - `token-ledger --days 7 --merged-prs auto` reports the last 7 days. `--since` and `--until` take ISO timestamps (no zone means UTC), `--projects DIR` replaces `~/.claude/projects`, `--tsv` adds a header and one tab-separated row (day, total, read, write, output, miss, merged_prs).
-- Only files modified inside the window are read. Main transcripts are role `main`; subagent transcripts take `agentType` from the sibling `agent-*.meta.json`, or `subagent:unknown`.
-- One request per `requestId` (else `message.id`), also across files (a resumed session copies earlier requests): the first line's timestamp, the last line's usage.
+- Only files modified at or after the window start are read. Main transcripts are role `main`; subagent transcripts take `agentType` from the sibling `agent-*.meta.json`, or `subagent:unknown`.
+- One request per `requestId` (else `message.id`), also across files (a resumed session copies earlier requests): the first line's timestamp and the last line's usage within the older file that holds it; a later copy is ignored.
 - Prices are the `PRICES` table at the top of the script: list price in $ per million tokens on the date written, matched by model id substring. They are not what a subscription plan is billed. A model with no entry is counted under "unpriced requests", never priced by guess; edit the table when a model or a price changes.
 - A cache write is `first` (first request of a file), `miss` (gap to the previous request over 300 s, or over 3600 s when it wrote any 1-hour cache) or `incremental`. Miss cost is reported by role; it is not attributed to the tool that ran before it.
 - Hit rate is cache read over read, write and uncached input.
