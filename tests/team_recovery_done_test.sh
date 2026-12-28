@@ -73,6 +73,28 @@ new_env
 done_run "{\"status\":\"done\",\"pr\":\"$URL\"}"
 refused "unreadable PR" "cannot read"
 
+wrap_gh_failures
+
+new_env
+put_pr o/app 34 MERGED 2026-02-01T00:00:00Z "$LINK"
+export FAKE_CLAUDE_MODE=rawjson FAKE_RESULT_JSON="{\"status\":\"done\",\"pr\":\"$URL\"}"
+trusted_issue o/app 1 ready
+tick
+wait_run o__app__1
+set_issue_state o/app 1 CLOSED
+GH_FAIL_ON="issue close" tick
+check "already closed issue: done" eq "$(rec o__app__1 .status)" "done"
+check "already closed issue: close never called" eq "$(ncalls 'issue close')" 0
+
+new_env
+put_pr o/app 34 MERGED 2026-02-01T00:00:00Z "$LINK"
+export FAKE_CLAUDE_MODE=rawjson FAKE_RESULT_JSON="{\"status\":\"done\",\"pr\":\"$URL\"}"
+trusted_issue o/app 1 ready
+tick
+wait_run o__app__1
+GH_FAIL_ON="issue close" tick
+refused "close fails" "cannot close the issue"
+
 echo
 # shellcheck disable=SC2154 # pass and fail are set by the sourced fixture
 echo "$pass passed, $fail failed"

@@ -1,3 +1,36 @@
+## MODIFIED Requirements
+
+### Requirement: Run outcome and the Lessons check
+When an engineer process has exited, the next tick SHALL finalise its record from `.claude/team/result.json` in the worktree: `pr` with a PR URL whose body has a line starting `## Lessons` becomes `pr`; `pr` without it becomes `failed` with reason `missing lessons`; `handoff` with `.claude/HANDOFF.md` present becomes `handoff`, and without it `failed`; `question` becomes `question` as the engineer questions requirement says, and `failed` when `.claude/HANDOFF.md` is missing or the question is not a non-empty string of at most 4000 bytes; `blocked` becomes `blocked` with the given reason; a missing or invalid result file or a non-zero exit becomes `failed`. A live run older than `max_run_minutes` SHALL be killed and recorded `failed` with reason `timeout`. For `failed` and `blocked` the dispatcher SHALL remove `claimed:eng`, add `needs-human` and comment the status and reason on the issue, and SHALL NOT re-add `ready` except through the requeue after an engine change requirement. The Lessons check SHALL run only on finalisation, never per turn.
+
+#### Scenario: PR with Lessons
+- **WHEN** the result is `{"status":"pr","pr":"<url>"}` and the PR body has `## Lessons`
+- **THEN** the record status is `pr` and the issue keeps `claimed:eng`
+
+#### Scenario: PR without Lessons
+- **WHEN** the result names a PR whose body has no `## Lessons` heading
+- **THEN** the record status is `failed` with reason `missing lessons`, `needs-human` is added and a comment is posted
+
+#### Scenario: Denied tool
+- **WHEN** the engineer writes `{"status":"blocked","reason":"denied: Bash(docker:*)"}`
+- **THEN** the record is `blocked` with that reason and the issue gets `needs-human` and a comment
+
+#### Scenario: Question without a handoff file
+- **WHEN** the result is `{"status":"question","question":"which format?"}` and `.claude/HANDOFF.md` is absent
+- **THEN** the record is `failed` with reason `question without HANDOFF.md`, `needs-human` is added, nothing is posted as a question and no `question` label is added
+
+#### Scenario: Unusable question text
+- **WHEN** the result has `status` `question` and `question` is missing, not a string, only whitespace, or longer than 4000 bytes
+- **THEN** the record is `failed` with an `invalid question` or `question too long` reason and no `team question` comment is posted
+
+#### Scenario: Crash with no result
+- **WHEN** `claude` exits non-zero and no result file exists
+- **THEN** the record is `failed` with the exit code in the reason
+
+#### Scenario: Runaway run
+- **WHEN** a run has been live longer than `max_run_minutes`
+- **THEN** its process is killed and the record is `failed` with reason `timeout`
+
 ## ADDED Requirements
 
 ### Requirement: Requeue after an engine change

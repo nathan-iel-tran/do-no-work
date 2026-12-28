@@ -409,6 +409,11 @@ tick() {
 }
 
 calls() { cat "$FAKE/gh/calls.log"; }
+wrap_gh_failures() {
+  mv "$FAKEBIN/gh" "$FAKEBIN/gh.real"
+  printf '#!/bin/bash\ncase " $* " in *" ${GH_FAIL_ON:-@@none@@} "*) echo "gh: HTTP 502" >&2; exit 1 ;; esac\nexec "%s/gh.real" "$@"\n' "$FAKEBIN" >"$FAKEBIN/gh"
+  chmod +x "$FAKEBIN/gh"
+}
 ncalls() { grep -cF -- "$1" "$FAKE/gh/calls.log" || true; }
 comments() { cat "$FAKE/gh/comments.log"; }
 nclaude() { local f n=0; for f in "$FAKE/claude/calls/$1".*.args; do [ ! -e "$f" ] || n=$((n + 1)); done; echo "$n"; }
