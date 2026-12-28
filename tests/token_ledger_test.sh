@@ -258,6 +258,11 @@ badline '{"type":"assistant","requestId":"r","timestamp":"n/a","message":{"usage
 badline '{"type":"assistant","requestId":"r","timestamp":5,"message":{"usage":{"output_tokens":1}}}' "a numeric timestamp" "bad timestamp"
 badline '{"type":"assistant","requestId":"r","timestamp":"2026-01-01T00:01:00Z","message":{"usage":"x"}}' "a string usage" "usage is not an object"
 badline '{"type":"assistant","requestId":"r","timestamp":"2026-01-01T00:01:00Z","message":{"usage":{"output_tokens":"5"}}}' "a string token count" "usage output_tokens is not a number"
+badline '{"type":"assistant","requestId":"r","timestamp":"2026-01-01T00:01:00Z","message":{"model":5,"usage":{"output_tokens":1}}}' "a numeric model" "model is not a string"
+badline '{"type":"assistant","requestId":"r","timestamp":"2026-01-01T00:01:00Z","message":{"usage":{"output_tokens":NaN}}}' "a NaN token count" "usage output_tokens is not a number"
+badline '{"type":"assistant","requestId":"r","timestamp":"2026-01-01T00:01:00Z","message":{"usage":{"output_tokens":1e400}}}' "an infinite token count" "usage output_tokens is not a number"
+badline '{"type":"assistant","requestId":"r","timestamp":"2026-01-01T00:01:00Z","message":{"usage":[]}}' "an empty list usage" "usage is not an object"
+badline '{"type":"assistant","requestId":"r","timestamp":"2026-01-01T00:01:00Z","message":{"usage":0}}' "a zero usage" "usage is not an object"
 badline '{"type":"assistant","requestId":["r"],"timestamp":"2026-01-01T00:01:00Z","message":{"usage":{"output_tokens":1}}}' "a list request id" "request id is not a string"
 fresh
 asst "$F" r1 100 $O 0 1000000 0 0 0

@@ -12,6 +12,7 @@ import collections
 import datetime
 import glob
 import json
+import math
 import os
 import subprocess
 import sys
@@ -108,7 +109,7 @@ def count_field(path, no, holder, key):
     v = holder.get(key)
     if v is None:
         return 0
-    if isinstance(v, bool) or not isinstance(v, (int, float)):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
         bad(path, no, "usage %s is not a number" % key)
     return int(v)
 
@@ -159,7 +160,7 @@ def read_requests(path):
                 continue
             usage = msg.get("usage")
             rid = d.get("requestId") or msg.get("id")
-            if usage:
+            if usage is not None:
                 if not (rid and d.get("timestamp")):
                     incomplete += 1
                 else:
