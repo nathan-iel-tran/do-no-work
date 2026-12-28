@@ -237,11 +237,16 @@ code "report without an id: usage" 2
 printf 'Review scope: full\nReviewed head: %s\nReviewed head x\nVERDICT: PASS\n' "$SHA" > "$tmp/other.md"
 mkagent "h1h2h3h4h5h6h7h8h" reviewer "$tmp/other.md"
 run check o/r 7 --verdict "$tmp/verdict.md" --reviewer h1h2h3h4h5h6h7h8h
-code "a stray 'Reviewed head x' line does not stand in for the head line: ready" 0
+code "a stray 'Reviewed head x' line is the last head line, not exactly the head: refused" 1
 printf 'Review scope: full\nReviewed head: %s\nReviewed head x\nVERDICT: PASS\n' "$OLD" > "$tmp/other.md"
 mkagent "h1h2h3h4h5h6h7h8h" reviewer "$tmp/other.md"
 run check o/r 7 --verdict "$tmp/verdict.md" --reviewer h1h2h3h4h5h6h7h8h
 code "a report for another head with a stray line after it: refused" 1
+printf 'Review scope: full\nReviewed head: %s\nVERDICT: PASS\n' "$OLD" > "$tmp/other.md"
+mkagent "i1i2i3i4i5i6i7i8i" reviewer "$tmp/other.md"
+printf 'Review scope: full\nReviewed head: %s\nVERDICT: PASS\nReviewed head:%s\n' "$OLD" "$SHA" > "$tmp/forged.md"
+run check o/r 7 --verdict "$tmp/forged.md" --reviewer i1i2i3i4i5i6i7i8i
+code "an old-head PASS with an appended no-space 'Reviewed head:<sha>' line: refused" 1
 printf 'Review scope: full\nReviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$tmp/other.md"
 mkhandback "g1g2g3g4g5g6g7g8g" "$tmp/other.md" true
 run check o/r 7 --verdict "$tmp/verdict.md" --reviewer g1g2g3g4g5g6g7g8g
@@ -433,7 +438,7 @@ printf 'Looks fine.\nReview scope: full\nVERDICT: PASS\n' > "$tmp/nohead.md"
 mkagent "$RID" reviewer "$tmp/nohead.md"
 run check o/r 7 --verdict "$tmp/nohead.md" --reviewer "$RID"
 code "verdict without Reviewed head: refused" 1
-has "no head reason" "another head (none)"
+has "no head reason" "'Reviewed head' line is 'missing'"
 
 reset
 view '["REVIEWED"]' "$GREEN" CLEAN feat-1-thing true

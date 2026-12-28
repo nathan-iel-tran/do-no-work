@@ -243,7 +243,8 @@ ctx_has "ci: watch command with PR number" "$out" 'gh pr checks 42 --watch --int
 ctx_has "ci: merge command" "$out" 'gh pr merge 42 --squash --delete-branch'
 ctx_has "ci: merge pins the head" "$out" 'gh pr merge 42 --squash --delete-branch --match-head-commit <head>'
 ctx_has "ci: forbids adding REVIEWED to a PR without needs-human" "$out" 'ever add REVIEWED yourself to a PR without the needs-human label'
-ctx_has "ci: needs-human takes the independent-review path" "$out" 'needs-human label, spawn one independent reviewer'
+ctx_has "ci: needs-human takes the independent-review path" "$out" 'needs-human label, spawn one independent reviewer (subagent_type reviewer)'
+ctx_has "ci: review-pass refuses a non-reviewer-card agent" "$out" 'refuses any agent that is not a reviewer-card agent'
 ctx_lacks "ci: needs-human no longer stops for the user" "$out" 'a human merges it'
 label_after_pass "ci" "$out"
 ctx_has "ci: needs-human label command present" "$out" 'gh pr edit 42 --add-label REVIEWED'

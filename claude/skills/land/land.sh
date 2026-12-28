@@ -204,12 +204,12 @@ ci_reviewed() {
 verdict_reason() {
   local file=$1 sha=$2 head v scope
   [ -r "$file" ] || { echo "cannot read verdict file $file"; return; }
-  head=$(grep -E '^[[:space:]]*Reviewed head:' "$file" | tail -n 1 | sed -E 's/^[[:space:]]*Reviewed head:[[:space:]]*//; s/[[:space:]]+$//')
+  head=$(closing_line 'Reviewed head' <"$file")
   v=$(grep -E '^[[:space:]]*VERDICT([: ]|$)' "$file" | tail -n 1)
   [ "$v" = "VERDICT: PASS" ] || { echo "reviewer verdict is '${v:-missing}', not VERDICT: PASS"; return; }
   scope=$(grep -E '^[[:space:]]*Review scope([: ]|$)' "$file" | tail -n 1)
   [ "$scope" = "Review scope: full" ] || { echo "verdict scope is '${scope:-missing}', not Review scope: full: a delta re-review never clears the merge, run a full-diff review of the head"; return; }
-  [ "$head" = "$sha" ] || echo "verdict is for another head (${head:-none}), head is $sha: re-review"
+  [ "$head" = "Reviewed head: $sha" ] || echo "last 'Reviewed head' line is '${head:-missing}', not exactly 'Reviewed head: $sha': verdict is for another head, re-review"
 }
 
 closing_line() {
@@ -240,10 +240,10 @@ reviewer_reason() {
   err=$(mktemp)
   report=$(reviewer_report "${2:-}" 2>"$err") || { cat "$err"; rm -f "$err"; return; }
   rm -f "$err"
-  for k in 'Review scope' 'Reviewed head:' 'VERDICT'; do
+  for k in 'Review scope' 'Reviewed head' 'VERDICT'; do
     want=$(closing_line "$k" <"$file")
     got=$(closing_line "$k" <<<"$report")
-    { [ -n "$got" ] && [ "$want" = "$got" ]; } || { echo "verdict '${k%:}' line does not match the final report of reviewer ${2:-}"; return; }
+    { [ -n "$got" ] && [ "$want" = "$got" ]; } || { echo "verdict '$k' line does not match the final report of reviewer ${2:-}"; return; }
   done
 }
 
