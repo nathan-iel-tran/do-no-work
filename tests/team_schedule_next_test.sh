@@ -100,13 +100,19 @@ local_weekday() { jq -nr --arg t "$1" '$t | fromdateiso8601 | strflocaltime("%w"
 within_a_week() { local e now; e="$(epoch "$1")"; now="$(date +%s)"; [ "$e" -gt "$now" ] && [ $((e - now)) -le 604800 ]; }
 fresh
 cfg '. + {scheduler: "systemd"}'
-printf '%s\n' '[{"next":1797997257876181,"unit":"engraph.timer"},{"next":1797997257876181,"unit":"dnw-team-dispatch.timer"},{"next":1798039800000000,"unit":"dnw-team-librarian.timer"},{"next":1798342200000000,"unit":"dnw-team-miner.timer"}]' >"$FAKE_TIMERS"
+printf '%s\n' '[{"next":1797997257876181,"unit":"engraph.timer"},{"next":1797997257876181,"unit":"dnw-team-dispatch.timer"},{"next":1798039800000000,"unit":"dnw-team-librarian.timer"},{"next":1798342200000000,"unit":"dnw-team-miner.timer"},{"next":1798086600000000,"unit":"dnw-team-gc.timer"}]' >"$FAKE_TIMERS"
 run "$SCHEDULE" next
 check "systemd next exits 0" eq "$RC" 0
+check "systemd gc is the timer's next in UTC" eq "$(jq -r .gc <<<"$OUT")" "2026-12-24T04:30:00Z"
 check "systemd dispatch is the timer's next in UTC" eq "$(jq -r .dispatch <<<"$OUT")" "2026-12-23T03:40:57Z"
 check "systemd librarian is the timer's next in UTC" eq "$(jq -r .librarian <<<"$OUT")" "2026-12-23T15:30:00Z"
 check "systemd miner is the timer's next in UTC" eq "$(jq -r .miner <<<"$OUT")" "2026-12-27T03:30:00Z"
 check "systemd with every timer known has nothing unknown" eq "$(jq -c .unknown <<<"$OUT")" '{}'
+printf '%s\n' '[{"next":1797997257876181,"unit":"dnw-team-dispatch.timer"},{"next":1798039800000000,"unit":"dnw-team-librarian.timer"},{"next":1798342200000000,"unit":"dnw-team-miner.timer"}]' >"$FAKE_TIMERS"
+run "$SCHEDULE" next
+check "systemd without a gc timer still exits 0" eq "$RC" 0
+check "systemd gc is null with a reason" eq "$(jq -c '[.gc, (.unknown.gc | length > 0)]' <<<"$OUT")" '[null,true]'
+check "systemd without a gc timer keeps the other times" eq "$(jq -r .miner <<<"$OUT")" "2026-12-27T03:30:00Z"
 printf '%s\n' '[{"next":1797997257876181,"unit":"dnw-team-dispatch.timer"},{"next":1798039800000000,"unit":"dnw-team-librarian.timer"}]' >"$FAKE_TIMERS"
 run "$SCHEDULE" next
 check "systemd without a miner timer still exits 0" eq "$RC" 0
@@ -142,6 +148,13 @@ check "launchd dispatch is null with a reason" eq "$(jq -c '[.dispatch, (.unknow
 check "launchd miner is the next 03:30" has "$(jq -r .miner <<<"$OUT")" "T03:30:00Z"
 check "launchd miner falls on a Sunday" eq "$(utc_weekday "$(jq -r .miner <<<"$OUT")")" 0
 check "launchd miner is at most a week away" within_a_week "$(jq -r .miner <<<"$OUT")"
+check "launchd gc is the next 04:30" has "$(jq -r .gc <<<"$OUT")" "T04:30:00Z"
+check "launchd with the gc loaded has no unknown gc" eq "$(jq -c '.unknown | has("gc")' <<<"$OUT")" false
+rm -f "$FAKE_STATE/loaded/dev.do-no-work.team-gc"
+run "$SCHEDULE" next
+check "launchd without the gc agent still exits 0" eq "$RC" 0
+check "launchd gc is null with a reason" eq "$(jq -c '[.gc, (.unknown.gc | length > 0)]' <<<"$OUT")" '[null,true]'
+: >"$FAKE_STATE/loaded/dev.do-no-work.team-gc"
 cfg '. + {scheduler: "launchd", librarian_at: "03:00", miner_at: "05:00"}'
 run "$SCHEDULE" next
 check "launchd reads the installed plist, not the config" has "$(jq -r .librarian <<<"$OUT")" "T02:30:00Z"
@@ -183,6 +196,15 @@ check "cron librarian is the next 02:30" has "$(jq -r .librarian <<<"$OUT")" "T0
 check "cron miner is the next Sunday 03:30" has "$(jq -r .miner <<<"$OUT")" "T03:30:00Z"
 check "cron miner falls on a Sunday" eq "$(utc_weekday "$(jq -r .miner <<<"$OUT")")" 0
 check "cron miner is at most a week away" within_a_week "$(jq -r .miner <<<"$OUT")"
+check "cron gc is the next 04:30" has "$(jq -r .gc <<<"$OUT")" "T04:30:00Z"
+check "cron with every line has nothing unknown" eq "$(jq -c .unknown <<<"$OUT")" '{}'
+grep -vF -- ' --gc' "$FAKE_CRONTAB" | grep -v 'worktree gc' >"$TMP/crontab.nogc"
+cp "$FAKE_CRONTAB" "$TMP/crontab.full"
+cp "$TMP/crontab.nogc" "$FAKE_CRONTAB"
+run "$SCHEDULE" next
+check "cron without a gc line still exits 0" eq "$RC" 0
+check "cron gc is null with a reason" eq "$(jq -c '[.gc, (.unknown.gc | length > 0)]' <<<"$OUT")" '[null,true]'
+cp "$TMP/crontab.full" "$FAKE_CRONTAB"
 cfg '. + {scheduler: "cron", dispatch_every_minutes: 20, librarian_at: "03:00"}'
 run "$SCHEDULE" next
 d="$(jq -r .dispatch <<<"$OUT")"

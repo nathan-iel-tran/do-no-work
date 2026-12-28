@@ -9,7 +9,7 @@
 #   install  write the units and enable the timers (cron: print the lines)
 #   remove   disable the timers and delete the units (cron: nothing to do)
 #   status   show the timers and, on systemd, whether lingering is on
-#   next     print the next dispatcher tick, librarian run and miner run as one JSON object (ISO-8601 UTC);
+#   next     print the next dispatcher tick, librarian run, miner run and gc run as one JSON object (ISO-8601 UTC);
 #            read-only; exit 1 with the reason on stderr when no team timer is installed
 #
 # The `scheduler` key of $TEAM_CONFIG_DIR/config.json picks the host type:
@@ -49,7 +49,7 @@ The scheduler (systemd, launchd, cron or auto) and the times come from config.js
   install  write the units and enable the timers (cron: print the lines)
   remove   disable the timers and delete the units
   status   show the timers
-  next     print the next dispatcher tick, librarian run and miner run as JSON (read-only; exit 1 if no timer)
+  next     print the next dispatcher tick, librarian run, miner run and gc run as JSON (read-only; exit 1 if no timer)
 Exit 0 ok, 1 failure, 2 usage or config error.
 USAGE
 }
@@ -577,13 +577,14 @@ next_weekly() {
 epoch_iso() { jq -nr --argjson e "$1" '$e | todate'; }
 
 emit_next() {
-  jq -nc --arg scheduler "$SCHEDULER" --arg dispatch "$1" --arg librarian "$2" --arg miner "$3" \
-    --arg dispatch_why "$4" --arg librarian_why "$5" --arg miner_why "$6" '
+  jq -nc --arg scheduler "$SCHEDULER" --arg dispatch "$1" --arg librarian "$2" --arg miner "$3" --arg gc "$4" \
+    --arg dispatch_why "$5" --arg librarian_why "$6" --arg miner_why "$7" --arg gc_why "$8" '
     def t: if . == "" then null else . end;
-    {scheduler: $scheduler, dispatch: ($dispatch | t), librarian: ($librarian | t), miner: ($miner | t),
+    {scheduler: $scheduler, dispatch: ($dispatch | t), librarian: ($librarian | t), miner: ($miner | t), gc: ($gc | t),
      unknown: ((if $dispatch == "" then {dispatch: $dispatch_why} else {} end)
        + (if $librarian == "" then {librarian: $librarian_why} else {} end)
-       + (if $miner == "" then {miner: $miner_why} else {} end))}'
+       + (if $miner == "" then {miner: $miner_why} else {} end)
+       + (if $gc == "" then {gc: $gc_why} else {} end))}'
 }
 
 finish_next() {
@@ -595,7 +596,7 @@ finish_next() {
 }
 
 next_systemd() {
-  local out d="" l="" m="" dwhy="dnw-team-dispatch.timer has no next run" lwhy="dnw-team-librarian.timer has no next run" mwhy="dnw-team-miner.timer has no next run"
+  local out d="" l="" m="" g="" dwhy="dnw-team-dispatch.timer has no next run" lwhy="dnw-team-librarian.timer has no next run" mwhy="dnw-team-miner.timer has no next run" gwhy="dnw-team-gc.timer has no next run; run team-schedule install"
   need_cmd systemctl || return 1
   out="$(systemctl --user --no-pager list-timers --all --output=json 'dnw-team-*' 2>&1)" || {
     say "systemctl --user list-timers failed: $out"
@@ -608,10 +609,12 @@ next_systemd() {
   d="$(timer_next "$out" dnw-team-dispatch.timer)" || return 1
   l="$(timer_next "$out" dnw-team-librarian.timer)" || return 1
   m="$(timer_next "$out" dnw-team-miner.timer)" || return 1
+  g="$(timer_next "$out" dnw-team-gc.timer)" || return 1
   [ -z "$d" ] || d="$(epoch_iso "$d")"
   [ -z "$l" ] || l="$(epoch_iso "$l")"
   [ -z "$m" ] || m="$(epoch_iso "$m")"
-  finish_next "$d" "$l" "$m" "$dwhy" "$lwhy" "$mwhy"
+  [ -z "$g" ] || g="$(epoch_iso "$g")"
+  finish_next "$d" "$l" "$m" "$g" "$dwhy" "$lwhy" "$mwhy" "$gwhy"
 }
 
 timer_next() {
@@ -650,8 +653,9 @@ launchd_next() {
 }
 
 next_launchd() {
-  local dwhy l="" m="" d="" dloaded=0 lloaded=0 mloaded=0
+  local dwhy l="" m="" d="" g="" dloaded=0 lloaded=0 mloaded=0 gloaded=0
   need_cmd launchctl || return 1
+  launchd_loaded dev.do-no-work.team-gc && gloaded=1
   launchd_loaded dev.do-no-work.team-dispatch && dloaded=1
   launchd_loaded dev.do-no-work.team-librarian && lloaded=1
   launchd_loaded dev.do-no-work.team-miner && mloaded=1
@@ -661,16 +665,21 @@ next_launchd() {
   }
   if [ "$lloaded" -eq 1 ]; then l="$(launchd_next dev.do-no-work.team-librarian 0)" || return 1; fi
   if [ "$mloaded" -eq 1 ]; then m="$(launchd_next dev.do-no-work.team-miner 1)" || return 1; fi
+  if [ "$gloaded" -eq 1 ]; then g="$(launchd_next dev.do-no-work.team-gc 0)" || return 1; fi
   if [ -z "$l$m" ]; then
     say "only the dispatch agent is loaded and launchd does not expose when its StartInterval job fires next; no time is known; run team-schedule install"
     return 1
   fi
   [ "$dloaded" -eq 0 ] && dwhy="the dispatch agent is not loaded" || dwhy="launchd does not expose when a StartInterval job fires next"
-  finish_next "$d" "$l" "$m" "$dwhy" "dev.do-no-work.team-librarian is not loaded" "dev.do-no-work.team-miner is not loaded"
+  finish_next "$d" "$l" "$m" "$g" "$dwhy" "dev.do-no-work.team-librarian is not loaded" "dev.do-no-work.team-miner is not loaded" "dev.do-no-work.team-gc is not loaded; run team-schedule install"
 }
 
 cron_line() {
   grep -v '^[[:space:]]*#' <<<"$1" | grep -vF -- ' --gc' | grep -F -m 1 "$2" || true
+}
+
+cron_gc_line() {
+  grep -v '^[[:space:]]*#' <<<"$1" | grep -F -m 1 -- "$2 --gc" || true
 }
 
 cron_line_epoch() {
@@ -724,7 +733,7 @@ cron_line_epoch() {
 }
 
 next_cron() {
-  local tab line d="" l="" m="" dwhy="no team-dispatch line in the crontab" lwhy="no team-librarian line in the crontab" mwhy="no team-miner line in the crontab"
+  local tab line d="" l="" m="" g="" dwhy="no team-dispatch line in the crontab" lwhy="no team-librarian line in the crontab" mwhy="no team-miner line in the crontab" gwhy="no team-dispatch --gc line in the crontab; run team-schedule install"
   need_cmd crontab || return 1
   tab="$(crontab -l 2>&1)" || case "$tab" in
     *"no crontab for"*) tab="" ;;
@@ -739,7 +748,9 @@ next_cron() {
   if [ -n "$line" ]; then l="$(cron_line_epoch "$line")" || return 1; fi
   line="$(cron_line "$tab" "$BIN_DIR/team-miner")"
   if [ -n "$line" ]; then m="$(cron_line_epoch "$line")" || return 1; fi
-  finish_next "$d" "$l" "$m" "$dwhy" "$lwhy" "$mwhy"
+  line="$(cron_gc_line "$tab" "$BIN_DIR/team-dispatch")"
+  if [ -n "$line" ]; then g="$(cron_line_epoch "$line")" || return 1; fi
+  finish_next "$d" "$l" "$m" "$g" "$dwhy" "$lwhy" "$mwhy" "$gwhy"
 }
 
 run_action() {
