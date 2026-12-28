@@ -38,6 +38,10 @@ case "$*" in
   *graphql*) [ -f "$FAKE_DIR/graphql.fail" ] && exit 1; cat "$FAKE_DIR/mq.json" ;;
   *pulls/*/files*) [ -f "$FAKE_DIR/files.fail" ] && exit 1; cat "$FAKE_DIR/files.json" ;;
   *issues/*/events*) [ -f "$FAKE_DIR/events.fail" ] && exit 1; cat "$FAKE_DIR/events.json" ;;
+  *check-runs/*/annotations*)
+    id=$(sed -E 's#.*check-runs/([0-9]+)/annotations.*#\1#' <<<"$*")
+    [ -f "$FAKE_DIR/ann-$id.json" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    cat "$FAKE_DIR/ann-$id.json" ;;
   *contents/.github/review-policy.json*)
     [ -f "$FAKE_DIR/policy.500" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
     ref=${2##*\?ref=}
@@ -401,14 +405,40 @@ done <<'TABLE'
 3 .github/workflows/x.yml
 4 sandbox/x
 4 pkg/claude/hooks/x
-4 src/app.sh
-4 docs.md
-4 pkg/docs/x.md
-4 .docs/x
-4 .tests/x
-4 .openspec/x
-4 .claude/skills/x
-4 .claude/agents/x.md
+0 src/app.sh
+0 scripts/cloudflare-purge.sh
+0 docs.md
+0 pkg/docs/x.md
+0 .docs/x
+0 .tests/x
+0 .openspec/x
+0 .claude/skills/x
+0 .claude/agents/x.md
+0 bin/team-dispatch
+0 bin/team-mechanic
+0 claude/commands/x.md
+0 claude/hooks/team-chief-context.sh
+0 claude/hooks/team-context-budget.sh
+0 claude/hooks/compact-reinject.sh
+4 claude/hooks/push-guard.py
+4 claude/hooks/worktree-guard.sh
+4 claude/hooks/block-secrets.sh
+4 claude/hooks/deny-rules.sh
+4 hooks/x.sh
+0 src/hooks/useCart.ts
+4 install.sh
+4 install.ps1
+4 scripts/overlay-lib.sh
+4 scripts/install-manifest.sh
+4 supabase/migrations/20261227_x.sql
+4 db/migrate/001_drop.rb
+4 bin/team-lib.sh
+4 bin/team-security
+4 home/gitconfig
+4 home/bashrc.d/dotfiles.sh
+0 src/home/Banner.tsx
+4 infra/egress-allowlist.txt
+4 infra/firewall.conf
 4 claude/skills/land/SKILL.md
 0 claude/skills/other/SKILL.md
 0 claude/agents/eng.md
@@ -533,10 +563,16 @@ has "needs-human with CI REVIEWED: review-pass printed" "review-pass nathan-iel-
 hasnt "needs-human with REVIEWED on: no label step" "--add-label"
 
 reset
-echo '{"land_allow":["src/**"]}' > "$FAKE_DIR/policy-feat-1-thing.json"
-files '[{"filename":"src/app.sh"}]'
+echo '{"human_floor":["src/**"]}' > "$FAKE_DIR/policy-feat-1-thing.json"
+files '[{"filename":"src/app.js"}]'
 run check o/r 7
-code "land_allow only on the PR head: owner merge" 4
+code "human_floor only on the PR head is ignored: ready" 0
+
+reset
+echo '{"human_floor":["src/**"]}' > "$FAKE_DIR/policy-main.json"
+files '[{"filename":"src/app.js"}]'
+run check o/r 7
+code "human_floor on the base: owner merge" 4
 
 reset
 echo 'not json' > "$FAKE_DIR/policy-main.json"
@@ -652,13 +688,13 @@ guard pkg/claude/settings.json
 guard .github/CODEOWNERS
 guard src/push-guard.py
 guard claude/rules.d/zz_test.md
-guard claude/commands/deploy.test.md
+allow claude/commands/deploy.test.md
 test tests/x_test.sh
 allow src/app.test.ts
-other pkg/__tests__/a.ts
+allow pkg/__tests__/a.ts
 sensitive tests/e2e/secret_test.go
-other internal/testdata/x.json
-other conftest.py
+allow internal/testdata/x.json
+allow conftest.py
 sensitive tests/auth/login_test.go
 allow Src/Spec/a.rb
 sensitive tests/.envrc
@@ -690,42 +726,42 @@ sensitive e2e/.npmrc
 sensitive tests/.pypirc
 sensitive tests/.pgpass
 sensitive .netrc
-other .claude/skills/e2e/SKILL.md
-other .claude/skills/test/SKILL.md
-other .claude/skills/build/tests/run.sh
-other infra/terraform/envs/test/main.tf
-other k8s/overlays/e2e/deployment.yaml
-other drive/test/doctor.test.mjs
-other pkg/claude/skills/e2e/run_test.sh
+allow .claude/skills/e2e/SKILL.md
+allow .claude/skills/test/SKILL.md
+allow .claude/skills/build/tests/run.sh
+allow infra/terraform/envs/test/main.tf
+allow k8s/overlays/e2e/deployment.yaml
+allow drive/test/doctor.test.mjs
+allow pkg/claude/skills/e2e/run_test.sh
 build-config e2e/package.json
 build-config e2e/Cargo.toml
 build-config e2e/go.mod
 build-config e2e/pyproject.toml
 build-config e2e/Gemfile
-other test/config.yaml
-other test/notes.md
-other e2e/data.json
-other e2e/Makefile
+allow test/config.yaml
+allow test/notes.md
+allow e2e/data.json
+allow e2e/Makefile
 build-config test/deno.lock
 build-config test/Podfile.lock
 build-config e2e/gradle.lockfile
 build-config e2e/Package.resolved
 test e2e/page.spec.ts
-other spec/models/user_spec.rb
-other test/helpers.go
-other e2e/run.sh
-other e2e/Package.swift
+allow spec/models/user_spec.rb
+allow test/helpers.go
+allow e2e/run.sh
+allow e2e/Package.swift
 allow tests/build.rs
 allow tests/noxfile.py
-other e2e/.pnpmfile.cjs
-other internal/test/helpers.go
-other .github/scripts/x_test.sh
-other spec/server/app.go
-other e2e/.hidden_test.go
-other pkg/x_TEST.go
-other web/A.Test.ts
-other pages/api/x.test.ts
-other web/pages/api/x.test.ts
+allow e2e/.pnpmfile.cjs
+allow internal/test/helpers.go
+allow .github/scripts/x_test.sh
+allow spec/server/app.go
+allow e2e/.hidden_test.go
+allow pkg/x_TEST.go
+allow web/A.Test.ts
+allow pages/api/x.test.ts
+allow web/pages/api/x.test.ts
 sensitive tests/fixtures/key.p8
 sensitive tests/fixtures/a.gpg
 sensitive tests/fixtures/a.asc
@@ -744,19 +780,19 @@ test test/a_test.go
 test __tests__/a.test.ts
 test spec/a.spec.ts
 test e2e/a.spec.js
-other pkg/tests/x_TEST.go
-other web/__tests__/A.Test.ts
-other pkg/tests/.hidden_test.go
-other pkg/tests/helper.go
-other pkg/tests/a_test.rb
-other app/migrations/test_0042_drop_users.py
-other alembic/versions/abc_test.py
-other app/management/commands/test_purge.py
-other dags/test_export.py
-other docker-entrypoint.d/40-seed_test.sh
-other app/routes/api.test.ts
+allow pkg/tests/x_TEST.go
+allow web/__tests__/A.Test.ts
+allow pkg/tests/.hidden_test.go
+allow pkg/tests/helper.go
+allow pkg/tests/a_test.rb
+guard app/migrations/test_0042_drop_users.py
+guard alembic/versions/abc_test.py
+allow app/management/commands/test_purge.py
+allow dags/test_export.py
+allow docker-entrypoint.d/40-seed_test.sh
+allow app/routes/api.test.ts
 allow src/test.d/a_test.go
-other pkg/tests/pages/x.test.ts.map
+allow pkg/tests/pages/x.test.ts.map
 test pkg/spec/mock_test.sh
 sensitive src/config/prod.env
 sensitive .env-prod
@@ -789,8 +825,8 @@ allow src/app.sh
 allow src/my_test.d/app.go
 allow docs/x.md
 allow CHANGELOG.md
-other Makefile
-other hooks/pre-push'"$LOCK_EXPECT"
+allow Makefile
+guard hooks/pre-push'"$LOCK_EXPECT"
 paths=$(printf '%s\n' "$EXPECT_CLASSES" | cut -d' ' -f2-)
 reset
 RC=0; OUT="$(IFS=$'\n'; set -f; bash "$LAND" classify "$tmp/classes.json" $paths 2>&1)" || RC=$?
@@ -879,10 +915,10 @@ run check o/r 7
 code "a named test file in a test directory outside the allowlist: ready" 0
 files '[{"filename":"lib/app.test.ts"}]'
 run check o/r 7
-code "a test-named file outside any test directory: owner merge" 4
+code "a test-named file outside any test directory: lands by default" 0
 files '[{"filename":"lib/app.ts"}]'
 run check o/r 7
-code "the same source file without the test name: owner merge" 4
+code "the same source file without the test name: lands by default" 0
 files '[{"filename":".github/workflows/unit_test.yml"}]'
 run check o/r 7
 code "a plain workflow with a test name: needs a reviewer" 3
@@ -920,11 +956,11 @@ split guard "the sandbox" sandbox/profile.sb bin/team-gate-sandbox
 split workflow "local actions" .github/actions/setup/action.yml
 split guard "land evals look-alikes outside the land skill" bin/skills/land/evals/x .claude/skills/land/evals/x drive/skills/land/evals/x.mjs .github/skills/land/evals/run.sh src/skills/land/evals/handler.go
 split allow "bin scripts, including a lock-like name" bin/pr-lock.sh bin/ci-wait
-split guard "dnw-apply, team-mechanic and credential readers" bin/dnw-apply bin/team-mechanic bin/callrec bin/team-security
-split other "drive scripts with a lock-like name" drive/src/file-lock.mjs
-split guard "team credential code" bin/team-lib.sh bin/team-dispatch
+split guard "dnw-apply and credential readers" bin/dnw-apply bin/callrec bin/team-security
+split allow "drive scripts with a lock-like name" drive/src/file-lock.mjs
+split guard "team credential code" bin/team-lib.sh
 split guard "ruleset, review rollout and pin scripts" bin/repo-bootstrap bin/review-rollout bin/review-pin-bump
-split allow "other bin scripts" bin/team-watch bin/pr-wait-merged
+split allow "other bin scripts" bin/team-watch bin/pr-wait-merged bin/team-dispatch bin/team-mechanic claude/commands/x.md
 split build-config "named lockfiles in an installed tree" drive/package-lock.json drive/yarn.lock
 
 pr_files .github/workflows/actionlint.yml
@@ -971,10 +1007,99 @@ code "bin/ci-wait with bin/team-lib.sh: owner merge" 4
 has "bin/team-lib.sh named" "guard path bin/team-lib.sh"
 pr_files bin/team-dispatch
 run check o/r 7
-code "bin/team-dispatch: owner merge" 4
+code "do-no-work #220 (bin/team-dispatch): bot REVIEWED lands" 0
+verdict "$SHA" PASS
+view '["needs-human"]'
+echo '[]' > "$FAKE_DIR/events.json"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "do-no-work #220 with a full PASS on the head: ready" 0
+last "do-no-work #220 last line" "READY $SHA"
+pr_files claude/hooks/team-chief-context.sh scripts/cloudflare-purge.sh
+run check o/r 7
+code "team context hook and an app script: ready" 0
+for g in claude/hooks/push-guard.py claude/hooks/worktree-guard.sh claude/hooks/block-secrets.sh hooks/pre-push infra/egress-allowlist.txt; do
+  pr_files "$g"
+  run check o/r 7
+  code "guard $g: owner merge" 4
+  has "guard $g named" "guard path $g"
+done
 pr_files bin/team-app-token
 run check o/r 7
 code "token handling: owner merge" 4
+
+ann() { jq -n --argjson m "$2" '$m | map({annotation_level:"failure",message:.})' > "$FAKE_DIR/ann-$1.json"; }
+routing_pr() {
+  reset
+  view '["REVIEWED"]' "[$(row test CI SUCCESS 50),$(row 'claude-review / review' claude-review FAILURE 300)]"
+}
+routing_pr
+ann 9 '["not auto-approved, labelled needs-human: t2","Process completed with exit code 1."]'
+verdict "$SHA" PASS
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "routing-only red with a full PASS on the head: ready" 0
+last "routing-only red last line" "READY $SHA"
+hasnt "routing-only red not named" "red:"
+run check o/r 7
+code "routing-only red with no verdict: refused" 1
+has "routing-only red with no verdict stays red" "red: claude-review / review (failure)"
+verdict "$SHA" PASS "Review scope: delta since $OLD"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "routing-only red with a delta verdict: refused" 1
+has "routing-only red with a delta verdict stays red" "red: claude-review / review (failure)"
+verdict "$OLD" PASS
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "routing-only red with a verdict for another head: refused" 1
+verdict "$SHA" BLOCK
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "routing-only red with a BLOCK: refused" 1
+verdict "$SHA" PASS
+ann 9 '["not auto-approved, labelled needs-human: t2, review_config, human_floor, unseen, size"]'
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "every routing code: ready" 0
+for m in 'not auto-approved, labelled needs-human: t2, important' 'not auto-approved, labelled needs-human: outside_diff' 'not auto-approved, labelled needs-human: exec_log' 'not auto-approved, labelled needs-human: error' 'claude-review failed: API error' 'not auto-approved, labelled needs-human: t2 and more'; do
+  ann 9 "[$(jq -n --arg m "$m" '$m')]"
+  run check o/r 7 --verdict "$tmp/verdict.md"
+  code "annotation '$m': refused" 1
+  has "annotation '$m' stays red" "red: claude-review / review (failure)"
+done
+ann 9 '["not auto-approved, labelled needs-human: t2","claude-review failed: API error"]'
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "routing plus another failure annotation: refused" 1
+echo '[]' > "$FAKE_DIR/ann-9.json"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "no failure annotation: refused" 1
+rm "$FAKE_DIR/ann-9.json"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "unreadable annotations: refused" 1
+has "unreadable annotations stay red" "red: claude-review / review (failure)"
+
+reset
+view '["REVIEWED"]' "[$(row test CI FAILURE 50),$(row 'claude-review / review' claude-review FAILURE 300)]"
+ann 9 '["not auto-approved, labelled needs-human: t2"]'
+verdict "$SHA" PASS
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "routing-only red beside another red check: refused" 1
+has "the other red check is named" "red: test (failure)"
+hasnt "the routing check is not named" "claude-review"
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / second-check' claude-review FAILURE 300)]"
+ann 9 '["not auto-approved, labelled needs-human: t2"]'
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "routing text on another check: refused" 1
+
+reset
+view '["REVIEWED"]' '[{"name":"claude-review / review","workflowName":"claude-review","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/300"}]'
+ann 9 '["not auto-approved, labelled needs-human: t2"]'
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "routing red with no job id in its link: refused" 1
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' claude-review FAILURE 300)]"
+ann 9 '["not auto-approved, labelled needs-human: t2, important","Process completed with exit code 1."]'
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "do-no-work #192 and #221 (t2, important): refused even with a PASS" 1
+has "do-no-work #192 and #221 stay red" "red: claude-review / review (failure)"
 reset
 view '["REVIEWED"]' "$GREEN" CLEAN mechanic-fix-3
 files '[{"filename":"Cargo.toml"}]'

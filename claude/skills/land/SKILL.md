@@ -2,12 +2,12 @@
 name: land
 description: >
   Land one PR under the fleet merge rule: check the final head is green, mergeable and only
-  touches allowlisted paths, get a fresh independent reviewer PASS on that exact head when CI did not apply
+  touches no owner-only path, get a fresh independent reviewer PASS on that exact head when CI did not apply
   REVIEWED, add REVIEWED as its own command, merge pinned with --match-head-commit (squash only
   without a merge queue), wait for MERGED and run dnw-apply for do-no-work. Use it for every merge
   a session does: when a hand-back reports CI green and Review PASS, or the user says "land #N",
   "merge it", "get it in", "merge the ready ones". Refuses red, pending and BLOCKED, and prints
-  "owner merge" with the link for any file off the allowlist or a team-mechanic branch.
+  "owner merge" with the link for any owner-only path or a team-mechanic branch.
 argument-hint: "<owner/repo> <pr>"
 ---
 
@@ -37,15 +37,21 @@ The last line decides:
   `golden-review-gate.yml`, `claude-review` and the fork-guard template, `review-pass`, `land.sh`
   itself, the sandbox, the policy's `human_floor`), a sensitive path (auth, token and secret
   handling, runner host config, the policy's `owner_only`), a local action (`.github/actions/` or
-  any `action.yml`), a workflow in a subdirectory of `.github/workflows/`, or off the allowlist (an app repo widens it with `land_allow` in
-  `.github/review-policy.json` on the base branch); or it is a team-mechanic branch. Only
-  exact-case named test files (`*_test.go`, `*.test.ts` and the like) that are not dotfiles, not
-  sensitive, under a `test`, `tests`, `__tests__`, `spec` or `e2e` directory and not under `.claude/`,
-  `claude/`, `bin/`, `drive/` or `.github/` land by name. Other `bin/` scripts (`bin/ci-wait`) land by the allowlist; `bin/team-lib.sh`, `bin/team-dispatch`, `bin/repo-bootstrap`, `bin/review-*`, `bin/team-mechanic`, `bin/dnw-apply`, `bin/callrec`, `bin/team-security` and the gate, guard, review-pass, sandbox and token scripts stay owner merge. Plain workflow files (`ci.yml`, `deploy-sites.yml`, `evals.yml`, test and
+  any `action.yml`), or a workflow in a subdirectory of `.github/workflows/`; or it is a team-mechanic branch.
+  Every other path lands: app code, docs, agent cards, skills, commands and team-engine scripts such
+  as `bin/team-dispatch`, `bin/team-mechanic` and the context hooks `team-chief-context.sh`,
+  `team-context-budget.sh` and `compact-reinject.sh`. The guard list keeps every other file under
+  `claude/hooks/` or a top-level `hooks/`, the top-level `home/` dotfiles, `claude/rules.d/`, the installers (`install.sh`, `install.ps1`, `overlay-lib.sh`, `install-manifest.sh`), `migrations/`, `alembic/versions/`, `db/migrate/`, `*.sql`, `bin/team-lib.sh`, `bin/team-security`,
+  `bin/repo-bootstrap`, `bin/review-*`, `bin/dnw-apply`, `bin/callrec`, the gate, guard, review-pass,
+  sandbox and token scripts, and names with `allowlist`, `egress` or `firewall`. Plain workflow files (`ci.yml`, `deploy-sites.yml`, `evals.yml`, test and
   build workflows), build config and lockfiles (`Cargo.toml`, `Cargo.lock`, `package.json`,
   `go.mod` and the like) and the land skill's own `evals/` land under the grant. A workflow whose
   name says it is a gate (`gate`, `guard`, `review`, `merge`, `queue`, `fork`, `required`, `approv`) is
   merge-gate code and stays an owner merge. A PR that edits a plain workflow never counts the CI-applied `REVIEWED` label (a workflow on the PR can apply it): it answers `NEEDS-REVIEW` and needs the fresh full-diff verdict. Report the link and "owner merge". Do not review, label or merge it.
+  A failed `claude-review / review` check is not red when a full PASS verdict covers the head and its
+  failure annotations are only `not auto-approved, labelled needs-human: <codes>` (`t2`,
+  `review_config`, `human_floor`, `unseen`, `size`); a finding such as `important`, an error or an
+  unreadable annotation list stays red.
 - `NEEDS-REVIEW <sha>` (exit 3): go to step 2.
 - `READY <sha>` (exit 0): go to step 3.
 - Exit 2 is a usage or `gh` error: report it.

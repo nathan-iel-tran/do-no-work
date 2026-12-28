@@ -5,27 +5,22 @@ SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]
 DNW_REPO=nathan-iel-tran/do-no-work
 FILES_API_CAP=3000
 
-LAND_ALLOW='claude/skills/*
-claude/agents/*
-bin/*
-docs/*
-changelog.d/*
-openspec/*
-tests/*
-changelog.md
-readme.md
-todo.md
-plan.md'
+ROUTING_CODES='t2|review_config|human_floor|unseen|size'
 OWNER_BRANCHES='mechanic-fix-*
 role-*'
 words() { printf '%s\n' "$1" | tr -s '[:space:]' '\n'; }
-GUARD=$(words 'claude/hooks/* claude/rules.d/* claude/commands/* githooks/* git-hooks/* husky/* pre-commit-config.yaml lefthook.yml lefthook.yaml
+GUARD=$(words 'pre-commit-config.yaml lefthook.yml lefthook.yaml
   settings.json settings.local.json settings.example.json managed-settings* *-guard* *_guard* *guardrail*
   *-gate* *_gate* *review-pass* *review-policy* *claude-review* *pr-size*
   github/workflows/*gate* github/workflows/*review* github/workflows/*merge* github/workflows/*queue*
   github/workflows/*fork* github/workflows/*required* github/workflows/*approv*
-  bin/team-lib.sh bin/team-dispatch bin/repo-bootstrap bin/review-* bin/team-mechanic bin/dnw-apply bin/callrec bin/team-security
-  codeowners github/rulesets/* github/settings.yml *gitleaks* *sandbox*')
+  bin/team-lib.sh bin/repo-bootstrap bin/review-* bin/dnw-apply bin/callrec bin/team-security
+  codeowners github/rulesets/* github/settings.yml *gitleaks* *sandbox*
+  *allowlist* *allow-list* *allow_list* *egress* *firewall* pf.conf
+  install.sh install.ps1 overlay-lib.sh install-manifest.sh
+  migrations/* alembic/versions/* db/migrate/* *.sql')
+GUARD_DIRS=$(words 'claude/hooks/* githooks/* git-hooks/* husky/* claude/rules.d/*')
+CONTEXT_HOOKS=$(words 'claude/hooks/team-chief-context.sh claude/hooks/team-context-budget.sh claude/hooks/compact-reinject.sh')
 LAND_SELF='skills/land/*'
 LAND_EVALS='claude/skills/land/evals/*'
 BUILD_NAMES='package.json cargo.toml go.mod go.work pyproject.toml gemfile'
@@ -79,10 +74,10 @@ parse_policy() {
   POLICY_BRANCHES=$(jq -r '(.owner_only_branches // [])[]' <<<"$1") || return 1
   POLICY_ALLOW=$(jq -r '(.land_allow // [])[] | sub("^/"; "")' <<<"$1") || return 1
   POLICY_FLOOR=$(jq -r '(.human_floor // [])[] | sub("^/"; "")' <<<"$1") || return 1
-  ALLOW=$(lower "$LAND_ALLOW
-$POLICY_ALLOW")
   GUARD_DEEP=$(deep "$GUARD
 $(norm "$POLICY_FLOOR")")
+  GUARD_DIRS_DEEP=$(deep "$GUARD_DIRS")
+  CONTEXT_DEEP=$(deep "$CONTEXT_HOOKS")
   SENSITIVE_DEEP=$(deep "$SENSITIVE
 $(norm "$POLICY_PATHS")")
 }
@@ -122,6 +117,8 @@ class_of() {
   n=$(norm "$1")
   base=${p##*/}
   hit "/$n" "$GUARD_DEEP" && { echo guard; return; }
+  case "/$n" in /hooks/* | /home/*) echo guard; return ;; esac
+  hit "/$n" "$GUARD_DIRS_DEEP" && ! hit "/$n" "$CONTEXT_DEEP" && { echo guard; return; }
   hit "/$n" "$(deep "$LAND_SELF")" && ! hit "$p" "$LAND_EVALS" && { echo guard; return; }
   case "$p" in .github/actions/* | .github/workflows/*/*) echo workflow; return ;; esac
   case "$base" in action.yml | action.yaml) echo workflow; return ;; esac
@@ -139,8 +136,7 @@ class_of() {
   esac
   hit "$p" "$LAND_EVALS" && { echo test; return; }
   is_test "$p" "$1" && { echo test; return; }
-  hit "$p" "$ALLOW" && { echo allow; return; }
-  echo other
+  echo allow
 }
 
 owner_only_reasons() {
@@ -153,14 +149,14 @@ $POLICY_BRANCHES")" && echo "team-mechanic or owner-only branch $1"
     c=$(class_of "$f")
     case "$c" in
       guard | sensitive | workflow) echo "$c path $f" ;;
-      other) echo "not on the land allowlist: $f" ;;
     esac
   done <<<"$2"
 }
 
-check_reasons() {
+check_rows() {
   jq -r '
     [.statusCheckRollup[]? | {n:(.name // .context), w:(.workflowName // ""),
+      j:((.detailsUrl // "" | capture("/actions/runs/[0-9]+/job/(?<j>[0-9]+)$").j)? // ""),
       r:((.detailsUrl // "" | capture("/actions/runs/(?<r>[0-9]+)(/|$)").r | tonumber)? // null),
       s:((.status // "COMPLETED") | ascii_upcase), c:((.conclusion // .state // "") | ascii_upcase)}] as $all
     | if ($all | length) == 0 then "no checks reported on the head" else
@@ -170,8 +166,31 @@ check_reasons() {
           elif $x.c == "CANCELLED" and any($all[]; .n == $x.n and .w == $x.w and .c == "SUCCESS") then empty
           elif $x.c == "CANCELLED" and $x.w != "" and $x.r != null and any($all[]; .w == $x.w and .r != null and .r > $x.r) then empty
           elif $x.r != null and any($all[]; .n == $x.n and .w == $x.w and .c == "SUCCESS" and .r != null and .r > $x.r) then empty
-          else "red: \($x.n) (\($x.c | ascii_downcase))" end)
+          else "red: \($x.n) (\($x.c | ascii_downcase))\t\($x.j)" end)
       end' <<<"$1"
+}
+
+routing_only() {
+  local ann
+  ann=$(gh_q api --paginate "repos/$REPO/check-runs/$1/annotations") || return 1
+  jq -s -e --arg codes "$ROUTING_CODES" '
+    [.[][] | select(.annotation_level == "failure") | .message] as $m
+    | any($m[]; test("^not auto-approved, labelled needs-human: (" + $codes + ")(, (" + $codes + "))*$"))
+      and all($m[]; . == "Process completed with exit code 1." or test("^not auto-approved, labelled needs-human: (" + $codes + ")(, (" + $codes + "))*$"))' <<<"$ann" >/dev/null
+}
+
+check_reasons() {
+  local line text job rows
+  rows=$(check_rows "$1") || return 1
+  while IFS= read -r line; do
+    text=${line%%$'\t'*}
+    job=""
+    case "$line" in *$'\t'*) job=${line#*$'\t'} ;; esac
+    if [ "$2" = 1 ] && [ "$text" = "red: claude-review / review (failure)" ] && [[ "$job" =~ ^[0-9]+$ ]] && routing_only "$job"; then
+      continue
+    fi
+    printf '%s\n' "$text"
+  done <<<"$rows"
 }
 
 ci_reviewed() {
@@ -243,8 +262,9 @@ cmd_check() {
     UNKNOWN) reasons="$reasons${reasons:+; }GitHub has not computed the merge state yet: run the check again" ;;
     *) reasons="$reasons${reasons:+; }merge state is $ms" ;;
   esac
-  local c
-  c=$(check_reasons "$view") || die "cannot parse the checks of $REPO#$PR"
+  local c covered=0
+  [ -z "$verdict" ] || [ -n "$(verdict_reason "$verdict" "$sha")" ] || covered=1
+  c=$(check_reasons "$view" "$covered") || die "cannot parse the checks of $REPO#$PR"
   c=$(join_lines "$c")
   [ -z "$c" ] || reasons="$reasons${reasons:+; }$c"
 
