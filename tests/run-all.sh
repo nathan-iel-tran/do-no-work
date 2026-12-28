@@ -415,6 +415,13 @@ print_failed_logs() {
   done
 }
 
+build_stub_shim() {
+  if [ -x "${STUB_SHIM_BIN:-}" ]; then return 0; fi
+  if (. "$REPO/tests/stub_lib.sh" && stub_build_shim "$WORK_DIR/stub-shim"); then
+    export STUB_SHIM_BIN="$WORK_DIR/stub-shim"
+  fi
+}
+
 main() {
   parse_args "$@"
   if [ -n "$CHECK_PARTS" ]; then
@@ -432,6 +439,7 @@ main() {
     PART_NAMES=$'\n'"$(part_names "$PART_INDEX" "$PART_COUNT")"$'\n'
     echo "part $PART_INDEX/$PART_COUNT: $(printf '%s' "$PART_NAMES" | grep -c . || true) suites"
   fi
+  build_stub_shim
   slots_init
   find_covered
   for f in $(ordered_suites); do
