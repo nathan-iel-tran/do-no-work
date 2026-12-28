@@ -71,10 +71,10 @@ load_repos() {
 }
 
 ago_iso() {
-  local n="$1" unit="$2" long
-  case "$unit" in h) long=hours ;; *) long=days ;; esac
+  local n="$1" unit="$2" long bsd
+  case "$unit" in h) long=hours bsd=H ;; *) long=days bsd=d ;; esac
   date -u -d "$n $long ago" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null \
-    || date -u -v-"$n$unit" +%Y-%m-%dT%H:%M:%SZ
+    || date -u -v-"$n$bsd" +%Y-%m-%dT%H:%M:%SZ
 }
 
 normalise_since() {

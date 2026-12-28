@@ -40,13 +40,38 @@ f="$FAKE_DATA/land.${2//\//_}.$3"
 cat "$f.out"
 exit "$(cat "$f.rc")"
 FAKE
-chmod +x "$TMP/bin/gh" "$TMP/bin/land.sh"
+cat > "$TMP/bin/date" <<'FAKE'
+#!/bin/bash
+real=$(PATH="$REAL_PATH" command -v date)
+args=("$@")
+adj=""
+fmt=""
+for a in "${args[@]}"; do
+  case "$a" in
+    -u) ;;
+    -v-*) adj="${a#-v-}" ;;
+    +*) fmt="$a" ;;
+    *) echo "date: illegal option -- $a" >&2; exit 1 ;;
+  esac
+done
+case "$adj" in
+  [0-9]*[Hdwmy]) ;;
+  *) echo "date: -${adj}: Cannot apply date adjustment" >&2; exit 1 ;;
+esac
+n="${adj%[Hdwmy]}"
+case "${adj#"$n"}" in
+  H) long=hours ;; d) long=days ;; w) long=weeks ;; m) long=months ;; y) long=years ;;
+esac
+"$real" -u -d "$n $long ago" "$fmt" 2>/dev/null || "$real" -u "-v-$adj" "$fmt"
+FAKE
+chmod +x "$TMP/bin/gh" "$TMP/bin/land.sh" "$TMP/bin/date"
+export REAL_PATH="$PATH"
 export PATH="$TMP/bin:$PATH" FAKE_DATA="$TMP/data" HOME="$TMP/home" LAND_SH="$TMP/bin/land.sh"
 unset FLEET_FILE
 FD="$REPO/bin/fleet-digest"
 
 iso_ago() {
-  date -u -d "$1 hours ago" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -v-"$1"H +%Y-%m-%dT%H:%M:%SZ
+  date -u -v-"$1"H +%Y-%m-%dT%H:%M:%SZ
 }
 reset() { find "$TMP/data" -type f -delete; }
 merged() { echo "[$2]" > "$TMP/data/$1.merged.json"; }
