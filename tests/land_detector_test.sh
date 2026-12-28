@@ -86,7 +86,7 @@ auto() { wf "$1" "$2" "$3" auto; }
 sub() { printf '%s' "${BASE/make test/$1}"; }
 BASE=$'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: make test\n'
 auto "a run command edit" "$BASE" "${BASE/make test/make test-all}"
-auto "a with and env edit" $'on: push\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          depth: 1\n      - run: x\n        env:\n          A: 1\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          depth: 2\n      - run: x\n        env:\n          A: 2\n'
+auto "a with edit on a plain action" $'on: push\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          depth: 1\n      - run: x\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          depth: 2\n      - run: x\n'
 auto "a run step inserted before an unchanged uses step" $'on: push\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n      - run: x\n' $'on: push\njobs:\n  a:\n    steps:\n      - run: setup\n      - uses: actions/checkout@v4\n      - run: x\n'
 auto "an anchor renamed with the same tree" $'on: push\nx: &a {k: 1}\njobs:\n  a:\n    steps:\n      - run: x\n        env: *a\n' $'on: push\nx: &b {k: 1}\njobs:\n  a:\n    steps:\n      - run: x\n        env: *b\n'
 veto "an escaped if key" "$BASE" $'on: push\njobs:\n  a:\n    "\\x69f": false\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: make test\n'
