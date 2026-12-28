@@ -15,23 +15,26 @@ trap 'release_all_slots; rm -rf "$WORK_DIR"' EXIT
 export CLAUDE_GUARD_LOG="$WORK_DIR/guard-log.jsonl"
 
 # macOS mktemp with no template ignores TMPDIR and uses _CS_DARWIN_USER_TEMP_DIR (https://ss64.com/mac/mktemp.html).
+mktemp() {
+  local a base real=mktemp
+  type -P mktemp >/dev/null || real=/usr/bin/mktemp
+  for a in "$@"; do
+    case "$a" in
+      -d|-u|-q) ;;
+      *) command "$real" "$@"; return ;;
+    esac
+  done
+  base="${TMPDIR:-/tmp}"
+  command "$real" "$@" "${base%/}/tmp.XXXXXXXXXX"
+}
+
+# An exported function, not a `#!` wrapper: each exec of a `#!` script by path leaks wired kernel memory on macOS 15/26 (https://github.com/anthropics/claude-code/issues/66020).
 install_mktemp_shim() {
-  if [ "$(uname -s)" != Darwin ] && [ -z "${DNW_FORCE_MKTEMP_SHIM:-}" ]; then return 0; fi
-  mkdir -p "$WORK_DIR/shim"
-  cat >"$WORK_DIR/shim/mktemp" <<'SHIM'
-#!/bin/bash
-for a in "$@"; do
-  case "$a" in
-    -d|-u|-q) ;;
-    *) exec /usr/bin/mktemp "$@" ;;
-  esac
-done
-base="${TMPDIR:-/tmp}"
-exec /usr/bin/mktemp "$@" "${base%/}/tmp.XXXXXXXXXX"
-SHIM
-  chmod +x "$WORK_DIR/shim/mktemp"
-  PATH="$WORK_DIR/shim:$PATH"
-  export PATH
+  if [ "$(uname -s)" != Darwin ] && [ -z "${DNW_FORCE_MKTEMP_SHIM:-}" ]; then
+    unset -f mktemp
+    return 0
+  fi
+  export -f mktemp
 }
 install_mktemp_shim
 
