@@ -1,1 +1,1 @@
-`dnw-doctor` warns when `python3` has no PyYAML, which the `land` workflow detector needs; macOS CI installs it.
+`land` tiers every PR auto, veto or hold instead of answering owner merge: a veto PR needs an intent card the owner go'd and waits 12 hours after its review PASS for a veto, a hold PR waits for the owner's `yes` on its head, workflow edits are judged by comparing the parsed YAML at the merge base and the head (needs python3 with PyYAML, else hold), and `NEEDS-CARD`, `VETO-WAIT` and `HOLD-WAIT` replace `OWNER-MERGE`.
