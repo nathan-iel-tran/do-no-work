@@ -13,7 +13,7 @@
 - No change to the reviewer card, hooks or workflows.
 
 ## Threat
-- **Threat:** the builder chooses its reviewer's prompt and could hand `land` a verdict it wrote, or one from a reviewer of another head or a delta. The verdict binds to the full 40-character `Reviewed head:`, to `Review scope: full` and to a transcript of a `reviewer`-card agent (read-only: Read, Grep, Glob) whose final report carries the same three lines. This does not stop a builder with Write access forging a transcript and meta file under the transcript root, nor a reviewer given a prompt that steers it to PASS.
+- **Threat:** the builder chooses its reviewer's prompt and could hand `land` a verdict it wrote, or one from a reviewer of another head or a delta. The verdict binds to the full 40-character `Reviewed head:`, to `Review scope: full` and to a transcript of a `reviewer`-card agent (read-only: Read, Grep, Glob) whose final report carries the same three lines. The report is the reviewer's `SubagentHandback` message (else its last text) and the reviewer must be `finished`. This does not stop a builder with Write access forging a transcript and meta file under `~/.claude/projects`, or pointing `DNW_TRANSCRIPT_ROOT` at a directory of its own (the variable exists for tests), nor a reviewer given a prompt that steers it to PASS.
 
 ## Impact
 - `claude/skills/land/land.sh`, `claude/skills/land/SKILL.md`, `claude/skills/autobuild/SKILL.md`, `bin/review-pass` (veto tier: changes what decides REVIEWED), `tests/land_test.sh`, `tests/review_pass_test.sh`, changelog fragment.

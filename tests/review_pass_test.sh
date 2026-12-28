@@ -173,9 +173,27 @@ printf '%b' "$SL\nReviewed head: $OLD\nVERDICT: PASS\n" > "$TMP/other.md"
 mkagent c1c2c3c4c5c6c7c8c reviewer "$TMP/other.md"
 run o/r 5 $HEAD "$TMP/v.md" c1c2c3c4c5c6c7c8c
 check "a report for another head refuses, nothing posted" "[ $rc -eq 1 ] && nothing_posted"
-printf '{"agentType":"reviewer"}\n' > "$DNW_TRANSCRIPT_ROOT/proj/sess/subagents/agent-d1d2d3d4d5d6d7d8d.meta.json"
+printf '{"agentType":"reviewer","finished":true}\n' > "$DNW_TRANSCRIPT_ROOT/proj/sess/subagents/agent-d1d2d3d4d5d6d7d8d.meta.json"
 run o/r 5 $HEAD "$TMP/v.md" d1d2d3d4d5d6d7d8d
 check "a reviewer with no transcript file refuses" "[ $rc -eq 1 ] && nothing_posted"
+mkhandback() {
+  local d="$DNW_TRANSCRIPT_ROOT/proj/sess/subagents"
+  printf '{"agentType":"reviewer","finished":%s}\n' "$3" > "$d/agent-$1.meta.json"
+  {
+    jq -cn --rawfile t "$TMP/v.md" '{type:"assistant",message:{content:[{type:"text",text:$t}]}}'
+    jq -cn --rawfile t "$2" '{type:"assistant",message:{content:[{type:"tool_use",name:"SubagentHandback",input:{message:$t}}]}}'
+  } > "$d/agent-$1.jsonl"
+}
+mkhandback g1g2g3g4g5g6g7g8g "$TMP/v.md" true
+run o/r 5 $HEAD "$TMP/v.md" g1g2g3g4g5g6g7g8g
+check "a report delivered by SubagentHandback posts" "[ $rc -eq 0 ]"
+printf '%b' "$HL\nVERDICT: BLOCK\n" > "$TMP/other.md"
+mkhandback g1g2g3g4g5g6g7g8g "$TMP/other.md" true
+run o/r 5 $HEAD "$TMP/v.md" g1g2g3g4g5g6g7g8g
+check "a draft PASS text then a BLOCK hand-back refuses" "[ $rc -eq 1 ] && nothing_posted"
+mkhandback g1g2g3g4g5g6g7g8g "$TMP/v.md" false
+run o/r 5 $HEAD "$TMP/v.md" g1g2g3g4g5g6g7g8g
+check "a reviewer that has not finished refuses" "[ $rc -eq 1 ] && nothing_posted && grep -q 'not finished' '$TMP/err'"
 run o/r 5 $HEAD "$TMP/v.md" agent-$AGENT
 check "the agent- prefix on the id is accepted" "[ $rc -eq 0 ]"
 
