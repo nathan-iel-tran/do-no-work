@@ -28,7 +28,8 @@ for p in $pids; do wait "$p" || true; done
 
 for r in $(seq "$RUNS"); do
   if grep -q 'write error' "$T/err.$r"; then bad "run $r: $(head -1 "$T/err.$r")"; continue; fi
-  if [ "$(cat "$T/count.$r")" != "$SUITES" ]; then bad "run $r listed $(cat "$T/count.$r") of $SUITES suites"; continue; fi
+  got="$(cat "$T/count.$r" 2>/dev/null || echo missing)"
+  if [ "$got" != "$SUITES" ]; then bad "run $r listed $got of $SUITES suites: $(head -3 "$T/err.$r")"; continue; fi
   ok "run $r listed all $SUITES suites to a slow reader with no write error"
 done
 
