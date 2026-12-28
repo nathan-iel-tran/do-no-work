@@ -1,0 +1,254 @@
+#!/bin/bash
+# Daily merge digest and weekly spot-check across many repos.
+#
+# Usage: fleet-digest daily [--since <ISO-8601>] [--repos owner/a,owner/b]
+#        fleet-digest spotcheck [--days 7] [--seed N] [--repos owner/a,owner/b]
+#
+#   daily      merged PRs since --since (default 24h ago) with their revert command, open PRs in
+#              a veto window with the hours left, PRs waiting on an owner yes, PRs waiting on an
+#              intent card, and any per-PR errors. Empty sections are omitted.
+#   spotcheck  one auto-merged PR from the last --days days, picked at random, for the owner to
+#              read. PRs whose current intent card says Tier veto or hold are not candidates.
+#
+# Repo list: --repos, else ${FLEET_FILE:-$HOME/.config/do-no-work/fleet.txt} (like bin/fleet).
+# land.sh: ${LAND_SH:-$HOME/.claude/skills/land/land.sh}, run as `check <owner/repo> <pr>` with
+# LAND_UNKNOWN_TRIES=1; only its last line and its `veto: ready at` line are read.
+# stdout is the whole message. Exit 0 ok, 2 usage, repo-list or gh error.
+set -uo pipefail
+
+CMD=""
+REPOS_ARG=""
+SINCE=""
+DAYS=7
+SEED=""
+REPOS=""
+ERRORS=""
+FAILED=0
+LIST_OUT=""
+PICK=0
+MERGED_ROWS="[]"
+OPEN_ROWS="[]"
+SECTIONS=0
+
+die() { echo "fleet-digest: $*" >&2; exit 2; }
+
+need_val() { [ "$1" -ge 2 ] || die "$2 needs a value"; }
+
+parse_args() {
+  [ $# -gt 0 ] || die "usage: fleet-digest <daily|spotcheck> [flags] (see header of $0)"
+  CMD="$1"; shift
+  case "$CMD" in daily|spotcheck) ;; *) die "unknown subcommand: $CMD" ;; esac
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --repos) need_val $# "$1"; REPOS_ARG="$2"; shift 2 ;;
+      --since) [ "$CMD" = daily ] || die "unknown flag: $1"; need_val $# "$1"; SINCE="$2"; shift 2 ;;
+      --days) [ "$CMD" = spotcheck ] || die "unknown flag: $1"; need_val $# "$1"; DAYS="$2"; shift 2 ;;
+      --seed) [ "$CMD" = spotcheck ] || die "unknown flag: $1"; need_val $# "$1"; SEED="$2"; shift 2 ;;
+      *) die "unknown flag: $1" ;;
+    esac
+  done
+  [[ "$DAYS" =~ ^[0-9]+$ ]] && [ "$DAYS" -gt 0 ] || die "--days takes a whole number of days"
+  [ -z "$SEED" ] || [[ "$SEED" =~ ^[0-9]+$ ]] || die "--seed takes a whole number"
+}
+
+read_repo_file() {
+  local file="$1"
+  [ -r "$file" ] || die "no repo list: pass --repos owner/a,owner/b or create $file (see examples/fleet.txt)"
+  sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$file" | grep -v '^$'
+}
+
+load_repos() {
+  if [ -n "$REPOS_ARG" ]; then
+    REPOS=$(printf '%s\n' "$REPOS_ARG" | tr ',' '\n' | grep -v '^$')
+  else
+    REPOS=$(read_repo_file "${FLEET_FILE:-$HOME/.config/do-no-work/fleet.txt}") || exit 2
+  fi
+  [ -n "$REPOS" ] || die "repo list is empty"
+  local r
+  for r in $REPOS; do
+    [[ "$r" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "bad repo name: $r (want owner/repo)"
+  done
+}
+
+ago_iso() {
+  local n="$1" unit="$2" long bsd
+  case "$unit" in h) long=hours bsd=H ;; *) long=days bsd=d ;; esac
+  date -u -d "$n $long ago" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null \
+    || date -u -v-"$n$bsd" +%Y-%m-%dT%H:%M:%SZ
+}
+
+normalise_since() {
+  case "$1" in
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) printf '%sT00:00:00Z\n' "$1" ;;
+    [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) printf '%s\n' "$1" ;;
+    *) return 1 ;;
+  esac
+}
+
+add_error() { ERRORS="${ERRORS}${1}"$'\n'; }
+
+list_prs() {
+  local repo="$1" state="$2" since="$3" json
+  local args=(pr list -R "$repo" --state "$state" --limit 200 --json "number,title,url,isDraft,mergedAt")
+  [ "$state" != merged ] || args+=(--search "merged:>=${since%%T*}")
+  if ! json=$(gh "${args[@]}" 2>&1); then
+    add_error "$repo: gh pr list --state $state failed: $(printf '%s' "$json" | head -n 1)"
+    FAILED=1
+    return 1
+  fi
+  LIST_OUT=$(jq -c --arg repo "$repo" '[.[] | . + {repo: $repo}]' <<<"$json" 2>/dev/null) \
+    || { add_error "$repo: bad JSON from gh pr list --state $state"; FAILED=1; return 1; }
+}
+
+merged_rows() {
+  local since="$1" repo all="[]"
+  for repo in $REPOS; do
+    list_prs "$repo" merged "$since" || continue
+    all=$(jq -c --argjson a "$all" --arg since "$since" \
+      '$a + [.[] | select(.mergedAt != null and .mergedAt >= $since)]' <<<"$LIST_OUT")
+  done
+  MERGED_ROWS=$(jq -c 'sort_by(.mergedAt, .repo, .number)' <<<"$all")
+}
+
+open_rows() {
+  local repo all="[]"
+  for repo in $REPOS; do
+    list_prs "$repo" open "" || continue
+    all=$(jq -c --argjson a "$all" '$a + [.[] | select(.isDraft | not)]' <<<"$LIST_OUT")
+  done
+  OPEN_ROWS="$all"
+}
+
+section() {
+  local title="$1" body="$2"
+  [ -n "$body" ] || return 0
+  [ "$SECTIONS" -eq 0 ] || echo
+  SECTIONS=$((SECTIONS + 1))
+  printf '%s\n%s\n' "$title" "$body"
+}
+
+merged_section() {
+  local rows="$1"
+  jq -r '.[] | "\(.repo)#\(.number) \(.title | gsub("\\s+"; " "))  revert: gh pr revert \(.number) -R \(.repo)"' <<<"$rows"
+}
+
+land_state() {
+  local repo="$1" num="$2" out rc last ready
+  LAND_KIND=""; LAND_DETAIL=""
+  out=$(LAND_UNKNOWN_TRIES=1 "${LAND_SH:-$HOME/.claude/skills/land/land.sh}" check "$repo" "$num" 2>&1 </dev/null)
+  rc=$?
+  last=$(printf '%s\n' "$out" | awk 'NF { l = $0 } END { print l }')
+  if [ "$rc" -eq 2 ] || [ "$rc" -gt 6 ]; then
+    LAND_KIND=ERROR; LAND_DETAIL="land.sh check exit $rc: $last"
+    return 0
+  fi
+  case "$last" in
+    "VETO-WAIT "*)
+      LAND_KIND=VETO
+      ready=$(printf '%s\n' "$out" | sed -n 's/^veto: ready at //p' | tail -n 1)
+      LAND_DETAIL="${last#VETO-WAIT }"; LAND_DETAIL="${LAND_DETAIL%%h *}h left"
+      [ -z "$ready" ] || LAND_DETAIL="$LAND_DETAIL (ready $ready)" ;;
+    "HOLD-WAIT "*) LAND_KIND=HOLD; LAND_DETAIL="waiting on your yes" ;;
+    "NEEDS-CARD "*)
+      LAND_KIND=CARD
+      LAND_DETAIL="${last#NEEDS-CARD }"
+      LAND_DETAIL="needs ${LAND_DETAIL%% *} card: ${LAND_DETAIL#*: }" ;;
+  esac
+  return 0
+}
+
+classify_open() {
+  local rows="$1" repo num title tab veto="" hold="" card="" label
+  tab=$(printf '\t')
+  while IFS="$tab" read -r repo num title; do
+    [ -n "$repo" ] || continue
+    land_state "$repo" "$num"
+    label="$repo#$num $title"
+    case "$LAND_KIND" in
+      VETO) veto="${veto}${label}  ${LAND_DETAIL}"$'\n' ;;
+      HOLD) hold="${hold}${label}  ${LAND_DETAIL}"$'\n' ;;
+      CARD) card="${card}${label}  ${LAND_DETAIL}"$'\n' ;;
+      ERROR) add_error "$label  ${LAND_DETAIL}" ;;
+    esac
+  done < <(jq -r '.[] | [.repo, (.number | tostring), (.title | gsub("\\s+"; " "))] | join("\t")' <<<"$rows")
+  VETO_LINES="${veto%$'\n'}"; HOLD_LINES="${hold%$'\n'}"; CARD_LINES="${card%$'\n'}"
+}
+
+cmd_daily() {
+  local since merged
+  if [ -z "$SINCE" ]; then
+    since=$(ago_iso 24 h) || die "cannot compute now minus 24h"
+  else
+    since=$(normalise_since "$SINCE") || die "--since takes YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ"
+  fi
+  merged_rows "$since"
+  open_rows
+  merged=$(merged_section "$MERGED_ROWS")
+  classify_open "$OPEN_ROWS"
+  section "Merged since $since:" "$merged"
+  section "Veto window:" "$VETO_LINES"
+  section "Holds:" "$HOLD_LINES"
+  section "Cards waiting:" "$CARD_LINES"
+  section "Errors:" "${ERRORS%$'\n'}"
+  if [ "$SECTIONS" -eq 0 ]; then
+    echo "Nothing merged, in a veto window or on hold since $since."
+  fi
+  [ "$FAILED" -eq 0 ] || exit 2
+}
+
+card_tier() {
+  local repo="$1" num="$2" json
+  json=$(gh api --paginate "repos/$repo/issues/$num/comments" 2>/dev/null) || return 1
+  jq -s -r '(add // [])
+    | [.[] | select((.body // "") | startswith("<!-- intent-card -->"))]
+    | sort_by(.created_at) | last // {} | (.body // "")
+    | (capture("(?m)^Tier: (?<t>[a-z]+)[ \t\r]*$")? // {t: ""}) | .t' <<<"$json" 2>/dev/null
+}
+
+pick_index() {
+  local n="$1"
+  PICK=$(( (RANDOM * 32768 + RANDOM) % n ))
+}
+
+cmd_spotcheck() {
+  local since rows count idx tier row repo num
+  since=$(ago_iso "$DAYS" d) || die "cannot compute now minus ${DAYS}d"
+  merged_rows "$since"
+  rows="$MERGED_ROWS"
+  [ -z "$SEED" ] || RANDOM=$SEED
+  count=$(jq 'length' <<<"$rows")
+  while [ "$count" -gt 0 ]; do
+    pick_index "$count"
+    idx=$PICK
+    row=$(jq -c ".[$idx]" <<<"$rows")
+    repo=$(jq -r '.repo' <<<"$row")
+    num=$(jq -r '.number' <<<"$row")
+    tier=$(card_tier "$repo" "$num") || {
+      add_error "$repo#$num  could not read comments for the intent card"
+      tier="unreadable"
+    }
+    case "$tier" in
+      veto|hold|unreadable) ;;
+      *)
+        jq -r '"Spot-check: \(.url)  \(.title | gsub("\\s+"; " "))  merged \(.mergedAt[:10])\nrevert: gh pr revert \(.number) -R \(.repo)"' <<<"$row"
+        [ -z "$ERRORS" ] || { echo; printf 'Errors:\n%s\n' "${ERRORS%$'\n'}"; }
+        [ "$FAILED" -eq 0 ] || exit 2
+        return 0 ;;
+    esac
+    rows=$(jq -c "del(.[$idx])" <<<"$rows")
+    count=$((count - 1))
+  done
+  echo "No auto-merged PRs in the last $DAYS days."
+  [ -z "$ERRORS" ] || { echo; printf 'Errors:\n%s\n' "${ERRORS%$'\n'}"; }
+  [ "$FAILED" -eq 0 ] || exit 2
+}
+
+main() {
+  parse_args "$@"
+  command -v gh >/dev/null || die "gh not found"
+  command -v jq >/dev/null || die "jq not found"
+  load_repos
+  "cmd_$CMD"
+}
+
+main "$@"

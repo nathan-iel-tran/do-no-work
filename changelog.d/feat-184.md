@@ -1,0 +1,1 @@
+`fleet-digest daily` lists what merged (with `gh pr revert` lines), what is in a veto window with hours left, what waits on a hold yes and which cards are missing; `fleet-digest spotcheck` picks one auto-merged PR a week for the owner to read.

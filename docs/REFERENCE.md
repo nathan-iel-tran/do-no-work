@@ -103,6 +103,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`pr-size`](scripts.md#pr-size) | Count a PR's changed lines against the 500-line code and 1000-line test limits |
 | [`pr-proof`](scripts.md#pr-proof) | Run a test command and print the PR Proof block from its real counts and the head SHA |
 | [`fleet`](scripts.md#fleet) | Open PRs across many repos |
+| [`fleet-digest`](scripts.md#fleet-digest) | Daily digest of merges with reverts, veto hours left and holds, plus a weekly random spot-check |
 | [`callrec`](scripts.md#callrec) | OBS call recording from WSL |
 | [`transcribe`](scripts.md#transcribe) | Local Parakeet transcription |
 | [`pasteimg`](scripts.md#pasteimg) | Windows clipboard image to a WSL path |
