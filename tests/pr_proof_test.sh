@@ -48,6 +48,9 @@ check "run-all table wins over inner lines; skip ignored, covered counts" '[ "$(
 run -- bash -c 'printf "ℹ tests 21\nℹ suites 0\nℹ pass 21\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\n"; printf "ℹ tests 4\nℹ pass 3\nℹ fail 1\nℹ duration_ms 90\n"; exit 1'
 check "node:test blocks are summed across files" '[ "$(printf "%s\n" "$out" | head -n 1)" = "24 ok, 1 FAIL, exit 1, head $SHA" ]'
 
+out="$(LC_ALL=C.UTF-8 "$PP" -C "$GIT" -- printf 'ok %s\n' ℹ 2>/dev/null)"
+check "a non-ASCII argument is shown as bytes, whatever the locale" 'printf "%s\n" "$out" | grep -qF "\$ printf ok\\ %s\\\\n \$'"'"'\\342\\204\\271'"'"'"'
+
 run -- bash -c 'printf "ok 1 - a\nnot ok 2 - b\n# tests 2\n# pass 1\n# fail 1\n# cancelled 0\n"; exit 1'
 check "node:test TAP totals count the failure" '[ "$(printf "%s\n" "$out" | head -n 1)" = "1 ok, 1 FAIL, exit 1, head $SHA" ]'
 

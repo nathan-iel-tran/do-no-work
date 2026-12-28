@@ -120,17 +120,6 @@ jobs:
           changed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
           suites="$(printf '%s\n' "$changed" | scripts/ci-touched-suites.sh)"
           echo "suites=$suites" >> "$GITHUB_OUTPUT"
-      - name: DEBUG awk
-        if: runner.environment == 'github-hosted' && runner.os == 'macOS'
-        run: |
-          echo "LANG=$LANG LC_ALL=$LC_ALL LC_CTYPE=$LC_CTYPE"
-          which -a awk bash sed
-          awk --version || true
-          printf 'ℹ pass 21\nℹ fail 1\n' > "$RUNNER_TEMP/x"
-          od -c "$RUNNER_TEMP/x" | head -3
-          awk '$1 == "ℹ" { print "match", NF }' "$RUNNER_TEMP/x"
-          bin/pr-proof -- bash -c 'printf "ℹ tests 21\nℹ pass 21\nℹ fail 0\n"' || true
-          bash -c 'printf "ℹ pass 3\n"' | od -c | head -3
       - name: Tests
         if: runner.os != 'Linux'
         run: |
