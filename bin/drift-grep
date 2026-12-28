@@ -149,7 +149,7 @@ BEGIN { n = split(dirs, d, " "); for (i = 1; i <= n; i++) dset[d[i]] = 1 }
 inhdr && /^--- / { old = substr($0, 5); sub(/^a\//, "", old); next }
 inhdr && /^\+\+\+ / {
   nw = substr($0, 5)
-  if (nw == "/dev/null") { file = old; emit("path", old, old) } else { file = nw; sub(/^b\//, "", file) }
+  if (nw == "/dev/null") { file = old } else { file = nw; sub(/^b\//, "", file) }
   next
 }
 inhdr && /^@@/ { inhdr = 0; next }
@@ -163,6 +163,7 @@ AWK
 TOPDIRS="$(git ls-tree -d --name-only "$MB" | tr '\n' ' ')"
 git -c core.quotePath=false diff -U0 --no-color --no-renames --no-ext-diff --src-prefix=a/ --dst-prefix=b/ "$MB" -- "${CODE_SPEC[@]}" | awk -v dirs="$TOPDIRS" "$PROG" >"$T/raw"
 git -c core.quotePath=false diff --name-only --no-renames --diff-filter=A "$MB" >"$T/added-files"
+git -c core.quotePath=false diff --name-only --no-renames --diff-filter=D "$MB" -- "${CODE_SPEC[@]}" | awk '{ print "path\t" $0 "\t" $0 "\t" $0 }' >>"$T/raw"
 grep -a '^+' "$T/raw" | cut -f4- >"$T/added" || true
 grep -a -v '^+' "$T/raw" | sort -u >"$T/lits" || true
 

@@ -184,4 +184,33 @@ rc=0
 (cd "$TMP" && "$DG" main >/dev/null 2>"$TMP/err") || rc=$?
 check "outside a repo exits 2" '[ "$rc" = 2 ]'
 
+mkrepo bin
+mkdir -p "$R/assets"
+printf 'PNG\000\001\002' >"$R/assets/logo.png"
+: >"$R/placeholder.sh"
+put README.md 'See assets/logo.png and placeholder.sh.'
+commit_all base
+feature
+git -C "$R" rm -q assets/logo.png placeholder.sh
+commit_all change
+run main
+check "deleted binary file path listed" 'flags "assets/logo.png (removed from assets/logo.png)"'
+check "deleted empty file path listed" 'flags "placeholder.sh (removed from placeholder.sh)"'
+
+mkrepo cap
+put a.sh 'run --gone'
+put docs/x.md 'Use --gone one.
+Use --gone two.
+Use --gone three.
+Use --gone four.
+Use --gone five.
+Use --gone six.'
+commit_all base
+feature
+put a.sh 'run'
+commit_all change
+run main
+check "hits capped at five" '[ "$(printf "%s\n" "$out" | grep -c "^  docs/x.md:")" = 5 ]'
+check "cap line says how many more" 'flags "  ... 1 more"'
+
 exit "$fail"
