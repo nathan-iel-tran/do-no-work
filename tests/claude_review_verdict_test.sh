@@ -278,6 +278,36 @@ ok "the job result is the reason" said 'review job result: failure'
 go t1 "$CLEAN" "$(exec_full t1)" REVIEW_JOB_RESULT=cancelled
 ok "a cancelled review job fails closed" refused
 
+never_reviewed() { ! added REVIEWED && test "$(ledger .outcome.decision)" = needs-human && ! said 'Outcome: REVIEWED'; }
+not_run() { said '**Review did not run: ' && test "$(ledger '.did_not_run | length')" -gt 0; }
+did_run() { ! said 'Review did not run' && test "$(ledger '.did_not_run | length')" = 0; }
+
+go t1 "$(review_with "$(finding important)")" "$(exec_full t1)"
+ok "a real important finding is still a BLOCK-style hold, not did-not-run" refused
+ok "a real finding comment names the finding" said 'important finding(s) in the diff'
+ok "a real finding does not say the review did not run" did_run
+
+go t1 "$CLEAN" "$(exec_full t1)" REVIEW_JOB_RESULT=failure
+ok "a crashed review job says the review did not run" not_run
+ok "the did-not-run comment names the error" said 'Review did not run: review job result: failure'
+ok "a crashed review job is needs-human, never REVIEWED" never_reviewed
+go t1 "$CLEAN" "$(exec_full t1)" REVIEW_JOB_RESULT=cancelled
+ok "a cancelled review job says the review did not run" not_run
+go t1 '' "$(exec_full t1)"
+ok "unreadable review output says the review did not run" not_run
+ok "the unreadable output error is named" said 'Review did not run: review output missing or empty'
+ok "unreadable review output is never REVIEWED" never_reviewed
+go t1 "$CLEAN" "$(exec_full t1)" STRUCTURED_OUTPUT_FILE="$work/absent.json"
+ok "an absent review output file says the review did not run" not_run
+go t1 'not json' "$(exec_full t1)"
+ok "invalid review output says the review did not run" not_run
+go t1 '{"verdict":"PASS","summary":"x"}' "$(exec_full t1)"
+ok "malformed review output says the review did not run" not_run
+ok "malformed review output is never REVIEWED" never_reviewed
+go t1 "$CLEAN" "$(exec_full t1)" REVIEW_JOB_RESULT=failure STUB_REPO_LABELS="needs-human,REVIEWED" STUB_PR_LABELS=REVIEWED
+ok "a did-not-run review never leaves a clean REVIEWED outcome" never_reviewed
+ok "a did-not-run review removes an existing REVIEWED label" removed REVIEWED
+
 go t1 "$CLEAN" "$(exec_full t1)" STUB_HEAD=ffffffffffffffffffffffffffffffffffffffff
 ok "a head that moved is not labelled" bash -c '[ "$1" -eq 1 ] && ! grep -q "pr edit" "$2"' _ "$RC" "$LOG"
 ok "the comment is still posted when the head moved" said 'Outcome:'
