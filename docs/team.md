@@ -12,6 +12,7 @@ A small team of Claude roles that turns labelled GitHub issues into PRs while yo
 - [Set it up](#set-it-up)
 - [Choose the repos](#choose-the-repos)
 - [Day to day](#day-to-day)
+- [Engine recovery](#engine-recovery)
 - [Knowledge](#knowledge)
 - [Verify receipts](#verify-receipts)
 - [Mechanic](#mechanic)
@@ -53,7 +54,7 @@ Agent cards: [`chief`, `chief-answer`, `designer`, `eng`, `librarian`, `miner`, 
 
 The chief's SessionStart hook creates any of these five labels that a repo in scope lacks (once a day per repo, existing labels untouched), so the chief never has to ask you to create one. The colours and descriptions live in `team_label_spec` in `bin/team-lib.sh`; `team-dispatch` uses the same table.
 
-The dispatcher removes `ready` when it claims an issue and never adds it back. To retry a `needs-human` issue, fix the cause, remove `needs-human` and add `ready` again. An issue labelled both `ready` and `question` is not dispatched until `question` is gone.
+The dispatcher removes `ready` when it claims an issue and adds it back only through [engine recovery](#engine-recovery). To retry a `needs-human` issue, fix the cause, remove `needs-human` and add `ready` again. An issue labelled both `ready` and `question` is not dispatched until `question` is gone.
 
 ## Engineer roles
 
@@ -164,6 +165,13 @@ gh repo edit example-owner/app --remove-topic claude-team
 - A run that reaches 60% of the context window (`handoff_ratio`) commits, writes `HANDOFF.md` in the run directory and stops. The next tick resumes it in the same worktree before any new issue.
 - `team-dispatch --gc` removes worktrees of closed issues and merged or closed PRs, through `safe-worktree-remove`.
 - Lessons: every engineer PR ends with `## Lessons`. The librarian files those merged since its last good run (a failed night is picked up the next night, up to 14 days back) and written by a `label_actors` login or a `lesson_authors` login (unset: the engineer App, `<slug>[bot]`, which gains no label authority) into `lessons/`, flags any not verified for `stale_after_days`, commits once and pushes. It never deletes a lesson.
+
+## Engine recovery
+
+- **Requeue.** Each attempt records the engine commit it started under (the one `dnw-apply` last applied). When a run the dispatcher itself failed (`failed`, never an engineer-written `blocked`) sits under `needs-human` and the applied commit has changed since, the next tick removes `needs-human` and adds `ready` once for that commit, at most twice per issue ever. It skips an issue when a `label_actors` login commented after the failure, or when the title or body differs from the text approved at the claim, and needs the dispatcher's own `gh` login to be one of `label_actors`, as a claim accepts `ready` only from them. No applied commit means no requeue.
+- **Done.** An engineer that finds the work already merged writes `{"status":"done","pr":"<url>"}`. The dispatcher checks with `gh`, with no model call, that the PR is merged, in the run's repo, created after the issue and closing this issue, then comments the link, closes the issue and drops `claimed:eng`. Any check that fails ends the run `failed` with the reason. Reopen a wrong close by hand.
+- **Lessons.** `runs/<key>.io/lessons.md` holds the repo's lessons (the chief answer's selection, at most 6000 bytes) inside the run's fence, and the prompt names it as untrusted data.
+- **Cost.** Each `attempts` entry in a run record carries `cost_usd`, `turns` and `duration_ms` from the run log, and one line per attempt goes to `ledger.ndjson` in the state directory, which outlives the record. `daily_budget_usd` stops new claims for the rest of the local day once the day's sum reaches it; `team-status` prints dollars per day. A tick can overshoot by the runs it starts.
 
 ## Knowledge
 

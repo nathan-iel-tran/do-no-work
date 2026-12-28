@@ -958,7 +958,7 @@ split guard "land evals look-alikes outside the land skill" bin/skills/land/eval
 split allow "bin scripts, including a lock-like name" bin/pr-lock.sh bin/ci-wait
 split guard "dnw-apply and credential readers" bin/dnw-apply bin/callrec bin/team-security
 split allow "drive scripts with a lock-like name" drive/src/file-lock.mjs
-split guard "team credential code" bin/team-lib.sh bin/team-authority.sh
+split guard "team credential code" bin/team-lib.sh bin/team-authority.sh bin/team-recovery-lib.sh
 split guard "ruleset, review rollout and pin scripts" bin/repo-bootstrap bin/review-rollout bin/review-pin-bump
 split allow "other bin scripts" bin/team-watch bin/pr-wait-merged bin/team-dispatch bin/team-mechanic claude/commands/x.md
 split build-config "named lockfiles in an installed tree" drive/package-lock.json drive/yarn.lock
@@ -1023,6 +1023,10 @@ for g in claude/hooks/push-guard.py claude/hooks/worktree-guard.sh claude/hooks/
   code "guard $g: owner merge" 4
   has "guard $g named" "guard path $g"
 done
+pr_files bin/team-recovery-lib.sh
+run check o/r 7
+code "bin/team-recovery-lib.sh: owner merge" 4
+has "bin/team-recovery-lib.sh named" "guard path bin/team-recovery-lib.sh"
 pr_files bin/team-app-token
 run check o/r 7
 code "token handling: owner merge" 4

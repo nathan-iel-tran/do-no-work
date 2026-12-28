@@ -15,6 +15,7 @@
   ],
   "lesson_authors": null,
   "concurrency": 1,
+  "daily_budget_usd": 0,
   "scheduler": "auto",
   "dispatch_every_minutes": 10,
   "librarian_at": "02:30",

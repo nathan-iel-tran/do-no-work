@@ -271,6 +271,27 @@ print_chief() {
   [ -z "$line" ] || printf '%s\n' "$line"
 }
 
+cost_budget() {
+  local cap
+  [ -f "$(_team_config_dir)/config.json" ] || return 0
+  team_config_load || return 0
+  cap="$(team_cfg .daily_budget_usd)" || return 0
+  jq -nr --argjson c "$cap" 'if $c > 0 then "  budget $\($c)/day" else "" end'
+}
+
+print_cost() {
+  local line
+  [ -f "$STATE/ledger.ndjson" ] || return 0
+  line="$(jq -rs '[.[] | select(type == "object")] | group_by(.day) | map({day: .[0].day, cost: (map(.cost_usd // 0) | add)})
+      | sort_by(.day) | reverse | .[0:7] | map("\(.day) $\(.cost * 100 | round / 100 | tostring | if test("\\.[0-9]$") then . + "0" elif test("\\.") then . else . + ".00" end)")
+      | if length > 0 then "cost  " + join("  ") else empty end' "$STATE/ledger.ndjson")" || {
+    echo "team-status: unreadable ledger $STATE/ledger.ndjson" >&2
+    BAD=1
+    return
+  }
+  [ -z "$line" ] || printf '%s%s\n' "$line" "$(cost_budget)"
+}
+
 print_librarian() {
   local file last="" line
   for file in "$STATE"/librarian/*.json; do
@@ -441,7 +462,7 @@ main() {
   collect_records
   selected="$(jq -sc --argjson showall "$([ "$ALL" -eq 1 ] && echo true || echo false)" "$SELECT_PROGRAM" <<<"$RECORDS")" || exit 1
   print_runs "$selected" || exit 1
-  [ "$JSON" -eq 1 ] || { print_questions; print_chief; print_denials; print_librarian; print_miner; print_security; print_scope; }
+  [ "$JSON" -eq 1 ] || { print_questions; print_chief; print_denials; print_cost; print_librarian; print_miner; print_security; print_scope; }
   [ "$COVERAGE" -eq 0 ] || print_coverage
   exit "$BAD"
 }

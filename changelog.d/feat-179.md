@@ -1,0 +1,1 @@
+Failed runs are relabelled `ready` once when the engine changes, an engineer can end a run `done` for an already merged PR, runs get the repo lessons, and each attempt records its cost with an optional `daily_budget_usd` cap.

@@ -7,7 +7,7 @@ _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"lesson_authors":null,"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","miner_at":"03:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"eng_sandbox_domains":[],"eng_sandbox_allow_read":[],"eng_app_id_command":"cat \"$HOME/.config/do-no-work/engineer-app/app-id\"","eng_app_key_command":"cat \"$HOME/.config/do-no-work/engineer-app/private-key.pem\"","memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"team_identity":null,"eng_git_identity":null,"allow_topic":"","chief_answers":true,"reap_on_exit":false,"chief_answer_seconds":300,"librarian_timeout_seconds":1800,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"lesson_authors":null,"concurrency":1,"daily_budget_usd":0,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","miner_at":"03:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"eng_sandbox_domains":[],"eng_sandbox_allow_read":[],"eng_app_id_command":"cat \"$HOME/.config/do-no-work/engineer-app/app-id\"","eng_app_key_command":"cat \"$HOME/.config/do-no-work/engineer-app/private-key.pem\"","memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"team_identity":null,"eng_git_identity":null,"allow_topic":"","chief_answers":true,"reap_on_exit":false,"chief_answer_seconds":300,"librarian_timeout_seconds":1800,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -58,6 +58,7 @@ def security_problems:
     bad("deny_repos"; globs; "must be an array of owner/repo or owner/* entries"),
     bad("engine_repo"; type == "string" and test(repore); "must be a string of the form owner/repo"),
     bad("concurrency"; posint; "must be an integer of at least 1"),
+    bad("daily_budget_usd"; type == "number" and . >= 0; "must be a number of at least 0 (0 means no cap)"),
     bad("dispatch_every_minutes"; posint; "must be an integer of at least 1"),
     bad("context_window_tokens"; posint; "must be an integer of at least 1"),
     bad("max_run_minutes"; posint; "must be an integer of at least 1"),

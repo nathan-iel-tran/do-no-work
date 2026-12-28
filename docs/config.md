@@ -253,6 +253,7 @@ Settings for the [software team](team.md). Lives in your private config director
 | `label_actors` | required | Logins whose `ready` label is trusted, and whose merged PRs the librarian learns from |
 | `lesson_authors` | unset | Logins, besides `label_actors`, whose merged PRs the librarian learns from. A non-empty array without whitespace in each entry; write each login exactly as `gh search prs --json author` reports it, so an App is `<slug>[bot]` and an `app/<slug>` entry is rejected. Unset: the librarian adds `<slug>[bot]` of the engineer App (`eng_app_id_command` and `eng_app_key_command`); if that lookup fails it logs why and uses `label_actors` alone. Grants no `ready`, role or answer authority |
 | `concurrency` | `1` | Engineer runs at once |
+| `daily_budget_usd` | `0` | A cost cap. When the day's summed run cost in `ledger.ndjson` reaches it, a tick claims no new issue and logs why; runs in flight and handoff resumes continue. `0` is no cap. A change to it is an owner decision; see [Engine recovery](team.md#engine-recovery) |
 | `scheduler` | `auto` | `auto`, `systemd`, `launchd` or `cron` |
 | `dispatch_every_minutes` | `10` | Dispatch timer interval |
 | `librarian_at` | `02:30` | Librarian time, local `HH:MM` |
