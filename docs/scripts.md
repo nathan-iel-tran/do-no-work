@@ -298,6 +298,33 @@ Test: `tests/ci_wait_test.sh`.
 
 </details>
 
+### `pr-wait-settled`
+
+Waits with no model in it until every check on every named PR has settled, and prints one line per PR.
+
+| When it runs | The investigator or the main session runs it after builders hand back `CI: pending` |
+|---|---|
+| **Disable** | Don't call it |
+| **Source** | [`bin/pr-wait-settled`](../bin/pr-wait-settled) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `pr-wait-settled owner/repo 42 43` prints nothing while it polls, then one line per PR: `42 <full head sha> green`, `red: <check> (run <id>)`, `pending: <n>` on timeout, or `none reported`.
+- A PR with a red check is settled at once, so the fix run can start while other checks still run. Exit 0 when every PR is green, 1 when any is red, pending or has no checks, 2 on bad usage, a missing `gh` or `jq`, or a failed fetch (gh's own error is shown).
+- Runs `gh` with `AI_AGENT` and `CLAUDECODE` removed, so gh's wait hint block never reaches the caller.
+- A foreground Bash call is capped at 10 minutes: run it with `run_in_background`, or in the foreground with `PR_WAIT_SETTLED_TIMEOUT=270` and a Bash timeout of 300000 (a subagent's prompt cache expires after 5 minutes), calling it again on `pending`.
+
+| Env | Default |
+|---|---|
+| `PR_WAIT_SETTLED_TIMEOUT` | 1200 s |
+| `PR_WAIT_SETTLED_INTERVAL` | 15 s |
+| `PR_WAIT_SETTLED_EMPTY_GRACE` | 60 s of waiting for checks to appear |
+
+Test: `tests/pr_wait_settled_test.sh`.
+
+</details>
+
 ### `pr-wait-merged`
 
 Waits until a PR is merged. With a merge queue, `gh pr merge` only enqueues the PR.
