@@ -37,6 +37,7 @@ guard_log_test.sh 0
 help_flags_test.sh 0
 hooks_test.sh 0
 install_test.sh 4
+isolation_suites_eintr_test.sh 3
 label_noise_workflow_test.sh 1
 overlay_safety_test.sh 0
 overlay_test.sh 8

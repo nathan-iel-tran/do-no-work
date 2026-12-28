@@ -79,6 +79,7 @@ check "memory_index defaults to empty" eq "$(team_cfg .memory_index)" ""
 check "allow_topic defaults to empty" eq "$(team_cfg .allow_topic)" ""
 check "reindex_command defaults to empty" eq "$(team_cfg .reindex_command)" ""
 check "chief_answers defaults to true" eq "$(team_cfg .chief_answers)" true
+check "reap_on_exit defaults to false" eq "$(team_cfg .reap_on_exit)" false
 check "chief_answer_seconds defaults to 300" eq "$(team_cfg .chief_answer_seconds)" 300
 check "librarian_timeout_seconds defaults to 1800" eq "$(team_cfg .librarian_timeout_seconds)" 1800
 check "given value kept" eq "$(team_cfg '.owners[0]')" o
@@ -235,6 +236,7 @@ reject "allow_topic with a slash" "$(patch '.allow_topic = "o/claude"')" allow_t
 reject "chief_answers string" "$(patch '.chief_answers = "yes"')" chief_answers
 reject "chief_answers number" "$(patch '.chief_answers = 1')" chief_answers
 reject "chief_answers null" "$(patch '.chief_answers = null')" chief_answers
+reject "reap_on_exit string" "$(patch '.reap_on_exit = "yes"')" reap_on_exit
 reject "chief_answer_seconds zero" "$(patch '.chief_answer_seconds = 0')" chief_answer_seconds
 reject "chief_answer_seconds fraction" "$(patch '.chief_answer_seconds = 1.5')" chief_answer_seconds
 reject "chief_answer_seconds string" "$(patch '.chief_answer_seconds = "300"')" chief_answer_seconds

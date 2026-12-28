@@ -394,6 +394,30 @@ Lists open PRs across many repos with checks, `REVIEWED` and merge state.
 
 </details>
 
+### `fleet-digest`
+
+Prints the owner's daily merge digest and weekly spot-check across many repos; read-only, stdout is the whole message.
+
+| When it runs | A scheduled runner or you, once a day (`daily`) and once a week (`spotcheck`) |
+|---|---|
+| **Disable** | Don't call it |
+| **Source** | [`bin/fleet-digest`](../bin/fleet-digest) |
+
+<details>
+<summary>Details and examples</summary>
+
+| Subcommand | Does |
+|---|---|
+| `daily [--since <ISO-8601>]` | `Merged since` (default 24 h ago): one line per merged PR with `revert: gh pr revert N -R owner/repo`; `Veto window:` PRs with the hours left and ready time; `Holds:` PRs waiting on your yes; `Cards waiting:` PRs missing an intent card; `Errors:`. Empty sections are omitted; with nothing at all it prints `Nothing merged, in a veto window or on hold since <since>.` |
+| `spotcheck [--days 7] [--seed N]` | One random merged PR from the last N days with its revert line, skipping PRs whose current intent card says Tier veto or hold. `--seed` makes the pick repeatable. With none: `No auto-merged PRs in the last N days.` |
+
+- Reads each open non-draft PR through `land.sh check` (`LAND_SH`, default `~/.claude/skills/land/land.sh`, with `LAND_UNKNOWN_TRIES=1`) and uses only its last line and the `veto: ready at` line.
+- A `land.sh` exit of 2 for one PR goes under `Errors:` and the run continues. A failing `gh pr list` also goes under `Errors:` and the exit code is 2.
+- Repo list: `--repos owner/a,owner/b`, else `FLEET_FILE` (default `~/.config/do-no-work/fleet.txt`), as for `fleet`.
+- Test: `tests/fleet_digest_test.sh`.
+
+</details>
+
 ### `callrec`
 
 Starts and stops an OBS recording from WSL, then transcribes it.
