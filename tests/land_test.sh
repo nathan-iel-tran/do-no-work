@@ -922,7 +922,7 @@ split guard "land evals look-alikes outside the land skill" bin/skills/land/eval
 split allow "bin scripts, including a lock-like name" bin/pr-lock.sh bin/ci-wait
 split guard "dnw-apply, team-mechanic and credential readers" bin/dnw-apply bin/team-mechanic bin/callrec bin/team-security
 split other "drive scripts with a lock-like name" drive/src/file-lock.mjs
-split guard "team credential code" bin/team-lib.sh bin/team-authority.sh bin/team-dispatch
+split guard "team credential code" bin/team-lib.sh bin/team-authority.sh bin/team-dispatch bin/team-recovery-lib.sh
 split guard "ruleset, review rollout and pin scripts" bin/repo-bootstrap bin/review-rollout bin/review-pin-bump
 split allow "other bin scripts" bin/team-watch bin/pr-wait-merged
 split build-config "named lockfiles in an installed tree" drive/package-lock.json drive/yarn.lock
@@ -972,6 +972,10 @@ has "bin/team-lib.sh named" "guard path bin/team-lib.sh"
 pr_files bin/team-dispatch
 run check o/r 7
 code "bin/team-dispatch: owner merge" 4
+pr_files bin/team-recovery-lib.sh
+run check o/r 7
+code "bin/team-recovery-lib.sh: owner merge" 4
+has "bin/team-recovery-lib.sh named" "guard path bin/team-recovery-lib.sh"
 pr_files bin/team-app-token
 run check o/r 7
 code "token handling: owner merge" 4

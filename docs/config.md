@@ -252,6 +252,7 @@ Settings for the [software team](team.md). Lives in your private config director
 | `engine_repo` | required | This repo's fork or clone; never dispatched. The private config repo is also never dispatched |
 | `label_actors` | required | Logins whose `ready` label is trusted, and whose merged PRs the librarian learns from |
 | `concurrency` | `1` | Engineer runs at once |
+| `daily_budget_usd` | `0` | A cost cap. When the day's summed run cost in `ledger.ndjson` reaches it, a tick claims no new issue and logs why; runs in flight and handoff resumes continue. `0` is no cap. A change to it is an owner decision; see [Engine recovery](team.md#engine-recovery) |
 | `scheduler` | `auto` | `auto`, `systemd`, `launchd` or `cron` |
 | `dispatch_every_minutes` | `10` | Dispatch timer interval |
 | `librarian_at` | `02:30` | Librarian time, local `HH:MM` |

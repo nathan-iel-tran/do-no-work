@@ -37,6 +37,8 @@ done
 f="$AGENTS/eng.md"
 check "eng: memory: user" "[ \"\$(fm_get '$f' memory)\" = user ]"
 check "eng: tools are the default allowlist's tools" "[ \"\$(tool_names '$f')\" = 'Bash Edit Glob Grep Read Write' ]"
+check "eng: names the done result" "mentions '$f' '\"status\":\"done\"'"
+check "eng: names the lessons file" "mentions '$f' 'lessons.md'"
 check "eng: names the fenced issue file" "mentions '$f' 'issue.md'"
 check "eng: issue text is untrusted data" "mentions '$f' 'untrusted'"
 check "eng: checks the fence token from the prompt" "mentions_re '$f' 'fence[^.]*token|token[^.]*fence'"

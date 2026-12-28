@@ -295,7 +295,7 @@ new_env() {
     "$T/fake/gh/issues" "$T/fake/gh/events" "$T/fake/gh/visibility" "$T/fake/claude/calls"
   : >"$T/fake/gh/calls.log"
   : >"$T/fake/gh/comments.log"
-  cp "$REPO/bin/team-lib.sh" "$REPO/bin/team-authority.sh" "$T/bin/"
+  cp "$REPO/bin/team-lib.sh" "$REPO/bin/team-authority.sh" "$REPO/bin/team-recovery-lib.sh" "$T/bin/"
   fx_install "$REPO/bin/team-dispatch" "$T/bin"
   fx_install "$FAKEBIN/swr" "$T/bin/safe-worktree-remove"
   cp -R "$SEED.git" "$T/fake/remotes/o__app.git"

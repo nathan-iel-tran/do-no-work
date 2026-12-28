@@ -94,6 +94,10 @@ team_librarian_test.sh 0
 team_mechanic_test.sh 0
 team_miner_test.sh 62
 team_proof_gate_test.sh 49
+team_recovery_done_test.sh 19
+team_recovery_ledger_test.sh 22
+team_recovery_lessons_test.sh 10
+team_recovery_requeue_test.sh 49
 team_roles_test.sh 37
 team_schedule_next_test.sh 4
 team_schedule_test.sh 4

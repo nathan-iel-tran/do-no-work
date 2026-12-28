@@ -24,7 +24,7 @@ GUARD=$(words 'claude/hooks/* claude/rules.d/* claude/commands/* githooks/* git-
   *-gate* *_gate* *review-pass* *review-policy* *claude-review* *pr-size*
   github/workflows/*gate* github/workflows/*review* github/workflows/*merge* github/workflows/*queue*
   github/workflows/*fork* github/workflows/*required* github/workflows/*approv*
-  bin/team-lib.sh bin/team-authority.sh bin/team-dispatch bin/repo-bootstrap bin/review-* bin/team-mechanic bin/dnw-apply bin/callrec bin/team-security
+  bin/team-lib.sh bin/team-authority.sh bin/team-dispatch bin/team-recovery-lib.sh bin/repo-bootstrap bin/review-* bin/team-mechanic bin/dnw-apply bin/callrec bin/team-security
   codeowners github/rulesets/* github/settings.yml *gitleaks* *sandbox*')
 LAND_SELF='skills/land/*'
 LAND_EVALS='claude/skills/land/evals/*'
