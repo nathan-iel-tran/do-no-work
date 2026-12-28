@@ -46,13 +46,23 @@ for tool in team-status team-schedule; do
   check "$tool run directly" runs_help "$ENGINE/$tool"
 done
 
-L="$TMP/orphan"
-mkdir -p "$L/real" "$L/link"
-cp "$ENGINE/team-status" "$L/real/"
-ln -s "$L/real/team-status" "$L/link/team-status"
-out="$("$L/link/team-status" --help 2>&1)"
-rc=$?
-check "a missing lib fails loudly with the path tried" bash -c '[ "$1" -ne 0 ] && case "$2" in *"/real/team-lib.sh"*) true ;; *) false ;; esac' _ "$rc" "$out"
+for tool in team-status team-schedule; do
+  L="$TMP/overlay-$tool"
+  mkdir -p "$L/ov" "$L/bin"
+  cp "$ENGINE/$tool" "$L/ov/"
+  ln -s "$L/ov/$tool" "$L/bin/$tool"
+  ln -s "$ENGINE/team-lib.sh" "$L/bin/team-lib.sh"
+  check "$tool overlay link finds the lib beside the link" runs_help "$L/bin/$tool"
+
+  L="$TMP/orphan-$tool"
+  mkdir -p "$L/real" "$L/link"
+  cp "$ENGINE/$tool" "$L/real/"
+  ln -s "$L/real/$tool" "$L/link/$tool"
+  out="$("$L/link/$tool" --help 2>&1)"
+  rc=$?
+  check "$tool missing lib fails loudly naming the target directory" bash -c '[ "$1" -ne 0 ] && case "$2" in *"/real/team-lib.sh"*) true ;; *) false ;; esac' _ "$rc" "$out"
+  check "$tool missing lib fails loudly naming the link directory" bash -c 'case "$1" in *"/link/team-lib.sh"*) true ;; *) false ;; esac' _ "$out"
+done
 
 echo "$pass ok, $fail FAIL"
 [ "$fail" -eq 0 ]

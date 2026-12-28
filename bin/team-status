@@ -32,11 +32,19 @@ while [ -L "$_src" ]; do
     *) _src="$(dirname "$_src")/$_link" ;;
   esac
 done
-_lib="$(cd -P "$(dirname "$_src")" && pwd)/team-lib.sh"
-[ -r "$_lib" ] || { echo "team-status: missing $_lib" >&2; exit 1; }
+_dir="$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_real="$(CDPATH= cd -P "$(dirname "$_src")" && pwd)"
+if [ -r "$_dir/team-lib.sh" ]; then
+  _lib="$_dir/team-lib.sh"
+elif [ -r "$_real/team-lib.sh" ]; then
+  _lib="$_real/team-lib.sh"
+else
+  echo "team-status: missing team-lib.sh, tried $_dir/team-lib.sh and $_real/team-lib.sh" >&2
+  exit 1
+fi
 # shellcheck source=bin/team-lib.sh
 . "$_lib"
-unset _src _link _lib
+unset _src _link _lib _dir _real
 
 JSON=0
 ALL=0
