@@ -983,6 +983,91 @@ run_lib
 check "only strangers: a no-lessons night" jqt '.status == "no-lessons" and .prs == 0' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
 check "only strangers: the agent is not run" eq "$(claude_calls)" 0
 
+echo "-- authors: lesson_authors and the engineer App"
+openssl genrsa -out "$TMP/app.pem" 2048 2>/dev/null
+stub_install "$TMP/bin" curl <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >>"$FAKE_DIR/curl.log"
+for a in "$@"; do url="$a"; done
+case "$url" in
+  https://api.github.com/app) printf '{"slug":"eng-bot"}\n200' ;;
+  *) printf '{"message":"unexpected"}\n404' ;;
+esac
+EOF
+actor_absent() { bash -c '. "$1/bin/team-lib.sh"; team_config_load && team_cfg ".label_actors | map(ascii_downcase) | index(\"$2\") == null" | grep -qx true' _ "$REPO" "$1"; }
+APP_PATCH='. + {eng_app_id_command: "echo 12345", eng_app_key_command: ("cat " + $tmp + "/app.pem")}'
+add_bot_prs() {
+  add_pr o/app 1 "Bot PR" $'## Lessons\n- BOT-APP-LESSON\n' 'eng-bot[bot]'
+  add_pr o/app 2 "Other bot PR" $'## Lessons\n- OTHER-APP-LESSON\n' 'other-bot[bot]'
+  add_pr o/app 3 "Stranger PR" $'## Lessons\n- STRANGER-LESSON\n' mallory
+}
+new_world "$APP_PATCH"
+add_bot_prs
+run_lib
+check "app: exit 0" eq "$RC" 0
+check "app: the engineer App's lessons are collected without label_actors" file_has "$FAKE_DIR/agent-input.md" "BOT-APP-LESSON"
+check "app: another App is skipped" file_lacks "$FAKE_DIR/agent-input.md" "OTHER-APP-LESSON"
+check "app: a stranger is skipped" file_lacks "$FAKE_DIR/agent-input.md" "STRANGER-LESSON"
+check "app: the log names the skipped App" has "$ERR" "author other-bot[bot] is not in label_actors or lesson_authors"
+check "app: the record counts one PR" jqt '.prs == 1' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+check "app: the dispatcher actor list excludes the bot" actor_absent 'eng-bot[bot]'
+new_world '. + {lesson_authors: ["Trusted-Bot"]} | '"$APP_PATCH"
+add_pr o/app 1 "Bot PR" $'## Lessons\n- BOT-APP-LESSON\n' 'eng-bot[bot]'
+add_pr o/app 2 "Trusted PR" $'## Lessons\n- TRUSTED-LESSON\n' trusted-bot
+add_pr o/app 3 "Owner PR" $'## Lessons\n- OWNER-LESSON\n' o
+run_lib
+check "explicit: exit 0" eq "$RC" 0
+check "explicit: a listed author is collected, ignoring case" file_has "$FAKE_DIR/agent-input.md" "TRUSTED-LESSON"
+check "explicit: label_actors still count" file_has "$FAKE_DIR/agent-input.md" "OWNER-LESSON"
+check "explicit: the engineer App is not derived" file_lacks "$FAKE_DIR/agent-input.md" "BOT-APP-LESSON"
+check "explicit: the dispatcher actor list excludes the listed author" actor_absent trusted-bot
+check "explicit: the App is never looked up" missing "$FAKE_DIR/curl.log"
+new_world
+add_bot_prs
+run_lib
+check "no App configured: exit 0" eq "$RC" 0
+check "no App configured: only label_actors count" jqt '.prs == 0' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+check "no App configured: the log says why" has "$ERR" "engineer App slug"
+stub_install "$TMP/bin" curl <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >>"$FAKE_DIR/curl.log"
+printf '{"message":"Bad credentials"}\n401'
+EOF
+new_world "$APP_PATCH"
+add_bot_prs
+run_lib
+check "App 401: exit 0" eq "$RC" 0
+check "App 401: the lookup was made" file_has "$FAKE_DIR/curl.log" "https://api.github.com/app"
+check "App 401: the log says why" has "$ERR" "engineer App slug unavailable"
+check "App 401: nothing from the App is collected" jqt '.prs == 0' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+new_world "$APP_PATCH"
+add_pr o/app 1 "Owner PR" $'## Lessons\n- OWNER-LESSON\n' o
+add_pr o/app 2 "Bot PR" $'## Lessons\n- BOT-APP-LESSON\n' 'eng-bot[bot]'
+run_lib
+check "App 401: label_actors lessons are still collected" file_has "$FAKE_DIR/agent-input.md" "OWNER-LESSON"
+check "App 401: the App's lessons are not" file_lacks "$FAKE_DIR/agent-input.md" "BOT-APP-LESSON"
+stub_install "$TMP/bin" curl <<'EOF'
+#!/bin/bash
+printf '{"slug":"Bad Slug"}\n200'
+EOF
+new_world "$APP_PATCH"
+add_bot_prs
+run_lib
+check "App bad slug: exit 0" eq "$RC" 0
+check "App bad slug: the log says why" has "$ERR" "the App has no usable slug"
+check "App bad slug: nothing from the App is collected" jqt '.prs == 0' "$TEAM_STATE_DIR/librarian/2026-12-16.json"
+new_world '. + {lesson_authors: ["app/eng-bot"]}'
+run_lib
+check "app/ lesson_authors entry exits 2" eq "$RC" 2
+check "app/ lesson_authors entry names the <slug>[bot] form" has "$ERR" "lesson_authors must not hold app/<slug>"
+for bad in '"app/eng-bot"' '[]' '["has space"]' '[1]' '{}'; do
+  new_world ". + {lesson_authors: $bad}"
+  run_lib
+  check "malformed lesson_authors $bad exits 2" eq "$RC" 2
+  check "malformed lesson_authors $bad is named" has "$ERR" "lesson_authors must be a non-empty array of strings without whitespace"
+  check "malformed lesson_authors $bad never calls claude" eq "$(claude_calls)" 0
+done
+
 echo "-- agent timeout"
 new_world '. + {librarian_timeout_seconds: 1}'
 set_wm 2026-12-14T15:30:00Z

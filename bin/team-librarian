@@ -1,6 +1,6 @@
 #!/bin/bash
 # Nightly librarian: collect the `## Lessons` sections of PRs merged since the last successful run (an
-# exact UTC window from a watermark, at most 14 days) in allowed repos, authored by label_actors, and
+# exact UTC window from a watermark, at most 14 days) in allowed repos, authored by label_actors or lesson_authors, and
 # have the librarian agent file them under lessons/ in the private team config repo.
 # Every night, with or without lessons, a shell pass flags lessons whose last_verified is older than
 # stale_after_days with `stale: true`. One commit, then pull --rebase and a plain push.
@@ -134,7 +134,7 @@ Usage: team-librarian [--dry-run] [--date YYYY-MM-DD]
 
 Collects the "## Lessons" sections of PRs merged since the last successful run (the UTC time in
 $TEAM_STATE_DIR/librarian/watermark minus an hour, at most 14 days back) in allowed repos, when the PR
-author is in label_actors, runs the librarian agent in $TEAM_CONFIG_DIR to file them under lessons/,
+author is in label_actors or lesson_authors, runs the librarian agent in $TEAM_CONFIG_DIR to file them under lessons/,
 flags lessons not verified for stale_after_days with "stale: true" (every night, lessons or not),
 commits once, pulls with rebase and pushes. The watermark moves once the lessons are pushed or there
 was nothing to push; a failed night leaves it, so the next run covers the gap, and a failed agent run
@@ -396,8 +396,8 @@ add_pr_lessons() {
   meaningful_section "$SCRATCH/section.md" || return 0
   url="$(jq -r '.url' <<<"$pr")" || fail "cannot read a PR url from gh"
   if ! author_allowed "$pr"; then
-    login="$(jq -r '(.author.login // "none") | tostring | gsub("[^A-Za-z0-9_\\[\\]-]"; "?")' <<<"$pr")" || fail "cannot read a PR author from gh"
-    note "librarian: skipped $url: author $login is not in label_actors"
+    login="$(jq -r '(.author.login // "none") | tostring | gsub("[^A-Za-z0-9_/\\[\\]-]"; "?")' <<<"$pr")" || fail "cannot read a PR author from gh"
+    note "librarian: skipped $url: author $login is not in label_actors or lesson_authors"
     return 0
   fi
   title="$(jq -r '.title // ""' <<<"$pr" | tr '\r\n' '  ')" || fail "cannot read a PR title from gh"
@@ -410,10 +410,36 @@ add_pr_lessons() {
   N_PRS=$((N_PRS + 1))
 }
 
+app_command() {
+  local out
+  out="$(team_bounded 30 bash -c 'exec 2>/dev/null; eval "$1"' team-librarian-app "$(team_cfg ".$1")")" || return 1
+  printf '%s' "$out"
+}
+
+derive_app_author() {
+  local id key
+  id="$(app_command eng_app_id_command)" || { note "librarian: engineer App slug unavailable: eng_app_id_command failed"; return 0; }
+  id="${id//[[:space:]]/}"
+  key="$(app_command eng_app_key_command)" || { note "librarian: engineer App slug unavailable: eng_app_key_command failed"; return 0; }
+  case "$id" in '' | *[!A-Za-z0-9]*) note "librarian: engineer App slug unavailable: eng_app_id_command did not print an App ID"; return 0 ;; esac
+  team_app_slug "$id" "$key" "$SCRATCH" || { note "librarian: engineer App slug unavailable: $TEAM_APP_WHY"; return 0; }
+  ACTORS="$(jq -c --arg a "${TEAM_APP_SLUG}[bot]" '. + [$a]' <<<"$ACTORS")" || fail "cannot add the engineer App to the authors"
+}
+
+resolve_authors() {
+  local extra
+  ACTORS="$(team_cfg '.label_actors | map(ascii_downcase)')" || fail "cannot read label_actors from config"
+  if extra="$(team_cfg '.lesson_authors | map(ascii_downcase)' 2>/dev/null)"; then
+    ACTORS="$(jq -c --argjson e "$extra" '. + $e' <<<"$ACTORS")" || fail "cannot merge lesson_authors"
+    return 0
+  fi
+  derive_app_author
+}
+
 collect_lessons() {
   local owners owner pr
   team_scope_resolve || fail "the allow_topic scope could not be resolved, so no PR is collected"
-  ACTORS="$(team_cfg '.label_actors | map(ascii_downcase)')" || fail "cannot read label_actors from config"
+  resolve_authors
   : >"$SCRATCH/prs.ndjson"
   : >"$SCRATCH/input.txt"
   : >"$SCRATCH/prs.txt"

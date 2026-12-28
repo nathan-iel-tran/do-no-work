@@ -7,7 +7,7 @@ _TEAM_SCOPE_LIMIT=1000
 
 _TEAM_CFG_REQUIRED='["owners","allow_repos","label_actors","engine_repo"]'
 
-_TEAM_CFG_DEFAULTS='{"deny_repos":[],"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","miner_at":"03:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"eng_sandbox_domains":[],"eng_sandbox_allow_read":[],"eng_app_id_command":"cat \"$HOME/.config/do-no-work/engineer-app/app-id\"","eng_app_key_command":"cat \"$HOME/.config/do-no-work/engineer-app/private-key.pem\"","memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"team_identity":null,"eng_git_identity":null,"allow_topic":"","chief_answers":true,"reap_on_exit":false,"chief_answer_seconds":300,"librarian_timeout_seconds":1800,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
+_TEAM_CFG_DEFAULTS='{"deny_repos":[],"lesson_authors":null,"concurrency":1,"scheduler":"auto","dispatch_every_minutes":10,"librarian_at":"02:30","miner_at":"03:30","context_window_tokens":200000,"handoff_ratio":0.6,"max_run_minutes":90,"eng_allowed_tools":[],"eng_env":[],"allow_unsandboxed_checks":false,"eng_sandbox_domains":[],"eng_sandbox_allow_read":[],"eng_app_id_command":"cat \"$HOME/.config/do-no-work/engineer-app/app-id\"","eng_app_key_command":"cat \"$HOME/.config/do-no-work/engineer-app/private-key.pem\"","memory_index":"","daily_log":"","reindex_command":"","stale_after_days":90,"team_identity":null,"eng_git_identity":null,"allow_topic":"","chief_answers":true,"reap_on_exit":false,"chief_answer_seconds":300,"librarian_timeout_seconds":1800,"roles":{},"knowledge":{"read_paths":[],"write_paths":[],"staging_file":"","search_mcp":"","after_write":""},"security":{"report_dir":"security","semgrep_rules":"","history_commits":200,"scan_timeout_seconds":300,"model_timeout_seconds":900}}'
 
 _TEAM_CFG_CHECKS='
 def strs: type == "array" and all(.[]; type == "string");
@@ -52,6 +52,8 @@ def security_problems:
     ($required[] as $k | select(has($k) | not) | "\($k) is required"),
     bad("owners"; names; "must be a non-empty array of strings without whitespace"),
     bad("label_actors"; names; "must be a non-empty array of strings without whitespace"),
+    (select(.lesson_authors != null) | bad("lesson_authors"; names; "must be a non-empty array of strings without whitespace")),
+    (select(.lesson_authors != null and (.lesson_authors | names)) | bad("lesson_authors"; all(.[]; test("^app/"; "i") | not); "must not hold app/<slug>: gh search reports an App as <slug>[bot]")),
     bad("allow_repos"; globs and length > 0; "must be a non-empty array of owner/repo or owner/* entries"),
     bad("deny_repos"; globs; "must be an array of owner/repo or owner/* entries"),
     bad("engine_repo"; type == "string" and test(repore); "must be a string of the form owner/repo"),
@@ -1617,6 +1619,20 @@ team_app_token() {
   rm -f "$4/jwt-input"
   TEAM_APP_JWT="" TEAM_APP_BODY=""
   return "$rc"
+}
+
+team_app_slug() {
+  local id="$1" key="$2" dir="$3" rc=0
+  TEAM_APP_SLUG="" TEAM_APP_WHY=""
+  command -v openssl >/dev/null 2>&1 || { TEAM_APP_WHY="openssl is not installed"; return 1; }
+  command -v curl >/dev/null 2>&1 || { TEAM_APP_WHY="curl is not installed"; return 1; }
+  team_app_jwt "$id" "$key" "$dir" || { TEAM_APP_WHY="cannot sign the App JWT with the key eng_app_key_command printed"; rm -f "$dir/jwt-input"; return 1; }
+  rm -f "$dir/jwt-input"
+  _team_app_call "$TEAM_APP_JWT" "https://api.github.com/app" || rc=1
+  TEAM_APP_JWT=""
+  [ "$rc" -eq 0 ] || return 1
+  _team_app_answered "the App lookup" 200 || return 1
+  TEAM_APP_SLUG="$(printf '%s' "$TEAM_APP_BODY" | jq -er '.slug | select(type == "string" and test("^[a-z0-9-]+$"))' 2>/dev/null)" || { TEAM_APP_WHY="the App has no usable slug"; return 1; }
 }
 
 team_label_names() {
