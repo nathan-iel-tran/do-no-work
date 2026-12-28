@@ -66,6 +66,24 @@ The implementer SHALL hand back once, at the push, with exactly these lines: `PR
 - **WHEN** a later push changes the Proof counts or anything else the PR body states
 - **THEN** the implementer runs `pr-proof` on the local head, runs `gh pr edit` with `--body-file`, then pushes
 
+### Requirement: No nesting available
+When the Agent tool is missing or the spawn is refused, the implementer SHALL NOT push. It SHALL hand back `needs review` instead of the report, with `Worktree`, `Base`, `Head` (local, not pushed), `Diff` (the full diff file), `Tests` and `Task` (the change id or brief), and from round 2 also `Last reviewed` (the head the parent's reviewer last read), `Delta` (the diff file since that head) and `Findings` (each earlier finding, fixed with its commit or disputed with `file:line`). The parent SHALL run the reviewer on the `Diff` file and resume that same reviewer with `SendMessage` for later rounds, which works because the parent spawned it, sending the last reviewed head, the `Delta` file and each earlier finding with its status, and SHALL write the implementer `PASS` with the reviewer's agent ID, or the findings. On `PASS` the implementer SHALL push and go on from the push, naming that reviewer in `Review`; on findings it SHALL fix them, write the delta file and hand back `needs review` again.
+
+#### Scenario: No nesting available
+- **WHEN** the implementer has no Agent tool, or spawning is refused
+- **THEN** it pushes nothing and hands back `needs review` with its six fields, and from round 2 with `Last reviewed`, `Delta` and `Findings`
+
+#### Scenario: Parent passes the diff
+- **WHEN** the parent's reviewer passes the diff and the parent writes the implementer `PASS`
+- **THEN** the implementer pushes, opens the PR and hands back once with `CI: pending`, with the parent's reviewer in `Review`, and waits for no CI
+
+### Requirement: Implementer never labels or merges
+The implementer SHALL NOT add or remove a label, merge, enable auto-merge, push the default branch, force-push, bypass a hook, edit a settings file or run `review-pass`. The parent's final-head review by a fresh reviewer, `review-pass`, the wait for CI and the merge SHALL stay with the parent.
+
+#### Scenario: Reviewed and pushed
+- **WHEN** a reviewer has passed the head and the implementer has pushed it
+- **THEN** the implementer hands back with `CI: pending` and leaves the CI wait, the label and the merge to the parent
+
 ### Requirement: Autobuild uses the implementer
 `claude/skills/autobuild/SKILL.md` SHALL name `implementer` as the agent type for implementation agents, SHALL say a brief never tells an implementer not to run its own reviewer, SHALL say the implementer ends at the push with `CI: pending` and never waits for CI, SHALL say the card wins where a rule disagrees with it on review, push, merging main or waiting for CI, SHALL tell the implementer to verify its worktree with `git -C <worktree>` and not `pwd`, SHALL say the main session's final-head review uses a fresh reviewer and not the implementer's, and SHALL use the card's hand-back lines as its report format. It SHALL say how the main session handles `needs review`.
 

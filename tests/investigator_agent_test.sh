@@ -150,7 +150,7 @@ printf 'Test User\ntest@example.com\n' | HOME="$installed_home" DOTFILES_SKIP_UP
 check "install: the card is installed" cmp -s "$CARD" "$installed_home/.claude/agents/investigator.md"
 check "install: install.sh places cards through the manifest and install.ps1 runs install.sh --copy" bash -c 'grep -q "install-manifest" "$1/install.sh" && grep -q "install.sh --copy" "$1/install.ps1"' _ "$REPO"
 
-SPEC="$REPO/openspec/changes/feat-172-investigator-card/specs/investigator-agent/spec.md"
+SPEC="$REPO/openspec/specs/investigator-agent/spec.md"
 check "spec: exists" test -f "$SPEC"
 check "spec: names the tool line" bash -c 'tr "\n" " " <"$1" | grep -qF "Agent(implementer, reviewer)"' _ "$SPEC"
 check "changelog fragment" test -f "$REPO/changelog.d/feat-172.md"
