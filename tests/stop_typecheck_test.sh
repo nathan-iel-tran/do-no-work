@@ -1,6 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC2034 # variables are read by the eval in expect
 set -euo pipefail
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOKS="$REPO/claude/hooks"
 fail=0
@@ -11,28 +12,31 @@ mkdir -p "$HOME" "$TMPDIR" "$XDG_RUNTIME_DIR" "$tmp/bin"
 export CLAUDE_STOP_GATE_OWNERS="own"
 unset CLAUDE_STOP_GATE_CMD
 
+if [ ! -x "$STUB_SHIM_BIN" ]; then
+  stub_build_shim "$tmp/stub-shim"
+  STUB_SHIM_BIN="$tmp/stub-shim"
+fi
+
 pass() { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fail=1; }
 expect() { if eval "$2"; then pass "$1"; else bad "$1"; fi; }
 
-cat > "$tmp/bin/ruff" <<STUB
-#!/bin/bash
+stub_install "$tmp/bin" ruff <<STUB
 echo "ruff \$PWD \$*" >> "$tmp/ruff.log"
 [ -s ruff-out ] || exit 0
 cat ruff-out
 exit 1
 STUB
-chmod +x "$tmp/bin/ruff"
 export PATH="$tmp/bin:$PATH"
 
-TSC_STUB="$tmp/tsc-stub"
-cat > "$TSC_STUB" <<STUB
-#!/bin/bash
+tsc_stub() {
+  stub_install "$1" tsc <<STUB
 echo "tsc \$PWD \$*" >> "$tmp/tsc.log"
 [ -s tsc-out ] || exit 0
 cat tsc-out
 exit 2
 STUB
+}
 
 commit() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@t commit -q -m "${2:-c}"; }
 
@@ -46,8 +50,7 @@ mkrepo() {
   echo 'export {}' > "$r/src/a.ts"
   echo 'export {}' > "$r/src/other.ts"
   : > "$r/tsc-out"
-  cp "$TSC_STUB" "$r/node_modules/.bin/tsc"
-  chmod +x "$r/node_modules/.bin/tsc"
+  tsc_stub "$r/node_modules/.bin"
   commit "$r" init
   (cd -P "$r" && pwd -P)
 }
@@ -199,12 +202,10 @@ accumulate r3 "$repo" "$repo/app.py"
 expect "ruff not configured: not run" '[ "$(decision r3 "$repo")" = allow ] && [ ! -s "$tmp/ruff.log" ]'
 
 echo "-- uv project test command"
-cat > "$tmp/bin/uv" <<STUB
-#!/bin/bash
+stub_install "$tmp/bin" uv <<STUB
 echo "uv \$*" >> "$tmp/uv.log"
 exit 1
 STUB
-chmod +x "$tmp/bin/uv"
 repo="$(mkpy uv1)"
 printf '[dependency-groups]\ndev = ["pytest>=8"]\n' > "$repo/pyproject.toml"
 : > "$repo/uv.lock"
@@ -239,7 +240,7 @@ expect "missing ruff allows with one stderr note" '[ "$got" = allow ] && [ "$(gr
 
 echo "-- hardening"
 crash_stub() {
-  printf '#!/bin/bash\necho "tsc \$PWD \$*" >> "%s"\n%s\n' "$tmp/tsc.log" "$2" > "$1/node_modules/.bin/tsc"
+  printf 'echo "tsc \$PWD \$*" >> "%s"\n%s\n' "$tmp/tsc.log" "$2" | stub_install "$1/node_modules/.bin" tsc
 }
 dec_of() { printf '%s' "$1" | jq -r '.decision // empty'; }
 msg_of() { printf '%s' "$1" | jq -r '.systemMessage // empty'; }
