@@ -36,16 +36,18 @@ timed() {
 }
 
 untimed() {
-  local f t
+  local f t all
   t="
 $(timed)
 "
+  all="$(covered)"
   while IFS= read -r f; do
+    [ -n "$f" ] || continue
     case "$t" in *"
 $f
 "*) continue ;; esac
     echo "$f"
-  done < <(covered)
+  done <<<"$all"
 }
 
 weight_of() {
@@ -57,18 +59,24 @@ weight_of() {
 }
 
 heaviest_first() {
-  local f h w
+  local f h w all lines=""
+  all="$(untimed)"
   while IFS= read -r f; do
+    [ -n "$f" ] || continue
     h="$(basename "$f" _test.sh)"
-    echo "$(weight_of "$h") $f"
-  done < <(untimed) | sort -k1,1nr -k2,2 | sed 's/^[0-9]* //'
+    lines="$lines$(weight_of "$h") $f
+"
+  done <<<"$all"
+  printf '%s' "$lines" | sort -k1,1nr -k2,2 | sed 's/^[0-9]* //'
 }
 
 shard() {
-  local k="$1" f w i best
+  local k="$1" f w i best all
   local -a load
+  all="$(heaviest_first)"
   for ((i = 1; i <= UNTIMED_SHARDS; i++)); do load[i]=0; done
   while IFS= read -r f; do
+    [ -n "$f" ] || continue
     w="$(weight_of "$(basename "$f" _test.sh)")"
     best=1
     for ((i = 2; i <= UNTIMED_SHARDS; i++)); do
@@ -76,7 +84,7 @@ shard() {
     done
     load[best]=$((load[best] + w))
     if [ "$best" -eq "$k" ]; then echo "$f"; fi
-  done < <(heaviest_first)
+  done <<<"$all"
 }
 
 shards() {
