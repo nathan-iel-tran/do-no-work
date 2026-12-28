@@ -227,8 +227,10 @@ reviewer_reason() {
   [ "$(jq -r '.agentType // ""' "$meta" 2>/dev/null)" = reviewer ] || { echo "agent $id is not a reviewer card agent: a verdict must come from a read-only reviewer"; return; }
   jsonl=${meta%.meta.json}.jsonl
   [ -r "$jsonl" ] || { echo "no transcript file for reviewer $id"; return; }
-  report=$(jq -rs '[.[] | select(.type == "assistant" and any(.message.content[]?; .type == "text"))] | last // empty
-    | [.message.content[] | select(.type == "text") | .text] | join("\n")' "$jsonl" 2>/dev/null)
+  [ "$(jq -r '.finished // false' "$meta" 2>/dev/null)" = true ] || { echo "reviewer $id has not finished"; return; }
+  report=$(jq -rs '[.[] | select(.type == "assistant") | .message.content[]?] as $b
+    | ([$b[] | select(.type == "tool_use" and .name == "SubagentHandback") | .input.message] | last)
+      // ([$b[] | select(.type == "text") | .text] | last) // empty' "$jsonl" 2>/dev/null)
   [ -n "$report" ] || { echo "reviewer $id has no final report in its transcript"; return; }
   for k in 'Review scope' 'Reviewed head' 'VERDICT'; do
     want=$(closing_line "$k" <"$file")

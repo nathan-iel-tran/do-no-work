@@ -206,12 +206,33 @@ mkagent "c1c2c3c4c5c6c7c8c" reviewer "$tmp/other.md"
 run check o/r 7 --verdict "$tmp/verdict.md" --reviewer c1c2c3c4c5c6c7c8c
 code "the transcript says delta, the file says full: refused" 1
 mkdir -p "$DNW_TRANSCRIPT_ROOT/proj/sess/subagents"
-printf '{"agentType":"reviewer"}\n' > "$DNW_TRANSCRIPT_ROOT/proj/sess/subagents/agent-d1d2d3d4d5d6d7d8d.meta.json"
+printf '{"agentType":"reviewer","finished":true}\n' > "$DNW_TRANSCRIPT_ROOT/proj/sess/subagents/agent-d1d2d3d4d5d6d7d8d.meta.json"
 run check o/r 7 --verdict "$tmp/verdict.md" --reviewer d1d2d3d4d5d6d7d8d
 code "a reviewer with no transcript file: refused" 1
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use"}]}}\n' > "$DNW_TRANSCRIPT_ROOT/proj/sess/subagents/agent-d1d2d3d4d5d6d7d8d.jsonl"
 run check o/r 7 --verdict "$tmp/verdict.md" --reviewer d1d2d3d4d5d6d7d8d
 code "a reviewer that never wrote a report: refused" 1
+verdict "$SHA" PASS
+mkhandback() {
+  local d="$DNW_TRANSCRIPT_ROOT/proj/sess/subagents"
+  printf '{"agentType":"reviewer","finished":%s}\n' "$3" > "$d/agent-$1.meta.json"
+  {
+    jq -cn --rawfile t "$tmp/verdict.md" '{type:"assistant",message:{content:[{type:"text",text:$t}]}}'
+    jq -cn --rawfile t "$2" '{type:"assistant",message:{content:[{type:"tool_use",name:"SubagentHandback",input:{message:$t}}]}}'
+    jq -cn '{type:"user",message:{content:[{type:"tool_result"}]}}'
+  } > "$d/agent-$1.jsonl"
+}
+mkhandback "g1g2g3g4g5g6g7g8g" "$tmp/verdict.md" true
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer g1g2g3g4g5g6g7g8g
+code "a report delivered by SubagentHandback: ready" 0
+printf 'Review scope: full\nReviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$tmp/other.md"
+mkhandback "g1g2g3g4g5g6g7g8g" "$tmp/other.md" true
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer g1g2g3g4g5g6g7g8g
+code "a draft PASS text then a BLOCK hand-back: refused" 1
+mkhandback "g1g2g3g4g5g6g7g8g" "$tmp/verdict.md" false
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer g1g2g3g4g5g6g7g8g
+code "a reviewer that has not finished: refused" 1
+has "unfinished reason" "has not finished"
 verdict "$SHA" PASS
 printf 'x\n%s\n' "$(cat "$tmp/verdict.md")" > "$tmp/padded.md"
 mkagent "e1e2e3e4e5e6e7e8e" reviewer "$tmp/verdict.md"
