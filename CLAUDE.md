@@ -25,4 +25,4 @@ A rule here fails a check; it is not repeated as prose elsewhere. Change the che
 - Never hand-edit `openspec/specs/` outside a change. Archive a change only via the repo's release flow or when told.
 - Run `openspec validate --all --strict` before opening a PR that touches `openspec/`.
 - Project context and per-artifact rules live in `openspec/config.yaml`.
-- Not yet specified: `claude/skills/`, `claude/commands/`, `claude/agents/`, `bin/` scripts other than `dnw-apply`, `dnw-doctor`, `ci-wait`, `fleet`, `safe-worktree-remove`, `repo-bootstrap`, `review-pin-bump` and the `team-*` scripts, and the hook `claude-notify.sh` (beyond `--message`). Add a spec in the change that first alters one of them.
+- Not yet specified: `claude/skills/`, `claude/commands/`, `claude/agents/`, `bin/` scripts other than `dnw-apply`, `dnw-doctor`, `ci-wait`, `fleet`, `safe-worktree-remove`, `repo-bootstrap`, `review-pin-bump`, `drift-grep` and the `team-*` scripts, and the hook `claude-notify.sh` (beyond `--message`). Add a spec in the change that first alters one of them.

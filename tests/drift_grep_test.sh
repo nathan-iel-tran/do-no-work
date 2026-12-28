@@ -129,7 +129,7 @@ commit_all change
 run main
 check "boundary: --foo-bar is not --foo" '! flags "docs/x.md"'
 check "unit alias: 30s found as 30 seconds" 'flags "README.md:1:"'
-check "30s does not match 300 seconds" '! flags "docs/x.md:1: Use"'
+check "30s does not match 300 seconds" '! flags "docs/x.md:1:Use"'
 check "changelog is history" '! flags "CHANGELOG.md" && ! flags "changelog.d/"'
 check "archive is history" '! flags "archive"'
 check "a doc the diff adds is not searched" '! flags "new-one"'
