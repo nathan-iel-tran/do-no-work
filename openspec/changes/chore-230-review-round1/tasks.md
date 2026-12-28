@@ -7,6 +7,10 @@
 - [x] 2.2 `claude/agents/implementer.md`
 - [x] 2.3 `claude/skills/autobuild/SKILL.md` and `claude/skills/land/SKILL.md`: final-head reviewer may get `Prior findings`
 
+## 2b. Prior findings
+- [x] 2b.1 Tests first in `tests/reviewer_agent_test.sh`, `tests/implementer_agent_test.sh`, `tests/land_test.sh`: a `Prior findings` field (`none` included) locks scope, the implementer keeps a findings file and names it in the hand-back, land and autobuild pass its content
+- [x] 2b.2 `reviewer.md`, `implementer.md`, `land` and `autobuild` skills say the same
+
 ## 3. Docs and gates
 - [x] 3.1 `docs/skills.md`, `changelog.d/chore-230.md`
 - [x] 3.2 `openspec validate chore-230-review-round1 --strict` clean; `tests/run-all.sh --only '*review*'`, `--only '*agent*'`, `--only 'land*'`

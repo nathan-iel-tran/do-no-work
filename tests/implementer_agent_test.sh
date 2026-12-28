@@ -113,6 +113,8 @@ if [ -f "$CARD" ]; then
   check "review: runs the reviewer card's Checklist on its own diff before the first push and before round 1" section_says "$CARD" 'Review before the first push' 'Before the first push and before round 1, Read the reviewer card.s .## Checklist. \(.~/.claude/agents/reviewer.md.\) and run it on your own diff'
   check "review: fixes every instance of a named finding class across the diff" section_says "$CARD" 'Review before the first push' 'every instance of a finding class across the diff, not just the cited line'
   check "review: the checklist is not copied into the implementer card" not says "$CARD" 'spec deltas name any older requirement'
+  check "review: keeps every finding of every round verbatim in one file in its mktemp -d directory" section_says "$CARD" 'Review before the first push' 'every reviewer finding of every round verbatim in one file in your .mktemp -d. directory'
+  check "hand-back: a Prior findings line names that file or none" section_says "$CARD" 'Hand back once' 'Prior findings: <absolute path, or none>'
   check "review: follow-ups go under Open" section_says "$CARD" 'Review before the first push' 'follow-ups.*under Open'
   check "review: a re-review is a fresh reviewer with the round history" section_says "$CARD" 'Review before the first push' 'spawn a fresh reviewer.*last reviewed head.*delta file.*full diff file.*every earlier finding verbatim.*fixed.*disputed'
   check "review: never resumes a reviewer, a nested reply goes to the main session" section_says "$CARD" 'Review before the first push' 'never resume a reviewer with .SendMessage.*reaches you only while you keep making tool calls.*lands in the main session'
@@ -207,8 +209,9 @@ forbids_review() { grep -v 'never tells it not to run its own reviewer' "$1" | t
 check "autobuild: no brief text says not to review" not forbids_review "$SKILL"
 check "autobuild: the wording check catches a dont start your own reviewer brief" forbids_review <(printf '%s\n' "Don't start your own reviewer: I run it.")
 check "autobuild: the wording check catches a skip your own review brief" forbids_review <(printf '%s\n' 'Skip your own review before pushing.')
-check "autobuild: the final-head reviewer gets round 1's findings as Prior findings only" bash -c 'tr "\n" " " <"$1" | grep -qE "no Re-review inputs \(no last reviewed head or delta\), only round 1.s findings as .Prior findings."' _ "$SKILL"
-check "land: the final-head reviewer gets Prior findings and keeps the scope lock" bash -c 'tr "\n" " " <"$1" | grep -qE "Give it round 1.s findings as .Prior findings.: it keeps +the scope lock"' _ "$REPO/claude/skills/land/SKILL.md"
+check "autobuild: the final-head reviewer always gets a Prior findings field, none included" bash -c 'tr "\n" " " <"$1" | grep -qE "no Re-review inputs \(no last reviewed head or delta\) but always a .Prior findings. field"' _ "$SKILL"
+check "autobuild: Prior findings is the content of the file the hand-back names, or none and the head that passed" bash -c 'tr "\n" " " <"$1" | grep -qE "content of the file the hand-back.s .Prior findings. line names.*every finding of every earlier round.*or .none. +and the head that earlier passed"' _ "$SKILL"
+check "autobuild: the Prior findings field scope-locks the final-head reviewer, which still ends Review scope: full" bash -c 'tr "\n" " " <"$1" | grep -qE "field scope-locks it, and it still ends .Review scope: full."' _ "$SKILL"
 check "docs: the reviewer card documents the checklist and Follow-ups" bash -c 'grep -qF "Follow-ups (non-blocking)" "$1" && grep -qF "Nothing else found." "$1"' _ "$SKILLS_DOC"
 check "autobuild: rule 7 is pasted with its foreground form alone" bash -c 'tr "\n" " " <"$1" | grep -qE "paste rule 7 with its foreground form alone"' _ "$SKILL"
 check "autobuild: a fresh reviewer per round, delta only" bash -c 'tr "\n" " " <"$1" | grep -qE "a fresh .reviewer. per round, delta only"' _ "$SKILL"
@@ -224,6 +227,7 @@ check "docs: the card says why it never resumes a reviewer" doc_says 'no SendMes
 check "docs: the card says CI is awaited in the foreground" doc_says 'foreground'
 check "docs: the card lists the six hand-back lines" doc_says 'PR.*Head.*CI.*Review.*Tests.*Open'
 check "docs: the card says its PR body ends with Lessons" doc_says 'PR body ends with a .## Lessons. section'
+check "docs: the card says the hand-back names the Prior findings file for the final-head reviewer" doc_says 'Prior findings.*every finding of every round.*final-head reviewer'
 check "docs: the card says it never labels or merges" doc_says 'never labels or merges'
 check "docs: the card states the nesting fallback" doc_says 'needs review'
 check "docs: the autobuild card names the implementer" bash -c 'awk "\$0 == \"### \`autobuild\`\" { on = 1; next } /^### / { on = 0 } on { print }" "$1" | grep -qF "implementer"' _ "$SKILLS_DOC"

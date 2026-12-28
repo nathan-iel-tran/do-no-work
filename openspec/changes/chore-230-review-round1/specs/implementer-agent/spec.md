@@ -11,6 +11,17 @@ Before its first push, and before it asks for round 1, the implementer SHALL rea
 - **WHEN** a reviewer finds an unquoted path in one call site
 - **THEN** the implementer fixes every call site of that class in the diff before the next round
 
+### Requirement: Prior findings file in the hand-back
+The implementer SHALL keep every reviewer finding of every round verbatim in one file in its `mktemp -d` directory and name it in the hand-back with one added line, `Prior findings: <absolute path, or none>`. The `land` and `autobuild` skills SHALL tell the parent to pass that file's content as `Prior findings` to the final-head reviewer, or `none` and the head that earlier passed. This line SHALL replace the earlier "six lines" count of the hand-back: the report is the six lines of the earlier requirements plus this seventh.
+
+#### Scenario: Findings in two rounds
+- **WHEN** rounds 1 and 2 each ended `VERDICT: BLOCK` with findings
+- **THEN** the file holds both rounds' findings verbatim and the hand-back's `Prior findings` line is its absolute path
+
+#### Scenario: Clean first review
+- **WHEN** round 1 passed with no findings
+- **THEN** the hand-back's `Prior findings` line is `none`
+
 ## MODIFIED Requirements
 
 ### Requirement: Fresh reviewer per round, delta only

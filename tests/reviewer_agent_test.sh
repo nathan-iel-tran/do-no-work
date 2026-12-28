@@ -58,7 +58,11 @@ check "re-review: scope is locked to the prior findings and their fixes" in_sect
 check "re-review: a prior verdict file counts as earlier findings" in_section "## Re-review" "a prior verdict file"
 check "re-review: a new non-bug goes under Follow-ups (non-blocking)" in_section "## Re-review" 'not a real bug (wrong behaviour, security, data loss, or the task'"'"'s acceptance or a spec requirement left unmet) goes under `Follow-ups (non-blocking)`'
 check "re-review: a real bug blocks wherever it is" in_section "## Re-review" "A real bug blocks wherever it is"
-check "re-review: the final-head full review keeps the lock against Prior findings" in_section "## Re-review" 'A full-diff final-head review given `Prior findings` keeps the same lock'
+check "re-review: the final-head review keeps the lock against Prior findings" in_section "## Re-review" 'It keeps the same lock: it reads the whole diff, blocks only on an unfixed prior finding, a regression or a real bug, and ends `Review scope: full`'
+check "re-review: a Prior findings field, none included, locks the scope" in_section "## Re-review" 'has a `Prior findings` field (`none` included), scope is locked'
+check "re-review: the final-head review carries every earlier round's findings or none" in_section "## Re-review" 'A final-head review carries a `Prior findings` field: every finding of every earlier round, or `none`.'
+check "re-review: only a prompt with no head, no findings and no Prior findings field is a first review" in_section "## Re-review" 'Only a prompt with no last reviewed head, no earlier findings and no `Prior findings` field is a first review'
+check "full review: a Prior findings field makes it not a first review" in_section "## Full review" 'no last reviewed head, earlier findings or `Prior findings` field in the prompt'
 check "report only: a full review lists whatever the Checklist raises, nits included" grep -qF -- '- In a full review, anything the Checklist below raises, nits included.' "$CARD"
 check "failure scenario: a Checklist item needs only the Checklist line it breaks" grep -qF -- "except a Checklist item in a full review: its scenario is the Checklist line it breaks, and it is reported and blocks" "$CARD"
 check "closing lines: scope full covers a final-head review and a prompt with no last reviewed head" grep -qF -- '`Review scope: full` (a first review, a prompt with no last reviewed head, or a final-head review)' "$CARD"
