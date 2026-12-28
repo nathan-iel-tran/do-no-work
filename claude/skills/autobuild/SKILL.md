@@ -141,8 +141,8 @@ touch the same files at once. For each finished PR, in merge order (smallest bla
 1. Run `git status --short` in the worktree: agents leave uncommitted edits. Inspect and discard them;
    never let a later `commit -a` sweep them in.
 2. Final-head independent review: the merge verdict is the builder's own final full-scope Opus PASS on the exact
-   final head, with its reviewer agent ID from the hand-back (`Review` line). Spawn a fresh `reviewer` agent with no `model` override
-   (the card's Opus) only when there is no such PASS, or it is for another head or scope, never the implementer's (it read every
+   final head, with its reviewer agent ID from the hand-back (`Review` line). Only when there is no such PASS, or it is for
+   another head or scope, spawn one fresh `reviewer` agent with no `model` override (the card's Opus), never the implementer's (it read every
    earlier round), on the PR's head diff and the feature's
    acceptance (the `## Outcome`), never the builder's conclusion. Check for spec scope creep, hidden
    fallbacks, invented data, swallowed errors, output that looks wrong. Fix small issues in that worktree and
