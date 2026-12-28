@@ -47,7 +47,7 @@ RC=""
 if [ -n "$FILE" ]; then
   cp "$FILE" "$RAW"
 else
-  CMDLINE="$(LC_ALL=C printf '%q ' "$@")"
+  CMDLINE="$(export LC_ALL=C; printf '%q ' "$@")"
   CMDLINE="${CMDLINE% }"
   RC=0
   (cd "$DIR" && "$@") >"$RAW" 2>&1 </dev/null || RC=$?
