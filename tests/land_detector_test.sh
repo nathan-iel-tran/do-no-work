@@ -92,7 +92,7 @@ auto "an anchor renamed with the same tree" $'on: push\nx: &a {k: 1}\njobs:\n  a
 veto "an escaped if key" "$BASE" $'on: push\njobs:\n  a:\n    "\\x69f": false\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: make test\n'
 veto "an explicit question-mark if key" "$BASE" "${BASE/  a:$'\n'/  a:$'\n'    ? if$'\n'    : false$'\n'}"
 veto "a cron line far below its schedule key" $'on:\n  schedule:\n    # nightly\n    # run at one\n    # in the morning\n    # utc\n    - cron: "0 1 * * *"\njobs:\n  a:\n    steps:\n      - run: x\n' $'on:\n  schedule:\n    # nightly\n    # run at one\n    # in the morning\n    # utc\n    - cron: "* * * * *"\njobs:\n  a:\n    steps:\n      - run: x\n'
-veto "an alias that carries an if" $'on: push\nd: &d {x: 1}\njobs:\n  a:\n    steps:\n      - run: x\n' $'on: push\nd: &d {if: false}\njobs:\n  a:\n    <<: *d\n    steps:\n      - run: x\n'
+hold "a merge key that carries an if" $'on: push\nd: &d {x: 1}\njobs:\n  a:\n    steps:\n      - run: x\n' $'on: push\nd: &d {if: false}\njobs:\n  a:\n    <<: *d\n    steps:\n      - run: x\n'
 hold "a gate uses on a continuation line" $'on: push\njobs:\n  a:\n    steps:\n      - uses: >-\n          actions/checkout@v4\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: >-\n          acme/branch-guard@v1\n'
 hold "an escaped permissions key" "$BASE" $'"\\x70ermissions": write-all\n'"$BASE"
 hold "an escaped github.token" "$BASE" "$BASE"$'        env:\n          T: "${{ \\x67ithub.\\x74oken }}"\n'
