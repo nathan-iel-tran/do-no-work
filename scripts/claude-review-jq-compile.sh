@@ -49,7 +49,7 @@ compile() {
     err="$("$jq_bin" -n -L "$lib" "include \"$name\"; ." 2>&1 >/dev/null)"
     rc=$?
   fi
-  if [ "$rc" -eq 3 ]; then
+  if [ "$rc" -eq 2 ] || [ "$rc" -eq 3 ]; then
     printf 'FAIL %s\n%s\n' "$(basename "$file")" "$err"
     return 1
   fi

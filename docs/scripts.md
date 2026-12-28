@@ -1162,7 +1162,7 @@ Compiles every `scripts/claude-review-lib/*.jq` file and fails on a compile erro
 <details>
 <summary>Details and examples</summary>
 
-- `scripts/claude-review-jq-compile.sh [libdir]` runs each file against `null` with every `$name` it reads set to `null`, and counts a file as failed only on jq exit 3 (a compile error). Files that only define functions are checked through an `include`. It exits 1 on a failure, on a directory with no `.jq` files and on a jq it cannot run.
+- `scripts/claude-review-jq-compile.sh [libdir]` runs each file against `null` with every `$name` it reads set to `null`, and counts a file as failed on jq exit 3 (a compile error) or exit 2 (a file jq cannot read), and not on a runtime error (exit 5). Files that only define functions are checked through an `include`. It exits 1 on a failure, on a directory with no `.jq` files and on a jq it cannot run.
 - `JQ=<binary>` picks the jq; `JQ_EXPECT_VERSION=jq-1.7.1` fails unless the binary reports exactly that version, which keeps the CI check from passing on a newer jq.
 - Test: `tests/claude_review_jq_compile_test.sh`; with `JQ_171=<jq 1.7.1 binary>` it also proves the old `"a" + (...)` object value in `tests/fixtures/jq-1.7-syntax/` fails.
 
