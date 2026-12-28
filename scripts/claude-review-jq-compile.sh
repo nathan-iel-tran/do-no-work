@@ -5,7 +5,7 @@ usage() {
   cat <<'USAGE'
 Usage: scripts/claude-review-jq-compile.sh [libdir]
 Compiles every *.jq file in libdir (default scripts/claude-review-lib) and exits 1 when any fails to compile.
-Variables a file reads ($name) are passed as null, so only compile errors (jq exit 3) count; files that only
+Variables a file reads ($name) are passed as null, so only compile errors (jq exit 3) and unreadable files (exit 2) count; files that only
 define functions are checked through an include. JQ=<binary> picks the jq to test (default jq).
 JQ_EXPECT_VERSION=<jq-1.7.1> fails unless the binary reports exactly that version.
 USAGE
