@@ -72,9 +72,9 @@ allowlist-named files, `bin/team-lib.sh`, `bin/repo-bootstrap`, `bin/dnw-apply`,
 `bin/team-security`, ruleset and CODEOWNERS files, the policy's `human_floor`, a team-mechanic
 branch, and a workflow or local action whose parsed tree differs from the merge base under `on`, `if`,
 `needs`, `environment`, `uses`, `runs-on`, `continue-on-error`, `paths*`, `branches*`, `types`,
-`tools-ref`, `ref` or `script` (the last two in a review workflow), a job added, removed or renamed, any
+`tools-ref`, `strategy`, `env`, `ref` or `script` (the last two in a review workflow), a job added, removed or renamed, any
 mention of `reviewed`, `needs-human`, `review-pass`, `independent-review` or `claude-review`, or a renamed
-file. `run:`, `with:` and `env:` changes are auto unless they hold one of the strings above. Everything else
+file. `run:` and `with:` changes are auto unless they hold one of the strings above, the `with:` of a gate or local action changes, or a gate key reads a `matrix.` or `env.` value that changed. Everything else
 is tier auto, workflows included.
 
 A failed `claude-review / review` check is not red when a full PASS verdict (or the `independent-review`
