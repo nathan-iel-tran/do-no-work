@@ -225,6 +225,23 @@ mkhandback() {
 mkhandback "g1g2g3g4g5g6g7g8g" "$tmp/verdict.md" true
 run check o/r 7 --verdict "$tmp/verdict.md" --reviewer g1g2g3g4g5g6g7g8g
 code "a report delivered by SubagentHandback: ready" 0
+run report g1g2g3g4g5g6g7g8g
+code "report prints the hand-back message" 0
+[ "$OUT" = "$(cat "$tmp/verdict.md")" ] && ok "report is the reviewer's own text, verbatim" || bad "report verbatim" "$OUT"
+run report b1b2b3b4b5b6b7b8b
+code "report refuses a non-reviewer agent" 1
+run report zzzzzzzzzzzz
+code "report refuses an unknown agent" 1
+run report
+code "report without an id: usage" 2
+printf 'Review scope: full\nReviewed head: %s\nReviewed head x\nVERDICT: PASS\n' "$SHA" > "$tmp/other.md"
+mkagent "h1h2h3h4h5h6h7h8h" reviewer "$tmp/other.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer h1h2h3h4h5h6h7h8h
+code "a stray 'Reviewed head x' line does not stand in for the head line: ready" 0
+printf 'Review scope: full\nReviewed head: %s\nReviewed head x\nVERDICT: PASS\n' "$OLD" > "$tmp/other.md"
+mkagent "h1h2h3h4h5h6h7h8h" reviewer "$tmp/other.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer h1h2h3h4h5h6h7h8h
+code "a report for another head with a stray line after it: refused" 1
 printf 'Review scope: full\nReviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$tmp/other.md"
 mkhandback "g1g2g3g4g5g6g7g8g" "$tmp/other.md" true
 run check o/r 7 --verdict "$tmp/verdict.md" --reviewer g1g2g3g4g5g6g7g8g
@@ -1300,5 +1317,12 @@ skill_says "skill: a second reviewer only without such a PASS" 'Spawn a second f
 skill_says "skill: the check takes --reviewer" 'land.sh check <owner/repo> <pr> --verdict <file> --reviewer <agent-id>'
 skill_says "skill: a routing-only red is not red under a full PASS" 'routed the PR and found nothing.*important.*stays red'
 skill_says "skill: land.sh refuses a verdict that is not a full review" 'land.sh. checks the head and the scope'
+skill_says "skill: the report comes from land.sh report" 'land.sh report <agent-id>'
+
+OUT="$(tr -s '\n ' '  ' <"$REPO/claude/skills/autobuild/SKILL.md")"
+skill_says "autobuild: the merge verdict is the builder's full PASS with its reviewer agent ID" "merge verdict is the builder's own final full-scope Opus PASS on the exact final head, with its reviewer agent ID"
+skill_says "autobuild: a fresh reviewer only without such a PASS" 'Only when there is no such PASS, or it is for another head or scope, spawn one fresh .reviewer. agent'
+skill_says "autobuild: review-pass checks the reviewer card" 'checks the id is a .reviewer. card agent'
+skill_says "autobuild: the implementer's reviewer report comes from land.sh report" 'land.sh report <agent-id>'
 
 exit $fail

@@ -62,7 +62,8 @@ CI did not apply `REVIEWED` (a `needs-human` PR, or a repo with no CI review), s
 needs an independent reviewer PASS on this exact head.
 
 - The merge verdict is the builder's own final full-scope PASS on the exact head, with its reviewer agent ID
-  (the hand-back's `Review` line and its saved report). Save the report verbatim and pass both:
+  (the hand-back's `Review` line). Print its report with `bash ${CLAUDE_SKILL_DIR}/land.sh report <agent-id>`
+  (the reviewer's final report from its transcript), save it verbatim with Write and pass both:
   `land.sh check <owner/repo> <pr> --verdict <file> --reviewer <agent-id>`. `land.sh` finds the
   reviewer's transcript (`DNW_TRANSCRIPT_ROOT`, default `~/.claude/projects`), requires a `reviewer`
   card agent and the same last `Review scope`, `Reviewed head` and `VERDICT` lines in its final report. A

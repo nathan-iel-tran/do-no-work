@@ -5,6 +5,7 @@
 ## What Changes
 - `land` and `autobuild` take the builder's own final full-scope Opus PASS on the exact head, with its reviewer agent ID, as the merge verdict. A second fresh reviewer is spawned only when there is no such PASS, or it is for another head or scope.
 - `land.sh check --verdict <file>` now also needs `--reviewer <agent-id>`. It finds `agent-<id>.meta.json` under `$DNW_TRANSCRIPT_ROOT` (default `~/.claude/projects`), requires `agentType` `reviewer` and requires the verdict file's last `Review scope`, `Reviewed head` and `VERDICT` lines to equal those in the reviewer transcript's final report. It keeps refusing a short or other head, a delta scope and a BLOCK. The printed `review-pass` line carries the reviewer id.
+- `land.sh report <agent-id>` prints that reviewer's final report from its transcript, so the main session can save the implementer's reviewer report verbatim as the verdict file.
 - `bin/review-pass` applies the same reviewer check before posting.
 - `land.sh` does not count a red `claude-review / review` as red when every failure annotation of that job is `not auto-approved, labelled needs-human: <t2|review_config|human_floor|unseen|size>[, ...]` and a full PASS verdict on the same head is given. A real finding (`t2, important`) stays red.
 
