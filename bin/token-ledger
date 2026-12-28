@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""token-ledger: $ per role, cache hit rate, cache-rebuild cost by cause and $ per merged PR.
+"""token-ledger: $ per role, cache hit rate, cache-rebuild cost by cause and role and $ per merged PR.
 
 Read-only over local Claude Code transcripts; writes no file and sends nothing anywhere.
 usage: token-ledger [--days N] [--since ISO] [--until ISO] [--projects DIR] [--merged-prs N|auto] [--tsv]
@@ -13,7 +13,6 @@ import datetime
 import glob
 import json
 import os
-import re
 import subprocess
 import sys
 
@@ -85,37 +84,6 @@ def count_merged_prs(since, until):
     return len(found)
 
 
-COMMAND_START = r"(^|[;&|(]\s*)(\w+=\S*\s+)*(env\s+(-C\s+\S+\s+)?(\w+=\S*\s+)*)?"
-
-
-def tool_class(name, inp):
-    if not isinstance(name, str):
-        return "unknown-tool"
-    if name != "Bash":
-        return name
-    cmd = inp.get("command") if isinstance(inp, dict) else None
-    if not isinstance(cmd, str):
-        return "bash:other"
-    def at_command(pattern):
-        return re.search(COMMAND_START + "(?:" + pattern + ")", cmd)
-
-    if at_command(r"(\S*/)?ci-wait\b"):
-        return "bash:ci-wait"
-    if at_command(r"(\S*/)?pr-wait-(settled|merged)\b"):
-        return "bash:pr-wait"
-    if at_command(r"gh\s.*--watch\b"):
-        return "bash:gh-watch"
-    if at_command(r"sleep\s"):
-        return "bash:sleep"
-    if at_command(r"((ba)?sh\s+)?\S*(run-all\.sh|_test\.sh)\b|(pytest|go test|cargo (test|build)|npm (test|run)|pnpm|vitest|make)\b"):
-        return "bash:test-build"
-    if at_command(r"gh\s"):
-        return "bash:gh"
-    if at_command(r"git\s"):
-        return "bash:git"
-    return "bash:other"
-
-
 def role_of(path, projects):
     parts = os.path.relpath(path, projects).split(os.sep)
     if not (len(parts) == 4 and parts[2] == "subagents"):
@@ -163,8 +131,6 @@ def read_usage(path, no, usage):
 def read_requests(path):
     seen = {}
     order = []
-    last_tool = "start"
-    pending_tool = None
     not_json = 0
     incomplete = 0
     try:
@@ -189,13 +155,6 @@ def read_requests(path):
                     msg = {}
                 elif not isinstance(msg, dict):
                     bad(path, no, "message is not an object")
-            if kind == "user":
-                content = msg.get("content")
-                has_result = isinstance(content, list) and any(
-                    isinstance(b, dict) and b.get("type") == "tool_result" for b in content
-                )
-                last_tool = pending_tool if has_result and pending_tool else "user-or-notification"
-                continue
             if kind != "assistant":
                 continue
             usage = msg.get("usage")
@@ -217,13 +176,9 @@ def read_requests(path):
                         except (ValueError, AttributeError, TypeError):
                             bad(path, no, "bad timestamp %r" % (raw,))
                         order.append(rid)
-                        seen[rid] = dict(id=rid, ts=ts, model=model, usage=counts, before=last_tool)
+                        seen[rid] = dict(id=rid, ts=ts, model=model, usage=counts)
                     else:
                         seen[rid]["usage"] = counts
-            content = msg.get("content")
-            for b in content if isinstance(content, list) else []:
-                if isinstance(b, dict) and b.get("type") == "tool_use":
-                    pending_tool = tool_class(b.get("name", ""), b.get("input"))
     return [seen[r] for r in order], not_json, incomplete
 
 
@@ -261,7 +216,6 @@ def main():
     agg = collections.defaultdict(collections.Counter)
     runs = collections.defaultdict(list)
     cause = collections.Counter()
-    miss_before = collections.Counter()
     miss_role = collections.Counter()
     unpriced = collections.Counter()
     counted = set()
@@ -310,7 +264,6 @@ def main():
                 kind = "first"
             elif gap is not None and gap > (GAP_1H if w1h > 0 else GAP_5M):
                 kind = "miss"
-                miss_before[q["before"]] += int(d_write * 1e6)
                 miss_role[role] += int(d_write * 1e6)
                 c["miss_u"] += int(d_write * 1e6)
                 c["miss_n"] += 1
@@ -352,9 +305,6 @@ def main():
     print("cache writes by cause:")
     for kind in ("incremental", "miss", "first"):
         print("  %-12s $%7.0f" % (kind, usd(cause[kind])))
-    print("rebuild after an expired cache, by what ran just before:")
-    for name, v in miss_before.most_common(12):
-        print("  %-22s $%7.1f" % (name, usd(v)))
     print("rebuild after an expired cache, by role:")
     for name, v in miss_role.most_common(8):
         print("  %-22s $%7.1f" % (name, usd(v)))

@@ -25,7 +25,6 @@ asst() {
     "$2" "$(ts "$3")" "$2" "$4" "$5" "$6" "$7" "$8" "$9" "$tool" >> "$1"
 }
 result() { printf '{"type":"user","timestamp":"%s","message":{"content":[{"type":"tool_result","content":"ok"}]}}\n' "$(ts "$2")" >> "$1"; }
-prompt() { printf '{"type":"user","timestamp":"%s","message":{"content":"hello"}}\n' "$(ts "$2")" >> "$1"; }
 
 echo "-- prices to the cent, 1-hour write included"
 price() {
@@ -91,7 +90,7 @@ check "agentType is the role" "grep -Eq '^reviewer +opus-5-5 +1 +1 +20.00 ' '$TM
 check "no meta is subagent:unknown" "grep -Eq '^subagent:unknown +opus-5-5 +1 +1 +20.00 ' '$TMP/out'"
 check "a top-level transcript is main" "grep -Eq '^main +opus-5-5 +1 +1 +20.00 ' '$TMP/out'"
 
-echo "-- first, miss, incremental and the preceding tool"
+echo "-- first, miss and incremental"
 fresh
 O=claude-opus-5-5
 asst "$F" r1 100 $O 0 0 0 1000000 0
@@ -105,15 +104,8 @@ run
 check "first is the first request" "grep -Eq '^  first +\\$ +5\$' '$TMP/out'"
 check "incremental: 5-minute gap, and 400 s gap with a 1-hour write" "grep -Eq '^  incremental +\\$ +13\$' '$TMP/out'"
 check "miss: over 300 s, and over 3600 s with a 1-hour write" "grep -Eq '^  miss +\\$ +13\$' '$TMP/out'"
-check "miss after ci-wait is classed bash:ci-wait" "grep -Eq '^  bash:ci-wait +\\$ +5\\.0\$' '$TMP/out'"
-check "miss after Agent is classed Agent" "grep -Eq '^  Agent +\\$ +8\\.0\$' '$TMP/out'"
 check "rebuild by role" "grep -Eq '^  main +\\$ +13\\.0\$' '$TMP/out'"
-fresh
-asst "$F" r1 100 $O 0 0 0 0 0
-prompt "$F" 1000
-asst "$F" r2 1000 $O 0 0 0 1000000 0
-run
-check "a miss after a user message is user-or-notification" "grep -Eq '^  user-or-notification +\\$ +5\\.0\$' '$TMP/out'"
+check "no per-tool rebuild section" "! grep -q 'what ran just before' '$TMP/out' && ! grep -q 'bash:' '$TMP/out'"
 
 echo "-- hit rate"
 fresh
@@ -185,50 +177,6 @@ asst "$F" r1 100 $O 0 1000000 0 0 0
 before=$(find "$P" -type f | sort | xargs cksum)
 run
 check "no file in the projects directory changes" "[ \"\$before\" = \"\$(find '$P' -type f | sort | xargs cksum)\" ]"
-
-echo "-- every tool class is named when a miss follows it"
-fresh
-i=0
-for cmd in "pr-wait-settled 12" "gh pr checks 1 --watch" "sleep 30" "bash tests/run-all.sh" "gh pr view 3" "git status" "ls"; do
-  t=$((100 + i * 500))
-  asst "$F" "a$i" $t $O 0 0 0 0 0 "$cmd"
-  result "$F" $((t + 1))
-  asst "$F" "b$i" $((t + 400)) $O 0 0 0 1000000 0
-  i=$((i + 1))
-done
-run
-for cls in pr-wait gh-watch sleep test-build gh git other; do
-  check "a miss after bash:$cls is attributed to it" "grep -Eq '^  bash:$cls +\\$ +5\\.0\$' '$TMP/out'"
-done
-
-echo "-- a command is classed by the command run, not by words inside its arguments"
-klass() {
-  fresh
-  asst "$F" a1 100 $O 0 0 0 0 0 "$1"
-  result "$F" 101
-  asst "$F" b1 500 $O 0 0 0 1000000 0
-  run
-  check "'$1' is bash:$2" "grep -Eq '^  bash:$2 +\\$ +5\\.0\$' '$TMP/out'"
-}
-klass "ci-wait 5 -R o/r" ci-wait
-klass "CI_WAIT_TIMEOUT=270 ci-wait 5 -R o/r" ci-wait
-klass "cd x && ci-wait 5" ci-wait
-klass "env -C /w ci-wait 5" ci-wait
-klass "pr-wait-merged 5" pr-wait
-klass "git commit -m 'fix ci-wait timeout'" git
-klass "grep -n ci-wait bin/ci-wait" other
-klass "cat bin/ci-wait" other
-klass "git commit -m 'make the test pass'" git
-klass "gh pr create --body 'ran pytest'" gh
-klass "gh pr checks 1 --watch" gh-watch
-klass "echo --watch" other
-klass "echo hi; sleep 5" sleep
-klass "echo sleep 5" other
-klass "bash tests/run-all.sh" test-build
-klass "make test" test-build
-klass "git -C /w status" git
-klass "gh pr view 3" gh
-klass "ls" other
 
 echo "-- subagent role is unknown when meta.json is unreadable or invalid"
 fresh
