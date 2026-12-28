@@ -193,7 +193,7 @@ check_tools() {
   if python3 -E -c 'import yaml' >/dev/null 2>&1; then
     emit ok tools "python3 with PyYAML found"
   else
-    emit warn tools "python3 with PyYAML missing: land holds every workflow change" "pip3 install pyyaml (brew python: python3 -m pip install --user --break-system-packages pyyaml)"
+    emit warn tools "python3 with PyYAML missing: land holds every workflow change" "pip3 install pyyaml (brew python: python3 -m pip install --break-system-packages --no-user pyyaml)"
   fi
   return 0
 }
