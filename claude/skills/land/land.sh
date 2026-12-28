@@ -4,6 +4,7 @@ set -uo pipefail
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 DNW_REPO=nathan-iel-tran/do-no-work
 FILES_API_CAP=3000
+ROUTING_CODES='t2|review_config|human_floor|unseen|size'
 
 ROUTING_CODES='t2|review_config|human_floor|unseen|size'
 OWNER_BRANCHES='mechanic-fix-*
@@ -211,6 +212,38 @@ verdict_reason() {
   [ "$head" = "$sha" ] || echo "verdict is for another head (${head:-none}), head is $sha: re-review"
 }
 
+closing_line() {
+  grep -E "^[[:space:]]*$1([: ]|\$)" | tail -n 1
+}
+
+reviewer_reason() {
+  local file=$1 id=${2:-} root meta jsonl report k want got
+  [ -n "$id" ] || { echo "a verdict needs --reviewer <agent-id> of the reviewer that wrote it"; return; }
+  id=${id#agent-}
+  [[ "$id" =~ ^[A-Za-z0-9_-]{6,64}$ ]] || { echo "bad reviewer agent id '${2:-}'"; return; }
+  root=${DNW_TRANSCRIPT_ROOT:-$HOME/.claude/projects}
+  meta=$(find "$root" -maxdepth 5 -type f -name "agent-$id.meta.json" 2>/dev/null | head -n 1)
+  [ -n "$meta" ] || { echo "no transcript for reviewer $id under $root"; return; }
+  [ "$(jq -r '.agentType // ""' "$meta" 2>/dev/null)" = reviewer ] || { echo "agent $id is not a reviewer card agent: a verdict must come from a read-only reviewer"; return; }
+  jsonl=${meta%.meta.json}.jsonl
+  [ -r "$jsonl" ] || { echo "no transcript file for reviewer $id"; return; }
+  report=$(jq -rs '[.[] | select(.type == "assistant" and any(.message.content[]?; .type == "text"))] | last // empty
+    | [.message.content[] | select(.type == "text") | .text] | join("\n")' "$jsonl" 2>/dev/null)
+  [ -n "$report" ] || { echo "reviewer $id has no final report in its transcript"; return; }
+  for k in 'Review scope' 'Reviewed head' 'VERDICT'; do
+    want=$(closing_line "$k" <"$file")
+    got=$(closing_line "$k" <<<"$report")
+    { [ -n "$got" ] && [ "$want" = "$got" ]; } || { echo "verdict '$k' line does not match the final report of reviewer $id"; return; }
+  done
+}
+
+verdict_gate() {
+  local r
+  r=$(verdict_reason "$1" "$2")
+  [ -z "$r" ] || { echo "$r"; return; }
+  reviewer_reason "$1" "$3"
+}
+
 has_queue() {
   local base=$1 out
   out=$(gh_q api graphql -f query='query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){mergeQueue(branch:$b){id}}}' \
@@ -221,11 +254,17 @@ has_queue() {
 cmd_check() {
   parse_target "$@"
   shift 2
-  local verdict="" view sha url state draft branch base ms labels files reasons owner mflag
-  if [ $# -gt 0 ]; then
-    [ "$1" = --verdict ] && [ $# -eq 2 ] || die "usage: land.sh check <owner/repo> <pr> [--verdict <file>]"
-    verdict=$2
-  fi
+  local verdict="" reviewer="" view sha url state draft branch base ms labels files reasons owner mflag
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || die "usage: land.sh check <owner/repo> <pr> [--verdict <file> --reviewer <agent-id>]"
+    case "$1" in
+      --verdict) verdict=$2 ;;
+      --reviewer) reviewer=$2 ;;
+      *) die "usage: land.sh check <owner/repo> <pr> [--verdict <file> --reviewer <agent-id>]" ;;
+    esac
+    shift 2
+  done
+  [ -z "$reviewer" ] || [ -n "$verdict" ] || die "--reviewer needs --verdict <file>"
   # GitHub computes mergeability in the background after the base moves: https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request
   local tries=${LAND_UNKNOWN_TRIES:-6} pause=${LAND_UNKNOWN_SLEEP:-10}
   while :; do
@@ -262,8 +301,9 @@ cmd_check() {
     UNKNOWN) reasons="$reasons${reasons:+; }GitHub has not computed the merge state yet: run the check again" ;;
     *) reasons="$reasons${reasons:+; }merge state is $ms" ;;
   esac
-  local c covered=0
-  [ -z "$verdict" ] || [ -n "$(verdict_reason "$verdict" "$sha")" ] || covered=1
+  local c vr="" covered=0
+  [ -z "$verdict" ] || vr=$(verdict_gate "$verdict" "$sha" "$reviewer")
+  [ -z "$verdict" ] || [ -n "$vr" ] || covered=1
   c=$(check_reasons "$view" "$covered") || die "cannot parse the checks of $REPO#$PR"
   c=$(join_lines "$c")
   [ -z "$c" ] || reasons="$reasons${reasons:+; }$c"
@@ -290,12 +330,10 @@ cmd_check() {
     echo "review: CI applied REVIEWED"
   else
     [ -n "$verdict" ] || { echo "review: needs-human, a workflow edit or no CI REVIEWED; spawn a fresh reviewer on $sha and pass --verdict <file>"; echo "NEEDS-REVIEW $sha"; exit 3; }
-    local vr
-    vr=$(verdict_reason "$verdict" "$sha")
     [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }
-    echo "review: verdict PASS on $sha"
+    echo "review: verdict PASS on $sha by reviewer $reviewer"
     if [ "$(lower "$REPO")" = "$DNW_REPO" ] && [ "$nh" = 1 ]; then
-      cmds="review-pass $REPO $PR $sha $(printf '%q' "$verdict")"
+      cmds="review-pass $REPO $PR $sha $(printf '%q' "$verdict") ${reviewer#agent-}"
     fi
     printf '%s\n' "$labels" | grep -qx reviewed || cmds="$cmds${cmds:+
 }gh pr edit $PR -R $REPO --add-label REVIEWED"
@@ -339,5 +377,5 @@ case "${1:-}" in
   check) shift; cmd_check "$@" ;;
   after) shift; cmd_after "$@" ;;
   classify) shift; cmd_classify "$@" ;;
-  *) die "usage: land.sh check <owner/repo> <pr> [--verdict <file>] | land.sh after <owner/repo> <pr> | land.sh classify <policy-file> <path>..." ;;
+  *) die "usage: land.sh check <owner/repo> <pr> [--verdict <file> --reviewer <agent-id>] | land.sh after <owner/repo> <pr> | land.sh classify <policy-file> <path>..." ;;
 esac

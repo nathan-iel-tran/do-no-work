@@ -25,7 +25,18 @@ export HEAD_SHA=$HEAD
 RP="$REPO/bin/review-pass"
 
 run() { : > "$GH_LOG"; rm -f "$TMP/comment"; rc=0; "$RP" "$@" > "$TMP/out" 2> "$TMP/err" || rc=$?; }
-verdict() { printf '%b' "$1" > "$TMP/v.md"; }
+export DNW_TRANSCRIPT_ROOT="$TMP/transcripts"
+mkagent() {
+  local d="$DNW_TRANSCRIPT_ROOT/proj/sess/subagents"
+  mkdir -p "$d"
+  printf '{"agentType":"%s","finished":true}\n' "$2" > "$d/agent-$1.meta.json"
+  {
+    jq -cn '{type:"assistant",message:{content:[{type:"tool_use",name:"Read"}]}}'
+    jq -cn --rawfile t "$3" '{type:"assistant",message:{content:[{type:"text",text:$t}]}}'
+    jq -cn '{type:"user",message:{content:[{type:"tool_result"}]}}'
+  } > "$d/agent-$1.jsonl"
+}
+verdict() { printf '%b' "$1" > "$TMP/v.md"; mkagent "$AGENT" reviewer "$TMP/v.md"; }
 nothing_posted() { ! grep -qE 'api|comment' "$GH_LOG"; }
 SL="Review scope: full"
 HL="$SL\nReviewed head: $HEAD"
@@ -139,8 +150,34 @@ for bad in abc 'a b c d e f' 'a/b/c/d/e/f' 'agent;id-123456' "$(printf 'a%.0s' $
   run o/r 5 $HEAD "$TMP/v.md" "$bad"
   check "bad id '${bad:0:20}' exits 2, nothing posted" "[ $rc -eq 2 ] && nothing_posted"
 done
+mkagent a_B-9xyz reviewer "$TMP/v.md"
 run o/r 5 $HEAD "$TMP/v.md" a_B-9xyz
 check "an id with letters, digits, underscore and dash posts" "[ $rc -eq 0 ] && grep -q 'by a_B-9xyz' '$GH_LOG'"
+
+echo "-- the reviewer is a reviewer card agent whose report is the verdict"
+verdict "$HL\nVERDICT: PASS\n"
+run o/r 5 $HEAD "$TMP/v.md" zzzzzzzzzzzz
+check "an unknown reviewer id refuses, nothing posted" "[ $rc -eq 1 ] && nothing_posted && grep -q 'no transcript' '$TMP/err'"
+mkagent b1b2b3b4b5b6b7b8b implementer "$TMP/v.md"
+run o/r 5 $HEAD "$TMP/v.md" b1b2b3b4b5b6b7b8b
+check "an implementer agent id refuses, nothing posted" "[ $rc -eq 1 ] && nothing_posted && grep -q 'not a reviewer' '$TMP/err'"
+printf '%b' "$HL\nVERDICT: BLOCK\n" > "$TMP/other.md"
+mkagent c1c2c3c4c5c6c7c8c reviewer "$TMP/other.md"
+run o/r 5 $HEAD "$TMP/v.md" c1c2c3c4c5c6c7c8c
+check "a file the reviewer's report does not carry refuses, nothing posted" "[ $rc -eq 1 ] && nothing_posted && grep -q 'does not match' '$TMP/err'"
+printf '%b' "Review scope: delta since $OLD\nReviewed head: $HEAD\nVERDICT: PASS\n" > "$TMP/other.md"
+mkagent c1c2c3c4c5c6c7c8c reviewer "$TMP/other.md"
+run o/r 5 $HEAD "$TMP/v.md" c1c2c3c4c5c6c7c8c
+check "a report with another scope refuses, nothing posted" "[ $rc -eq 1 ] && nothing_posted"
+printf '%b' "$SL\nReviewed head: $OLD\nVERDICT: PASS\n" > "$TMP/other.md"
+mkagent c1c2c3c4c5c6c7c8c reviewer "$TMP/other.md"
+run o/r 5 $HEAD "$TMP/v.md" c1c2c3c4c5c6c7c8c
+check "a report for another head refuses, nothing posted" "[ $rc -eq 1 ] && nothing_posted"
+printf '{"agentType":"reviewer"}\n' > "$DNW_TRANSCRIPT_ROOT/proj/sess/subagents/agent-d1d2d3d4d5d6d7d8d.meta.json"
+run o/r 5 $HEAD "$TMP/v.md" d1d2d3d4d5d6d7d8d
+check "a reviewer with no transcript file refuses" "[ $rc -eq 1 ] && nothing_posted"
+run o/r 5 $HEAD "$TMP/v.md" agent-$AGENT
+check "the agent- prefix on the id is accepted" "[ $rc -eq 0 ]"
 
 echo "-- usage and failures"
 run o/r 5 $HEAD

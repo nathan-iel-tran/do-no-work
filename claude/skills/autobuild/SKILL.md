@@ -140,7 +140,9 @@ The post-create review hook skips PRs opened by sub-agents, so you gate them. Ne
 touch the same files at once. For each finished PR, in merge order (smallest blast radius first):
 1. Run `git status --short` in the worktree: agents leave uncommitted edits. Inspect and discard them;
    never let a later `commit -a` sweep them in.
-2. Final-head independent review: spawn one fresh `reviewer` agent with no `model` override (the card's Opus), never the implementer's (it read every
+2. Final-head independent review: the merge verdict is the builder's own final full-scope Opus PASS on the exact
+   final head, with its reviewer agent ID from the hand-back (`Review` line). Spawn a fresh `reviewer` agent with no `model` override
+   (the card's Opus) only when there is no such PASS, or it is for another head or scope, never the implementer's (it read every
    earlier round), on the PR's head diff and the feature's
    acceptance (the `## Outcome`), never the builder's conclusion. Check for spec scope creep, hidden
    fallbacks, invented data, swallowed errors, output that looks wrong. Fix small issues in that worktree and
@@ -148,7 +150,8 @@ touch the same files at once. For each finished PR, in merge order (smallest bla
    only for a docs-only or baseline PR, except in do-no-work, where every PR gets a final-head reviewer
    because the gate needs the status.
 3. In do-no-work, once feat-59 lands, run `review-pass <owner/repo> <pr> <full-head-sha> <verdict-file> <reviewer-agent-id>`
-   (on PATH). The verdict file is the reviewer agent's own output, verbatim: the main session never writes
+   (on PATH; it checks the id is a `reviewer` card agent whose report carries the verdict's closing lines).
+   The verdict file is the reviewer agent's own output, verbatim: the main session never writes
    or edits a verdict. It must end `Review scope: full`: a delta re-review never clears the merge, so the final-head
    reviewer gets no Re-review inputs.
 4. Confirm CI is green on that head (`gh pr checks <N> -R <repo>`; `fleet ready` tracks many PRs). Red means fix, never merge.
