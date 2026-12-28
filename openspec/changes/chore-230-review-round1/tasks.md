@@ -13,7 +13,7 @@
 
 ## 2c. Untested new code blocks
 - [x] 2c.1 Tests first in `tests/reviewer_agent_test.sh`, `tests/land_test.sh`, `tests/implementer_agent_test.sh`: a scope-locked review blocks on new code with an error path or new behaviour and no test
-- [x] 2c.2 `reviewer.md`, `implementer.md`, `land` skill, `docs/skills.md` and the spec deltas say the same
+- [x] 2c.2 `reviewer.md`, `implementer.md`, `land` and `autobuild` skills, `docs/skills.md` and the spec deltas say the same
 
 ## 3. Docs and gates
 - [x] 3.1 `docs/skills.md`, `changelog.d/chore-230.md`

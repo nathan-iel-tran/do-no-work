@@ -41,6 +41,10 @@ The implementer SHALL NOT resume a reviewer with `SendMessage`: the reply of a r
 - **WHEN** a re-review notices wrong behaviour, a security issue or data loss in code outside the delta
 - **THEN** it is a finding and the verdict is `VERDICT: BLOCK`
 
+#### Scenario: New error path after a clean round, no test
+- **WHEN** round 1 passed clean and a later delta adds a new error path with no test covering it
+- **THEN** the re-review is a finding and the verdict is `VERDICT: BLOCK`, so the implementer fixes it with a test and does not list it under `Open`
+
 #### Scenario: Delta breaks unchanged code
 - **WHEN** the delta changes a signature and an unchanged caller breaks
 - **THEN** the break is part of the delta and is a finding

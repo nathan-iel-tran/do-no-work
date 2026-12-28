@@ -152,7 +152,7 @@ touch the same files at once. For each finished PR, in merge order (smallest bla
    or edits a verdict. It must end `Review scope: full`: a delta re-review never clears the merge, so the final-head
    reviewer gets no Re-review inputs (no last reviewed head or delta) but always a `Prior findings` field: the
    content of the file the hand-back's `Prior findings` line names (every finding of every earlier round), or `none`
-   and the head that earlier passed. That field scope-locks it, and it still ends `Review scope: full`.
+   and the head that earlier passed. That field scope-locks it, and it still ends `Review scope: full`; the lock still blocks on new code added since the last reviewed head that has an error path or new behaviour and no test.
 4. Confirm CI is green on that head (`gh pr checks <N> -R <repo>`; `fleet ready` tracks many PRs). Red means fix, never merge.
 5. The `claude-review` CI check applies `REVIEWED` when it passes; never add the label yourself
    (a repo with a standing self-label grant in `~/CLAUDE.md` is the only exception). Once the
