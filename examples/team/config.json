@@ -45,6 +45,7 @@
   },
   "eng_git_identity": null,
   "chief_answers": true,
+  "reap_on_exit": true,
   "chief_answer_seconds": 300,
   "librarian_timeout_seconds": 1800,
   "roles": {

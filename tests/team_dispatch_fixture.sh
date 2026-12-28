@@ -35,6 +35,7 @@ cleanup() {
     p="$(cat "$f")"
     for i in $(seq 1 50); do kill -0 "$p" 2>/dev/null || break; sleep 0.1; done
   done
+  pkill -f "team-reap $TMP" 2>/dev/null || true
   rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -224,8 +225,12 @@ fi
 mkdir -p "$DNW_TEAM_IO"
 printf '{}\n' >"$DNW_TEAM_IO/settings.json"
 case "${FAKE_CLAUDE_MODE:-pr}" in
-  pr)
-    printf '{"status":"pr","pr":"%s"}\n' "$FAKE_PR_URL" >"$DNW_TEAM_IO/result.json"
+  pr | prspaced)
+    if [ "${FAKE_CLAUDE_MODE:-pr}" = prspaced ]; then
+      printf '{\n\t"status":\t\n"pr",\n\t"pr": "%s"\n}\n' "$FAKE_PR_URL" >"$DNW_TEAM_IO/result.json"
+    else
+      printf '{"status":"pr","pr":"%s"}\n' "$FAKE_PR_URL" >"$DNW_TEAM_IO/result.json"
+    fi
     git commit -q --allow-empty -m "engineer change"
     prj="$FAKE/gh/prs/$(printf '%s' "${FAKE_PR_URL#https://github.com/}" | tr '[:upper:]' '[:lower:]' | sed -E 's#^([^/]+)/([^/]+)/pull/([0-9]+)$#\1__\2__\3#').json"
     [ ! -f "$prj" ] || { jq -c --arg h "$(git rev-parse HEAD)" '. + {headRefOid: $h, headRefName: "eng", isCrossRepository: false}' "$prj" >"$prj.tmp" && mv "$prj.tmp" "$prj"; }
