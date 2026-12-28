@@ -332,9 +332,9 @@ cmd_check() {
 
   local lines tier=auto why f wf=0
   lines=$(tier_scan "$branch" "$files" "$fjson" "$base" "$sha") || die "cannot classify the files of $REPO#$PR"
-  if jq -e 'any(.[]; (.filename, (.previous_filename // "")) | contains("\n"))' <<<"$fjson" >/dev/null; then
+  if jq -e 'any(.[]; (.filename, (.previous_filename // "")) | test("[\u0001-\u001f\u007f]"))' <<<"$fjson" >/dev/null; then
     lines="$lines
-hold	a file name contains a newline"
+hold	a file name contains a control character"
   fi
   if [ "$listed" != "$expected" ] || [ "$listed" -eq 0 ] || [ "$listed" -ge "$FILES_API_CAP" ]; then
     lines="$lines

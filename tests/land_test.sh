@@ -472,7 +472,15 @@ for key in filename previous_filename; do
   files "[{\"filename\":\"docs/ok.md\",\"$key\":\"docs/secret/a\\ndocs/b/key.md\"}]"
   run check o/r 7
   code "newline in $key: owner merge" 4
-  has "newline in $key: reason" "a file name contains a newline"
+  has "newline in $key: reason" "a file name contains a control character"
+done
+
+for ch in '\t' '\r' '\u0001' '\u007f'; do
+  reset
+  files "[{\"filename\":\".github/workflows/ci.yml${ch}modified${ch}z.yml\",\"status\":\"added\"}]"
+  run check o/r 7
+  code "control character $ch in a workflow name: owner merge" 4
+  has "control character $ch in a workflow name: reason" "a file name contains a control character"
 done
 
 reset
