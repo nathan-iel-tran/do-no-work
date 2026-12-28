@@ -57,6 +57,14 @@ done
 snap
 check "perl, openssl and curl on PATH are not warned about" '! has "(perl|openssl|curl) not on PATH"'
 
+echo "-- python3 with PyYAML"
+nopy="$(mktemp -d)"
+printf '#!/bin/bash\nexit 1\n' > "$nopy/python3"
+chmod +x "$nopy/python3"
+out="$(PATH="$nopy:$PATH" doctor || true)"
+check "python3 without PyYAML is a tools warning" 'has "^warn +tools +python3 with PyYAML missing"'
+check "python3 without PyYAML only warns" 'PATH="$nopy:$PATH" doctor >/dev/null'
+
 echo "-- missing hook target"
 mkdir -p "$home/trash"
 mv "$home/.claude/hooks/stop-gate.sh" "$home/trash/"
