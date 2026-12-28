@@ -24,6 +24,21 @@ check "finalised record has the PR url" eq "$(rec o__app__1 .pr)" "https://githu
 check "pid file removed by the kicked tick" wait_for test ! -e "$TEAM_STATE_DIR/runs/o__app__1.pid"
 check "a successful kick logs no failure" test "$(grep -c 'reap kick' "$TEAM_STATE_DIR/runs/o__app__1.log" || true)" -eq 0
 
+for mode in pr prspaced; do
+  new_env
+  export TEAM_REAP_HANDOFF_DELAY=60
+  cfg '. + {reap_on_exit: true}'
+  trusted_issue o/app 1 ready
+  add_pr o/app 34 "$GOOD_BODY"
+  export FAKE_CLAUDE_MODE=$mode
+  start="$(date +%s)"
+  tick
+  check "$mode result: finalised as pr without waiting out the handoff delay" eq "$(wait_for finalised o__app__1 && rec o__app__1 .status)" pr
+  check "$mode result: finalised within seconds despite a 60 s handoff delay" test "$(($(date +%s) - start))" -lt 30
+done
+export TEAM_REAP_HANDOFF_DELAY=1
+unset FAKE_CLAUDE_MODE
+
 new_env
 cfg '. + {reap_on_exit: true}'
 trusted_issue o/app 1 ready
