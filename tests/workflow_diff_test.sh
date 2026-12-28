@@ -17,7 +17,7 @@ bad() { echo "FAIL $1: $2"; fail=1; }
 diff_tier() {
   printf '%s' "$1" > "$tmp/base.yml"
   printf '%s' "$2" > "$tmp/head.yml"
-  OUT="$(python3 -E "$HELPER" "$tmp/base.yml" "$tmp/head.yml" 2>/dev/null)" || { echo error; return; }
+  OUT="$(python3 -E "$HELPER" "$tmp/base.yml" "$tmp/head.yml" ${NAME:+"$NAME"} 2>/dev/null)" || { echo error; return; }
   case "$OUT" in
     "") echo auto ;;
     hold*) echo hold ;;
@@ -144,6 +144,12 @@ hold "a with change on a gate action" $'on: push\njobs:\n  a:\n    steps:\n     
 hold "a with change on a local action" $'on: push\njobs:\n  a:\n    steps:\n      - uses: ./.github/actions/setup\n        with:\n          x: 1\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: ./.github/actions/setup\n        with:\n          x: 2\n'
 hold "a run that reads the persisted extraheader" "$BASE" "$(sub 'git config --get-all http.https://github.com/.extraheader')"
 hold "a run that reads .git/config" "$BASE" "$(sub 'cat .git/config')"
+error "a line separator U+2028 in the head" "$BASE" "$(printf 'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest #\xe2\x80\xa8    if: x\n    steps:\n      - run: x\n')"
+error "a paragraph separator U+2029 in the head" "$BASE" "$(printf 'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest #\xe2\x80\xa9    if: x\n    steps:\n      - run: x\n')"
+error "a next line U+0085 in the head" "$BASE" "$(printf 'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest #\xc2\x85    if: x\n    steps:\n      - run: x\n')"
+GS=$'on: push\njobs:\n  a:\n    steps:\n      - uses: actions/github-script@v7\n        with:\n          script: return 1\n'
+auto "a script edit in a workflow with no review in its name or content" "$GS" "${GS/return 1/return 2}"
+NAME=.github/workflows/review.yml veto "a script edit in a workflow named review" "$GS" "${GS/return 1/return 2}"
 auto "a nested unchanged tree" "$BASE" "$BASE"
 
 exit $fail

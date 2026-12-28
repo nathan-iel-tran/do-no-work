@@ -16,6 +16,7 @@ GATE_WORDS = re.compile(r"reviewed|needs-human|review-pass|independent-review|cl
 USES_HOLD = re.compile(r"gate|review|merge|guard", re.I)
 TOKEN_TEXT = re.compile(r"github\s*[._]?\s*token|actions_\w*token|id-token|\bsecrets\b|write-all|extraheader|\.git/config", re.I)
 GITHUB_WHOLE = re.compile(r"(?<![\w.\-$'\"/])github(?!\s*\.\s*[A-Za-z_]|\w|-)", re.I)
+LINE_BREAKS = re.compile("[\u2028\u2029\u0085]")
 EXPR_OPEN = re.compile(r"\$\{\{")
 GITHUB_WORD = re.compile(r"github", re.I)
 DYNAMIC_READ = re.compile(r"matrix\.|\benv\.", re.I)
@@ -63,7 +64,10 @@ Loader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, construct
 
 def load(path):
     with open(path, encoding="utf-8") as f:
-        tree = yaml.load(f, Loader=Loader)
+        text = f.read()
+    if LINE_BREAKS.search(text):
+        raise ValueError("YAML 1.1 line break")
+    tree = yaml.load(text, Loader=Loader)
     if not isinstance(tree, dict):
         raise ValueError("%s is not a mapping" % path)
     return tree
@@ -179,7 +183,7 @@ def main():
     if sys.argv[1:] == ["--check"]:
         return 0
     base, head = load(sys.argv[1]), load(sys.argv[2])
-    review_ctx = "review" in json.dumps([base, head], default=str).lower() or "review" in sys.argv[2].lower()
+    review_ctx = "review" in json.dumps([base, head], default=str).lower() or "review" in (sys.argv[3] if len(sys.argv) > 3 else sys.argv[2]).lower()
     veto, hold = set(), set()
     scope_changed = False
     for chain, old, new, structural in changes([], base, head):
