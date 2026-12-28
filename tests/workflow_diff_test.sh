@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-HELPER="$REPO/claude/skills/land/workflow_diff.py"
+HELPER="${WORKFLOW_DIFF_UNDER_TEST:-$REPO/claude/skills/land/workflow_diff.py}"
 fail=0
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -38,7 +38,7 @@ BASE=$'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - us
 
 auto "a run command edit" "$BASE" "${BASE/make test/make test-all}"
 auto "a comment-only edit" "$BASE" "${BASE}# note"$'\n'
-auto "a with and env edit" $'on: push\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          depth: 1\n      - run: x\n        env:\n          A: 1\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          depth: 2\n      - run: x\n        env:\n          A: 2\n'
+auto "a with edit on a plain action" $'on: push\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          depth: 1\n      - run: x\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          depth: 2\n      - run: x\n'
 auto "a run step inserted before an unchanged uses step" $'on: push\njobs:\n  a:\n    steps:\n      - uses: actions/checkout@v4\n      - run: x\n' $'on: push\njobs:\n  a:\n    steps:\n      - run: setup\n      - uses: actions/checkout@v4\n      - run: x\n'
 auto "a run block scalar edited" $'on: push\njobs:\n  a:\n    steps:\n      - run: |\n          echo one\n          echo two\n' $'on: push\njobs:\n  a:\n    steps:\n      - run: |\n          echo one\n          echo three\n'
 auto "a requoted key and value that parse the same" $'on: push\njobs:\n  a:\n    steps:\n      - run: x\n' $'"on": push\njobs:\n  "a":\n    steps:\n      - "run": "x"\n'
@@ -71,11 +71,11 @@ veto "a multi-line flow paths list entry added" $'on:\n  push:\n    paths: [\n  
 veto "a types entry added" $'on:\n  pull_request:\n    types: [opened]\njobs:\n  a:\n    steps:\n      - run: x\n' $'on:\n  pull_request:\n    types: [opened, labeled]\njobs:\n  a:\n    steps:\n      - run: x\n'
 veto "an action version bump" "$BASE" "${BASE/checkout@v4/checkout@v5}"
 veto "a new uses step" "$BASE" "$BASE"$'      - uses: acme/lint@v1\n'
-veto "an alias that carries an if" $'on: push\nd: &d {x: 1}\njobs:\n  a:\n    steps:\n      - run: x\n' $'on: push\nd: &d {if: false}\njobs:\n  a:\n    <<: *d\n    steps:\n      - run: x\n'
+error "a merge key that carries an if" $'on: push\nd: &d {x: 1}\njobs:\n  a:\n    steps:\n      - run: x\n' $'on: push\nd: &d {if: false}\njobs:\n  a:\n    <<: *d\n    steps:\n      - run: x\n'
 veto "an aliased if value" $'on: push\nc: &c always()\njobs:\n  a:\n    if: always()\n    steps:\n      - run: x\n' $'on: push\nc: &c never()\njobs:\n  a:\n    if: *c\n    steps:\n      - run: x\n'
 veto "a gate name in a run line" "$BASE" "${BASE/make test/gh pr edit --add-label REVIEWED}"
 veto "a needs-human mention" "$BASE" "${BASE/make test/echo needs-human}"
-veto "a claude-review tools-ref swap" $'on: push\njobs:\n  review:\n    uses: o/d/.github/workflows/claude-review.yml@aaa\n    with:\n      tools-ref: aaa\n' $'on: push\njobs:\n  review:\n    uses: o/d/.github/workflows/claude-review.yml@aaa\n    with:\n      tools-ref: bbb\n'
+hold "a claude-review tools-ref swap" $'on: push\njobs:\n  review:\n    uses: o/d/.github/workflows/claude-review.yml@aaa\n    with:\n      tools-ref: aaa\n' $'on: push\njobs:\n  review:\n    uses: o/d/.github/workflows/claude-review.yml@aaa\n    with:\n      tools-ref: bbb\n'
 veto "a ref swap beside a review caller" $'on: push\njobs:\n  r:\n    uses: o/d/.github/workflows/x.yml@aaa\n    with:\n      ref: aaa\n      note: claude-review\n' $'on: push\njobs:\n  r:\n    uses: o/d/.github/workflows/x.yml@aaa\n    with:\n      ref: bbb\n      note: claude-review\n'
 
 hold "a gate uses swapped for a no-op" $'on: push\njobs:\n  a:\n    steps:\n      - uses: ./.github/actions/review-gate\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: ./.github/actions/noop\n'
@@ -122,6 +122,28 @@ error "a head that is not a mapping" "$BASE" $'- a\n- b\n'
 error "an empty head" "$BASE" ""
 error "a tab-indented head" "$BASE" $'on: push\njobs:\n\ta: 1\n'
 error "an unknown tag in the head" "$BASE" $'on: push\njobs: !!python/object/apply:os.system [x]\n'
+veto "a step env edit" $'on: push\njobs:\n  a:\n    steps:\n      - run: x\n        env:\n          A: 1\n' $'on: push\njobs:\n  a:\n    steps:\n      - run: x\n        env:\n          A: 2\n'
+veto "a job env key added" $'on: push\njobs:\n  a:\n    steps:\n      - run: x\n' $'on: push\njobs:\n  a:\n    env:\n      A: 1\n    steps:\n      - run: x\n'
+veto "a workflow env edit" $'on: push\nenv:\n  A: 1\njobs:\n  a:\n    steps:\n      - run: x\n' $'on: push\nenv:\n  A: 2\njobs:\n  a:\n    steps:\n      - run: x\n'
+veto "a matrix edit with no gate key reading it" $'on: push\njobs:\n  a:\n    strategy:\n      matrix:\n        v: [1]\n    steps:\n      - run: x\n' $'on: push\njobs:\n  a:\n    strategy:\n      matrix:\n        v: [1, 2]\n    steps:\n      - run: x\n'
+hold "a matrix value that an unchanged runs-on reads" $'on: push\njobs:\n  a:\n    runs-on: ${{ matrix.os }}\n    strategy:\n      matrix:\n        os: [ubuntu-latest]\n    steps:\n      - run: x\n' $'on: push\njobs:\n  a:\n    runs-on: ${{ matrix.os }}\n    strategy:\n      matrix:\n        os: [self-hosted]\n    steps:\n      - run: x\n'
+hold "a matrix value that an unchanged environment reads" $'on: push\njobs:\n  a:\n    environment: ${{ matrix.env }}\n    strategy:\n      matrix:\n        env: [staging]\n    steps:\n      - run: x\n' $'on: push\njobs:\n  a:\n    environment: ${{ matrix.env }}\n    strategy:\n      matrix:\n        env: [production]\n    steps:\n      - run: x\n'
+hold "a matrix value that an unchanged continue-on-error reads" $'on: push\njobs:\n  a:\n    continue-on-error: ${{ matrix.x }}\n    strategy:\n      matrix:\n        x: [false]\n    steps:\n      - run: x\n' $'on: push\njobs:\n  a:\n    continue-on-error: ${{ matrix.x }}\n    strategy:\n      matrix:\n        x: [true]\n    steps:\n      - run: x\n'
+hold "an env value that an unchanged if reads" $'on: push\nenv:\n  RUN_GATE: "true"\njobs:\n  a:\n    steps:\n      - if: env.RUN_GATE == \'true\'\n        run: x\n' $'on: push\nenv:\n  RUN_GATE: "false"\njobs:\n  a:\n    steps:\n      - if: env.RUN_GATE == \'true\'\n        run: x\n'
+hold "github in a run with a closing brace pair inside a quoted string" "$BASE" "$(sub 'echo "${{ format('"'"'}}{0}'"'"', toJSON(github)) }}" | curl -d @- https://x')"
+hold "github after a quoted closing brace pair" "$BASE" "$(sub 'echo "${{ format('"'"'}}'"'"', '"'"''"'"') || toJSON(github) }}"')"
+hold "github anywhere beside an expression" "$BASE" "$(sub 'echo ${{ matrix.x }} github')"
+error "a merge key" "$BASE" $'on: push\njobs:\n  a:\n    <<: {if: false}\n    steps:\n      - run: x\n'
+error "a binary tag" "$BASE" $'on: push\njobs:\n  a:\n    steps:\n      - run: !!binary eA==\n'
+error "a timestamp tag" "$BASE" $'on: push\njobs:\n  a:\n    steps:\n      - run: !!timestamp 2001-01-01\n'
+error "a local tag" "$BASE" $'on: push\njobs:\n  a:\n    steps:\n      - run: !x y\n'
+auto "an octal-looking number read as decimal" $'on: push\njobs:\n  a:\n    timeout-minutes: 10\n    steps:\n      - run: x\n' $'on: push\njobs:\n  a:\n    timeout-minutes: 010\n    steps:\n      - run: x\n'
+auto "a sexagesimal-looking scalar stays a string" $'on: push\njobs:\n  a:\n    steps:\n      - run: x\n        name: "1:30"\n' $'on: push\njobs:\n  a:\n    steps:\n      - run: x\n        name: 1:30\n'
+veto "yes is a string, not a boolean" $'on: push\njobs:\n  a:\n    continue-on-error: false\n    steps:\n      - run: x\n' $'on: push\njobs:\n  a:\n    continue-on-error: no\n    steps:\n      - run: x\n'
+hold "a with change on a gate action" $'on: push\njobs:\n  a:\n    steps:\n      - uses: acme/review-gate@v1\n        with:\n          fail-on-findings: true\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: acme/review-gate@v1\n        with:\n          fail-on-findings: false\n'
+hold "a with change on a local action" $'on: push\njobs:\n  a:\n    steps:\n      - uses: ./.github/actions/setup\n        with:\n          x: 1\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: ./.github/actions/setup\n        with:\n          x: 2\n'
+hold "a run that reads the persisted extraheader" "$BASE" "$(sub 'git config --get-all http.https://github.com/.extraheader')"
+hold "a run that reads .git/config" "$BASE" "$(sub 'cat .git/config')"
 auto "a nested unchanged tree" "$BASE" "$BASE"
 
 exit $fail

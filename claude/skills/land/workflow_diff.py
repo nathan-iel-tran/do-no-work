@@ -10,12 +10,15 @@ TRIGGER_KEYS = {"on", "if", "needs", "environment", "uses", "paths", "paths-igno
                 "branches-ignore", "tags", "tags-ignore", "types", "runs-on", "continue-on-error", "tools-ref"}
 REVIEW_KEYS = {"ref", "script"}
 HOLD_KEYS = {"permissions", "secrets"}
+SCOPE_KEYS = {"strategy", "env"}
 HOLD_EVENTS = {"issue_comment", "workflow_run", "pull_request_target"}
 GATE_WORDS = re.compile(r"reviewed|needs-human|review-pass|independent-review|claude-review", re.I)
 USES_HOLD = re.compile(r"gate|review|merge|guard", re.I)
-TOKEN_TEXT = re.compile(r"github\s*[._]?\s*token|actions_\w*token|id-token|\bsecrets\b|write-all", re.I)
+TOKEN_TEXT = re.compile(r"github\s*[._]?\s*token|actions_\w*token|id-token|\bsecrets\b|write-all|extraheader|\.git/config", re.I)
 GITHUB_WHOLE = re.compile(r"(?<![\w.\-$'\"/])github(?!\s*\.\s*[A-Za-z_]|\w|-)", re.I)
-EXPR = re.compile(r"\$\{\{(.*?)\}\}", re.S)
+EXPR_OPEN = re.compile(r"\$\{\{")
+GITHUB_WORD = re.compile(r"github", re.I)
+DYNAMIC_READ = re.compile(r"matrix\.|\benv\.", re.I)
 DYNAMIC = re.compile(r"\$\{\{|matrix\.|\benv\.", re.I)
 
 
@@ -23,18 +26,31 @@ class Loader(yaml.SafeLoader):
     pass
 
 
+CORE_REPLACED = {"tag:yaml.org,2002:bool", "tag:yaml.org,2002:int", "tag:yaml.org,2002:float", "tag:yaml.org,2002:timestamp"}
 Loader.yaml_implicit_resolvers = {
-    ch: [(tag, rx) for tag, rx in rs if tag != "tag:yaml.org,2002:bool"]
+    ch: [(tag, rx) for tag, rx in rs if tag not in CORE_REPLACED]
     for ch, rs in yaml.SafeLoader.yaml_implicit_resolvers.items()
 }
 Loader.add_implicit_resolver("tag:yaml.org,2002:bool", re.compile(r"^(?:true|True|TRUE|false|False|FALSE)$"), list("tTfF"))
+Loader.add_implicit_resolver("tag:yaml.org,2002:int", re.compile(r"^[-+]?[0-9]+$"), list("-+0123456789"))
+Loader.add_implicit_resolver(
+    "tag:yaml.org,2002:float", re.compile(r"^[-+]?(?:\.[0-9]+|[0-9]+(?:\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?$"), list("-+0123456789.")
+)
+Loader.yaml_constructors = {
+    tag: fn
+    for tag, fn in yaml.SafeLoader.yaml_constructors.items()
+    if tag in {None, "tag:yaml.org,2002:null", "tag:yaml.org,2002:str", "tag:yaml.org,2002:seq", "tag:yaml.org,2002:map"}
+}
+Loader.add_constructor("tag:yaml.org,2002:bool", lambda loader, node: loader.construct_scalar(node) in ("true", "True", "TRUE"))
+Loader.add_constructor("tag:yaml.org,2002:int", lambda loader, node: int(loader.construct_scalar(node)))
+Loader.add_constructor("tag:yaml.org,2002:float", lambda loader, node: float(loader.construct_scalar(node)))
 
 
 def construct_mapping(loader, node, deep=False):
     seen = set()
     for key_node, _ in node.value:
         if key_node.tag == "tag:yaml.org,2002:merge":
-            continue
+            raise ValueError("merge key")
         key = loader.construct_object(key_node, deep=True)
         if key in seen:
             raise ValueError("duplicate key %r" % (key,))
@@ -95,13 +111,6 @@ def changes(chain, old, new):
         yield (chain, old, new, False)
 
 
-def expressions(chain, text):
-    found = EXPR.findall(text)
-    if chain and chain[-1] == "if":
-        found.append(text)
-    return found
-
-
 def judge(chain, old, new, structural, review_ctx):
     veto, hold = set(), set()
     pairs = list(leaves(chain, old)) + list(leaves(chain, new))
@@ -111,7 +120,7 @@ def judge(chain, old, new, structural, review_ctx):
         veto.add("job name")
     for path, value in pairs:
         keys = set(path)
-        for k in keys & TRIGGER_KEYS:
+        for k in keys & (TRIGGER_KEYS | SCOPE_KEYS):
             veto.add("under " + k + ":")
         if review_ctx:
             for k in keys & REVIEW_KEYS:
@@ -130,7 +139,7 @@ def judge(chain, old, new, structural, review_ctx):
             veto.add("review gate name")
         if TOKEN_TEXT.search(value):
             hold.add("token or secrets")
-        if any(GITHUB_WHOLE.search(e) for e in expressions(path, value)):
+        if (EXPR_OPEN.search(value) and GITHUB_WORD.search(value)) or (path and path[-1] == "if" and GITHUB_WHOLE.search(value)):
             hold.add("github context")
         if path and path[-1] == "uses":
             if USES_HOLD.search(value) or value.startswith("./") or "/./" in value:
@@ -145,16 +154,43 @@ def judge(chain, old, new, structural, review_ctx):
     return veto, hold
 
 
+def gated_withs(tree):
+    found = []
+    if isinstance(tree, dict):
+        uses = tree.get("uses")
+        if isinstance(uses, str) and (USES_HOLD.search(uses) or uses.startswith("./") or "/./" in uses):
+            found.append(json.dumps([uses, tree.get("with")], sort_keys=True, default=str))
+        for v in tree.values():
+            found += gated_withs(v)
+    elif isinstance(tree, list):
+        for v in tree:
+            found += gated_withs(v)
+    return sorted(found)
+
+
+def reads_dynamic(tree):
+    for path, value in leaves([], tree):
+        if isinstance(value, str) and set(path) & TRIGGER_KEYS and "on" not in path[:1] and DYNAMIC_READ.search(value):
+            return True
+    return False
+
+
 def main():
     if sys.argv[1:] == ["--check"]:
         return 0
     base, head = load(sys.argv[1]), load(sys.argv[2])
     review_ctx = "review" in json.dumps([base, head], default=str).lower() or "review" in sys.argv[2].lower()
     veto, hold = set(), set()
+    scope_changed = False
     for chain, old, new, structural in changes([], base, head):
         v, h = judge(chain, old, new, structural, review_ctx)
         veto |= v
         hold |= h
+        scope_changed = scope_changed or bool(set(chain) & SCOPE_KEYS)
+    if gated_withs(base) != gated_withs(head):
+        hold.add("inputs of a gate or local action")
+    if scope_changed and (reads_dynamic(base) or reads_dynamic(head)):
+        hold.add("a gate key reads matrix or env that changed")
     if hold:
         print("hold\t" + ", ".join(sorted(hold)))
     if veto:
