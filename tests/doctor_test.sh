@@ -187,6 +187,9 @@ check "all four present: no team warning" '! has "^warn +team "'
 stub_next '{"scheduler":"systemd","dispatch":null,"librarian":"2026-12-26T15:30:00Z","miner":"2026-12-27T16:30:00Z","unknown":{}}' "" 0
 snap
 check "no gc key (old team-schedule): ok without gc, no warning" 'has "^ok +team +next librarian 2026-12-26T15:30:00Z, miner 2026-12-27T16:30:00Z$" && ! has "^warn +team "'
+stub_next 'null' "" 0
+snap
+check "bare JSON null: warns for librarian and miner, not a JSON error" 'has "^warn +team +no next run for: librarian, miner$"'
 stub_next "" "team-schedule: scheduler systemd (auto)
 team-schedule: no team timer is installed or scheduled for systemd; run team-schedule install" 1
 snap

@@ -231,7 +231,7 @@ check_team() {
     emit warn team "cannot read the team timers: ${err:-team-schedule next exited $rc}" "$fix"
     return 0
   fi
-  if ! missing="$(jq -r '[(if .librarian == null then "librarian" else empty end), (if .miner == null then "miner" else empty end), (if has("gc") and .gc == null then "gc" else empty end)] | join(", ")' <<<"$out" 2>/dev/null)"; then
+  if ! missing="$(jq -r '[(if .librarian == null then "librarian" else empty end), (if .miner == null then "miner" else empty end), (if type == "object" and has("gc") and .gc == null then "gc" else empty end)] | join(", ")' <<<"$out" 2>/dev/null)"; then
     emit warn team "team-schedule next did not print the team timers as JSON" "team-schedule next"
     return 0
   fi
