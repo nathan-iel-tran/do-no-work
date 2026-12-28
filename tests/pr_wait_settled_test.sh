@@ -81,6 +81,11 @@ run_w o/r 9
 check "none: exit 1" "[ $rc -eq 1 ]"
 check "none: none reported" "[ \"\$(cat '$TMP/out')\" = '9 $SHA1 none reported' ]"
 
+echo "-- checks appear inside the grace"
+reset; put 20 1 "$(pr_json $SHA1 "")"; put 20 2 "$(pr_json $SHA1 "$ok")"
+PR_WAIT_SETTLED_EMPTY_GRACE=30 run_w o/r 20
+check "grace: a late check is waited for" "[ $rc -eq 0 ] && [ \"\$(cat '$TMP/out')\" = '20 $SHA1 green' ]"
+
 echo "-- several PRs"
 reset; put 10 1 "$(pr_json $SHA1 "$ok")"; put 11 1 "$(pr_json $SHA2 "$bad")"; put 12 1 "$(pr_json $SHA1 "$run")"; put 12 2 "$(pr_json $SHA1 "$ok")"
 run_w o/r 10 11 12
