@@ -221,27 +221,40 @@ closing_line() {
   grep -E "^[[:space:]]*$1([: ]|\$)" | tail -n 1
 }
 
-reviewer_reason() {
-  local file=$1 id=${2:-} root meta jsonl report k want got
-  [ -n "$id" ] || { echo "a verdict needs --reviewer <agent-id> of the reviewer that wrote it"; return; }
+reviewer_report() {
+  local id=${1:-} root meta jsonl report
+  [ -n "$id" ] || { echo "a verdict needs --reviewer <agent-id> of the reviewer that wrote it" >&2; return 1; }
   id=${id#agent-}
-  [[ "$id" =~ ^[A-Za-z0-9_-]{6,64}$ ]] || { echo "bad reviewer agent id '${2:-}'"; return; }
+  [[ "$id" =~ ^[A-Za-z0-9_-]{6,64}$ ]] || { echo "bad reviewer agent id '$1'" >&2; return 1; }
   root=${DNW_TRANSCRIPT_ROOT:-$HOME/.claude/projects}
   meta=$(find "$root" -maxdepth 5 -type f -name "agent-$id.meta.json" 2>/dev/null | head -n 1)
-  [ -n "$meta" ] || { echo "no transcript for reviewer $id under $root"; return; }
-  [ "$(jq -r '.agentType // ""' "$meta" 2>/dev/null)" = reviewer ] || { echo "agent $id is not a reviewer card agent: a verdict must come from a read-only reviewer"; return; }
+  [ -n "$meta" ] || { echo "no transcript for reviewer $id under $root" >&2; return 1; }
+  [ "$(jq -r '.agentType // ""' "$meta" 2>/dev/null)" = reviewer ] || { echo "agent $id is not a reviewer card agent: a verdict must come from a read-only reviewer" >&2; return 1; }
   jsonl=${meta%.meta.json}.jsonl
-  [ -r "$jsonl" ] || { echo "no transcript file for reviewer $id"; return; }
-  [ "$(jq -r '.finished // false' "$meta" 2>/dev/null)" = true ] || { echo "reviewer $id has not finished"; return; }
+  [ -r "$jsonl" ] || { echo "no transcript file for reviewer $id" >&2; return 1; }
+  [ "$(jq -r '.finished // false' "$meta" 2>/dev/null)" = true ] || { echo "reviewer $id has not finished" >&2; return 1; }
   report=$(jq -rs '[.[] | select(.type == "assistant") | .message.content[]?] as $b
     | ([$b[] | select(.type == "tool_use" and .name == "SubagentHandback") | .input.message] | last)
       // ([$b[] | select(.type == "text") | .text] | last) // empty' "$jsonl" 2>/dev/null)
-  [ -n "$report" ] || { echo "reviewer $id has no final report in its transcript"; return; }
-  for k in 'Review scope' 'Reviewed head' 'VERDICT'; do
+  [ -n "$report" ] || { echo "reviewer $id has no final report in its transcript" >&2; return 1; }
+  printf '%s\n' "$report"
+}
+
+reviewer_reason() {
+  local file=$1 report err k want got
+  err=$(mktemp)
+  report=$(reviewer_report "${2:-}" 2>"$err") || { cat "$err"; rm -f "$err"; return; }
+  rm -f "$err"
+  for k in 'Review scope' 'Reviewed head:' 'VERDICT'; do
     want=$(closing_line "$k" <"$file")
     got=$(closing_line "$k" <<<"$report")
-    { [ -n "$got" ] && [ "$want" = "$got" ]; } || { echo "verdict '$k' line does not match the final report of reviewer $id"; return; }
+    { [ -n "$got" ] && [ "$want" = "$got" ]; } || { echo "verdict '${k%:}' line does not match the final report of reviewer ${2:-}"; return; }
   done
+}
+
+cmd_report() {
+  [ $# -eq 1 ] || die "usage: land.sh report <reviewer-agent-id>"
+  reviewer_report "$1" || exit 1
 }
 
 verdict_gate() {
@@ -384,5 +397,6 @@ case "${1:-}" in
   check) shift; cmd_check "$@" ;;
   after) shift; cmd_after "$@" ;;
   classify) shift; cmd_classify "$@" ;;
-  *) die "usage: land.sh check <owner/repo> <pr> [--verdict <file> --reviewer <agent-id>] | land.sh after <owner/repo> <pr> | land.sh classify <policy-file> <path>..." ;;
+  report) shift; cmd_report "$@" ;;
+  *) die "usage: land.sh check <owner/repo> <pr> [--verdict <file> --reviewer <agent-id>] | land.sh report <reviewer-agent-id> | land.sh after <owner/repo> <pr> | land.sh classify <policy-file> <path>..." ;;
 esac
