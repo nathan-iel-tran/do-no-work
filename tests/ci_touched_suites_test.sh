@@ -94,6 +94,13 @@ put "$FX" tests/z_lib.sh 'cc tests/z_shim.c; cp tests/z_times.txt "$T"'
 put "$FX" tests/z_shim.c 'int main(void){return system("bin/shimtool");}'
 put "$FX" tests/z_times.txt 'bin/timedtool 3'
 put "$FX" tests/z_test.sh '. "$(dirname "$0")/z_lib.sh"'
+put "$FX" tests/loop_self.sh 'usage: loop_self.sh; bash bin/selftool'
+put "$FX" tests/loop_a.sh 'source loop_b.sh; bash bin/pairtool'
+put "$FX" tests/loop_b.sh 'source loop_a.sh'
+put "$FX" tests/loop_self_test.sh '. "$(dirname "$0")/loop_self.sh"'
+put "$FX" tests/loop_pair_test.sh '. "$(dirname "$0")/loop_a.sh"'
+put "$FX" bin/selftool 'echo selftool'
+put "$FX" bin/pairtool 'echo pairtool'
 put "$FX" bin/shimtool 'echo shimtool'
 put "$FX" bin/timedtool 'echo timedtool'
 put "$FX" tests/ci_workflow_test.sh 'echo reads every workflow'
@@ -170,6 +177,8 @@ expect "a helper under tests/fixtures selects the suites that name it" "$SMOKE,s
 
 expect "a file a non-shell helper names selects the suites that source its parent helper" "$SMOKE,z_test.sh" bin/shimtool
 expect "a file a data file under tests names selects the suites that source its parent helper" "$SMOKE,z_test.sh" bin/timedtool
+expect "a helper that names itself does not loop the walk" "loop_self_test.sh,$SMOKE" bin/selftool
+expect "helpers that name each other do not loop the walk" "loop_pair_test.sh,$SMOKE" bin/pairtool
 expect "a non-shell test helper itself runs everything" full tests/z_shim.c
 expect "a test data file itself runs everything" full tests/z_times.txt
 
