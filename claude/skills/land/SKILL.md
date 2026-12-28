@@ -41,7 +41,7 @@ The last line decides:
   Every other path lands: app code, docs, agent cards, skills, commands and team-engine scripts such
   as `bin/team-dispatch`, `bin/team-mechanic` and the context hooks `team-chief-context.sh`,
   `team-context-budget.sh` and `compact-reinject.sh`. The guard list keeps every other file under
-  `claude/hooks/` or a top-level `hooks/`, the top-level `home/` dotfiles, `claude/rules.d/`, the installers (`install.sh`, `install.ps1`, `overlay-lib.sh`, `install-manifest.sh`), `migrations/`, `alembic/versions/`, `db/migrate/`, `*.sql`, `bin/team-lib.sh`, `bin/team-authority.sh`, `bin/team-security`,
+  `claude/hooks/` or a top-level `hooks/`, the top-level `home/` dotfiles, `claude/rules.d/`, the installers (`install.sh`, `install.ps1`, `overlay-lib.sh`, `install-manifest.sh`), `migrations/`, `alembic/versions/`, `db/migrate/`, `*.sql`, `bin/team-lib.sh`, `bin/team-authority.sh`, `bin/team-recovery-lib.sh`, `bin/team-security`,
   `bin/repo-bootstrap`, `bin/review-*`, `bin/dnw-apply`, `bin/callrec`, the gate, guard, review-pass,
   sandbox and token scripts, and names with `allowlist`, `egress` or `firewall`. Plain workflow files (`ci.yml`, `deploy-sites.yml`, `evals.yml`, test and
   build workflows), build config and lockfiles (`Cargo.toml`, `Cargo.lock`, `package.json`,

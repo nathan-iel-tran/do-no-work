@@ -23,7 +23,12 @@ recovery_cost_of() {
   fi
   awk '/^== [^ ]+ start/ { buf = ""; next } { buf = buf $0 "\n" } END { printf "%s", buf }' "$log" |
     jq -cR 'fromjson? | select(type == "object" and has("total_cost_usd"))' |
-    jq -rs 'last // {} | "\(.total_cost_usd // 0) \(.num_turns // 0) \(.duration_ms // 0)"'
+    jq -rs 'last // {} | [.total_cost_usd // 0, .num_turns // 0, .duration_ms // 0] as $v
+      | if all($v[]; type == "number" and . >= 0) then $v | join(" ")
+        else error("total_cost_usd, num_turns and duration_ms are not a non-negative number") end' || {
+    err "$log: the result line carries a cost field that is not a non-negative number"
+    return 1
+  }
 }
 
 recovery_attempt() {
@@ -32,7 +37,8 @@ recovery_attempt() {
   jq -e '.attempt_open == true' "$file" >/dev/null || return 0
   run="$(jq -r '.runs // 0' "$file")" || return 1
   fresh="$(jq -r --argjson r "$run" '((.attempts // []) | any(.run == $r)) | not' "$file")" || return 1
-  read -r cost turns millis <<<"$(recovery_cost_of "$RUNS/$key.log" "$(jq -r '.started // ""' "$file")")" || return 1
+  cost="$(recovery_cost_of "$RUNS/$key.log" "$(jq -r '.started // ""' "$file")")" || return 1
+  read -r cost turns millis <<<"$cost"
   team_record "$key" '.attempt_open = false | .attempts = (((.attempts // []) | map(select(.run != $run)))
       + [{run: $run, status: (.status // ""), reason: ((.reason // "")[0:300]), engine_sha: (.engine_sha // ""),
           started: (.started // ""), ended: (.ended // ""), cost_usd: $c, turns: $t, duration_ms: $d}])' \
@@ -131,26 +137,46 @@ recovery_requeue_pass() {
   done <"$SCRATCH/requeue.tsv"
 }
 
+recovery_reopened_after() {
+  local repo="$1" n="$2" merged="$3" rc=0
+  gh_run api "repos/$repo/issues/$n/events" --paginate || return 2
+  jq -s -e --arg m "$merged" '[.[][]? | select((.event == "reopened" or (.event == "labeled" and .label.name == "ready")) and .created_at >= $m)]
+    | length == 0' <<<"$GH_OUT" >/dev/null || rc=$?
+  case "$rc" in
+    0) return 0 ;;
+    1) return 1 ;;
+    *)
+      GH_ERR="cannot parse the events"
+      return 2
+      ;;
+  esac
+}
+
 recovery_finalize_done() {
-  local key="$1" repo="$2" url n state created purl issue_created issue_state pr_json
+  local key="$1" repo="$2" url n state created merged purl issue_created issue_state pr_json
   url="$(jq -r '(.pr // "") | if type == "string" then . else "" end' "$(io_dir "$key")/result.json")"
   if ! pr_url_ok "$repo" "$url"; then
     conclude "$key" failed "pr url is not a pull request of $repo"
     return
   fi
   n="$(rec_get "$key" '.issue')" || return 1
-  if ! gh_run pr view "$url" --json state,createdAt,url,closingIssuesReferences; then
+  if ! gh_run pr view "$url" --json state,createdAt,mergedAt,url,closingIssuesReferences; then
     conclude "$key" failed "cannot read PR: $(clean "$GH_ERR" 200)"
     return
   fi
   pr_json="$GH_OUT"
   IFS=$'\t' read -r state created purl <<<"$(jq -r '[.state // "", .createdAt // "", .url // ""] | @tsv' <<<"$GH_OUT")"
+  merged="$(jq -r '.mergedAt // ""' <<<"$GH_OUT")"
   if [ "$state" != MERGED ]; then
     conclude "$key" failed "the PR is not merged (state ${state:-unknown})"
     return
   fi
   if ! pr_url_ok "$repo" "$purl"; then
     conclude "$key" failed "pr url is not a pull request of $repo"
+    return
+  fi
+  if [ -z "$merged" ]; then
+    conclude "$key" failed "the PR has no merge time"
     return
   fi
   if ! gh_run issue view "$n" -R "$repo" --json createdAt,state; then
@@ -166,6 +192,20 @@ recovery_finalize_done() {
     '[(.closingIssuesReferences // [])[] | (.url // "") | ascii_downcase] | index($want | ascii_downcase) != null' <<<"$pr_json" >/dev/null; then
     conclude "$key" failed "the PR does not close this issue"
     return
+  fi
+  if [ "$issue_state" = OPEN ]; then
+    recovery_reopened_after "$repo" "$n" "$merged"
+    case "$?" in
+      0) ;;
+      1)
+        conclude "$key" failed "the issue was reopened or labelled ready after the PR was merged, so a person must look"
+        return
+        ;;
+      *)
+        conclude "$key" failed "cannot read the issue events: $(clean "$GH_ERR" 200)"
+        return
+        ;;
+    esac
   fi
   if ! gh_run issue comment "$n" -R "$repo" --body "Team dispatcher: run done: $url is merged and closes this issue, so there is nothing left to do."; then
     conclude "$key" failed "cannot comment: $(clean "$GH_ERR" 200)"

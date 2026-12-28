@@ -57,6 +57,16 @@ check "a segment started after the attempt began: its cost" eq "$(seg 2026-01-01
 check "a segment older than the attempt: zero" eq "$(seg 2026-01-02T00:00:00Z)" "0 0 0"
 check "no log: zero" eq "$(bash -c '. "$1"; recovery_cost_of "$2" 2026-01-01T00:00:00Z' _ "$REPO/bin/team-recovery-lib.sh" "$TMP/none.log")" "0 0 0"
 
+for bad in '"total_cost_usd":-1,"num_turns":1,"duration_ms":1' '"total_cost_usd":"x","num_turns":1,"duration_ms":1' '"total_cost_usd":1,"num_turns":-2,"duration_ms":1' '"total_cost_usd":1,"num_turns":1,"duration_ms":true'; do
+  printf '== 2026-01-01T00:00:00Z start\n{"type":"result",%s}\n' "$bad" >"$LOGF"
+  rc=0
+  out="$(seg 2026-01-01T00:00:00Z 2>&1)" || rc=$?
+  check "bad cost field ($bad): fails" test "$rc" -ne 0
+  check "bad cost field ($bad): says why" has "$out" "not a non-negative number"
+done
+printf '== 2026-01-01T00:00:00Z start\n{"type":"result","total_cost_usd":2}\n' >"$LOGF"
+check "absent turns and duration default to zero" eq "$(seg 2026-01-01T00:00:00Z)" "2 0 0"
+
 echo "-- daily budget"
 new_env
 export TEAM_TODAY=2026-12-27
