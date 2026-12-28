@@ -26,7 +26,6 @@ stub_install() {
     STUB_SHIM_BIN="$shim"
   fi
   rm -f "$dir/$name"
-  # A hard link is not scanned by macOS Gatekeeper on first run; a fresh copy costs about 100 ms (syspolicyd). ln fails across devices, so copy then.
   if ! ln "$STUB_SHIM_BIN" "$dir/$name" 2>/dev/null; then
     cp "$STUB_SHIM_BIN" "$dir/$name"
     chmod 755 "$dir/$name"
