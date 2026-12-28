@@ -2,6 +2,7 @@
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
+. tests/stub_lib.sh
 WF="${WF:-.github/workflows/ci.yml}"
 failures=0
 
@@ -23,8 +24,7 @@ trap 'rm -rf "$WORKT"' EXIT
 SB="$WORKT/sb"
 mkdir -p "$SB/scripts"
 cp scripts/ci-plan.sh "$SB/scripts/ci-plan.sh"
-printf '%s\n' '#!/bin/bash' 'cat > "$STUB_STDIN"' 'if [ -n "${STUB_RC:-}" ]; then exit "$STUB_RC"; fi' 'printf "%s\n" "${STUB_OUT-}"' > "$SB/scripts/ci-touched-suites.sh"
-chmod +x "$SB/scripts/ci-touched-suites.sh"
+printf '%s\n' 'cat > "$STUB_STDIN"' 'if [ -n "${STUB_RC:-}" ]; then exit "$STUB_RC"; fi' 'printf "%s\n" "${STUB_OUT-}"' | stub_install "$SB/scripts" ci-touched-suites.sh
 
 UBUNTU_ROWS='ubuntu-latest 1 4|ubuntu-latest 2 4|ubuntu-latest 3 4|ubuntu-latest 4 4|'
 
@@ -139,8 +139,7 @@ echo "-- the plan step against a real merge commit"
 run_block() { awk '/^        run: \|$/ { on = 1; next } on && /^          / { sub(/^          /, ""); print; next } on { exit }' <<< "$1"; }
 PLAN_RUN="$(run_block "$PLAN_JOB")"
 tgit() { git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
-STUB_PLAN='#!/bin/bash
-printf "%s\n" "$*" > "$STUB_ARGS"
+STUB_PLAN='printf "%s\n" "$*" > "$STUB_ARGS"
 cat > "$STUB_STDIN"
 if [ -n "${STUB_RC:-}" ]; then exit "$STUB_RC"; fi
 printf "matrix=M\nsuites=S\n"'
@@ -151,8 +150,7 @@ build_pr_repo() {
     cd "$WORKT/pr" || exit 1
     tgit init -q
     tgit symbolic-ref HEAD refs/heads/main
-    printf '%s\n' "$STUB_PLAN" > scripts/ci-plan.sh
-    chmod +x scripts/ci-plan.sh
+    printf '%s\n' "$STUB_PLAN" | stub_install scripts ci-plan.sh
     echo base > old.txt
     tgit add -A
     tgit commit -q -m base
@@ -188,8 +186,7 @@ ok "it gives ci-plan.sh the pull request's own changes, a rename as both paths, 
 STUB_RC=3 run_plan_step pull_request
 ok "when ci-plan.sh fails the step fails and writes no output" failed_empty
 mkdir -p "$WORKT/failing-diff"
-printf '#!/bin/bash\nif [ "$1" = diff ]; then exit 1; fi\nexec %s "$@"\n' "$(command -v git)" > "$WORKT/failing-diff/git"
-chmod +x "$WORKT/failing-diff/git"
+printf 'if [ "$1" = diff ]; then exit 1; fi\nexec %s "$@"\n' "$(command -v git)" | stub_install "$WORKT/failing-diff" git
 STEP_BIN="$WORKT/failing-diff" run_plan_step pull_request
 ok "when the diff fails the step fails and writes no output" failed_empty
 run_plan_step push
