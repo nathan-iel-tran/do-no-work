@@ -344,6 +344,28 @@ Test: `tests/pr_proof_test.sh`.
 
 </details>
 
+### `drift-grep`
+
+Lists the literals a diff removes from code that the docs, specs, pending OpenSpec changes, README, TODO or CLAUDE.md still state. Advisory: it exits 0 whatever it finds.
+
+| When it runs | By hand or by an agent before the push; `--strict` exits 1 for local use |
+|---|---|
+| **Disable** | Stop calling it; nothing else depends on it |
+| **Source** | [`bin/drift-grep`](../bin/drift-grep) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `drift-grep [--strict] [BASE]` diffs the working tree against the merge base of `BASE` (default `origin/main`) and HEAD. Code is every tracked file except `*.md`, `docs/`, `openspec/`, `CHANGELOG.md`, `changelog.d/` and lock files.
+- Literals taken from removed code lines: a number with a unit (`60s`, `5 minutes`, `100 ms`, `80%`), a bare number of two or more digits on a line the hunk replaces, a `NAME=6` / `NAME: 6` / `NAME:-6` assignment, a `--flag`, an ENV_NAME, and a path (two or more segments with an extension or a top-level directory, and the path of every deleted code file).
+- A literal the diff adds back, or that still stands in code, is dropped (a bare number counts only inside the file it left). Each one left is searched in `*.md`, `docs/` and `openspec/`, skipping `CHANGELOG.md`, `changelog.d/`, `openspec/changes/archive/` and files the diff adds. Matches respect word boundaries: `--foo` is not `--foo-bar`, `JOBS=6` is not `JOBS=60`, `60s` also finds `60 seconds`; a bare number is found only with a unit after it.
+- Output is the literal, the file it was removed from, then up to 5 `file:line: text` hits. Exit 2 for a bad argument, a directory that is not a repository or a base that does not resolve.
+- It extracts literals, not prose: "three jobs" is out of reach. A pending change that restates the removal in its own words will show up; read each hit.
+
+Test: `tests/drift_grep_test.sh` (fixtures rebuilt from sampled review BLOCKs 19, 24, 34, 41 and 46).
+
+</details>
+
 ### `pr-size`
 
 Counts a PR's changed lines and fails over the limit (500 code lines, 1000 test lines). The CI check, the engineer's pre-PR check and the `pre-push` hook are this one script.

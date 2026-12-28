@@ -1,0 +1,265 @@
+#!/bin/bash
+set -euo pipefail
+export LC_ALL=C
+
+usage() {
+  cat <<'USAGE'
+Usage: drift-grep [--strict] [BASE]
+Lists literals a diff removes from code that the docs still state. The diff is the working tree against the
+merge base of BASE (default origin/main) and HEAD. Literals: numbers with units, bare numbers a hunk replaces,
+NAME=number assignments, --flags, ENV_NAMES and paths (deleted files included). A literal the diff adds back
+or that still stands in code is dropped. Docs searched: *.md, docs/ and openspec/ (specs, pending changes,
+config.yaml), not CHANGELOG.md, changelog.d/, openspec/changes/archive/ or files the diff adds.
+Exit 0 whatever it finds; --strict exits 1 when it lists a literal; 2 for a bad argument, a non-repo or an
+unresolvable BASE.
+USAGE
+}
+
+die() {
+  echo "drift-grep: $*" >&2
+  exit 2
+}
+
+STRICT=0
+BASE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h | --help) usage; exit 0 ;;
+    --strict) STRICT=1 ;;
+    -*) usage >&2; die "unknown option '$1'" ;;
+    *)
+      [ -z "$BASE" ] || die "one base only, got '$BASE' and '$1'"
+      BASE="$1"
+      ;;
+  esac
+  shift
+done
+BASE="${BASE:-origin/main}"
+
+TOP="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not a git repository"
+cd "$TOP"
+git rev-parse --verify -q "$BASE^{commit}" >/dev/null || die "cannot resolve base '$BASE'"
+MB="$(git merge-base "$BASE" HEAD 2>/dev/null)" || MB="$(git rev-parse "$BASE^{commit}")"
+
+DOC_SPEC=(':(glob)**/*.md' ':(glob)docs/**' ':(glob)openspec/**' ':(exclude,glob)**/CHANGELOG.md' ':(exclude,glob)changelog.d/**' ':(exclude,glob)openspec/changes/archive/**')
+CODE_SPEC=('.' ':(exclude,glob)**/*.md' ':(exclude,glob)docs/**' ':(exclude,glob)openspec/**' ':(exclude,glob)changelog.d/**' ':(exclude,glob)**/package-lock.json' ':(exclude,glob)**/*.lock')
+
+T="$(mktemp -d)"
+trap 'rm -rf "$T"' EXIT
+
+read -r -d '' PROG <<'AWK' || true
+function blank(s, st, len) { return substr(s, 1, st - 1) sprintf("%" len "s", "") substr(s, st + len) }
+function emit(kind, key, disp) { print kind "\t" file "\t" key "\t" disp }
+function scan(s, re, prevbad, nextbad,    pos, st, len, prev, nxt) {
+  nm = 0
+  pos = 1
+  while (pos <= length(s)) {
+    if (!match(substr(s, pos), re)) break
+    st = pos + RSTART - 1
+    len = RLENGTH
+    if (len == 0) { pos = st + 1; continue }
+    prev = (st > 1) ? substr(s, st - 1, 1) : ""
+    nxt = substr(s, st + len, 1)
+    if ((prev != "" && prev ~ prevbad) || (nxt != "" && nxt ~ nextbad)) { pos = st + 1; continue }
+    nm++
+    mst[nm] = st
+    mlen[nm] = len
+    mtok[nm] = substr(s, st, len)
+    pos = st + len
+  }
+}
+function fam(u,    l) {
+  l = tolower(u)
+  if (l ~ /^(s|sec|secs|second|seconds)$/) return "s"
+  if (l ~ /^(ms|millisecond|milliseconds)$/) return "ms"
+  if (l ~ /^(m|min|mins|minute|minutes)$/) return "m"
+  if (l ~ /^(h|hr|hrs|hour|hours)$/) return "h"
+  if (l ~ /^(d|day|days)$/) return "d"
+  if (l == "kb") return "KB"
+  if (l == "mb") return "MB"
+  if (l == "gb") return "GB"
+  if (l == "%") return "pct"
+  if (l ~ /^lines?$/) return "lines"
+  if (l ~ /^jobs?$/) return "jobs"
+  if (l ~ /^(retry|retries)$/) return "retries"
+  return "attempts"
+}
+function extract(s,    work, i, tok, num, u, name, rest, n2, seg, last, isdir, t) {
+  work = s
+  scan(work, "[0-9]+(\\.[0-9]+)?(( ?(seconds?|secs?|ms|milliseconds?|minutes?|mins?|hours?|hrs?|days?|KB|MB|GB|lines?|jobs?|retries|retry|attempts?))|[smhd]|%)", "[A-Za-z0-9_.-]", "[A-Za-z0-9_]")
+  for (i = 1; i <= nm; i++) {
+    tok = mtok[i]
+    match(tok, /^[0-9]+(\.[0-9]+)?/)
+    num = substr(tok, 1, RLENGTH)
+    u = substr(tok, RLENGTH + 1)
+    sub(/^ /, "", u)
+    emit("unit", num ":" fam(u), tok)
+    work = blank(work, mst[i], mlen[i])
+  }
+  scan(work, "[A-Za-z_][A-Za-z0-9_][A-Za-z0-9_]+(=|:-|:=|\\?=|: ?)[0-9]+(\\.[0-9]+)?", "[A-Za-z0-9_]", "[A-Za-z0-9_]")
+  for (i = 1; i <= nm; i++) {
+    tok = mtok[i]
+    match(tok, /^[A-Za-z_][A-Za-z0-9_]*/)
+    name = substr(tok, 1, RLENGTH)
+    rest = substr(tok, RLENGTH + 1)
+    sub(/^(=|:-|:=|\?=|: ?)/, "", rest)
+    emit("assign", name ":" rest, name "=" rest)
+    work = blank(work, mst[i] + mlen[i] - length(rest), length(rest))
+  }
+  scan(s, "--[A-Za-z][A-Za-z0-9-]*[A-Za-z0-9]", "[A-Za-z0-9_-]", "[A-Za-z0-9_-]")
+  for (i = 1; i <= nm; i++) if (length(mtok[i]) >= 5) emit("flag", mtok[i], mtok[i])
+  scan(s, "[A-Z][A-Z0-9]*(_[A-Z0-9]+)+", "[A-Za-z0-9_]", "[A-Za-z0-9_]")
+  for (i = 1; i <= nm; i++) emit("env", mtok[i], mtok[i])
+  scan(s, "[$]\\{?[A-Z][A-Z0-9][A-Z0-9][A-Z0-9]+", "[A-Za-z0-9_$]", "[A-Za-z0-9_]")
+  for (i = 1; i <= nm; i++) { t = mtok[i]; sub(/^[$]\{?/, "", t); emit("env", t, t) }
+  scan(s, "[A-Za-z0-9_.@~-]+(/[A-Za-z0-9_.@-]+)+/?", "[A-Za-z0-9_.@~/$:-]", "[A-Za-z0-9_@-]")
+  for (i = 1; i <= nm; i++) {
+    t = mtok[i]
+    while (t ~ /^[.][.]?\//) sub(/^[.][.]?\//, "", t)
+    while (t ~ /[.]$/) sub(/[.]$/, "", t)
+    isdir = (t ~ /\/$/)
+    n2 = split(isdir ? substr(t, 1, length(t) - 1) : t, seg, "/")
+    if (n2 < 2) continue
+    last = seg[n2]
+    if ((!isdir && last ~ /[.][A-Za-z][A-Za-z0-9]*$/) || (seg[1] in dset)) emit("path", t, t)
+  }
+  if (npl > 0) {
+    scan(work, "[0-9]+(\\.[0-9]+)?", "[A-Za-z0-9_.-]", "[A-Za-z0-9_]")
+    for (i = 1; i <= nm; i++) {
+      tok = mtok[i]
+      if (tok ~ /^[0-9]([.]|$)/) continue
+      if (!(tok in pnum)) emit("bare", tok, tok)
+    }
+  }
+}
+function flush(    i, s, k) {
+  if (file != "") {
+    for (i = 1; i <= npl; i++) {
+      s = plus[i]
+      while (match(s, /[0-9]+(\.[0-9]+)?/)) { pnum[substr(s, RSTART, RLENGTH)] = 1; s = substr(s, RSTART + RLENGTH) }
+    }
+    for (i = 1; i <= nmn; i++) extract(minus[i])
+  }
+  for (k in pnum) delete pnum[k]
+  nmn = 0
+  npl = 0
+}
+BEGIN { n = split(dirs, d, " "); for (i = 1; i <= n; i++) dset[d[i]] = 1 }
+/^diff --git / { flush(); inhdr = 1; file = ""; old = ""; next }
+inhdr && /^--- / { old = substr($0, 5); sub(/^a\//, "", old); next }
+inhdr && /^\+\+\+ / {
+  nw = substr($0, 5)
+  if (nw == "/dev/null") { file = old; emit("path", old, old) } else { file = nw; sub(/^b\//, "", file) }
+  next
+}
+inhdr && /^@@/ { inhdr = 0; next }
+inhdr { next }
+/^@@/ { flush(); next }
+/^-/ { nmn++; minus[nmn] = substr($0, 2); next }
+/^\+/ { npl++; plus[npl] = substr($0, 2); print "+\t\t\t" substr($0, 2); next }
+END { flush() }
+AWK
+
+TOPDIRS="$(git ls-tree -d --name-only "$MB" | tr '\n' ' ')"
+git -c core.quotePath=false diff -U0 --no-color --no-renames --no-ext-diff --src-prefix=a/ --dst-prefix=b/ "$MB" -- "${CODE_SPEC[@]}" | awk -v dirs="$TOPDIRS" "$PROG" >"$T/raw"
+git -c core.quotePath=false diff --name-only --no-renames --diff-filter=A "$MB" >"$T/added-files"
+grep -a '^+' "$T/raw" | cut -f4- >"$T/added" || true
+grep -a -v '^+' "$T/raw" | sort -u >"$T/lits" || true
+
+esc() { printf '%s' "$1" | sed 's/[].[*^$+?(){}|\\]/\\&/g'; }
+
+UNIT_PRE='(^|[^0-9A-Za-z._-])'
+UNIT_POST='([^A-Za-z0-9]|$)'
+NUM_POST='([^0-9A-Za-z_.]|\.([^0-9]|$)|$)'
+
+alias_for() {
+  case "$1" in
+    s) echo 's|sec|secs|second|seconds' ;;
+    ms) echo 'ms|millisecond|milliseconds' ;;
+    m) echo 'm|min|mins|minute|minutes' ;;
+    h) echo 'h|hr|hrs|hour|hours' ;;
+    d) echo 'd|day|days' ;;
+    KB | MB | GB) echo "$1" ;;
+    lines) echo 'line|lines' ;;
+    jobs) echo 'job|jobs' ;;
+    retries) echo 'retry|retries' ;;
+    attempts) echo 'attempt|attempts' ;;
+    *) echo "$1" ;;
+  esac
+}
+
+build_re() {
+  local kind="$1" key="$2" num fam name
+  RE=""
+  CODE_RE=""
+  ICASE=(-E)
+  case "$kind" in
+    unit)
+      num="$(esc "${key%%:*}")"
+      fam="${key#*:}"
+      ICASE=(-E -i)
+      if [ "$fam" = pct ]; then
+        RE="${UNIT_PRE}${num} ?%"
+      else
+        RE="${UNIT_PRE}${num} ?($(alias_for "$fam"))${UNIT_POST}"
+      fi
+      CODE_RE="$RE"
+      ;;
+    bare)
+      num="$(esc "$key")"
+      ICASE=(-E -i)
+      RE="${UNIT_PRE}${num} ?(seconds?|secs?|s|ms|milliseconds?|minutes?|mins?|m|hours?|hrs?|h|days?|d|KB|MB|GB|lines?|jobs?|retries|retry|attempts?)${UNIT_POST}"
+      CODE_RE="(^|[^0-9A-Za-z_.-])${num}([^0-9A-Za-z_.]|$)"
+      ;;
+    assign)
+      name="$(esc "${key%%:*}")"
+      num="$(esc "${key#*:}")"
+      RE="(^|[^A-Za-z0-9_])${name}[^A-Za-z0-9]{1,4}(is |of |to |default )?${num}${NUM_POST}"
+      CODE_RE="$RE"
+      ;;
+    flag)
+      RE="(^|[^A-Za-z0-9_-])$(esc "$key")([^A-Za-z0-9_-]|$)"
+      CODE_RE="$RE"
+      ;;
+    env)
+      RE="(^|[^A-Za-z0-9_])$(esc "$key")([^A-Za-z0-9_]|$)"
+      CODE_RE="$RE"
+      ;;
+    path)
+      RE="(^|[^A-Za-z0-9_/.-]|\./)$(esc "$key")(\$|[^A-Za-z0-9_./-]|\.(\$|[^A-Za-z0-9_-]))"
+      CODE_RE="$RE"
+      ;;
+  esac
+}
+
+NFOUND=0
+: >"$T/report"
+while IFS=$'\t' read -r kind file key disp; do
+  build_re "$kind" "$key"
+  [ -n "$RE" ] || continue
+  if grep -a "${ICASE[@]}" -q -e "$CODE_RE" "$T/added"; then continue; fi
+  if [ "$kind" = bare ]; then
+    if git grep -q -I -E -e "$CODE_RE" -- "$file" 2>/dev/null; then continue; fi
+  elif git grep -q -I "${ICASE[@]}" -e "$CODE_RE" -- "${CODE_SPEC[@]}" 2>/dev/null; then
+    continue
+  fi
+  git grep -n -I "${ICASE[@]}" -e "$RE" -- "${DOC_SPEC[@]}" 2>/dev/null |
+    awk -F: -v list="$T/added-files" 'BEGIN { while ((getline l < list) > 0) a[l] = 1 } !($1 in a)' >"$T/hits" || true
+  [ -s "$T/hits" ] || continue
+  NFOUND=$((NFOUND + 1))
+  {
+    printf '%s (removed from %s)\n' "$disp" "$file"
+    head -n 5 "$T/hits" | cut -c1-160 | sed 's/^/  /'
+    total="$(wc -l <"$T/hits" | tr -d ' ')"
+    [ "$total" -le 5 ] || printf '  ... %s more\n' "$((total - 5))"
+  } >>"$T/report"
+done <"$T/lits"
+
+if [ "$NFOUND" -eq 0 ]; then
+  echo "drift-grep: no stale literals (base $BASE)"
+  exit 0
+fi
+echo "drift-grep: $NFOUND removed literal(s) still appear in docs (base $BASE at $(git rev-parse --short "$MB"))"
+cat "$T/report"
+[ "$STRICT" = 1 ] && exit 1
+exit 0
