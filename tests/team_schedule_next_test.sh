@@ -111,7 +111,7 @@ check "systemd with every timer known has nothing unknown" eq "$(jq -c .unknown 
 printf '%s\n' '[{"next":1797997257876181,"unit":"dnw-team-dispatch.timer"},{"next":1798039800000000,"unit":"dnw-team-librarian.timer"},{"next":1798342200000000,"unit":"dnw-team-miner.timer"}]' >"$FAKE_TIMERS"
 run "$SCHEDULE" next
 check "systemd without a gc timer still exits 0" eq "$RC" 0
-check "systemd gc is null with a reason" eq "$(jq -c '[.gc, (.unknown.gc | length > 0)]' <<<"$OUT")" '[null,true]'
+check "systemd gc is null with its reason" eq "$(jq -c '[.gc, .unknown.gc]' <<<"$OUT")" '[null,"dnw-team-gc.timer has no next run; run team-schedule install"]'
 check "systemd without a gc timer keeps the other times" eq "$(jq -r .miner <<<"$OUT")" "2026-12-27T03:30:00Z"
 printf '%s\n' '[{"next":1797997257876181,"unit":"dnw-team-dispatch.timer"},{"next":1798039800000000,"unit":"dnw-team-librarian.timer"}]' >"$FAKE_TIMERS"
 run "$SCHEDULE" next
@@ -123,6 +123,12 @@ run "$SCHEDULE" next
 check "a miner timer alone is a known time, exit 0" eq "$RC" 0
 check "a miner timer alone nulls dispatch and librarian with reasons" \
   eq "$(jq -c '[.dispatch, .librarian, (.unknown.dispatch | length > 0), (.unknown.librarian | length > 0)]' <<<"$OUT")" '[null,null,true,true]'
+printf '%s\n' '[{"next":1798086600000000,"unit":"dnw-team-gc.timer"}]' >"$FAKE_TIMERS"
+run "$SCHEDULE" next
+check "a gc timer alone is a known time, exit 0" eq "$RC" 0
+check "a gc timer alone gives the gc time" eq "$(jq -r .gc <<<"$OUT")" "2026-12-24T04:30:00Z"
+check "a gc timer alone nulls the others with reasons" \
+  eq "$(jq -c '[.dispatch, .librarian, .miner, (.unknown | keys)]' <<<"$OUT")" '[null,null,null,["dispatch","librarian","miner"]]'
 printf '%s\n' '[{"next":1797997257876181,"unit":"dnw-team-dispatch.timer"}]' >"$FAKE_TIMERS"
 run "$SCHEDULE" next
 check "one systemd timer missing still exits 0" eq "$RC" 0
@@ -153,7 +159,7 @@ check "launchd with the gc loaded has no unknown gc" eq "$(jq -c '.unknown | has
 rm -f "$FAKE_STATE/loaded/dev.do-no-work.team-gc"
 run "$SCHEDULE" next
 check "launchd without the gc agent still exits 0" eq "$RC" 0
-check "launchd gc is null with a reason" eq "$(jq -c '[.gc, (.unknown.gc | length > 0)]' <<<"$OUT")" '[null,true]'
+check "launchd gc is null with its reason" eq "$(jq -c '[.gc, .unknown.gc]' <<<"$OUT")" '[null,"dev.do-no-work.team-gc is not loaded; run team-schedule install"]'
 : >"$FAKE_STATE/loaded/dev.do-no-work.team-gc"
 cfg '. + {scheduler: "launchd", librarian_at: "03:00", miner_at: "05:00"}'
 run "$SCHEDULE" next
@@ -178,11 +184,22 @@ check "launchd with only the miner loaded exits 0" eq "$RC" 0
 check "launchd with only the miner loaded gives its time" has "$(jq -r .miner <<<"$OUT")" "T03:30:00Z"
 check "launchd with only the miner loaded nulls the librarian with a reason" eq "$(jq -c '[.librarian, (.unknown.librarian | length > 0)]' <<<"$OUT")" '[null,true]'
 rm -f "$FAKE_STATE/loaded/dev.do-no-work.team-miner"
+rm -f "$FAKE_STATE/loaded/dev.do-no-work.team-gc"
 : >"$FAKE_STATE/loaded/dev.do-no-work.team-dispatch"
 run "$SCHEDULE" next
 check "launchd with only dispatch loaded exits 1" eq "$RC" 1
 check "launchd with only dispatch loaded says why" has "$ERR" "does not expose"
 check "launchd with only dispatch loaded says what to run" has "$ERR" "run team-schedule install"
+: >"$FAKE_STATE/loaded/dev.do-no-work.team-gc"
+run "$SCHEDULE" next
+check "launchd with dispatch and gc loaded exits 0" eq "$RC" 0
+check "launchd with dispatch and gc loaded gives the gc time" has "$(jq -r .gc <<<"$OUT")" "T04:30:00Z"
+check "launchd with dispatch and gc loaded nulls dispatch with a reason" eq "$(jq -c '[.dispatch, (.unknown.dispatch | length > 0)]' <<<"$OUT")" '[null,true]'
+rm -f "$FAKE_STATE/loaded/dev.do-no-work.team-dispatch"
+run "$SCHEDULE" next
+check "launchd with only gc loaded exits 0" eq "$RC" 0
+check "launchd with only gc loaded gives the gc time" has "$(jq -r .gc <<<"$OUT")" "T04:30:00Z"
+check "launchd with only gc loaded says the dispatch agent is not loaded" has "$(jq -r .unknown.dispatch <<<"$OUT")" "dispatch agent is not loaded"
 fresh
 cfg '. + {scheduler: "cron", dispatch_every_minutes: 10, librarian_at: "02:30"}'
 run "$SCHEDULE" next
@@ -203,7 +220,7 @@ cp "$FAKE_CRONTAB" "$TMP/crontab.full"
 cp "$TMP/crontab.nogc" "$FAKE_CRONTAB"
 run "$SCHEDULE" next
 check "cron without a gc line still exits 0" eq "$RC" 0
-check "cron gc is null with a reason" eq "$(jq -c '[.gc, (.unknown.gc | length > 0)]' <<<"$OUT")" '[null,true]'
+check "cron gc is null with its reason" eq "$(jq -c '[.gc, .unknown.gc]' <<<"$OUT")" '[null,"no team-dispatch --gc line in the crontab; run team-schedule install"]'
 cp "$TMP/crontab.full" "$FAKE_CRONTAB"
 cfg '. + {scheduler: "cron", dispatch_every_minutes: 20, librarian_at: "03:00"}'
 run "$SCHEDULE" next
@@ -228,7 +245,9 @@ check "cron without a miner line nulls it with a reason" eq "$(jq -c '[.miner, (
 GC_LINE="30 4 * * * TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR /usr/bin/env bash -lc '$BIN/team-dispatch --gc'"
 printf '%s\n' "$GC_LINE" >"$FAKE_CRONTAB"
 run "$SCHEDULE" next
-check "cron with only the gc line is no team timer" eq "$RC" 1
+check "cron with only the gc line is a known time, exit 0" eq "$RC" 0
+check "cron with only the gc line gives the gc time" has "$(jq -r .gc <<<"$OUT")" "T04:30:00Z"
+check "cron with only the gc line nulls dispatch with a reason" eq "$(jq -c '[.dispatch, (.unknown.dispatch | length > 0)]' <<<"$OUT")" '[null,true]'
 printf '%s\n' "$GC_LINE" "*/10 * * * * TEAM_CONFIG_DIR=$TEAM_CONFIG_DIR /usr/bin/env bash -lc '$BIN/team-dispatch'" >"$FAKE_CRONTAB"
 run "$SCHEDULE" next
 d="$(jq -r .dispatch <<<"$OUT")"

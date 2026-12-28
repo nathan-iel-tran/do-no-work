@@ -15,7 +15,7 @@
 # The `scheduler` key of $TEAM_CONFIG_DIR/config.json picks the host type:
 #   systemd  user units under ${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user (primary)
 #   launchd  LaunchAgents under ~/Library/LaunchAgents (secondary)
-#   cron     prints three crontab lines and never edits the crontab
+#   cron     prints four crontab lines and never edits the crontab
 #   auto     launchd on Darwin, else systemd when `systemctl --user` answers, else cron
 # Units run `bash -lc '<bin dir>/team-dispatch'` with TEAM_CONFIG_DIR set explicitly.
 # Exit 0 ok, 1 failure, 2 usage or config error.
@@ -43,7 +43,7 @@ MINER_AT=""
 usage() {
   cat <<'USAGE'
 Usage: team-schedule <print|install|remove|status|next>
-Render, install, remove or show the timers for the team dispatcher, librarian and miner.
+Render, install, remove or show the timers for the team dispatcher, librarian, miner and worktree gc.
 The scheduler (systemd, launchd, cron or auto) and the times come from config.json.
   print    write the units to stdout; changes nothing
   install  write the units and enable the timers (cron: print the lines)
@@ -588,7 +588,7 @@ emit_next() {
 }
 
 finish_next() {
-  if [ -z "$1$2$3" ]; then
+  if [ -z "$1$2$3$4" ]; then
     say "no team timer is installed or scheduled for $SCHEDULER; run team-schedule install"
     return 1
   fi
@@ -659,14 +659,14 @@ next_launchd() {
   launchd_loaded dev.do-no-work.team-dispatch && dloaded=1
   launchd_loaded dev.do-no-work.team-librarian && lloaded=1
   launchd_loaded dev.do-no-work.team-miner && mloaded=1
-  [ $((dloaded + lloaded + mloaded)) -gt 0 ] || {
+  [ $((dloaded + lloaded + mloaded + gloaded)) -gt 0 ] || {
     say "no team timer is installed or scheduled for launchd; run team-schedule install"
     return 1
   }
   if [ "$lloaded" -eq 1 ]; then l="$(launchd_next dev.do-no-work.team-librarian 0)" || return 1; fi
   if [ "$mloaded" -eq 1 ]; then m="$(launchd_next dev.do-no-work.team-miner 1)" || return 1; fi
   if [ "$gloaded" -eq 1 ]; then g="$(launchd_next dev.do-no-work.team-gc 0)" || return 1; fi
-  if [ -z "$l$m" ]; then
+  if [ -z "$l$m$g" ]; then
     say "only the dispatch agent is loaded and launchd does not expose when its StartInterval job fires next; no time is known; run team-schedule install"
     return 1
   fi
