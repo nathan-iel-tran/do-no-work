@@ -27,6 +27,10 @@ When a team config exists (`$TEAM_CONFIG_DIR/config.json`, else `${XDG_CONFIG_HO
 - **WHEN** a team config exists and `team-schedule next` prints no `gc` key
 - **THEN** the librarian and miner are checked as before and gc is neither named nor warned
 
+#### Scenario: Output is a bare JSON null
+- **WHEN** a team config exists and `team-schedule next` prints the JSON value `null`
+- **THEN** a `warn team` finding names `librarian` and `miner` with the fix `team-schedule install`, not the not-JSON warning, and the exit code stays 0
+
 #### Scenario: No timer installed
 - **WHEN** a team config exists and `team-schedule next` prints `scheduler systemd (auto)` and then, on exit 1, that no team timer is installed
 - **THEN** a `warn team` finding carries the second line as its reason, not the notice, with the fix `team-schedule install`

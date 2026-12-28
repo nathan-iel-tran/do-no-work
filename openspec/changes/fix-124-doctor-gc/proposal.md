@@ -8,5 +8,6 @@ The team gc timer (feat-174) can be missing while the librarian and miner timers
 - `docs/scripts.md` dnw-doctor card names gc.
 
 ## Impact
+- Depends on `fix-123-schedule-next-gc` (merged), which makes `team-schedule next` print `gc` and `unknown.gc`. Before it, `next` ignored the gc job and this check could not fire.
 - Modified spec `install-sync`: Team timer check, which `feat-67-miner-timer` adds. Archive `feat-67-miner-timer` before this change.
 - No hook, deny rule or guard file changes.
