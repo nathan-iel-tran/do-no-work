@@ -48,6 +48,24 @@ check "run-all table wins over inner lines; skip ignored, covered counts" '[ "$(
 run -- bash -c 'printf "ℹ tests 21\nℹ suites 0\nℹ pass 21\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\n"; printf "ℹ tests 4\nℹ pass 3\nℹ fail 1\nℹ duration_ms 90\n"; exit 1'
 check "node:test blocks are summed across files" '[ "$(printf "%s\n" "$out" | head -n 1)" = "24 ok, 1 FAIL, exit 1, head $SHA" ]'
 
+UTF8_LOCALE=""
+for want in C.UTF-8 en_US.UTF-8; do
+  if locale -a 2>/dev/null | tr 'A-Z' 'a-z' | sed 's/utf-8/utf8/' | grep -qxF "$(printf '%s' "$want" | tr 'A-Z' 'a-z' | sed 's/utf-8/utf8/')"; then
+    UTF8_LOCALE="$want"
+    break
+  fi
+done
+if [ -n "$UTF8_LOCALE" ]; then
+  echo "info locale tests use $UTF8_LOCALE"
+  out="$(LC_ALL=$UTF8_LOCALE "$PP" -C "$GIT" -- printf 'ok %s\n' ℹ 2>/dev/null)"
+  check "a non-ASCII argument is shown as bytes, whatever the locale" 'printf "%s\n" "$out" | grep -qF "\$ printf ok\\ %s\\\\n \$'"'"'\\342\\204\\271'"'"'"'
+  rc=0
+  out="$(LC_ALL=$UTF8_LOCALE "$PP" -C "$GIT" -- bash -c 'printf "ok a\n\377\376 ok\nok b\n"' 2>"$TMP/err")" || rc=$?
+  check "invalid UTF-8 output is counted in a UTF-8 locale" '[ "$rc" = 0 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 0 FAIL, exit 0, head $SHA" ]'
+else
+  echo "skip no UTF-8 locale available (C.UTF-8, en_US.UTF-8); locale tests not run"
+fi
+
 run -- bash -c 'printf "ok 1 - a\nnot ok 2 - b\n# tests 2\n# pass 1\n# fail 1\n# cancelled 0\n"; exit 1'
 check "node:test TAP totals count the failure" '[ "$(printf "%s\n" "$out" | head -n 1)" = "1 ok, 1 FAIL, exit 1, head $SHA" ]'
 

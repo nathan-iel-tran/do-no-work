@@ -47,7 +47,7 @@ RC=""
 if [ -n "$FILE" ]; then
   cp "$FILE" "$RAW"
 else
-  CMDLINE="$(printf '%q ' "$@")"
+  CMDLINE="$(LC_ALL=C printf '%q ' "$@")"
   CMDLINE="${CMDLINE% }"
   RC=0
   (cd "$DIR" && "$@") >"$RAW" 2>&1 </dev/null || RC=$?
@@ -55,10 +55,10 @@ fi
 
 ESC="$(printf '\033')"
 CR="$(printf '\r')"
-sed -e "s/${ESC}\\[[0-9;]*[A-Za-z]//g" -e "s/${CR}\$//" "$RAW" >"$CLEAN"
+LC_ALL=C sed -e "s/${ESC}\\[[0-9;]*[A-Za-z]//g" -e "s/${CR}\$//" "$RAW" >"$CLEAN"
 if [ -s "$CLEAN" ] && [ -n "$(tail -c 1 "$CLEAN")" ]; then echo >>"$CLEAN"; fi
 
-COUNTS="$(awk '
+COUNTS="$(LC_ALL=C awk '
 function grab(line, word,    s, n) {
   if (match(line, "[0-9]+ " word)) { s = substr(line, RSTART, RLENGTH); sub(/ .*/, "", s); return s + 0 }
   return 0
@@ -135,7 +135,7 @@ FENCED="$WORK/fenced"
   echo "pr-proof: $SUMMARY"
 } >"$FENCED"
 
-FENCE="$(awk '{
+FENCE="$(LC_ALL=C awk '{
   s = $0
   while (match(s, /`+/)) { if (RLENGTH > m) m = RLENGTH; s = substr(s, RSTART + RLENGTH) }
 } END { f = ""; for (i = 0; i < (m < 3 ? 3 : m + 1); i++) f = f "`"; print f }' "$FENCED")"
