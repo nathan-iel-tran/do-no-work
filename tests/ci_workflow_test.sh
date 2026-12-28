@@ -60,7 +60,7 @@ print(",".join(out) if isinstance(out, list) else out)
 '
 evaluate() { python3 -I -c "$EXPRESSION_INTERPRETER_PY" "$1" "$2"; }
 
-ROWS="$(job shard | sed -n 's/^ *- { os: \([a-z-]*\), part: \([0-9]*\), parts: \([0-9]*\) }$/\1 \2 \3/p')"
+ROWS="$(scripts/ci-plan.sh push < /dev/null 2> /dev/null | grep -o '{"os":"[a-z-]*","part":[0-9]*,"parts":[0-9]*}' | sed 's/{"os":"\([a-z-]*\)","part":\([0-9]*\),"parts":\([0-9]*\)}/\1 \2 \3/')"
 parts_of() { awk -v os="$1" '$1 == os { print $3; exit }' <<< "$ROWS"; }
 incomplete() { ! rows_complete "$@"; }
 rows_complete() {
@@ -146,7 +146,7 @@ ok "public-safety takes its base from the merge group, not the merge commit" has
 ok "no job is limited to pull_request events, so every check reports for a merge group" lacks "github.event_name == 'pull_request'" "$(job gitleaks; job public-safety; job windows)"
 
 echo "-- the tests run in parts"
-ok "the shard job has a matrix row for every OS the required checks name" test "$(awk '{ print $1 }' <<< "$ROWS" | sort -u | tr '\n' ' ')" = "macos-latest ubuntu-latest "
+ok "a full plan has a matrix row for every OS the required checks name" test "$(awk '{ print $1 }' <<< "$ROWS" | sort -u | tr '\n' ' ')" = "macos-latest ubuntu-latest "
 ok "ubuntu-latest rows are parts 1 to n of the same n" rows_complete ubuntu-latest
 ok "macos-latest rows are parts 1 to n of the same n" rows_complete macos-latest
 ok "ubuntu-latest runs in 4 parts" test "$(parts_of ubuntu-latest)" = 4
@@ -220,9 +220,10 @@ DEDUPE_IF="$(sed -n 's/^    if: //p' <<< "$DEDUPE" | head -1)"
 TEST_IF="$(expr_of "$(setting if shard)")"
 dedupe_runs() { evaluate "$DEDUPE_IF" "{\"github\":{\"event_name\":\"$1\"}}"; }
 test_runs() {
-  local cancelled=false
+  local cancelled=false plan=success
   [ "${3:-}" = cancelled ] && cancelled=true
-  evaluate "$TEST_IF" "{\"github\":{\"event_name\":\"$1\"},\"needs\":{\"dedupe\":{\"outputs\":$2}},\"__cancelled\":$cancelled}"
+  [ -n "${4:-}" ] && plan="$4"
+  evaluate "$TEST_IF" "{\"github\":{\"event_name\":\"$1\"},\"needs\":{\"dedupe\":{\"outputs\":$2},\"plan\":{\"result\":\"$plan\"}},\"__cancelled\":$cancelled}"
 }
 ok "ci.yml has a dedupe job" test -n "$DEDUPE"
 ok "dedupe runs on a push" test "$(dedupe_runs push)" = True
@@ -255,13 +256,16 @@ for os in $(job test | sed -n 's/^        os: \[\(.*\)\]$/\1/p' | tr -d ','); do
   ok "dedupe asks for the required check test ($os)" has "'test \\($os\\)'" "$DEDUPE_CALL"
 done
 ok "dedupe asks for exactly the required test checks and no other job" test "$(grep -o "'[^']*'" <<< "$DEDUPE_CALL" | tr '\n' '|')" = "'test (ubuntu-latest)'|'test (macos-latest)'|"
-ok "the shard job needs dedupe" has '^    needs: dedupe$' "$(job shard)"
+ok "the shard job needs dedupe and plan" has '^    needs: \[dedupe, plan\]$' "$(job shard)"
 ok "a push whose dedupe said skip=true skips the tests" test "$(test_runs push '{"skip":"true"}')" = False
 ok "a push whose dedupe said skip=false runs the tests" test "$(test_runs push '{"skip":"false"}')" = True
 ok "a push whose dedupe has no output (it failed) runs the tests" test "$(test_runs push '{}')" = True
 ok "a pull request, where dedupe is skipped, runs the tests" test "$(test_runs pull_request '{}')" = True
 ok "a merge group, where dedupe is skipped, runs the tests" test "$(test_runs merge_group '{}')" = True
 ok "a cancelled run does not start the tests" test "$(test_runs push '{"skip":"false"}' cancelled)" = False
+for result in failure cancelled skipped; do
+  ok "a plan that is $result does not start the tests, so the required checks fail" test "$(test_runs pull_request '{}' '' "$result")" = False
+done
 ok "public-safety, windows and gitleaks do not wait for dedupe" lacks 'dedupe' "$OTHERS"
 
 echo "-- steps that cannot run on the Mini"
@@ -306,22 +310,17 @@ ok "TMPDIR is a symlink to the real directory, as /var is on macOS" has 'ln -s "
 ok "TMPDIR is outside the runner's home, which team-security refuses as a scratch directory" has 'mktemp -d /tmp/' "$LINUX_TESTS"
 ok "TMPDIR has a trailing slash, as on macOS, and is set for the run" has 'TMPDIR="\$real\.link/" setsid' "$LINUX_TESTS"
 
-echo "-- steps do not depend on the event, except the one that picks the touched suites"
-SCOPE_STEP="$(step_with 'name: Pick the suites this pull request touches')"
+echo "-- no step depends on the event, so a merge group on the Mini gets the same steps as a push"
 EVENT_READERS="$(steps_of | awk -v RS='\036' '/github\.event_name/ { n++ } END { print n + 0 }')"
-ok "exactly one step of the shard job reads github.event_name, so a merge group on the Mini gets the same steps as a push" test "$EVENT_READERS" = 1
-ok "that step is the one that picks the touched suites" has 'github\.event_name' "$SCOPE_STEP"
+ok "no step of the shard job reads github.event_name; the plan job decides per event" test "$EVENT_READERS" = 0
 ok "the Mini runs 5 suites at once for a merge group too" test "$(jobs_value macos-latest self-hosted)" = "5"
 
-echo "-- the macOS leg of a pull request runs the touched suites"
+echo "-- the macOS leg of a pull request runs the planned suites"
 WORKT="$(mktemp -d)"
 trap 'rm -rf "$WORKT"' EXIT
 run_block() { awk '/^        run: \|$/ { on = 1; next } on && /^          / { sub(/^          /, ""); print; next } on { exit }' <<< "$1"; }
 TESTS_STEP="$(step_with 'name: Tests')"
 TESTS_RUN="$(run_block "$TESTS_STEP")"
-SCOPE_RUN="$(run_block "$SCOPE_STEP")"
-SCOPE_IF="$(sed -n 's/^        if: //p' <<< "$SCOPE_STEP" | head -1)"
-scope_runs() { evaluate "$SCOPE_IF" "{\"github\":{\"event_name\":\"$1\"},\"matrix\":{\"os\":\"$2\"}}"; }
 tests_args() {
   rm -rf "$WORKT/run"
   mkdir -p "$WORKT/run/tests"
@@ -329,81 +328,12 @@ tests_args() {
   chmod +x "$WORKT/run/tests/run-all.sh"
   (cd "$WORKT/run" && SUITES="$1" PART=1/2 bash -c "$TESTS_RUN")
 }
-ok "the test job has a step that picks the suites" test -n "$SCOPE_STEP"
-ok "that step has the id scope, which the Tests step reads" has '^        id: scope$' "$SCOPE_STEP"
-ok "it runs on a pull request for the macOS entry" test "$(scope_runs pull_request macos-latest)" = True
-ok "it is skipped on a pull request for the Ubuntu entry, which runs the full suite" test "$(scope_runs pull_request ubuntu-latest)" = False
-ok "it is skipped on a merge group for macOS, which runs the full suite" test "$(scope_runs merge_group macos-latest)" = False
-ok "it is skipped on a merge group for Ubuntu" test "$(scope_runs merge_group ubuntu-latest)" = False
-ok "it is skipped on a push for macOS, which runs the full suite" test "$(scope_runs push macos-latest)" = False
-ok "it is skipped on an event the workflow does not list" test "$(scope_runs workflow_dispatch macos-latest)" = False
-ok "it fails when the checkout is not a merge commit, since HEAD^1 would then be no base" has "git rev-parse --verify --quiet 'HEAD\\^2' > /dev/null \\|\\| \\{ .*exit 1; \\}" "$SCOPE_STEP"
-ok "it diffs the merge commit against its first parent, listing a rename as both paths" has 'git diff --no-renames --name-only HEAD\^1 HEAD' "$SCOPE_STEP"
-ok "it gives the paths to the script on stdin" has '\| scripts/ci-touched-suites\.sh' "$SCOPE_STEP"
-ok "it sets the suites output" has 'echo "suites=\$suites" >> "\$GITHUB_OUTPUT"' "$SCOPE_STEP"
-ok "the checkout is two commits deep, so the first parent of the merge commit is there" has 'fetch-depth: 2' "$(step_with 'actions/checkout')"
-ok "the Tests step gets the suites through an environment variable" has 'SUITES: \$\{\{ steps\.scope\.outputs\.suites \}\}' "$TESTS_STEP"
+ok "the Tests step gets the suites through an environment variable" has 'SUITES: \$\{\{ needs\.plan\.outputs\.suites \}\}' "$TESTS_STEP"
 ok "no expression sits inside the script text of the Tests step" lacks '\$\{\{' "$TESTS_RUN"
-ok "no expression sits inside the script text of the step that picks the suites" lacks '\$\{\{' "$SCOPE_RUN"
 ok "with no list (not a pull request) the Tests step runs its whole part" test "$(tests_args '')" = "[--part][1/2]"
 ok "with the list full the Tests step runs its whole part" test "$(tests_args full)" = "[--part][1/2]"
 ok "with a list the Tests step passes it to --only as one argument" test "$(tests_args 'a_test.sh,b_test.sh')" = "[--only][a_test.sh,b_test.sh][--part][1/2]"
 ok "a list with shell syntax in it stays one argument" test "$(tests_args 'a b;$(id)')" = '[--only][a b;$(id)][--part][1/2]'
-ok "the step that picks the suites is before the Tests step that reads its output" before "$(step_index 'name: Pick the suites this pull request touches')" "$(step_index 'name: Tests')"
-ok "the step that picks the suites is after the checkout" before "$(step_index 'actions/checkout')" "$(step_index 'name: Pick the suites this pull request touches')"
-tgit() { git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
-build_pr_repo() {
-  rm -rf "$WORKT/pr"
-  mkdir -p "$WORKT/pr/scripts"
-  (
-    cd "$WORKT/pr" || exit 1
-    tgit init -q
-    tgit symbolic-ref HEAD refs/heads/main
-    printf '%s\n' "$1" > scripts/ci-touched-suites.sh
-    chmod +x scripts/ci-touched-suites.sh
-    echo base > old.txt
-    tgit add -A
-    tgit commit -q -m base
-    tgit checkout -q -b feature
-    echo f1 > f1.txt
-    tgit mv old.txt new.txt
-    tgit add -A
-    tgit commit -q -m feature
-    tgit checkout -q main
-    echo m1 > m1.txt
-    tgit add -A
-    tgit commit -q -m main-moved
-    tgit merge -q --no-ff -m merge feature
-  )
-}
-run_scope_step() {
-  : > "$WORKT/out"
-  : > "$WORKT/stdin"
-  STEP_RC=0
-  (cd "$WORKT/pr" && PATH="${STEP_BIN:+$STEP_BIN:}$PATH" GITHUB_OUTPUT="$WORKT/out" STUB_STDIN="$WORKT/stdin" bash -e -c "$SCOPE_RUN" > /dev/null 2>&1) || STEP_RC=$?
-}
-STUB_OK='#!/bin/bash
-cat > "$STUB_STDIN"
-echo a_test.sh'
-STUB_FAIL='#!/bin/bash
-cat > /dev/null
-exit 3'
-build_pr_repo "$STUB_OK"
-run_scope_step
-ok "run on a merge commit, the step sets the suites output" test "$STEP_RC:$(cat "$WORKT/out")" = "0:suites=a_test.sh"
-ok "it gives the script the pull request's own changes, with a rename as both paths, and not what main did meanwhile" test "$(tr '\n' ' ' < "$WORKT/stdin")" = "f1.txt new.txt old.txt "
-(cd "$WORKT/pr" && tgit checkout -q --detach feature)
-run_scope_step
-ok "run on a checkout that is not a merge commit, the step fails and sets no output" test "$([ "$STEP_RC" -ne 0 ] && echo failed):$(cat "$WORKT/out")" = "failed:"
-build_pr_repo "$STUB_FAIL"
-run_scope_step
-ok "when the script fails the step fails and sets no output" test "$([ "$STEP_RC" -ne 0 ] && echo failed):$(cat "$WORKT/out")" = "failed:"
-build_pr_repo "$STUB_OK"
-mkdir -p "$WORKT/failing-diff"
-printf '#!/bin/bash\nif [ "$1" = diff ]; then exit 1; fi\nexec %s "$@"\n' "$(command -v git)" > "$WORKT/failing-diff/git"
-chmod +x "$WORKT/failing-diff/git"
-STEP_BIN="$WORKT/failing-diff" run_scope_step
-ok "when the diff fails the step fails and sets no output" test "$([ "$STEP_RC" -ne 0 ] && echo failed):$(cat "$WORKT/out")" = "failed:"
 ok "the Linux Tests step never takes a list, so Ubuntu runs the whole suite on every event" lacks 'only|SUITES' "$LINUX_TESTS"
 ok "the test job's if reads no matrix value, so each leg reports under its own name" lacks 'matrix' "$(setting if)"
 ok "the test job's if does not read the event, so no pull request skips a leg" lacks 'github\.event_name' "$(setting if)"
