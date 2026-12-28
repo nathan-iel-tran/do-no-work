@@ -423,7 +423,7 @@ derive_app_author() {
   key="$(app_command eng_app_key_command)" || { note "librarian: engineer App slug unavailable: eng_app_key_command failed"; return 0; }
   case "$id" in '' | *[!A-Za-z0-9]*) note "librarian: engineer App slug unavailable: eng_app_id_command did not print an App ID"; return 0 ;; esac
   team_app_slug "$id" "$key" "$SCRATCH" || { note "librarian: engineer App slug unavailable: $TEAM_APP_WHY"; return 0; }
-  ACTORS="$(jq -c --arg a "app/$TEAM_APP_SLUG" '. + [$a]' <<<"$ACTORS")" || fail "cannot add the engineer App to the authors"
+  ACTORS="$(jq -c --arg a "${TEAM_APP_SLUG}[bot]" '. + [$a]' <<<"$ACTORS")" || fail "cannot add the engineer App to the authors"
 }
 
 resolve_authors() {

@@ -53,6 +53,7 @@ def security_problems:
     bad("owners"; names; "must be a non-empty array of strings without whitespace"),
     bad("label_actors"; names; "must be a non-empty array of strings without whitespace"),
     (select(.lesson_authors != null) | bad("lesson_authors"; names; "must be a non-empty array of strings without whitespace")),
+    (select(.lesson_authors != null and (.lesson_authors | names)) | bad("lesson_authors"; all(.[]; test("^app/"; "i") | not); "must not hold app/<slug>: gh search reports an App as <slug>[bot]")),
     bad("allow_repos"; globs and length > 0; "must be a non-empty array of owner/repo or owner/* entries"),
     bad("deny_repos"; globs; "must be an array of owner/repo or owner/* entries"),
     bad("engine_repo"; type == "string" and test(repore); "must be a string of the form owner/repo"),

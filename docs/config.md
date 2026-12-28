@@ -251,7 +251,7 @@ Settings for the [software team](team.md). Lives in your private config director
 | `deny_repos` | `[]` | Never dispatched, even when allowed |
 | `engine_repo` | required | This repo's fork or clone; never dispatched. The private config repo is also never dispatched |
 | `label_actors` | required | Logins whose `ready` label is trusted, and whose merged PRs the librarian learns from |
-| `lesson_authors` | unset | Logins, besides `label_actors`, whose merged PRs the librarian learns from. A non-empty array without whitespace in each entry. Unset: the librarian adds `app/<slug>` of the engineer App (`eng_app_id_command` and `eng_app_key_command`); if that lookup fails it logs why and uses `label_actors` alone. Grants no `ready`, role or answer authority |
+| `lesson_authors` | unset | Logins, besides `label_actors`, whose merged PRs the librarian learns from. A non-empty array without whitespace in each entry; write each login exactly as `gh search prs --json author` reports it, so an App is `<slug>[bot]` and an `app/<slug>` entry is rejected. Unset: the librarian adds `<slug>[bot]` of the engineer App (`eng_app_id_command` and `eng_app_key_command`); if that lookup fails it logs why and uses `label_actors` alone. Grants no `ready`, role or answer authority |
 | `concurrency` | `1` | Engineer runs at once |
 | `scheduler` | `auto` | `auto`, `systemd`, `launchd` or `cron` |
 | `dispatch_every_minutes` | `10` | Dispatch timer interval |

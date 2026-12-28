@@ -1,5 +1,5 @@
 ## 1. Tests first
-- [x] 1.1 `tests/team_librarian_test.sh`: derived `app/<slug>` accepted without being in `label_actors`; explicit `lesson_authors` honoured and replaces the derivation; an author in neither list rejected; `lesson_authors` grants no `label_actors` authority; malformed `lesson_authors` exits 2
+- [x] 1.1 `tests/team_librarian_test.sh`: derived `<slug>[bot]` accepted without being in `label_actors`; explicit `lesson_authors` honoured and replaces the derivation; an author in neither list rejected; `lesson_authors` grants no `label_actors` authority; malformed `lesson_authors` exits 2
 
 ## 2. Code
 - [x] 2.1 `bin/team-lib.sh`: `lesson_authors` default (null) and check; `team_app_slug`
