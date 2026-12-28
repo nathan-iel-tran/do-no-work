@@ -36,15 +36,20 @@ case "$*" in
   *compare/*)
     [ -f "$FAKE_DIR/compare.fail" ] && exit 1
     echo "$2" >> "$FAKE_DIR/compares"
-    echo 1111111111111111111111111111111111111111 ;;
+    filter=.
+    for a in "$@"; do [ "$prev" = --jq ] && filter=$a; prev=$a; done
+    echo '{"merge_base_commit":{"sha":"1111111111111111111111111111111111111111"},"files":[]}' | jq -r "$filter" ;;
   *contents/.github/review-policy.json*) echo '{"approvers":["ori-bot[bot]"]}' ;;
   *contents/*)
     [ -f "$FAKE_DIR/fetch.fail" ] && exit 1
     ref=${2##*\?ref=}
-    echo "$ref" >> "$FAKE_DIR/refs"
+    path=${2#repos/o/r/contents/}
+    path=${path%%\?*}
+    echo "$ref $path" >> "$FAKE_DIR/refs"
+    case "$*" in *"Accept: application/vnd.github.raw"*) ;; *) echo '{"name":"x","sha":"0","size":1,"content":"AAAA","encoding":"base64"}'; exit 0 ;; esac
     case "$ref" in
-      1111111111111111111111111111111111111111) cat "$FAKE_DIR/base.yml" ;;
-      0123456789abcdef0123456789abcdef01234567) cat "$FAKE_DIR/head.yml" ;;
+      1111111111111111111111111111111111111111) [ "$path" = "$(cat "$FAKE_DIR/base.path")" ] && cat "$FAKE_DIR/base.yml" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
+      0123456789abcdef0123456789abcdef01234567) [ "$path" = "$(cat "$FAKE_DIR/head.path")" ] && cat "$FAKE_DIR/head.yml" || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
       *) echo "ref $ref is neither the merge base nor the head" >&2; exit 1 ;;
     esac ;;
   *issues/*/events*) echo '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"github-actions[bot]","type":"Bot"}}]' ;;
@@ -68,6 +73,8 @@ setup() {
     '[{filename:$f,status:$s} + (if $p == "" then {} else {previous_filename:$p} end)]' > "$FAKE_DIR/files.json"
   jq -n --arg sha "$SHA" --argjson checks "$GREEN" \
     '{number:7,url:"https://github.com/o/r/pull/7",state:"OPEN",isDraft:false,headRefOid:$sha,headRefName:"feat-1-thing",baseRefName:"main",author:{login:"agent"},mergeStateStatus:"BEHIND",labels:[{name:"REVIEWED"}],statusCheckRollup:$checks,changedFiles:1}' > "$FAKE_DIR/view.json"
+  printf '%s' "${5:-${3:-.github/workflows/ci.yml}}" > "$FAKE_DIR/base.path"
+  printf '%s' "${3:-.github/workflows/ci.yml}" > "$FAKE_DIR/head.path"
   printf '%s' "$1" > "$FAKE_DIR/base.yml"
   printf '%s' "$2" > "$FAKE_DIR/head.yml"
 }
@@ -102,7 +109,7 @@ hold "fromJSON(toJSON(github))" "$BASE" "$BASE"$'        env:\n          T: ${{ 
 hold "a reusable workflow input default" $'on:\n  workflow_call:\n    inputs:\n      target:\n        type: string\n        default: ubuntu-latest\njobs:\n  a:\n    steps:\n      - run: x\n' $'on:\n  workflow_call:\n    inputs:\n      target:\n        type: string\n        default: self-hosted\njobs:\n  a:\n    steps:\n      - run: x\n'
 wf "a BEHIND PR compares the merge base" "$BASE" "$BASE" auto
 run check o/r 7
-grep -qx "$MB" "$FAKE_DIR/refs" && grep -qx "$SHA" "$FAKE_DIR/refs" && ! grep -qx main "$FAKE_DIR/refs" && ok "the base file is read at the merge base and the head file at the head sha" || bad "refs" "$(cat "$FAKE_DIR/refs")"
+grep -qx "$MB .github/workflows/ci.yml" "$FAKE_DIR/refs" && grep -qx "$SHA .github/workflows/ci.yml" "$FAKE_DIR/refs" && ! grep -q "^main " "$FAKE_DIR/refs" && ok "the base file is read at the merge base and the head file at the head sha" || bad "refs" "$(cat "$FAKE_DIR/refs")"
 grep -q "compare/main\.\.\.$SHA" "$FAKE_DIR/compares" && ok "the merge base comes from the compare of base and head" || bad "compare" "$(cat "$FAKE_DIR/compares")"
 
 hold "a head that does not parse" "$BASE" $'on: push\njobs: [\n'
@@ -116,6 +123,8 @@ rm -f "$FAKE_DIR/fetch.fail"
 setup "$BASE" "$BASE"
 : > "$FAKE_DIR/compare.fail"
 tier_is "a compare failure" hold
+has "a compare failure: the reason names the merge base" "cannot find the merge base"
+[ ! -e "$FAKE_DIR/refs" ] && ok "a compare failure: no file is fetched" || bad "a compare failure" "fetched: $(cat "$FAKE_DIR/refs")"
 rm -f "$FAKE_DIR/compare.fail"
 
 
@@ -127,6 +136,7 @@ setup "$BASE" "$BASE" .github/workflows/ci.yml renamed docs/examples/deploy.yml
 tier_is "a workflow renamed in from a non-workflow path" hold
 setup "$BASE" "$BASE" .github/workflows/ci.yml renamed .github/workflows/old.yml
 tier_is "a pure workflow rename" veto
+grep -qx "$MB .github/workflows/old.yml" "$FAKE_DIR/refs" && ok "a rename reads the base file at the renamed-from path" || bad "a rename base path" "$(cat "$FAKE_DIR/refs")"
 setup "$BASE" "$BASE" .github/actions/setup/action.yml added
 tier_is "a local action added" hold
 setup "$BASE" "${BASE/make test/make all}" .github/actions/setup/action.yml modified
@@ -143,5 +153,6 @@ rm -f "$tmp/bin/python3"
 
 setup "$BASE" "${BASE/make test/make all}" .github/workflows/sub/x.yml modified
 tier_is "a nested workflow path is not a detector file" auto
+[ ! -e "$FAKE_DIR/refs" ] && ok "a nested workflow path: no file is fetched" || bad "a nested workflow path" "fetched: $(cat "$FAKE_DIR/refs")"
 
 exit $fail
