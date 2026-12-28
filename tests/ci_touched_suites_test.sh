@@ -62,6 +62,7 @@ put "$FX" claude/hooks/user.sh '. "$(dirname "$0")/guard-log.sh"'
 put "$FX" scripts/x.sh 'echo x'
 put "$FX" docs/guide.md 'prose'
 put "$FX" docs/other.md 'prose'
+put "$FX" docs/libdoc.md 'prose'
 put "$FX" README.md 'prose'
 put "$FX" changelog.d/fix-1.md 'one line'
 put "$FX" openspec/changes/c/proposal.md 'prose'
@@ -72,6 +73,29 @@ put "$FX" tests/top_test.sh 'bash claude/hooks/top.sh'
 put "$FX" bin/data-named 'echo data'
 put "$FX" claude/config.json '{"cmd": "bin/data-named"}'
 put "$FX" tests/config_test.sh 'jq . claude/config.json'
+put "$FX" tests/x_lib.sh 'bash bin/sharedtool; bash bin/helperonly; for f in hdir/*; do :; done; grep -q x docs/libdoc.md'
+put "$FX" tests/x_test.sh '. "$(dirname "$0")/x_lib.sh"'
+put "$FX" tests/x_2_test.sh '. "$(dirname "$0")/x_lib.sh"'
+put "$FX" tests/other_test.sh 'bash bin/sharedtool'
+put "$FX" bin/sharedtool 'echo sharedtool'
+put "$FX" bin/helperonly 'echo helperonly'
+put "$FX" hdir/a 'echo a'
+put "$FX" tests/y_fixture.sh 'bash bin/fixtool'
+put "$FX" tests/y_test.sh '. "$(dirname "$0")/y_fixture.sh"'
+put "$FX" bin/fixtool 'echo fixtool'
+put "$FX" tests/chain_base.sh 'bash bin/chainedtool'
+put "$FX" tests/chain_top.sh '. "$(dirname "$0")/chain_base.sh"'
+put "$FX" tests/chain_test.sh '. "$(dirname "$0")/chain_top.sh"'
+put "$FX" bin/chainedtool 'echo chainedtool'
+put "$FX" tests/fixtures/sub/setup.sh 'bash bin/subtool'
+put "$FX" tests/sub_test.sh 'FIXT=tests/fixtures/sub/setup.sh; . "$FIXT"'
+put "$FX" bin/subtool 'echo subtool'
+put "$FX" tests/z_lib.sh 'cc tests/z_shim.c; cp tests/z_times.txt "$T"'
+put "$FX" tests/z_shim.c 'int main(void){return system("bin/shimtool");}'
+put "$FX" tests/z_times.txt 'bin/timedtool 3'
+put "$FX" tests/z_test.sh '. "$(dirname "$0")/z_lib.sh"'
+put "$FX" bin/shimtool 'echo shimtool'
+put "$FX" bin/timedtool 'echo timedtool'
 put "$FX" tests/ci_workflow_test.sh 'echo reads every workflow'
 put "$FX" .github/workflows/other.yml 'name: other'
 put "$FX" install.sh 'echo install'
@@ -134,6 +158,20 @@ expect "a covered suite is replaced by the isolation shard that runs it" "$SMOKE
 expect "a covered suite in the timed shard is replaced by that shard" "$SMOKE,test_isolation_2_test.sh" tests/timed_test.sh
 expect "a file a covered suite names selects its shard" "$SMOKE,test_isolation_test.sh" bin/cov
 expect "a script that sources a library is selected by the suite that names it" "helper_test.sh,$SMOKE" bin/uses-helper
+
+expect "a file a suite helper names selects the suites that source the helper too" "other_test.sh,$SMOKE,x_2_test.sh,x_test.sh" bin/sharedtool
+expect "a file named only by a suite helper selects the suites that source it" "$SMOKE,x_2_test.sh,x_test.sh" bin/helperonly
+expect "a file in a directory a suite helper globs selects the suites that source it" "$SMOKE,x_2_test.sh,x_test.sh" hdir/a
+expect "a doc a suite helper names selects the suites that source it" "$SMOKE,x_2_test.sh,x_test.sh" docs/libdoc.md
+expect "a suite helper itself runs everything" full tests/x_lib.sh
+expect "a helper not named _lib.sh selects the suites that source it" "$SMOKE,y_test.sh" bin/fixtool
+expect "a helper sourced by another helper selects the suites that source the outer one" "chain_test.sh,$SMOKE" bin/chainedtool
+expect "a helper under tests/fixtures selects the suites that name it" "$SMOKE,sub_test.sh" bin/subtool
+
+expect "a file a non-shell helper names selects the suites that source its parent helper" "$SMOKE,z_test.sh" bin/shimtool
+expect "a file a data file under tests names selects the suites that source its parent helper" "$SMOKE,z_test.sh" bin/timedtool
+expect "a non-shell test helper itself runs everything" full tests/z_shim.c
+expect "a test data file itself runs everything" full tests/z_times.txt
 
 expect "empty input runs everything" full ""
 expect "a path with a space runs everything" full "docs/a b.md"
