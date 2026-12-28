@@ -24,27 +24,32 @@
 # 2 usage, no state dir or no team config.
 set -uo pipefail
 
-_src="${BASH_SOURCE[0]}"
-while [ -L "$_src" ]; do
-  _link="$(readlink "$_src")"
+_cur="${BASH_SOURCE[0]}"
+_lib=""
+_tried=""
+_hops=0
+while [ "$_hops" -lt 40 ]; do
+  _dir="$(CDPATH= cd "$(dirname "$_cur")" && pwd)"
+  _tried="$_tried $_dir/team-lib.sh"
+  if [ -r "$_dir/team-lib.sh" ]; then
+    _lib="$_dir/team-lib.sh"
+    break
+  fi
+  [ -L "$_cur" ] || break
+  _link="$(readlink "$_cur")"
   case "$_link" in
-    /*) _src="$_link" ;;
-    *) _src="$(dirname "$_src")/$_link" ;;
+    /*) _cur="$_link" ;;
+    *) _cur="$(dirname "$_cur")/$_link" ;;
   esac
+  _hops=$((_hops + 1))
 done
-_dir="$(CDPATH= cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-_real="$(CDPATH= cd -P "$(dirname "$_src")" && pwd)"
-if [ -r "$_dir/team-lib.sh" ]; then
-  _lib="$_dir/team-lib.sh"
-elif [ -r "$_real/team-lib.sh" ]; then
-  _lib="$_real/team-lib.sh"
-else
-  echo "team-status: missing team-lib.sh, tried $_dir/team-lib.sh and $_real/team-lib.sh" >&2
+if [ -z "$_lib" ]; then
+  echo "team-status: missing team-lib.sh, tried:$_tried" >&2
   exit 1
 fi
 # shellcheck source=bin/team-lib.sh
 . "$_lib"
-unset _src _link _lib _dir _real
+unset _cur _lib _tried _hops _dir _link
 
 JSON=0
 ALL=0

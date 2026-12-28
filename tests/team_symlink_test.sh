@@ -64,5 +64,39 @@ for tool in team-status team-schedule; do
   check "$tool missing lib fails loudly naming the link directory" bash -c 'case "$1" in *"/link/team-lib.sh"*) true ;; *) false ;; esac' _ "$out"
 done
 
+marked_lib() {
+  cp "$ENGINE/team-lib.sh" "$1"
+  printf 'echo "lib-marker:%s" >&2\n' "$2" >>"$1"
+}
+
+for tool in team-status team-schedule; do
+  L="$TMP/winner-$tool"
+  mkdir -p "$L/ov" "$L/bin"
+  cp "$ENGINE/$tool" "$L/ov/"
+  marked_lib "$L/ov/team-lib.sh" target
+  marked_lib "$L/bin/team-lib.sh" beside
+  ln -s "$L/ov/$tool" "$L/bin/$tool"
+  out="$("$L/bin/$tool" --help 2>&1)"
+  check "$tool sources the lib beside the link, not the one beside the target" bash -c 'case "$1" in *lib-marker:beside*) case "$1" in *lib-marker:target*) false ;; *) true ;; esac ;; *) false ;; esac' _ "$out"
+
+  L="$TMP/chain-$tool"
+  mkdir -p "$L/ov" "$L/inst" "$L/foreign"
+  cp "$ENGINE/$tool" "$L/ov/"
+  marked_lib "$L/inst/team-lib.sh" middle
+  ln -s "$L/ov/$tool" "$L/inst/$tool"
+  ln -s "$L/inst/$tool" "$L/foreign/$tool"
+  out="$("$L/foreign/$tool" --help 2>&1)"
+  check "$tool finds the lib at a middle hop of a foreign -> installed -> overlay chain" bash -c 'case "$1" in *lib-marker:middle*Usage:*) true ;; *) false ;; esac' _ "$out"
+
+  L="$TMP/deadchain-$tool"
+  mkdir -p "$L/ov" "$L/inst" "$L/foreign"
+  cp "$ENGINE/$tool" "$L/ov/"
+  ln -s "$L/ov/$tool" "$L/inst/$tool"
+  ln -s "$L/inst/$tool" "$L/foreign/$tool"
+  out="$("$L/foreign/$tool" --help 2>&1)"
+  rc=$?
+  check "$tool with no lib at any hop fails naming every hop" bash -c '[ "$1" -ne 0 ] && case "$2" in *"/foreign/team-lib.sh"*"/inst/team-lib.sh"*"/ov/team-lib.sh"*) true ;; *) false ;; esac' _ "$rc" "$out"
+done
+
 echo "$pass ok, $fail FAIL"
 [ "$fail" -eq 0 ]
