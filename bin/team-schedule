@@ -21,8 +21,32 @@
 # Exit 0 ok, 1 failure, 2 usage or config error.
 set -uo pipefail
 
+_cur="${BASH_SOURCE[0]}"
+_lib=""
+_tried=""
+_hops=0
+while [ "$_hops" -lt 40 ]; do
+  _dir="$(CDPATH= cd "$(dirname "$_cur")" && pwd)"
+  _tried="$_tried $_dir/team-lib.sh"
+  if [ -r "$_dir/team-lib.sh" ]; then
+    _lib="$_dir/team-lib.sh"
+    break
+  fi
+  [ -L "$_cur" ] || break
+  _link="$(readlink "$_cur")"
+  case "$_link" in
+    /*) _cur="$_link" ;;
+    *) _cur="$(dirname "$_cur")/$_link" ;;
+  esac
+  _hops=$((_hops + 1))
+done
+if [ -z "$_lib" ]; then
+  echo "team-schedule: missing team-lib.sh, tried:$_tried" >&2
+  exit 1
+fi
 # shellcheck source=bin/team-lib.sh
-. "$(dirname "${BASH_SOURCE[0]}")/team-lib.sh"
+. "$_lib"
+unset _cur _lib _tried _hops _dir _link
 
 SYSTEMD_UNITS=(dnw-team-dispatch.service dnw-team-dispatch.timer dnw-team-librarian.service dnw-team-librarian.timer dnw-team-miner.service dnw-team-miner.timer dnw-team-gc.service dnw-team-gc.timer)
 SYSTEMD_TIMERS=(dnw-team-dispatch.timer dnw-team-librarian.timer dnw-team-miner.timer dnw-team-gc.timer)
