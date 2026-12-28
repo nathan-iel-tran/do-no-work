@@ -12,6 +12,8 @@ DEFAULT_SECONDS=5
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tmp.XXXXXXXXXX")"
 SLOTS_ON=0
 trap 'release_all_slots; rm -rf "$WORK_DIR"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 export CLAUDE_GUARD_LOG="$WORK_DIR/guard-log.jsonl"
 
 # macOS mktemp with no template ignores TMPDIR and uses _CS_DARWIN_USER_TEMP_DIR (https://ss64.com/mac/mktemp.html).
@@ -240,14 +242,16 @@ report_diff() {
 run_suite() {
   local idx="$1" name="$2" dir="$3"
   shift 3
-  local tmo start secs rc=0 result=pass
+  local tmo start secs suite_tmp rc=0 result=pass
   tmo="$(timeout_cmd)"
   echo "== $name"
   start=$(date +%s)
+  suite_tmp="$WORK_DIR/$idx.t"
+  mkdir -p "$suite_tmp"
   if [ -n "$tmo" ]; then
-    (cd "$dir" && "$tmo" "$TEST_TIMEOUT" "$@" </dev/null) || rc=$?
+    (export TMPDIR="$suite_tmp"; cd "$dir" && "$tmo" "$TEST_TIMEOUT" "$@" </dev/null) || rc=$?
   else
-    (cd "$dir" && "$@" </dev/null) || rc=$?
+    (export TMPDIR="$suite_tmp"; cd "$dir" && "$@" </dev/null) || rc=$?
   fi
   secs=$(($(date +%s) - start))
   if [ "$secs" -lt 0 ]; then secs=0; fi
