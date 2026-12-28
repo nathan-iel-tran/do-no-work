@@ -1,0 +1,1 @@
+`general-purpose` and `Explore` agent cards replace the Claude Code built-ins of those names: `general-purpose` drops MCP tools, skills and nested agents, `Explore` runs read-only on Haiku, so catch-all and lookup spawns start with a small context.

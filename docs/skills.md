@@ -334,6 +334,44 @@ How [`ui-designer`](#ui-designer) and [`design-reviewer`](#design-reviewer) spli
 - Who wins: written project rule, then approved reference, then the reviewer on anything measured, then the designer.
 - The owner is asked on a direction only, for the pick and the one look; the one other question is a dispute neither file settles. The main session holds the merge until the owner says yes; a no becomes a correction plus a `## Decisions` line. Features and tweaks merge on REVIEWED + green without asking.
 
+### `general-purpose`
+
+Replaces the built-in `general-purpose` subagent with one that starts with a small context: the tool allowlist leaves out MCP tools, skills and nested agents.
+
+| When it runs | Any spawn of `general-purpose`, or a spawn with no agent type that the harness routes to it |
+|---|---|
+| **Disable** | Delete `~/.claude/agents/general-purpose.md` to get the built-in back |
+| **Source** | [`claude/agents/general-purpose.md`](../claude/agents/general-purpose.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- A user or project subagent with a built-in's name replaces the built-in. Tools: Read, Edit, Write, Glob, Grep, Bash, WebFetch, WebSearch. No `Agent`, `Skill` or `mcp__` tool; it is an allowlist, not a `disallowedTools` deny rule.
+- `model: inherit`, so a spawn with no `model` runs on the parent's model as the built-in does, and the Agent tool's `model` still overrides.
+- Why: over the 7 days to 27 Dec 2026 the built-in cost $697.36 over 214 runs with a mean first-turn context of 50.8K to 68.4K tokens, against 27.2K for `implementer`. In two headless runs on Claude Code 2.1.336 at project scope, the first turn wrote 5,741 cache tokens with this card and 23,286 with the built-in.
+- Check after install: `claude agents` lists `general-purpose` as a user agent.
+
+</details>
+
+### `Explore`
+
+Replaces the built-in `Explore` subagent with a read-only search agent that runs on Haiku.
+
+| When it runs | Any spawn of `Explore`: broad fan-out searches where only the conclusion is wanted |
+|---|---|
+| **Disable** | Delete `~/.claude/agents/Explore.md` to get the built-in back |
+| **Source** | [`claude/agents/Explore.md`](../claude/agents/Explore.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+- A user or project subagent with a built-in's name replaces the built-in. Tools: Read, Glob, Grep, Bash, WebFetch, WebSearch; no Edit or Write. Model: haiku.
+- `omitClaudeMd: true` (the built-in already starts without `CLAUDE.md`) and `autoCompactWindow: 100000`, because Haiku's low price applies only to prompts up to 100K tokens and the field's minimum is 100000.
+- Reads excerpts with `offset` and `limit`, Grep before Read, and answers with the conclusion and absolute paths with line numbers.
+- Check after install: `claude agents` lists `Explore` as a user agent.
+
+</details>
+
 ### `chief`
 
 Chief of staff for the [software team](team.md): turns your requests into issues and marks buildable ones `ready`, and looks up and updates your notes. Never writes code.
