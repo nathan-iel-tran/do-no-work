@@ -7,6 +7,74 @@
 - **WHEN** two merged PRs in allowed repos carry `## Lessons` and the agent reports 1 added, 1 merged, 0 stale
 - **THEN** one commit `librarian: +1 lessons, 1 merged, 0 flagged stale` is pushed without `--force` and the daily log gains one librarian line
 
+#### Scenario: Night without lessons
+- **WHEN** no PR merged in the window has a `## Lessons` section and no lesson is stale
+- **THEN** no commit is made, the watermark advances and the daily log says so
+
+#### Scenario: Window starts before the watermark
+- **WHEN** the watermark is 2026-12-15T15:30:00Z and the librarian starts at 2026-12-16T15:30:00Z
+- **THEN** it searches PRs merged `2026-12-15T14:30:00Z..2026-12-16T15:30:00Z`, a timestamp range and not a date
+
+#### Scenario: PR merged late in the UTC day
+- **WHEN** a PR merged at 23:56Z and the previous run started at 15:30Z the same day
+- **THEN** the next run collects its lessons
+
+#### Scenario: PR merged just before a run
+- **WHEN** a PR merged at 15:10Z and a run started at 15:30Z collected it
+- **THEN** the next run collects it again, the agent files it once, and a PR merged at 13:00Z is not collected again
+
+#### Scenario: Failed night is covered by the next run
+- **WHEN** a run fails before the push and the next run succeeds
+- **THEN** the failed run leaves the watermark unchanged and the next window starts at the last successful run
+
+#### Scenario: Window cap
+- **WHEN** the watermark is 20 days old
+- **THEN** the window starts 14 days before the run, a warning says lessons merged earlier are skipped, and the daily log line says so
+
+#### Scenario: No watermark
+- **WHEN** no watermark exists
+- **THEN** the window starts 14 days before the run and the night log says there was no watermark
+
+#### Scenario: Unusable watermark
+- **WHEN** the watermark is not a UTC timestamp or is after the run's start
+- **THEN** the librarian exits 1 naming the file before any search, and the owner is notified
+
+#### Scenario: Explicit day
+- **WHEN** the librarian runs with `--date 2026-12-10`
+- **THEN** it searches `2026-12-10T00:00:00Z..2026-12-10T23:59:59Z` and the watermark is neither read nor written
+
+#### Scenario: Author outside label_actors or lesson_authors
+- **WHEN** a merged PR with lessons was authored by a login that is in neither `label_actors` nor `lesson_authors`
+- **THEN** its lessons do not reach the agent and the log names the PR and the login
+
+#### Scenario: Agent timeout
+- **WHEN** the agent run outlives `librarian_timeout_seconds` after writing part of a lesson
+- **THEN** it is killed, nothing is committed, `lessons/` is back as committed, the owner is notified, the watermark is unchanged and the exit code is 1
+
+#### Scenario: Night after a failed agent run
+- **WHEN** a night fails because the agent timed out, and the next night runs
+- **THEN** the next night does not fail with `config repo dirty`, its window reaches back to the last good run, and it collects the PRs merged on the failed night
+
+#### Scenario: Stale lesson on a night without lessons
+- **WHEN** no PR has lessons and a lesson's `last_verified` is 46 days old with `stale_after_days` 45
+- **THEN** the agent is not run, the lesson gains `stale: true`, one commit `librarian: +0 lessons, 0 merged, 1 flagged stale` is pushed, and nothing is deleted
+
+#### Scenario: Agent writes outside lessons
+- **WHEN** the agent run changes a file outside `lessons/`
+- **THEN** nothing is committed or pushed, the changed path is reported and the exit code is 1
+
+#### Scenario: Rebase conflict on push
+- **WHEN** the final `git pull --rebase` conflicts
+- **THEN** the rebase is aborted, no push happens, the owner is notified and the exit code is 1
+
+#### Scenario: Dirty config repo
+- **WHEN** `$TEAM_CONFIG_DIR` has uncommitted changes
+- **THEN** the librarian exits 1 with `config repo dirty` before any agent run
+
+#### Scenario: Engine repo lessons
+- **WHEN** a PR merged in the window in `engine_repo` carries `## Lessons`
+- **THEN** its lessons reach the agent
+
 #### Scenario: Engineer App lessons
 - **WHEN** `lesson_authors` is unset, the engineer App's slug is `eng-bot`, `label_actors` does not list it and a merged PR authored by `eng-bot[bot]` carries `## Lessons`
 - **THEN** its lessons reach the agent and `eng-bot[bot]` still cannot satisfy a `label_actors` check
