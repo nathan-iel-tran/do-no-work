@@ -1,1 +1,1 @@
-land and autobuild accept the builder's own full-scope reviewer PASS on the exact head (bound to a reviewer-card transcript) instead of drawing a second fresh reviewer, and land.sh ignores a routing-only red claude-review check under that PASS
+land and autobuild accept the builder's own full-scope reviewer PASS on the exact head (bound to a reviewer-card transcript, printed by `land.sh report`) instead of drawing a second fresh reviewer, and land.sh ignores a routing-only red claude-review check under that PASS
