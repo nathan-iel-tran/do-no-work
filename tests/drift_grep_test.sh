@@ -36,7 +36,6 @@ run() {
 
 flags() { printf '%s\n' "$out" | grep -qF -- "$1"; }
 
-# sample case 24: a plist interval changes, a live spec and a doc still say 60 seconds
 mkrepo c24
 put deploy/checkin.plist '<key>StartInterval</key><integer>60</integer>'
 put openspec/specs/continuous-deploy/spec.md 'The daemon SHALL run auto-deploy.sh every 60 seconds.'
@@ -50,7 +49,6 @@ check "case 24: exit 0" '[ "$rc" = 0 ]'
 check "case 24: live spec line listed" 'flags "openspec/specs/continuous-deploy/spec.md:1:"'
 check "case 24: doc line listed" 'flags "docs/deploy.md:1:"'
 
-# sample case 34: JOBS=6 becomes JOBS=8, pending deltas still say 6
 mkrepo c34
 put ci.sh 'JOBS=${JOBS:-6}'
 put openspec/changes/chore-213-x/specs/pr-tooling/spec.md 'The runner SHALL cap at JOBS=6.'
@@ -63,7 +61,6 @@ run main
 check "case 34: pending delta listed" 'flags "openspec/changes/chore-213-x/specs/pr-tooling/spec.md:1:"'
 check "case 34: JOBS=60 is not JOBS=6" '! flags "fix-62-y"'
 
-# sample case 46: a workflow is deleted, a proposal and TODO still name it
 mkrepo c46
 put .github/workflows/factory-image.yml 'name: factory image'
 put openspec/changes/chore-230-drop/proposal.md 'Archive order: remove .github/workflows/factory-image.yml first.'
@@ -76,7 +73,6 @@ run main
 check "case 46: proposal listed" 'flags "openspec/changes/chore-230-drop/proposal.md:1:"'
 check "case 46: TODO listed" 'flags "TODO.md:1:"'
 
-# sample case 41: the routing variable leaves ci.yml, config.yaml still describes it
 mkrepo c41
 put .github/workflows/ci.yml 'runs-on: ${{ vars.MINI_RUNNER_LABEL }}'
 put openspec/config.yaml 'CI: macOS leg is routed by MINI_RUNNER_LABEL to the self-hosted runner.'
@@ -87,7 +83,6 @@ commit_all change
 run main
 check "case 41: config.yaml listed" 'flags "openspec/config.yaml:1:"'
 
-# sample case 19: the infra-detect output goes away with its jobs, a pending change still uses it
 mkrepo c19
 put .github/workflows/deploy.yml 'if: needs.detect.outputs.DEPLOY_INFRA_ONLY == 1'
 put openspec/changes/feat-9-three-jobs/design.md 'The detect job sets DEPLOY_INFRA_ONLY for the other two jobs.'
@@ -98,7 +93,6 @@ commit_all change
 run main
 check "case 19: pending design listed" 'flags "openspec/changes/feat-9-three-jobs/design.md:1:"'
 
-# a literal that still stands in code, or comes back, is not listed
 mkrepo code
 put a.sh 'run --verbose --other-flag RETRY_LIMIT=3'
 put b.sh 'tool --verbose'
@@ -113,7 +107,6 @@ run main
 check "still in code: --verbose not listed" '! flags "--verbose"'
 check "added back elsewhere in the diff: RETRY_LIMIT not listed" '! flags "RETRY_LIMIT ("'
 
-# word boundaries and exclusions
 mkrepo edge
 put a.sh 'run --foo scripts/gone.sh 30s'
 put docs/x.md 'Use --foo-bar here and scripts/gone.sh.bak and 300 seconds.'
@@ -134,7 +127,6 @@ check "changelog is history" '! flags "CHANGELOG.md" && ! flags "changelog.d/"'
 check "archive is history" '! flags "archive"'
 check "a doc the diff adds is not searched" '! flags "new-one"'
 
-# bare numbers need a unit in the doc
 mkrepo bare
 put a.sh 'sleep 45'
 put docs/x.md 'Count 45 items. Wait 45 seconds. Port 4500.'
@@ -154,7 +146,6 @@ commit_all change
 run main
 check "bare number: no unit in doc, nothing listed" 'flags "no stale literals"'
 
-# strict
 mkrepo strict
 put a.sh 'run --gone'
 put docs/x.md 'Use --gone.'
@@ -175,7 +166,6 @@ commit_all change
 run --strict main
 check "--strict exits 0 when clean" '[ "$rc" = 0 ] && flags "no stale literals"'
 
-# default base is origin/main; uncommitted edits count
 mkrepo origin
 put a.sh 'run --gone'
 put docs/x.md 'Use --gone.'
@@ -186,7 +176,6 @@ put a.sh 'run'
 run
 check "default base origin/main" 'flags "docs/x.md:1:"'
 
-# errors
 run --strict nosuchbase
 check "unresolvable base exits 2" '[ "$rc" = 2 ] && grep -q nosuchbase "$TMP/err"'
 run --bogus
