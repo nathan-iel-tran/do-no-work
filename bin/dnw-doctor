@@ -74,7 +74,7 @@ check_installed() {
     total=$((total + 1))
     [ "$origin" = overlay ] && OV_FILES+=("${src#"$OVERLAY"/}")
     if check_one_file "$src" "$dst" "$origin"; then bad=$((bad + 1)); fi
-  done < <("$REPO/scripts/install-manifest.sh" "$REPO" 2>/dev/null)
+  done < <(bash "$REPO/scripts/install-manifest.sh" "$REPO" 2>/dev/null)
   [ "$bad" -eq 0 ] && emit ok installed "$total files match the repo and overlay"
   return 0
 }
