@@ -58,7 +58,7 @@ check "re-review: scope is locked to the prior findings and their fixes" in_sect
 check "re-review: a prior verdict file counts as earlier findings" in_section "## Re-review" "a prior verdict file"
 check "re-review: a new non-bug goes under Follow-ups (non-blocking)" in_section "## Re-review" 'not a real bug (wrong behaviour, security, data loss, or the task'"'"'s acceptance or a spec requirement left unmet) goes under `Follow-ups (non-blocking)`'
 check "re-review: a real bug blocks wherever it is" in_section "## Re-review" "A real bug blocks wherever it is"
-check "re-review: the final-head review keeps the lock against Prior findings" in_section "## Re-review" 'It keeps the same lock: it reads the whole diff, blocks only on an unfixed prior finding, a regression or a real bug, and ends `Review scope: full`'
+check "re-review: the final-head review keeps the lock against Prior findings" in_section "## Re-review" 'It keeps the same lock: it reads the whole diff, blocks only on an unfixed prior finding, a regression, a real bug or untested new code in the delta since the last reviewed head, and ends `Review scope: full`'
 check "re-review: a Prior findings field, none included, locks the scope" in_section "## Re-review" 'has a `Prior findings` field (`none` included), scope is locked'
 check "re-review: the final-head review carries every earlier round's findings or none" in_section "## Re-review" 'A final-head review carries a `Prior findings` field: every finding of every earlier round, or `none`.'
 check "re-review: only a prompt with no head, no findings and no Prior findings field is a first review" in_section "## Re-review" 'Only a prompt with no last reviewed head, no earlier findings and no `Prior findings` field is a first review'
@@ -67,6 +67,9 @@ check "report only: a full review lists whatever the Checklist raises, nits incl
 check "failure scenario: a Checklist item needs only the Checklist line it breaks" grep -qF -- "except a Checklist item in a full review: its scenario is the Checklist line it breaks, and it is reported and blocks" "$CARD"
 check "closing lines: scope full covers a final-head review and a prompt with no last reviewed head" grep -qF -- '`Review scope: full` (a first review, a prompt with no last reviewed head, or a final-head review)' "$CARD"
 check "closing lines: delta scope only when the prompt gives a last reviewed head" grep -qF -- '(only when the prompt gives a last reviewed head)' "$CARD"
+check "re-review: new code with an error path or new behaviour and no test blocks like a real bug" in_section "## Re-review" 'New code in the delta since the last reviewed head that adds a new error path or new behaviour with no test covering it blocks the same as a real bug'
+check "re-review: a nit about untested new code stays a follow-up" in_section "## Re-review" 'a nit about it stays a follow-up'
+check "re-review: no line says the lock blocks only on prior, regression or real bug without the test rule" not grep -qF 'a regression or a real bug, and ends' "$CARD"
 check "re-review: the old Notes list is gone" not grep -qF 'under `Notes`' "$CARD"
 
 exit "$fail"

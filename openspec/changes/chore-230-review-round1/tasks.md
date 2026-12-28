@@ -11,6 +11,10 @@
 - [x] 2b.1 Tests first in `tests/reviewer_agent_test.sh`, `tests/implementer_agent_test.sh`, `tests/land_test.sh`: a `Prior findings` field (`none` included) locks scope, the implementer keeps a findings file and names it in the hand-back, land and autobuild pass its content
 - [x] 2b.2 `reviewer.md`, `implementer.md`, `land` and `autobuild` skills say the same
 
+## 2c. Untested new code blocks
+- [x] 2c.1 Tests first in `tests/reviewer_agent_test.sh`, `tests/land_test.sh`, `tests/implementer_agent_test.sh`: a scope-locked review blocks on new code with an error path or new behaviour and no test
+- [x] 2c.2 `reviewer.md`, `implementer.md`, `land` skill, `docs/skills.md` and the spec deltas say the same
+
 ## 3. Docs and gates
 - [x] 3.1 `docs/skills.md`, `changelog.d/chore-230.md`
 - [x] 3.2 `openspec validate chore-230-review-round1 --strict` clean; `tests/run-all.sh --only '*review*'`, `--only '*agent*'`, `--only 'land*'`

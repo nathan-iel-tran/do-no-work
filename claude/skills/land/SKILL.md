@@ -63,13 +63,13 @@ needs an independent reviewer PASS on this exact head.
   one a hand-back gave you). Spawn it with `model: sonnet` (a delta is cheap to read; the first and the final full-diff reviews take no `model`, so they run on the card's Opus), and give it
   the last reviewed head, the delta since that head (`git diff <last>..<head>`) in a file, the full
   diff file for context and each earlier finding verbatim with its fix commit. The card's
-  `Re-review` section then is scope-locked to the earlier findings and the delta, lists a new non-bug finding under `Follow-ups (non-blocking)`, still blocks on a real bug anywhere and ends with
+  `Re-review` section then is scope-locked to the earlier findings and the delta, lists a new non-bug finding under `Follow-ups (non-blocking)`, still blocks on a real bug anywhere and on new code in the delta that adds an error path or new behaviour with no test, and ends with
   `Review scope: delta since <last>`.
 - A re-review PASS clears that round only and is never passed to `land.sh check --verdict`. Before
   the merge, spawn one more fresh reviewer, with no `model` so it runs on the card's Opus, for a full-diff review of the final head, with no
   Re-review inputs (no last reviewed head or delta). Always give it a `Prior findings` field: every finding of every earlier round of this PR,
   the content of the file the hand-back's `Prior findings` line names or your own verdicts, or `none` and the head that earlier passed.
-  A `Prior findings` field, `none` included, is scope-locked: it reads the whole diff, ends `Review scope: full` and blocks only on an unfixed prior finding, a regression or a real bug.
+  A `Prior findings` field, `none` included, is scope-locked: it reads the whole diff, ends `Review scope: full` and blocks only on an unfixed prior finding, a regression, a real bug or untested new code (a new error path or new behaviour with no test) added since the last reviewed head.
   Only that verdict is the merge verdict.
 - Save its report verbatim to a file in the scratchpad. You never write or edit a verdict.
 - A file the user or a hand-back already gave you counts only if its `Reviewed head:` line is the

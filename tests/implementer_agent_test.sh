@@ -188,6 +188,7 @@ if [ -f "$REVIEWER" ]; then
   check "reviewer: tools unchanged" eq "$(tools "$REVIEWER")" 'Glob Grep Read'
   check "reviewer: has a re-review section" says "$REVIEWER" '## Re-review'
   check "reviewer: re-review keys on the last reviewed head, earlier findings and the delta only" section_says "$REVIEWER" Re-review 'names the last reviewed head.*earlier findings it lists and the delta only'
+  check "review: a re-review also blocks on new delta code with an error path or behaviour and no test" section_says "$CARD" 'Review before the first push' 'so does new code in the delta that adds an error path or new behaviour with no test'
   check "reviewer: a new finding blocks only as a real bug" section_says "$REVIEWER" Re-review 'real bug blocks wherever it is'
   check "reviewer: a break the delta causes elsewhere is part of the delta" section_says "$REVIEWER" Re-review 'break the delta causes elsewhere.*part of the delta'
   check "reviewer: a real bug is wrong behaviour, security, data loss or unmet acceptance" section_says "$REVIEWER" Re-review 'real bug.*wrong behaviour, security, data loss.*acceptance or a spec requirement'
@@ -228,6 +229,7 @@ check "docs: the card says CI is awaited in the foreground" doc_says 'foreground
 check "docs: the card lists the six hand-back lines" doc_says 'PR.*Head.*CI.*Review.*Tests.*Open'
 check "docs: the card says its PR body ends with Lessons" doc_says 'PR body ends with a .## Lessons. section'
 check "docs: the card says the hand-back names the Prior findings file for the final-head reviewer" doc_says 'Prior findings.*every finding of every round.*final-head reviewer'
+check "docs: the card says untested new error-path code blocks a re-review" doc_says 'new code with an error path or behaviour and no test is not a follow-up: it blocks'
 check "docs: the card says it never labels or merges" doc_says 'never labels or merges'
 check "docs: the card states the nesting fallback" doc_says 'needs review'
 check "docs: the autobuild card names the implementer" bash -c 'awk "\$0 == \"### \`autobuild\`\" { on = 1; next } /^### / { on = 0 } on { print }" "$1" | grep -qF "implementer"' _ "$SKILLS_DOC"
