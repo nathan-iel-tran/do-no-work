@@ -7,5 +7,6 @@ Issue #123: `team-schedule next` ignores the daily gc timer that `team-schedule 
 - A cron gc line is still never read as the dispatcher line.
 
 ## Impact
-- Affected spec: `software-team` (modifies "Next scheduled run", which `feat-67-miner-timer` introduced and `feat-174-team-gc-timer` narrowed by ignoring gc).
+- Affected spec: `software-team` (modifies "Next scheduled run", from `feat-171-team-watch-flags` and `feat-67-miner-timer`, and "Daily worktree gc", from `feat-174-team-gc-timer`, whose clause that `next` ignores gc is replaced).
+- Archive order: `feat-171-team-watch-flags`, `feat-67-miner-timer` and `feat-174-team-gc-timer` first; archiving this change before them fails with the requirement not found.
 - Affected code: `bin/team-schedule`, `tests/team_schedule_next_test.sh`, `docs/scripts.md`.
