@@ -37,6 +37,43 @@ TMPDIR="$scratch" SUITE_DIR="$KILLED" JOBS=1 TEST_TIMEOUT=1 "$RUNNER" >/dev/null
 n="$(left "$scratch")"
 if [ "$n" = 0 ]; then ok "a suite killed by TEST_TIMEOUT leaves no tmp.* behind"; else bad "timed-out suite left $n tmp.* entries"; fi
 
+SHAPE="$T/shape"
+mkdir "$SHAPE" "$T/shape-real"
+ln -s "$T/shape-real" "$T/shape-link"
+printf '#!/bin/bash\nprintf "%%s" "$TMPDIR" >"$OUT"\n' >"$SHAPE/a_test.sh"
+for suffix in "" "/"; do
+  rm -f "$T/shape.out"
+  OUT="$T/shape.out" TMPDIR="$T/shape-link$suffix" SUITE_DIR="$SHAPE" JOBS=1 "$RUNNER" >/dev/null 2>&1 || true
+  seen="$(cat "$T/shape.out")"
+  case "$seen" in
+    "$T/shape-link/t."*)
+      case "$seen" in
+        *//*) bad "suite TMPDIR for outer '$suffix' has a double slash: $seen" ;;
+        *) if [ "${seen%/}" != "$seen" ] && [ -z "$suffix" ]; then bad "suite TMPDIR gained a trailing slash: $seen"; elif [ "${seen%/}" = "$seen" ] && [ -n "$suffix" ]; then bad "suite TMPDIR lost its trailing slash: $seen"; else ok "suite TMPDIR keeps the outer shape (outer suffix '$suffix')"; fi ;;
+      esac ;;
+    *) bad "suite TMPDIR is not under the outer symlinked TMPDIR: $seen" ;;
+  esac
+done
+
+for sig in INT TERM; do
+  STOP="$T/stop-$sig"
+  mkdir "$STOP"
+  printf '#!/bin/bash\nmktemp -d >/dev/null\ntouch "%s/started$$"\nsleep 20\nmkdir -p "$TMPDIR/late"\n' "$T" >"$STOP/a_test.sh"
+  cp "$STOP/a_test.sh" "$STOP/b_test.sh"
+  scratch="$T/scratch-stop-$sig"
+  mkdir "$scratch"
+  rm -f "$T"/started*
+  TMPDIR="$scratch" SUITE_DIR="$STOP" JOBS=2 "$RUNNER" >/dev/null 2>&1 &
+  pid=$!
+  tries=0
+  while [ "$(ls "$T" | grep -c '^started')" -lt 2 ] && [ "$tries" -lt 100 ]; do sleep 0.2; tries=$((tries + 1)); done
+  kill -"$sig" "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  sleep 1
+  n="$(find "$scratch" -mindepth 1 | wc -l | tr -d ' ')"
+  if [ "$n" = 0 ]; then ok "SIG$sig to the runner stops the suites and leaves nothing in TMPDIR"; else bad "SIG$sig left $n entries in TMPDIR"; fi
+done
+
 REAL="$T/real"
 mkdir "$REAL"
 scratch="$T/scratch-real"

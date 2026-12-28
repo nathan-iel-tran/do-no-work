@@ -9,11 +9,26 @@ if [ -z "${SUITE_SECONDS:-}" ]; then
   [ -f "$SUITE_SECONDS" ] || SUITE_SECONDS="$REPO/tests/suite-seconds.txt"
 fi
 DEFAULT_SECONDS=5
-WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tmp.XXXXXXXXXX")"
+OUTER_TMP="${TMPDIR:-/tmp}"
+WORK_DIR="$(mktemp -d "${OUTER_TMP%/}/t.XXXXXX")"
+case "$OUTER_TMP" in */) SUITE_TMP="$WORK_DIR/" ;; *) SUITE_TMP="$WORK_DIR" ;; esac
 SLOTS_ON=0
 trap 'release_all_slots; rm -rf "$WORK_DIR"' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+
+kill_tree() {
+  local c
+  for c in $(ps -A -o pid=,ppid= | awk -v p="$1" '$2 == p { print $1 }'); do kill_tree "$c"; done
+  kill -TERM "$1" 2>/dev/null || true
+}
+
+abort_run() {
+  local p
+  for p in $(jobs -p); do kill_tree "$p"; done
+  wait 2>/dev/null || true
+  exit "$1"
+}
+trap 'abort_run 130' INT
+trap 'abort_run 143' TERM
 export CLAUDE_GUARD_LOG="$WORK_DIR/guard-log.jsonl"
 
 # macOS mktemp with no template ignores TMPDIR and uses _CS_DARWIN_USER_TEMP_DIR (https://ss64.com/mac/mktemp.html).
@@ -242,16 +257,14 @@ report_diff() {
 run_suite() {
   local idx="$1" name="$2" dir="$3"
   shift 3
-  local tmo start secs suite_tmp rc=0 result=pass
+  local tmo start secs rc=0 result=pass
   tmo="$(timeout_cmd)"
   echo "== $name"
   start=$(date +%s)
-  suite_tmp="$WORK_DIR/$idx.t"
-  mkdir -p "$suite_tmp"
   if [ -n "$tmo" ]; then
-    (export TMPDIR="$suite_tmp"; cd "$dir" && "$tmo" "$TEST_TIMEOUT" "$@" </dev/null) || rc=$?
+    (export TMPDIR="$SUITE_TMP"; cd "$dir" && "$tmo" "$TEST_TIMEOUT" "$@" </dev/null) || rc=$?
   else
-    (export TMPDIR="$suite_tmp"; cd "$dir" && "$@" </dev/null) || rc=$?
+    (export TMPDIR="$SUITE_TMP"; cd "$dir" && "$@" </dev/null) || rc=$?
   fi
   secs=$(($(date +%s) - start))
   if [ "$secs" -lt 0 ]; then secs=0; fi
