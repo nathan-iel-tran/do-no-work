@@ -7,8 +7,10 @@
 # Refuses unless the file's last VERDICT line is PASS, its last `Review scope:` line is exactly
 # `Review scope: full` (a delta re-review never clears a merge), its last `Reviewed head: <sha>` line
 # names <sha>, and <sha> is the PR's current head. The reviewer agent id and the head go into the comment and the
-# status description. The id is an unverified label and the head line is editable text: this stops an
-# unedited verdict file being reused on a later head, and it does not prove a reviewer ran.
+# status description. The id must name a `reviewer` card agent (a read-only card) whose transcript, found as
+# agent-<id>.meta.json under $DNW_TRANSCRIPT_ROOT (default ~/.claude/projects), ends in a report carrying the same
+# last `Review scope`, `Reviewed head` and `VERDICT` lines as the file. This stops an edited or reused verdict
+# file and a verdict from the builder; it does not stop a writer who can forge a transcript file.
 # Never posts a failure: a missing status means unreviewed. Exit 1 refused, 2 usage or gh error.
 set -uo pipefail
 
@@ -54,6 +56,28 @@ require_reviewed_head() {
   [ "$l" = "Reviewed head: $SHA" ] || die "last 'Reviewed head' line is '${l:-missing}', not exactly 'Reviewed head: $SHA': the verdict was not written for this head, nothing posted" 1
 }
 
+closing_line() {
+  grep -E "^[[:space:]]*$1([: ]|\$)" | tail -n 1
+}
+
+require_reviewer_card() {
+  local id=${AGENT#agent-} root meta jsonl report k want got
+  root=${DNW_TRANSCRIPT_ROOT:-$HOME/.claude/projects}
+  meta=$(find "$root" -maxdepth 5 -type f -name "agent-$id.meta.json" 2>/dev/null | head -n 1)
+  [ -n "$meta" ] || die "no transcript for reviewer $AGENT under $root: nothing posted" 1
+  [ "$(jq -r '.agentType // ""' "$meta" 2>/dev/null)" = reviewer ] || die "agent $AGENT is not a reviewer card agent: a verdict must come from a read-only reviewer, nothing posted" 1
+  jsonl=${meta%.meta.json}.jsonl
+  [ -r "$jsonl" ] || die "no transcript file for reviewer $AGENT: nothing posted" 1
+  report=$(jq -rs '[.[] | select(.type == "assistant" and any(.message.content[]?; .type == "text"))] | last // empty
+    | [.message.content[] | select(.type == "text") | .text] | join("\n")' "$jsonl" 2>/dev/null)
+  [ -n "$report" ] || die "reviewer $AGENT has no final report in its transcript: nothing posted" 1
+  for k in 'Review scope' 'Reviewed head' 'VERDICT'; do
+    want=$(closing_line "$k" <"$FILE")
+    got=$(closing_line "$k" <<<"$report")
+    { [ -n "$got" ] && [ "$want" = "$got" ]; } || die "the '$k' line does not match the final report of reviewer $AGENT: nothing posted" 1
+  done
+}
+
 require_head() {
   local head
   head=$(gh pr view "$PR" -R "$REPO" --json headRefOid -q .headRefOid) || die "cannot read the head of $REPO#$PR"
@@ -75,6 +99,7 @@ main() {
   require_pass
   require_full_scope
   require_reviewed_head
+  require_reviewer_card
   require_head
   post_comment
   post_status

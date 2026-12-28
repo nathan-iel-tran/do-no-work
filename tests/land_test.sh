@@ -38,6 +38,10 @@ case "$*" in
   *graphql*) [ -f "$FAKE_DIR/graphql.fail" ] && exit 1; cat "$FAKE_DIR/mq.json" ;;
   *pulls/*/files*) [ -f "$FAKE_DIR/files.fail" ] && exit 1; cat "$FAKE_DIR/files.json" ;;
   *issues/*/events*) [ -f "$FAKE_DIR/events.fail" ] && exit 1; cat "$FAKE_DIR/events.json" ;;
+  *check-runs/*/annotations*)
+    id=$(sed -E 's#.*check-runs/([0-9]+)/annotations.*#\1#' <<<"$*")
+    [ -f "$FAKE_DIR/ann-$id.json" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    cat "$FAKE_DIR/ann-$id.json" ;;
   *contents/.github/review-policy.json*)
     [ -f "$FAKE_DIR/policy.500" ] && { echo "gh: Server Error (HTTP 500)" >&2; exit 1; }
     ref=${2##*\?ref=}
@@ -86,7 +90,23 @@ reset() {
   echo '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"github-actions[bot]","type":"Bot"}}]' > "$FAKE_DIR/events.json"
   echo '{"data":{"repository":{"mergeQueue":null}}}' > "$FAKE_DIR/mq.json"
 }
-verdict() { printf 'Looks fine.\n%s\nReviewed head: %s\nVERDICT: %s\n' "${3-Review scope: full}" "$1" "$2" > "$tmp/verdict.md"; }
+RID=a1b2c3d4e5f6a7b8c
+export DNW_TRANSCRIPT_ROOT="$tmp/transcripts"
+mkagent() {
+  local d="$DNW_TRANSCRIPT_ROOT/proj/sess/subagents"
+  mkdir -p "$d"
+  printf '{"agentType":"%s","finished":true}\n' "$2" > "$d/agent-$1.meta.json"
+  {
+    jq -cn '{type:"user",message:{role:"user",content:"review it"}}'
+    jq -cn '{type:"assistant",message:{role:"assistant",content:[{type:"tool_use",name:"Read"}]}}'
+    jq -cn --rawfile t "$3" '{type:"assistant",message:{role:"assistant",content:[{type:"text",text:$t}]}}'
+    jq -cn '{type:"user",message:{role:"user",content:[{type:"tool_result"}]}}'
+  } > "$d/agent-$1.jsonl"
+}
+verdict() {
+  printf 'Looks fine.\n%s\nReviewed head: %s\nVERDICT: %s\n' "${3-Review scope: full}" "$1" "$2" > "$tmp/verdict.md"
+  mkagent "$RID" reviewer "$tmp/verdict.md"
+}
 run() { RC=0; OUT="$(bash "$LAND" "$@" 2>&1)" || RC=$?; }
 
 reset
@@ -106,7 +126,7 @@ code "no CI label, no verdict: needs review" 3
 last "needs review line" "NEEDS-REVIEW $SHA"
 
 verdict "$SHA" PASS
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "verdict PASS on head: ready" 0
 has "label step" "gh pr edit 7 -R o/r --add-label REVIEWED"
 has "merge after label" "--match-head-commit $SHA"
@@ -117,40 +137,101 @@ merge_line=$(printf '%s\n' "$OUT" | grep -n -- 'gh pr merge' | cut -d: -f1)
 printf '%s\n' "$OUT" | grep -- 'gh pr merge' | grep -q -- '--add-label' && bad "label and merge separate" "$OUT" || ok "label and merge on separate lines"
 
 verdict "$OLD" PASS
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "verdict for old head: refused" 1
 has "old head reason" "another head"
 
 verdict "$SHA" BLOCK
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "verdict BLOCK: refused" 1
 has "BLOCK reason" "VERDICT: BLOCK"
 
 reset
 view '["needs-human"]'
 verdict "$SHA" PASS "Review scope: delta since $OLD"
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "delta verdict PASS on the current head: refused" 1
 has "delta verdict reason names the scope" "not Review scope: full"
 hasnt "delta verdict is never READY" "READY"
 
 printf 'Looks fine.\nReviewed head: %s\nVERDICT: PASS\n' "$SHA" > "$tmp/noscope.md"
-run check o/r 7 --verdict "$tmp/noscope.md"
+mkagent "$RID" reviewer "$tmp/noscope.md"
+run check o/r 7 --verdict "$tmp/noscope.md" --reviewer "$RID"
 code "verdict with no scope line: refused" 1
 has "missing scope reason" "scope is 'missing'"
 
 for bad in 'Review scope: full (delta)' ' Review scope: full' 'review scope: full' 'Review scope: partial'; do
   verdict "$SHA" PASS "$bad"
-  run check o/r 7 --verdict "$tmp/verdict.md"
+  run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
   code "scope line '$bad': refused" 1
 done
 
 printf 'Review scope: full\nReview scope: delta since %s\nReviewed head: %s\nVERDICT: PASS\n' "$OLD" "$SHA" > "$tmp/verdict.md"
-run check o/r 7 --verdict "$tmp/verdict.md"
+mkagent "$RID" reviewer "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "the last scope line wins: delta last is refused" 1
 
+reset
+view '["needs-human"]'
+echo '[]' > "$FAKE_DIR/events.json"
 verdict "$SHA" PASS
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+code "builder PASS with a reviewer-card id on the exact head: ready" 0
+last "builder PASS last line" "READY $SHA"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "agent-$RID"
+code "the agent- prefix on the id is accepted" 0
 run check o/r 7 --verdict "$tmp/verdict.md"
+code "a verdict with no --reviewer id: refused" 1
+has "no reviewer id reason" "--reviewer"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "bad id"
+code "a malformed reviewer id: refused" 1
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "zzzzzzzzzzzz"
+code "an unknown reviewer id: refused" 1
+has "unknown reviewer reason" "no transcript"
+mkagent "b1b2b3b4b5b6b7b8b" implementer "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer b1b2b3b4b5b6b7b8b
+code "a non-reviewer agentType (implementer): refused" 1
+has "agentType reason" "not a reviewer"
+printf 'Review scope: full\nReviewed head: %s\nVERDICT: PASS\n' "$OLD" > "$tmp/other.md"
+mkagent "c1c2c3c4c5c6c7c8c" reviewer "$tmp/other.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer c1c2c3c4c5c6c7c8c
+code "verdict text the transcript does not carry (other head): refused" 1
+has "mismatch reason" "does not match"
+printf 'Review scope: full\nReviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$tmp/other.md"
+mkagent "c1c2c3c4c5c6c7c8c" reviewer "$tmp/other.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer c1c2c3c4c5c6c7c8c
+code "the transcript says BLOCK, the file says PASS: refused" 1
+printf 'Review scope: delta since %s\nReviewed head: %s\nVERDICT: PASS\n' "$OLD" "$SHA" > "$tmp/other.md"
+mkagent "c1c2c3c4c5c6c7c8c" reviewer "$tmp/other.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer c1c2c3c4c5c6c7c8c
+code "the transcript says delta, the file says full: refused" 1
+mkdir -p "$DNW_TRANSCRIPT_ROOT/proj/sess/subagents"
+printf '{"agentType":"reviewer"}\n' > "$DNW_TRANSCRIPT_ROOT/proj/sess/subagents/agent-d1d2d3d4d5d6d7d8d.meta.json"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer d1d2d3d4d5d6d7d8d
+code "a reviewer with no transcript file: refused" 1
+printf '{"type":"assistant","message":{"content":[{"type":"tool_use"}]}}\n' > "$DNW_TRANSCRIPT_ROOT/proj/sess/subagents/agent-d1d2d3d4d5d6d7d8d.jsonl"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer d1d2d3d4d5d6d7d8d
+code "a reviewer that never wrote a report: refused" 1
+verdict "$SHA" PASS
+printf 'x\n%s\n' "$(cat "$tmp/verdict.md")" > "$tmp/padded.md"
+mkagent "e1e2e3e4e5e6e7e8e" reviewer "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/padded.md" --reviewer e1e2e3e4e5e6e7e8e
+code "extra text around the closing lines is fine when they match: ready" 0
+verdict "${SHA:0:12}" PASS
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+code "a short sha in the head line: refused" 1
+verdict "$OLD" PASS
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+code "a reviewer PASS for another head: refused" 1
+verdict "$SHA" BLOCK
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+code "a reviewer BLOCK: refused" 1
+verdict "$SHA" PASS "Review scope: delta since $OLD"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+code "a reviewer delta PASS: refused" 1
+
+verdict "$SHA" PASS
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "full verdict PASS on the current head: ready" 0
 has "full verdict ready line" "READY $SHA"
 
@@ -307,11 +388,12 @@ has "pending status context named" "pending: ci/legacy"
 
 reset
 view '["needs-human"]'
-run check o/r 7 --verdict "$tmp/no-such-verdict.md"
+run check o/r 7 --verdict "$tmp/no-such-verdict.md" --reviewer "$RID"
 code "missing verdict file: refused" 1
 has "missing verdict reason" "cannot read verdict file"
 printf 'Looks fine.\nReview scope: full\nVERDICT: PASS\n' > "$tmp/nohead.md"
-run check o/r 7 --verdict "$tmp/nohead.md"
+mkagent "$RID" reviewer "$tmp/nohead.md"
+run check o/r 7 --verdict "$tmp/nohead.md" --reviewer "$RID"
 code "verdict without Reviewed head: refused" 1
 has "no head reason" "another head (none)"
 
@@ -514,7 +596,8 @@ code "Needs-Human in any case with CI REVIEWED: needs review" 3
 reset
 view '["needs-human"]'
 printf 'Looks fine.\nReview scope: full\nReviewed head: %s\n' "$SHA" > "$tmp/noverdict.md"
-run check o/r 7 --verdict "$tmp/noverdict.md"
+mkagent "$RID" reviewer "$tmp/noverdict.md"
+run check o/r 7 --verdict "$tmp/noverdict.md" --reviewer "$RID"
 code "verdict file with no VERDICT line: refused" 1
 has "no VERDICT reason" "'missing', not VERDICT: PASS"
 
@@ -528,7 +611,7 @@ view '["REVIEWED","needs-human"]'
 run check nathan-iel-tran/do-no-work 7
 code "needs-human with CI REVIEWED still needs a verdict" 3
 verdict "$SHA" PASS
-run check nathan-iel-tran/do-no-work 7 --verdict "$tmp/verdict.md"
+run check nathan-iel-tran/do-no-work 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 has "needs-human with CI REVIEWED: review-pass printed" "review-pass nathan-iel-tran/do-no-work 7 $SHA"
 hasnt "needs-human with REVIEWED on: no label step" "--add-label"
 
@@ -580,17 +663,17 @@ reset
 view '["needs-human"]'
 echo '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"me","type":"User"}}]' > "$FAKE_DIR/events.json"
 verdict "$SHA" PASS
-run check nathan-iel-tran/do-no-work 7 --verdict "$tmp/verdict.md"
+run check nathan-iel-tran/do-no-work 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "dnw needs-human with verdict: ready" 0
-has "dnw needs-human: review-pass" "review-pass nathan-iel-tran/do-no-work 7 $SHA $tmp/verdict.md"
+has "dnw needs-human: review-pass" "review-pass nathan-iel-tran/do-no-work 7 $SHA $tmp/verdict.md $RID"
 hasnt "hand REVIEWED does not count as CI" "NEEDS-REVIEW"
 
 mkdir -p "$tmp/my dir"
 cp "$tmp/verdict.md" "$tmp/my dir/v.md"
-run check nathan-iel-tran/do-no-work 7 --verdict "$tmp/my dir/v.md"
-has "verdict path with a space is quoted" "review-pass nathan-iel-tran/do-no-work 7 $SHA $tmp/my\\ dir/v.md"
+run check nathan-iel-tran/do-no-work 7 --verdict "$tmp/my dir/v.md" --reviewer "$RID"
+has "verdict path with a space is quoted" "review-pass nathan-iel-tran/do-no-work 7 $SHA $tmp/my\\ dir/v.md $RID"
 
-run check acme/do-no-work 7 --verdict "$tmp/verdict.md"
+run check acme/do-no-work 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 hasnt "fork named do-no-work: no review-pass" "review-pass"
 
 reset
@@ -598,6 +681,85 @@ run check o/r 7x
 code "bad pr number: usage" 2
 run check o/r 7 --verdict
 code "verdict flag without file: usage" 2
+run check o/r 7 --reviewer "$RID"
+code "reviewer flag without a verdict: usage" 2
+
+ann() { jq -n --argjson m "$2" '$m | map({annotation_level:"failure",message:.})' > "$FAKE_DIR/ann-$1.json"; }
+routing_pr() {
+  reset
+  view '["REVIEWED"]' "[$(row test CI SUCCESS 50),$(row 'claude-review / review' claude-review FAILURE 300)]"
+}
+routing_pr
+ann 9 '["not auto-approved, labelled needs-human: t2","Process completed with exit code 1."]'
+verdict "$SHA" PASS
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+code "routing-only red with a full PASS on the head: ready" 0
+last "routing-only red last line" "READY $SHA"
+hasnt "routing-only red not named" "red:"
+run check o/r 7
+code "routing-only red with no verdict: refused" 1
+has "routing-only red with no verdict stays red" "red: claude-review / review (failure)"
+verdict "$SHA" PASS "Review scope: delta since $OLD"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+code "routing-only red with a delta verdict: refused" 1
+has "routing-only red with a delta verdict stays red" "red: claude-review / review (failure)"
+verdict "$OLD" PASS
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+code "routing-only red with a verdict for another head: refused" 1
+verdict "$SHA" BLOCK
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+code "routing-only red with a BLOCK: refused" 1
+verdict "$SHA" PASS
+mkagent "f1f2f3f4f5f6f7f8f" implementer "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer f1f2f3f4f5f6f7f8f
+code "routing-only red with a non-reviewer id: refused" 1
+has "routing-only red with a non-reviewer id stays red" "red: claude-review / review (failure)"
+ann 9 '["not auto-approved, labelled needs-human: t2, review_config, human_floor, unseen, size"]'
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+code "every routing code: ready" 0
+for m in 'not auto-approved, labelled needs-human: t2, important' 'not auto-approved, labelled needs-human: outside_diff' 'not auto-approved, labelled needs-human: error' 'claude-review failed: API error' 'not auto-approved, labelled needs-human: t2 and more'; do
+  ann 9 "[$(jq -n --arg m "$m" '$m')]"
+  run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+  code "annotation '$m': refused" 1
+  has "annotation '$m' stays red" "red: claude-review / review (failure)"
+done
+ann 9 '["not auto-approved, labelled needs-human: t2","claude-review failed: API error"]'
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+code "routing plus another failure annotation: refused" 1
+echo '[]' > "$FAKE_DIR/ann-9.json"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+code "no failure annotation: refused" 1
+rm "$FAKE_DIR/ann-9.json"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+code "unreadable annotations: refused" 1
+
+reset
+view '["REVIEWED"]' "[$(row test CI FAILURE 50),$(row 'claude-review / review' claude-review FAILURE 300)]"
+ann 9 '["not auto-approved, labelled needs-human: t2"]'
+verdict "$SHA" PASS
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+code "routing-only red beside another red check: refused" 1
+has "the other red check is named" "red: test (failure)"
+hasnt "the routing check is not named" "claude-review"
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / second-check' claude-review FAILURE 300)]"
+ann 9 '["not auto-approved, labelled needs-human: t2"]'
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+code "routing text on another check: refused" 1
+
+reset
+view '["REVIEWED"]' '[{"name":"claude-review / review","workflowName":"claude-review","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/300"}]'
+ann 9 '["not auto-approved, labelled needs-human: t2"]'
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+code "routing red with no job id in its link: refused" 1
+
+reset
+view '["REVIEWED"]' "[$(row 'claude-review / review' claude-review FAILURE 300)]"
+ann 9 '["not auto-approved, labelled needs-human: t2, important","Process completed with exit code 1."]'
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
+code "t2, important: refused even with a PASS" 1
+has "t2, important stays red" "red: claude-review / review (failure)"
 
 reset
 run after nathan-iel-tran/do-no-work 7
@@ -932,11 +1094,11 @@ run check o/r 7
 code "the-factory #208 (actionlint.yml): bot REVIEWED alone needs a reviewer" 3
 last "the-factory #208 last line" "NEEDS-REVIEW $SHA"
 verdict "$SHA" PASS
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "the-factory #208 with a full PASS on the head: ready" 0
 last "the-factory #208 verdict last line" "READY $SHA"
 verdict "$SHA" PASS "Review scope: delta since $OLD"
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "the-factory #208 with a delta verdict: refused" 1
 pr_files Cargo.toml .github/workflows/ci.yml
 run check o/r 7
@@ -991,6 +1153,10 @@ skill_says "skill: a re-review PASS clears its round only and is never the merge
 skill_says "skill: the merge verdict is a fresh full-diff review of the final head without re-review inputs" 'fresh reviewer, with no .model. so it runs on the card.s Opus, for a full-diff review of the final head, with no Re-review inputs.*Only that verdict is the merge verdict'
 skill_says "skill: a first review still gets a fresh reviewer" 'Spawn one fresh .reviewer. agent, never one that reviewed an earlier round'
 skill_says "skill: the reviewer prompt asks for the three closing lines" 'three lines `Review scope: full`.*`Reviewed head: <full sha>`.*`VERDICT: PASS` or `VERDICT: BLOCK`'
+skill_says "skill: the merge verdict is the builder's full PASS on the exact head with its reviewer id" "merge verdict is the builder's own final full-scope PASS on the exact head, with its reviewer agent ID"
+skill_says "skill: a second reviewer only without such a PASS" 'Spawn a second fresh reviewer only when there is no such PASS, or it is for another head or scope'
+skill_says "skill: the check takes --reviewer" 'land.sh check <owner/repo> <pr> --verdict <file> --reviewer <agent-id>'
+skill_says "skill: a routing-only red is not red under a full PASS" 'routed the PR and found nothing.*important.*stays red'
 skill_says "skill: land.sh refuses a verdict that is not a full review" 'land.sh. checks the head and the scope'
 
 exit $fail
