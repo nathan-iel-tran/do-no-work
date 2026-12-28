@@ -13,6 +13,7 @@
   "label_actors": [
     "example-owner"
   ],
+  "lesson_authors": null,
   "concurrency": 1,
   "scheduler": "auto",
   "dispatch_every_minutes": 10,
