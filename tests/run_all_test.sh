@@ -298,4 +298,15 @@ else
   case "$(seen bare)" in "$T/mk-tmp/tmp."*) ok "unforced Darwin bare mktemp -d lands under TMPDIR" ;; *) bad "unforced Darwin bare mktemp -d gave: $(seen bare)" ;; esac
 fi
 
+SHIMS="$T/shims"
+mkdir "$SHIMS"
+# shellcheck disable=SC2016 # expanded by the generated suite, not here
+for n in a b; do mk_suite "$SHIMS" 'test -x "$STUB_SHIM_BIN" && echo "$STUB_SHIM_BIN" >"$SHIM_OUT/${0##*/}.shim"' "$n"; done
+RUN_RC=0
+env -u STUB_SHIM_BIN SHIM_OUT="$T" SUITE_DIR="$SHIMS" JOBS=2 "$RUNNER" >/dev/null 2>&1 || RUN_RC=$?
+shim_a="$(cat "$T/a_test.sh.shim" 2>/dev/null || true)"
+shim_b="$(cat "$T/b_test.sh.shim" 2>/dev/null || true)"
+if [ "$RUN_RC" -eq 0 ] && [ -n "$shim_a" ] && [ "$shim_a" = "$shim_b" ]; then ok "every suite gets the one stub shim the runner built"; else bad "stub shim rc=$RUN_RC a=$shim_a b=$shim_b"; fi
+if [ -n "$shim_a" ] && [ ! -e "$shim_a" ]; then ok "the runner removes the stub shim on exit"; else bad "stub shim left behind: $shim_a"; fi
+
 exit "$fail"

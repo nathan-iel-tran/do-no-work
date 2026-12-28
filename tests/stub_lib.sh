@@ -1,7 +1,7 @@
 #!/bin/bash
 
 STUB_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-STUB_SHIM_BIN=""
+STUB_SHIM_BIN="${STUB_SHIM_BIN:-}"
 
 stub_build_shim() {
   local out="$1" cc
@@ -26,6 +26,9 @@ stub_install() {
     STUB_SHIM_BIN="$shim"
   fi
   rm -f "$dir/$name"
-  cp "$STUB_SHIM_BIN" "$dir/$name"
-  chmod 755 "$dir/$name"
+  # A hard link is not scanned by macOS Gatekeeper on first run; a fresh copy costs about 100 ms (syspolicyd). ln fails across devices, so copy then.
+  if ! ln "$STUB_SHIM_BIN" "$dir/$name" 2>/dev/null; then
+    cp "$STUB_SHIM_BIN" "$dir/$name"
+    chmod 755 "$dir/$name"
+  fi
 }
