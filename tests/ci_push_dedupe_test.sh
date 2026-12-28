@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0
@@ -7,7 +8,7 @@ check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir "$TMP/bin" "$TMP/fake"
-cat > "$TMP/bin/gh" <<'FAKE'
+stub_install "$TMP/bin" gh <<'FAKE'
 #!/bin/bash
 echo "$*" >> "$FAKE/calls.log"
 [ "$1" = api ] || { echo "fake gh: unexpected call: $*" >&2; exit 64; }
@@ -31,7 +32,6 @@ case "$2" in
   *) echo "fake gh: unexpected path: $2" >&2; exit 64 ;;
 esac
 FAKE
-chmod +x "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH" FAKE="$TMP/fake"
 
 DD="$REPO/scripts/ci-push-dedupe.sh"
@@ -275,8 +275,7 @@ runs_put "101 merge_group $SHA completed"
 jobs_put 101 "$UBU=success" "$MAC=success"
 rc=0
 mkdir "$TMP/nomktemp"
-printf '#!/bin/bash\nexit 1\n' > "$TMP/nomktemp/mktemp"
-chmod +x "$TMP/nomktemp/mktemp"
+printf 'exit 1\n' | stub_install "$TMP/nomktemp" mktemp
 PATH="$TMP/nomktemp:$PATH" GITHUB_OUTPUT="$TMP/gho" "$DD" o/r "$SHA" ci.yml "$UBU" "$MAC" > "$TMP/out" 2> "$TMP/err" || rc=$?
 check "no temp directory: skip=false, exit 0, warning" '[ "$(skip)" = false ] && decided && grep -q "^::warning" "$TMP/err"'
 check "it did not call the API" '[ ! -f "$FAKE/calls.log" ]'

@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0
@@ -6,7 +7,7 @@ check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
 TMP="$(mktemp -d)"
 mkdir "$TMP/bin" "$TMP/seq"
-cat > "$TMP/bin/gh" <<'FAKE'
+stub_install "$TMP/bin" gh <<'FAKE'
 #!/bin/bash
 echo "$*" >> "$FAKE_SEQ/calls.log"
 [ ! -f "$FAKE_SEQ/fail" ] || { echo "gh: HTTP 502" >&2; exit 1; }
@@ -16,7 +17,6 @@ f="$FAKE_SEQ/$n.json"
 [ -f "$f" ] || f=$(ls "$FAKE_SEQ"/*.json | sort -V | tail -1)
 cat "$f"
 FAKE
-chmod +x "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH" FAKE_SEQ="$TMP/seq" PR_WAIT_INTERVAL=0 PR_WAIT_DEQUEUE_GRACE=0 PR_WAIT_TIMEOUT=30
 
 seq_reset() { find "$TMP/seq" -type f -delete; }

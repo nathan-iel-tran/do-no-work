@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CL="$REPO/scripts/changelog.sh"
@@ -122,10 +123,9 @@ check "deleted worktree directory is skipped" '[ "$(nx "$R" fix)" = fix-1 ]'
 R="$TMP/r5"
 mkrepo "$R"
 mkdir "$TMP/fakebin"
-printf '#!/bin/bash\n[ "$1" = worktree ] && exit 1\nexec %s "$@"\n' "$(command -v git)" > "$TMP/fakebin/git"
-chmod +x "$TMP/fakebin/git"
+printf '[ "$1" = worktree ] && exit 1\nexec %s "$@"\n' "$(command -v git)" | stub_install "$TMP/fakebin" git
 check "failing git worktree list fails next with no ID" '! out=$(cd "$R" && PATH="$TMP/fakebin:$PATH" "$CL" next fix 2>/dev/null) && [ -z "$out" ]'
-printf '#!/bin/bash\n[ "$1" = for-each-ref ] && exit 1\nexec %s "$@"\n' "$(command -v git)" > "$TMP/fakebin/git"
+printf '[ "$1" = for-each-ref ] && exit 1\nexec %s "$@"\n' "$(command -v git)" | stub_install "$TMP/fakebin" git
 check "failing git for-each-ref fails next with no ID" '! out=$(cd "$R" && PATH="$TMP/fakebin:$PATH" "$CL" next fix 2>/dev/null) && [ -z "$out" ]'
 
 R="$TMP/r6 with space"

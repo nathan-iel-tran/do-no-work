@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOK="$REPO/scripts/comment-check.sh"
@@ -23,7 +24,7 @@ PIN=0123456789abcdef0123456789abcdef01234567
 OTHER_PIN=fedcba9876543210fedcba9876543210fedcba98
 FETCH_URL="https://raw.githubusercontent.com/acme/.github/$PIN/scripts"
 
-cat >"$TMP/bin/curl" <<'FAKE'
+stub_install "$TMP/bin" curl <<'FAKE'
 #!/bin/bash
 echo "$*" >>"$FAKE_CURL_LOG"
 dest="" url=""
@@ -48,13 +49,12 @@ fi
 cat "$SERVED/$name" >"$dest"
 FAKE
 
-cat >"$TMP/bin/gh" <<'FAKE'
+stub_install "$TMP/bin" gh <<'FAKE'
 #!/bin/bash
 echo "$*" >>"$FAKE_GH_LOG"
 [ -z "${FAKE_GH_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
 printf '%s\n' "${FAKE_PRS:-[]}"
 FAKE
-chmod +x "$TMP/bin/curl" "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH"
 
 cp "$REPO/tests/fixtures/fleet-comment-check/check-comments.sh" "$REPO/tests/fixtures/fleet-comment-check/comment-scan.awk" "$TMP/served/"

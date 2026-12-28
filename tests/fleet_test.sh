@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 # shellcheck disable=SC2034 # vars are read inside check()'s eval strings
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -7,7 +8,7 @@ check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
 TMP="$(mktemp -d)"
 mkdir "$TMP/bin" "$TMP/data" "$TMP/home"
-cat > "$TMP/bin/gh" <<'FAKE'
+stub_install "$TMP/bin" gh <<'FAKE'
 #!/bin/bash
 repo=""
 prev=""
@@ -30,7 +31,6 @@ case "$1 $2" in
   *) echo "fake gh: unexpected $*" >&2; exit 1 ;;
 esac
 FAKE
-chmod +x "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH" FAKE_DATA="$TMP/data" HOME="$TMP/home"
 unset FLEET_FILE
 FL="$REPO/bin/fleet"

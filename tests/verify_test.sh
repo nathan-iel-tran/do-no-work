@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERIFY="$REPO/bin/dnw-verify"
@@ -29,22 +30,21 @@ mkdir -p "$HOME" "$TMP/fakebin"
 export GIT_CONFIG_GLOBAL="$HOME/gitconfig" GIT_CONFIG_NOSYSTEM=1
 unset DNW_VERIFY_TIMEOUT
 
-cat >"$TMP/fakebin/cp" <<'FAKE'
+stub_install "$TMP/fakebin" cp <<'FAKE'
 #!/bin/bash
 [ ! -f "$CTL/fail-cp" ] || { echo "cp: injected failure" >&2; exit 1; }
 exec /bin/cp "$@"
 FAKE
-cat >"$TMP/fakebin/mv" <<'FAKE'
+stub_install "$TMP/fakebin" mv <<'FAKE'
 #!/bin/bash
 [ ! -f "$CTL/fail-mv" ] || { echo "mv: injected failure" >&2; exit 1; }
 exec /bin/mv "$@"
 FAKE
-cat >"$TMP/fakebin/sleep" <<'FAKE'
+stub_install "$TMP/fakebin" sleep <<'FAKE'
 #!/bin/bash
 [ ! -f "$CTL/instant-timeout" ] || [ "$1" != 99 ] || exit 0
 exec /bin/sleep "$@"
 FAKE
-chmod +x "$TMP/fakebin/cp" "$TMP/fakebin/mv" "$TMP/fakebin/sleep"
 export PATH="$TMP/fakebin:$PATH"
 
 SKILL_REL=.claude/skills/verify-app

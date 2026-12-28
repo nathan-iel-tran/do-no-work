@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
@@ -102,14 +103,13 @@ real_check_name() {
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin"
-cat > "$TMP/bin/gh" <<'FAKE'
+stub_install "$TMP/bin" gh <<'FAKE'
 #!/bin/bash
 case "$1 $2" in
   "pr view") cat "$FAKE_ROLLUP" ;;
   *) exit 1 ;;
 esac
 FAKE
-chmod +x "$TMP/bin/gh"
 
 gate_decision() {
   local real="$1" skipped="$2"

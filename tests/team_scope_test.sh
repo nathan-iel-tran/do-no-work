@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 # shellcheck disable=SC2016 # fake gh and jq programs: the dollar variables belong to them
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -39,7 +40,7 @@ mkdir -p "$HOME/.local/bin" "$TMP/fakebin" "$TMP/tmp"
 ln -s "$REPO/bin/team-lib.sh" "$HOME/.local/bin/team-lib.sh"
 export TMPDIR="$TMP/tmp"
 
-cat >"$TMP/fakebin/gh" <<'GH'
+stub_install "$TMP/fakebin" gh <<'GH'
 #!/bin/bash
 printf '%s\n' "$*" >>"$W/calls.log"
 owner="" label="" prev=""
@@ -77,12 +78,11 @@ case "${1:-} ${2:-}" in
     ;;
 esac
 GH
-cat >"$TMP/fakebin/claude" <<'CL'
+stub_install "$TMP/fakebin" claude <<'CL'
 #!/bin/bash
 echo "claude $*" >>"$W/claude.log"
 exit 99
 CL
-chmod +x "$TMP/fakebin/gh" "$TMP/fakebin/claude"
 export PATH="$TMP/fakebin:$PATH"
 
 issue() {
