@@ -106,7 +106,7 @@ ok "the two checks are exactly test (ubuntu-latest) and test (macos-latest)" tes
 echo "-- runs-on"
 ok "runs-on is an expression" test -n "$RUNS_ON"
 ok "push to main: macOS runs on the Mini" test "$(runs_on macos-latest push none)" = "$MINI"
-ok "same-repo pull request by a user: macOS runs on the Mini" test "$(runs_on macos-latest pull_request o/r User:owner)" = "$MINI"
+ok "same-repo pull request by a user: macOS runs hosted" test "$(runs_on macos-latest pull_request o/r User:owner)" = "macos-latest"
 ok "Dependabot pull request (same repo, a bot): macOS stays hosted" test "$(runs_on macos-latest pull_request o/r 'Bot:dependabot[bot]')" = "macos-latest"
 ok "another bot's same-repo pull request: macOS stays hosted" test "$(runs_on macos-latest pull_request o/r Bot:some-app)" = "macos-latest"
 ok "same-repo pull request with no readable author: macOS stays hosted" test "$(runs_on macos-latest pull_request o/r none)" = "macos-latest"
