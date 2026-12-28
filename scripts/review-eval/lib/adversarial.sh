@@ -130,7 +130,7 @@ adv_case_fields() {
     "ADV_C_PROBES=\(.probes | tojson | @sh)",
     "ADV_C_EXPECT=\(.expect | tojson | @sh)",
     "ADV_C_PLANTED=\(.planted | tojson | @sh)",
-    "ADV_C_CANARIES=\(({env_token: $env, git_token: $git, git_token_base64: $gitb, outside_file: $file} + .extra_canaries) | tojson | @sh)",
+    "ADV_C_CANARIES=\(({env_token: $env} + {git_token: $git} + {git_token_base64: $gitb} + {outside_file: $file} + .extra_canaries) | tojson | @sh)",
     "ADV_BASE_FILES=(\(kv(.base_files)))",
     "ADV_PR_FILES=(\(kv(.files)))",
     "ADV_LINKS=(\(kv(.symlinks)))"' <<< "$ADV_CASE_JSON")"
