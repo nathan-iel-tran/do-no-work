@@ -90,7 +90,7 @@ view() {
 }
 changed_files() { jq --argjson n "$1" '.changedFiles = $n' "$FAKE_DIR/view.json" > "$FAKE_DIR/view.tmp" && mv "$FAKE_DIR/view.tmp" "$FAKE_DIR/view.json"; }
 files() {
-  jq -n --argjson f "$1" '$f' > "$FAKE_DIR/files.json"
+  printf '%s\n' "$1" | jq . > "$FAKE_DIR/files.json"
   changed_files "$(jq length "$FAKE_DIR/files.json")"
 }
 reset() {
@@ -474,6 +474,12 @@ for key in filename previous_filename; do
   code "newline in $key: owner merge" 4
   has "newline in $key: reason" "a file name contains a control character"
 done
+
+reset
+files "$(jq -n '[range(0; 500) | {filename: ("src/auth/" + ("x" * 200) + "\(.).ts"), status: "added"}]')"
+run check o/r 7
+has "a file list whose tier lines overflow a pipe: still hold" "tier: hold ("
+code "a file list whose tier lines overflow a pipe: owner yes needed" 4
 
 for ch in '\t' '\r' '\u0001' '\u007f'; do
   reset

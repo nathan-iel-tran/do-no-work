@@ -117,7 +117,7 @@ tiers veto claude/hooks/autonomy-gate.sh claude/hooks/worktree-guard.sh hooks/pr
   sandbox/profile.sb bin/team-gate-sandbox infra/egress-allowlist.txt src/allow-list.go cfg/allow_list.yml net/firewall.sh pf.conf \
   .github/rulesets/main.json .github/CODEOWNERS .github/settings.yml bin/pr-size deploy/run.sh githooks/pre-push .gitleaks.toml bin/review-pin-bump \
   install.sh install.ps1 scripts/overlay-lib.sh scripts/install-manifest.sh bin/skills/land/evals/x .claude/skills/land/evals/x drive/skills/land/evals/x.mjs .github/skills/land/evals/run.sh src/skills/land/evals/handler.go
-tiers hold src/auth/token.ts migrations/001.sql alembic/versions/a.py db/migrate/1.rb schema.sql src/vault/x.go .env .github/actions/x/.env config/credentials.json \
+tiers hold .github/actions/x/kubeconfig.yaml .github/actions/x/secrets.yml src/auth/token.ts migrations/001.sql alembic/versions/a.py db/migrate/1.rb schema.sql src/vault/x.go .env .github/actions/x/.env config/credentials.json \
   ci/runner-compose.yml com.x.plist id_rsa tests/.envrc secrets.test.yaml src/lib/auth.ts
 tiers hold sandbox/credentials.json deploy/prod.env claude/hooks/token-refresh.sh bin/push-guard-secrets.py bin/team-gate-sandbox/token.sh githooks/auth.sh \
   claude/hooks/session-context.sh

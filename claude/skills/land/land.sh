@@ -102,7 +102,7 @@ tier_of() {
   hit "/$n" "$OWNER_DEEP" && { echo hold; return; }
   case "$p" in
     .github/workflows/*/*) hit "/$n" "$HOLD_DEEP" && { echo hold; return; } ;;
-    .github/workflows/*.yml | .github/workflows/*.yaml | .github/actions/*.yml | .github/actions/*.yaml) ;;
+    .github/workflows/*.yml | .github/workflows/*.yaml | .github/actions/action.yml | .github/actions/action.yaml | .github/actions/*/action.yml | .github/actions/*/action.yaml) ;;
     *) hit "/$n" "$HOLD_DEEP" && { echo hold; return; } ;;
   esac
   hit "/$n" "$FLOOR_DEEP" && { echo veto; return; }
@@ -137,7 +137,7 @@ workflow_tier() {
     printf 'hold\tcannot fetch the workflow at the merge base and the head\n'
     return
   fi
-  out=$(python3 -E "$HELPER" "$dir/base.yml" "$dir/head.yml" 2>/dev/null) || { printf 'hold\tcannot parse the workflow at the merge base or the head\n'; return; }
+  out=$(python3 -E "$HELPER" "$dir/base.yml" "$dir/head.yml" "$f" 2>/dev/null) || { printf 'hold\tcannot parse the workflow at the merge base or the head\n'; return; }
   [ "$st" != renamed ] || printf 'veto\tfile renamed\n'
   [ -z "$out" ] || printf '%s\n' "$out"
 }
@@ -172,7 +172,10 @@ tier_scan() {
   local f t
   hit "$(norm "$1")" "$(norm "$OWNER_BRANCHES
 $POLICY_BRANCHES")" && printf 'veto\tteam-mechanic or owner-only branch %s\n' "$1"
-  printf '%s\n%s\n%s\n%s\n' "$POLICY_PATHS" "$POLICY_ALLOW" "$POLICY_BRANCHES" "$POLICY_FLOOR" | grep -q '^!' && printf 'hold\tpolicy has a ! entry, which land does not support\n'
+  grep -q '^!' <<<"$POLICY_PATHS
+$POLICY_ALLOW
+$POLICY_BRANCHES
+$POLICY_FLOOR" && printf 'hold\tpolicy has a ! entry, which land does not support\n'
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     t=$(tier_of "$f")
@@ -340,8 +343,8 @@ hold	a file name contains a control character"
     lines="$lines
 hold	$listed files listed of $expected changed, so owner-only paths cannot be ruled out"
   fi
-  printf '%s\n' "$lines" | grep -q "^veto$(printf '\t')" && tier=veto
-  printf '%s\n' "$lines" | grep -q "^hold$(printf '\t')" && tier=hold
+  grep -q "^veto$(printf '\t')" <<<"$lines" && tier=veto
+  grep -q "^hold$(printf '\t')" <<<"$lines" && tier=hold
   why=$(join_lines "$(printf '%s\n' "$lines" | cut -s -f2-)")
   echo "tier: $tier (${why:-no veto or hold path})"
   jq -e --arg re "$WORKFLOW_RE" 'any(.[]; [.filename, (.previous_filename // "")] | any(test($re; "i")))' <<<"$fjson" >/dev/null && wf=1
