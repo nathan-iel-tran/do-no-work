@@ -13,7 +13,7 @@ Factory work, owner-approved 27 Dec 2026. Each item removes a stall seen in the 
 Out of scope: the scope preflight for free-plan repos, engine-repo dispatch, canary auto-revert, the miner applying `ready`, an automatic mechanic and a replay bench.
 
 ## Impact
-- Affected spec: `software-team`.
+- Affected specs: `software-team`, `install-sync` (the guard alert list gains `bin/team-recovery-lib.sh`).
 - Affected code: `bin/team-recovery-lib.sh` (new), `bin/team-dispatch`, `bin/team-lib.sh` (one config key), `bin/team-status`, `bin/dnw-apply` (alert list), `claude/agents/eng.md`, `examples/team/config.json`, docs, tests.
 - Loosens: "the dispatcher never re-applies `ready`" (once per engine sha, twice per issue ever) and "only the owner closes issues" (a verified merged PR newer than the issue).
 - `daily_budget_usd` is a cost cap and floor material: a change to it or to the budget check is an owner-merge.

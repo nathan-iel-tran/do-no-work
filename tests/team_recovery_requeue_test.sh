@@ -175,6 +175,20 @@ tick --dry-run
 check "dry run: nothing relabelled" eq "$(readied)" 0
 check "dry run: no requeue recorded" eq "$(rec o__app__1 '(.requeues // []) | length')" 0
 
+wrap_gh_failures
+new_env
+export FAKE_CLAUDE_MODE=nores
+trusted_issue o/app 1 ready
+set_sha aaaa
+fail_run
+set_sha bbbb
+GH_FAIL_ON="--add-label ready" tick
+check "relabel fails: the requeue is recorded first" eq "$(rec o__app__1 '.requeues | length')" 1
+check "relabel fails: still needs-human" has "$(labels_of o/app 1)" needs-human
+tick
+check "relabel failed once: the sha is not retried" eq "$(readied)" 0
+check "relabel failed once: still one requeue" eq "$(rec o__app__1 '.requeues | length')" 1
+
 echo
 # shellcheck disable=SC2154 # pass and fail are set by the sourced fixture
 echo "$pass passed, $fail failed"
