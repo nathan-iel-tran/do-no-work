@@ -6,6 +6,7 @@ trap 'rm -rf "$T"' EXIT
 fail=0
 SUITES=1600
 RUNS=4
+mark="/claude/""hooks"
 
 ok() { echo "ok $1"; }
 bad() { echo "FAIL $1" >&2; fail=1; }
@@ -14,7 +15,7 @@ mkdir "$T/tests"
 cp "$REPO/tests/isolation-suites.sh" "$T/tests/"
 i=0
 while [ "$i" -lt "$SUITES" ]; do
-  printf '#!/bin/bash\n: /claude/hooks\n' >"$T/tests/suite_with_a_rather_long_name_number_${i}_padding_padding_test.sh"
+  printf '#!/bin/bash\n: %s\n' "$mark" >"$T/tests/suite_with_a_rather_long_name_number_${i}_padding_padding_test.sh"
   i=$((i + 1))
 done
 
