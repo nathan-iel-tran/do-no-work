@@ -35,11 +35,15 @@ A transcript line that is not valid JSON SHALL be skipped and counted, and the r
 - **THEN** it is listed under unpriced requests and adds nothing to any dollar figure
 
 ### Requirement: Cache write classes
-A request SHALL be `first` when it is the first of its file, `miss` when the gap to the previous request of the same file exceeds 300 seconds (3600 when the request wrote any 1-hour cache), else `incremental`. For a miss the report SHALL record the class of the last tool call before it: `bash:ci-wait`, `bash:pr-wait`, `bash:gh-watch`, `bash:sleep`, `bash:test-build`, `bash:gh`, `bash:git`, `bash:other`, a tool name, or `user-or-notification`.
+A request SHALL be `first` when it is the first of its file, `miss` when the gap to the previous request of the same file exceeds 300 seconds (3600 when the request wrote any 1-hour cache), else `incremental`. For a miss the report SHALL record the class of the last tool call before it: `bash:ci-wait`, `bash:pr-wait`, `bash:gh-watch`, `bash:sleep`, `bash:test-build`, `bash:gh`, `bash:git`, `bash:other`, a tool name, or `user-or-notification`. A Bash command SHALL be classed by the command it runs, found at the start of the command string or after `;`, `&`, `|` or `(`, optionally behind `VAR=value` words or `env [-C dir]`; the same words inside an argument SHALL NOT count. A subagent whose `meta.json` is missing, unreadable, invalid or without a string `agentType` SHALL have role `subagent:unknown`.
 
 #### Scenario: Miss after a wait
 - **WHEN** a request follows a `ci-wait` call by more than 300 seconds
 - **THEN** its write counts as a miss under `bash:ci-wait`
+
+#### Scenario: Command word inside an argument
+- **WHEN** the last call was `git commit -m 'fix ci-wait'`
+- **THEN** the class is `bash:git`
 
 ### Requirement: Dollars per merged PR
 With `--merged-prs N` the report SHALL print the total divided by N. With `--merged-prs auto` it SHALL count `gh search prs --merged --author @me --merged-at <since day>..<until day> --limit 1000 --json number` (days in UTC, both ends inclusive) run without `AI_AGENT` and `CLAUDECODE` in its environment, and a `gh` failure, or a result at the 1000 limit, SHALL exit non-zero with a message and print no report. The figure SHALL be labelled with those days, not "in window". `--tsv` SHALL add a header and one tab-separated row: day, total, read, write, output, miss, merged PRs.

@@ -201,6 +201,60 @@ for cls in pr-wait gh-watch sleep test-build gh git other; do
   check "a miss after bash:$cls is attributed to it" "grep -Eq '^  bash:$cls +\\$ +5\\.0\$' '$TMP/out'"
 done
 
+echo "-- a command is classed by the command run, not by words inside its arguments"
+klass() {
+  fresh
+  asst "$F" a1 100 $O 0 0 0 0 0 "$1"
+  result "$F" 101
+  asst "$F" b1 500 $O 0 0 0 1000000 0
+  run
+  check "'$1' is bash:$2" "grep -Eq '^  bash:$2 +\\$ +5\\.0\$' '$TMP/out'"
+}
+klass "ci-wait 5 -R o/r" ci-wait
+klass "CI_WAIT_TIMEOUT=270 ci-wait 5 -R o/r" ci-wait
+klass "cd x && ci-wait 5" ci-wait
+klass "env -C /w ci-wait 5" ci-wait
+klass "pr-wait-merged 5" pr-wait
+klass "git commit -m 'fix ci-wait timeout'" git
+klass "grep -n ci-wait bin/ci-wait" other
+klass "cat bin/ci-wait" other
+klass "git commit -m 'make the test pass'" git
+klass "gh pr create --body 'ran pytest'" gh
+klass "gh pr checks 1 --watch" gh-watch
+klass "echo --watch" other
+klass "echo hi; sleep 5" sleep
+klass "echo sleep 5" other
+klass "bash tests/run-all.sh" test-build
+klass "make test" test-build
+klass "git -C /w status" git
+klass "gh pr view 3" gh
+klass "ls" other
+
+echo "-- subagent role is unknown when meta.json is unreadable or invalid"
+fresh
+mkdir -p "$P/proj/sess/subagents"
+S="$P/proj/sess/subagents"
+asst "$S/agent-b1.jsonl" r1 100 $O 0 1000000 0 0 0
+printf 'not json' > "$S/agent-b1.meta.json"
+asst "$S/agent-b2.jsonl" r2 100 $O 0 1000000 0 0 0
+mkdir "$S/agent-b2.meta.json"
+asst "$S/agent-b3.jsonl" r3 100 $O 0 1000000 0 0 0
+printf '[]' > "$S/agent-b3.meta.json"
+asst "$S/agent-b4.jsonl" r4 100 $O 0 1000000 0 0 0
+printf '{"agentType":5}' > "$S/agent-b4.meta.json"
+run
+check "four bad meta files give four subagent:unknown calls" "grep -Eq '^subagent:unknown +opus-5-5 +4 +4 +80.00 ' '$TMP/out'"
+check "a bad meta file does not fail the run" "[ $rc -eq 0 ] && ! grep -q Traceback '$TMP/err'"
+
+echo "-- --days sets the window back from now"
+fresh
+asst "$F" r1 100 $O 0 1000000 0 0 0
+printf '{"type":"assistant","requestId":"now1","timestamp":"%s","message":{"id":"m","model":"claude-opus-5-5","usage":{"output_tokens":1000000}}}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$F"
+"$TL" --projects "$P" --days 1 > "$TMP/out" 2> "$TMP/err"
+check "--days 1 counts only the request from the last day" "grep -q '^total: \$20 over 1 requests' '$TMP/out'"
+"$TL" --projects "$P" --days 36500 > "$TMP/out" 2> "$TMP/err"
+check "--days 36500 counts both" "grep -q '^total: \$40 over 2 requests' '$TMP/out'"
+
 echo "-- percentiles are nearest rank, per run"
 fresh
 for j in 1 2 3 4 5 6 7 8 9; do asst "$P/proj/r$j.jsonl" "c$j" 100 $O 0 0 100 0 0; done
