@@ -136,3 +136,9 @@ resolve_clone() {
 }
 
 is_git_dir() { [ -n "${1:-}" ] && { [ -e "$1/.git" ] || [ -d "$1/objects" ]; }; }
+
+eval_jq() {
+  local __jq_script
+  __jq_script=$(jq "$@") || return
+  eval "$__jq_script"
+}

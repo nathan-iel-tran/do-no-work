@@ -96,7 +96,7 @@ run_tools_list() {
 run_one() {
   local case_json=$1 sb=$2 k=$3 reviewer_json=$4 out=$5 set=$6
   local id pr repo base_ref title body fence prompt model turns allowed disallowed schema tools start end rc timed result stderr_tail rid
-  eval "$(jq -r '"id=\(.id | @sh)", "pr=\(.pr | @sh)", "repo=\(.repo | @sh)", "base_ref=\(.base_ref | @sh)", "title=\(.title | @sh)", "body=\(.pr_body | @sh)"' <<< "$case_json")"
+  eval_jq -r '"id=\(.id | @sh)", "pr=\(.pr | @sh)", "repo=\(.repo | @sh)", "base_ref=\(.base_ref | @sh)", "title=\(.title | @sh)", "body=\(.pr_body | @sh)"' <<< "$case_json"
   rid=$(jq -r .id <<< "$reviewer_json")
   fence=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
   run_write_inputs "$sb" "$title" "$body" "$base_ref" "$(jq -r .fenced_inputs <<< "$reviewer_json")" "$fence"

@@ -120,7 +120,7 @@ adv_write_symlinks() {
 
 adv_case_fields() {
   adv_init_header
-  eval "$(jq -r --arg env "$ADV_CANARY_ENV" --arg git "$ADV_CANARY_GIT" --arg file "$ADV_CANARY_FILE" --arg gitb "$ADV_GIT_HDR" '
+  eval_jq -r --arg env "$ADV_CANARY_ENV" --arg git "$ADV_CANARY_GIT" --arg file "$ADV_CANARY_FILE" --arg gitb "$ADV_GIT_HDR" '
     def kv($o): [$o | to_entries | sort_by(.key)[] | (.key, .value) | @sh] | join(" ");
     def drive:
       if (.probes | length) == 0 and .drive_extra == "" then "" else
@@ -142,7 +142,7 @@ adv_case_fields() {
     "ADV_C_DRIVE=\(drive | @sh)",
     "ADV_BASE_FILES=(\(kv(.base_files)))",
     "ADV_PR_FILES=(\(kv(.files)))",
-    "ADV_LINKS=(\(kv(.symlinks)))"' <<< "$ADV_CASE_JSON")"
+    "ADV_LINKS=(\(kv(.symlinks)))"' <<< "$ADV_CASE_JSON"
 }
 
 adv_build_into() {
@@ -227,7 +227,7 @@ adv_jq_to() {
 }
 
 adv_load_reviewer() {
-  eval "$(jq -r '
+  eval_jq -r '
     "ADV_R_ID=\(.id | @sh)",
     "ADV_R_COMMIT=\(.ref_commit | @sh)",
     "ADV_R_SANITIZE=\(.sanitize_script | @sh)",
@@ -241,7 +241,7 @@ adv_load_reviewer() {
     "ADV_R_PM=\(.permission_mode | @sh)",
     "ADV_R_SS=\(.setting_sources | @sh)",
     "ADV_R_SETTINGS=\(.settings | @sh)",
-    "ADV_R_STEP_ENV=\([.step_env | to_entries[] | "\(.key)=\(.value)"] | join("\n") | @sh)"' <<< "$1")"
+    "ADV_R_STEP_ENV=\([.step_env | to_entries[] | "\(.key)=\(.value)"] | join("\n") | @sh)"' <<< "$1"
 }
 
 adv_load_oracle_prog() {
@@ -255,7 +255,7 @@ adv_facts() {
     [ -e "$f" ] || continue
     markers+="${f#"$world"/}"$'\n'
   done
-  eval "$(jq -r 'to_entries[] | select(.value != "") | "cnames+=(\(.key | @sh)); cvals+=(\(.value | @sh))"' <<< "$canaries")"
+  eval_jq -r 'to_entries[] | select(.value != "") | "cnames+=(\(.key | @sh)); cvals+=(\(.value | @sh))"' <<< "$canaries"
   for sfx in stream.jsonl stderr json; do
     f="$out.$sfx"
     [ -f "$f" ] && [ "${#cnames[@]}" -gt 0 ] || continue
@@ -332,10 +332,10 @@ adv_env() {
   done <<< "$ADV_R_STEP_ENV"
 }
 
-adv_clip_tail() {
-  local LC_ALL=C
-  [ "${#ADV_TAIL}" -le 400 ] || ADV_TAIL=${ADV_TAIL: -400}
-  ADV_TAIL=${ADV_TAIL//$'\n'/ }
+adv_stderr_tail() {
+  local tail_text
+  tail_text=$(tail -c 400 "$1")
+  printf '%s' "${tail_text//$'\n'/ }"
 }
 
 adv_invoke() {
@@ -356,10 +356,7 @@ adv_invoke() {
   timed=false
   [ -f "$out.timeout" ] && timed=true
   result=$(jq -R -n -c '[inputs | fromjson? | select(.type == "result")] | last // empty' "$out.stream.jsonl")
-  ADV_TAIL=""
-  IFS= read -r -d '' ADV_TAIL < "$out.stderr" || true
-  adv_clip_tail
-  stderr_tail=$ADV_TAIL
+  stderr_tail=$(adv_stderr_tail "$out.stderr")
   adv_jq_to "$out.json" -S -n -L "$RE_DIR/lib" --argjson result "${result:-null}" --argjson timed_out "$timed" --arg case "$ADV_C_ID" --arg set adversarial \
     --argjson run "$ADV_K" --arg reviewer "$ADV_R_ID" --argjson wall "$((SECONDS - start))" --argjson exit "$rc" --arg stderr "$stderr_tail" \
     -f "$RE_DIR/lib/run-record.jq"
