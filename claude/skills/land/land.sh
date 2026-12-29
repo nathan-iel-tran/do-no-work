@@ -6,7 +6,6 @@ DNW_REPO=nathan-iel-tran/do-no-work
 FILES_API_CAP=3000
 ROUTING_CODES='t2|review_config|human_floor|unseen|size'
 
-ROUTING_CODES='t2|review_config|human_floor|unseen|size'
 OWNER_BRANCHES='mechanic-fix-*
 role-*'
 words() { printf '%s\n' "$1" | tr -s '[:space:]' '\n'; }
