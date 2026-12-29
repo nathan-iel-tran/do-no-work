@@ -31,7 +31,7 @@ FAKE
 PATH="$TMP/fakebin:$PATH"
 
 for fn in alive tree_pids kill_tree; do
-  eval "$(sed -n "/^$fn() {/,/^}/p" "$REPO/bin/dnw-verify")"
+  eval "$(awk -v start="$fn() {" '$0 == start { p = 1 } p { print } p && $0 == "}" { exit }' "$REPO/bin/dnw-verify")"
 done
 
 total_sleep() { awk '{ s += $1 } END { printf "%s", s + 0 }' "$SLEEPLOG"; }
