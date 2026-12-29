@@ -1,0 +1,1 @@
+CI plans the macOS shards per pull request: none for a prose-only change, one for a change scoped to a few suites, two for CI files or shared code, and two for the merge group and pushes to `main`, freeing the two Mini runners.

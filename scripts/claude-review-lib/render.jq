@@ -60,11 +60,16 @@ def dropped_block:
   | if ($out | length) == 0 then []
     else ["", "Outside the diff (\($out | length); important and security findings here need a human):"] + bullets($out; 10) end;
 
+def not_run_block:
+  ((.did_not_run // [])) as $n
+  | if ($n | length) == 0 then [] else ["", "**Review did not run: " + ([$n[] | flat | cap(300)] | join("; ")) + "**"] end;
+
 def neutralise_markers: gsub("<!--"; "<! --") | gsub("-->"; "-- >");
 
 ([ "## Claude review",
   "",
   "**Outcome: \(.outcome.decision)**",
+  (not_run_block[]),
   "",
   coverage,
   (second_block[]),

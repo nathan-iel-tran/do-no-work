@@ -1022,6 +1022,7 @@ Computes the review outcome in code and applies `REVIEWED` or `needs-human`. The
 - `REVIEWED` only when the tier is not T2, no in-diff finding is `important`, the ledger is complete, the diff is under the cap and the PR leaves the review workflow, scripts and policy alone. Otherwise it removes `REVIEWED`, creates and applies `needs-human`, and lists every reason in the comment.
 - Reads `GH_TOKEN` once and hands it only to `gh`; every `git` call runs with fsmonitor, hooks, attributes file and external diff neutralised.
 - Fails closed with `needs-human` and exit 1 on a malformed or missing result, a failed model job, an unreadable policy, missing or malformed execution facts, or an unexpected error. A PR head that moved, a base branch that changed since the run started, or a PR that cannot be read, is a `needs-human` outcome in the comment and ledger, but the labels are left alone and it exits 1. Model text in the comment cannot forge the hidden marker.
+- When the model job failed or its output is missing, empty or malformed, the comment adds `Review did not run: <error>` (and the ledger lists it under `did_not_run`). It is still `needs-human`, never `REVIEWED`, and not a finding.
 - Exit 0 when `REVIEWED` was applied, and when `needs-human` was applied only for policy holds (every reason is T2, a review-config change or a human-floor file): those are policy, not failures, and never get `REVIEWED`. Any other reason (an important finding, an error, a coverage gap, the size cap, a failed hand-off) exits 1.
 - Env: `REPO`, `PR`, `EXPECTED_SHA`, `BASE_REV`, `POLICY_REV`, `EXPECTED_BASE_REF`, `STRUCTURED_OUTPUT_FILE`, `EXECUTION_FACTS_FILE`, `REVIEW_JOB_RESULT`, `POLICY_PATH`, `LEDGER_OUT`. `GH` overrides the gh binary for tests.
 - Tests: `tests/claude_review_verdict_test.sh` (end to end), `claude_review_policy_test.sh`, `claude_review_ledger_test.sh`, `claude_review_outcome_test.sh`, `claude_review_workflow_test.sh`, `claude_review_prompt_test.sh`.
@@ -1150,6 +1151,24 @@ Runs the comment rule that CI runs on every PR, before the push, so a narration 
 
 </details>
 
+### `claude-review-jq-compile.sh`
+
+Compiles every `scripts/claude-review-lib/*.jq` file and fails on a compile error, so a jq syntax that only jq 1.8 accepts cannot reach the runner images, which ship jq 1.7.1.
+
+| When it runs | CI, as the `claude-review jq files compile under jq 1.7.1` step of the `static` job of `ci.yml`, with a checksum-pinned jq 1.7.1 |
+|---|---|
+| **Disable** | Delete that step |
+| **Source** | [`scripts/claude-review-jq-compile.sh`](../scripts/claude-review-jq-compile.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `scripts/claude-review-jq-compile.sh [libdir]` runs each file against `null` with every `$name` it reads set to `null`, and counts a file as failed on jq exit 3 (a compile error) or exit 2 (a file jq cannot read), and not on a runtime error (exit 5). Files that only define functions are checked through an `include`. It exits 1 on a failure, on a directory with no `.jq` files and on a jq it cannot run.
+- `JQ=<binary>` picks the jq; `JQ_EXPECT_VERSION=jq-1.7.1` fails unless the binary reports exactly that version, which keeps the CI check from passing on a newer jq.
+- Test: `tests/claude_review_jq_compile_test.sh`; with `JQ_171=<jq 1.7.1 binary>` it also proves the old `"a" + (...)` object value in `tests/fixtures/jq-1.7-syntax/` fails.
+
+</details>
+
 ### `ci-push-dedupe.sh`
 
 Tells a push to `main` whether its merge group already passed the tests on the same commit, so the push run can skip them.
@@ -1171,13 +1190,34 @@ Tells a push to `main` whether its merge group already passed the tests on the s
 
 </details>
 
+### `ci-plan.sh`
+
+Decides the shard matrix of `ci.yml`, so a pull request holds only the Mac Mini runners it needs.
+
+| When it runs | CI, in the `plan` job of `ci.yml`, on every event |
+|---|---|
+| **Disable** | Give the `shard` job its old literal matrix rows and drop `plan` from its `needs` |
+| **Source** | [`scripts/ci-plan.sh`](../scripts/ci-plan.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `scripts/ci-plan.sh <pull_request|merge_group|push> < changed-paths` prints `matrix=<json>` and `suites=<list>`, the two lines the `plan` job appends to `$GITHUB_OUTPUT`. The four Ubuntu parts are always in the matrix. The reason goes to stderr (`plan: ...`).
+- **Pull request**, from the changed paths of the merge commit against its first parent: no macOS entry when every path is prose (`docs/`, `changelog.d/`, `openspec/changes/`, a top-level `*.md`, `LICENSE`); macOS parts 1/2 and 2/2 running everything (`suites=full`) when a path is under `.github/`, is `scripts/ci-*.sh`, `tests/suite-seconds*.txt`, or any `tests/` file that is not a top-level `tests/<name>_test.sh` (the runner, helpers, fixtures), or when [`ci-touched-suites.sh`](#ci-touched-suitessh) prints `full`; otherwise one macOS part `1/1` running the suites it printed.
+- **Merge group and push**: macOS parts 1/2 and 2/2, everything.
+- A `ci-touched-suites.sh` that fails or prints nothing fails the script, so the `plan` job fails, `shard` is skipped and both required checks fail; nothing falls back to another plan. Any other event exits 2.
+- Try it: `git diff --no-renames --name-only origin/main...HEAD | scripts/ci-plan.sh pull_request` shows the matrix your branch would get.
+- Test: `tests/ci_plan_test.sh` (each rule against a stubbed `ci-touched-suites.sh`, the real one for three paths, the `plan` job's wiring, and its step against a real merge commit).
+
+</details>
+
 ### `ci-touched-suites.sh`
 
 Picks which test suites the macOS leg of a pull request runs, from the files the pull request changes.
 
-| When it runs | CI, in the macOS entries of the `shard` job of `ci.yml`, on a pull request only |
+| When it runs | CI, called by [`ci-plan.sh`](#ci-plansh) in the `plan` job of `ci.yml`, on a pull request that is not prose-only and touches no CI file |
 |---|---|
-| **Disable** | Delete the `Pick the suites this pull request touches` step; the `Tests` step then runs everything |
+| **Disable** | Make `ci-plan.sh` print `full` for a pull request (or drop the `plan` job's `SUITES` output); the `Tests` step then runs everything |
 | **Source** | [`scripts/ci-touched-suites.sh`](../scripts/ci-touched-suites.sh) |
 
 <details>
@@ -1189,7 +1229,7 @@ Picks which test suites the macOS leg of a pull request runs, from the files the
 - A suite that `tests/isolation-suites.sh` lists is replaced by the `test_isolation` shard that runs it, so it runs under the empty `HOME` as in a full run. `portability_test.sh`, the bash 3.2 and BSD scan of every script, is always in the list: a docs-only change runs it and nothing else, and the list is never empty.
 - The list holds only files that exist in `tests/`, sorted. A path is never echoed unless it passed the character check, so a file name cannot write a workflow command into the log.
 - Try it: `git diff --no-renames --name-only origin/main...HEAD | scripts/ci-touched-suites.sh` shows what the macOS leg of your branch would run.
-- Test: `tests/ci_touched_suites_test.sh` (throwaway repositories for each rule, and the real tree for the shared files, the skills and the isolation shards); `tests/ci_workflow_test.sh` for the step's event condition, the step run against a real merge commit (and a plain commit and a failing script), and how `Tests` takes the list.
+- Test: `tests/ci_touched_suites_test.sh` (throwaway repositories for each rule, and the real tree for the shared files, the skills and the isolation shards); `tests/ci_plan_test.sh` for the `plan` step run against a real merge commit (and a plain commit and a failing script), and `tests/ci_workflow_test.sh` for how `Tests` takes the list.
 
 </details>
 
