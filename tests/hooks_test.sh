@@ -279,7 +279,7 @@ out="$(prc_raw 'git push -u origin x && gh pr create --fill' "$(printf 'Creating
 ctx_has "compound create uses PR number" "$out" 'gh pr checks 7 --watch'
 mkdir -p "$tmp/fakegh" "$tmp/remote/.github/workflows" "$tmp/remote-bare/.github/workflows"
 cp "$REPO/.github/workflows/review.yml" "$REPO/.github/workflows/claude-review.yml" "$tmp/remote/.github/workflows/"
-cp "$REPO/.github/workflows/ci.yml" "$tmp/remote-bare/.github/workflows/"
+printf 'name: ci\non: [pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n' > "$tmp/remote-bare/.github/workflows/ci.yml"
 cat > "$tmp/fakegh/gh" <<'FAKE'
 #!/bin/bash
 case "$1" in

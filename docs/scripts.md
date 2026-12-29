@@ -1151,6 +1151,24 @@ Runs the comment rule that CI runs on every PR, before the push, so a narration 
 
 </details>
 
+### `claude-review-jq-compile.sh`
+
+Compiles every `scripts/claude-review-lib/*.jq` file and fails on a compile error, so a jq syntax that only jq 1.8 accepts cannot reach the runner images, which ship jq 1.7.1.
+
+| When it runs | CI, as the `claude-review jq files compile under jq 1.7.1` step of the `static` job of `ci.yml`, with a checksum-pinned jq 1.7.1 |
+|---|---|
+| **Disable** | Delete that step |
+| **Source** | [`scripts/claude-review-jq-compile.sh`](../scripts/claude-review-jq-compile.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `scripts/claude-review-jq-compile.sh [libdir]` runs each file against `null` with every `$name` it reads set to `null`, and counts a file as failed on jq exit 3 (a compile error) or exit 2 (a file jq cannot read), and not on a runtime error (exit 5). Files that only define functions are checked through an `include`. It exits 1 on a failure, on a directory with no `.jq` files and on a jq it cannot run.
+- `JQ=<binary>` picks the jq; `JQ_EXPECT_VERSION=jq-1.7.1` fails unless the binary reports exactly that version, which keeps the CI check from passing on a newer jq.
+- Test: `tests/claude_review_jq_compile_test.sh`; with `JQ_171=<jq 1.7.1 binary>` it also proves the old `"a" + (...)` object value in `tests/fixtures/jq-1.7-syntax/` fails.
+
+</details>
+
 ### `ci-push-dedupe.sh`
 
 Tells a push to `main` whether its merge group already passed the tests on the same commit, so the push run can skip them.

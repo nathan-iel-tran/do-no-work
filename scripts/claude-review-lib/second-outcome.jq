@@ -9,11 +9,11 @@ def floor_paths: .second_check.floor_paths;
 
 [(.errors[] | {code: "error", text: .}),
  (select((floor_paths | type) != "array" or (floor_paths | length) > 0)
-  | {code: "human_floor", text: "the PR changes files no AI review may approve: " + ((floor_paths | if type == "array" then listed else "unknown" end))}),
+  | {code: "human_floor", text: ("the PR changes files no AI review may approve: " + ((floor_paths | if type == "array" then listed else "unknown" end)))}),
  (select(blocking | length > 0) | {code: "important", text: "\(blocking | length) important finding(s) in the diff"}),
- (select(escalated | length > 0) | {code: "outside_diff", text: "\(escalated | length) important or security finding(s) outside the diff: " + ([escalated[] | located] | listed)}),
+ (select(escalated | length > 0) | {code: "outside_diff", text: ("\(escalated | length) important or security finding(s) outside the diff: " + ([escalated[] | located] | listed))}),
  (select(.summary.exec_log != "ok") | {code: "exec_log", text: (exec_log_reason // "a batch execution log is unusable")}),
- (select(.summary.unseen > 0) | {code: "unseen", text: "\(.summary.unseen) target file(s) were not fully shown: " + ([.files[] | select(.status == "unseen") | .path] | listed)}),
+ (select(.summary.unseen > 0) | {code: "unseen", text: ("\(.summary.unseen) target file(s) were not fully shown: " + ([.files[] | select(.status == "unseen") | .path] | listed))}),
  (select(.second_check.mode == "enforce" and .second_check.audit_ready != true)
   | {code: "audit_unavailable", text: "enforce needs both DISCORD_BOT_TOKEN and DISCORD_OWNER_ID for the approval DM"})
 ] as $reasons
