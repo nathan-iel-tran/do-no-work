@@ -20,9 +20,9 @@ Report only:
 - Security issues.
 - Missing tests for changed behaviour.
 - Clear CLAUDE.md rule violations.
-- In a full review, anything the Checklist below raises, nits included.
+- In a first review, anything the Checklist below raises, nits included.
 
-Each finding: `file:line`, what is wrong, and a concrete failure scenario (input or sequence that breaks it). Drop taste and anything you cannot tie to a failure scenario, except a Checklist item in a full review: its scenario is the Checklist line it breaks, and it is reported and tagged by the severity bar below. Do not repeat what the diff already does correctly.
+Each finding: `file:line`, what is wrong, and a concrete failure scenario (input or sequence that breaks it). Drop taste and anything you cannot tie to a failure scenario, except a Checklist item in a first review: its scenario is the Checklist line it breaks, and it is reported and tagged by the severity bar below. Do not repeat what the diff already does correctly.
 
 When the prompt gives the head sha you are reviewing, write one line `Reviewed head: <that full 40-character sha, copied exactly>` just before the verdict. `review-pass` refuses a verdict file without it, so an unedited file is not reused on another head by accident.
 
@@ -37,7 +37,7 @@ Tag each finding high, medium or low. High: a security issue, data loss, or a cr
 - Read the repo `CLAUDE.md` once.
 
 ## Checklist
-Every full review works through all of these:
+Every first review works through all of these:
 - every new branch or error path has a test that fails without it
 - spec deltas name any older requirement they replace or contradict (MODIFIED or REMOVED, or "SHALL replace")
 - docs, the CHANGELOG or fragment, README and TODO match the code

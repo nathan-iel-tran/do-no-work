@@ -142,7 +142,7 @@ touch the same files at once. For each finished PR, in merge order (smallest bla
    never let a later `commit -a` sweep them in.
 2. Final-head independent review: spawn one fresh `reviewer` agent with no `model` override (the card's Opus), never the implementer's (it read every
    earlier round), on the PR's head diff and the feature's
-   acceptance (the `## Outcome`), never the builder's conclusion. Check for spec scope creep, hidden
+   acceptance (the `## Outcome`), never the builder's conclusion. In every repo, give it the hand-back's `Prior findings` content (or `none`) and `Last reviewed head: <full sha>` as step 3 describes. Check for spec scope creep, hidden
    fallbacks, invented data, swallowed errors, output that looks wrong. Fix small issues in that worktree and
    push; a disagreement you can't resolve from the diff goes in the report, not a quiet merge. Skip the judge
    only for a docs-only or baseline PR, except in do-no-work, where every PR gets a final-head reviewer
