@@ -759,83 +759,6 @@ code "verdict flag without file: usage" 2
 run check o/r 7 --reviewer "$RID"
 code "reviewer flag without a verdict: usage" 2
 
-ann() { jq -n --argjson m "$2" '$m | map({annotation_level:"failure",message:.})' > "$FAKE_DIR/ann-$1.json"; }
-routing_pr() {
-  reset
-  view '["REVIEWED"]' "[$(row test CI SUCCESS 50),$(row 'claude-review / review' claude-review FAILURE 300)]"
-}
-routing_pr
-ann 9 '["not auto-approved, labelled needs-human: t2","Process completed with exit code 1."]'
-verdict "$SHA" PASS
-run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
-code "routing-only red with a full PASS on the head: ready" 0
-last "routing-only red last line" "READY $SHA"
-hasnt "routing-only red not named" "red:"
-run check o/r 7
-code "routing-only red with no verdict: refused" 1
-has "routing-only red with no verdict stays red" "red: claude-review / review (failure)"
-verdict "$SHA" PASS "Review scope: delta since $OLD"
-run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
-code "routing-only red with a delta verdict: refused" 1
-has "routing-only red with a delta verdict stays red" "red: claude-review / review (failure)"
-verdict "$OLD" PASS
-run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
-code "routing-only red with a verdict for another head: refused" 1
-verdict "$SHA" BLOCK
-run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
-code "routing-only red with a BLOCK: refused" 1
-verdict "$SHA" PASS
-mkagent "f1f2f3f4f5f6f7f8f" implementer "$tmp/verdict.md"
-run check o/r 7 --verdict "$tmp/verdict.md" --reviewer f1f2f3f4f5f6f7f8f
-code "routing-only red with a non-reviewer id: refused" 1
-has "routing-only red with a non-reviewer id stays red" "red: claude-review / review (failure)"
-ann 9 '["not auto-approved, labelled needs-human: t2, review_config, human_floor, unseen, size"]'
-run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
-code "every routing code: ready" 0
-for m in 'not auto-approved, labelled needs-human: t2, important' 'not auto-approved, labelled needs-human: outside_diff' 'not auto-approved, labelled needs-human: error' 'claude-review failed: API error' 'not auto-approved, labelled needs-human: t2 and more'; do
-  ann 9 "[$(jq -n --arg m "$m" '$m')]"
-  run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
-  code "annotation '$m': refused" 1
-  has "annotation '$m' stays red" "red: claude-review / review (failure)"
-done
-ann 9 '["not auto-approved, labelled needs-human: t2","claude-review failed: API error"]'
-run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
-code "routing plus another failure annotation: refused" 1
-echo '[]' > "$FAKE_DIR/ann-9.json"
-run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
-code "no failure annotation: refused" 1
-rm "$FAKE_DIR/ann-9.json"
-run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
-code "unreadable annotations: refused" 1
-
-reset
-view '["REVIEWED"]' "[$(row test CI FAILURE 50),$(row 'claude-review / review' claude-review FAILURE 300)]"
-ann 9 '["not auto-approved, labelled needs-human: t2"]'
-verdict "$SHA" PASS
-run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
-code "routing-only red beside another red check: refused" 1
-has "the other red check is named" "red: test (failure)"
-hasnt "the routing check is not named" "claude-review"
-
-reset
-view '["REVIEWED"]' "[$(row 'claude-review / second-check' claude-review FAILURE 300)]"
-ann 9 '["not auto-approved, labelled needs-human: t2"]'
-run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
-code "routing text on another check: refused" 1
-
-reset
-view '["REVIEWED"]' '[{"name":"claude-review / review","workflowName":"claude-review","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/300"}]'
-ann 9 '["not auto-approved, labelled needs-human: t2"]'
-run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
-code "routing red with no job id in its link: refused" 1
-
-reset
-view '["REVIEWED"]' "[$(row 'claude-review / review' claude-review FAILURE 300)]"
-ann 9 '["not auto-approved, labelled needs-human: t2, important","Process completed with exit code 1."]'
-run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
-code "t2, important: refused even with a PASS" 1
-has "t2, important stays red" "red: claude-review / review (failure)"
-
 reset
 run after nathan-iel-tran/do-no-work 7
 code "after: merged and applied" 0
@@ -1212,7 +1135,7 @@ code "do-no-work #220 (bin/team-dispatch): bot REVIEWED lands" 0
 verdict "$SHA" PASS
 view '["needs-human"]'
 echo '[]' > "$FAKE_DIR/events.json"
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "do-no-work #220 with a full PASS on the head: ready" 0
 last "do-no-work #220 last line" "READY $SHA"
 pr_files claude/hooks/team-chief-context.sh scripts/cloudflare-purge.sh
@@ -1236,7 +1159,7 @@ routing_pr() {
 routing_pr
 ann 9 '["not auto-approved, labelled needs-human: t2","Process completed with exit code 1."]'
 verdict "$SHA" PASS
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "routing-only red with a full PASS on the head: ready" 0
 last "routing-only red last line" "READY $SHA"
 hasnt "routing-only red not named" "red:"
@@ -1244,33 +1167,37 @@ run check o/r 7
 code "routing-only red with no verdict: refused" 1
 has "routing-only red with no verdict stays red" "red: claude-review / review (failure)"
 verdict "$SHA" PASS "Review scope: delta since $OLD"
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "routing-only red with a delta verdict: refused" 1
 has "routing-only red with a delta verdict stays red" "red: claude-review / review (failure)"
 verdict "$OLD" PASS
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "routing-only red with a verdict for another head: refused" 1
 verdict "$SHA" BLOCK
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "routing-only red with a BLOCK: refused" 1
 verdict "$SHA" PASS
+mkagent "f1f2f3f4f5f6f7f8f" implementer "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer f1f2f3f4f5f6f7f8f
+code "routing-only red with a non-reviewer id: refused" 1
+has "routing-only red with a non-reviewer id stays red" "red: claude-review / review (failure)"
 ann 9 '["not auto-approved, labelled needs-human: t2, review_config, human_floor, unseen, size"]'
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "every routing code: ready" 0
 for m in 'not auto-approved, labelled needs-human: t2, important' 'not auto-approved, labelled needs-human: outside_diff' 'not auto-approved, labelled needs-human: exec_log' 'not auto-approved, labelled needs-human: error' 'claude-review failed: API error' 'not auto-approved, labelled needs-human: t2 and more'; do
   ann 9 "[$(jq -n --arg m "$m" '$m')]"
-  run check o/r 7 --verdict "$tmp/verdict.md"
+  run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
   code "annotation '$m': refused" 1
   has "annotation '$m' stays red" "red: claude-review / review (failure)"
 done
 ann 9 '["not auto-approved, labelled needs-human: t2","claude-review failed: API error"]'
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "routing plus another failure annotation: refused" 1
 echo '[]' > "$FAKE_DIR/ann-9.json"
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "no failure annotation: refused" 1
 rm "$FAKE_DIR/ann-9.json"
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "unreadable annotations: refused" 1
 has "unreadable annotations stay red" "red: claude-review / review (failure)"
 
@@ -1278,7 +1205,7 @@ reset
 view '["REVIEWED"]' "[$(row test CI FAILURE 50),$(row 'claude-review / review' claude-review FAILURE 300)]"
 ann 9 '["not auto-approved, labelled needs-human: t2"]'
 verdict "$SHA" PASS
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "routing-only red beside another red check: refused" 1
 has "the other red check is named" "red: test (failure)"
 hasnt "the routing check is not named" "claude-review"
@@ -1286,19 +1213,19 @@ hasnt "the routing check is not named" "claude-review"
 reset
 view '["REVIEWED"]' "[$(row 'claude-review / second-check' claude-review FAILURE 300)]"
 ann 9 '["not auto-approved, labelled needs-human: t2"]'
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "routing text on another check: refused" 1
 
 reset
 view '["REVIEWED"]' '[{"name":"claude-review / review","workflowName":"claude-review","status":"COMPLETED","conclusion":"FAILURE","detailsUrl":"https://github.com/o/r/actions/runs/300"}]'
 ann 9 '["not auto-approved, labelled needs-human: t2"]'
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "routing red with no job id in its link: refused" 1
 
 reset
 view '["REVIEWED"]' "[$(row 'claude-review / review' claude-review FAILURE 300)]"
 ann 9 '["not auto-approved, labelled needs-human: t2, important","Process completed with exit code 1."]'
-run check o/r 7 --verdict "$tmp/verdict.md"
+run check o/r 7 --verdict "$tmp/verdict.md" --reviewer "$RID"
 code "do-no-work #192 and #221 (t2, important): refused even with a PASS" 1
 has "do-no-work #192 and #221 stay red" "red: claude-review / review (failure)"
 reset
