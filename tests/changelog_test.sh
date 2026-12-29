@@ -67,6 +67,18 @@ check "check with problems exits 1 and prints nothing on stdout" '! (cd "$P" && 
 check "unterminated single line is accepted" '! echo "$pin_out" | grep -q fix-3'
 check "check ignores README.md" '! echo "$pin_out" | grep -q README'
 
+echo "-- compile text extraction"
+C="$TMP/pc"
+mkdir -p "$C/changelog.d"
+printf '# Changelog\n\n## Unreleased\n' > "$C/CHANGELOG.md"
+printf 'nine' > "$C/changelog.d/fix-9.md"
+printf '\nthree' > "$C/changelog.d/feat-3.md"
+(cd "$C" && "$CL" compile >/dev/null)
+pc_body="$(sed -n '4,$p' "$C/CHANGELOG.md")"
+export pc_body
+check "compile keeps text of unterminated and leading-blank fragments" '[ "$pc_body" = "- feat-3: three
+- fix-9: nine" ]'
+
 echo "-- compile"
 echo "nine" > changelog.d/fix-9.md
 echo "ten" > changelog.d/feat-10.md
