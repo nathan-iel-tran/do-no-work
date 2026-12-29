@@ -57,15 +57,15 @@ write_rule() {
 main() {
   local fields five week pct model
   fields=$(jq -r '
-    [(.model.display_name // "?"),
-     (.rate_limits.five_hour.used_percentage | if . == null then "" else floor end),
-     (.rate_limits.seven_day.used_percentage | if . == null then "" else floor end)]
+    [(.rate_limits.five_hour.used_percentage | if . == null then "" else floor end),
+     (.rate_limits.seven_day.used_percentage | if . == null then "" else floor end),
+     (.model.display_name // "?")]
     | map(tostring) | join("\n") + "."')
-  model=${fields%%$'\n'*}
-  fields=${fields#*$'\n'}
   five=${fields%%$'\n'*}
-  week=${fields#*$'\n'}
-  week=${week%.}
+  fields=${fields#*$'\n'}
+  week=${fields%%$'\n'*}
+  model=${fields#*$'\n'}
+  model=${model%.}
   if [ -z "$five" ] && [ -z "$week" ]; then
     echo "$model | usage n/a"
     return 0

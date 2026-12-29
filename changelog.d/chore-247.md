@@ -1,1 +1,1 @@
-pstack-budget-statusline runs one jq and no cat or subshells per render instead of three jq, three cats and several subshells, halving its CPU per status line.
+pstack-budget-statusline runs one jq per render instead of three jq and several cat and subshell processes, cutting its CPU per status line by more than half.

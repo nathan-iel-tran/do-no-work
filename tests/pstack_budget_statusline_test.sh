@@ -64,6 +64,9 @@ check "no usage writes no rule" "$([ -e "$PSTACK_RULE" ] && echo exists || echo 
 check "empty rate_limits" "$(render '{"model":{"display_name":"M"},"rate_limits":{}}')" "M | usage n/a"
 
 check "missing model" "$(render '{"rate_limits":{"five_hour":{"used_percentage":1}}}')" "? | 5h 1% | 7d ?% | pstack large"
+check "multi-line model name" "$(render '{"model":{"display_name":"A\nb[$(touch '"$tmp"'/pwned)]"},"rate_limits":{"five_hour":{"used_percentage":10}}}')" "$(printf 'A\nb[$(touch %s/pwned)] | 5h 10%% | 7d ?%% | pstack large' "$tmp")"
+check "model name injection not run" "$([ -e "$tmp/pwned" ] && echo ran || echo clean)" "clean"
+check "empty stdin" "$(render '')" " | usage n/a"
 check "missing model, no usage" "$(render '{}')" "? | usage n/a"
 
 reset
