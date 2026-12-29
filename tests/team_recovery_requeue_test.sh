@@ -19,6 +19,7 @@ age_failure() {
   jq -c '.ended = "2026-01-01T00:00:00Z"' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
 }
 readied() { ncalls '--add-label ready'; }
+lacks() { case "$1" in *"$2"*) return 1 ;; esac; return 0; }
 
 new_env
 export FAKE_CLAUDE_MODE=nores
@@ -206,6 +207,23 @@ check "relabel fails: still needs-human" has "$(labels_of o/app 1)" needs-human
 tick
 check "relabel failed once: the sha is not retried" eq "$(readied)" 0
 check "relabel failed once: still one requeue" eq "$(rec o__app__1 '.requeues | length')" 1
+
+new_env
+export FAKE_CLAUDE_MODE=nores
+trusted_issue o/app 1 ready
+set_sha aaaa
+fail_run
+trusted_issue o/app 2 needs-human
+jq -c '.issue = 2' "$TEAM_STATE_DIR/runs/o__app__1.json" >"$TEAM_STATE_DIR/runs/o__app__2.json"
+set_sha bbbb
+GH_FAIL_ON="api user" tick
+check "gh api user fails: not requeued" eq "$(readied)" 0
+check "gh api user fails: still needs-human" has "$(labels_of o/app 1)" needs-human
+check "gh api user fails: no requeue recorded" eq "$(rec o__app__1 '(.requeues // []) | length')" 0
+check "gh api user fails: the tick exits 1" eq "$RC" 1
+check "gh api user fails: the log says the login cannot be read" has "$ERR" "cannot read the dispatcher's gh login"
+check "gh api user fails: the log does not blame label_actors" lacks "$ERR" "not in label_actors"
+check "gh api user fails: two failed issues, one login error" eq "$(grep -c "cannot read the dispatcher's gh login" <<<"$ERR")" 1
 
 echo
 # shellcheck disable=SC2154 # pass and fail are set by the sourced fixture

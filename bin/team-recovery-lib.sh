@@ -94,12 +94,20 @@ recovery_person_spoke() {
       and ((.body // "") | startswith("Team dispatcher: run ") | not))] | length > 0' <<<"$GH_OUT" >/dev/null
 }
 
+recovery_resolve_login() {
+  RECOVERY_LOGIN=""
+  if ! gh_run api user; then
+    err "cannot read the dispatcher's gh login, so no failed run is requeued: $GH_ERR"
+    return 1
+  fi
+  RECOVERY_LOGIN="$(jq -er '.login | select(type == "string" and length > 0)' <<<"$GH_OUT")" || {
+    err "the gh login answer has no login, so no failed run is requeued"
+    return 1
+  }
+}
+
 recovery_dispatcher_trusted() {
   local actors
-  if [ -z "${RECOVERY_LOGIN:-}" ]; then
-    gh_run api user || { err "cannot read the dispatcher's gh login: $GH_ERR"; return 1; }
-    RECOVERY_LOGIN="$(jq -er '.login | select(type == "string" and length > 0)' <<<"$GH_OUT")" || { err "the gh login answer has no login"; return 1; }
-  fi
   actors="$(team_cfg '.label_actors | map(ascii_downcase) | tojson')" || return 1
   jq -ne --arg l "$RECOVERY_LOGIN" --argjson a "$actors" '$a | index($l | ascii_downcase) != null' >/dev/null
 }
@@ -146,6 +154,8 @@ recovery_requeue_pass() {
   cur="$(recovery_engine_sha)" || { err "cannot read the applied engine sha"; return 0; }
   [ -n "$cur" ] || return 0
   recovery_requeue_list "$cur" >"$SCRATCH/requeue.tsv" || { err "cannot list the failed runs"; return 0; }
+  [ -s "$SCRATCH/requeue.tsv" ] || return 0
+  recovery_resolve_login || return 0
   while IFS=$'\t' read -r repo n ended; do
     recovery_requeue_one "$repo" "$n" "$ended" "$cur" || continue
   done <"$SCRATCH/requeue.tsv"
