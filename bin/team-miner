@@ -286,8 +286,8 @@ gh_err() { head -n 3 "$SCRATCH/gh.err" | tr '\n' ' ' | sed 's/ *$//'; }
 sha12() { printf '%s' "$1" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12; }
 sha12_lines() {
   local k
-  if command -v perl >/dev/null 2>&1; then
-    perl -MDigest::SHA=sha256_hex -ne 'chomp; print substr(sha256_hex($_), 0, 12), "\n"'
+  if perl -MDigest::SHA -e 1 >/dev/null 2>&1; then
+    perl -C0 -MDigest::SHA=sha256_hex -ne 'chomp; print substr(sha256_hex($_), 0, 12), "\n"'
     return
   fi
   while IFS= read -r k; do

@@ -42,10 +42,22 @@ order_and_count_preserved() {
 }
 empty_list_gives_no_output() { [ -z "$(sha12_lines </dev/null)" ]; }
 
+without_digest_sha_uses_per_key_loop() {
+  mkdir -p "$TMP/fakeperl"
+  printf '#!/bin/bash\nexit 2\n' >"$TMP/fakeperl/perl"
+  chmod +x "$TMP/fakeperl/perl"
+  [ "$(PATH="$TMP/fakeperl:$PATH" sha12_lines <"$KEYS")" = "$(per_key_loop <"$KEYS")" ]
+}
+utf8_env_does_not_break_hashing() {
+  [ "$(PERL_UNICODE=SD sha12_lines <"$KEYS")" = "$(per_key_loop <"$KEYS")" ]
+}
+
 check "batched iids equal the per-key sha256 loop" batched_matches_per_key_loop
 check "iid of a known key is its sha256 prefix" known_key_is_sha256_prefix
 check "order and count are preserved" order_and_count_preserved
 check "empty list gives no output" empty_list_gives_no_output
+check "missing Digest::SHA falls back to the per-key loop" without_digest_sha_uses_per_key_loop
+check "PERL_UNICODE does not break hashing" utf8_env_does_not_break_hashing
 check "merge_candidates hashes in one pass" bash -c '! grep -q "sha12 \"\$k\" >>" "$1"' _ "$BIN"
 
 echo "$pass ok, $fail FAIL"
