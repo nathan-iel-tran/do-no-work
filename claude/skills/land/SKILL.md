@@ -76,7 +76,7 @@ needs an independent reviewer PASS on this exact head.
   the merge, spawn one more fresh reviewer, with no `model` so it runs on the card's Opus, for a full-diff review of the final head, with no
   Re-review inputs (no delta file, so no delta scope). Always give it a `Prior findings` field: every finding of every earlier round of this PR,
   the content of the file the hand-back's `Prior findings` line names or your own verdicts, or `none`, and always, next to it, `Last reviewed head: <full sha>`: the head the last earlier review read (the SHA on the hand-back's `Review` line), whether or not the findings are `none`.
-  A `Prior findings` field, `none` included, is scope-locked: it reads the whole diff, ends `Review scope: full` and blocks only on an unfixed prior finding, a regression, a high finding, a medium unmet acceptance or spec requirement, or untested new code (a new error path or new behaviour with no test) added since the last reviewed head; everything else it lists under `Notes`.
+  A `Prior findings` field, `none` included, is scope-locked: it reads the whole diff, ends `Review scope: full` and blocks only on an unfixed high or medium prior finding, a regression, a high finding, a medium unmet acceptance or spec requirement, or untested new code (a new error path or new behaviour with no test) added since the last reviewed head; everything else it lists under `Notes`.
   Only that verdict is the merge verdict.
 - Save its report verbatim to a file in the scratchpad. You never write or edit a verdict.
 - A file the user or a hand-back already gave you counts only if its `Reviewed head:` line is the
