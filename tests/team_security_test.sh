@@ -286,7 +286,7 @@ cfg() { jq -c "$1" "$TEAM_CONFIG_DIR/config.json" >"$TMP/cfg.new" && mv "$TMP/cf
 RC=0 OUT="" ERR=""
 run_sec() {
   RC=0
-  OUT="$(bash "$BIN" "$@" 2>"$TMP/err")" || RC=$?
+  OUT="$(/bin/bash "$BIN" "$@" 2>"$TMP/err")" || RC=$?
   ERR="$(cat "$TMP/err")"
 }
 
@@ -924,17 +924,17 @@ new_world
 set_reply o__app "$SQLI"
 remove_scanner osv-scanner
 run_sec
-STATUS="$(bash "$REPO/bin/team-status" 2>&1)" || true
+STATUS="$(/bin/bash "$REPO/bin/team-status" 2>&1)" || true
 check "team-status shows the security run" has "$STATUS" "security  2026-12-16"
 check "team-status shows findings by severity" has "$STATUS" "critical=0 high=1 medium=0 low=0"
 check "team-status shows the missing scanners" has "$STATUS" "missing: osv-scanner semgrep"
 new_world
 run_sec
 run_sec o/web
-STATUS="$(bash "$REPO/bin/team-status" 2>&1)" || true
+STATUS="$(/bin/bash "$REPO/bin/team-status" 2>&1)" || true
 check "team-status shows the fleet record, not the single-repo run" lacks "$STATUS" "only=o/web"
 new_world
-STATUS="$(bash "$REPO/bin/team-status" 2>&1)" || true
+STATUS="$(/bin/bash "$REPO/bin/team-status" 2>&1)" || true
 check "team-status says none yet without a run" has "$STATUS" "security  none yet"
 
 echo "-- source"

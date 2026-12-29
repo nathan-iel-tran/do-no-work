@@ -228,7 +228,7 @@ add_standard_prs() {
 RC=0 OUT="" ERR=""
 run_lib() {
   RC=0
-  OUT="$(bash "$BIN" "$@" 2>"$TMP/err")" || RC=$?
+  OUT="$(/bin/bash "$BIN" "$@" 2>"$TMP/err")" || RC=$?
   ERR="$(cat "$TMP/err")"
 }
 

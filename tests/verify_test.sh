@@ -135,7 +135,7 @@ new_repo() {
 OUT="" ERR="" RC=0
 run() {
   RC=0
-  OUT="$(cd "$RD" && bash "$VERIFY" "$@" 2>"$TMP/err")" || RC=$?
+  OUT="$(cd "$RD" && /bin/bash "$VERIFY" "$@" 2>"$TMP/err")" || RC=$?
   ERR="$(cat "$TMP/err")"
 }
 
@@ -168,7 +168,7 @@ check "a bad --timeout exits 2" eq "$RC" 2
 check "a bad --timeout runs nothing" eq "$(trace)" ""
 mkdir -p "$TMP/plain"
 RC=0
-OUT="$(cd "$TMP/plain" && GIT_CEILING_DIRECTORIES="$TMP" bash "$VERIFY" --check 2>"$TMP/err")" || RC=$?
+OUT="$(cd "$TMP/plain" && GIT_CEILING_DIRECTORIES="$TMP" /bin/bash "$VERIFY" --check 2>"$TMP/err")" || RC=$?
 check "outside a git repo exits 2" eq "$RC" 2
 check "outside a git repo says so" has "$(cat "$TMP/err")" "not a git repository"
 
@@ -484,7 +484,7 @@ check "an already ignored path is left alone" eq "$(grep -c verify "$RD/.git/inf
 new_repo
 git -C "$RD" worktree add -q --detach "$TMP/wt$N" HEAD
 RC=0
-OUT="$(cd "$TMP/wt$N" && bash "$VERIFY" --feature "in a worktree" 2>"$TMP/err")" || RC=$?
+OUT="$(cd "$TMP/wt$N" && /bin/bash "$VERIFY" --feature "in a worktree" 2>"$TMP/err")" || RC=$?
 check "a linked worktree run exits 0" eq "$RC" 0
 check "a linked worktree stays clean" eq "$(git -C "$TMP/wt$N" status --porcelain)" ""
 check "the receipt lands in the worktree" test -n "$(ls "$TMP"/wt$N/.claude/team/verify/*.json 2>/dev/null)"
@@ -492,7 +492,7 @@ check "the receipt lands in the worktree" test -n "$(ls "$TMP"/wt$N/.claude/team
 echo "-- interrupt"
 new_repo
 touch "$CTL/sleep-drive"
-(cd "$RD" && exec bash "$VERIFY" --feature "interrupted") >"$TMP/int.out" 2>"$TMP/int.err" &
+(cd "$RD" && exec /bin/bash "$VERIFY" --feature "interrupted") >"$TMP/int.out" 2>"$TMP/int.err" &
 vpid=$!
 n=0
 while [ ! -s "$CTL/drive.pid" ] && [ "$n" -lt 100 ]; do
@@ -511,7 +511,7 @@ echo "-- group-directed TERM"
 new_repo
 touch "$CTL/sleep-drive"
 set -m
-(cd "$RD" && exec bash "$VERIFY" --feature "group term") >"$TMP/grp.out" 2>"$TMP/grp.err" &
+(cd "$RD" && exec /bin/bash "$VERIFY" --feature "group term") >"$TMP/grp.out" 2>"$TMP/grp.err" &
 gpid=$!
 set +m
 n=0
