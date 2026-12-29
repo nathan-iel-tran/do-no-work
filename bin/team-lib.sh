@@ -89,18 +89,31 @@ def security_problems:
   ) end
 '
 
-_team_authority="${BASH_SOURCE[0]}"
-if [ -L "$_team_authority" ]; then
-  _team_link="$(readlink "$_team_authority")"
-  case "$_team_link" in
-    /*) _team_authority="$_team_link" ;;
-    */*) _team_authority="${_team_authority%/*}/$_team_link" ;;
-    *) _team_authority="${_team_authority%"${_team_authority##*/}"}$_team_link" ;;
+_team_cur="${BASH_SOURCE[0]}"
+_team_authority=""
+_team_tried=""
+_team_hops=0
+while [ "$_team_hops" -lt 40 ]; do
+  case "$_team_cur" in
+    */*) _team_dir="${_team_cur%/*}" ;;
+    *) _team_dir="." ;;
   esac
-  unset _team_link
-fi
-_team_authority="${_team_authority%"${_team_authority##*/}"}team-authority.sh"
-[ -r "$_team_authority" ] || { echo "team-lib.sh: missing $_team_authority" >&2; return 1 2>/dev/null || exit 1; }
+  _team_tried="$_team_tried $_team_dir/team-authority.sh"
+  if [ -r "$_team_dir/team-authority.sh" ]; then
+    _team_authority="$_team_dir/team-authority.sh"
+    break
+  fi
+  [ -L "$_team_cur" ] || break
+  _team_link="$(readlink "$_team_cur")"
+  case "$_team_link" in
+    /*) _team_cur="$_team_link" ;;
+    *) _team_cur="$_team_dir/$_team_link" ;;
+  esac
+  _team_hops=$((_team_hops + 1))
+done
+unset _team_cur _team_dir _team_link _team_hops
+[ -n "$_team_authority" ] || { echo "team-lib.sh: missing team-authority.sh, tried:$_team_tried" >&2; unset _team_tried; return 1 2>/dev/null || exit 1; }
+unset _team_tried
 # shellcheck source=team-authority.sh
 source "$_team_authority"
 unset _team_authority
