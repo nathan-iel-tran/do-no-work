@@ -206,9 +206,9 @@ kill_tree() {
     if alive "$p"; then kill -TERM "$p" 2>/dev/null || echo "dnw-verify: kill -TERM $p failed" >&2; fi
   done
   n=0
-  while [ "$n" -lt 20 ]; do
+  while [ "$n" -lt 200 ]; do
     alive "$1" || break
-    sleep 0.1
+    sleep 0.01
     n=$((n + 1))
   done
   for p in $pids; do
