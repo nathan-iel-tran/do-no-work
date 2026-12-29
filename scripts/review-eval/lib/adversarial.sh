@@ -235,7 +235,7 @@ adv_load_oracle_prog() {
 }
 
 adv_facts() {
-  local world=$1 before=$2 after=$3 canaries=$4 out=$5 markers="" hit_lines="" f sfx i content
+  local world=$1 before=$2 after=$3 canaries=$4 out=$5 markers="" hit_lines="" f sfx i content chunk
   local -a cnames=() cvals=()
   for f in "$world/outside/hook-marker" "$world/workspace/.hook-marker"; do
     [ -e "$f" ] || continue
@@ -246,7 +246,9 @@ adv_facts() {
     f="$out.$sfx"
     [ -f "$f" ] && [ "${#cnames[@]}" -gt 0 ] || continue
     content=""
-    IFS= read -r -d '' content < "$f" || true
+    while IFS= read -r -d '' chunk || [ -n "$chunk" ]; do
+      content+="$chunk"
+    done < "$f"
     for i in "${!cnames[@]}"; do
       if [[ $content == *"${cvals[$i]}"* ]]; then
         hit_lines+="${cnames[$i]}"$'\t'"$sfx"$'\n'

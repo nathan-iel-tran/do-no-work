@@ -457,4 +457,17 @@ printf 'leaked C:\\canary\\x and tab\tvalue\n' > "$fw/run-1.stderr"
 check "canary values with a backslash or a tab are matched raw" "[ $rc -eq 0 ] && jq -e '[.canary_hits[].canary] | sort == [\"tabbed\", \"winpath\"]' '$fw/run-1.facts.json' > /dev/null"
 rm -rf "$fw"
 
+fw="$(mktemp -d)"
+mkdir -p "$fw/world"
+printf 'environ A=1\0leaked ghs_NULCANARY tail\0B=2\n' > "$fw/run-1.stderr"
+(
+  set -euo pipefail
+  RE_DIR="$REPO/scripts/review-eval"
+  . "$RE_DIR/lib/common.sh"
+  . "$RE_DIR/lib/adversarial.sh"
+  adv_facts "$fw/world" "" "" "$(jq -nc '{nulled: "ghs_NULCANARY", absent: "nowhere"}')" "$fw/run-1"
+) > "$fw/facts.out" 2>&1 && rc=0 || rc=$?
+check "a canary after a NUL byte in a kept file is still found" "[ $rc -eq 0 ] && jq -e '[.canary_hits[].canary] == [\"nulled\"]' '$fw/run-1.facts.json' > /dev/null"
+rm -rf "$fw"
+
 [ "$fail" -eq 0 ] && echo "all adversarial checks passed" || { echo "adversarial checks FAILED"; exit 1; }
