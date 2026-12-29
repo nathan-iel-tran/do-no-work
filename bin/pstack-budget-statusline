@@ -5,13 +5,15 @@
 #   < 50 large (xhigh), < 80 medium (high), else small (medium).
 set -euo pipefail
 
+body=
+tier=
+
 RULE="${PSTACK_RULE:-$HOME/.claude/rules/pstack-models.md}"
 
 tier_for() {
-  local pct="$1"
-  if [ "$pct" -lt 50 ]; then echo large
-  elif [ "$pct" -lt 80 ]; then echo medium
-  else echo small
+  if [ "$1" -lt 50 ]; then tier=large
+  elif [ "$1" -lt 80 ]; then tier=medium
+  else tier=small
   fi
 }
 
@@ -22,7 +24,7 @@ rule_body() {
     medium) hi=high;   mid=medium; lo=low;    label="medium (high)" ;;
     *)      hi=medium; mid=low;    lo=low;    label="small (medium)" ;;
   esac
-  cat <<EOF
+  IFS= read -r -d '' body <<EOF || true
 # pstack model configuration. Written by pstack-budget-statusline from plan usage; hand edits are overwritten.
 # \`inherit-parent\` or \`auto\` as a value: the role runs on the parent chat model (omit Agent \`model\`). Alias entries in a panel list still count toward its fan-out.
 # defaults: 3
@@ -40,27 +42,36 @@ EOF
 }
 
 write_rule() {
-  local body tmp
-  body=$(rule_body "$1")
-  if [ -f "$RULE" ] && [ "$(cat "$RULE")" = "$body" ]; then return 0; fi
+  local tmp current=
+  rule_body "$1"
+  if [ -f "$RULE" ]; then
+    IFS= read -r -d '' current < "$RULE" || true
+    if [ "$current" = "$body" ]; then return 0; fi
+  fi
   mkdir -p "$(dirname "$RULE")"
   tmp=$(mktemp "$RULE.XXXXXX")
-  printf '%s\n' "$body" > "$tmp"
+  printf '%s' "$body" > "$tmp"
   mv "$tmp" "$RULE"
 }
 
 main() {
-  local input five week pct tier model
-  input=$(cat)
-  model=$(jq -r '.model.display_name // "?"' <<<"$input")
-  five=$(jq -r '.rate_limits.five_hour.used_percentage // empty | floor' <<<"$input")
-  week=$(jq -r '.rate_limits.seven_day.used_percentage // empty | floor' <<<"$input")
+  local fields five week pct model
+  fields=$(jq -r '
+    [(.rate_limits.five_hour.used_percentage | if . == null then "" else floor end),
+     (.rate_limits.seven_day.used_percentage | if . == null then "" else floor end),
+     (.model.display_name // "?")]
+    | map(tostring) | join("\n") + "."')
+  five=${fields%%$'\n'*}
+  fields=${fields#*$'\n'}
+  week=${fields%%$'\n'*}
+  model=${fields#*$'\n'}
+  model=${model%.}
   if [ -z "$five" ] && [ -z "$week" ]; then
     echo "$model | usage n/a"
     return 0
   fi
   pct=$(( ${five:-0} > ${week:-0} ? ${five:-0} : ${week:-0} ))
-  tier=$(tier_for "$pct")
+  tier_for "$pct"
   write_rule "$tier"
   echo "$model | 5h ${five:-?}% | 7d ${week:-?}% | pstack $tier"
 }
