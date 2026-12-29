@@ -738,6 +738,8 @@ run repair --recent
 check "a repair touching bin/team-dispatch opens a PR" eq "$(rcreate)" 1
 check "the PR body lists it as guard-relevant" has "$(sed -n '/## Guard-relevant files changed/,$p' "$FAKE_DIR/pr-body.md")" "bin/team-dispatch"
 
+check "GUARD_RE names bin/team-authority.sh as guard-relevant" bash -c 'eval "$(grep "^GUARD_RE=" "$1")"; printf "%s\n" bin/team-authority.sh | grep -qE "$GUARD_RE"' _ "$REPO/bin/team-mechanic"
+
 for m in rprotlib rprotmech rprotagent; do
   reset "$m"
   seed_failures

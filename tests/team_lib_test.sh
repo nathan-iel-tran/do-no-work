@@ -1518,7 +1518,7 @@ check "a dangling link resolves to its target path" eq "$(team_resolve_link "$RL
 echo "-- authority split"
 AUTH="$REPO/bin/team-authority.sh"
 check "team-authority.sh exists" test -f "$AUTH"
-for name in 'DENY_RULES=' '_TEAM_HARD_DENY=' 'team_protection_missing()' '_team_b64url()' 'team_app_jwt()' '_team_app_call()' '_team_app_answered()' '_team_app_scoped()' '_team_app_bot_identity()' '_team_app_token()' 'team_app_token()'; do
+for name in 'DENY_RULES=' '_TEAM_HARD_DENY=' 'team_protection_missing()' '_team_b64url()' 'team_app_jwt()' '_team_app_call()' '_team_app_answered()' '_team_app_scoped()' '_team_app_bot_identity()' '_team_app_token()' 'team_app_token()' 'team_app_slug()'; do
   check "team-lib.sh no longer defines $name" bash -c '! awk -v n="$2" "index(\$0, n) == 1 { f = 1 } END { exit !f }" "$1"' _ "$LIB" "$name"
   check "team-authority.sh defines $name" bash -c 'awk -v n="$2" "index(\$0, n) == 1 { f = 1 } END { exit !f }" "$1"' _ "$AUTH" "$name"
 done
