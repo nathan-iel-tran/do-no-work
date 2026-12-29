@@ -44,6 +44,37 @@ check "re-review: no longer says any finding blocks a first review" not in_secti
 check "land and review-pass accept only Review scope: full" grep -qF '`land` and `review-pass` accept only `Review scope: full` as the merge verdict, so a delta review never clears a merge.' "$CARD"
 check "Re-review section kept" has_line "## Re-review"
 check "re-review: delta rule kept" in_section "## Re-review" "check the earlier findings it lists and the delta only"
-check "re-review: notes never change the verdict" in_section "## Re-review" "Notes never change the verdict"
+check "re-review: Notes never change the verdict" in_section "## Re-review" "Notes never change the verdict"
+
+check "has a ## Checklist section" has_line "## Checklist"
+check "checklist: every new branch or error path has a test that fails without it" in_section "## Checklist" "every new branch or error path has a test that fails without it"
+check "checklist: spec deltas name the older requirement they replace or contradict" in_section "## Checklist" "spec deltas name any older requirement they replace or contradict (MODIFIED or REMOVED, or \"SHALL replace\")"
+check "checklist: docs, changelog fragment, README and TODO match the code" in_section "## Checklist" "docs, the CHANGELOG or fragment, README and TODO match the code"
+check "checklist: edge inputs" in_section "## Checklist" "edge inputs (empty, non-ASCII or quoted paths, NaN or negative numbers, non-numeric env values) are handled or rejected"
+check "checklist: same bug class at every call site" in_section "## Checklist" "the same bug class is checked at every call site, not only the one shown"
+check "checklist: no swallowed errors" in_section "## Checklist" "no swallowed errors"
+check "checklist: no narration comments" in_section "## Checklist" "no narration comments"
+
+check "has a ## Full review section" has_line "## Full review"
+check "full review: works through the checklist and reports every finding in one pass, nits included" in_section "## Full review" "work through the Checklist and report every finding in one pass, nits included"
+check "full review: nits go under Notes and the verdict follows the severity bar" in_section "## Full review" "nits are low and go under \`Notes\`), so no later round has to discover more; the verdict still follows the severity bar"
+check "full review: ends with Nothing else found. before the closing lines" in_section "## Full review" 'end with the line `Nothing else found.` just before the `Review scope`, `Reviewed head` and `VERDICT` lines'
+check "nit drop rule is gone" not grep -qF 'Drop style nits' "$CARD"
+
+check "re-review: scope is locked to the prior findings and their fixes" in_section "## Re-review" "scope is locked: check the earlier findings it lists and the delta only (the diff since that head), and only for whether each earlier finding is fixed and whether the fix introduced a regression"
+check "re-review: a prior verdict file counts as earlier findings" in_section "## Re-review" "a prior verdict file"
+check "re-review: a new finding outside the delta blocks only when high or unmet acceptance, the rest is Notes" in_section "## Re-review" 'A new finding outside the delta counts only when it is high (a security issue, data loss, or a crash or wrong result on input the change will meet) or medium because the task'"'"'s acceptance or a spec requirement is left unmet.'
+check "re-review: the final-head review reads the whole diff and ends scope full" in_section "## Re-review" 'the review reads the whole diff and still ends `Review scope: full`'
+check "re-review: a Prior findings field, none included, locks the scope" in_section "## Re-review" 'has a `Prior findings` field (`none` included), scope is locked'
+check "re-review: the final-head review carries every earlier round's findings or none" in_section "## Re-review" 'A final-head review carries a `Prior findings` field (every finding of every earlier round, or `none`) and always a `Last reviewed head: <full sha>` next to it.'
+check "re-review: the last reviewed head anchors the untested-new-code rule and the scope stays full, never delta" in_section "## Re-review" 'With no delta file that head is not a delta scope; it is the anchor for the untested-new-code rule: code added after it is new, and the review reads the whole diff and still ends `Review scope: full`, never `delta`.'
+check "re-review: only a prompt with no head, no findings and no Prior findings field is a first review" in_section "## Re-review" 'Only a prompt with no last reviewed head, no earlier findings and no `Prior findings` field is a first review'
+check "full review: a Prior findings field makes it not a first review" in_section "## Full review" 'no last reviewed head, earlier findings or `Prior findings` field in the prompt'
+check "report only: a full review lists whatever the Checklist raises, nits included" grep -qF -- '- In a full review, anything the Checklist below raises, nits included.' "$CARD"
+check "failure scenario: a Checklist item needs only the Checklist line it breaks" grep -qF -- "except a Checklist item in a full review: its scenario is the Checklist line it breaks, and it is reported and tagged by the severity bar below" "$CARD"
+check "closing lines: scope full covers a final-head review and a prompt with no last reviewed head" grep -qF -- '`Review scope: full` (a first review, a prompt with no last reviewed head, or a final-head review)' "$CARD"
+check "closing lines: delta scope only when the prompt gives a last reviewed head" grep -qF -- '(only when the prompt gives a delta file and a last reviewed head;' "$CARD"
+check "re-review: new code with an error path or new behaviour and no test is medium and blocks" in_section "## Re-review" 'new code in the delta since the last reviewed head that adds an error path or new behaviour with no test covering it is medium and blocks'
+check "re-review: no Follow-ups section survives beside Notes" not grep -qF 'Follow-ups' "$CARD"
 
 exit "$fail"
