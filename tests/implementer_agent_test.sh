@@ -187,7 +187,7 @@ if [ -f "$REVIEWER" ]; then
   check "reviewer: a break the delta causes elsewhere is part of the delta" section_says "$REVIEWER" Re-review 'break the delta causes elsewhere.*part of the delta'
   check "reviewer: high is security, data loss or unmet acceptance" section_says "$REVIEWER" Re-review 'high.*security issue.*data loss.*acceptance or a spec requirement'
   check "reviewer: lower findings go under Notes and leave the verdict alone" section_says "$REVIEWER" Re-review 'Notes.*one line each.*never change the verdict'
-  check "reviewer: a first review stays full and any finding blocks" section_says "$REVIEWER" Re-review 'first review.*full review.*any finding.*BLOCK'
+  check "reviewer: a first review stays full under the same severity bar" section_says "$REVIEWER" Re-review 'first review stays a full review under the same bar'
   check "reviewer: still ends with exactly one verdict line" says_re "$REVIEWER" 'three lines.*Review scope: full.*Reviewed head: <full sha>.*exactly one verdict line: .VERDICT: PASS.*VERDICT: BLOCK'
 fi
 
