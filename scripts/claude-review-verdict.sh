@@ -55,6 +55,7 @@ LEDGER_OUT="${LEDGER_OUT:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/claude-review/ledger.j
 SECOND_OUT_DIR="${SECOND_OUT_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/claude-review}"
 
 ERRORS=""
+NOT_RUN=""
 FINISHED=""
 POLICY=""
 CHANGED="[]"
@@ -89,7 +90,14 @@ gh_call() {
 
 add_error() { ERRORS="${ERRORS}$1"$'\n'; }
 
+add_not_run() {
+  NOT_RUN="${NOT_RUN}$1"$'\n'
+  add_error "$1"
+}
+
 errors_json() { printf '%s' "$ERRORS" | jq -R -s -c 'split("\n") | map(select(length > 0))'; }
+
+not_run_json() { printf '%s' "$NOT_RUN" | jq -R -s -c 'split("\n") | map(select(length > 0))'; }
 
 ensure_needs_human_label() {
   local names
@@ -170,20 +178,20 @@ load_head() {
 load_review() {
   local problems line
   if [ "$REVIEW_JOB_RESULT" != success ]; then
-    add_error "review job result: $REVIEW_JOB_RESULT"
+    add_not_run "review job result: $REVIEW_JOB_RESULT"
   fi
   if [ ! -s "$STRUCTURED_OUTPUT_FILE" ]; then
-    add_error "review output missing or empty"
+    add_not_run "review output missing or empty"
     return 0
   fi
   if ! jq -e . "$STRUCTURED_OUTPUT_FILE" > /dev/null 2>&1; then
-    add_error "review output is not valid JSON"
+    add_not_run "review output is not valid JSON"
     return 0
   fi
   problems=$(findings_validate "$STRUCTURED_OUTPUT_FILE")
   if [ -n "$problems" ]; then
     while IFS= read -r line; do
-      add_error "malformed review output: $line"
+      add_not_run "malformed review output: $line"
     done <<< "$problems"
     return 0
   fi
@@ -197,7 +205,7 @@ build_ledger() {
   scoped=$(findings_scope "$FINDINGS" "$RANGES")
   EXEC=$(exec_facts_load "$EXECUTION_FACTS_FILE")
   LEDGER=$(ledger_build "$FILES" "$EXEC" "$scoped" "$(errors_json)" "$POLICY" "$SUMMARY" "$REPO" "$PR" "$EXPECTED_SHA" "$BASE_REV" "$CHANGES")
-  LEDGER=$(printf '%s' "$LEDGER" | jq -c -L "$CR_LIB_DIR" 'include "redact"; .review_summary |= redact | .findings |= map(redact_finding)')
+  LEDGER=$(printf '%s' "$LEDGER" | jq -c -L "$CR_LIB_DIR" --argjson nr "$(not_run_json)" 'include "redact"; .did_not_run = $nr | .review_summary |= redact | .findings |= map(redact_finding)')
   outcome=$(printf '%s' "$LEDGER" | outcome_compute)
   LEDGER=$(printf '%s' "$LEDGER" | jq -c --argjson outcome "$outcome" '. + {outcome: $outcome}')
 }
