@@ -66,6 +66,7 @@ done
 
 marked_lib() {
   cp "$ENGINE/team-lib.sh" "$1"
+  cp "$ENGINE/team-authority.sh" "${1%/*}/team-authority.sh"
   printf 'echo "lib-marker:%s" >&2\n' "$2" >>"$1"
 }
 
