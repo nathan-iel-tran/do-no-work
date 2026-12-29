@@ -738,6 +738,8 @@ run repair --recent
 check "a repair touching bin/team-dispatch opens a PR" eq "$(rcreate)" 1
 check "the PR body lists it as guard-relevant" has "$(sed -n '/## Guard-relevant files changed/,$p' "$FAKE_DIR/pr-body.md")" "bin/team-dispatch"
 
+check "GUARD_RE names bin/team-authority.sh as guard-relevant" bash -c 'eval "$(grep "^GUARD_RE=" "$1")"; printf "%s\n" bin/team-authority.sh | grep -qE "$GUARD_RE"' _ "$REPO/bin/team-mechanic"
+
 for m in rprotlib rprotmech rprotagent; do
   reset "$m"
   seed_failures
@@ -749,6 +751,7 @@ for m in rprotlib rprotmech rprotagent; do
   check "nothing is pushed for a protected file ($m)" no_branch
 done
 check "bin/team-lib.sh is protected" team_mechanic_protected bin/team-lib.sh
+check "bin/team-authority.sh is protected" team_mechanic_protected bin/team-authority.sh
 check "bin/team-mechanic is protected" team_mechanic_protected bin/team-mechanic
 check "claude/agents/mechanic.md is protected" team_mechanic_protected claude/agents/mechanic.md
 check "bin/team-dispatch is not protected" bash -c '. "$1"; ! team_mechanic_protected bin/team-dispatch' _ "$REPO/bin/team-lib.sh"

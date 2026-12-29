@@ -66,6 +66,7 @@ done
 
 marked_lib() {
   cp "$ENGINE/team-lib.sh" "$1"
+  cp "$ENGINE/team-authority.sh" "${1%/*}/team-authority.sh"
   printf 'echo "lib-marker:%s" >&2\n' "$2" >>"$1"
 }
 
@@ -97,6 +98,37 @@ for tool in team-status team-schedule; do
   rc=$?
   check "$tool with no lib at any hop fails naming every hop" bash -c '[ "$1" -ne 0 ] && case "$2" in *"/foreign/team-lib.sh"*"/inst/team-lib.sh"*"/ov/team-lib.sh"*) true ;; *) false ;; esac' _ "$rc" "$out"
 done
+
+sources_lib() {
+  local out
+  out="$(bash -c '. "$1" && declare -F team_app_token >/dev/null && echo sourced' _ "$1" 2>&1)" || return 1
+  case "$out" in *sourced*) ;; *) return 1 ;; esac
+  [ -z "${2:-}" ] || case "$out" in *"$2"*) ;; *) return 1 ;; esac
+}
+
+L="$TMP/lib-overlay-lib"
+mkdir -p "$L/inst" "$L/ov" "$L/engine"
+cp "$ENGINE/team-lib.sh" "$ENGINE/team-authority.sh" "$L/engine/"
+cp "$ENGINE/team-lib.sh" "$L/ov/team-lib.sh"
+ln -s "$L/ov/team-lib.sh" "$L/inst/team-lib.sh"
+ln -s "$L/engine/team-authority.sh" "$L/inst/team-authority.sh"
+check "an overlay of only team-lib.sh finds team-authority.sh beside the link" sources_lib "$L/inst/team-lib.sh"
+
+L="$TMP/lib-overlay-authority"
+mkdir -p "$L/inst" "$L/ov" "$L/engine"
+cp "$ENGINE/team-lib.sh" "$ENGINE/team-authority.sh" "$L/engine/"
+cp "$ENGINE/team-authority.sh" "$L/ov/team-authority.sh"
+printf 'echo "authority-marker:overlay"\n' >>"$L/ov/team-authority.sh"
+ln -s "$L/engine/team-lib.sh" "$L/inst/team-lib.sh"
+ln -s "$L/ov/team-authority.sh" "$L/inst/team-authority.sh"
+check "an overlay of only team-authority.sh wins over the one beside the target" sources_lib "$L/inst/team-lib.sh" authority-marker:overlay
+
+L="$TMP/lib-no-authority"
+mkdir -p "$L/inst" "$L/ov"
+cp "$ENGINE/team-lib.sh" "$L/ov/team-lib.sh"
+ln -s "$L/ov/team-lib.sh" "$L/inst/team-lib.sh"
+out="$(bash -c '. "$1"' _ "$L/inst/team-lib.sh" 2>&1)" && rc=0 || rc=$?
+check "no team-authority.sh at any hop fails naming every place tried" bash -c '[ "$1" -ne 0 ] && case "$2" in *"/inst/team-authority.sh"*"/ov/team-authority.sh"*) true ;; *) false ;; esac' _ "$rc" "$out"
 
 echo "$pass ok, $fail FAIL"
 [ "$fail" -eq 0 ]
