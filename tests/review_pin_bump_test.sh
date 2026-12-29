@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$REPO/bin/review-pin-bump"
@@ -13,7 +14,7 @@ OLD=1111111111111111111111111111111111111111
 NEW=cccccccccccccccccccccccccccccccccccccccc
 FAR=2222222222222222222222222222222222222222
 
-cat > "$TMP/bin/gh" <<'FAKE'
+stub_install "$TMP/bin" gh <<'FAKE'
 #!/bin/bash
 echo "$*" >> "$GH_LOG"
 FX="$FAKE_DIR"
@@ -59,7 +60,6 @@ case "$*" in
   *) echo '{}' ;;
 esac
 FAKE
-chmod +x "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH"
 export GH_LOG="$TMP/log" GH_PRBODY="$TMP/prbody" GH_INPUT="$TMP/input" FAKE_DIR="$TMP/fx"
 
@@ -79,7 +79,7 @@ reset() {
 mutations() { grep -cE -- '-X |^pr create|^pr edit' "$GH_LOG" || true; }
 cl_content() { head -1 "$GH_INPUT" | jq -r .content | base64 -d; }
 put_content() { grep -o 'content=[^ ]*' "$GH_LOG" | head -1 | cut -d= -f2- | base64 -d; }
-run() { "$BIN" "$@" > "$TMP/out" 2> "$TMP/err" && RC=0 || RC=$?; }
+run() { bash "$BIN" "$@" > "$TMP/out" 2> "$TMP/err" && RC=0 || RC=$?; }
 
 echo "-- bump"
 reset

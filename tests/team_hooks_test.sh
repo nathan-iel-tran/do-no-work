@@ -1,4 +1,5 @@
 #!/bin/bash
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHIEF="$REPO/claude/hooks/team-chief-context.sh"
@@ -38,7 +39,7 @@ mkdir -p "$HOME/.local/bin" "$HOME/mem" "$HOME/kb" "$TEAM_CONFIG_DIR" "$GH_DIR" 
 ln -s "$REPO/bin/team-lib.sh" "$HOME/.local/bin/team-lib.sh"
 export PATH="$FAKEBIN:$PATH"
 
-cat >"$FAKEBIN/gh" <<'GH'
+stub_install "$FAKEBIN" gh <<'GH'
 #!/bin/bash
 printf '%s\n' "$*" >>"$GH_LOG"
 [ -z "${GH_SLEEP:-}" ] || sleep "$GH_SLEEP"
@@ -123,7 +124,6 @@ fi
 [ -f "$f" ] || { echo "fake gh: no fixture $f" >&2; exit 1; }
 cat "$f"
 GH
-chmod +x "$FAKEBIN/gh"
 
 CFG='{"owners":["o"],"allow_repos":["o/*"],"deny_repos":["o/secrets"],"label_actors":["o"],"engine_repo":"o/engine","concurrency":2,"memory_index":"~/mem/MEMORY.md","daily_log":"~/kb/daily-log.md"}'
 write_cfg() { printf '%s\n' "$1" >"$TEAM_CONFIG_DIR/config.json"; }

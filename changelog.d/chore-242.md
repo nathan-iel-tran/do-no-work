@@ -1,0 +1,1 @@
+The review-pin-bump, fleet-digest and team-hooks suites install their fake gh, land.sh and date as compiled shims and run the scripts under test through bash, so they stop exec'ing `#!` scripts by path.
