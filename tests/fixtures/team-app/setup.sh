@@ -1,6 +1,8 @@
 #!/bin/bash
 # shellcheck disable=SC2034 # the suites that source this file read FAKE_APP_CFG
 
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/stub_lib.sh"
+
 fake_app_init() {
   local dir="$1/app-fixture" bin="$1" id=123456 pkcs8
   mkdir -p "$dir"
@@ -13,10 +15,9 @@ fake_app_init() {
   FAKE_APP_PUB="$dir/pub.pem"
   FAKE_APP_ID="$id"
   export FAKE_APP_PUB FAKE_APP_ID FAKE_APP_KEY_FILE
-  printf '#!/bin/bash\nprintf "%%s\\n" %s\n' "$id" >"$bin/fake-app-id"
-  printf '#!/bin/bash\nmkdir -p "$FAKE/app"\nls -A "$TMPDIR"/team-dispatch.*/ >>"$FAKE/app/scratch.log" 2>/dev/null\ncat %q\n' "$dir/key.pem" >"$bin/fake-app-key"
-  cp "$(dirname "${BASH_SOURCE[0]}")/fake-curl" "$bin/curl"
-  chmod +x "$bin/fake-app-id" "$bin/fake-app-key" "$bin/curl"
+  printf '#!/bin/bash\nprintf "%%s\\n" %s\n' "$id" | stub_install "$bin" fake-app-id
+  printf '#!/bin/bash\nmkdir -p "$FAKE/app"\nls -A "$TMPDIR"/team-dispatch.*/ >>"$FAKE/app/scratch.log" 2>/dev/null\ncat %q\n' "$dir/key.pem" | stub_install "$bin" fake-app-key
+  stub_install "$bin" curl <"$(dirname "${BASH_SOURCE[0]}")/fake-curl"
   FAKE_APP_CFG='{"eng_app_id_command":"fake-app-id","eng_app_key_command":"fake-app-key"}'
 }
 
