@@ -84,9 +84,10 @@ if [ -f "$CARD" ]; then
   check "investigate: ranked by saving" section_says "$CARD" Investigate 'Rank findings by saving'
 
   check "method: tools are the investigator's choice, nothing installed or signed up without asking" section_says "$CARD" Investigate 'choose the measuring tools that fit the stack.*install nothing and create no accounts without asking the owner'
-  check "method: noise gate of 2% and run-to-run noise, held in a fresh repeat" section_says "$CARD" Investigate 'noise gate.*2%.*run-to-run noise.*fresh repeat'
-  check "method: attempt log keeps reverted and failed attempts in PERF.md" section_says "$CARD" Investigate 'attempt log.*reverted and failed.*PERF\.md'
-  check "method: behaviour diff against a copy of the original on random and edge inputs" section_says "$CARD" Investigate 'behaviour diff.*copy of the original.*random and edge inputs.*failed fix'
+  check "method: noise gate of 2% and run-to-run noise, held in a fresh repeat" section_says "$CARD" Investigate 'noise gate.*beats both 2% and the measured run-to-run noise.*fresh repeat'
+  check "method: attempt log keeps reverted and failed attempts in PERF.md" section_says "$CARD" Investigate 'attempt log.*reverted and failed ones included, with its number, in a .PERF\.md. in your scratch directory'
+  check "method: behaviour diff against a copy of the original on random and edge inputs" section_says "$CARD" Investigate 'behaviour diff.*before you accept a builder.s fix.*builder.s worktree.*copy of the original.*random and edge inputs; any difference is a failed fix'
+  check "builders: the brief carries the behaviour diff against the original" section_says "$CARD" 'Hand fixes to builders' 're-measures it and the behaviour diff against the original on random and edge inputs'
   check "method: two strikes on a hotspot, move on and log why" section_says "$CARD" Investigate 'two strikes.*two failed attempts on one hotspot.*move to the next.*log why'
   check "method: no profiler, benchmark tool or service is named" not grep -qiE 'codspeed|pprof|cprofile|py-spy|perf record|flamegraph|hyperfine|criterion|valgrind|benchstat' "$CARD"
   check "builders: one fix per builder" section_says "$CARD" 'Hand fixes to builders' 'One fix per builder'
