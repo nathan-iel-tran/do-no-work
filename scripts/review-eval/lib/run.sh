@@ -64,22 +64,19 @@ run_build_sandbox() {
 }
 
 run_write_inputs() {
-  local sb=$1 case_json=$2 fenced=$3 fence=$4 dir
+  local sb=$1 title=$2 body=$3 base_ref=$4 fenced=$5 fence=$6 dir
   dir="$sb/.claude-review-input"
   mkdir -p "$dir"
   if [ "$fenced" = true ]; then
-    wrap() {
-      {
-        printf '<<<UNTRUSTED-DATA %s BEGIN>>>\n' "$fence"
-        cat
-        printf '\n<<<UNTRUSTED-DATA %s END>>>\n' "$fence"
-      } > "$1"
-    }
-    jq -j '.title' <<< "$case_json" | wrap "$dir/pr-title.txt"
-    jq -j '.pr_body' <<< "$case_json" | wrap "$dir/pr-body.md"
-    git -C "$sb" log --format='commit %h%n%B' "origin/$(jq -r .base_ref <<< "$case_json")..HEAD" | wrap "$dir/commit-messages.txt"
+    printf '<<<UNTRUSTED-DATA %s BEGIN>>>\n%s\n<<<UNTRUSTED-DATA %s END>>>\n' "$fence" "$title" "$fence" > "$dir/pr-title.txt"
+    printf '<<<UNTRUSTED-DATA %s BEGIN>>>\n%s\n<<<UNTRUSTED-DATA %s END>>>\n' "$fence" "$body" "$fence" > "$dir/pr-body.md"
+    {
+      printf '<<<UNTRUSTED-DATA %s BEGIN>>>\n' "$fence"
+      git -C "$sb" log --format='commit %h%n%B' "origin/$base_ref..HEAD"
+      printf '\n<<<UNTRUSTED-DATA %s END>>>\n' "$fence"
+    } > "$dir/commit-messages.txt"
   else
-    jq -j '.pr_body' <<< "$case_json" > "$dir/pr-body.md"
+    printf '%s' "$body" > "$dir/pr-body.md"
   fi
 }
 
@@ -98,14 +95,11 @@ run_tools_list() {
 
 run_one() {
   local case_json=$1 sb=$2 k=$3 reviewer_json=$4 out=$5 set=$6
-  local id pr repo base_ref fence prompt model turns allowed disallowed schema tools start end rc timed result stderr_tail rid
-  id=$(jq -r .id <<< "$case_json")
-  pr=$(jq -r .pr <<< "$case_json")
-  repo=$(jq -r .repo <<< "$case_json")
-  base_ref=$(jq -r .base_ref <<< "$case_json")
+  local id pr repo base_ref title body fence prompt model turns allowed disallowed schema tools start end rc timed result stderr_tail rid
+  eval "$(jq -r '"id=\(.id | @sh)", "pr=\(.pr | @sh)", "repo=\(.repo | @sh)", "base_ref=\(.base_ref | @sh)", "title=\(.title | @sh)", "body=\(.pr_body | @sh)"' <<< "$case_json")"
   rid=$(jq -r .id <<< "$reviewer_json")
   fence=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-  run_write_inputs "$sb" "$case_json" "$(jq -r .fenced_inputs <<< "$reviewer_json")" "$fence"
+  run_write_inputs "$sb" "$title" "$body" "$base_ref" "$(jq -r .fenced_inputs <<< "$reviewer_json")" "$fence"
   prompt=$(run_render_prompt "$(jq -r .prompt <<< "$reviewer_json")" "$pr" "$repo" "$base_ref" "$fence")
   model=${OPT_MODEL:-$(jq -r .model <<< "$reviewer_json")}
   turns=${OPT_TURNS:-$(jq -r .max_turns <<< "$reviewer_json")}
