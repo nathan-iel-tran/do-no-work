@@ -185,9 +185,10 @@ if [ -f "$REVIEWER" ]; then
   check "reviewer: re-review keys on the last reviewed head, earlier findings and the delta only" section_says "$REVIEWER" Re-review 'names the last reviewed head.*earlier findings it lists and the delta only'
   check "reviewer: a finding outside the delta blocks only when high" section_says "$REVIEWER" Re-review 'outside the delta counts only when it is high'
   check "reviewer: a break the delta causes elsewhere is part of the delta" section_says "$REVIEWER" Re-review 'break the delta causes elsewhere.*part of the delta'
-  check "reviewer: high is security, data loss or unmet acceptance" section_says "$REVIEWER" Re-review 'high.*security issue.*data loss.*acceptance or a spec requirement'
+  check "reviewer: outside the delta counts high, or medium for unmet acceptance or spec" section_says "$REVIEWER" Re-review 'high \(a security issue, data loss, or a crash or wrong result.*\) or medium because the task.s acceptance or a spec requirement is left unmet'
+  check "implementer: outside the delta counts high, or medium for unmet acceptance or spec" says_re "$CARD" 'outside the delta counts only if high \(a security issue, data loss, or a crash or wrong result.*\) or medium because the acceptance or a spec requirement is unmet'
   check "reviewer: lower findings go under Notes and leave the verdict alone" section_says "$REVIEWER" Re-review 'Notes.*one line each.*never change the verdict'
-  check "reviewer: a first review stays full and any finding blocks" section_says "$REVIEWER" Re-review 'first review.*full review.*any finding.*BLOCK'
+  check "reviewer: a first review stays full under the same severity bar" section_says "$REVIEWER" Re-review 'first review stays a full review under the same bar'
   check "reviewer: still ends with exactly one verdict line" says_re "$REVIEWER" 'three lines.*Review scope: full.*Reviewed head: <full sha>.*exactly one verdict line: .VERDICT: PASS.*VERDICT: BLOCK'
 fi
 

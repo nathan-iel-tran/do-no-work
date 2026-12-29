@@ -35,18 +35,18 @@ The implementer SHALL NOT run `git push` until an independent `reviewer` agent h
 ### Requirement: Fresh reviewer per round, delta only
 The implementer SHALL NOT resume a reviewer with `SendMessage`: the reply of a resumed reviewer reaches a nested agent only while that agent keeps making tool calls, there is no blocking call to wait with, and a reply that arrives after the agent ends its turn is delivered to the main session. Each round after the first SHALL be a fresh foreground reviewer whose prompt carries the last reviewed head, the delta diff file (`<last reviewed head>..HEAD`), the full diff file for context and every earlier finding word for word, each marked fixed (with the commit) or disputed (with `file:line` evidence). A re-review SHALL cover only the earlier findings and the delta.
 
-`claude/agents/reviewer.md` SHALL have a `## Re-review` section. When the prompt names the last reviewed head, the reviewer SHALL check the earlier findings the prompt lists and the delta only. A new finding outside the delta SHALL count only when it is high severity: a security issue, data loss, or the task's acceptance or a spec requirement left unmet. A break the delta causes elsewhere, such as an unchanged caller of a changed signature, SHALL count as part of the delta. Lower findings outside the delta SHALL be listed under `Notes`, one line each, and SHALL NOT change the verdict. The first review of a diff SHALL stay a full review and any finding in it SHALL still end `VERDICT: BLOCK`.
+`claude/agents/reviewer.md` SHALL have a `## Re-review` section. When the prompt names the last reviewed head, the reviewer SHALL check the earlier findings the prompt lists and the delta only. A new finding outside the delta SHALL count only when it is high (a security issue, data loss, or a crash or wrong result on input the change will meet) or medium because the task's acceptance or a spec requirement is left unmet. A break the delta causes elsewhere, such as an unchanged caller of a changed signature, SHALL count as part of the delta. Other findings outside the delta SHALL be listed under `Notes`, one line each, and SHALL NOT change the verdict. Every review SHALL tag each finding high, medium or low and end `VERDICT: BLOCK` only when a finding is high or medium; low findings go under `Notes` and with only Notes the verdict is `VERDICT: PASS`. The first review of a diff SHALL stay a full review under the same bar.
 
 #### Scenario: Re-review after a fix
 - **WHEN** the implementer spawns the next round's reviewer with the earlier findings and the delta since the head the last round read
 - **THEN** the reviewer checks those findings and the delta, and ends `VERDICT: PASS` or `VERDICT: BLOCK`
 
 #### Scenario: New low finding outside the delta
-- **WHEN** a re-review notices a non-high issue in code outside the delta
+- **WHEN** a re-review notices a low issue in code outside the delta
 - **THEN** it is listed under `Notes`, the verdict ignores it, and the implementer reports it under `Open`
 
 #### Scenario: New high finding outside the delta
-- **WHEN** a re-review notices a high-severity issue in code outside the delta
+- **WHEN** a re-review notices a high-severity (or medium acceptance or spec) issue in code outside the delta
 - **THEN** it is a finding and the verdict is `VERDICT: BLOCK`
 
 #### Scenario: Delta breaks unchanged code
