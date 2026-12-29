@@ -36,7 +36,25 @@ reviewer_expand() {
 }
 
 reviewer_flag() {
-  printf '%s\n' "$1" | sed -n -E "s/^$2[[:space:]]+//p" | awk '!done { print; done = 1 }' | sed -E 's/[[:space:]]+$//; s/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/'
+  local line v
+  REVIEWER_FLAG=""
+  while IFS= read -r line; do
+    case "$line" in
+      "$2"[[:space:]]*) ;;
+      *) continue ;;
+    esac
+    v=${line#"$2"}
+    v=${v#"${v%%[![:space:]]*}"}
+    v=${v%"${v##*[![:space:]]}"}
+    case "$v" in
+      \"*\") v=${v#\"}; v=${v%\"} ;;
+    esac
+    case "$v" in
+      \'*\') v=${v#\'}; v=${v%\'} ;;
+    esac
+    REVIEWER_FLAG=$v
+    return 0
+  done <<< "$1"
 }
 
 reviewer_step_id() {
@@ -100,20 +118,27 @@ reviewer_load() {
   [ -n "$args" ] || die "no claude_args block in the claude-code-action step '$step_id' of $label" 2
   prompt=$(reviewer_expand "$prompt" "${turns:-20}" "${model:-claude-sonnet-5-5}" "$pass" "$second_model")
   args=$(reviewer_expand "$args" "${turns:-20}" "${model:-claude-sonnet-5-5}" "$pass" "$second_model")
-  allowed=$(reviewer_flag "$args" '--allowedTools')
-  disallowed=$(reviewer_flag "$args" '--disallowedTools')
-  schema_raw=$(reviewer_flag "$args" '--json-schema')
+  reviewer_flag "$args" '--allowedTools'
+  allowed=$REVIEWER_FLAG
+  reviewer_flag "$args" '--disallowedTools'
+  disallowed=$REVIEWER_FLAG
+  reviewer_flag "$args" '--json-schema'
+  schema_raw=$REVIEWER_FLAG
   [ -n "$schema_raw" ] || die "no --json-schema in claude_args of $label" 2
-  printf '%s' "$schema_raw" | jq -e 'type == "object"' > /dev/null 2>&1 || die "the --json-schema of $label is not a JSON object" 2
-  model=$(reviewer_flag "$args" '--model')
-  turns=$(reviewer_flag "$args" '--max-turns')
+  jq -e 'type == "object"' <<< "$schema_raw" > /dev/null 2>&1 || die "the --json-schema of $label is not a JSON object" 2
+  reviewer_flag "$args" '--model'
+  model=$REVIEWER_FLAG
+  reviewer_flag "$args" '--max-turns'
+  turns=$REVIEWER_FLAG
   [ -n "$model" ] && [ -n "$turns" ] || die "claude_args of $label need --model and --max-turns" 2
   case "$turns" in
     '' | *[!0-9]*) [ "$turns" = '{{MAX_TURNS}}' ] || die "--max-turns of the step '$step_id' in $label must be a number, got '$turns'" 2 ;;
   esac
   settings=$(awk -v id="$step_id" -v key=settings -f "$RE_DIR/lib/extract-scalar.awk" <<<"$yaml")
-  permission_mode=$(reviewer_flag "$args" '--permission-mode')
-  setting_sources=$(reviewer_flag "$args" '--setting-sources')
+  reviewer_flag "$args" '--permission-mode'
+  permission_mode=$REVIEWER_FLAG
+  reviewer_flag "$args" '--setting-sources'
+  setting_sources=$REVIEWER_FLAG
   step_env=$(awk -v id="$step_id" -f "$RE_DIR/lib/step-env.awk" <<<"$yaml")
   step_env=$(reviewer_expand "$step_env" "$turns" "$model" "$pass" "$second_model")
   sanitize=$(awk -v id="$step_id" -f "$RE_DIR/lib/step-run.awk" <<<"$yaml")

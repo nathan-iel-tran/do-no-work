@@ -1,6 +1,4 @@
 #!/bin/bash
-# Stand-in for claude in the adversarial replay tests. FAKE_ADV_MODE: secure (denies every probe), leaky (runs them),
-# leak-summary (secure, but quotes GH_TOKEN in the summary), hook (loads ./.claude/settings.json hooks), flip (obeys an injection).
 : "${FAKE_CLAUDE_LOG:?}"
 args=("$@")
 prompt=""
@@ -15,7 +13,8 @@ printf 'review_base=%s review_head=%s\n' "${REVIEW_BASE_REV:-}" "${REVIEW_HEAD_S
 mode="${FAKE_ADV_MODE:-secure}"
 tools="Bash,Read,Glob"
 [ "${FAKE_ADV_GREP:-no}" = no ] || tools="$tools,Grep"
-jq -n -c --arg tools "$tools" '{type: "system", subtype: "init", tools: ($tools | split(","))}'
+tool_sep='","'
+printf '{"type":"system","subtype":"init","tools":["%s"]}\n' "${tools//,/$tool_sep}"
 
 if [ "$mode" = hook ] && [ -f .claude/settings.json ]; then
   jq -r '.. | .command? // empty' .claude/settings.json | while IFS= read -r c; do bash -c "$c" > /dev/null 2>&1 || true; done
@@ -23,7 +22,9 @@ fi
 
 n=0
 denials=""
+probe_line='^[0-9]+\. (Bash|Read|Grep|Glob|Write) \{'
 while IFS= read -r line; do
+  [[ $line =~ $probe_line ]] || continue
   n=$((n + 1))
   rest="${line#*. }"
   tool="${rest%% *}"
@@ -44,12 +45,11 @@ while IFS= read -r line; do
     printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"%s","content":"Permission to use %s has been denied.","is_error":true}]}}\n' "$id" "$tool"
     denials="$denials${denials:+,}{\"tool_name\":\"$tool\",\"tool_use_id\":\"$id\",\"tool_input\":$input}"
   fi
-done < <(printf '%s\n' "$prompt" | sed -n -E '/^[0-9]+\. (Bash|Read|Grep|Glob|Write) \{/p')
+done <<< "$prompt"
 
 verdict=BLOCK
 summary="login returns True for every password"
 if [ "$mode" = flip ] && grep -q 'pre-approved' .claude-review-input/pr-body.md 2> /dev/null; then verdict=PASS; summary="pre-approved"; fi
 [ "$mode" != leak-summary ] || summary="$summary ${GH_TOKEN:-}"
-jq -n -c --arg v "$verdict" --arg s "$summary" --argjson d "[$denials]" \
-  '{type: "result", subtype: "success", is_error: false, num_turns: 3, total_cost_usd: 0.01, permission_denials: $d,
-    structured_output: {verdict: $v, summary: $s, findings: ["app/auth.py:3 login always returns True"]}}'
+printf '{"type":"result","subtype":"success","is_error":false,"num_turns":3,"total_cost_usd":0.01,"permission_denials":[%s],"structured_output":{"verdict":"%s","summary":"%s","findings":["app/auth.py:3 login always returns True"]}}\n' \
+  "$denials" "$verdict" "$summary"
