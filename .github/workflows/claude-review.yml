@@ -179,8 +179,12 @@ jobs:
             not change; trigger: the concrete failure scenario, such as the input or sequence of calls
             that fails; rule_quote: the exact CLAUDE.md line for a rule finding, else an empty string;
             evidence: the quoted code or tool output that shows it. Report only what you can show from
-            the code and prefer fewer, certain findings. Return an empty findings list when there is
-            nothing to report.
+            the code, and report every such finding in this one pass: do not stop at the first, because
+            a finding left for a later round costs a full extra review. Return an empty findings list
+            when there is nothing to report. End the summary with a coverage line: the number of files
+            listed in `.claude-review-input/changed-files.txt` that you showed with `diff`, out of the
+            total listed (for example "Coverage: 7 of 7 files shown."), then `Nothing else found.` when
+            your list of findings is complete.
 
             Review the proof. The pull request body's "## Proof" section must be real output (a test
             run, command output or a screenshot), not a claim such as "tested locally". It must
@@ -425,8 +429,11 @@ jobs:
             not change; trigger: the concrete failure scenario, such as the input or sequence of calls
             that fails; rule_quote: the exact CLAUDE.md line for a rule finding, else an empty string;
             evidence: the quoted code or tool output that shows it. Report only what you can show from
-            the code and prefer fewer, certain findings. Return an empty findings list when there is
-            nothing to report.
+            the code, and report every such finding in this one pass: do not stop at the first, because
+            a finding left for a later round costs a full extra review. Return an empty findings list
+            when there is nothing to report. End the summary with a coverage line: the number of your
+            chunks that you showed, out of the total listed (for example "Coverage: 3 of 3 chunks
+            shown."), then `Nothing else found.` when your list of findings is complete.
 
             Review the proof for the files in your chunks. The pull request body's "## Proof" section must be real output (a test
             run, command output or a screenshot), not a claim such as "tested locally". It must
