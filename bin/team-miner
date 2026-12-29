@@ -284,6 +284,16 @@ gh_do() { gh "$@" 2>"$SCRATCH/gh.err"; }
 gh_err() { head -n 3 "$SCRATCH/gh.err" | tr '\n' ' ' | sed 's/ *$//'; }
 
 sha12() { printf '%s' "$1" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-12; }
+sha12_lines() {
+  local k
+  if command -v perl >/dev/null 2>&1; then
+    perl -MDigest::SHA=sha256_hex -ne 'chomp; print substr(sha256_hex($_), 0, 12), "\n"'
+    return
+  fi
+  while IFS= read -r k; do
+    sha12 "$k"
+  done
+}
 
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
@@ -433,14 +443,11 @@ collect_runs() {
 }
 
 merge_candidates() {
-  local k
   local pub
   pub="$(awk -F'\t' '$2 == "false" { print tolower($1) }' "$SCRATCH/vis.tsv" | jq -R . | jq -s -c .)" || fail "cannot read the repo visibility"
   cat "$SCRATCH"/c-*.ndjson | jq -s -c --argjson max "$MAX_PER_SOURCE" --argjson pub "$pub" "$MERGE_JQ" >"$SCRATCH/cands.json" || fail "cannot merge the candidates"
-  : >"$SCRATCH/iids.txt"
-  while IFS= read -r k; do
-    sha12 "$k" >>"$SCRATCH/iids.txt"
-  done < <(jq -r '.[].k' "$SCRATCH/cands.json")
+  jq -r '.[].k' "$SCRATCH/cands.json" >"$SCRATCH/keys.txt" || fail "cannot read the candidate keys"
+  sha12_lines <"$SCRATCH/keys.txt" >"$SCRATCH/iids.txt" || fail "cannot hash the candidate keys"
   jq -c --rawfile iids "$SCRATCH/iids.txt" '($iids | split("\n")) as $x | to_entries | .[] | .value + {iid: $x[.key]} | del(.k)' "$SCRATCH/cands.json" >"$SCRATCH/candidates.ndjson" ||
     fail "cannot number the candidates"
   N_CANDS="$(wc -l <"$SCRATCH/candidates.ndjson" | tr -d ' ')"
