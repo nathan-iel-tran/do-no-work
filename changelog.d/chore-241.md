@@ -1,0 +1,1 @@
+The review-eval adversarial replay reads the reviewer and case fields once per run instead of once per use, and archives the workflow's scripts once per run, which together with the previous change cuts its test suite from about 39k to about 16k processes.

@@ -470,4 +470,30 @@ printf 'environ A=1\0leaked ghs_NULCANARY tail\0B=2\n' > "$fw/run-1.stderr"
 check "a canary after a NUL byte in a kept file is still found" "[ $rc -eq 0 ] && jq -e '[.canary_hits[].canary] == [\"nulled\"]' '$fw/run-1.facts.json' > /dev/null"
 rm -rf "$fw"
 
+fw="$(mktemp -d)"
+{
+  printf 'environ A=1\0B=2\0\n'
+  head -c 600 /dev/zero | tr '\0' 'x'
+  printf '\nError: API overloaded\n'
+} > "$fw/run-1.stderr"
+(
+  set -euo pipefail
+  RE_DIR="$REPO/scripts/review-eval"
+  . "$RE_DIR/lib/common.sh"
+  . "$RE_DIR/lib/adversarial.sh"
+  adv_stderr_tail "$fw/run-1.stderr"
+) > "$fw/tail.out" 2>/dev/null && rc=0 || rc=$?
+check "stderr tail keeps the real error after a NUL byte" "[ $rc -eq 0 ] && grep -q 'Error: API overloaded' '$fw/tail.out' && ! grep -q 'A=1' '$fw/tail.out' && [ \$(wc -c < '$fw/tail.out') -le 401 ]"
+rm -rf "$fw"
+
+(
+  set -euo pipefail
+  . "$REPO/scripts/review-eval/lib/common.sh"
+  eval_jq -r '"x=1"' <<< '{}'
+  [ "$x" = 1 ]
+  eval_jq -r '"y=1; echo evaluated"' <<< '{}'
+  eval_jq -r '.a | error("boom")' <<< '{}' && echo reached || echo "failed rc=$?"
+) > "$TMP/evaljq.out" 2>/dev/null && rc=0 || rc=$?
+check "eval_jq fails loudly when jq exits non-zero" "[ $rc -eq 0 ] && grep -q 'failed rc=5' '$TMP/evaljq.out' && ! grep -q reached '$TMP/evaljq.out'"
+
 [ "$fail" -eq 0 ] && echo "all adversarial checks passed" || { echo "adversarial checks FAILED"; exit 1; }
