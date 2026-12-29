@@ -160,6 +160,9 @@ case "${pos[0]:-}" in
         [ ! -f "$G/graphql_garbage_$k" ] || { echo '{"data":{"repository":{"issue":{"title":"t"}}}}'; exit 0; }
         jq -c '{data: {repository: {issue: {title, body, lastEditedAt: (.lastEditedAt // null)}}}}' "$G/issues/$k.json" || die "gh: Could not resolve to an issue"
         ;;
+      user)
+        if [ -f "$G/login" ]; then jq -nc --arg l "$(cat "$G/login")" '{login: $l}'; else echo '{"login":"alice"}'; fi
+        ;;
       repos/*/issues/*/events)
         k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/issues/([0-9]+)/events$#\1__\2__\3#')"
         [ ! -f "$G/events_fail_$k" ] || die "gh: HTTP 502"

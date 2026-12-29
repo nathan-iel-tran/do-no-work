@@ -175,6 +175,24 @@ tick --dry-run
 check "dry run: nothing relabelled" eq "$(readied)" 0
 check "dry run: no requeue recorded" eq "$(rec o__app__1 '(.requeues // []) | length')" 0
 
+new_env
+export FAKE_CLAUDE_MODE=nores
+trusted_issue o/app 1 ready
+set_sha aaaa
+fail_run
+printf '%s' mallory >"$FAKE/gh/login"
+set_sha bbbb
+tick
+check "dispatcher login outside label_actors: not requeued" eq "$(readied)" 0
+check "dispatcher login outside label_actors: still needs-human" has "$(labels_of o/app 1)" needs-human
+check "dispatcher login outside label_actors: no requeue recorded" eq "$(rec o__app__1 '(.requeues // []) | length')" 0
+check "dispatcher login outside label_actors: the tick exits 1" eq "$RC" 1
+check "dispatcher login outside label_actors: the log names the login" has "$ERR" 'mallory'
+check "dispatcher login outside label_actors: the log says why" has "$ERR" 'not in label_actors'
+printf '%s' bob >"$FAKE/gh/login"
+tick
+check "dispatcher login matching label_actors case-insensitively: requeued" eq "$(readied)" 1
+
 wrap_gh_failures
 new_env
 export FAKE_CLAUDE_MODE=nores

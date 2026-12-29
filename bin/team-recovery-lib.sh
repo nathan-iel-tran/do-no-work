@@ -94,6 +94,16 @@ recovery_person_spoke() {
       and ((.body // "") | startswith("Team dispatcher: run ") | not))] | length > 0' <<<"$GH_OUT" >/dev/null
 }
 
+recovery_dispatcher_trusted() {
+  local actors
+  if [ -z "${RECOVERY_LOGIN:-}" ]; then
+    gh_run api user || { err "cannot read the dispatcher's gh login: $GH_ERR"; return 1; }
+    RECOVERY_LOGIN="$(jq -er '.login | select(type == "string" and length > 0)' <<<"$GH_OUT")" || { err "the gh login answer has no login"; return 1; }
+  fi
+  actors="$(team_cfg '.label_actors | map(ascii_downcase) | tojson')" || return 1
+  jq -ne --arg l "$RECOVERY_LOGIN" --argjson a "$actors" '$a | index($l | ascii_downcase) != null' >/dev/null
+}
+
 recovery_requeue_one() {
   local repo="$1" n="$2" ended="$3" cur="$4" key rc=0
   repo_gate "$repo" || return 0
@@ -108,6 +118,10 @@ recovery_requeue_one() {
     1) ;;
     *) return 0 ;;
   esac
+  recovery_dispatcher_trusted || {
+    err "$repo#$n: not requeued, the dispatcher's gh login \"$(clean "$RECOVERY_LOGIN" 60)\" is not in label_actors, so the claim would reject its ready label"
+    return 1
+  }
   key="$(team_key "$repo" "$n")" || return 0
   check_stored_text "$repo" "$n" "$key" requeue || return 0
   if [ -n "$STORED_REASON" ]; then
@@ -133,7 +147,7 @@ recovery_requeue_pass() {
   [ -n "$cur" ] || return 0
   recovery_requeue_list "$cur" >"$SCRATCH/requeue.tsv" || { err "cannot list the failed runs"; return 0; }
   while IFS=$'\t' read -r repo n ended; do
-    recovery_requeue_one "$repo" "$n" "$ended" "$cur"
+    recovery_requeue_one "$repo" "$n" "$ended" "$cur" || continue
   done <"$SCRATCH/requeue.tsv"
 }
 

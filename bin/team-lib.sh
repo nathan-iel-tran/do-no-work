@@ -2443,7 +2443,7 @@ _team_mechanic_build_ok() {
   _team_mechanic_fail "$canon is outside the mechanic's build scope: claude/agents/$role.md, examples/team/roles/$role.json, openspec/changes/feat-$role-role/, and new files under tests/ and docs/"
 }
 
-_TEAM_MECHANIC_PROTECTED_FILES="claude/agents/mechanic.md bin/team-mechanic bin/team-lib.sh bin/team-authority.sh"
+_TEAM_MECHANIC_PROTECTED_FILES="claude/agents/mechanic.md bin/team-mechanic bin/team-lib.sh bin/team-authority.sh bin/team-recovery-lib.sh"
 
 team_mechanic_protected() {
   local rel="$1" file
