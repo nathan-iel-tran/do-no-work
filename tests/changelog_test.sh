@@ -40,6 +40,33 @@ echo "dup" > changelog.d/feat-2.md
 check "check flags ID already in CHANGELOG" '! out=$("$CL" check 2>&1) && echo "$out" | grep -q feat-2'
 rm_frag changelog.d/feat-2.md
 
+echo "-- check problem lines"
+P="$TMP/pin"
+mkdir -p "$P/changelog.d"
+printf '# Changelog\n\n## Unreleased\n- docs-5: released\n- fix-4: released\n' > "$P/CHANGELOG.md"
+echo readme > "$P/changelog.d/README.md"
+echo x > "$P/changelog.d/oops.md"
+: > "$P/changelog.d/feat-1.md"
+printf 'one\ntwo\n' > "$P/changelog.d/fix-2.md"
+printf 'one' > "$P/changelog.d/fix-3.md"
+printf 'one\n\n' > "$P/changelog.d/fix-4.md"
+printf 'one\ntwo\n' > "$P/changelog.d/docs-5.md"
+echo ok > "$P/changelog.d/docs-6.md"
+pin_expected="changelog.d/docs-5.md: must be exactly one non-empty line
+changelog.d/docs-5.md: docs-5 already in CHANGELOG.md
+changelog.d/feat-1.md: must be exactly one non-empty line
+changelog.d/fix-2.md: must be exactly one non-empty line
+changelog.d/fix-4.md: must be exactly one non-empty line
+changelog.d/fix-4.md: fix-4 already in CHANGELOG.md
+changelog.d/oops.md: bad filename"
+export pin_expected
+pin_out="$(cd "$P" && "$CL" check 2>&1 >/dev/null || true)"
+export pin_out
+check "check lists every problem in order" '[ "$pin_out" = "$pin_expected" ]'
+check "check with problems exits 1 and prints nothing on stdout" '! (cd "$P" && "$CL" check >"$TMP/pin.out" 2>/dev/null) && [ ! -s "$TMP/pin.out" ]'
+check "unterminated single line is accepted" '! echo "$pin_out" | grep -q fix-3'
+check "check ignores README.md" '! echo "$pin_out" | grep -q README'
+
 echo "-- compile"
 echo "nine" > changelog.d/fix-9.md
 echo "ten" > changelog.d/feat-10.md

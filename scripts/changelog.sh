@@ -24,7 +24,7 @@ fragments() {
   local f
   for f in changelog.d/*.md; do
     [ -e "$f" ] || continue
-    [ "$(basename "$f")" = README.md ] && continue
+    [ "${f##*/}" = README.md ] && continue
     echo "$f"
   done
 }
@@ -67,14 +67,26 @@ cmd_next() {
 }
 
 fragment_problems() {
-  local f="$1" base id lines
-  base="$(basename "$f")"
-  if ! [[ "$base" =~ $NAME_RE ]]; then echo "$f: bad filename"; return; fi
-  id="${base%.md}"
-  lines="$(grep -c . "$f" || true)"
-  [ "$lines" -eq 1 ] && [ "$(wc -l < "$f")" -le 1 ] || echo "$f: must be exactly one non-empty line"
-  if grep -qE "^- $id:" CHANGELOG.md 2>/dev/null; then echo "$f: $id already in CHANGELOG.md"; fi
-  return 0
+  local f base id line nonempty=0 newlines=0 released
+  released="$(grep -oE '^- (feat|fix|docs|chore)-[0-9]+:' CHANGELOG.md 2>/dev/null || true)"
+  released=$'\n'"$released"$'\n'
+  while IFS= read -r f; do
+    base="${f##*/}"
+    if ! [[ "$base" =~ $NAME_RE ]]; then printf '%s: bad filename\n' "$f"; continue; fi
+    id="${base%.md}"
+    nonempty=0 newlines=0
+    while :; do
+      if IFS= read -r line; then
+        newlines=$((newlines + 1))
+        if [ -n "$line" ]; then nonempty=$((nonempty + 1)); fi
+      else
+        if [ -n "$line" ]; then nonempty=$((nonempty + 1)); fi
+        break
+      fi
+    done < "$f"
+    if [ "$nonempty" -ne 1 ] || [ "$newlines" -gt 1 ]; then printf '%s: must be exactly one non-empty line\n' "$f"; fi
+    case "$released" in *$'\n'"- $id:"$'\n'*) printf '%s: %s already in CHANGELOG.md\n' "$f" "$id" ;; esac
+  done < <(fragments)
 }
 
 duplicate_problems() {
@@ -82,12 +94,10 @@ duplicate_problems() {
 }
 
 cmd_check() {
-  local f problems=""
-  while IFS= read -r f; do
-    problems+="$(fragment_problems "$f")"$'\n'
-  done < <(fragments)
-  problems+="$(duplicate_problems)"
-  problems="$(printf '%s\n' "$problems" | grep . || true)"
+  local problems dups
+  problems="$(fragment_problems)"
+  dups="$(duplicate_problems)"
+  if [ -n "$dups" ]; then problems+="${problems:+$'\n'}$dups"; fi
   if [ -n "$problems" ]; then
     printf '%s\n' "$problems" >&2
     return 1
@@ -96,13 +106,18 @@ cmd_check() {
 }
 
 sorted_lines() {
-  local f base id type n order
+  local f base type n order text line
   while IFS= read -r f; do
-    base="$(basename "$f" .md)"
+    base="${f##*/}"
+    base="${base%.md}"
     type="${base%-*}"
     n="${base##*-}"
     case "$type" in feat) order=1 ;; fix) order=2 ;; docs) order=3 ;; *) order=4 ;; esac
-    printf '%s %s - %s: %s\n' "$order" "$n" "$base" "$(awk 'length { print; exit }' "$f")"
+    text=""
+    while IFS= read -r line || [ -n "$line" ]; do
+      if [ -n "$line" ]; then text="$line"; break; fi
+    done < "$f"
+    printf '%s %s - %s: %s\n' "$order" "$n" "$base" "$text"
   done < <(fragments) | sort -k1,1n -k2,2n | sed -E 's/^[0-9]+ [0-9]+ - /- /'
   return 0
 }
