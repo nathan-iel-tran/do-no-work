@@ -2,6 +2,7 @@
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 STATUS="$REPO/bin/team-status"
+. "$REPO/tests/stub_lib.sh"
 pass=0
 fail=0
 
@@ -45,12 +46,11 @@ FAKES="$TMP/fakes"
 export FAKE_INVOKED="$TMP/invoked"
 mkdir -p "$FAKES"
 for tool in gh claude; do
-  cat >"$FAKES/$tool" <<'FAKE'
+  stub_install "$FAKES" "$tool" <<'FAKE'
 #!/bin/bash
 echo "${0##*/} $*" >>"$FAKE_INVOKED"
 exit 99
 FAKE
-  chmod +x "$FAKES/$tool"
 done
 export PATH="$FAKES:$PATH"
 
@@ -72,19 +72,19 @@ line_of() { printf '%s\n' "$OUT" | grep -F -- "$1" | head -n 1; }
 order_of() { printf '%s\n' "$OUT" | grep -E '^(running|question|answered|handoff|blocked|failed|pr) ' | awk '{print $1}' | paste -sd' ' -; }
 
 echo "-- missing state dir"
-run "$STATUS"
+run bash "$STATUS"
 check "missing state dir exits 2" eq "$RC" 2
 check "missing state dir names the path" has "$ERR" "$TEAM_STATE_DIR"
 check "missing state dir creates nothing" test ! -e "$TEAM_STATE_DIR"
-run "$STATUS" --json
+run bash "$STATUS" --json
 check "missing state dir exits 2 with --json" eq "$RC" 2
 
 echo "-- state dir with no runs"
 mkdir -p "$TEAM_STATE_DIR"
-run "$STATUS"
+run bash "$STATUS"
 check "empty state exits 0" eq "$RC" 0
 check "empty state says no runs" has "$OUT" "no runs"
-run "$STATUS" --json
+run bash "$STATUS" --json
 check "empty state --json is an empty array" eq "$OUT" "[]"
 
 echo "-- fixtures"
@@ -123,7 +123,7 @@ snapshot() { (cd "$TEAM_STATE_DIR" && find . | sort && find . -type f | sort | x
 BEFORE="$(snapshot)"
 
 echo "-- ordering and defaults"
-run "$STATUS"
+run bash "$STATUS"
 check "mixed state exits 0" eq "$RC" 0
 check "groups in order: running, handoff, blocked, failed, then pr" \
   eq "$(order_of)" "running running handoff blocked failed pr pr pr pr pr pr pr pr pr pr"
@@ -152,12 +152,12 @@ check "last librarian night is listed with its fields" \
 check "older librarian night is not listed" lacks "$OUT" "2026-12-14"
 
 echo "-- --all"
-run "$STATUS" --all
+run bash "$STATUS" --all
 check "--all lists every pr run" eq "$(printf '%s\n' "$OUT" | grep -c '^pr ')" 12
 check "--all keeps the order" eq "$(order_of)" "running running handoff blocked failed pr pr pr pr pr pr pr pr pr pr pr pr"
 
 echo "-- --json"
-run "$STATUS" --json
+run bash "$STATUS" --json
 check "--json exits 0" eq "$RC" 0
 check "--json is an array of 15 records" jqt 'type == "array" and length == 15' <<<"$OUT"
 check "--json records have a boolean alive" jqt 'all(.[]; .alive | type == "boolean")' <<<"$OUT"
@@ -167,7 +167,7 @@ check "--json keeps record fields" jqt '.[] | select(.issue == 16) | .reason == 
 check "--json uses the same order" \
   eq "$(jq -r '[.[].status] | join(" ")' <<<"$OUT")" "running running handoff blocked failed pr pr pr pr pr pr pr pr pr pr"
 check "--json leaks no internal fields" jqt 'all(.[]; keys | all(.[]; startswith("_") | not))' <<<"$OUT"
-run "$STATUS" --json --all
+run bash "$STATUS" --json --all
 check "--json --all lists every record" jqt 'length == 17' <<<"$OUT"
 
 echo "-- read only and zero tokens"
@@ -177,45 +177,45 @@ check "works without any team config" test ! -e "$TEAM_CONFIG_DIR"
 
 echo "-- terminal escapes in records and logs"
 rec o__e__1 "$(jq -nc --arg s "$(ago 100)" --arg e "$(ago 50)" '{repo:"o/e",issue:1,status:"failed",runs:1,started:$s,ended:$e,pr:"",reason:"bad \u001b[31mred\u001b[0m\ttab",worktree:"/w/e"}')"
-run "$STATUS"
+run bash "$STATUS"
 check "control characters in a reason are flattened" matches "$(line_of 'o/e#1')" '^failed +o/e#1 +runs=1 +[0-9]+s +bad .\[31mred.\[0m tab$'
 check "no escape byte reaches the terminal" eq "$(printf '%s' "$OUT" | tr -cd '\033' | wc -c | tr -d ' ')" 0
 printf 'x\033[2Jy\n' >"$RUNS/o__r__13.log"
-run "$STATUS"
+run bash "$STATUS"
 check "control characters in a log line are flattened" eq "$(printf '%s' "$OUT" | tr -cd '\033' | wc -c | tr -d ' ')" 0
 {
   printf 'z%.0s' $(seq 1 400)
   printf '\n'
 } >"$RUNS/o__r__13.log"
-run "$STATUS"
+run bash "$STATUS"
 check "a long log line is clipped" matches "$(line_of 'o/r#13')" '^running +o/r#13 +role=design runs=1 +[0-9]+m +\(pid gone\) z{1,150}$'
 
 echo "-- unreadable record"
 printf '{"repo": ' >"$RUNS/o__bad__1.json"
-run "$STATUS"
+run bash "$STATUS"
 check "corrupt record exits 1" eq "$RC" 1
 check "corrupt record is named" has "$ERR" "o__bad__1.json"
 check "other records are still listed" has "$OUT" "o/r#12"
-run "$STATUS" --json
+run bash "$STATUS" --json
 check "corrupt record exits 1 with --json" eq "$RC" 1
 check "--json still prints the good records" jqt 'type == "array" and length > 10' <<<"$OUT"
 printf '%s\n' '[1]' >"$RUNS/o__bad__1.json"
-run "$STATUS"
+run bash "$STATUS"
 check "a non-object record exits 1" eq "$RC" 1
 rm -f "$RUNS/o__bad__1.json"
 
 echo "-- state directory resolution"
 mkdir -p "$HOME/.local/state/do-no-work/team/runs"
 printf '%s\n' '{"repo":"o/h","issue":1,"status":"handoff","runs":1}' >"$HOME/.local/state/do-no-work/team/runs/o__h__1.json"
-OUT="$(env -u TEAM_STATE_DIR "$STATUS")"
+OUT="$(env -u TEAM_STATE_DIR bash "$STATUS")"
 check "falls back to the default state path under HOME" has "$OUT" "o/h#1"
 mkdir -p "$TMP/xdg-state/do-no-work/team/runs"
 printf '%s\n' '{"repo":"o/x","issue":2,"status":"blocked","runs":1,"reason":"r"}' >"$TMP/xdg-state/do-no-work/team/runs/o__x__2.json"
-OUT="$(env -u TEAM_STATE_DIR XDG_STATE_HOME="$TMP/xdg-state" "$STATUS")"
+OUT="$(env -u TEAM_STATE_DIR XDG_STATE_HOME="$TMP/xdg-state" bash "$STATUS")"
 check "honours XDG_STATE_HOME" has "$OUT" "o/x#2"
 check "XDG_STATE_HOME wins over the HOME default" lacks "$OUT" "o/h#1"
 rec o__n__1 '{"repo":"o/n","issue":1,"status":"handoff","runs":1}'
-run "$STATUS"
+run bash "$STATUS"
 check "records without timestamps show an unknown age" matches "$(line_of 'o/n#1')" '^handoff +o/n#1 +runs=1 +\?$'
 
 echo "-- questions"
@@ -229,7 +229,7 @@ rec o__q__3 "$(jq -nc --arg s "$(ago 60)" '{repo:"o/q",issue:3,status:"running",
 rec o__q__4 "$(jq -nc --arg s "$(ago 5000)" --arg e "$(ago 4000)" '{repo:"o/q",issue:4,status:"pr",runs:3,questions:1,started:$s,ended:$e,pr:"https://github.com/o/q/pull/4",reason:"",worktree:"/w/q4"}')"
 rec o__q__5 "$(jq -nc --arg s "$(ago 7000)" --arg e "$(ago 6000)" '{repo:"o/q",issue:5,status:"failed",runs:1,started:$s,ended:$e,pr:"",reason:"timeout",worktree:"/w/q5"}')"
 rec o__q__6 "$(jq -nc --arg s "$(ago 200)" --arg e "$(ago 100)" '{repo:"o/q",issue:6,status:"question",runs:1,questions:1,question:"bad \u001b[2Jclear",started:$s,ended:$e,pr:"",reason:"",worktree:"/w/q6"}')"
-run "$STATUS"
+run bash "$STATUS"
 check "questions: exits 0" eq "$RC" 0
 check "questions: running, then question, handoff, failed, pr" eq "$(order_of)" "running question question handoff failed pr"
 check "questions: the newest question first" matches "$(printf '%s\n' "$OUT" | grep -E '^question ' | head -n 1)" 'o/q#6 '
@@ -241,14 +241,14 @@ check "questions: a run that never asked has no marker" matches "$(line_of 'o/q#
 check "questions: escape bytes in a question are flattened" eq "$(printf '%s' "$OUT" | tr -cd '\033' | wc -c | tr -d ' ')" 0
 check "questions: summary counts open and asked" matches "$OUT" '^questions +2 open, 5 asked$'
 check "questions: summary sits before the librarian line" eq "$(printf '%s\n' "$OUT" | grep -nE '^(questions|librarian) ' | cut -d: -f2 | cut -d' ' -f1 | paste -sd' ' -)" "questions librarian"
-run "$STATUS" --json
+run bash "$STATUS" --json
 check "questions: --json carries the fields" jqt '.[] | select(.issue == 1) | .questions == 2 and .question == "Keep the old column order?" and .status == "question"' <<<"$OUT"
 check "questions: --json stays one array" jqt 'type == "array" and length == 6' <<<"$OUT"
 check "questions: --json has no summary line" eq "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" 1
 check "questions: gh and claude were never invoked" test ! -e "$FAKE_INVOKED"
 rm -f "$RUNS"/*.json
 rec o__q__7 "$(jq -nc --arg s "$(ago 100)" --arg e "$(ago 50)" '{repo:"o/q",issue:7,status:"failed",runs:1,questions:2,started:$s,ended:$e,pr:"",reason:"question cap reached",worktree:"/w/q7"}')"
-run "$STATUS"
+run bash "$STATUS"
 check "questions: asked rounds on a closed-out run still count" matches "$OUT" '^questions +0 open, 2 asked$'
 export TEAM_STATE_DIR="$SAVED_STATE"
 RUNS="$TEAM_STATE_DIR/runs"
@@ -263,7 +263,7 @@ rec o__c__2 "$(jq -nc --arg s "$(ago 9000)" --arg e "$(ago 8000)" --arg a "$(ago
 rec o__c__3 "$(jq -nc --arg s "$(ago 500)" --arg e "$(ago 200)" --arg a "$(ago 250)" '{repo:"o/c",issue:3,status:"question",runs:2,questions:1,question:"Which provider?",started:$s,ended:$e,pr:"",reason:"",worktree:"/w/c3",chief_log:[{at:$a,outcome:"escalated",reason:"Client decision."}]}')"
 rec o__c__4 "$(jq -nc --arg s "$(ago 100)" --arg e "$(ago 50)" '{repo:"o/c",issue:4,status:"handoff",runs:1,started:$s,ended:$e,pr:"",reason:"",worktree:"/w/c4"}')"
 rec o__c__5 "$(jq -nc --arg s "$(ago 800)" --arg e "$(ago 700)" --arg a "$(ago 600)" '{repo:"o/c",issue:5,status:"pr",runs:2,questions:1,started:$s,ended:$e,pr:"https://github.com/o/c/pull/5",reason:"",worktree:"/w/c5",chief_log:[{at:$a,outcome:"answered",comment:5005}]}')"
-run "$STATUS"
+run bash "$STATUS"
 check "chief: exits 0" eq "$RC" 0
 check "chief: question, then answered, then handoff, then pr" eq "$(printf '%s\n' "$OUT" | grep -E '^(question|answered|handoff|pr) ' | awk '{print $1}' | paste -sd' ' -)" "question answered handoff pr pr"
 check "chief: an answered run shows its question text" matches "$(line_of 'o/c#1')" '^answered +o/c#1 +runs=1 questions=2 answered=1 escalated=1 +5m +Keep the old column order\?$'
@@ -272,18 +272,18 @@ check "chief: a pr run keeps the counts" matches "$(line_of 'o/c#5')" '^pr +o/c#
 check "chief: a run with no chief entries has no marker" matches "$(line_of 'o/c#4')" '^handoff +o/c#4 +runs=1 +[0-9]+[sm]$'
 check "chief: the seven day line counts recent entries only" matches "$OUT" '^chief +2 answered, 2 escalated in the last 7 days$'
 check "chief: the line sits between questions and librarian" eq "$(printf '%s\n' "$OUT" | grep -nE '^(questions|chief|librarian) ' | cut -d: -f2 | cut -d' ' -f1 | paste -sd' ' -)" "questions chief librarian"
-run "$STATUS" --json
+run bash "$STATUS" --json
 check "chief: --json carries chief_log" jqt '.[] | select(.issue == 1) | (.chief_log | length) == 2 and .chief_log[0].outcome == "answered" and .chief_log[0].comment == 5001 and .status == "answered"' <<<"$OUT"
 check "chief: --json stays one array" jqt 'type == "array" and length == 5' <<<"$OUT"
 check "chief: gh and claude were never invoked" test ! -e "$FAKE_INVOKED"
 rm -f "$RUNS"/*.json
 rec o__c__6 "$(jq -nc --arg s "$(ago 100)" --arg e "$(ago 50)" '{repo:"o/c",issue:6,status:"pr",runs:1,questions:1,started:$s,ended:$e,pr:"https://github.com/o/c/pull/6",reason:"",worktree:"/w/c6"}')"
-run "$STATUS"
+run bash "$STATUS"
 check "chief: no chief line without entries" lacks "$OUT" "chief "
 check "chief: no answered marker without entries" lacks "$OUT" "answered="
 rm -f "$RUNS"/*.json
 rec o__c__7 "$(jq -nc --arg s "$(ago 900000)" --arg e "$(ago 800000)" --arg a "$(ago 800000)" '{repo:"o/c",issue:7,status:"pr",runs:1,questions:1,started:$s,ended:$e,pr:"https://github.com/o/c/pull/7",reason:"",worktree:"/w/c7",chief_log:[{at:$a,outcome:"answered",comment:5007}]}')"
-run "$STATUS"
+run bash "$STATUS"
 check "chief: only old entries still print the line with zero counts" matches "$OUT" '^chief +0 answered, 0 escalated in the last 7 days$'
 export TEAM_STATE_DIR="$SAVED_STATE"
 RUNS="$TEAM_STATE_DIR/runs"
@@ -293,7 +293,7 @@ SAVED_STATE="$TEAM_STATE_DIR"
 export TEAM_STATE_DIR="$TMP/mstate"
 RUNS="$TEAM_STATE_DIR/runs"
 mkdir -p "$RUNS"
-run "$STATUS"
+run bash "$STATUS"
 check "miner: no directory exits 0" eq "$RC" 0
 check "miner: no record says none yet" matches "$OUT" '^miner +none yet$'
 check "miner: the line follows the librarian line" eq "$(printf '%s\n' "$OUT" | grep -E '^(librarian|miner) ' | awk '{print $1}' | paste -sd' ' -)" "librarian miner"
@@ -302,28 +302,28 @@ printf '%s\n' '{}' >"$TEAM_STATE_DIR/miner/ledger.json"
 printf '%s\n' '{"date":"2026-12-29","status":"done"}' >"$TEAM_STATE_DIR/miner/last-good.json"
 printf '%s\n' '{"text":"x"}' >"$TEAM_STATE_DIR/miner/candidates.ndjson"
 printf 'log\n' >"$TEAM_STATE_DIR/miner/2026-12-30.log"
-run "$STATUS"
+run bash "$STATUS"
 check "miner: helper files and logs are not runs" matches "$OUT" '^miner +none yet$'
 printf '%s\n' '{"date":"2026-12-20","status":"done","window_days":7,"candidates":40,"classes":2,"filed":1,"commented":0,"dropped":1,"withheld":0,"summary":"old","finished":"2026-12-20T03:31:00Z","rates":{}}' >"$TEAM_STATE_DIR/miner/2026-12-20.json"
 printf '%s\n' '{"date":"2026-12-27","status":"done","window_days":7,"candidates":153,"classes":4,"filed":3,"commented":1,"dropped":0,"withheld":2,"summary":"filed 3","finished":"2026-12-27T03:44:00Z","rates":{}}' >"$TEAM_STATE_DIR/miner/2026-12-27.json"
-run "$STATUS"
+run bash "$STATUS"
 check "miner: the newest record is listed with its counts" \
   matches "$OUT" '^miner +2026-12-27 +done +candidates=153 classes=4 filed=3 commented=1 dropped=0 withheld=2$'
 check "miner: an older record is not listed" lacks "$OUT" "2026-12-20"
 check "miner: a done record does not repeat its summary" lacks "$OUT" "filed 3"
 check "miner: exits 0 with a good record" eq "$RC" 0
 printf '%s\n' '{"date":"2026-12-28","status":"failed","summary":"gh search failed:\u001b[2J HTTP 502","candidates":0,"classes":0,"filed":0,"commented":0,"dropped":0,"withheld":0}' >"$TEAM_STATE_DIR/miner/2026-12-28.json"
-run "$STATUS"
+run bash "$STATUS"
 check "miner: a failed run shows its status and summary" matches "$OUT" '^miner +2026-12-28 +failed +candidates=0 classes=0 filed=0 commented=0 dropped=0 withheld=0 +gh search failed:.* HTTP 502$'
 check "miner: escape bytes in a summary are flattened" eq "$(printf '%s' "$OUT" | tr -cd '\033' | wc -c | tr -d ' ')" 0
 check "miner: a failed run still exits 0" eq "$RC" 0
 printf '%s\n' '{"date":"2026-12-28","status":"failed"}' >"$TEAM_STATE_DIR/miner/2026-12-28.json"
-run "$STATUS"
+run bash "$STATUS"
 check "miner: a record with no counts shows zeros" matches "$OUT" '^miner +2026-12-28 +failed +candidates=0 classes=0 filed=0 commented=0 dropped=0 withheld=0'
-run "$STATUS" --json
+run bash "$STATUS" --json
 check "miner: --json prints no miner line" eq "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" 1
 printf '%s\n' '[1,2]' >"$TEAM_STATE_DIR/miner/2026-12-29.json"
-run "$STATUS"
+run bash "$STATUS"
 check "miner: an unreadable record exits 1" eq "$RC" 1
 check "miner: an unreadable record is named on stderr" has "$ERR" "2026-12-29.json"
 check "miner: the rest of the report still prints" matches "$OUT" '^librarian +none yet$'
@@ -332,15 +332,15 @@ export TEAM_STATE_DIR="$SAVED_STATE"
 RUNS="$TEAM_STATE_DIR/runs"
 
 echo "-- arguments"
-run "$STATUS" --help
+run bash "$STATUS" --help
 check "--help exits 0" eq "$RC" 0
 check "--help prints usage" has "$OUT" "Usage: team-status"
-run "$STATUS" -h
+run bash "$STATUS" -h
 check "-h exits 0" eq "$RC" 0
-run "$STATUS" --bogus
+run bash "$STATUS" --bogus
 check "unknown flag exits 2" eq "$RC" 2
 check "unknown flag is named" has "$ERR" "--bogus"
-run "$STATUS" extra
+run bash "$STATUS" extra
 check "positional argument exits 2" eq "$RC" 2
 
 echo

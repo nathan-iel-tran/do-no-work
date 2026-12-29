@@ -3,7 +3,7 @@
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$REPO/bin/team-security"
-. "$REPO/tests/exec_cache_lib.sh"
+. "$REPO/tests/stub_lib.sh"
 REAL_GIT="$(command -v git)"
 pass=0
 fail=0
@@ -52,8 +52,10 @@ for t in bash env jq git awk sed grep cat head tail tr sort cut paste mktemp rm 
   case "$p" in /*) ln -sf "$p" "$TMP/tools/$t" ;; esac
 done
 REAL_MKFIFO="$(command -v mkfifo)"
+stub_build_shim "$TMP/shim"
+export STUB_SHIM_BIN="$TMP/shim"
 export PATH="$TMP/bin:$TMP/tools"
-cat >"$TMP/bin/tar" <<TAREOF
+stub_install "$TMP/bin" tar <<TAREOF
 #!/bin/bash
 prev=""
 for a in "\$@"; do
@@ -62,18 +64,19 @@ for a in "\$@"; do
 done
 exec "$TMP/tools/tar" "\$@"
 TAREOF
-chmod +x "$TMP/bin/tar"
-cat >"$TMP/bin/nohup" <<'NOHUPEOF'
+stub_install "$TMP/bin" nohup <<'NOHUPEOF'
 #!/bin/bash
 echo "nohup: can't detach from console: Inappropriate ioctl for device" >&2
 exit 1
 NOHUPEOF
-chmod +x "$TMP/bin/nohup"
 mkdir -p "$TMP/failperl"
-printf '#!/bin/bash\ncase "$*" in *setsid*) echo "setsid: Operation not permitted" >&2; exit 1 ;; esac\nexec "%s" "$@"\n' "$(command -v perl)" >"$TMP/failperl/perl"
-chmod +x "$TMP/failperl/perl"
+stub_install "$TMP/failperl" perl <<PERLEOF
+#!/bin/bash
+case "\$*" in *setsid*) echo "setsid: Operation not permitted" >&2; exit 1 ;; esac
+exec "$(command -v perl)" "\$@"
+PERLEOF
 
-cat >"$TMP/bin/gh" <<'GHEOF'
+stub_install "$TMP/bin" gh <<'GHEOF'
 #!/bin/bash
 printf '%s\n' "$*" >>"$FAKE_DIR/gh.log"
 case "$1 ${2:-}" in
@@ -145,7 +148,7 @@ case "$1 ${2:-}" in
 esac
 GHEOF
 
-cat >"$TMP/bin/claude" <<'CLEOF'
+stub_install "$TMP/bin" claude <<'CLEOF'
 #!/bin/bash
 {
   printf -- '--call--\n'
@@ -224,8 +227,8 @@ elif [ -f "$f" ]; then
   jq -c --argjson keep "$keep" '.results |= map(select(.path as $p | $keep | index($p) != null))' "$f"
 else echo '{"results":[]}'; fi
 EOF
-chmod +x "$TMP"/scanners-* "$TMP/bin/gh" "$TMP/bin/claude"
-install_scanner() { fx_install "$TMP/scanners-$1" "$TMP/bin/$1"; }
+
+install_scanner() { stub_install "$TMP/bin" "$1" <"$TMP/scanners-$1"; }
 remove_scanner() { rm -f "$TMP/bin/$1"; }
 
 BASE_CFG='{"owners":["o"],"allow_repos":["o/*"],"deny_repos":["o/secret"],"engine_repo":"o/engine","label_actors":["o"]}'
@@ -283,7 +286,7 @@ cfg() { jq -c "$1" "$TEAM_CONFIG_DIR/config.json" >"$TMP/cfg.new" && mv "$TMP/cf
 RC=0 OUT="" ERR=""
 run_sec() {
   RC=0
-  OUT="$("$BIN" "$@" 2>"$TMP/err")" || RC=$?
+  OUT="$(bash "$BIN" "$@" 2>"$TMP/err")" || RC=$?
   ERR="$(cat "$TMP/err")"
 }
 
@@ -921,17 +924,17 @@ new_world
 set_reply o__app "$SQLI"
 remove_scanner osv-scanner
 run_sec
-STATUS="$("$REPO/bin/team-status" 2>&1)" || true
+STATUS="$(bash "$REPO/bin/team-status" 2>&1)" || true
 check "team-status shows the security run" has "$STATUS" "security  2026-12-16"
 check "team-status shows findings by severity" has "$STATUS" "critical=0 high=1 medium=0 low=0"
 check "team-status shows the missing scanners" has "$STATUS" "missing: osv-scanner semgrep"
 new_world
 run_sec
 run_sec o/web
-STATUS="$("$REPO/bin/team-status" 2>&1)" || true
+STATUS="$(bash "$REPO/bin/team-status" 2>&1)" || true
 check "team-status shows the fleet record, not the single-repo run" lacks "$STATUS" "only=o/web"
 new_world
-STATUS="$("$REPO/bin/team-status" 2>&1)" || true
+STATUS="$(bash "$REPO/bin/team-status" 2>&1)" || true
 check "team-status says none yet without a run" has "$STATUS" "security  none yet"
 
 echo "-- source"

@@ -303,7 +303,7 @@ new_world() {
 RC=0 OUT="" ERR=""
 run_miner() {
   RC=0
-  OUT="$("$BIN" "$@" 2>"$TMP/err")" || RC=$?
+  OUT="$(bash "$BIN" "$@" 2>"$TMP/err")" || RC=$?
   ERR="$(cat "$TMP/err")"
 }
 

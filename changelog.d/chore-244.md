@@ -1,0 +1,1 @@
+The team-security, team-librarian, team-miner, dnw-verify and team-status suites run their scripts through bash and install their fakes as compiled stubs, so a run no longer execs a `#!` script (the Mac Mini runner leaks wired kernel memory on each one).

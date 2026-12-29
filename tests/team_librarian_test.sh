@@ -228,7 +228,7 @@ add_standard_prs() {
 RC=0 OUT="" ERR=""
 run_lib() {
   RC=0
-  OUT="$("$BIN" "$@" 2>"$TMP/err")" || RC=$?
+  OUT="$(bash "$BIN" "$@" 2>"$TMP/err")" || RC=$?
   ERR="$(cat "$TMP/err")"
 }
 
@@ -638,8 +638,11 @@ echo "-- push rejected"
 new_world
 add_pr o/app 1 "Fix cache key" $'## Lessons\n- PUSH-LESSON\n'
 mkdir -p "$TMP/remote.git/hooks"
-printf '#!/bin/bash\necho "rejected by test" >&2\nexit 1\n' >"$TMP/remote.git/hooks/pre-receive"
-chmod +x "$TMP/remote.git/hooks/pre-receive"
+stub_install "$TMP/remote.git/hooks" pre-receive <<'EOF'
+#!/bin/bash
+echo "rejected by test" >&2
+exit 1
+EOF
 run_lib
 SHA7="$(cfg_head | cut -c1-7)"
 check "exit 1" eq "$RC" 1
@@ -877,8 +880,10 @@ run_lib
 wm_kept "dirty config repo"
 wm_world
 mkdir -p "$TMP/remote.git/hooks"
-printf '#!/bin/bash\nexit 1\n' >"$TMP/remote.git/hooks/pre-receive"
-chmod +x "$TMP/remote.git/hooks/pre-receive"
+stub_install "$TMP/remote.git/hooks" pre-receive <<'EOF'
+#!/bin/bash
+exit 1
+EOF
 run_lib
 wm_kept "push rejected"
 
