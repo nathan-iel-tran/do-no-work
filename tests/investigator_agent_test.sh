@@ -99,7 +99,13 @@ if [ -f "$CARD" ]; then
   check "builders: the brief does not restate the implementer card, the card wins" section_says "$CARD" 'Hand fixes to builders' "not restate the implementer card.s rules.*the card wins"
 
   check "collect: needs review gets a reviewer run by the investigator" section_says "$CARD" Collect 'needs review. gets a .reviewer. run by you on its diff file'
-  check "collect: never fixes a builder's PR, reports red as it stands" section_says "$CARD" Collect 'not fix a builder.s PR yourself.*red or blocked PR is reported as it stands'
+  check "collect: never fixes a builder's PR, reports red as it stands" section_says "$CARD" Collect 'not fix a builder.s PR yourself.*at most 3 fix runs per PR.*reported red as it stands'
+  check "collect: the watcher runs once for the batch in the foreground at 270 s under a 300000 Bash timeout" section_says "$CARD" Collect 'run .pr-wait-settled <owner/repo> <pr>\.\.\.. once for the whole batch in the foreground with .PR_WAIT_SETTLED_TIMEOUT=270. and the Bash .timeout. set to 300000'
+  check "collect: the watcher runs again while a line says pending" section_says "$CARD" Collect 'run it again while any line says .pending:.'
+  check "collect: exit 2 is not retried and reported as unwatched" section_says "$CARD" Collect 'exits 2.*do not run it again: report those PRs as unwatched with its stderr line'
+  check "collect: a red PR gets a fresh foreground implementer with PR, head, red checks and BLOCK count" section_says "$CARD" Collect 'red:. PR spawn a fresh foreground .implementer. on the same worktree with the PR, its head, the red check names and the PR.s BLOCK count so far'
+  check "collect: the investigator keeps the BLOCK count per PR and a fix run counts from it" section_says "$CARD" Collect 'Keep that count per PR.*each fix run adds the BLOCK verdicts its .Review. line shows.*a fix run counts from the number you give it'
+  check "collect: the fixed PRs are watched again" section_says "$CARD" Collect 'Re-run the watcher on the PRs that were fixed'
   check "collect: a PASS or findings go to a fresh foreground implementer on the same worktree" section_says "$CARD" Collect 'cannot message a finished builder.*PASS.*spawn a fresh foreground .implementer. on the same worktree.*reviewer.s agent ID.*findings verbatim'
   check "collect: a second needs review gets another reviewer and builder up to 3 rounds" section_says "$CARD" Collect 'hands back .needs review. again gets another reviewer and another fresh builder, up to 3 review rounds per PR'
   check "collect: a PASS at the cap still goes to a builder" section_says "$CARD" Collect 'cap limits findings only: a PASS at the cap still goes to a fresh builder to push'
@@ -144,7 +150,7 @@ printf 'Test User\ntest@example.com\n' | HOME="$installed_home" DOTFILES_SKIP_UP
 check "install: the card is installed" cmp -s "$CARD" "$installed_home/.claude/agents/investigator.md"
 check "install: install.sh places cards through the manifest and install.ps1 runs install.sh --copy" bash -c 'grep -q "install-manifest" "$1/install.sh" && grep -q "install.sh --copy" "$1/install.ps1"' _ "$REPO"
 
-SPEC="$REPO/openspec/changes/feat-172-investigator-card/specs/investigator-agent/spec.md"
+SPEC="$REPO/openspec/specs/investigator-agent/spec.md"
 check "spec: exists" test -f "$SPEC"
 check "spec: names the tool line" bash -c 'tr "\n" " " <"$1" | grep -qF "Agent(implementer, reviewer)"' _ "$SPEC"
 check "changelog fragment" test -f "$REPO/changelog.d/feat-172.md"

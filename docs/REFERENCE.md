@@ -70,7 +70,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`tighten`](skills.md#tighten) | Post-PR or single-file cleanup that fixes what it reviews |
 | [`wanderlog`](skills.md#wanderlog) | Wanderlog trip API CLI |
 | [`reviewer`](skills.md#reviewer) | Read-only review subagent, ends with a verdict |
-| [`implementer`](skills.md#implementer) | Implements one task in a worktree, has a reviewer pass the diff before its first push, waits for CI and hands back once; never labels or merges |
+| [`implementer`](skills.md#implementer) | Implements one task in a worktree, has a reviewer pass the diff before its first push, hands back at once with CI pending and never waits for CI; never labels or merges |
 | [`investigator`](skills.md#investigator) | Measures a lane or question, ranks what to fix, hands each fix to a foreground `implementer` batch and hands back once; never edits, labels or merges |
 | [`general-purpose`](skills.md#general-purpose) | Replaces the built-in of that name with one that drops MCP tools, skills and nested agents, so a catch-all spawn starts with a small context; remove the file to get the built-in back |
 | [`Explore`](skills.md#explore) | Replaces the built-in of that name with a read-only search agent on Haiku and no `CLAUDE.md`; remove the file to get the built-in back |
@@ -99,6 +99,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`dnw-apply`](scripts.md#dnw-apply) | Install merged main; alert on guard changes |
 | [`review-pass`](scripts.md#review-pass) | Post an independent reviewer PASS, naming the head and the reviewer id, as a head-bound commit status |
 | [`ci-wait`](scripts.md#ci-wait) | Block until a PR's checks finish |
+| [`pr-wait-settled`](scripts.md#pr-wait-settled) | Wait with no model until every check on the named PRs has settled; one line per PR |
 | [`pr-wait-merged`](scripts.md#pr-wait-merged) | Wait until a queued PR is merged, or report it dequeued |
 | [`pr-size`](scripts.md#pr-size) | Count a PR's changed lines against the 500-line code and 1000-line test limits |
 | [`pr-proof`](scripts.md#pr-proof) | Run a test command and print the PR Proof block from its real counts and the head SHA |
