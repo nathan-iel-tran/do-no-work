@@ -78,7 +78,11 @@ case "$path" in
   user) boom user; echo '{"login":"lander-bot"}' ;;
   graphql) boom graphql; cat "$D/mq.json" ;;
   */pulls/*/files*) boom files; cat "$D/files-$rk.json" ;;
-  */issues/*/events*) boom events; cat "$D/events-$rk.json" ;;
+  */issues/*/events*)
+    boom events
+    n=$(($(cat "$D/events.reads" 2>/dev/null || echo 0) + 1))
+    echo "$n" >"$D/events.reads"
+    if [ "$n" -ge 2 ] && [ -f "$D/events2-$rk.json" ]; then cat "$D/events2-$rk.json"; else cat "$D/events-$rk.json"; fi ;;
   */commits/*/statuses*) boom statuses; cat "$D/statuses-$rk.json" ;;
   */contents/.github/review-policy.json*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   repos/*/*) boom repo; cat "$D/repo-$rk.json" 2>/dev/null || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
@@ -186,6 +190,16 @@ echo '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"an-engin
 run
 check "REVIEWED applied by a person: no write" "[ \"\$(nwrites)\" = 0 ]"
 
+echo "-- the label re-added by someone else between land.sh and the freshness read"
+reset
+echo '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"an-engineer","type":"User"},"created_at":"2026-01-01T00:05:00Z"}]' >"$D/events2-o__app.json"
+run
+check "a fresh label by a non-CI actor on the second read: no write" "[ \"\$(nwrites)\" = 0 ]"
+reset
+printf '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"github-actions[bot]","type":"User"},"created_at":"2026-01-01T00:05:00Z"}]\n' >"$D/events2-o__app.json"
+run
+check "a login that only looks like the CI bot: no write" "[ \"\$(nwrites)\" = 0 ]"
+
 echo "-- a head that moves between the check and the merge is refused"
 reset
 echo "$OLD" >"$D/server-head"
@@ -277,6 +291,12 @@ echo '[]' >"$D/events-o__app.json"
 : >"$D/fail.statuses"
 run
 check "the status read fails: no merge, exit 1, reason logged" "[ \"\$(nwrites)\" = 0 ] && [ $RC -eq 1 ] && has 'o/app#7: cannot read the commit statuses'"
+reset
+pr_view o__app '[]'
+echo '[]' >"$D/events-o__app.json"
+echo 'not json' >"$D/statuses-o__app.json"
+run
+check "unparseable statuses: no merge, exit 1, reason logged" "[ \"\$(nwrites)\" = 0 ] && [ $RC -eq 1 ] && has 'cannot parse the commit statuses'"
 reset
 : >"$D/gh.fail"
 run

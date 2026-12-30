@@ -165,7 +165,7 @@ label_fresh() {
   [ "$(jq -r '.headRefOid // ""' <<<"$GH_OUT")" = "$sha" ] || { say "$repo#$n: skip: the head moved since the check"; return 1; }
   started="$(jq -r '[.statusCheckRollup[]? | (.startedAt // .createdAt // "") | select(. != "")] | min // ""' <<<"$GH_OUT")" || { err "$repo#$n: cannot read the check start times"; return 2; }
   ghq api --paginate "repos/$repo/issues/$n/events" || { err "$repo#$n: cannot read the label events: $GH_ERR"; return 2; }
-  label_at="$(jq -s -r '[.[][] | select((.event == "labeled" or .event == "unlabeled") and ((.label.name // "") | ascii_downcase) == "reviewed")] | last | select(.event == "labeled") | .created_at // ""' <<<"$GH_OUT")" || { err "$repo#$n: cannot parse the label events"; return 2; }
+  label_at="$(jq -s -r --arg bot "$CI_BOT" '[.[][] | select((.event == "labeled" or .event == "unlabeled") and ((.label.name // "") | ascii_downcase) == "reviewed")] | last | select(.event == "labeled" and .actor.login == $bot and .actor.type == "Bot") | .created_at // ""' <<<"$GH_OUT")" || { err "$repo#$n: cannot parse the label events"; return 2; }
   if [ -z "$started" ] || [ -z "$label_at" ] || [[ "$label_at" < "$started" ]]; then
     say "$repo#$n: not evidence: REVIEWED is not newer than the first check of the head"
     return 1
@@ -173,13 +173,15 @@ label_fresh() {
 }
 
 status_ok() {
-  local repo="$1" n="$2" sha="$3"
+  local repo="$1" n="$2" sha="$3" rc=0
   ghq api --paginate "repos/$repo/commits/$sha/statuses?per_page=100" || { err "$repo#$n: cannot read the commit statuses: $GH_ERR"; return 2; }
   jq -s -e --arg s12 "${sha:0:12}" --argjson creators "$CREATORS_JSON" '
     [.[][] | select(.context == "independent-review")] | sort_by(.id) | last
     | . != null and .state == "success" and .creator.type == "User"
       and ((.creator.login // "" | ascii_downcase) as $l | any($creators[]; . == $l))
-      and ((.description // "") | test("^independent reviewer PASS on " + $s12 + " by [A-Za-z0-9_-]{6,64}$"))' <<<"$GH_OUT" >/dev/null 2>&1
+      and ((.description // "") | test("^independent reviewer PASS on " + $s12 + " by [A-Za-z0-9_-]{6,64}$"))' <<<"$GH_OUT" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -lt 2 ] || { err "$repo#$n: cannot parse the commit statuses"; return 2; }
+  return "$rc"
 }
 
 execute() {
