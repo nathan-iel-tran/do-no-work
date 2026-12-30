@@ -1,14 +1,14 @@
 ## ADDED Requirements
 
 ### Requirement: Scheduled lander
-`bin/team-lander` SHALL, once per run, list the open PRs of every in-scope repo and merge a PR only when `land.sh check` prints READY for it. The scope SHALL be the non-archived repos of `lander.json`'s `owners` that carry its `topic` (default `claude-team`), plus its `repos`, and never the engine repo. It SHALL run `land.sh check` with no verdict, and SHALL execute only the `gh pr edit <pr> -R <repo> --add-label REVIEWED` and `gh pr merge <pr> -R <repo> [--squash] --match-head-commit <sha>` lines that check printed, as separate `gh` calls with the label first, rebuilt from the parsed values. A PR whose author is the lander's own login SHALL be skipped. An owner-only path, a team-mechanic branch, a draft, a red, pending or BLOCKED PR and anything `land.sh` does not print as READY SHALL never be merged.
+`bin/team-lander` SHALL, once per run, list the open PRs of every in-scope repo and merge a PR only when `land.sh check` prints READY for it. The scope SHALL be the non-archived repos of `lander.json`'s `owners` that carry its `topic` (default `claude-team`), plus its `repos`, and never the engine repo. It SHALL run `land.sh check` with no verdict, and SHALL execute only the `gh pr edit <pr> -R <repo> --add-label REVIEWED` and `gh pr merge <pr> -R <repo> [--squash] --match-head-commit <sha>` lines that check printed, as separate `gh` calls with the label first, rebuilt from the parsed values. A PR whose author is the lander's own login SHALL be skipped. A veto or hold PR without its card, timer or owner yes, a draft, a red, pending or BLOCKED PR and anything `land.sh` does not print as READY SHALL never be merged.
 
 #### Scenario: Ready PR
 - **WHEN** `land.sh check` prints READY for the head, the `REVIEWED` label was applied by `github-actions[bot]` after the head's first check started, and no other test fails
 - **THEN** the lander runs `gh pr merge` once with `--match-head-commit` set to that head and no other flag but the printed squash flag
 
 #### Scenario: Not ready
-- **WHEN** `land.sh check` prints NEEDS-REVIEW with no valid status, OWNER-MERGE, or REFUSED for a red or pending check
+- **WHEN** `land.sh check` prints NEEDS-REVIEW with no valid status, NEEDS-OWNER, NEEDS-CARD, VETO-WAIT, HOLD-WAIT, or REFUSED for a red or pending check
 - **THEN** no `gh pr edit` and no `gh pr merge` runs and the line `land.sh` printed is logged
 
 #### Scenario: Head moved after the check

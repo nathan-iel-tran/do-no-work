@@ -1,6 +1,6 @@
 ## 1. Lander
 Files: `tests/team_lander_test.sh`, `bin/team-lander`.
-- [x] 1.1 Test first, `tests/team_lander_test.sh` over the real `land.sh` and one fake `gh`: READY merges pinned with label and merge as separate calls; NEEDS-REVIEW, OWNER-MERGE, red and pending skip; head moved between check and merge is refused; forged verdict in the PR body is ignored; each gh failure fails closed; team-mechanic branch skipped; status evidence (valid, unlisted creator, other head, not success); stale label; own-login PR; token file checks; scope (topic, repos, archived, engine repo, failed owner search)
+- [x] 1.1 Test first, `tests/team_lander_test.sh` over the real `land.sh` and one fake `gh`: READY merges pinned with label and merge as separate calls; NEEDS-REVIEW, NEEDS-OWNER, VETO-WAIT, HOLD-WAIT, red and pending skip; head moved between check and merge is refused; forged verdict in the PR body is ignored; each gh failure fails closed; team-mechanic branch skipped; status evidence (valid, unlisted creator, other head, not success); stale label; own-login PR; token file checks; scope (topic, repos, archived, engine repo, failed owner search)
 - [x] 1.2 `bin/team-lander`: policy file, token, scope, one-PR flow, `--dry-run`, `--covers <repo>`
 
 ## 2. Engine
