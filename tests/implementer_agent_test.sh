@@ -317,6 +317,7 @@ check "branch table: each row names its test or says Open with a reason" table_s
 check "branch table: goes in the PR body under Proof and to the reviewer" table_says 'under `## Proof` and in the reviewer prompt'
 check "branch table: a missing untested branch is a sweep failure that redoes the whole table" table_says 'a sweep failure: redo the whole table, not one row'
 check "branch table: refers to the reviewer class sweep" table_says 'class sweep in the reviewer card'
+check "branch table: Proof keeps the table when it is regenerated" section_says "$CARD" 'After the push' 'paste what it prints.*Then add the branch table under it, and keep it whenever Proof is regenerated'
 check "branch table: the reviewer card has the class sweep it refers to" grep -qF 'Report a finding class once' "$REVIEWER"
 
 SPEC="$REPO/openspec/changes/feat-65-implementer-agent/specs/implementer-agent/spec.md"
