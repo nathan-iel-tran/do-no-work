@@ -62,6 +62,7 @@ case "$*" in
     r=$(repo_of "$*"); f="$FX/$(key "$r").fragbranch"
     if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
   *"contents/changelog.d?ref="*)
+    [ -z "${FAKE_FRAG_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
     r=$(repo_of "$*"); f="$FX/$(key "$r").frags"
     if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
   *"repos/o/gone "*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
@@ -84,7 +85,7 @@ caller() {
 reset() {
   find "$TMP/fx" -type f -delete
   : > "$GH_LOG"; : > "$GH_PRBODY"; : > "$GH_INPUT"
-  unset FAKE_SHA FAKE_WARN FAKE_LABELS_FAIL FAKE_ARCHIVED || true
+  unset FAKE_SHA FAKE_WARN FAKE_LABELS_FAIL FAKE_ARCHIVED FAKE_FRAG_FAIL || true
 }
 mutations() { grep -cE -- '-X |^pr create|^pr edit' "$GH_LOG" || true; }
 cl_content() { head -1 "$GH_INPUT" | jq -r .content | base64 -d; }
@@ -437,6 +438,12 @@ printf 'README.md\nchore-7.md\nfeat-3.md\n' > "$TMP/fx/o_a.fragbranch"
 printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[{"path":".github/workflows/review.yml"}]}]' > "$TMP/fx/prs.json"
 run --repos o/a
 check "branch without its fragment gets one" "grep -q -- '-X PUT repos/o/a/contents/changelog.d/chore-8.md' '$GH_LOG' && grep -q pr-updated '$TMP/out'"
+
+echo "-- changelog.d: listing failure"
+reset
+frag_repo
+FAKE_FRAG_FAIL=1 run --repos o/a
+check "a failed changelog.d listing fails the repo and writes nothing" "grep -q 'FAILED(read-fragments)' '$TMP/out' && [ \$(mutations) = 0 ] && [ $RC = 1 ]"
 
 echo "-- changelog.d: dry run"
 reset
