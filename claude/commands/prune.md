@@ -40,9 +40,25 @@ Verify Unreleased section is accurate. Flag anything misplaced but don't restruc
 ### 5. CLAUDE.md cleanup (each active repo in parallel)
 Quick pass: dead file references, stale gotchas, outdated secrets/versions. Make targeted edits only — don't restructure.
 
-### 6. Commit all changes
-- personal-kb: `git add -A && git commit -m "prune: YYYY-MM-DD rolling window + todo + notes" && git push`
-- Each repo: `git add PLAN.md CHANGELOG.md CLAUDE.md && git commit -m "chore: prune docs for context efficiency" && git push`
+### 6. Sweep dead worktrees
+For every repo under `~/Github` that has linked worktrees (`git -C <repo> worktree list --porcelain` lists more than the main entry), skip directories that are themselves linked worktrees, then run one plain Bash call per repo:
 
-### 7. Report
-Show line counts before/after for the major files and list what was changed.
+`safe-worktree-remove --sweep <repo>`
+
+It is allow-listed, so no permission prompt. It removes only worktrees whose branch head is in a merged PR and prunes worktree entries whose directory is gone; every other worktree is kept with a reason. Never use `rm`, `git worktree remove --force` or `git branch -D` directly. `--dry-run` is an option when asked, not the default.
+
+### 7. Commit all changes
+Run each command as its own Bash call, never chained.
+
+personal-kb (direct to main, plain non-force push):
+1. `git -C ~/Github/personal-kb add -A`
+2. `git -C ~/Github/personal-kb commit -m "prune: YYYY-MM-DD rolling window + todo + notes"`
+3. `git -C ~/Github/personal-kb push`
+
+Every other repo never gets a push to main. Make the edits in a worktree on a branch, then:
+1. `git -C <worktree> add PLAN.md CHANGELOG.md CLAUDE.md`
+2. `git -C <worktree> commit -m "chore: prune docs for context efficiency"`
+3. `git -C <worktree> push -u origin <branch>`, then open a pull request with `gh pr create`
+
+### 8. Report
+Show line counts before/after for the major files and list what was changed. For the worktree sweep, give the counts per repo (removed, kept, pruned) and the kept lines with their reasons.

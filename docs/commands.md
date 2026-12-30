@@ -20,7 +20,7 @@ Syncs logs, plans and handoff notes at the end of a session, then pushes persona
 
 - Updates the daily log, notes, todo, `PLAN.md` current state, CHANGELOG, repo CLAUDE.md and memory.
 - Writes a gitignored per-worktree `.claude/HANDOFF.md`: 25 lines, with the HEAD sha.
-- Commits and pushes personal-kb. Assumes `~/Github/personal-kb`.
+- Commits and pushes personal-kb, then runs `/prune`. Assumes `~/Github/personal-kb`.
 - `/log` after merging a PR adds the PR to today's daily-log and moves the todo to completed.
 - The repo template says PRs add a `changelog.d/` fragment instead of editing `CHANGELOG.md`. Adjust step 6 if you use fragments.
 
@@ -42,7 +42,8 @@ Shrinks the context loaded at startup.
 - Completed todos move to an archive.
 - One-line notes per project.
 - Done phases leave `PLAN.md`; stale references leave CLAUDE.md.
-- It commits and pushes. Edit the rules in the file.
+- Sweeps dead worktrees in every `~/Github` repo with `safe-worktree-remove --sweep`: only merged-PR worktrees go, the rest are kept with a reason.
+- It commits personal-kb straight to main; other repos get a branch and a PR. Edit the rules in the file.
 
 </details>
 
