@@ -1,0 +1,216 @@
+#!/bin/bash
+set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+Usage: pr-preflight [-C DIR] [--base REF]
+Runs the builder pre-push checks on the branch in DIR (default .) against REF (default origin/main):
+  openspec           over 50 code lines (pr-size's count), or any hook, workflow, agent or skill file, needs the diff to add or change a file of a change under openspec/changes/, or move one into its archive
+  openspec-validate  openspec validate <id> --strict for each change folder the diff touches
+  changelog          scripts/changelog.sh check passes and the diff adds a changelog.d/<type-N>.md fragment
+  exec               each new script under bin/ or scripts/ is mode 100755 in the index; each new bin/ command is named in README.md
+Prints one ok, FAIL or skip line per finding and a summary line. Exit 0 when nothing failed, 1 when a check failed, 2 for bad arguments.
+USAGE
+}
+
+die() {
+  echo "pr-preflight: $*" >&2
+  exit 2
+}
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DIR=.
+BASE=origin/main
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    -C)
+      [ $# -ge 2 ] || die "-C needs a directory"
+      DIR="$2"
+      shift 2
+      ;;
+    --base)
+      [ $# -ge 2 ] || die "--base needs a ref"
+      BASE="$2"
+      shift 2
+      ;;
+    *)
+      usage >&2
+      exit 2
+      ;;
+  esac
+done
+
+TOP="$(git -C "$DIR" rev-parse --show-toplevel 2>/dev/null)" || die "$DIR is not in a git repository"
+cd "$TOP"
+git rev-parse --verify -q "$BASE^{commit}" >/dev/null || die "cannot resolve base $BASE"
+git merge-base "$BASE" HEAD >/dev/null 2>&1 || die "no merge base between $BASE and HEAD"
+
+FAILS=0
+SKIPS=0
+
+ok() { printf '%-5s %s\n' ok "$*"; }
+skip() {
+  SKIPS=$((SKIPS + 1))
+  printf '%-5s %s\n' skip "$*"
+}
+bad() {
+  FAILS=$((FAILS + 1))
+  printf '%-5s %s\n' FAIL "$1"
+  [ -z "${2:-}" ] || printf '%s\n' "$2" | sed 's/^/      /'
+}
+
+list_diff() {
+  git -c core.quotepath=off diff --no-renames --name-only -z "$@" "$BASE...HEAD" | tr '\0' '\n'
+}
+
+behaviour_paths() {
+  local p
+  while IFS= read -r p; do
+    case "$p" in
+      claude/hooks/* | claude/agents/* | claude/skills/* | claude/rules.d/* | claude/settings.example.json | .github/workflows/*) echo "$p" ;;
+    esac
+  done
+}
+
+check_openspec() {
+  local touched="$1" behaviour="$2" lines size
+  if ! git cat-file -e HEAD:openspec/config.yaml 2>/dev/null; then
+    skip "openspec: not an OpenSpec repo (no openspec/config.yaml)"
+    skip "openspec-validate: not an OpenSpec repo (no openspec/config.yaml)"
+    return 0
+  fi
+  size="$("$HERE/pr-size" local "$BASE" 2>&1)" || true
+  lines="$(printf '%s\n' "$size" | sed -n 's/^pr-size: \([0-9][0-9]*\) changed lines,.*/\1/p')"
+  if [ -n "$touched" ]; then
+    ok "openspec: the diff adds or changes a file of an OpenSpec change, or archives one"
+  elif [ -z "$lines" ]; then
+    bad "openspec: cannot count code lines against $BASE with pr-size" "$size"
+  elif [ -n "$behaviour" ]; then
+    bad "openspec: no OpenSpec change for $lines code lines, and the diff changes hook, workflow, agent or skill files: $(printf '%s' "$behaviour" | tr '\n' ' ')"
+  elif [ "$lines" -gt 50 ]; then
+    bad "openspec: no OpenSpec change for $lines code lines (add or change openspec/changes/<id>/)"
+  else
+    ok "openspec: $lines code lines and no hook, workflow, agent or skill file, so no change folder needed"
+  fi
+  check_validate "$touched"
+}
+
+touched_changes() {
+  local p id
+  while IFS= read -r p; do
+    case "$p" in
+      openspec/changes/archive/*) ;;
+      openspec/changes/*/*)
+        id="${p#openspec/changes/}"
+        echo "${id%%/*}"
+        ;;
+    esac
+  done
+}
+
+archived_changes() {
+  local p
+  while IFS= read -r p; do
+    case "$p" in
+      openspec/changes/archive/*/*) echo archive ;;
+    esac
+  done
+}
+
+check_validate() {
+  local ids="" id out
+  for id in $1; do
+    [ "$id" != archive ] || continue
+    [ -d "openspec/changes/$id" ] || continue
+    ids="$ids $id"
+  done
+  if [ -z "$ids" ]; then
+    ok "openspec-validate: no change folder to validate"
+    return 0
+  fi
+  if ! command -v openspec >/dev/null 2>&1; then
+    skip "openspec-validate: openspec is not installed, so$ids not validated"
+    return 0
+  fi
+  for id in $ids; do
+    if out="$(openspec validate "$id" --strict 2>&1)"; then
+      ok "openspec-validate: $id"
+    else
+      bad "openspec-validate: $id fails openspec validate --strict" "$out"
+    fi
+  done
+}
+
+check_changelog() {
+  local added="$1" out found=0
+  if [ ! -f scripts/changelog.sh ]; then
+    bad "changelog: scripts/changelog.sh not found"
+  elif out="$(bash scripts/changelog.sh check 2>&1)"; then
+    found=1
+  else
+    bad "changelog: scripts/changelog.sh check fails" "$out"
+  fi
+  if ! printf '%s\n' "$added" | grep -Eq '^changelog\.d/(feat|fix|docs|chore)-[0-9]+\.md$'; then
+    bad "changelog: no changelog.d/<type-N>.md fragment added"
+  elif [ "$found" = 1 ]; then
+    ok "changelog: fragment added and scripts/changelog.sh check passes"
+  fi
+}
+
+named_in_readme() {
+  local esc
+  esc="$(printf '%s' "$1" | sed 's/[][\\.*^$+?(){}|]/\\&/g')"
+  grep -Eq -e "(^|[^A-Za-z0-9_-])$esc([^A-Za-z0-9_-]|\$)" README.md 2>/dev/null
+}
+
+check_exec() {
+  local p mode first problems=0
+  while IFS= read -r p; do
+    case "$p" in bin/* | scripts/*) ;; *) continue ;; esac
+    mode="$(git --literal-pathspecs ls-files -s -- "$p" | cut -c1-6)"
+    if [ -z "$mode" ]; then
+      bad "exec: $p is added by the branch but is not in the index"
+      problems=1
+      continue
+    fi
+    first=""
+    IFS= read -r -n 2 first < <(git show ":$p") || true
+    if [ "$first" = '#!' ] && [ "$mode" != 100755 ]; then
+      bad "exec: $p is mode $mode in the index, not 100755"
+      problems=1
+    fi
+    case "$p" in
+      bin/*/* | *.sh) continue ;;
+      bin/*) ;;
+      *) continue ;;
+    esac
+    if ! named_in_readme "${p#bin/}"; then
+      bad "exec: new command $p is not named in README.md"
+      problems=1
+    fi
+  done <<<"$1"
+  [ "$problems" = 1 ] || ok "exec: new scripts are executable and new commands are in README.md"
+}
+
+ADDED="$(list_diff --diff-filter=A)"
+CHANGED="$(list_diff)"
+PRESENT="$(list_diff --diff-filter=AM)"
+TOUCHED="$({
+  printf '%s\n' "$PRESENT" | touched_changes
+  printf '%s\n' "$ADDED" | archived_changes
+} | sort -u)"
+BEHAVIOUR="$(printf '%s\n' "$CHANGED" | behaviour_paths)"
+
+check_openspec "$TOUCHED" "$BEHAVIOUR"
+check_changelog "$ADDED"
+check_exec "$ADDED"
+
+summary="pr-preflight: $FAILS FAIL"
+[ "$SKIPS" -eq 0 ] || summary="$summary, $SKIPS skipped"
+echo "$summary"
+[ "$FAILS" -eq 0 ]
