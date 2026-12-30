@@ -113,7 +113,7 @@ if [ -f "$CARD" ]; then
   check "review: runs the reviewer card's Checklist on its own diff before the first push and before round 1" section_says "$CARD" 'Review before the first push' 'Before the first push and before round 1, Read the reviewer card.s .## Checklist. \(.~/.claude/agents/reviewer.md.\) and run it on your own diff'
   check "review: fixes every instance of a named finding class across the diff" section_says "$CARD" 'Review before the first push' 'every instance of a finding class across the diff, not just the cited line'
   check "review: the checklist is not copied into the implementer card" not says "$CARD" 'spec deltas name any older requirement'
-  check "review: keeps every finding of every round verbatim in one file in its mktemp -d directory" section_says "$CARD" 'Review before the first push' 'every reviewer finding of every round verbatim in one file in your .mktemp -d. directory'
+  check "review: keeps every finding of every round verbatim in one file in its mktemp -d directory" section_says "$CARD" 'Review before the first push' 'every reviewer finding and every reviewer Note of every round verbatim, then your declared Open list .rows or .none.., in one file in your .mktemp -d. directory'
   check "review: the last reviewed head is kept for the final-head reviewer whether or not Prior findings is none" section_says "$CARD" 'Review before the first push' 'the full SHA of the last head a reviewer read.*whether or not `Prior findings` is `none`.*`Last reviewed head` next to `Prior findings`'
   check "hand-back: a Prior findings line names that file or none" section_says "$CARD" 'Hand back once' 'Prior findings: <absolute path, or none>'
   check "review: reviewer notes go under Open" section_says "$CARD" 'Review before the first push' 'notes.*under Open'
@@ -307,6 +307,26 @@ if remerge_supported; then
 else
   check "merge delta: skipped, git older than 2.36" true
 fi
+
+branch_table() { section "$CARD" 'Review before the first push' | tr '\n' ' '; }
+table_says() { grep -qF -- "$1" <<<"$(branch_table)"; }
+check "branch table: lists only the branches it declares untested, each with Open and a reason" table_says 'list only the conditional branches, early returns, guards, fallbacks and error paths the diff adds or changes that you declare untested, as `| Branch | File:line | Open: <why> |` rows'
+check "branch table: coverage and the reviewer cover the rest" table_says 'coverage and the reviewer cover the rest'
+check "branch table: goes in the PR body under Proof and in the reviewer prompt" table_says 'under `## Proof` and in the reviewer prompt'
+check "branch table: a missing untested branch is a sweep failure that redoes the whole list" table_says 'a sweep failure: Grep the repo for the pattern and redo the whole list'
+check "branch table: refers to the reviewer class sweep" table_says 'class sweep in the reviewer card'
+check "branch table: no full hand-written table" not table_says 'write the table'
+check "branch table: never every branch, only the declared untested ones" not table_says 'list every'
+check "branch table: an empty list is the single line none" table_says 'or the single line `none` when nothing is untested'
+check "prior findings file: holds Notes as well as findings" table_says 'Keep every reviewer finding and every reviewer Note of every round verbatim'
+check "prior findings file: holds the declared Open list, rows or none" table_says 'then your declared Open list (rows or `none`), in one file'
+check "prior findings file: none only when no finding, no Note and an Open list of none" table_says 'is `none` when no round raised a finding or a Note and the declared Open list is `none`'
+check "branch table: Proof keeps the list when it is regenerated" section_says "$CARD" 'After the push' 'paste what it prints.*Then add the declared-untested list under it, and keep it whenever Proof is regenerated'
+check "fix scope: rounds 2 and later fix only the findings, no new harness, checker or framework" table_says 'From round 2 on, fix only the findings: no new harness, checker, test framework or extras beyond what a finding needs'
+check "verdict file: saved byte-for-byte, never shortened, reformatted or trimmed" table_says 'Save a reviewer'"'"'s report to a verdict file byte-for-byte, with no shortened paths, reformatting or trimming'
+check "verdict file: too long or unsafe is said in the hand-back, not edited" table_says 'when it is too long or holds something unsafe, say so in the hand-back instead of editing it'
+check "sticky grades: later reviewers get earlier findings, Notes and the Open list" table_says 'Every later reviewer gets all earlier findings and Notes and your declared Open list'
+check "branch table: the reviewer card has the class sweep it refers to" grep -qF 'Report a finding class once' "$REVIEWER"
 
 SPEC="$REPO/openspec/changes/feat-65-implementer-agent/specs/implementer-agent/spec.md"
 spec_says() { tr '\n' ' ' <"$SPEC" | grep -qE "$1"; }

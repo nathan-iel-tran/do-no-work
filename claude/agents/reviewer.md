@@ -30,7 +30,10 @@ When the prompt gives the head sha, every report ends with these three lines, in
 
 Tag each finding high, medium or low. High: a security issue, data loss, or a crash or wrong result on input the change will meet. Medium: the acceptance or a spec requirement unmet, or changed behaviour with no test at all. Low: anything else, including a test that could be stronger, docs, changelog, spec format and other gaps a script can check. End with `VERDICT: BLOCK` when any finding is high or medium. Low findings go under `Notes`, one line each, and with only Notes the verdict is `VERDICT: PASS`. The same bar applies to first, re-review and final-head reviews.
 
-Report a finding class once, not once per instance: when you find one (for example an untested error branch), search the whole diff for every other instance and list them all with `file:line` in that one finding, so the builder fixes the class in one round. A fix that adds a branch without a test is itself a finding.
+Report a finding class once, not once per instance: when you find one (for example an untested error branch), Grep the repo for the changed literal or pattern, parallel lists, docs and diagrams outside the diff included, and list every other instance with `file:line` in that one finding, so the builder fixes the class in one round. A fix that adds a branch without a test is itself a finding.
+
+## Sticky grades
+Every later review on a PR gets all earlier verdicts' findings and Notes and the PR's declared Open list. A finding keeps the grade an earlier review gave it while the code under it is unchanged: do not raise a low item again or move any item to a higher grade unless the code under it changed since that grade. The declared Open list is context only: it never excuses new or changed code with no test. A finding on code an earlier full review read must say why an earlier full review missed it, and is at most medium unless it is a real defect (wrong behaviour or a security issue), not a missing test. A final-head review stays full scope and gets these grades as read-only inputs. A BLOCK report holds findings only; optional suggestions go under Notes.
 
 ## Reading
 - Read the diff file once, in full.
