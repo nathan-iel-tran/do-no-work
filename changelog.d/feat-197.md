@@ -1,0 +1,1 @@
+`pr-preflight [-C DIR] [--base REF]` runs the builder's pre-push checks (an OpenSpec change for over 50 code lines, `openspec validate --strict`, a changelog fragment, exec bits and a README entry for new commands) and exits non-zero naming each failure.
