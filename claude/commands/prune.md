@@ -31,14 +31,44 @@ Identify which repos have been touched recently from the daily-log and notes. On
 ### 2. personal-kb pruning
 Read daily-log.md, find the cutoff line (entry for date = today - 3 days), archive everything older. Rewrite todo.md keeping only `[ ]` items. Trim notes.md current-work lines.
 
-### 3. PLAN.md pruning (each active repo in parallel)
-For every active repo other than personal-kb, first create a worktree on a branch (`git -C ~/Github/<repo> worktree add ../<repo>-prune -b chore-prune-YYYY-MM-DD origin/main`) and make steps 3-5 edits there, never in the primary checkout. For each done phase: replace the full checklist with `## Phase N: Title (done — one-sentence summary)`. Keep current + next phases intact.
+### 3. Check each active repo (read-only)
+For every active repo other than personal-kb, change nothing yet. Run `git -C ~/Github/<repo> fetch origin`, then read the `origin/main` copy of each file that exists (`git -C ~/Github/<repo> show origin/main:PLAN.md`, likewise `CHANGELOG.md` and `CLAUDE.md`) and list the edits it needs:
+- PLAN.md: each done phase whose full checklist is still there.
+- CHANGELOG.md: entries under Unreleased that are already in a tagged release. Flag anything unclear in the report instead of listing it as an edit.
+- CLAUDE.md: dead file references, stale gotchas, outdated secrets or versions.
 
-### 4. CHANGELOG.md check (each active repo in parallel)
-Verify Unreleased section is accurate. Flag anything misplaced but don't restructure if unclear.
+A repo with no edits to make gets no worktree and no branch: report it as "nothing to prune". Skip a repo that already has an open prune pull request (`gh pr list -R <owner>/<repo> --state open --json headRefName --jq '.[].headRefName'` prints a branch starting with `chore-prune-`) and report that PR instead of opening a second one.
 
-### 5. CLAUDE.md cleanup (each active repo in parallel)
-Quick pass: dead file references, stale gotchas, outdated secrets/versions. Make targeted edits only — don't restructure.
+### 4. Edit in a prune worktree (each repo that needs edits, in parallel)
+Take one `<stamp>` for the whole run from `date +%Y%m%d-%H%M%S`, so a second run on the same day never reuses a path or a branch. For each repo with edits listed in step 3, never edit the primary checkout:
+
+`git -C ~/Github/<repo> worktree add ../<repo>-prune-<stamp> -b chore-prune-<stamp> origin/main`
+
+`<worktree>` below is `~/Github/<repo>-prune-<stamp>`. Make the listed edits there and only there:
+- PLAN.md: replace each done phase's checklist with `## Phase N: Title (done — one-sentence summary)`. Keep current + next phases intact.
+- CHANGELOG.md: move the released entries into their versioned block. Don't restructure.
+- CLAUDE.md: targeted edits only — don't restructure.
+
+### 5. Commit all changes
+Run each command as its own Bash call, never chained.
+
+personal-kb (direct to main, plain non-force push):
+1. `git -C ~/Github/personal-kb add -A`
+2. `git -C ~/Github/personal-kb commit -m "prune: YYYY-MM-DD rolling window + todo + notes"`
+3. `git -C ~/Github/personal-kb push`
+
+Every other repo never gets a push to main. For each worktree made in step 4, run `git -C <worktree> status --porcelain`.
+
+If it prints nothing, the edits came to nothing: remove the worktree and its branch with one call and report "nothing to prune" for that repo.
+
+`safe-worktree-remove <worktree> --branch`
+
+Otherwise:
+1. `git -C <worktree> add -u` (stages only tracked files that changed, so a repo without one of the three files is fine)
+2. `git -C <worktree> commit -m "chore: prune docs for context efficiency"`
+3. `git -C <worktree> push -u origin chore-prune-<stamp>`, then open a pull request with `gh pr create`
+
+If the commit, the push or `gh pr create` fails, leave the worktree in place and report the repo, the worktree path and the error. The sweep removes the worktree on a later run, once its pull request is merged.
 
 ### 6. Sweep dead worktrees
 For every repo under `~/Github` that has linked worktrees (`git -C <repo> worktree list --porcelain` lists more than the main entry), skip directories that are themselves linked worktrees, then run one plain Bash call per repo:
@@ -47,18 +77,5 @@ For every repo under `~/Github` that has linked worktrees (`git -C <repo> worktr
 
 Do not chain it with other commands. If it exits 1 (for example no GitHub remote or `gh` failing), report that repo and its message and continue with the next. It removes only worktrees whose branch head is in a merged PR and prunes worktree entries whose directory is gone; every other worktree is kept with a reason. Never use `rm`, `git worktree remove --force` or `git branch -D` directly. `--dry-run` is an option when asked, not the default.
 
-### 7. Commit all changes
-Run each command as its own Bash call, never chained.
-
-personal-kb (direct to main, plain non-force push):
-1. `git -C ~/Github/personal-kb add -A`
-2. `git -C ~/Github/personal-kb commit -m "prune: YYYY-MM-DD rolling window + todo + notes"`
-3. `git -C ~/Github/personal-kb push`
-
-Every other repo never gets a push to main. Its edits were made in the worktree from step 3, so:
-1. `git -C <worktree> add PLAN.md CHANGELOG.md CLAUDE.md`
-2. `git -C <worktree> commit -m "chore: prune docs for context efficiency"`
-3. `git -C <worktree> push -u origin <branch>`, then open a pull request with `gh pr create`
-
-### 8. Report
-Show line counts before/after for the major files and list what was changed. For the worktree sweep, give the counts per repo (removed, kept, pruned) and the kept lines with their reasons.
+### 7. Report
+Show line counts before/after for the major files and list what was changed, the repos with nothing to prune, and each prune pull request opened or already open. For the worktree sweep, give the counts per repo (removed, kept, pruned) and the kept lines with their reasons.

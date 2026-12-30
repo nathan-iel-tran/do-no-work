@@ -1,1 +1,1 @@
-/log now runs /prune, and /prune sweeps merged-PR worktrees with safe-worktree-remove --sweep, stops chaining git and sends non-personal-kb repos through a branch and PR.
+/log now runs /prune, and /prune sweeps merged-PR worktrees with safe-worktree-remove --sweep, stops chaining git, and sends a non-personal-kb repo through a per-run worktree, branch and PR only when it has something to prune, removing a worktree that ends up unchanged.

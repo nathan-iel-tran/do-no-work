@@ -43,7 +43,8 @@ Shrinks the context loaded at startup.
 - One-line notes per project.
 - Done phases leave `PLAN.md`; stale references leave CLAUDE.md.
 - Sweeps dead worktrees in every `~/Github` repo with `safe-worktree-remove --sweep`: only merged-PR worktrees go, the rest are kept with a reason.
-- It commits personal-kb straight to main; other repos get a branch and a PR. Edit the rules in the file.
+- It commits personal-kb straight to main. Another repo gets a `<repo>-prune-<stamp>` worktree, a branch and a PR only when it has something to prune; a worktree that ends up with no change is removed with `safe-worktree-remove <worktree> --branch`. Edit the rules in the file.
+- To run without permission prompts, allow `safe-worktree-remove` in your own `settings.json`; `claude/settings.example.json` does not.
 
 </details>
 
