@@ -149,7 +149,7 @@ touch the same files at once. For each finished PR, in merge order (smallest bla
    because the gate needs the status.
 3. In do-no-work, once feat-59 lands, run `review-pass <owner/repo> <pr> <full-head-sha> <verdict-file> <reviewer-agent-id>`
    (on PATH). The verdict file is the reviewer agent's own output, verbatim: the main session never writes
-   or edits a verdict. It must end `Review scope: full`: a delta re-review never clears the merge, so the final-head
+   or edits a verdict. It must end `Review scope: full` (or be the full link of a review chain, `claude/skills/land/SKILL.md`): a delta re-review alone never clears the merge, so the final-head
    reviewer gets no Re-review inputs (no delta file, so no delta scope) but always a `Prior findings` field: the
    content of the file the hand-back's `Prior findings` line names (every finding of every earlier round), or `none`
    and, always next to it, `Last reviewed head: <full sha>` (the SHA on the hand-back's `Review` line), whether or not

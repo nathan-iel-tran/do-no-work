@@ -1,7 +1,11 @@
 #!/bin/bash
 # Record an independent reviewer PASS on a PR's head commit.
 #
-# Usage: review-pass <owner/repo> <pr> <sha> <verdict-file> <reviewer-agent-id>
+# Usage: review-pass <owner/repo> <pr> <sha> <verdict-file>... <reviewer-agent-id>
+#
+# Several verdict files, or one chain file (first line `Review chain:`, then one path per line), are a
+# review chain: one full PASS then Opus delta PASS links up to <sha>. `land.sh chain` (installed at
+# $HOME/.claude/skills/land/land.sh) judges it and review-pass posts nothing when it refuses.
 #
 # Posts the verdict file as a PR comment and a success commit status `independent-review` on <sha>.
 # Refuses unless the file's last VERDICT line is PASS, its last `Review scope:` line is exactly
@@ -15,13 +19,27 @@ set -uo pipefail
 die() { echo "review-pass: $*" >&2; exit "${2:-2}"; }
 
 parse_args() {
-  [ $# -eq 5 ] || die "usage: review-pass <owner/repo> <pr> <sha> <verdict-file> <reviewer-agent-id>"
-  REPO=$1 PR=$2 SHA=$3 FILE=$4 AGENT=$5
+  [ $# -ge 5 ] || die "usage: review-pass <owner/repo> <pr> <sha> <verdict-file>... <reviewer-agent-id>"
+  REPO=$1 PR=$2 SHA=$3 AGENT=${!#}
+  FILES=("${@:4:$#-4}")
+  FILE=${FILES[0]}
   [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "bad repo: $REPO"
   [[ "$PR" =~ ^[0-9]+$ ]] || die "bad PR number: $PR"
   [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || die "sha must be the full 40 hex characters"
   [[ "$AGENT" =~ ^[A-Za-z0-9_-]{6,64}$ ]] || die "bad reviewer agent id: use the id the Agent tool returned (6 to 64 letters, digits, _ or -)"
-  [ -r "$FILE" ] || die "cannot read verdict file: $FILE"
+  local f
+  for f in "${FILES[@]}"; do [ -r "$f" ] || die "cannot read verdict file: $f"; done
+}
+
+is_chain() { [ "${#FILES[@]}" -gt 1 ] || [ "$(head -n 1 "$FILE")" = "Review chain:" ]; }
+
+require_chain() {
+  local land=$HOME/.claude/skills/land/land.sh out rc=0 line
+  [ -r "$land" ] || die "land.sh not found at $land: install the land skill (dnw-apply); nothing posted"
+  out=$(bash "$land" chain "$REPO" "$PR" "$SHA" "${FILES[@]}" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || die "$out: nothing posted" "$rc"
+  FILES=()
+  while IFS= read -r line; do FILES+=("${line#file: }"); done < <(grep '^file: ' <<<"$out")
 }
 
 last_verdict() {
@@ -60,8 +78,17 @@ require_head() {
   [ "$head" = "$SHA" ] || die "$SHA is not the head of $REPO#$PR (head is ${head:-unknown}): nothing posted" 1
 }
 
+cat_links() {
+  local f n=0
+  for f in "${FILES[@]}"; do
+    [ "$n" -eq 0 ] || printf '\n'
+    n=$((n + 1))
+    cat "$f"
+  done
+}
+
 post_comment() {
-  { printf 'Independent review PASS on %s by reviewer %s\n\n' "${SHA:0:12}" "$AGENT"; cat "$FILE"; } |
+  { printf 'Independent review PASS on %s by reviewer %s\n\n' "${SHA:0:12}" "$AGENT"; cat_links; } |
     gh pr comment "$PR" -R "$REPO" --body-file - >/dev/null || die "could not comment on $REPO#$PR"
 }
 
@@ -72,9 +99,13 @@ post_status() {
 
 main() {
   parse_args "$@"
-  require_pass
-  require_full_scope
-  require_reviewed_head
+  if is_chain; then
+    require_chain
+  else
+    require_pass
+    require_full_scope
+    require_reviewed_head
+  fi
   require_head
   post_comment
   post_status
