@@ -1,0 +1,1 @@
+The `implementer` card makes the builder write a `| Branch | File:line | Test |` table of every branch, guard, fallback and error path its diff adds before each review round, so untested branches are swept before the reviewer finds them one at a time.

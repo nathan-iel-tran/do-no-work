@@ -308,6 +308,17 @@ else
   check "merge delta: skipped, git older than 2.36" true
 fi
 
+branch_table() { section "$CARD" 'Review before the first push' | tr '\n' ' '; }
+table_says() { grep -qF -- "$1" <<<"$(branch_table)"; }
+check "branch table: header is Branch, File:line, Test" table_says '`| Branch | File:line | Test |`'
+check "branch table: written before the first review and every later round" table_says 'Before the first review and before every later round'
+check "branch table: lists guards, fallbacks, early returns and error paths the diff adds or changes" table_says 'every conditional branch, early return, guard, fallback (`??`, `||`, a default, a catch arm) and error path the diff adds or changes'
+check "branch table: each row names its test or says Open with a reason" table_says 'Open: <why it cannot be tested>'
+check "branch table: goes in the PR body under Proof and to the reviewer" table_says 'under `## Proof` and in the reviewer prompt'
+check "branch table: a missing untested branch is a sweep failure that redoes the whole table" table_says 'a sweep failure: redo the whole table, not one row'
+check "branch table: refers to the reviewer class sweep" table_says 'class sweep in the reviewer card'
+check "branch table: the reviewer card has the class sweep it refers to" grep -qF 'Report a finding class once' "$REVIEWER"
+
 SPEC="$REPO/openspec/changes/feat-65-implementer-agent/specs/implementer-agent/spec.md"
 spec_says() { tr '\n' ' ' <"$SPEC" | grep -qE "$1"; }
 check "spec: needs review is neither the hand-back nor an early one" spec_says 'needs review. is neither the hand-back nor an early one: it is a hand-back before any push'
