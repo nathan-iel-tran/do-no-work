@@ -448,15 +448,17 @@ hold	$listed files listed of $expected changed, so owner-only paths cannot be ru
   reasons=""
   [ "$state" = OPEN ] || reasons="PR is $state"
   [ "$draft" = false ] || reasons="$reasons${reasons:+; }PR is a draft"
+  local c covered=0 rows
+  { [ "$vok" = 1 ] || [ -n "$pass" ]; } && covered=1
+  c=$(check_reasons "$view" "$covered") || die "cannot parse the checks of $REPO#$PR"
+  rows=$(check_rows "$view") || die "cannot parse the checks of $REPO#$PR"
+  c=$(join_lines "$c")
   case "$ms" in
     CLEAN | HAS_HOOKS | BEHIND) ;;
+    UNSTABLE) { [ -n "$rows" ] && [ -z "$c" ]; } || reasons="$reasons${reasons:+; }merge state is $ms" ;;
     UNKNOWN) reasons="$reasons${reasons:+; }GitHub has not computed the merge state yet: run the check again" ;;
     *) reasons="$reasons${reasons:+; }merge state is $ms" ;;
   esac
-  local c covered=0
-  { [ "$vok" = 1 ] || [ -n "$pass" ]; } && covered=1
-  c=$(check_reasons "$view" "$covered") || die "cannot parse the checks of $REPO#$PR"
-  c=$(join_lines "$c")
   [ -z "$c" ] || reasons="$reasons${reasons:+; }$c"
   [ -z "$reasons" ] || { echo "REFUSED: $reasons"; exit 1; }
   review_ledger "$verdict" "$(jq -r '.title // ""' <<<"$view")" "$branch" "$(jq -r '.createdAt // ""' <<<"$view")" "$files"

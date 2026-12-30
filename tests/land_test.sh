@@ -1088,6 +1088,48 @@ run check o/r 7 --verdict "$tmp/verdict.md"
 code "unreadable annotations: refused" 1
 has "unreadable annotations stay red" "red: claude-review / review (failure)"
 
+routing_pr
+view '["REVIEWED"]' "[$(row test CI SUCCESS 50),$(row 'claude-review / review' claude-review FAILURE 300)]" UNSTABLE
+ann 9 '["not auto-approved, labelled needs-human: t2","Process completed with exit code 1."]'
+verdict "$SHA" PASS
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "UNSTABLE from the routing red alone, full PASS: ready" 0
+last "UNSTABLE routing red last line" "READY $SHA"
+hasnt "UNSTABLE routing red not named" "UNSTABLE"
+run check o/r 7
+code "UNSTABLE routing red with no verdict: refused" 1
+has "UNSTABLE routing red with no verdict names the state" "merge state is UNSTABLE"
+verdict "$SHA" PASS "Review scope: delta since $OLD"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "UNSTABLE routing red with a delta verdict: refused" 1
+has "UNSTABLE routing red with a delta verdict names the state" "merge state is UNSTABLE"
+verdict "$SHA" PASS
+ann 9 '["not auto-approved, labelled needs-human: t2, important"]'
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "UNSTABLE with a non-whitelisted annotation: refused" 1
+has "UNSTABLE non-whitelisted annotation names the state" "merge state is UNSTABLE"
+has "UNSTABLE non-whitelisted annotation stays red" "red: claude-review / review (failure)"
+view '["REVIEWED"]' "[$(row test CI FAILURE 50),$(row 'claude-review / review' claude-review FAILURE 300)]" UNSTABLE
+ann 9 '["not auto-approved, labelled needs-human: t2"]'
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "UNSTABLE routing red beside another red check: refused" 1
+has "UNSTABLE beside a red check names the state" "merge state is UNSTABLE"
+has "UNSTABLE beside a red check names that check" "red: test (failure)"
+view '["REVIEWED"]' "[$(row test CI SUCCESS 50),$(row 'claude-review / review' claude-review FAILURE 300),$(row lint CI PENDING 60)]" UNSTABLE
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "UNSTABLE routing red beside a pending check: refused" 1
+has "UNSTABLE beside a pending check names the state" "merge state is UNSTABLE"
+view '["REVIEWED"]' "$GREEN" UNSTABLE
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "UNSTABLE with every check green: refused" 1
+has "UNSTABLE with every check green names the state" "merge state is UNSTABLE"
+for ms in BLOCKED DIRTY; do
+  view '["REVIEWED"]' "[$(row test CI SUCCESS 50),$(row 'claude-review / review' claude-review FAILURE 300)]" "$ms"
+  run check o/r 7 --verdict "$tmp/verdict.md"
+  code "$ms with the routing red and a full PASS: refused" 1
+  has "$ms with the routing red names the state" "merge state is $ms"
+done
+
 reset
 view '["REVIEWED"]' "[$(row test CI FAILURE 50),$(row 'claude-review / review' claude-review FAILURE 300)]"
 ann 9 '["not auto-approved, labelled needs-human: t2"]'
