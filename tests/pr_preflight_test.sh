@@ -21,7 +21,9 @@ FAKE
 for t in bash git grep sed awk tr cat head sort uniq find ls dirname basename mktemp rm mkdir wc cut date uname env; do
   ln -s "$(command -v "$t")" "$TMP/nobin/$t"
 done
-export PATH="$TMP/bin:$PATH"
+mkdir -p "$TMP/home"
+printf '[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n' >"$TMP/home/.gitconfig"
+export PATH="$TMP/bin:$PATH" HOME="$TMP/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 
 N=0
 new_repo() {
@@ -154,6 +156,42 @@ run --base main
 check "archive move counts as an OpenSpec change" 'line_of openspec | grep -q "^ok "'
 check "archive move: exit 0" '[ "$rc" = 0 ]'
 check "archive move: nothing is validated" '[ ! -s "$OPENSPEC_LOG" ]'
+
+new_repo
+put openspec/changes/feat-0-old/proposal.md $'## Why\nx\n'
+put openspec/changes/archive/2026-01-01-feat-9-done/proposal.md $'## Why\nx\n'
+commit
+git -C "$R" checkout -q main
+git -C "$R" merge -q --ff-only feat
+git -C "$R" checkout -q -b feat3
+git -C "$R" rm -q -r openspec/changes/feat-0-old
+code_lines 60
+frag feat-2
+commit
+: >"$OPENSPEC_LOG"
+run --base main
+check "deleted change folder is not an OpenSpec change: exit 1" '[ "$rc" = 1 ]'
+check "deleted change folder: FAIL names the count" 'printf "%s\n" "$out" | grep -q "^FAIL .*no OpenSpec change for 60 code lines"'
+check "deleted change folder: nothing is validated" '[ ! -s "$OPENSPEC_LOG" ]'
+git -C "$R" checkout -q main
+git -C "$R" checkout -q -b feat4
+put openspec/changes/archive/2026-01-01-feat-9-done/proposal.md $'## Why\nedited\n'
+code_lines 60
+frag feat-2
+commit
+run --base main
+check "edit to an archived change is not an OpenSpec change: exit 1" '[ "$rc" = 1 ]'
+check "edit to an archived change: FAIL names the count" 'printf "%s\n" "$out" | grep -q "^FAIL .*no OpenSpec change for 60 code lines"'
+put openspec/changes/feat-2-new/proposal.md $'## Why\nx\n'
+commit
+: >"$OPENSPEC_LOG"
+run --base main
+check "a live change beside the archived edit counts: exit 0" '[ "$rc" = 0 ]'
+check "only the live change is validated" '[ "$(cat "$OPENSPEC_LOG")" = "validate feat-2-new --strict" ]'
+
+check "the test never reads the real global git config" '[ "$(git config --global --get commit.gpgsign || true)" = "" ] && [ "$(GIT_CONFIG_GLOBAL="$HOME/.gitconfig" git config --global --get commit.gpgsign)" = true ]'
+check "docs/scripts.md has the pr-preflight card" 'grep -qx "### \`pr-preflight\`" "$REPO/docs/scripts.md"'
+check "docs/REFERENCE.md has the pr-preflight row" 'grep -qF "| [\`pr-preflight\`](scripts.md#pr-preflight) |" "$REPO/docs/REFERENCE.md"'
 
 new_repo
 code_lines 3

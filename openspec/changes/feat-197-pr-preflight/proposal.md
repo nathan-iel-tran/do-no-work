@@ -9,7 +9,8 @@ feat-197: the builder pre-push checks (an OpenSpec change folder for a change ov
   2. Every touched `openspec/changes/<id>/` passes `openspec validate <id> --strict`; a missing `openspec` binary prints a note and is never silent.
   3. `scripts/changelog.sh check` passes and the diff adds a `changelog.d/<type-N>.md` fragment.
   4. Each new file under `bin/` or `scripts/` is mode 100755 in the index, and each new `bin/` command is named in `README.md`.
-- `README.md` names the command.
+- An OpenSpec change means a file the diff adds or changes in a live change folder, or an archive move; deleting a change folder or editing an archived change does not count.
+- `README.md` names the command; `docs/REFERENCE.md` and `docs/scripts.md` catalogue it.
 
 ## Non-goals
 
@@ -20,4 +21,4 @@ feat-197: the builder pre-push checks (an OpenSpec change folder for a change ov
 
 - Touches no guard hook and no deny rule.
 - Specs: `pr-tooling` (new requirement).
-- Code: `bin/pr-preflight`, `tests/pr_preflight_test.sh`, `README.md`, `changelog.d/feat-197.md`.
+- Code: `bin/pr-preflight`, `tests/pr_preflight_test.sh`, `README.md`, `docs/REFERENCE.md`, `docs/scripts.md`, `changelog.d/feat-197.md`.

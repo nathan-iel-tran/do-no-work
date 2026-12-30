@@ -363,6 +363,28 @@ Test: `tests/pr_push_test.sh`.
 
 </details>
 
+### `pr-preflight`
+
+Runs the builder's pre-push checks on a branch against its base and prints one `ok`, `FAIL` or `skip` line per finding, so a missing OpenSpec change, changelog fragment or exec bit is found before a review round, not in one.
+
+| When it runs | By hand, before the first review of a branch; no agent card or hook calls it yet |
+|---|---|
+| **Disable** | Stop calling it; nothing else depends on it |
+| **Source** | [`bin/pr-preflight`](../bin/pr-preflight) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `pr-preflight -C <worktree> --base origin/main` reads `git diff <base>...HEAD` and ends with `pr-preflight: N FAIL` (plus `, K skipped`). Exit 0 when nothing failed, 1 when a check failed, 2 for bad arguments, a directory outside a git repo, or a base that does not resolve or shares no merge base with HEAD.
+- `openspec` (only in a repo with `openspec/config.yaml`): fails when `pr-size`'s code-line count is over 50, or when the diff changes any file under `claude/hooks/`, `claude/agents/`, `claude/skills/`, `claude/rules.d/`, `.github/workflows/` or `claude/settings.example.json` at any size, and the diff has no OpenSpec change. So a one-line edit to an agent card or a skill asks for a change folder. An OpenSpec change is a file the diff adds or changes in `openspec/changes/<id>/`, or a file it adds under `openspec/changes/archive/` (an archive move). Deleting a change folder, or editing a change that is already archived, does not count.
+- `openspec-validate`: runs `openspec validate <id> --strict` for each such change folder; when `openspec` is not installed it prints a `skip` line naming the folders, never `ok`.
+- `changelog`: `scripts/changelog.sh check` passes and the diff adds a `changelog.d/<type-N>.md` fragment.
+- `exec`: each added file under `bin/` or `scripts/` that starts with `#!` is mode 100755 in the index, and each added `bin/` command (not `*.sh`, not in a subfolder) is named in `README.md` as a whole word.
+
+Test: `tests/pr_preflight_test.sh`.
+
+</details>
+
 ### `token-ledger`
 
 Reads local Claude Code transcripts and prints what they cost: $ per role and model, cache hit rate, the cost of cache rebuilt after it expired (by role), and $ per merged PR. It is the before and after measure for a token-saving change.

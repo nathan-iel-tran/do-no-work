@@ -5,7 +5,7 @@ usage() {
   cat <<'USAGE'
 Usage: pr-preflight [-C DIR] [--base REF]
 Runs the builder pre-push checks on the branch in DIR (default .) against REF (default origin/main):
-  openspec           over 50 code lines (pr-size's count), or any hook, workflow, agent or skill file, needs a change under openspec/changes/ in the diff
+  openspec           over 50 code lines (pr-size's count), or any hook, workflow, agent or skill file, needs the diff to add or change a file of a change under openspec/changes/, or move one into its archive
   openspec-validate  openspec validate <id> --strict for each change folder the diff touches
   changelog          scripts/changelog.sh check passes and the diff adds a changelog.d/<type-N>.md fragment
   exec               each new script under bin/ or scripts/ is mode 100755 in the index; each new bin/ command is named in README.md
@@ -87,7 +87,7 @@ check_openspec() {
   size="$("$HERE/pr-size" local "$BASE" 2>&1)" || true
   lines="$(printf '%s\n' "$size" | sed -n 's/^pr-size: \([0-9][0-9]*\) changed lines,.*/\1/p')"
   if [ -n "$touched" ]; then
-    ok "openspec: the diff changes an OpenSpec change folder"
+    ok "openspec: the diff adds or changes a file of an OpenSpec change, or archives one"
   elif [ -z "$lines" ]; then
     bad "openspec: cannot count code lines against $BASE with pr-size" "$size"
   elif [ -n "$behaviour" ]; then
@@ -104,11 +104,20 @@ touched_changes() {
   local p id
   while IFS= read -r p; do
     case "$p" in
-      openspec/changes/archive/*) echo archive ;;
+      openspec/changes/archive/*) ;;
       openspec/changes/*/*)
         id="${p#openspec/changes/}"
         echo "${id%%/*}"
         ;;
+    esac
+  done
+}
+
+archived_changes() {
+  local p
+  while IFS= read -r p; do
+    case "$p" in
+      openspec/changes/archive/*/*) echo archive ;;
     esac
   done
 }
@@ -190,7 +199,11 @@ check_exec() {
 
 ADDED="$(list_diff --diff-filter=A)"
 CHANGED="$(list_diff)"
-TOUCHED="$(printf '%s\n' "$CHANGED" | touched_changes | sort -u)"
+PRESENT="$(list_diff --diff-filter=AM)"
+TOUCHED="$({
+  printf '%s\n' "$PRESENT" | touched_changes
+  printf '%s\n' "$ADDED" | archived_changes
+} | sort -u)"
 BEHAVIOUR="$(printf '%s\n' "$CHANGED" | behaviour_paths)"
 
 check_openspec "$TOUCHED" "$BEHAVIOUR"
