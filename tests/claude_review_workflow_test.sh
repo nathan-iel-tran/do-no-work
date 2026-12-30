@@ -190,7 +190,7 @@ done
 ok "parity: the second step adds only --model and --max-turns to the first step's flags" test "$(grep -vE -- '^ *--(model|max-turns) ' <<< "$FIRST_ARGS")" = "$(grep -vE -- '^ *--(model|max-turns) ' <<< "$SECOND_ARGS")"
 ok "review-eval loads the second pass from the workflow" bash -c './scripts/review-eval/review-eval reviewer "file:$1" --pass second | jq -e ".pass == \"second\" and (.prompt | contains(\"second-check-chunks.txt\"))" > /dev/null' _ "$PWD/$WF"
 ok "this repo's caller re-reviews when the PR is edited, so a retarget drops the label" grep -qE "types: \\[.*edited.*\\]" "$review_caller"
-ok "this repo's caller skips an edit unless the base changed, so a body-only edit is not re-reviewed" grep -qF "if: (github.event.action != 'edited' || github.event.changes.base) && github.event.pull_request.head.repo.full_name == github.repository" "$review_caller"
+ok "this repo's caller skips an edit unless the base or body changed, so a title-only edit is not re-reviewed" grep -qF "if: (github.event.action != 'edited' || github.event.changes.base || github.event.changes.body) && github.event.pull_request.head.repo.full_name == github.repository" "$review_caller"
 ok "the caller template re-reviews when the PR is edited" grep -qE "types: \\[.*edited.*\\]" examples/claude-review-caller.yml
 ok "this repo's caller keeps the fork guard" grep -q "head.repo.full_name == github.repository" "$review_caller"
 ok "this repo's caller grants contents: read and pull-requests: write" bash -c 'grep -q "contents: read" "$1" && grep -q "pull-requests: write" "$1"' _ "$review_caller"

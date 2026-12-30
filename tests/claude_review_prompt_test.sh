@@ -35,8 +35,8 @@ lacks "PR body is not interpolated into the prompt" 'pull_request\.body'
 lacks "PR title is not interpolated into the prompt" 'pull_request\.title'
 
 inputs=$(awk '/- name: Save PR inputs/{on=1; next} on && /^      - name:/{exit} on' "$WF")
-if printf '%s\n' "$inputs" | grep -q 'PR_BODY: ${{ github.event.pull_request.body }}' &&
-  printf '%s\n' "$inputs" | grep -q 'PR_TITLE: ${{ github.event.pull_request.title }}' &&
+if printf '%s\n' "$inputs" | grep -q 'PR_BODY: ${{ needs.gate.outputs.body }}' &&
+  printf '%s\n' "$inputs" | grep -q 'PR_TITLE: ${{ needs.gate.outputs.title }}' &&
   printf '%s\n' "$inputs" | grep -q 'claude-review-inputs.sh .claude-review-input$' &&
   ! printf '%s\n' "$inputs" | grep -qE 'run:.*\$\{\{'; then
   echo "ok   - title and body reach the save step through env, not the shell line"
