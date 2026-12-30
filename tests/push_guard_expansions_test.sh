@@ -116,6 +116,15 @@ deny export-bare-names 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.b.push GIT_CO
 ask export-bare-name-unseen 'export GIT_CONFIG_COUNT; git push b'
 deny declare-x 'declare -x GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=upstream; git push b'
 deny set-a 'set -a; GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=upstream; git push b'
+deny set-o-allexport 'set -o allexport; GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=upstream; git push b'
+deny set-o-allexport-then-flag 'set -o allexport -e; GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=upstream; git push b'
+deny set-cluster-o-allexport 'set -eo allexport; GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=upstream; git push b'
+none set-o-pipefail 'set -o pipefail; GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=upstream; git push b'
+deny export-then-reassign 'export GIT_CONFIG_COUNT=0 GIT_CONFIG_KEY_0=x.y GIT_CONFIG_VALUE_0=z; GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=upstream; git push b'
+none declare-without-x 'declare GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.b.push GIT_CONFIG_VALUE_0=HEAD:main; git push b'
+none typeset-without-x 'typeset -r GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.b.push GIT_CONFIG_VALUE_0=HEAD:main; git push b'
+deny typeset-rx 'typeset -rx GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=upstream; git push b'
+deny declare-then-export 'declare GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.b.push GIT_CONFIG_VALUE_0=HEAD:main; export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0; git push b'
 none unexported-assignment 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=upstream; git push b'
 ask env-config-system 'GIT_CONFIG_SYSTEM=/tmp/x git push b'
 ask env-config-bare 'GIT_CONFIG=/tmp/x git push b'
@@ -141,8 +150,16 @@ none subtree-add-remote-named-push 'git subtree add --prefix=x push main'
 deny http-push-main 'git http-push b HEAD:main'
 deny send-pack-in-sh-c "sh -c 'git send-pack b HEAD:main'"
 
+echo "-- a backslash before n, t or r inside a keyword"
+deny backslash-r-update-ref 'git update-\ref refs/heads/main HEAD'
+deny backslash-t-commit-no-verify 'git commi\t -n -m x'
+deny backslash-n-send-pack 'git se\nd-pack b HEAD:main'
+deny backslash-t-push 'git push b HEAD:main --no-ve\rify'
+none backslash-n-in-argument 'printf "a\nb\tc\rd"'
+
 echo "-- less mode reports the plumbing as a push"
 echo less > "$HOME/.claude/autonomy-level"
+deny less-backslash-r-merge 'gh pr me\rge 5'
 deny less-send-pack 'git send-pack b HEAD:feature'
 deny less-http-push 'git http-push b HEAD:feature'
 deny less-subtree-push 'git subtree push --prefix=x b feature'

@@ -11,22 +11,34 @@ f="${HOME:-}/.claude/autonomy-level"
 if [ "${#input}" -lt 20000 ] && { [ ! -e "$f" ] || [ -r "$f" ]; } \
    && [[ $input =~ \"command\"[[:space:]]*:[[:space:]]*\"(([^\"\\]|\\.)*)\" ]]; then
   esc=${BASH_REMATCH[1]}
-  flat=${esc//'\\\n'/}
-  flat=${flat//'\n'/ }
-  flat=${flat//'\t'/ }
-  flat=${flat//'\r'/ }
-  flat=${flat//[\"\'\\]/}
-  shopt -s nocasematch
+  pair=$'\x01' backslash='\' newline=$'\n' tab=$'\t' cr=$'\r' backspace=$'\b' formfeed=$'\f' quote='"'
+  blank=" $tab$newline$cr$formfeed"$'\v'
+  cmd=
   case $esc in
-    *'\u'*|*'\/'*|*"\$'"*) ;;
+    *[[:cntrl:]]*) ;;
+    *) cmd=${esc//"$backslash$backslash"/$pair} ;;
+  esac
+  case $cmd in
+    ''|*"${backslash}u"*|*"$backslash/"*) ;;
     *)
-      expansion='(^|[^A-Za-z0-9_-])(git|gh)[[:space:]][^;&|]*[$`{]'
-      if ! [[ $flat =~ push|merge|api|graphql|update-ref|send-pack|commit|verify|hookspath|SKIP=|HUSKY=|GIT_CONFIG|alias|\.claude|claude/hooks|autonomy-level ]] \
+      cmd=${cmd//"${backslash}n"/$newline}
+      cmd=${cmd//"${backslash}t"/$tab}
+      cmd=${cmd//"${backslash}r"/$cr}
+      cmd=${cmd//"${backslash}b"/$backspace}
+      cmd=${cmd//"${backslash}f"/$formfeed}
+      cmd=${cmd//"$backslash$quote"/$quote}
+      cmd=${cmd//"$pair"/$backslash}
+      flat=${cmd//"$backslash$newline"/}
+      flat=${flat//[\"\'\\]/}
+      shopt -s nocasematch
+      expansion="(^|[^A-Za-z0-9_-])(git|gh)[$blank][^;&|]*[\$\`{]"
+      if [[ $cmd != *"\$'"* ]] \
+         && ! [[ $flat =~ push|merge|api|graphql|update-ref|send-pack|commit|verify|hookspath|SKIP=|HUSKY=|GIT_CONFIG|alias|\.claude|claude/hooks|autonomy-level ]] \
          && ! [[ $flat =~ $expansion ]]; then
         exit 0
-      fi ;;
+      fi
+      shopt -u nocasematch ;;
   esac
-  shopt -u nocasematch
 fi
 printf '%s' "$input" | python3 "$(dirname "$0")/autonomy_gate.py"
 rc=$?

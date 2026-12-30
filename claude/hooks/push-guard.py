@@ -244,10 +244,11 @@ def handle(w, ctx, depth):
             ctx.cwd = cd_target(b, w[1:], ctx)
             return
         elif b in ("export", "declare", "typeset"):
-            export_names(w[1:], ctx)
+            declare_names(w[1:], ctx, b == "export" or any(short_flag(a, "x") for a in w[1:]))
             return
         elif b == "set":
-            ctx.auto_export = ctx.auto_export or any(a.startswith("-") and not a.startswith("--") and "a" in a for a in w[1:])
+            ctx.auto_export = ctx.auto_export or any(
+                short_flag(a, "a") or (short_flag(a, "o") and nxt == "allexport") for a, nxt in zip(w[1:], w[2:] + [""]))
             return
         elif b in ("git", "gh"):
             (do_git if b == "git" else do_gh)(w[1:], env, ctx, depth)
@@ -270,17 +271,27 @@ def handle(w, ctx, depth):
             if ("$" in t) and any(x in ("push", "merge") for x in w[1:]):
                 ctx.add("ASK", "command word is a shell variable next to push/merge")
             return
+    assign(env, ctx)
+
+
+def assign(env, ctx):
     ctx.assigned.update(env)
-    if ctx.auto_export:
-        ctx.exported.update(env)
+    ctx.exported.update({k: v for k, v in env.items() if ctx.auto_export or k in ctx.exported})
 
 
-def export_names(args, ctx):
+def short_flag(arg, letter):
+    return arg.startswith("-") and not arg.startswith("--") and letter in arg
+
+
+def declare_names(args, ctx, exports):
     for a in args:
         k, eq, v = a.partition("=")
         if a.startswith("-") or not RE_ENV.match(k + "="):
             continue
-        ctx.exported[k] = v if eq else ctx.assigned.get(k, "$")
+        if eq:
+            assign({k: v}, ctx)
+        if exports:
+            ctx.exported[k] = ctx.assigned.get(k, "$")
 
 
 def cd_target(b, args, ctx):
