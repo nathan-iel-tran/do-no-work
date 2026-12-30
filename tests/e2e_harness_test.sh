@@ -44,6 +44,12 @@ gh_rc issue edit 5 -R o/app --add-label ready
 check "issue edit ready: a labeled event with the configured actor" eq "$(jq -r '.[-1] | "\(.event) \(.label.name) \(.actor.login)"' "$FAKE/gh/events/o__app__5.json")" 'labeled ready Bob'
 gh_rc issue create -R o/app --title Made --body Body
 check "issue create: numbers continue after the PR" eq "$OUT" https://github.com/o/app/issues/6
+gh_rc pr edit 1 -R o/app --add-label reviewed
+check "pr edit: the label lands on the PR record" eq "$(jq -r '.labels | map(.name) | join(",")' "$FAKE/gh/prs/o__app__1.json")" reviewed
+gh_rc pr list -R o/app --json number,author
+check "pr list: open PRs with their author" eq "$(jq -r 'map("\(.number) \(.author.login)") | join(",")' <<<"$OUT")" '1 fake-eng-app[bot]'
+gh_rc repo view o/app --json visibility
+check "repo view: the visibility the world holds" eq "$(jq -r .visibility <<<"$OUT")" PUBLIC
 gh_rc pr merge 1 -R o/app --squash --match-head-commit deadbeef
 check "pr merge: a stale head sha is refused" eq "$RC" 1
 gh_rc pr merge 1 -R o/app --squash --match-head-commit "$(jq -r .headRefOid "$FAKE/gh/prs/o__app__1.json")"
@@ -86,6 +92,7 @@ check "up: calls succeed again" eq "$RC" 0
 
 echo "-- the step queue and a real engineer start"
 e2e_world
+: >"$T/aged"
 trusted_issue o/app 1 ready
 e2e_queue eng "edit step-ran.txt first"
 e2e_queue eng "edit step-ran.txt second"
@@ -95,6 +102,8 @@ check "queued step: ran inside the engineer under env -i" eq "$(cat "$(e2e_work_
 check "queued step: the first start used script 001 and consumed it" test "$(ls "$E2E/script/eng")" = 002
 check "queued step: the call is recorded for the probes" claude_started eng
 check "accessors: the worktree and run directory" eq "$(e2e_work_dir o__app__1) $(e2e_run_io o__app__1)" "$TEAM_STATE_DIR/worktrees/o__app__1 $TEAM_STATE_DIR/runs/o__app__1.io"
+e2e_backdate "$T/aged"
+check "backdate: a file older than a day by find -mmin" test -n "$(find "$T/aged" -mmin +1440)"
 e2e_queue designer "edit d.txt x"
 RC=0
 OUT="$(cd "$T" && claude -p --agent designer --mcp-config "$T/m.json" --strict-mcp-config -- prompt </dev/null)" || RC=$?
@@ -104,6 +113,13 @@ check "queue: the next script is the one queued later" test "$(ls "$E2E/script/e
 RC=0
 (cd "$(e2e_work_dir o__app__1)" && DNW_TEAM_IO="$T/io" claude -p --agent other -- prompt </dev/null >/dev/null) || RC=$?
 check "fall-through: with no script the base fake answers" eq "$RC" 0
+e2e_queue other "answer settled"
+OUT="$(cd "$T" && claude -p --agent other -- prompt </dev/null)"
+check "answer step: the envelope carries the structured decision" eq "$(jq -r '.structured_output.decision' <<<"$OUT")" answer
+e2e_queue other "result '{\"status\":\"blocked\"}'"
+mkdir -p "$T/io2"
+(cd "$T" && DNW_TEAM_IO="$T/io2" claude -p --agent other -- prompt </dev/null >/dev/null)
+check "result step: the result file holds the line" eq "$(cat "$T/io2/result.json" 2>/dev/null)" '{"status":"blocked"}'
 e2e_queue other "exit 3"
 RC=0
 (cd "$T" && claude -p --agent other -- prompt </dev/null >/dev/null) || RC=$?

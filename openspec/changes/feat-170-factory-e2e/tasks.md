@@ -24,7 +24,7 @@ A scenario is named by its spec requirement and scenario title.
   - The `claude` wrapper with the step queue (design D3), and the `eng` steps `edit`, `branch`, `commit`, `push`, `pr`, `ship`, `result`, `exit` and `hang <name>`.
   - The holds (design D3): `e2e_hold <verb pattern> <name>` in the front `gh` (the `--after` form is not built), `hang <name>`, and `e2e_wait_entered <name>`. Each has a 120 s default bound, overridden by `FAKE_E2E_HOLD_SECONDS`.
   - The front `gh` call log (design D2): one base-format `calls.log` line for each call it answers itself, and none for a call it passes through.
-  - `e2e_merge_pr`, `e2e_backdate`, `e2e_offline`, `e2e_work_dir`, `e2e_run_io`, and `e2e_hook_path` with the notify stub.
+  - `e2e_merge_pr`, `e2e_backdate`, `e2e_offline`, `e2e_work_dir`, `e2e_run_io` and the notify stub (`e2e_notifications` reads it; the `e2e_hook_path` helper was not built).
   - A world helper `e2e_world` that wraps `new_env` and copies the other `bin/team-*` scripts into the world (so far `team-librarian` and `team-status`).
   - Also built here: the outage switch `e2e_api_down` and `e2e_api_up`, the chief guard helpers `e2e_chief` and `e2e_chief_write`, and `e2e_cfg`.
 - [x] 1.3 No `SLOWEST_FIRST` entry: `tests/run-all.sh` no longer has the list (suites order from `tests/suite-seconds*.txt`, default 5 s, held by other PRs). Checked that `tests/ci_discovery_test.sh`, `tests/run_all_test.sh` and `tests/run_all_parts_test.sh` pass unchanged.

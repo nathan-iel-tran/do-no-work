@@ -324,7 +324,6 @@ e2e_cfg() {
   git -C "$TEAM_CONFIG_DIR" commit -q -am "config"
   git -C "$TEAM_CONFIG_DIR" push -q
 }
-e2e_hook_path() { printf '%s/.claude/%s/%s' "$HOME" hooks "$1"; }
 e2e_repo_hook() { printf '%s/claude/%s/%s' "$REPO" hooks "$1"; }
 e2e_queue() {
   local role="$1" d n
@@ -345,7 +344,6 @@ e2e_api_up() { rm -f "$E2E/down"; }
 e2e_backdate() { touch -t 200001010000 "$1"; }
 e2e_work_dir() { printf '%s/worktrees/%s' "$TEAM_STATE_DIR" "$1"; }
 e2e_run_io() { printf '%s/runs/%s.io' "$TEAM_STATE_DIR" "$1"; }
-e2e_pr_edit() { jq -c "$3" "$FAKE/gh/prs/$(rkey "$1" "$2").json" >"$FAKE/gh/prs/.tmp" && mv "$FAKE/gh/prs/.tmp" "$FAKE/gh/prs/$(rkey "$1" "$2").json"; }
 e2e_merge_pr() { gh pr merge "$2" -R "$1" --squash; }
 e2e_notifications() { cat "$E2E/notify.log" 2>/dev/null || true; }
 
