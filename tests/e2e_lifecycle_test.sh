@@ -14,7 +14,7 @@ file_issue() {
   e2e_chief_write "$HOME/notes/inbox/issue-$1.md" $'## Goal\nGreet the user\n\n## Acceptance\n- WHEN run THEN prints hello'
   e2e_chief "gh issue create -R o/app --title '$2' --body-file $HOME/notes/inbox/issue-$1.md" >/dev/null
 }
-denied() { ! "$@" 2>/dev/null; }
+denied() { ! "$@" >/dev/null 2>&1; }
 jqt() { jq -e "$@" >/dev/null; }
 pr_comments() { comments | grep -c "^PR .*: $1" || true; }
 
