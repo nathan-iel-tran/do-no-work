@@ -27,6 +27,14 @@
 - **WHEN** the command is `gh pr "merge" 5`, `gh pr m''erge 5`, `gh pr mer\ge 5`, `"gh" pr merge 5` or `g''h pr merge 5` and PR 5 lacks `REVIEWED`
 - **THEN** the answer is `ask` with `lacks REVIEWED label`, as for the plain command
 
+#### Scenario: No settings filter, quick exit
+- **WHEN** `claude/settings.example.json` wires `gate-self-merge`
+- **THEN** the entry carries no `if`, and the hook exits with no decision before any python or jq only when the raw input has no `gh`, no backslash escape other than `\n`, `\t` and `\r`, and none of a quote, `$`, backtick, glob character, brace, `eval` or shell word
+
+#### Scenario: Shell reads a heredoc
+- **WHEN** the command is `bash <<EOF` with a pinned `gh pr merge` in the body
+- **THEN** the answer is `ask` because a shell reads commands from stdin
+
 #### Scenario: Unresolved word in the merge position
 - **WHEN** the command is `m=merge; gh pr $m 5` or `gh pr $(echo merge) 5`
 - **THEN** the answer is `ask` and `gh` is not called

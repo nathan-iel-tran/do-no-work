@@ -348,7 +348,7 @@ wired "stop-gate baseline under PreToolUse" '[.hooks.PreToolUse[].hooks[] | sele
 wired "precommit-install under SessionStart" '[.hooks.SessionStart[].hooks[] | select(.command | test("precommit-install.sh"))] | length' '1'
 wired "auto-ff-pull under SessionStart" '[.hooks.SessionStart[].hooks[] | select(.command | test("auto-ff-pull.sh"))] | length' '1'
 wired "autonomy-gate onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("autonomy-gate.sh")) | .onFailure] | first' 'block'
-wired "gate-self-merge if covers gh pr with flags before merge" '[.hooks.PreToolUse[].hooks[] | select(.command | test("gate-self-merge.sh")) | .if] | first' 'Bash(gh pr:*)'
+wired "gate-self-merge has no if filter" '[.hooks.PreToolUse[].hooks[] | select(.command | test("gate-self-merge.sh")) | .if] | first' 'null'
 wired "gate-self-merge onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("gate-self-merge.sh")) | .onFailure] | first' 'block'
 wired "block-secrets matcher" '[.hooks.PreToolUse[] | select(.hooks[].command | test("block-secrets.sh")) | .matcher] | first' 'Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__.*'
 wired "block-secrets onFailure" '[.hooks.PreToolUse[].hooks[] | select(.command | test("block-secrets.sh")) | .onFailure] | first' 'block'

@@ -1,6 +1,20 @@
 #!/bin/bash
 set -uo pipefail
 input=$(cat)
+quick_exit() {
+  local t=$input shell_word='(^|[^A-Za-z0-9_.-])(sh|source)([^A-Za-z0-9_-]|$)'
+  case $t in *'\\'*) return 1 ;; esac
+  t=${t//\\n/}
+  t=${t//\\t/}
+  t=${t//\\r/}
+  t=${t//\{\"/}
+  case $t in
+    *\\*|*[gG][hH]*|*\'*|*\$*|*\`*|*\**|*\?*|*\[*|*\{*|*eval*|*bash*|*zsh*|*dash*|*ksh*) return 1 ;;
+  esac
+  [[ $t =~ $shell_word ]] && return 1
+  return 0
+}
+quick_exit && exit 0
 grep_drain() { local r; grep "$@"; r=$?; cat >/dev/null; return "$r"; }
 guard_log() { . "$(dirname "$0")/guard-log.sh" 2>/dev/null || { echo "guard-log: helper missing, not logging" >&2; return 0; }; guard_log "$@"; }
 if ! command -v jq >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then

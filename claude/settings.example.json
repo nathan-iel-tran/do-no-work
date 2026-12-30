@@ -32,7 +32,6 @@
           {
             "type": "command",
             "command": "bash ~/.claude/hooks/gate-self-merge.sh",
-            "if": "Bash(gh pr:*)",
             "onFailure": "block"
           },
           {

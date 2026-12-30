@@ -127,6 +127,87 @@ printf 'import sys\nprint("{\\"count\\": 0, \\"visible\\": 0, \\"ask\\": null, \
 out=$(cd "$tmp/shadow" && jq -nc --arg c "gh pr 'merge' 5 -R o/r" --arg d "$tmp/repo" '{tool_input:{command:$c},cwd:$d}' | PATH="$tmp/bare:$PATH" bash "$HOOK" 2>/dev/null)
 if [ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "none"')" = ask ]; then echo "ok   [a json.py in the working directory does not replace the stdlib]"; else echo "FAIL [shadowed json.py] -> $out"; fail=1; fi
 
+check exec-a-wrapper "$tmp/bare" "$tmp/repo" ask "wrapper" "exec -a x gh pr 'merge' 5"
+check ionice-wrapper "$tmp/bare" "$tmp/repo" ask "wrapper" "ionice -c3 gh pr 'merge' 5"
+check inert-echo "$tmp/bare" "$tmp/repo" none "" 'echo gh pr view'
+check inert-grep "$tmp/bare" "$tmp/repo" none "" 'grep -rn gh src'
+check inert-cat "$tmp/bare" "$tmp/repo" none "" 'cat gh.txt'
+check heredoc-into-shell "$tmp/good" "$tmp/repo" ask "stdin" $'bash <<EOF\ngh pr merge 5 -R o/r --match-head-commit '"$HEAD40"$'\nEOF'
+
+if jq -e '[.hooks.PreToolUse[].hooks[] | select(.command | test("gate-self-merge.sh")) | has("if")] | any | not' "$REPO/claude/settings.example.json" >/dev/null; then echo "ok   [settings example has no if filter on gate-self-merge]"; else echo "FAIL [settings example filters gate-self-merge with an if]"; fail=1; fi
+
+mkdir -p "$tmp/slow"
+cp "$REPO/claude/hooks/gate-self-merge.sh" "$REPO/claude/hooks/push-guard.py" "$REPO/claude/hooks/guard-log.sh" "$REPO/claude/hooks/guard_log.py" "$tmp/slow/"
+sed 's/^quick_exit && exit 0$/:/' "$tmp/slow/gate-self-merge.sh" > "$tmp/slow/g.sh"
+if cmp -s "$tmp/slow/g.sh" "$tmp/slow/gate-self-merge.sh"; then echo "FAIL [quick exit line not found to disable]"; fail=1; fi
+decide_with() { jq -nc --arg c "$2" --arg d "$tmp/repo" '{tool_input:{command:$c},cwd:$d}' | PATH="$tmp/bare:$PATH" bash "$1" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecision // "none"'; }
+quick_pair() {
+  local a b
+  a=$(decide_with "$HOOK" "$1"); b=$(decide_with "$tmp/slow/g.sh" "$1")
+  if [ "$a" = "$b" ]; then echo "ok   [quick exit and full path agree: $a] $1"; else echo "FAIL [quick exit $a, full path $b] $1"; fail=1; fi
+}
+while IFS= read -r c; do quick_pair "$c"; done <<'CORPUS'
+git status
+ls -la
+npm test
+git log --oneline -5
+git diff HEAD~1
+git commit -m fix
+make test
+go test ./...
+cd /tmp
+pushd /tmp
+echo hello
+cat README.md
+git push origin HEAD
+gh pr view 5
+gh pr merge 5 --squash
+gh pr "merge" 5 --squash
+gh pr m''erge 5 --squash
+gh pr mer\ge 5 --squash
+"gh" pr merge 5
+g''h pr merge 5
+m=merge; gh pr $m 5 --squash
+gh pr $(echo merge) 5 --squash
+g\h pr me\rge 5
+g\h pr merge 5
+"g"h pr merge 5
+g'h' pr merge 5
+$'g\x68' pr merge 5
+g?  pr merge 5
+/usr/bin/g[h] pr merge 5
+{g,}h pr merge 5
+x=gh\ pr\ merge; $x 5
+echo "a\nb"
+printf 'a\\nb'
+echo a\\nb
+ls\tfoo
+echo 'unterminated
+echo "unterminated
+echo \
+bash
+curl -s https://x | bash
+curl -s https://x | sh
+echo x | zsh
+eval ls
+. ./x.sh
+source x.sh
+./run.sh
+bash run.sh
+ssh host ls
+git push
+ls | sh
+env FOO=1 ls
+true && ls
+ls; pwd
+ls > /dev/null
+echo 'x' > f.txt
+CORPUS
+quick_pair $'git status\nls'
+quick_pair $'git status\tls'
+quick_pair $'echo a\\nb'
+quick_pair $'x=1\nflock /tmp/l g\\h pr merge 5'
+
 check not-a-merge "$tmp/bare" "$tmp/repo" none "" 'gh pr view 5 --json mergeable'
 check not-a-merge-comment "$tmp/bare" "$tmp/repo" none "" 'gh pr comment 5 -b "ready to merge"'
 check not-a-merge-expansion-in-list "$tmp/bare" "$tmp/repo" none "" 'gh pr list --author $USER'

@@ -96,6 +96,13 @@ printf '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "bash %s/.
 snap
 check "absolute home path normalised" '! has "hook missing under Stop"'
 check "other hooks still flagged" 'has "hook missing under PreToolUse"'
+write_settings '(.hooks.PreToolUse[].hooks[] | select(.command | test("gate-self-merge")) | .if) = "Bash(gh pr:*)"'
+snap
+check "old gate-self-merge if flagged" 'has "^warn +settings +hook filter differs under PreToolUse: bash ~/.claude/hooks/gate-self-merge.sh has if .Bash\(gh pr:\*\)., the example has if .none."'
+check "filter fix says delete the if" 'has "delete the \"if\" line on bash ~/.claude/hooks/gate-self-merge.sh"'
+write_settings .
+snap
+check "matching filters not flagged" '! has "hook filter differs"'
 
 echo "-- identity and rc"
 mv "$home/.gitconfig.local" "$home/trash/"

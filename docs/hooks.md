@@ -11,7 +11,7 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 | Hook | Runs on | Does |
 |---|---|---|
 | [`autonomy-gate`](#autonomy-gate) | PreToolUse: `Bash` | Guard the dial, the hooks, `main` and git hook bypasses (deny, ask) |
-| [`gate-self-merge`](#gate-self-merge) | PreToolUse: `Bash`, `if: Bash(gh pr:*)` | Merge only with `REVIEWED` and green checks (allow, ask) |
+| [`gate-self-merge`](#gate-self-merge) | PreToolUse: `Bash` | Merge only with `REVIEWED` and green checks (allow, ask) |
 | [`block-secrets`](#block-secrets) | PreToolUse: `Bash\|Write\|Edit\|MultiEdit\|NotebookEdit\|mcp__.*` | Deny a literal credential in any tool input (deny) |
 | [`openspec-autonomy`](#openspec-autonomy) | PreToolUse: `Bash` | Skip prompts for reversible commands in OpenSpec repos (allow, else no opinion) |
 | [`protect-lint-config`](#protect-lint-config) | PreToolUse: `Edit\|Write\|MultiEdit` | Ask before lint, format or type-check config changes (ask) |
@@ -126,7 +126,7 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 
 Lets `gh pr merge` through only when the PR has `REVIEWED`, every check is green, and the label came from CI for this head or the head has an independent review.
 
-| When it runs | PreToolUse on Bash, filtered to `gh pr` by the settings `if`; the script itself acts only on `gh pr merge` |
+| When it runs | PreToolUse on Bash with no settings `if` (a filter cannot see through quoting or expansion); a plain-bash quick exit skips commands that cannot hold a gh call, and the script acts only on `gh pr merge` |
 |---|---|
 | **Disable** | Remove the entry. Merges go back to the normal prompt |
 | **Source** | [`gate-self-merge.sh`](../claude/hooks/gate-self-merge.sh) |

@@ -135,6 +135,16 @@ deny_gaps() {
     | .permissions.deny[] | select(. as $d | $ud | any(. == $d) | not)' "$1"
 }
 
+filter_gaps() {
+  jq -r --arg home "$HOME" --slurpfile u "$2" '
+    def norm: split($home) | join("~") | split("$HOME") | join("~");
+    [$u[0].hooks // {} | .[]?[]?.hooks[]? | {c: (.command | norm), f: (.if // "")}] as $uh
+    | .hooks | to_entries[] | .key as $ev | .value[].hooks[] | . as $e | ($e.if // "") as $want | ($e.command | norm) as $c
+    | ($uh | map(select(.c == $c)) | first // null) as $have
+    | select($have != null and $have.f != $want)
+    | "\($ev)\t\($c)\t\($have.f)\t\($want)"' "$1"
+}
+
 check_settings() {
   local ex="$REPO/claude/settings.example.json" us="$HOME/.claude/settings.json" n=0 ev cmd
   if [ ! -f "$us" ]; then
@@ -149,6 +159,11 @@ check_settings() {
     n=$((n + 1))
     emit warn settings "hook missing under $ev: $cmd" "add to ~/.claude/settings.json under hooks.$ev: $cmd"
   done < <(hook_gaps "$ex" "$us")
+  local have want
+  while IFS=$'\t' read -r ev cmd have want; do
+    n=$((n + 1))
+    emit warn settings "hook filter differs under $ev: $cmd has if '${have:-none}', the example has if '${want:-none}'" "edit ~/.claude/settings.json under hooks.$ev: $( [ -n "$want" ] && printf 'set "if" to %s' "$want" || printf 'delete the "if" line' ) on $cmd"
+  done < <(filter_gaps "$ex" "$us")
   while IFS= read -r cmd; do
     n=$((n + 1))
     emit warn settings "permissions.deny missing: $cmd" "add to ~/.claude/settings.json under permissions.deny: $cmd"
