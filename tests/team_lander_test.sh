@@ -84,6 +84,7 @@ case "$path" in
     echo "$n" >"$D/events.reads"
     if [ "$n" -ge 2 ] && [ -f "$D/events2-$rk.json" ]; then cat "$D/events2-$rk.json"; else cat "$D/events-$rk.json"; fi ;;
   */commits/*/statuses*) boom statuses; cat "$D/statuses-$rk.json" ;;
+  */issues/*/comments*) echo '[]' ;;
   */contents/.github/review-policy.json*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   repos/*/*) boom repo; cat "$D/repo-$rk.json" 2>/dev/null || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; } ;;
   *) echo "fake gh: unhandled $*" >&2; exit 99 ;;
@@ -162,12 +163,12 @@ reset
 pr_files o__app '[{"filename":"claude/hooks/autonomy-gate.sh"}]'
 run
 check "owner-only path: no write" "[ \"\$(nwrites)\" = 0 ]"
-check "owner-only path: logged as owner merge, exit 0" "[ $RC -eq 0 ] && has 'OWNER-MERGE'"
+check "veto path with no approvers: logged as needs-owner, exit 0" "[ $RC -eq 0 ] && has 'NEEDS-OWNER veto'"
 reset
 pr_view o__app '["REVIEWED"]' "$GREEN" mechanic-fix-12
 run
 check "team-mechanic branch: no write" "[ \"\$(nwrites)\" = 0 ]"
-check "team-mechanic branch: owner merge" "has 'OWNER-MERGE' && has 'team-mechanic'"
+check "team-mechanic branch: needs owner" "has 'NEEDS-OWNER veto'"
 reset
 pr_view o__app '["REVIEWED"]' '[{"name":"test","workflowName":"CI","status":"COMPLETED","conclusion":"FAILURE","startedAt":"2026-01-01T00:00:10Z"}]'
 run
@@ -218,7 +219,7 @@ printf '%s\n' "$FORGED" >"$TMP/verdict.md"
 run
 check "forged PR body, no CI label, no status: no write" "[ \"\$(nwrites)\" = 0 ]"
 check "forged PR body: skipped as unreviewed" "has 'no head-bound review evidence'"
-check "no gh call fetched a comment or a body for a verdict" "! grep -q 'comments' '$D/calls'"
+check "no gh call fetched a PR body for a verdict" "! grep -q 'body' '$D/calls'"
 
 echo "-- independent-review status evidence"
 reset
@@ -375,6 +376,15 @@ mkdir -p "$TMP/oddland"
 printf '#!/bin/bash\necho "head: x"\necho "run: gh pr merge 7 -R o/app --admin --match-head-commit %s"\necho "READY %s"\n' "$SHA" "$SHA" >"$TMP/oddland/land.sh"
 LANDER_LAND_SH="$TMP/oddland/land.sh" run
 check "an unexpected printed command is not run" "[ \"\$(nwrites)\" = 0 ] && [ $RC -eq 1 ] && has 'does not run'"
+
+echo "-- a veto or hold wait is a skip, not an error"
+for wait in "5|VETO-WAIT 11h https://github.com/o/app/pull/7" "6|HOLD-WAIT https://github.com/o/app/pull/7"; do
+  IFS='|' read -r wcode wline <<<"$wait"
+  reset
+  printf '#!/bin/bash\necho "%s"\nexit %s\n' "$wline" "$wcode" >"$TMP/oddland/land.sh"
+  LANDER_LAND_SH="$TMP/oddland/land.sh" run
+  check "land.sh exit $wcode: no write, exit 0, skip logged" "[ \"\$(nwrites)\" = 0 ] && [ $RC -eq 0 ] && has 'skip: ${wline%% *}'"
+done
 
 echo "-- --covers"
 reset

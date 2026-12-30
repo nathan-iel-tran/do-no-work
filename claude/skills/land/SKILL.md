@@ -1,13 +1,13 @@
 ---
 name: land
 description: >
-  Land one PR under the fleet merge rule: check the final head is green, mergeable and only
-  touches no owner-only path, get a fresh independent reviewer PASS on that exact head when CI did not apply
+  Land one PR under the fleet merge rule: check the final head is green, mergeable and tiered
+  auto, veto or hold, get a fresh independent reviewer PASS on that exact head when CI did not apply
   REVIEWED, add REVIEWED as its own command, merge pinned with --match-head-commit (squash only
   without a merge queue), wait for MERGED and run dnw-apply for do-no-work. Use it for every merge
   a session does: when a hand-back reports CI green and Review PASS, or the user says "land #N",
-  "merge it", "get it in", "merge the ready ones". Refuses red, pending and BLOCKED, and prints
-  "owner merge" with the link for any owner-only path or a team-mechanic branch.
+  "merge it", "get it in", "merge the ready ones". Refuses red, pending and BLOCKED, and answers
+  NEEDS-CARD, VETO-WAIT or HOLD-WAIT with the link while a veto or hold PR waits on the owner.
 argument-hint: "<owner/repo> <pr>"
 ---
 
@@ -33,29 +33,62 @@ The last line decides:
   is fixed or waited for (`ci-wait`), then the check runs again; never merge around it. A
   `GitHub has not computed the merge state yet` refusal (the check already waited about a minute)
   also just runs the check again.
-- `OWNER-MERGE <url>: owner merge (...)` (exit 4): stop. A file is a guard path (hooks, deny rules,
-  the push guard, merge-gate code and gate workflows such as `auto-fix-gate.yml`,
-  `golden-review-gate.yml`, `claude-review` and the fork-guard template, `review-pass`, `land.sh`
-  itself, the sandbox, the policy's `human_floor`), a sensitive path (auth, token and secret
-  handling, runner host config, the policy's `owner_only`), a local action (`.github/actions/` or
-  any `action.yml`), or a workflow in a subdirectory of `.github/workflows/`; or it is a team-mechanic branch.
-  Every other path lands: app code, docs, agent cards, skills, commands and team-engine scripts such
-  as `bin/team-dispatch`, `bin/team-mechanic` and the context hooks `team-chief-context.sh`,
-  `team-context-budget.sh` and `compact-reinject.sh`. The guard list keeps every other file under
-  `claude/hooks/` or a top-level `hooks/`, the top-level `home/` dotfiles, `claude/rules.d/`, the installers (`install.sh`, `install.ps1`, `overlay-lib.sh`, `install-manifest.sh`), `migrations/`, `alembic/versions/`, `db/migrate/`, `*.sql`, `bin/team-lib.sh`, `bin/team-authority.sh`, `bin/team-security`,
-  `bin/repo-bootstrap`, `bin/review-*`, `bin/dnw-apply`, `bin/callrec`, the gate, guard, review-pass,
-  sandbox and token scripts, and names with `allowlist`, `egress` or `firewall`. Plain workflow files (`ci.yml`, `deploy-sites.yml`, `evals.yml`, test and
-  build workflows), build config and lockfiles (`Cargo.toml`, `Cargo.lock`, `package.json`,
-  `go.mod` and the like) and the land skill's own `evals/` land under the grant. A workflow whose
-  name says it is a gate (`gate`, `guard`, `review`, `merge`, `queue`, `fork`, `required`, `approv`) is
-  merge-gate code and stays an owner merge. A PR that edits a plain workflow never counts the CI-applied `REVIEWED` label (a workflow on the PR can apply it): it answers `NEEDS-REVIEW` and needs the fresh full-diff verdict. Report the link and "owner merge". Do not review, label or merge it.
-  A failed `claude-review / review` check is not red when a full PASS verdict covers the head and its
-  failure annotations are only `not auto-approved, labelled needs-human: <codes>` (`t2`,
-  `review_config`, `human_floor`, `unseen`, `size`); a finding such as `important`, an error or an
-  unreadable annotation list stays red.
+- `NEEDS-CARD <tier> <url>: <reasons>` (exit 4): stop. The PR needs an intent card, a PR comment
+  that starts with `<!-- intent-card -->` and has the lines `What:`, `Why:`, `Risk:`, `Files:` (comma
+  separated globs, `*` also matches `/`) and `Tier:`, and an owner reply `Decision: go` naming the
+  card's comment id. A card is needed when the tier is veto or hold, or the PR changes more than 3
+  files. The reasons say what is missing: no card, no go (an edited card or reply voids it), or
+  files outside the card's `Files`. Post the card if you are the author, report the link and the
+  reasons, and do not review, label or merge. Write an owner reply only from the owner's own words, never a go of your own.
+- `NEEDS-OWNER <tier> <url>: ...` (exit 4): stop. The base branch's `.github/review-policy.json` has no
+  `approvers`, so no owner go or yes can be verified and none is accepted. Report the link. The
+  owner adds `"approvers": ["<app>[bot]"]`, the login of a GitHub App only ori-bot posts as, never
+  the login the agents and `gh` use.
+- `REFUSED: policy approver <login> is the gh user` (exit 1): the policy names the login that agents
+  post as, so any reply by it proves nothing. Report it; the owner changes the policy.
+- `VETO-WAIT <h>h <url>` (exit 5, the line before it is `veto: ready at <time>`): stop. The PR is
+  go'd and passed review; the owner has 12 hours from the review PASS to veto. Report the ready
+  time and run the check again then.
+- `HOLD-WAIT <url>` (exit 6): stop. The PR is go'd and passed review and waits for an owner reply
+  `Decision: yes` naming the current head, created after the review PASS. Report the link.
 - `NEEDS-REVIEW <sha>` (exit 3): go to step 2.
 - `READY <sha>` (exit 0): go to step 3.
 - Exit 2 is a usage or `gh` error: report it.
+
+The line `tier: auto|veto|hold (<reasons>)` after `head:` says why. The PR's tier is the strictest of
+its paths (hold over veto over auto), and a single path that matches both a veto and a hold pattern
+is hold (`sandbox/credentials.json`, `deploy/prod.env`). Tier hold is credentials, secrets,
+tokens, keys, auth, runner and launchd host config, data-deleting schema paths (`migrations/`,
+`alembic/versions/`, `db/migrate/`, `*.sql`), the policy's `owner_only`, a `!` policy entry, an
+incomplete file list, and a workflow or local action whose parsed tree changes `permissions`, `secrets`,
+a reusable workflow's `inputs`, any string with `github.token`, `secrets`, `GITHUB_TOKEN` or a whole or
+indexed `github` context (`toJSON(github)`, `github['token']`), an `issue_comment`, `workflow_run` or
+`pull_request_target` trigger, a `uses:` of a gate, review, merge, guard or local action, a file added or
+removed, or a file the detector cannot compare (no `python3` with PyYAML, a parse or fetch failure, no
+merge base). Tier veto is guard hooks
+and deny rules (every `claude/hooks/` file except the three context hooks, `claude/rules.d/`,
+settings files), the installers, push-guard and autonomy gates, the land skill itself (not its
+`evals/`), `review-pass`, `bin/review-*`, review-policy files, gate, guard, sandbox and
+allowlist-named files, `bin/team-lib.sh`, `bin/repo-bootstrap`, `bin/dnw-apply`, `bin/callrec`,
+`bin/team-security`, ruleset and CODEOWNERS files, the policy's `human_floor`, a team-mechanic
+branch, and a workflow or local action whose parsed tree differs from the merge base under `on`, `if`,
+`needs`, `environment`, `uses`, `runs-on`, `continue-on-error`, `paths*`, `branches*`, `types`,
+`tools-ref`, `strategy`, `env`, `ref` or `script` (the last two in a review workflow), a job added, removed or renamed, any
+mention of `reviewed`, `needs-human`, `review-pass`, `independent-review` or `claude-review`, or a renamed
+file. `run:` and `with:` changes are auto unless they hold one of the strings above, the `with:` of a gate or local action changes, or a gate key reads a `matrix.` or `env.` value that changed. Everything else
+is tier auto, workflows included.
+
+A failed `claude-review / review` check is not red when a full PASS verdict (or the `independent-review`
+status) covers the head and its failure annotations are only `not auto-approved, labelled needs-human:
+<codes>` (`t2`, `review_config`, `human_floor`, `unseen`, `size`); a finding such as `important`, an
+error or an unreadable annotation list stays red.
+
+The checks of the PR itself (closed, draft, merge state, red or pending checks) come before the card:
+a closed PR answers `REFUSED: PR is CLOSED`, never `NEEDS-CARD`.
+
+A veto or hold PR never counts the CI-applied `REVIEWED` label; its review evidence is the
+`independent-review` status on the head (posted by `review-pass`, creator a user, not a workflow token) or a full `--verdict`. An auto PR
+that changes a workflow or local action file does not count that label either.
 
 ## 2. Fresh reviewer on the head (only on NEEDS-REVIEW)
 
@@ -93,16 +126,22 @@ bash ${CLAUDE_SKILL_DIR}/land.sh check <owner/repo> <pr> --verdict <file> --revi
 ```
 
 `--reviewer` is the agent id the Agent tool returned for the final-head reviewer. It is required
-only when the check prints a `review-pass` line (do-no-work `needs-human`); without it the check
-refuses instead of printing a command `review-pass` would reject.
+only when the check prints a `review-pass` line (do-no-work `needs-human`, or a veto or hold PR with
+no `independent-review` status yet); without it the check refuses instead of printing a command
+`review-pass` would reject.
+
+For a veto or hold PR with no `independent-review` status yet, the check prints
+`run: review-pass <repo> <pr> <sha> <file> <agent-id>` (the id you passed with `--reviewer`) and then `VETO-WAIT` or `HOLD-WAIT`.
+Run that line as printed; the status it posts starts the 12 hour veto clock and is what later
+checks accept as the review.
 
 ## 3. Run the printed commands
 
 On `READY`, the output has `run:` lines. Run each one as its own Bash call, in order, exactly as
 printed, and stop at the first that fails:
 
-1. `review-pass ...` (do-no-work `needs-human` only): posts the head-bound `independent-review`
-   status the gate needs.
+1. `review-pass ...` (do-no-work `needs-human`, or a veto or hold PR with no `independent-review`
+   status yet): posts the head-bound `independent-review` status the gate needs. Run it exactly as printed.
 2. `gh pr edit <pr> -R <repo> --add-label REVIEWED` (only when CI did not apply it).
 3. `gh pr merge <pr> -R <repo> [--squash] --match-head-commit <sha>`. A refused merge (head moved,
    gate asked) is reported, never retried with other flags.

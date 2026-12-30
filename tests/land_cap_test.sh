@@ -21,6 +21,7 @@ case "$*" in
   *graphql*) echo '{"data":{"repository":{"mergeQueue":null}}}' ;;
   *pulls/*/files*) cat "$FAKE_DIR/files.json" ;;
   *issues/*/events*) echo '[]' ;;
+  *issues/*/comments*) echo '[]' ;;
   *) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
 esac
 GH
@@ -103,7 +104,7 @@ has "overlap: reason" "review cap reached"
 
 reset
 pr 7 "[feat-5] old" old-branch 2026-12-15T00:00:00Z "a b c d"
-pr 9 "[feat-77] fresh" new-branch 2026-12-20T00:00:00Z "a e f g"
+pr 9 "[feat-77] fresh" new-branch 2026-12-20T00:00:00Z "a e f"
 current 9
 three_blocks 7
 verdict
@@ -113,7 +114,7 @@ last "overlap of half or less: ready" "READY $SHA"
 
 reset
 pr 7 "[feat-5] old" old-branch 2026-11-01T00:00:00Z "a b c d"
-pr 9 "[feat-77] fresh" new-branch 2026-12-20T00:00:00Z "a b c d"
+pr 9 "[feat-77] fresh" new-branch 2026-12-20T00:00:00Z "a b c"
 current 9
 three_blocks 7
 verdict

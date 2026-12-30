@@ -24,7 +24,7 @@ guard_files() {
 }
 protected_files() { sed -n 's/^_TEAM_MECHANIC_PROTECTED_FILES="\(.*\)"$/\1/p' "$REPO/bin/team-lib.sh" | tr ' ' '\n'; }
 land_guard_bins() {
-  awk '/^GUARD=\$\(words/ { f = 1 } /^GUARD_DIRS=/ { f = 0 } f' "$REPO/claude/skills/land/land.sh" | grep -o 'bin/[A-Za-z0-9_.*-]*' | sort -u
+  awk '/^VETO=\$\(words/ { f = 1 } /^GUARD_DIRS=/ { f = 0 } f' "$REPO/claude/skills/land/land.sh" | grep -o 'bin/[A-Za-z0-9_.*-]*' | sort -u
 }
 lib_guards() { guard_files | grep -E '^bin/team-.*\.sh$'; }
 doc_guards() { guard_files | grep -E '^(bin/|claude/agents/)'; }
@@ -63,7 +63,7 @@ while IFS= read -r f; do
   check "docs/team.md mechanic paragraph names the protected file $f" names "$MECH_PARA" "\`$f\`"
 done <<<"$(protected_files)"
 
-LAND_LINE="$(line_with "$SKILLS_DOC" '`land.sh check <owner/repo>')"
+LAND_LINE="$(line_with "$SKILLS_DOC" '  - **veto**:')"
 while IFS= read -r f; do
   check "docs/skills.md land.sh check card names the guard path $f" names "$LAND_LINE" "\`$f\`"
 done <<<"$(land_guard_bins)"

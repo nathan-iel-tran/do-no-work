@@ -237,7 +237,7 @@ check_pr() {
       sha="${last#NEEDS-REVIEW }"
       [[ "$last" == "NEEDS-REVIEW "* && "$sha" =~ ^[0-9a-f]{40}$ ]] || { err "$repo#$n: unexpected land.sh answer: $last"; return 1; }
       ;;
-    1 | 4)
+    1 | 4 | 5 | 6)
       say "$repo#$n: skip: $last"
       return 0
       ;;

@@ -136,6 +136,16 @@ check "land error exit stays 0" "[ \$rc -eq 0 ]"
 check "land error listed" "grep -q '^Errors:' <<<\"\$out\" && grep -q 'o/a#21 broken pr  land.sh check exit 2' <<<\"\$out\""
 check "other PR still reported" "grep -q 'o/a#22 veto pr  2h left' <<<\"\$out\""
 
+echo "-- no approvers"
+reset
+merged o_a ""
+open o_a "$(opr 31 'owner pr' o/a),$(opr 32 'refused pr' o/a)"
+land o/a 31 4 'NEEDS-OWNER veto https://github.com/o/a/pull/31: no approvers'
+land o/a 32 1 'REFUSED: policy approver bot is the gh user'
+out=$(bash "$FD" daily --repos o/a)
+check "needs-owner PR listed under cards" "grep -qxF 'o/a#31 owner pr  needs veto owner approvers: no approvers' <<<\"\$out\""
+check "refused policy PR listed as an error" "grep -q 'o/a#32 refused pr  REFUSED: policy approver' <<<\"\$out\""
+
 echo "-- empty"
 reset
 merged o_a ""

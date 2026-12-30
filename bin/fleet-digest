@@ -153,6 +153,11 @@ land_state() {
       LAND_KIND=CARD
       LAND_DETAIL="${last#NEEDS-CARD }"
       LAND_DETAIL="needs ${LAND_DETAIL%% *} card: ${LAND_DETAIL#*: }" ;;
+    "NEEDS-OWNER "*)
+      LAND_KIND=CARD
+      LAND_DETAIL="${last#NEEDS-OWNER }"
+      LAND_DETAIL="needs ${LAND_DETAIL%% *} owner approvers: ${LAND_DETAIL#*: }" ;;
+    "REFUSED: policy approver "*) LAND_KIND=ERROR; LAND_DETAIL="$last" ;;
   esac
   return 0
 }
