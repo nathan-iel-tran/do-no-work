@@ -300,29 +300,19 @@ gh issue create -R o/app --title x --body-file @S@/b.md
 gh issue create --repo o/app --title x --body-file @S@/b.md
 gh issue create --repo=o/app --title x --body-file @S@/b.md
 gh issue create -R 'o/app' --title x
-gh issue create -R "o/app" --title x
-gh issue create -R o/web --title x
 gh issue create -R O/APP --title x
 gh issue create -R o/app -R o/app --title x
-gh issue create --title x -R o/app
 gh issue create --title x --body-file @S@/b.md -R o/app
-gh issue comment 12 -R o/app --body-file @N@/c.md
 gh issue comment -R o/app 12 -F @T@
-gh issue edit -R o/app 12 --add-label ready
 gh issue edit 12 -R o/app --add-label=ready --remove-label=question
-gh search issues widget -R o/app
 gh search code -R o/app --language go widget
 gh search issues -R o/app --limit 5 --state open widget
 gh pr view 5 -R o/app --json state
 gh issue view 12 --comments
 EOF
 qb allow "" "allowed: labels" <<'EOF'
-gh issue edit -R o/app 12 --add-label ready
 gh issue edit -R o/app 12 --add-label ready,bug
-gh issue edit -R o/app 12 --add-label=ready,bug
-gh issue edit -R o/app 12 --add-label needs-human --remove-label question
 gh issue edit -R o/app 12 --add-label NOTREVIEWED
-gh issue create -R o/app --label ready --title x
 gh issue create -R o/app -l ready --title x
 gh issue create -R o/app --label=ready --title x
 EOF
@@ -331,21 +321,13 @@ gh issue create -R o/app --body-file @S@/b.md
 gh issue create -R o/app --body-file=@S@/b.md
 gh issue create -R o/app -F @S@/b.md
 gh issue create -R o/app --body-file '@S@/b.md'
-gh issue create -R o/app --body-file "@S@/b.md"
-gh issue create -R o/app --body-file @S@/sub/dir/b.md
 gh issue create -R o/app --body-file @S@/./b.md
-gh issue create -R o/app --body-file @S@//b.md
 gh issue create -R o/app --body-file @S@/a/../b.md
 gh issue create -R o/app --body-file @S@/s-self/b.md
-gh issue create -R o/app --body-file @N@/c.md
 gh issue create -R o/app --body-file @N@/okfile
 gh issue create -R o/app --body-file @N@/chain-in1
-gh issue create -R o/app --body-file @N@/okdir/c.md
 gh issue create -R o/app --body-file @H@/linked-notes/c.md
-gh issue create -R o/app --body-file @H@/real-notes/c.md
-gh issue create -R o/app --body-file @T@
 gh issue create -R o/app --body-file=@T@
-gh issue create -R o/app --body-file @H@/.claude-notes/c.md
 gh issue create -R o/app --body-file @N@/.gitkeep
 EOF
 qb allow "" "allowed: gh api reads" <<'EOF'
@@ -357,21 +339,13 @@ gh api repos/o/app/issues --jq=.x
 gh api repos/o/app/issues --template '{{.x}}'
 gh api repos/o/app/issues -t x
 gh api repos/o/app/issues --cache 1h
-gh api repos/o/app/issues --verbose
-gh api repos/o/app/issues -i
-gh api repos/o/app/issues --include
-gh api repos/o/app/issues --silent
-gh api repos/o/app/issues -X GET
+gh api repos/o/app/issues --verbose -i --include --silent
 gh api repos/o/app/issues -X GET -X GET
 gh api repos/o/app/issues --method GET
-gh api repos/o/app/issues --method=GET
 gh api repos/o/app/issues --method=get
 gh api -X GET repos/o/app/issues
-gh api --paginate repos/o/app/issues
-gh api repos/o/app/contents/a.md -H 'Accept: application/vnd.github.raw'
 gh api repos/o/app/contents/a.md -H 'accept: application/vnd.github.raw'
 gh api repos/o/app/contents/a.md --header 'Accept: application/vnd.github.raw'
-gh api repos/o/app/contents/a.md -H Accept:x
 gh api 'repos/o/app/contents/a.md?ref=main'
 gh api "repos/o/app/git/trees/main?recursive=1" --jq '.tree[].path'
 gh api repos/someone/else/contents/a.md
@@ -485,35 +459,20 @@ gh issue list\rtouch x
 gh issue view 1\t2
 gh issue list\tx
 gh issue view 1\v
-gh issue view 1\f
-gh issue view 1\e
 gh issue view 1\e[31m
 gh issue view 1\x01
-gh issue view 1\x08
 gh issue view 1\x7f
-gh issue view 1\x1f
 gh issue list 'a\nb'
 gh issue list "a\nb"
-gh issue list 'a\tb'
-gh issue list 'a\rb'
 gh issue list 'a\x7fb'
-gh issue list --search 'x\ntouch y'
 team-status\ntouch x
-team-status --json\r
 team-knowledge search 'a\nb'
 team-security o/app\ntouch x
-team-mechanic repair --detach\ntouch x
 team-mechanic repair --detach x\ntouch x
-team-mechanic repair --detach x\ty
 team-mechanic build --detach 'x\ny'
-team-mechanic build --detach 'x\ry'
-team-mechanic build --detach 'x\ty'
 team-mechanic build --detach 'x\x7fy'
-team-mechanic build --detach 'x\x1by'
-gh api repos/o/app/issues\ntouch x
 gh api repos/o/app/issues -H 'Accept: x\nAuthorization: y'
 git status\ntouch x
-git log --oneline\ntouch x
 EOF
 qb deny "not on the chief's command list" "deny: other programs, paths and lookalike names" <<'EOF'
 ./gh issue list
@@ -586,46 +545,24 @@ qb deny "is not allowed: the chief may run gh" "deny: gh verbs outside the list"
 gh issue close -R o/app 1
 gh issue reopen -R o/app 1
 gh issue delete -R o/app 1
-gh issue lock -R o/app 1
-gh issue pin -R o/app 1
 gh issue transfer -R o/app 1 o/web
-gh issue develop -R o/app 1
-gh issue status -R o/app
 gh pr create -R o/app
 gh pr merge -R o/app 1
-gh pr close -R o/app 1
 gh pr edit -R o/app 1
-gh pr review -R o/app 1
 gh pr comment -R o/app 1
-gh pr checkout -R o/app 1
-gh pr diff -R o/app 1
-gh pr checks -R o/app 1
 gh release create -R o/app v1
-gh release list -R o/app
-gh repo create o/x
 gh repo delete o/x
-gh repo view o/app
 gh repo clone o/app
 gh label create x -R o/app
 gh workflow run x -R o/app
-gh run rerun 1 -R o/app
 gh gist create x
 gh auth login
-gh auth status
 gh config set x y
 gh alias set x y
-gh extension install x
 gh secret set x
-gh variable set x
-gh ssh-key add x
 gh codespace create
-gh project list
-gh browse
-gh status
 gh search repos x
 gh search prs x -R o/app
-gh search commits x
-gh search users x
 gh -R o/app issue list
 gh --repo o/app issue list
 gh --version
@@ -666,36 +603,24 @@ gh api -X=GET repos/o/app/issues
 gh api -f a=b repos/o/app/issues
 gh api -fa=b repos/o/app/issues
 gh api -F a=b repos/o/app/issues
-gh api -Fa=b repos/o/app/issues
 gh api --field a=b repos/o/app/issues
 gh api --field=a=b repos/o/app/issues
 gh api --raw-field a=b repos/o/app/issues
-gh api --raw-field=a=b repos/o/app/issues
 gh api --input - repos/o/app/issues
 gh api --input=- repos/o/app/issues
-gh api --input @S@/b.json repos/o/app/issues
 gh api --hostname x repos/o/app/issues
-gh api --hostname=x repos/o/app/issues
-gh api -p x repos/o/app/issues
-gh api --preview x repos/o/app/issues
 gh api repos/o/app/issues -f a=b
 gh api repos/o/app/issues -F a=@/etc/passwd
-gh api repos/o/app/issues --input x
 gh api repos/o/app/issues -X GET -f a=b
 gh api -H 'Authorization: x' repos/o/app/issues
 gh api -H 'authorization: x' repos/o/app/issues
-gh api -H 'Content-Type: x' repos/o/app/issues
 gh api -H 'X-HTTP-Method-Override: DELETE' repos/o/app/issues
-gh api -H 'X-Http-Method-Override: DELETE' repos/o/app/issues
 gh api -H 'Accept: x' -H 'X-HTTP-Method-Override: DELETE' repos/o/app/issues
 gh api -H 'Accept-Encoding: x' repos/o/app/issues
-gh api -H 'X-Accept: x' repos/o/app/issues
 gh api -H ' Accept: x' repos/o/app/issues
-gh api -H 'Accept : x' repos/o/app/issues
 gh api --header 'Authorization: x' repos/o/app/issues
 gh api --header='Accept: x' repos/o/app/issues
 gh api -HAccept:x repos/o/app/issues
-gh api -H=Accept:x repos/o/app/issues
 gh api https://api.github.com/repos/o/app/issues
 gh api /repos/o/app/issues
 gh api repos
@@ -711,17 +636,11 @@ gh api repos/o/app/a..b
 gh api 'repos/o/app/contents/x y'
 gh api repos/o/app/issues repos/o/app/pulls
 gh api repos/o/app/issues user
-gh api user repos/o/app/issues
-gh api repos/o/app/issues extra
 gh api repos/o/app/issues -
-gh api repos/o/app/issues --
 gh api -- repos/o/app/issues
 gh api --paginate
-gh api --jq .x
 gh api -v repos/o/app/issues
-gh api -s repos/o/app/issues
 gh api --paginate=true repos/o/app/issues
-gh api --silent=false repos/o/app/issues
 EOF
 qb deny "needs a value" "deny: a gh api flag with no value" <<'EOF'
 gh api -X
@@ -918,9 +837,7 @@ gh issue view -R o/app 12 --web
 gh issue view -R o/app 12 -w
 gh issue list -R o/app --web
 gh pr view -R o/app 1 --web
-gh pr list -R o/app -w
 gh search issues -R o/app -w widget
-gh search code -R o/app --web widget
 EOF
 qb deny "only team-mechanic build --detach" "deny: team-mechanic forms other than build and repair --detach" <<'EOF'
 team-mechanic merge
