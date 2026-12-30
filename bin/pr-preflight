@@ -48,6 +48,7 @@ done
 TOP="$(git -C "$DIR" rev-parse --show-toplevel 2>/dev/null)" || die "$DIR is not in a git repository"
 cd "$TOP"
 git rev-parse --verify -q "$BASE^{commit}" >/dev/null || die "cannot resolve base $BASE"
+git merge-base "$BASE" HEAD >/dev/null 2>&1 || die "no merge base between $BASE and HEAD"
 
 FAILS=0
 SKIPS=0
@@ -67,12 +68,6 @@ list_diff() {
   git -c core.quotepath=off diff --no-renames --name-only -z "$@" "$BASE...HEAD" | tr '\0' '\n'
 }
 
-code_lines() {
-  local out
-  out="$("$HERE/pr-size" local "$BASE" 2>&1)" || true
-  printf '%s\n' "$out" | sed -n 's/^pr-size: \([0-9][0-9]*\) changed lines,.*/\1/p'
-}
-
 behaviour_paths() {
   local p
   while IFS= read -r p; do
@@ -83,17 +78,18 @@ behaviour_paths() {
 }
 
 check_openspec() {
-  local touched="$1" behaviour="$2" lines
+  local touched="$1" behaviour="$2" lines size
   if ! git cat-file -e HEAD:openspec/config.yaml 2>/dev/null; then
     skip "openspec: not an OpenSpec repo (no openspec/config.yaml)"
     skip "openspec-validate: not an OpenSpec repo (no openspec/config.yaml)"
     return 0
   fi
-  lines="$(code_lines)"
-  if [ -z "$lines" ]; then
-    bad "openspec: cannot count code lines against $BASE with pr-size"
-  elif [ -n "$touched" ]; then
+  size="$("$HERE/pr-size" local "$BASE" 2>&1)" || true
+  lines="$(printf '%s\n' "$size" | sed -n 's/^pr-size: \([0-9][0-9]*\) changed lines,.*/\1/p')"
+  if [ -n "$touched" ]; then
     ok "openspec: the diff changes an OpenSpec change folder"
+  elif [ -z "$lines" ]; then
+    bad "openspec: cannot count code lines against $BASE with pr-size" "$size"
   elif [ -n "$behaviour" ]; then
     bad "openspec: no OpenSpec change for $lines code lines, and the diff changes hook, workflow, agent or skill files: $(printf '%s' "$behaviour" | tr '\n' ' ')"
   elif [ "$lines" -gt 50 ]; then

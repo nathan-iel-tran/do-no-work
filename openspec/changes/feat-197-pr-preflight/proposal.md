@@ -4,7 +4,7 @@ feat-197: the builder pre-push checks (an OpenSpec change folder for a change ov
 
 ## What Changes
 
-- New `bin/pr-preflight [-C DIR] [--base REF]`: runs four checks on the branch against the base (default `origin/main`) and prints one `ok` or `FAIL` line per check plus a summary line; exits 1 when any check fails.
+- New `bin/pr-preflight [-C DIR] [--base REF]`: runs four checks on the branch against the base (default `origin/main`) and prints one `ok`, `FAIL` or `skip` line per finding plus a summary line; exits 1 when any check fails.
   1. OpenSpec change present when `pr-size`'s code-line count is over 50, or when the diff changes a hook, workflow, agent card, skill, rules file or `claude/settings.example.json` at any size. #303's 7941b35 was 11 code lines in agent cards and a skill, so the line count alone would not have caught it; the path rule is the small-change lane's exclusion (hooks, workflows, guard paths) plus the cards and skills the repo has no spec for yet.
   2. Every touched `openspec/changes/<id>/` passes `openspec validate <id> --strict`; a missing `openspec` binary prints a note and is never silent.
   3. `scripts/changelog.sh check` passes and the diff adds a `changelog.d/<type-N>.md` fragment.

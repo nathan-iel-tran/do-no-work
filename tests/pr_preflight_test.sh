@@ -135,7 +135,7 @@ commit
 rc=0
 out="$(PATH="$TMP/nobin" bash "$PF" -C "$R" --base main 2>&1)" || rc=$?
 check "no openspec binary: still exit 0 when all else passes" '[ "$rc" = 0 ]'
-check "no openspec binary: validate line is skipped, not ok" 'line_of "openspec-validate" | grep -q "^skip .*not installed"'
+check "no openspec binary: validate line is skipped, not ok" 'line_of "openspec-validate" | grep -q "^skip .*not installed.*feat-1-x"'
 check "no openspec binary: never printed ok for validate" '! printf "%s\n" "$out" | grep -q "^ok .*openspec-validate"'
 
 new_repo
@@ -164,11 +164,14 @@ check "no fragment: FAIL names the missing fragment" 'printf "%s\n" "$out" | gre
 
 new_repo
 code_lines 3
+frag feat-1
 put changelog.d/oops.md $'bad name\n'
 commit
 run --base main
-check "bad fragment name: exit 1" '[ "$rc" = 1 ]'
-check "bad fragment name: changelog.sh check output shown" 'printf "%s\n" "$out" | grep -q "^FAIL .*changelog"'
+check "bad fragment name beside a valid one: exit 1" '[ "$rc" = 1 ]'
+check "bad fragment name: FAIL says changelog.sh check fails" 'printf "%s\n" "$out" | grep -q "^FAIL  changelog: scripts/changelog.sh check fails"'
+check "bad fragment name: changelog.sh output shown" 'printf "%s\n" "$out" | grep -q "^      .*oops.md"'
+check "bad fragment name: the fragment itself was found" '! printf "%s\n" "$out" | grep -q "no changelog.d/<type-N>.md fragment added"'
 
 new_repo
 code_lines 3
@@ -244,6 +247,11 @@ frag feat-1
 commit
 run --base main
 check "pr-size cannot count: FAIL names it" 'printf "%s\n" "$out" | grep -q "^FAIL .*openspec: cannot count code lines"'
+check "pr-size cannot count: pr-size's reason is shown" 'printf "%s\n" "$out" | grep -q "unknown key .bogus."'
+put openspec/changes/feat-1-x/proposal.md $'## Why\nx\n'
+commit
+run --base main
+check "pr-size cannot count but a change folder exists: ok" '[ "$rc" = 0 ]'
 
 new_repo
 code_lines 3
@@ -290,6 +298,12 @@ check "unresolvable base: message" 'printf "%s\n" "$out" | grep -q "cannot resol
 rc=0
 out="$(bash "$PF" --bogus 2>&1)" || rc=$?
 check "bad argument: exit 2 with usage" '[ "$rc" = 2 ] && printf "%s\n" "$out" | grep -q "^Usage: pr-preflight"'
+
+new_repo
+git -C "$R" checkout -q --orphan unrelated
+git -C "$R" commit -q --allow-empty -m other
+run --base main
+check "no merge base: exit 2 with a message" '[ "$rc" = 2 ] && printf "%s\n" "$out" | grep -q "no merge base between main and HEAD"'
 
 for flag in -C --base; do
   rc=0
