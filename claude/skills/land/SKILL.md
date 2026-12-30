@@ -28,6 +28,7 @@ bash ${CLAUDE_SKILL_DIR}/land.sh check <owner/repo> <pr>
 
 The last line decides:
 
+- `REFUSED: review cap reached (3 BLOCKs: ...); owner go needed` (exit 1): stop and report it; only the owner overrides it (`docs/skills.md#land`).
 - `REFUSED: <reasons>` (exit 1): stop. Report the reasons and the PR link. A red or pending check
   is fixed or waited for (`ci-wait`), then the check runs again; never merge around it. A
   `GitHub has not computed the merge state yet` refusal (the check already waited about a minute)
