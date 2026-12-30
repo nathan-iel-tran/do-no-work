@@ -18,6 +18,7 @@ run_mode() {
   check "agent installed"       "[ -e '$home/.claude/agents/reviewer.md' ]"
   check "command installed"     "[ -e '$home/.claude/commands/log.md' ]"
   check "skill installed"       "[ -e '$home/.claude/skills/tighten/SKILL.md' ]"
+  check "floor skill installed" "[ -e '$home/.claude/skills/floor/SKILL.md' ]"
   check "bin script installed"  "[ -x '$home/.local/bin/safe-worktree-remove' ]"
   check "knowledge helper installed and executable" "[ -x '$home/.local/bin/team-knowledge' ] && '$home/.local/bin/team-knowledge' --help | grep -q 'Usage: team-knowledge'"
   check "chief write guard and after-write hooks installed" "[ -f '$home/.claude/hooks/team-chief-write-guard.sh' ] && [ -f '$home/.claude/hooks/team-chief-after-write.sh' ]"
