@@ -100,6 +100,31 @@ printf '{"session_id":"nul",\0"cwd":"%s","tool_name":"Bash","tool_input":{"comma
 file4="$(expected_name nul "$repo")"
 expect "input holding a NUL byte exits 0 and records the baseline" "$(cat "$file4" 2>/dev/null)" "$(expected_content "$repo")"
 
+mkdir -p "$repo/sub/dir"
+path_case() {
+  local label="$1" sid="$2" cwd="$3" fp="$4" want="$5" from="${6:-$plain}" f
+  f="$(expected_name "$sid" "$repo")"
+  : > "$SPAWN_LOG"
+  (cd "$from" && edit_call "$sid" "$cwd" "$fp" | env PATH="$tmp/shims:$PATH" bash "$HOOK" --baseline > "$tmp/out" 2> "$tmp/err")
+  if [ "$want" = repo ]; then
+    expect "$label" "$(cat "$f" 2>/dev/null)" "$(expected_content "$repo")"
+  else
+    expect "$label" "$([ -e "$f" ] && echo recorded || echo none)" none
+  fi
+}
+path_case "trailing slashes on the directory path" p1 "$plain" "$repo/sub//" repo
+path_case "double slash inside the path" p2 "$plain" "$repo/a//b.txt" repo
+path_case "file under the filesystem root records nothing" p3 "$repo" "/new.txt" none
+path_case "relative path resolved from the hook's directory" p4 "$plain" "dir/f.txt" repo "$repo/sub"
+path_case "relative path with no directory falls back to cwd" p5 "$repo" "f.txt" repo "$plain"
+path_case "leading dash directory falls back to cwd" p6 "$repo" "-x/y" repo "$plain"
+path_case "deep missing directories walk up to the repo" p7 "$plain" "$repo/m/n/o/p.txt" repo
+
+utf8="$(locale -a 2>/dev/null | grep -i -m1 'utf-*8' || true)"
+sid='caf'"$(printf '\303\251')"
+rc="$(LC_ALL=$utf8 run_hook "$(edit_call "$sid" "$repo" "$repo/a.txt")")"
+expect "non-ASCII session id keeps the tr-based file name" "$(cat "$(LC_ALL=$utf8 expected_name "$sid" "$repo")" 2>/dev/null)" "$(expected_content "$repo")"
+
 rc="$(run_hook 'not json')"
 expect "malformed input falls back to the full parse and exits 0" "$rc" 0
 expect "malformed input writes no stdout" "$(cat "$tmp/out")" ""

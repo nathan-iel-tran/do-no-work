@@ -201,10 +201,10 @@ read_input() {
 }
 
 sanitize_session() {
-  local had=${LC_ALL+x} saved=${LC_ALL-}
-  LC_ALL=C
-  SESSION=${SESSION//[^A-Za-z0-9_-]/_}_
-  if [ -n "$had" ]; then LC_ALL=$saved; else unset LC_ALL; fi
+  case $SESSION in
+    *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-]*) SESSION=$(printf '%s\n' "$SESSION" | tr -c 'A-Za-z0-9_-' '_') ;;
+    *) SESSION=${SESSION}_ ;;
+  esac
 }
 
 if [ "${1:-}" != --baseline ]; then INPUT=$(cat); else read_input; fi
