@@ -442,7 +442,8 @@ gh issue list 'a\\
 EOF
 for c in ';' '&' '&&' '||' '|' '|&' '>' '>>' '2>&1' '&>' '<' '<<' '<<<' '<(' '>(' '(' '((' ')' '{' '}' '$' '${' '$(' "\$'" '`' '\\\\' '*' '?' '[' ']' '#' '!' '!!'; do
   printf '%s\n' "gh issue view 1$c" "gh issue view 1 ${c}x" "gh issue view a${c}b" "gh issue view ${c}1" "${c}gh issue view 1" "gh${c}issue view 1" "gh issue ${c} view 1"
-done | ip deny "deny: every shell metacharacter at every unquoted position" "not allowed"
+done >"$TMP/gen"
+ip deny "deny: every shell metacharacter at every unquoted position" "not allowed" <"$TMP/gen"
 qb deny "outside single quotes" "deny: shell metacharacter outside single quotes" <<'EOF'
 gh issue list;
 gh issue list ;ls
@@ -561,7 +562,7 @@ team-status\xe2\x80\x8b
 gh\xe2\x80\x8b issue list
 EOF
 qb deny "empty command" "deny: nothing to run" <<'EOF'
- 
+\x20
 \x20\x20
 EOF
 qb deny "'~" "deny: tilde other than the home directory" <<'EOF'
@@ -642,10 +643,16 @@ gh issue view-all
 EOF
 for m in POST post PUT DELETE PATCH HEAD OPTIONS '' 'POST ' ' GET'; do
   printf '%s\n' "gh api -X '$m' repos/o/app/issues" "gh api --method '$m' repos/o/app/issues" "gh api --method='$m' repos/o/app/issues" "gh api -X \"$m\" repos/o/app/issues"
-done | ip deny "deny: gh api methods other than GET" "read-only"
+done >"$TMP/gen"
+ip deny "deny: gh api methods other than GET" "read-only" <"$TMP/gen"
 for m in POST DELETE; do
   printf '%s\n' "gh api -X GET -X $m repos/o/app/issues" "gh api -X $m -X GET repos/o/app/issues" "gh api --method GET --method $m repos/o/app/issues" "gh api --method $m --method GET repos/o/app/issues" "gh api -X GET --method=$m repos/o/app/issues" "gh api --method=GET -X $m repos/o/app/issues"
-done | ip deny "deny: the last gh api method wins and the first never hides it" "read-only"
+done >"$TMP/gen"
+ip deny "deny: the last gh api method wins and the first never hides it" "read-only" <"$TMP/gen"
+before="$fail"
+ip allow "self-check" "" <<<'rm -rf x' >/dev/null
+check "ip counts a case that does not behave as wanted" test "$fail" -eq "$((before + 1))"
+fail="$before"
 qb deny "gh api" "deny: gh api writes, fields, headers and other endpoints" <<'EOF'
 gh api --method GET --method POST repos/o/app/issues
 gh api --method POST --method GET repos/o/app/issues
@@ -945,9 +952,10 @@ check "a lib that exits makes the guard deny" denied
 check "that denial says the guard failed" has "$(reason_of "$OUT")" "failed unexpectedly"
 hook "$(jb 'gh issue list')" "$GUARD" HOME="$TMP/nohome" DNW_TEAM_ROLE=chief
 check "a missing lib is denied" denied
+check "that denial names the missing lib" has "$(reason_of "$OUT")" "team-lib.sh not found"
 RC=0
 OUT="$(printf '%s' "$(jb 'gh issue list')" | env PATH=/nonexistent DNW_TEAM_ROLE=chief "$(command -v bash)" "$GUARD" 2>/dev/null)" || RC=$?
-check "no jq on PATH is denied for the chief role" denied
+check "an empty PATH (no jq, no cat) is denied for the chief role" denied
 for junk in "" "not json" "[]" "null" '"x"' '{"tool_name":"Bash"}' '{"tool_name":"Bash","tool_input":{"command":3}}' '{"tool_name":"Bash","tool_input":null}'; do
   hook "$junk" "$GUARD" DNW_TEAM_ROLE=chief
   check "junk input is denied for the chief role: $junk" denied
