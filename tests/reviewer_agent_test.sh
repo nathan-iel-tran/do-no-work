@@ -79,4 +79,7 @@ check "closing lines: delta scope only when the prompt gives a last reviewed hea
 check "re-review: new code with an error path or new behaviour and no test is medium and blocks" in_section "## Re-review" 'new code in the delta since the last reviewed head that adds an error path or new behaviour with no test covering it is medium and blocks'
 check "re-review: no Follow-ups section survives beside Notes" not grep -qF 'Follow-ups' "$CARD"
 
+check "class sweep: a found finding class is searched across the whole diff and every instance listed in one finding" grep -qF -- 'search the whole diff for every other instance and list them all with `file:line` in that one finding, so the builder fixes the class in one round' "$CARD"
+check "class sweep: a fix that adds a branch without a test is itself a finding" grep -qF -- 'A fix that adds a branch without a test is itself a finding.' "$CARD"
+
 exit "$fail"

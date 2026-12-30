@@ -1,0 +1,1 @@
+Reviewer card: once a finding class is found (for example an untested error branch), search the whole diff and list every instance in that one finding, and a fix that adds a branch without a test is itself a finding, so builders fix the class in one round.
