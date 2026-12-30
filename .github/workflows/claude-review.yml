@@ -42,6 +42,8 @@ jobs:
       pull-requests: write
     outputs:
       run: ${{ steps.gate.outputs.run }}
+      title: ${{ steps.gate.outputs.title }}
+      body: ${{ steps.gate.outputs.body }}
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
@@ -75,6 +77,15 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          delim="ghadelim_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+          {
+            echo "title<<$delim"
+            gh api "repos/$REPO/pulls/$PR" --jq '.title'
+            echo "$delim"
+            echo "body<<$delim"
+            gh api "repos/$REPO/pulls/$PR" --jq '.body // ""'
+            echo "$delim"
+          } >> "$GITHUB_OUTPUT"
           echo "run=true" >> "$GITHUB_OUTPUT"
 
   analyze:
@@ -109,8 +120,8 @@ jobs:
       - name: Save PR inputs
         id: inputs
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ needs.gate.outputs.title }}
+          PR_BODY: ${{ needs.gate.outputs.body }}
           BASE_REF: ${{ github.base_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
@@ -346,8 +357,8 @@ jobs:
       - name: Save PR inputs
         id: inputs
         env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ needs.gate.outputs.title }}
+          PR_BODY: ${{ needs.gate.outputs.body }}
           BASE_REF: ${{ github.base_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
