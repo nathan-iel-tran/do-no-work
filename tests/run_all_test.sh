@@ -279,14 +279,14 @@ chmod +x "$T/fakebin/mktemp"
 run_mk DNW_FORCE_MKTEMP_SHIM=1 TMPDIR="$T/mk-tmp/"
 case "$(seen override)" in fake-mktemp) ok "a mktemp a suite puts first on PATH still wins" ;; *) bad "PATH override gave: $(seen override)" ;; esac
 case "$(seen which)" in function) ok "the forced run resolves mktemp to the runner's exported function" ;; *) bad "forced run mktemp is: $(seen which) (rc=$RUN_RC)" ;; esac
-case "$(seen bare)" in "$T/mk-tmp/tmp."*) ok "a suite's bare mktemp -d lands under TMPDIR" ;; *) bad "bare mktemp -d gave: $(seen bare)" ;; esac
+case "$(seen bare)" in "$T/mk-tmp/"*"/tmp."*) ok "a suite's bare mktemp -d lands under TMPDIR" ;; *) bad "bare mktemp -d gave: $(seen bare)" ;; esac
 case "$(seen tpl)" in "$T/tpl."*) ok "mktemp with a template is left alone" ;; *) bad "templated mktemp changed: $(seen tpl)" ;; esac
 dry="$(seen dry)"
-case "$dry" in "$T/mk-tmp/tmp."*) if [ ! -e "$dry" ]; then ok "mktemp -u names a path under TMPDIR without creating it"; else bad "mktemp -u created $dry"; fi ;; *) bad "mktemp -u gave: $dry" ;; esac
-case "$(seen quiet)" in "$T/mk-tmp/tmp."*) ok "mktemp -q -d lands under TMPDIR" ;; *) bad "mktemp -q -d gave: $(seen quiet)" ;; esac
+case "$dry" in "$T/mk-tmp/"*"/tmp."*) if [ ! -e "$dry" ]; then ok "mktemp -u names a path under TMPDIR without creating it"; else bad "mktemp -u created $dry"; fi ;; *) bad "mktemp -u gave: $dry" ;; esac
+case "$(seen quiet)" in "$T/mk-tmp/"*"/tmp."*) ok "mktemp -q -d lands under TMPDIR" ;; *) bad "mktemp -q -d gave: $(seen quiet)" ;; esac
 
 run_mk -u TMPDIR DNW_FORCE_MKTEMP_SHIM=1
-case "$(seen bare)" in /tmp/tmp.*) ok "with TMPDIR unset the shim falls back to /tmp" ;; *) bad "unset TMPDIR gave: $(seen bare) (rc=$RUN_RC)" ;; esac
+case "$(seen bare)" in /tmp/t.*/tmp.*) ok "with TMPDIR unset the shim falls back to /tmp" ;; *) bad "unset TMPDIR gave: $(seen bare) (rc=$RUN_RC)" ;; esac
 rm -rf "$(seen bare)" "$(seen quiet)"
 
 if [ "$(uname -s)" != Darwin ]; then
@@ -295,7 +295,7 @@ if [ "$(uname -s)" != Darwin ]; then
 else
   run_mk TMPDIR="$T/mk-tmp"
   case "$(seen which)" in function) ok "Darwin exports the runner's mktemp function without being forced" ;; *) bad "unforced Darwin run mktemp is: $(seen which) (rc=$RUN_RC)" ;; esac
-  case "$(seen bare)" in "$T/mk-tmp/tmp."*) ok "unforced Darwin bare mktemp -d lands under TMPDIR" ;; *) bad "unforced Darwin bare mktemp -d gave: $(seen bare)" ;; esac
+  case "$(seen bare)" in "$T/mk-tmp/"*"/tmp."*) ok "unforced Darwin bare mktemp -d lands under TMPDIR" ;; *) bad "unforced Darwin bare mktemp -d gave: $(seen bare)" ;; esac
 fi
 
 SHIMS="$T/shims"

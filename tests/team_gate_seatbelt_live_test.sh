@@ -13,7 +13,7 @@ if [ "$(uname -s)" != Darwin ] || ! command -v sandbox-exec >/dev/null 2>&1; the
   exit 0
 fi
 
-LT="$(mktemp -d)"
+LT="$(mktemp -d "${TMPDIR:-/tmp}/l.XXXXXX")"
 trap 'chmod -R u+w "$LT" 2>/dev/null || true; rm -rf "$LT"' EXIT
 
 ok() {
