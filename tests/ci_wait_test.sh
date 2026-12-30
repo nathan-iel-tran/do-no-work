@@ -147,6 +147,16 @@ seq_reset; put_err 1 "$primary"; put 2 "$(wrap "$ok")"; set_reset -5
 rc=0; start=$(date +%s); CI_WAIT_TIMEOUT=30 RL || rc=$?; took=$(( $(date +%s) - start ))
 check "polls again at once and exits 0" "[ $rc -eq 0 ] && [ $took -lt 3 ]"
 
+echo "-- already exceeded wording"
+seq_reset; put_err 1 'gh: GraphQL: API rate limit already exceeded for user ID 1.'; put 2 "$(wrap "$ok")"; set_reset -5
+rc=0; CI_WAIT_TIMEOUT=30 RL || rc=$?
+check "treated as a rate limit, exit 0" "[ $rc -eq 0 ] && grep -q '^ci-wait: rate limited, waiting until' '$TMP/err'"
+
+echo "-- still limited after the reset time"
+seq_reset; put_err 1 "$primary"; put_err 2 "$primary"; put_err 3 "$primary"; put 4 "$(wrap "$ok")"; set_reset -5
+rc=0; start=$(date +%s); CI_WAIT_INTERVAL=1 CI_WAIT_TIMEOUT=30 RL || rc=$?; took=$(( $(date +%s) - start ))
+check "pauses at least the poll interval between limited polls" "[ $rc -eq 0 ] && [ $took -ge 3 ] && [ \$(cat '$TMP/seq/count') -eq 4 ]"
+
 echo "-- rate limited with the timeout already spent"
 seq_reset; put_err 1 "$primary"; put 2 "$(wrap "$ok")"; set_reset 100
 rc=0; CI_WAIT_TIMEOUT=0 RL || rc=$?

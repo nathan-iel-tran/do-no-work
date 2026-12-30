@@ -40,7 +40,7 @@ parse_args() {
 utc() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }
 
 rate_limit_wait() {
-  local start="$1" now wake deadline reset
+  local start="$1" now wake deadline reset pause
   now=$(date +%s)
   deadline=$((start + TIMEOUT))
   if grep -qi 'secondary rate limit' "$GH_ERR"; then
@@ -62,13 +62,15 @@ rate_limit_wait() {
     exit 1
   fi
   echo "ci-wait: rate limited, waiting until $(utc "$wake")" >&2
-  [ "$wake" -le "$now" ] || sleep $((wake - now))
+  pause=$((wake - now))
+  [ "$pause" -ge "$INTERVAL" ] || pause="$INTERVAL"
+  sleep "$pause"
 }
 
 fetch_checks() {
   local raw
   if ! raw=$(gh pr view "$PR" ${REPO_ARGS[@]+"${REPO_ARGS[@]}"} --json statusCheckRollup 2>"$GH_ERR"); then
-    if grep -qiE 'API rate limit exceeded|secondary rate limit' "$GH_ERR"; then
+    if grep -qiE 'API rate limit (already )?exceeded|secondary rate limit' "$GH_ERR"; then
       return 3
     fi
     cat "$GH_ERR" >&2
