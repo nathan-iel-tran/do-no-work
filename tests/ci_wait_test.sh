@@ -168,5 +168,46 @@ rc=0; CI_WAIT_TIMEOUT=30 RL || rc=$?
 check "exit 2" "[ $rc -eq 2 ]"
 check "stderr is gh's error then the failure line" "[ \"\$(cat '$TMP/err')\" = \"\$(printf 'gh: HTTP 502 from api\nci-wait: failed to fetch checks for PR 5')\" ]"
 
+echo "-- limit persists after a past reset, to the timeout"
+seq_reset; for i in 1 2 3 4 5 6 7 8; do put_err $i "$primary"; done; put 9 "$(wrap "$ok")"; set_reset -5
+rc=0; start=$(date +%s); CI_WAIT_INTERVAL=1 CI_WAIT_TIMEOUT=2 RL || rc=$?; took=$(( $(date +%s) - start ))
+check "exit 1 at the timeout, not at the first good poll" "[ $rc -eq 1 ] && [ $took -ge 2 ] && [ $took -lt 5 ]"
+check "timed out line says the reported reset has passed" "grep -q '^ci-wait: timed out after 2s (still rate limited after the reported reset 20[0-9-]*T[0-9:]*Z)\$' '$TMP/err'"
+
+echo "-- poll interval longer than the time left"
+seq_reset; for i in 1 2 3; do put_err $i "$primary"; done; put 4 "$(wrap "$ok")"; set_reset -5
+rc=0; start=$(date +%s); CI_WAIT_INTERVAL=6 CI_WAIT_TIMEOUT=2 RL || rc=$?; took=$(( $(date +%s) - start ))
+check "sleeps only to the timeout, exit 1" "[ $rc -eq 1 ] && [ $took -ge 2 ] && [ $took -lt 5 ] && [ \$(cat '$TMP/seq/count') -eq 1 ]"
+
+echo "-- limit clears before the reported reset"
+seq_reset; put_err 1 "$primary"; put 2 "$(wrap "$ok")"; set_reset 100
+rc=0; start=$(date +%s); CI_WAIT_LIMIT_RECHECK=1 CI_WAIT_TIMEOUT=30 RL || rc=$?; took=$(( $(date +%s) - start ))
+check "polls again after the recheck wait, exit 0" "[ $rc -eq 0 ] && [ $took -lt 10 ] && grep -q '^test: success' '$TMP/out'"
+
+echo "-- rate limited timeout keeps the last check results"
+seq_reset; put 1 "$(wrap "$run")"; for i in 2 3 4 5 6; do put_err $i "$primary"; done; set_reset -5
+rc=0; CI_WAIT_INTERVAL=1 CI_WAIT_TIMEOUT=2 RL || rc=$?
+check "exit 1 with the timed out line" "[ $rc -eq 1 ] && grep -q 'timed out after 2s (still rate limited' '$TMP/err'"
+check "prints the last results it read" "grep -q '^test: pending' '$TMP/out'"
+
+echo "-- reset time is not a whole number"
+for bad_reset in '"a[0]"' 1.5 -3; do
+  seq_reset; put_err 1 "$primary"; echo "$bad_reset" > "$TMP/seq/reset"
+  rc=0; CI_WAIT_TIMEOUT=30 RL || rc=$?
+  check "reset $bad_reset exits 2 naming it" "[ $rc -eq 2 ] && grep -q 'reset time in the rate limit response is not a whole number' '$TMP/err' && grep -q 'API rate limit exceeded' '$TMP/err'"
+done
+
+echo "-- env values must be whole numbers"
+for name in CI_WAIT_TIMEOUT CI_WAIT_INTERVAL CI_WAIT_EMPTY_GRACE CI_WAIT_SECONDARY_WAIT CI_WAIT_LIMIT_RECHECK; do
+  for value in 1m -1 1.5 'a[0]'; do
+    seq_reset; put 1 "$(wrap "$ok")"
+    rc=0; env "$name=$value" "$CW" 5 > "$TMP/out" 2> "$TMP/err" || rc=$?
+    check "$name=$value exits 2 naming it" "[ $rc -eq 2 ] && grep -qF 'ci-wait: $name must be a whole number of seconds, got: $value' '$TMP/err' && [ ! -s '$TMP/out' ]"
+  done
+done
+seq_reset; put 1 "$(wrap "$run")"; put 2 "$(wrap "$ok")"
+rc=0; CI_WAIT_TIMEOUT=08 CI_WAIT_INTERVAL=00 "$CW" 5 > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "a leading zero is read as decimal" "[ $rc -eq 0 ] && [ ! -s '$TMP/err' ]"
+
 mv "$TMP" "$HOME/.trash/ci_wait_test.$$" 2>/dev/null || true
 exit $fail
