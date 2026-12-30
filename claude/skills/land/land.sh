@@ -211,6 +211,86 @@ verdict_reason() {
   [ "$head" = "$sha" ] || echo "verdict is for another head (${head:-none}), head is $sha: re-review"
 }
 
+REVIEW_CAP=3
+PRIOR_RE='^[[:space:]]*Prior:[[:space:]]+[^[:space:]]+[[:space:]]+(fixed|open|disputed)[[:space:]]*$'
+
+same_change() {
+  local out
+  out=$(gh_q pr view "$1" -R "$REPO" --json title,headRefName,createdAt,files) || die "cannot read $REPO#$1 for the review ledger"
+  local rc=0
+  jq -e --arg ct "$CUR_TID" --arg cb "$CUR_BRANCH" --arg cbid "$CUR_BID" --arg cc "$CUR_CREATED" --argjson cf "$CUR_FILES" '
+    ((.title | ascii_downcase | capture("^\\[(?<i>[^\\]]+)\\]") | .i) // "") as $tid
+    | ((.headRefName | ascii_downcase | capture("^(?<i>[a-z]+-[0-9]+)") | .i) // "") as $bid
+    | ([$tid, $bid] | map(select(. != ""))) as $mine
+    | ([$ct, $cbid] | map(select(. != ""))) as $theirs
+    | ([.files[].path] | unique) as $of
+    | (($cf | unique) as $cu | ($of | map(select(. as $p | $cu | index($p))) | length) as $shared
+      | ([($of | length), ($cu | length)] | min) as $min
+      | (try (($cc | fromdateiso8601) as $now | (.createdAt | fromdateiso8601) as $then
+          | $then <= $now and ($now - $then) <= 14 * 86400) catch false) as $recent
+      | ($recent and $min > 0 and $shared * 2 > $min)) as $overlap
+    | ($mine | any(. as $i | $theirs | index($i))) or (.headRefName | ascii_downcase) == $cb or $overlap' <<<"$out" >/dev/null || rc=$?
+  [ "$rc" -le 1 ] || die "cannot compare $REPO#$1 with $REPO#$PR for the review ledger"
+  [ "$rc" -eq 0 ]
+}
+
+block_ledger() {
+  local dir=$HOME/.claude/verdicts name=${REPO#*/} f base rest n v seen=" " verdict=$1
+  LEDGER_FILES=""
+  LEDGER_COUNT=0
+  [ -d "$dir" ] || { echo "ledger: no verdict directory at $dir, no earlier BLOCKs counted"; return 0; }
+  for f in "$dir"/"$name"-*.md; do
+    [ -f "$f" ] || continue
+    [ -z "$verdict" ] || [ ! "$f" -ef "$verdict" ] || continue
+    base=${f##*/}
+    rest=${base#"$name"-}
+    [[ "$rest" =~ ^[0-9] ]] || continue
+    v=$(grep -E '^[[:space:]]*VERDICT([: ]|$)' "$f" | tail -n 1)
+    [ "$v" != "VERDICT: PASS" ] || continue
+    [[ "$rest" =~ ^([0-9]+)-[0-9a-f]{7}\.md$ ]] || { echo "REFUSED: $base is not named <repo>-<pr>-<sha7>.md and is not a PASS, so it cannot be attributed to a change; rename or remove it"; exit 1; }
+    n=${BASH_REMATCH[1]}
+    if [ "$n" != "$PR" ]; then
+      case "$seen" in
+        *" $n:yes "*) ;;
+        *" $n:no "*) continue ;;
+        *) if same_change "$n"; then seen="$seen$n:yes "; else seen="$seen$n:no "; continue; fi ;;
+      esac
+    fi
+    if [ "$v" != "VERDICT: BLOCK" ]; then
+      echo "REFUSED: cannot parse the verdict in $base (last VERDICT line: '${v:-none}'); fix or remove the file"
+      exit 1
+    fi
+    LEDGER_FILES="$LEDGER_FILES${LEDGER_FILES:+, }$base"
+    LEDGER_COUNT=$((LEDGER_COUNT + 1))
+  done
+}
+
+review_ledger() {
+  local verdict=$1 priors
+  CUR_TID=$(printf '%s\n' "$2" | tr '[:upper:]' '[:lower:]' | sed -nE 's/^\[([^]]+)\].*/\1/p' | head -n 1)
+  CUR_BRANCH=$(lower "$3")
+  CUR_BID=$(printf '%s\n' "$CUR_BRANCH" | sed -nE 's/^([a-z]+-[0-9]+).*/\1/p' | head -n 1)
+  CUR_CREATED=$4
+  CUR_FILES=$(printf '%s\n' "$5" | jq -R . | jq -s .) || die "cannot read the files of $REPO#$PR"
+  block_ledger "$verdict"
+  [ "$LEDGER_COUNT" -gt 0 ] || return 0
+  if [ "$LEDGER_COUNT" -ge "$REVIEW_CAP" ]; then
+    local o=${LAND_CAP_OVERRIDE:-}
+    o=$(lower "$o")
+    if [ -n "$o" ] && { [ "$o" = "$CUR_TID" ] || [ "$o" = "$CUR_BID" ]; }; then
+      echo "ledger: review cap override for $o ($LEDGER_COUNT BLOCKs: $LEDGER_FILES)"
+    else
+      echo "REFUSED: review cap reached ($LEDGER_COUNT BLOCKs: $LEDGER_FILES); owner go needed"
+      exit 1
+    fi
+  fi
+  [ -n "$verdict" ] || return 0
+  [ -r "$verdict" ] || die "cannot read verdict file $verdict"
+  priors=$(grep -E "$PRIOR_RE" "$verdict" | sed -E 's/^[[:space:]]*Prior:[[:space:]]+([^[:space:]]+).*/\1/' | sort -u | wc -l | tr -d ' ')
+  [ "$priors" -ge "$LEDGER_COUNT" ] ||
+    { echo "REFUSED: the change has $LEDGER_COUNT earlier BLOCK verdicts ($LEDGER_FILES) and the verdict has $priors distinct 'Prior: <id> fixed|open|disputed' lines: add one per earlier BLOCK verdict"; exit 1; }
+}
+
 has_queue() {
   local base=$1 out
   out=$(gh_q api graphql -f query='query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){mergeQueue(branch:$b){id}}}' \
@@ -234,7 +314,7 @@ cmd_check() {
   # GitHub computes mergeability in the background after the base moves: https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request
   local tries=${LAND_UNKNOWN_TRIES:-6} pause=${LAND_UNKNOWN_SLEEP:-10}
   while :; do
-    view=$(gh_q pr view "$PR" -R "$REPO" --json url,state,isDraft,headRefOid,headRefName,baseRefName,mergeStateStatus,labels,statusCheckRollup,changedFiles) ||
+    view=$(gh_q pr view "$PR" -R "$REPO" --json url,state,isDraft,headRefOid,headRefName,baseRefName,mergeStateStatus,labels,statusCheckRollup,changedFiles,title,createdAt) ||
       die "cannot read $REPO#$PR"
     [ "$(jq -r .mergeStateStatus <<<"$view")" = UNKNOWN ] || break
     tries=$((tries - 1))
@@ -285,6 +365,7 @@ cmd_check() {
     exit 4
   fi
   [ -z "$reasons" ] || { echo "REFUSED: $reasons"; exit 1; }
+  review_ledger "$verdict" "$(jq -r '.title // ""' <<<"$view")" "$branch" "$(jq -r '.createdAt // ""' <<<"$view")" "$files"
 
   local cmds="" nh=0 wf=0 f
   printf '%s\n' "$labels" | grep -qx needs-human && nh=1
