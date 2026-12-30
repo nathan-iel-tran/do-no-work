@@ -5,7 +5,7 @@ stdin: hook JSON ({tool_input:{command}, cwd}). Flag --less also reports ANY pus
 stdout: one line "KIND<TAB>reason". KIND: OK | MAIN (push/merge-equivalent to main/master,
 or other protected-branch bypass) | PUSH | MERGE (only with --less) | ASK (cannot decide).
 Fails closed: any internal error is reported as ASK.
-Known limits: shell variables as command words, remote.<n>.push config, ssh/remote shells.
+Known limits: shell variables as command words, ssh/remote shells, git config files other than -c and GIT_CONFIG_*.
 """
 import json, os, posixpath, re, shlex, sys
 from urllib.parse import unquote
@@ -19,7 +19,14 @@ WRAP = {"command", "builtin", "exec", "nohup", "time", "setsid", "!", "{", "then
         "sudo", "doas", "stdbuf", "nice", "timeout", "xargs", "watch"}
 KNOWN = set("add am archive bisect blame branch bundle checkout cherry-pick clean clone commit config describe diff fetch format-patch "
             "gc grep init log merge mv notes pull push rebase reflog remote reset restore revert rm show stash status submodule switch "
-            "tag worktree rev-parse rev-list ls-files ls-remote apply cat-file update-ref symbolic-ref maintenance help version".split())
+            "tag worktree rev-parse rev-list ls-files ls-remote apply cat-file update-ref symbolic-ref maintenance help version "
+            "send-pack http-push subtree".split())
+PUSHLIKE = {"push", "send-pack", "http-push"}
+EXPAND = re.compile(r"[$`{*?\[]")
+PUSH_KEY = re.compile(r"push\.|remote\..*\.(push|mirror)$|remote\.pushdefault$|branch\..*\.(pushremote|merge|remote)$")
+CONFIG_FILE_ENV = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG")
+SUBTREE_VAL = {"-P", "--prefix", "-m", "--message", "--onto", "-b", "--branch", "--annotate"}
+FALSE_WORDS = {"", "false", "no", "off", "0"}
 CUR_SUBST = re.compile(r"\$\(\s*git\s+(branch\s+--show-current|rev-parse\s+--abbrev-ref\s+HEAD)\s*\)")
 API_PAT = [re.compile(p) for p in (r"/merges$", r"/pulls/[^/]+/merge$", r"/pulls/[^/]+/update-branch$",
                                    r"/branches/[^/]+/(rename|merge)", r"/protection|/rulesets")]
@@ -128,6 +135,7 @@ CUR = "__CUR__"
 class Ctx:
     def __init__(self, cwd, less):
         self.cwd, self.less, self.found, self.raw, self.cut = cwd, less, [], "", ""
+        self.opens, self.exported = False, {}
 
     def add(self, kind, why):
         self.found.append((kind, why.replace('"', "'").replace("\\", "/")))
@@ -135,6 +143,8 @@ class Ctx:
 
 def git_out(cwd, gitdir, *a):
     import subprocess
+    if cwd is None:
+        return None
     env = dict(os.environ)
     if gitdir:
         env["GIT_DIR"] = gitdir
@@ -146,6 +156,10 @@ def git_out(cwd, gitdir, *a):
 
 
 def split_segments(s):
+    return [x for x in _split(s) if x[0].strip()]
+
+
+def _split(s):
     segs, cur, q, i, op = [], [], None, 0, -2
     while i < len(s):
         c = s[i]
@@ -171,7 +185,7 @@ def split_segments(s):
     if q:
         raise ValueError("unterminated quote")
     segs.append(("".join(cur), ""))
-    return [x for x in segs if x[0].strip()]
+    return segs
 
 
 def scan(cmd, ctx, depth):
@@ -181,11 +195,16 @@ def scan(cmd, ctx, depth):
     for inner in re.findall(r"\$\(([^()]*)\)", cmd) + re.findall(r"`([^`]*)`", cmd):
         if depth < 6 and inner.strip() and inner != cmd:
             scan(inner, ctx, depth + 1)
-    for seg, cut in split_segments(cmd):
+    backticks = 0
+    for seg, cut in _split(cmd):
+        opens = (cut == "`" and backticks % 2 == 0) or (cut == "(" and seg.endswith("$"))
+        backticks += cut == "`"
+        if not seg.strip():
+            continue
         words = shlex.split(strip_redirects(seg))
-        outer, ctx.raw, ctx.cut = (ctx.raw, ctx.cut), seg, cut
+        outer, ctx.raw, ctx.cut, ctx.opens = (ctx.raw, ctx.cut, ctx.opens), seg, cut, opens
         handle(words, ctx, depth)
-        ctx.raw, ctx.cut = outer
+        ctx.raw, ctx.cut, ctx.opens = outer
 
 
 def strip_wrap(b, rest):
@@ -221,10 +240,11 @@ def handle(w, ctx, depth):
         b = b[:-4] if b.endswith(".exe") else b
         if RE_ENV.match(t):
             k, _, v = t.partition("="); env[k] = v; w = w[1:]
-        elif b in ("cd", "pushd"):
-            tgt = os.path.expanduser(w[1]) if len(w) > 1 else None
-            if tgt and "$" not in tgt and tgt != "-":
-                ctx.cwd = tgt if os.path.isabs(tgt) else os.path.join(ctx.cwd, tgt)
+        elif b in ("cd", "pushd", "popd"):
+            ctx.cwd = cd_target(b, w[1:], ctx)
+            return
+        elif b == "export":
+            ctx.exported.update(a.partition("=")[::2] for a in w[1:] if RE_ENV.match(a))
             return
         elif b in ("git", "gh"):
             (do_git if b == "git" else do_gh)(w[1:], env, ctx, depth)
@@ -249,7 +269,21 @@ def handle(w, ctx, depth):
             return
 
 
+def cd_target(b, args, ctx):
+    while args and args[0].startswith("-") and args[0] != "-":
+        args = args[1:]
+    if b == "popd" or (b == "pushd" and not args):
+        return None
+    if not args:
+        return None if ctx.opens else os.path.expanduser("~")
+    if ctx.opens and not ctx.raw[-1:].isspace() and len(args) == 1:
+        return None
+    return resolve_cwd(ctx.cwd, args[0])
+
+
 def resolve_cwd(base, d):
+    if base is None or d == "-" or d.startswith("+") or EXPAND.search(d):
+        return None
     d = os.path.expanduser(d)
     return d if os.path.isabs(d) else os.path.join(base, d)
 
@@ -283,9 +317,51 @@ def hook_args(sub, rest, ctx):
             ctx.add("HOOK", f"git commit {a} (-n) skips git hooks"); return
 
 
+def env_config(env):
+    out, n = [], env.get("GIT_CONFIG_COUNT", "0") or "0"
+    if not n.isdigit():
+        return [(None, None)]
+    for j in range(min(int(n), 64)):
+        k, v = env.get(f"GIT_CONFIG_KEY_{j}"), env.get(f"GIT_CONFIG_VALUE_{j}", "")
+        out.append((None if k is None or EXPAND.search(k) else k.lower(), None if EXPAND.search(v) else v))
+    if "GIT_CONFIG_PARAMETERS" in env:
+        try:
+            items = shlex.split(env["GIT_CONFIG_PARAMETERS"])
+        except ValueError:
+            return out + [(None, None)]
+        out += [(k.lower(), v) for k, _, v in (it.partition("=") for it in items)]
+    return out
+
+
+def config_pair(opt, v):
+    k, eq, val = v.partition("=")
+    key = None if EXPAND.search(k) else k.lower()
+    if opt == "--config-env":
+        return key, None
+    if not eq:
+        return key, "true"
+    return key, None if EXPAND.search(val) else val
+
+
+def subtree_push_args(rest):
+    out, skip = [], False
+    for a in rest:
+        if skip:
+            skip = False
+        elif a in SUBTREE_VAL:
+            skip = True
+        else:
+            out.append(a)
+    if "push" not in out:
+        return None
+    out.remove("push")
+    return out
+
+
 def do_git(args, env, ctx, depth):
     cwd, gitdir, aliases, i = ctx.cwd, env.get("GIT_DIR"), {}, 0
     hook_env(env, ctx)
+    cfgs = env_config({**{k: v for k, v in ctx.exported.items() if k.startswith("GIT_CONFIG")}, **env})
     while i < len(args) and args[i].startswith("-"):
         t = args[i]
         if t.startswith("-c") and len(t) > 2:
@@ -304,14 +380,24 @@ def do_git(args, env, ctx, depth):
                 ctx.add("HOOK", f"git {t} core.hooksPath redirects git hooks")
             elif t == "-c" and v.lower().startswith("alias."):
                 k, _, val = v[6:].partition("="); aliases[k] = val
+            if t in ("-c", "--config-env"):
+                cfgs.append(config_pair(t, v))
             i += 2
             continue
         if t.startswith("--git-dir="):
             gitdir = t.split("=", 1)[1]
         i += 1
     if i >= len(args):
+        if ctx.opens:
+            ctx.add("ASK", "git subcommand is a command substitution the guard cannot read")
         return
     sub, rest = args[i], args[i + 1:]
+    if EXPAND.search(sub) or (ctx.opens and i == len(args) - 1 and not ctx.raw[-1:].isspace()):
+        ctx.add("ASK", f"git subcommand '{sub}' holds an expansion the guard cannot read")
+        return
+    if sub not in KNOWN and cwd is None and sub not in aliases:
+        ctx.add("ASK", f"git alias '{sub}' cannot be resolved: working directory unknown")
+        return
     if sub not in KNOWN:
         val = aliases.get(sub) or git_out(cwd, gitdir, "config", "--get", f"alias.{sub}")
         if val:
@@ -326,11 +412,22 @@ def do_git(args, env, ctx, depth):
         if refs and norm(refs[0]) in PROT:
             ctx.add("MAIN", f"git update-ref {refs[0]} rewrites main/master")
         return
-    if sub != "push":
+    if sub == "subtree":
+        pargs = subtree_push_args(rest)
+        if pargs is None:
+            if EXPAND.search(next((a for a in rest if not a.startswith("-")), "")):
+                ctx.add("ASK", "git subtree command holds an expansion the guard cannot read")
+            return
+        rest, sub = pargs, "subtree push"
+    elif sub not in PUSHLIKE:
         return
     if ctx.less:
-        ctx.add("PUSH", "git push")
-    push_main(rest, cwd, gitdir, ctx)
+        ctx.add("PUSH", f"git {sub}")
+    if any(k in {**ctx.exported, **env} for k in CONFIG_FILE_ENV):
+        ctx.add("ASK", "git config file redirected through GIT_CONFIG_GLOBAL/SYSTEM/GIT_CONFIG on a push")
+    if sub == "send-pack" and "--stdin" in rest:
+        ctx.add("ASK", "git send-pack --stdin reads its refs from stdin")
+    push_main(rest, cwd, gitdir, ctx, cfgs, sub in ("send-pack", "http-push"))
 
 
 def norm(d):
@@ -354,9 +451,15 @@ def main_allowed(cwd, gitdir):
     return os.path.realpath(top) in allowed
 
 
-def push_main(args, cwd, gitdir, ctx):
+def push_main(args, cwd, gitdir, ctx, cfgs=(), plumbing=False):
     if main_allowed(cwd, gitdir):
         return
+    related = [(k, v) for k, v in cfgs if k is None or PUSH_KEY.match(k)]
+    if any(k is None or v is None for k, v in related):
+        ctx.add("ASK", "push configuration the guard cannot read (an expansion or --config-env in a push-related key)"); return
+    if any(re.fullmatch(r"remote\..*\.mirror", k) and v.lower() not in FALSE_WORDS for k, v in related):
+        ctx.add("MAIN", "remote.<name>.mirror pushes every ref including main/master"); return
+    flags = [x for k, v in related for x in ("-c", f"{k}={v}")]
     pos, i, repo_flag = [], 0, False
     val_opts = {"-o", "--push-option", "--repo", "--receive-pack", "--exec", "--recurse-submodules"}
     while i < len(args):
@@ -377,11 +480,16 @@ def push_main(args, cwd, gitdir, ctx):
             pos.append(t)
         i += 1
     specs = pos if repo_flag else pos[1:]
-    cur = git_out(cwd, gitdir, "rev-parse", "--abbrev-ref", "HEAD")
-    pushbr = git_out(cwd, gitdir, "rev-parse", "--abbrev-ref", "@{push}")
+    cur = git_out(cwd, gitdir, *flags, "rev-parse", "--abbrev-ref", "HEAD")
+    pushbr = git_out(cwd, gitdir, *flags, "rev-parse", "--abbrev-ref", "@{push}")
+    if not specs and plumbing:
+        ctx.add("ASK", "send-pack without a refspec pushes every matching branch"); return
     if not specs:
         if cur is None:
-            ctx.add("ASK", "cannot resolve current branch for implicit push"); return
+            ctx.add("ASK", "cannot resolve the working directory or current branch for implicit push"); return
+        for k, v in related:
+            if v and re.fullmatch(r"remote\..*\.push", k):
+                check_spec(v, cur, ctx)
         cands = [cur] + ([pushbr.split("/", 1)[-1]] if pushbr else [])
         if any(norm(c) in PROT for c in cands):
             ctx.add("MAIN", f"implicit push resolves to protected branch ({'/'.join(cands)})")
@@ -439,6 +547,11 @@ def gh_parse(args):
 
 def do_gh(args, env, ctx, depth):
     pos, fields, method, inp = gh_parse(args)
+    glued = ctx.opens and not ctx.raw[-1:].isspace()
+    verbs = pos[:1] if pos[:1] == ["api"] else pos[:2]
+    if any(EXPAND.search(p) for p in verbs) or (ctx.opens and len(pos) < (3 if glued else 2) and pos[:1] != ["api"]):
+        ctx.add("ASK", "gh subcommand word holds an expansion the guard cannot read, so it could be a merge")
+        return
     if len(pos) >= 2 and pos[:2] == ["pr", "merge"]:
         if ctx.less:
             ctx.add("MERGE", "gh pr merge")

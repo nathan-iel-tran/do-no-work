@@ -15,7 +15,8 @@ INTERP = ("python", "node", "ruby", "perl", "php", "lua", "osascript")
 RE_SED_I = re.compile(r"--in-place|-i|-[A-Za-z].*i", re.S)
 RE_INTERP_FLAG = re.compile(r"-[cerE]|-[A-Za-z].*[cerE]", re.S)
 RE_SH_C = re.compile(r"-c|-[A-Za-z].*c", re.S)
-KEYWORDS = re.compile(r"push|merge|api|graphql|update-ref|commit|verify|hookspath|SKIP=|HUSKY=|GIT_CONFIG|alias", re.I)
+KEYWORDS = re.compile(r"push|merge|api|graphql|update-ref|send-pack|commit|verify|hookspath|SKIP=|HUSKY=|GIT_CONFIG|alias"
+                      r"|(^|[^A-Za-z0-9_-])(git|gh)\s[^;&|]*[$`{]", re.I)
 LEGACY = [re.compile(p) for p in (
     r">>?[^&;|]*T",
     r"[ \t\r\f\v](tee|cp|mv|rm|ln|chmod|chown|truncate|install|dd)[ \t\r\f\v][^&;|]*T",

@@ -17,7 +17,9 @@ if [ "${#input}" -lt 20000 ] && { [ ! -e "$f" ] || [ -r "$f" ]; } \
   case $esc in
     *'\u'*|*'\/'*|*"\$'"*) ;;
     *)
-      if ! [[ $flat =~ push|merge|api|graphql|update-ref|commit|verify|hookspath|SKIP=|HUSKY=|GIT_CONFIG|alias|\.claude|claude/hooks|autonomy-level ]]; then
+      expansion='(^|[^A-Za-z0-9_-])(git|gh)[[:space:]][^;&|]*[$`{]'
+      if ! [[ $flat =~ push|merge|api|graphql|update-ref|send-pack|commit|verify|hookspath|SKIP=|HUSKY=|GIT_CONFIG|alias|\.claude|claude/hooks|autonomy-level ]] \
+         && ! [[ $flat =~ $expansion ]]; then
         exit 0
       fi ;;
   esac
