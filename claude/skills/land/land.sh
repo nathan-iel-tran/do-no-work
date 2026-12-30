@@ -244,6 +244,7 @@ block_ledger() {
     [ -z "$verdict" ] || [ ! "$f" -ef "$verdict" ] || continue
     base=${f##*/}
     rest=${base#"$name"-}
+    [[ "$rest" =~ ^[0-9] ]] || continue
     v=$(grep -E '^[[:space:]]*VERDICT([: ]|$)' "$f" | tail -n 1)
     [ "$v" != "VERDICT: PASS" ] || continue
     [[ "$rest" =~ ^([0-9]+)-[0-9a-f]{7}\.md$ ]] || { echo "REFUSED: $base is not named <repo>-<pr>-<sha7>.md and is not a PASS, so it cannot be attributed to a change; rename or remove it"; exit 1; }

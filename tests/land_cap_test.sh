@@ -252,6 +252,14 @@ reset
 pr 7 "[feat-5] thing" feat-5-thing 2026-12-20T00:00:00Z "a b c"
 current 7
 verdict
+printf 'Reviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$vd/r-x-5-abcdef0.md"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "BLOCK of a repo whose name extends this one is ignored" 0
+
+reset
+pr 7 "[feat-5] thing" feat-5-thing 2026-12-20T00:00:00Z "a b c"
+current 7
+verdict
 printf 'Reviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$vd/r-999-aaaaaaa.md"
 run check o/r 7 --verdict "$tmp/verdict.md"
 code "BLOCK of an unreadable PR stops the check" 2
