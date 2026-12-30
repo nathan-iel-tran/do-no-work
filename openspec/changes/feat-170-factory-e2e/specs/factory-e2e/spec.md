@@ -42,6 +42,19 @@ The harness SHALL put a front `gh` ahead of the fixture's fake on `PATH`. It SHA
 - **WHEN** a world touches `$FAKE/gh/edit_fail_o__app__1` and the dispatcher tries the claim edit
 - **THEN** the base fake's failure is returned and the claim is abandoned as in `tests/team_dispatch_test.sh:428-432`
 
+The front `gh` SHALL keep the state a lifecycle needs: an `issue edit --add-label ready` appends a `labeled` event whose actor is set with `e2e_actor`, `issue create` numbers issues and PRs from one sequence, `pr merge` (and `e2e_merge_pr`, which calls it) refuses a `--match-head-commit` that is not the PR head, and `pr edit --add-label` and `pr list` read and write the PR record.
+
+#### Scenario: Ready event actor
+- **WHEN** `gh issue edit 5 -R o/app --add-label ready` runs after `e2e_actor Bob`
+- **THEN** the issue's events end with a `labeled` `ready` event by `Bob`
+
+### Requirement: API outage switch
+`e2e_api_down <mode> [verb pattern]` SHALL make every front `gh` call whose arguments hold the pattern (all calls when it is empty) fail and still be logged, until `e2e_api_up`. Mode `primary` SHALL fail with HTTP 403 and `API rate limit exceeded for user ID 1`, `secondary` with HTTP 403 and `secondary rate limit`, and `http502` with `HTTP 502`. In modes `primary` and `secondary`, `gh api rate_limit` SHALL still answer healthy (core `remaining` 4992 of `limit` 5000), because that is what GitHub answered while real calls were refused (observed 30 Dec 2026). No `bin/team-*` script reads that endpoint today.
+
+#### Scenario: Primary rate limit
+- **WHEN** `e2e_api_down primary` is set and `gh issue view` and then `gh api rate_limit` run
+- **THEN** the first exits 1 with HTTP 403 and the rate limit text, the second prints core `remaining` 4992 of 5000, and after `e2e_api_up` the first succeeds
+
 ### Requirement: Scriptable fake model per role
 The harness SHALL wrap the fixture's fake `claude` and, for each `--agent`, run the next queued step script from `$FAKE/e2e/script/<agent>/` in the role's real cwd and environment. With no script queued it SHALL fall through to the base fake. It SHALL accept every flag the real call sites pass, including `--mcp-config`, `--strict-mcp-config`, `--json-schema`, `--max-turns`, `--tools ""`, `--setting-sources ""`, `--settings` and `--agents`. It SHALL record argv, prompt, cwd, environment, stdin, settings and agents per call. Each step that ends a run SHALL print one envelope with the 26-key set of a real `claude -p --output-format json` result, which includes `type`, `subtype`, `is_error`, `result`, `session_id`, `num_turns`, `total_cost_usd`, `usage` and `permission_denials`, plus `structured_output` for schema passes.
 
@@ -65,8 +78,8 @@ The harness SHALL control time only through `TEAM_TODAY` for day-keyed outputs, 
 - **THEN** the run is killed as `timeout` in that tick, with no wait longer than the 3 s kill grace (mined: bin/team-dispatch:1423-1427, :293-300)
 
 #### Scenario: Librarian night
-- **WHEN** a PR is merged with `mergedAt` 2026-12-15 and `TEAM_TODAY=2026-12-16 team-librarian` runs
-- **THEN** the librarian asks for `--merged-at 2026-12-15` and writes `librarian/2026-12-16.json` (mined: bin/team-librarian:158-169)
+- **WHEN** a PR is merged with `mergedAt` 2026-12-15T12:00:00Z and `TEAM_TODAY=2026-12-16 TEAM_NOW=2026-12-16T15:30:00Z team-librarian` runs
+- **THEN** the librarian asks for a `--merged-at <from>..<to>` window that holds the merge and writes `librarian/2026-12-16.json` (mined: bin/team-librarian:158-185; `TEAM_NOW` was added after this change was mined)
 
 ### Requirement: No network in the e2e suite
 Every e2e world SHALL run with no network. `curl` and `wget` SHALL be fakes that log and fail, `GIT_ALLOW_PROTOCOL` SHALL be `file`, `GH_TOKEN` and `GITHUB_TOKEN` SHALL be unset, and no real `claude` SHALL run. `e2e_offline` SHALL run at the end of every world. It SHALL fail when any `gh` call reached `fake gh: unhandled`, any `curl` or `wget` call was made, or any remote URL is not a local path.
@@ -98,8 +111,8 @@ The e2e suites SHALL be `tests/e2e_*_test.sh` files, discovered by `tests/run-al
 An issue labelled `ready` by a `label_actors` login SHALL travel the whole loop in one world: claim, engineer run, proof gate, PR, reviewer pass, merge, librarian lesson, `team-status`, `--gc`. The claim SHALL swap `ready` for `claimed:eng` and post no comment. The engineer SHALL edit, commit, push and open a PR whose body holds `Closes #<n>`, `## Proof` and `## Lessons`. The next tick SHALL record `pr` with `checks.status` `passed`, keep `claimed:eng`, and post one `## team reviewer` PR comment when the repo has no CI review. After the merge, the librarian SHALL commit the lesson under `lessons/` on the config repo's remote in one commit. `--gc` SHALL remove the worktree and per-run files and keep the log. A config dir that is not the root of its own git repo SHALL fail the librarian night before anything is read or written. The night still leaves a `failed` record and sends one DM.
 
 #### Scenario: Ready to lesson
-- **WHEN** `o/app#1` is labelled `ready` by `alice`, the engineer step ships `README.md` with lesson `- run tests with bash tests/run.sh`, the PR is merged with `e2e_merge_pr`, and `team-librarian` runs the next day
-- **THEN** the labels go `ready` to `claimed:eng`, the record ends `pr` with `checks=passed` and `runs=1`, the PR head is the pushed commit, one `## team reviewer` comment is on the PR, the issue is closed, the config remote's `main` has one new commit `librarian: +1 lessons, 0 merged, 0 flagged stale` adding the scripted `lessons/<file>.md`, the night record is `done` with `prs` 1, and `ready` is never re-added (mined: bin/team-dispatch:1607-1623, :557-574, :469-505; bin/team-librarian:473-491; unit: tests/team_dispatch_finalise_test.sh:9-21, tests/team_dispatch_review_test.sh:22-58, tests/team_librarian_test.sh:269-284)
+- **WHEN** `o/app#1` is filed and labelled `ready` by `alice` with the chief's own command forms, each passed through `claude/hooks/team-chief-write-guard.sh` first, a merged PR by `mallory` with a Lessons section sits among the PRs, the engineer step ships `README.md` with lesson `- run tests with bash tests/run.sh`, the PR is merged with `e2e_merge_pr`, and `team-librarian` runs the next day
+- **THEN** the labels go `ready` to `claimed:eng`, the record ends `pr` with `checks=passed` and `runs=1`, the PR head is the pushed commit, one `## team reviewer` comment is on the PR, the issue is closed, the config remote's `main` has one new commit `librarian: +1 lessons, 0 merged, 0 flagged stale` adding the scripted `lessons/<file>.md`, the night record is `done` with `prs` 1 (the `mallory` PR is skipped with a logged note), and the dispatcher never adds `ready` (mined: bin/team-dispatch:1607-1623, :557-574, :469-505; bin/team-librarian:473-491; unit: tests/team_dispatch_finalise_test.sh:9-21, tests/team_dispatch_review_test.sh:22-58, tests/team_librarian_test.sh:269-284)
 
 #### Scenario: Status and cleanup after the loop
 - **WHEN** `team-status` and then `team-dispatch --gc` run on that world
@@ -121,11 +134,11 @@ The dispatcher SHALL run the reviewer pass after a `pr` outcome only when the de
 - **THEN** the record stays `pr`, no PR comment is posted, labels are unchanged and the tick exits 1 (mined: bin/team-dispatch:469-505; unit: tests/team_dispatch_review_test.sh:83-92)
 
 ### Requirement: Proof gate failure and a fresh run
-A `pr` result whose declared check or comment check fails SHALL end `blocked` `proof gate failed: <names>`, with one `## team checks` PR comment, `needs-human` on the issue and no reviewer pass. A later `ready` from a `label_actors` login SHALL start a fresh run in a new worktree, and that run can end `pr`.
+A `pr` result whose declared check or comment check fails SHALL end `blocked` `proof gate failed: <names>`, with one `## team checks` PR comment, `needs-human` on the issue and no reviewer pass. A later `ready` from a `label_actors` login SHALL start a fresh run, which keeps the worktree and the first run's commits (`RESUME_WT`, bin/team-dispatch:1822), and that run can end `pr`.
 
 #### Scenario: Narration comment, then a clean rerun
 - **WHEN** the first engineer ships a script with the comment `# loop over the files`, and after the `needs-human` hand-off `alice` relabels `ready` and the second engineer ships it without the comment
-- **THEN** the first run is `blocked` with `proof gate failed: comments`, the PR comment quotes the checker's error line, the issue gets `needs-human`, and no reviewer runs; the second run has `runs` 2, a new worktree (`safe-worktree-remove` called on the old one) and ends `pr` with `checks=passed` (mined: bin/team-dispatch:866-901, :733-742, :1729-1745; unit: tests/team_proof_gate_test.sh:322-349)
+- **THEN** the first run is `blocked` with `proof gate failed: comments`, the PR comment quotes the checker's error line, the issue gets `needs-human`, and no reviewer runs; the second run has `runs` 2, keeps the same worktree (`safe-worktree-remove` is not called) and ends `pr` with `checks=passed` (mined: bin/team-dispatch:866-901, :733-742, :1729-1745; unit: tests/team_proof_gate_test.sh:322-349)
 
 ### Requirement: Designer run with screenshot proof
 A run whose single trusted role label is `role:design` SHALL run the `designer` agent with the role's MCP config. It SHALL end `pr` only when GitHub's renderer shows an image in the PR body's `## Proof` section. The front `gh` SHALL answer `api markdown` from recorded real renders in `tests/fixtures/proof-render/`.

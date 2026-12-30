@@ -7,7 +7,7 @@ Eight PRs, in this order. Each is one task group and is reviewable alone. Each a
 A scenario is named by its spec requirement and scenario title.
 
 ## 1. Harness (PR 1)
-- [ ] 1.1 Write `tests/e2e_harness_test.sh`, failing because `tests/e2e_fixture.sh` does not exist. It checks:
+- [x] 1.1 Write `tests/e2e_harness_test.sh`, failing because `tests/e2e_fixture.sh` does not exist. It checks:
   - `pr create` from a pushed branch writes the PR file with the bare ref's sha, and refuses a branch that was never pushed;
   - an unknown `gh` verb reaches the base fake's exit 99;
   - `--jq` is applied, and the base fake's knob files still work through the front `gh`;
@@ -19,28 +19,32 @@ A scenario is named by its spec requirement and scenario title.
   - a queued `eng` step runs inside an engineer started by a real `spawn_run`, under `env -i` (spec: "Queued step runs inside a real engineer start");
   - a hold writes `entered`, returns on `release`, and fails `e2e_offline` after its bound, with `FAKE_E2E_HOLD_SECONDS=1` (spec: "Hold and release");
   - one `pr create` gives `ncalls 'pr create'` 1, and one passed-through `issue view` gives one line (spec: "Front-handled calls are logged once").
-- [ ] 1.2 Add `tests/e2e_fixture.sh`: source `tests/team_dispatch_fixture.sh`, then add the e2e layer. All harness state goes under `$FAKE/e2e/` (bin, script queues, `steps.sh`, holds, logs), because `$FAKE` is the only harness variable the engineer's `env -i` start keeps (design D2, D3).
-  - The front `gh` (design D2): `pr create`, `pr diff` from the remote, `--jq`, `repo view --json visibility`. Put the bare-repo helpers in `tests/team_fake_gh_repo.sh`.
+- [x] 1.2 Add `tests/e2e_fixture.sh`: source `tests/team_dispatch_fixture.sh`, then add the e2e layer. All harness state goes under `$FAKE/e2e/` (bin, script queues, `steps.sh`, holds, logs), because `$FAKE` is the only harness variable the engineer's `env -i` start keeps (design D2, D3).
+  - The front `gh` (design D2): `pr create`, `pr diff` from the remote, `--jq`, `repo view --json visibility`. Put the bare-repo helpers in `tests/team_fake_gh_repo.sh` (not done: that file is held by open PRs, so the helpers are in the front `gh` itself).
   - The `claude` wrapper with the step queue (design D3), and the `eng` steps `edit`, `branch`, `commit`, `push`, `pr`, `ship`, `result`, `exit` and `hang <name>`.
-  - The holds (design D3): `e2e_hold <verb pattern> <name> [--after <calls.log line>]` in the front `gh`, `hang <name>`, and `e2e_wait_entered <name>`. Each has a 120 s default bound, overridden by `FAKE_E2E_HOLD_SECONDS`.
+  - The holds (design D3): `e2e_hold <verb pattern> <name>` in the front `gh` (the `--after` form is not built), `hang <name>`, and `e2e_wait_entered <name>`. Each has a 120 s default bound, overridden by `FAKE_E2E_HOLD_SECONDS`.
   - The front `gh` call log (design D2): one base-format `calls.log` line for each call it answers itself, and none for a call it passes through.
   - `e2e_merge_pr`, `e2e_backdate`, `e2e_offline`, `e2e_work_dir`, `e2e_run_io`, and `e2e_hook_path` with the notify stub.
-  - A world helper `e2e_world` that wraps `new_env` and copies the other `bin/team-*` scripts into the world.
-- [ ] 1.3 Add `e2e_harness` to `SLOWEST_FIRST` in `tests/run-all.sh`, after the `team_*` entries and away from #125's lines. Check that `tests/ci_discovery_test.sh` and `tests/run_all_test.sh` pass unchanged.
-- [ ] 1.4 `docs/operations.md`, in the tests section: what the e2e suites are, `./tests/run-all.sh --only 'e2e_*'`, and the 180 s budget.
+  - A world helper `e2e_world` that wraps `new_env` and copies the other `bin/team-*` scripts into the world (so far `team-librarian` and `team-status`).
+  - Also built here: the outage switch `e2e_api_down` and `e2e_api_up`, the chief guard helpers `e2e_chief` and `e2e_chief_write`, and `e2e_cfg`.
+- [x] 1.3 No `SLOWEST_FIRST` entry: `tests/run-all.sh` no longer has the list (suites order from `tests/suite-seconds*.txt`, default 5 s, held by other PRs). Checked that `tests/ci_discovery_test.sh`, `tests/run_all_test.sh` and `tests/run_all_parts_test.sh` pass unchanged.
+- [x] 1.4 `docs/operations.md`, in the tests section: what the e2e suites are, `./tests/run-all.sh --only 'e2e_*'`, and the 180 s budget.
 
 ## 2. Lifecycle suite (PR 2)
-- [ ] 2.1 Write `tests/e2e_lifecycle_test.sh` with the scenarios below, failing on the missing librarian steps and config remote.
+- [x] 2.1 Write `tests/e2e_lifecycle_test.sh` with the scenarios below, failing on the missing librarian steps and config remote (done in PR 1, with `team-status --json` at the running, question and pr stages added).
   - Issue to lesson: "Ready to lesson", "Status and cleanup after the loop", "Config dir not repo root".
-  - Reviewer pass only without CI review: "Repo with CI review", "Reviewer fails".
   - Proof gate failure and a fresh run: "Narration comment, then a clean rerun".
+- [ ] 2.1b Add the remaining lifecycle scenarios to the suite.
+  - Reviewer pass only without CI review: "Repo with CI review", "Reviewer fails".
   - Designer run with screenshot proof: "Screenshot present", "Text-only proof".
-- [ ] 2.2 Harness additions:
+- [x] 2.2 Harness additions done in PR 1:
   - the config repo with a bare remote `o/team-config` in `e2e_world`;
   - `search prs --merged-at` in the front `gh`;
+  - the `librarian` steps `lesson` and `counts` (the design's `result`).
+- [ ] 2.2b Harness additions still to do:
   - `api markdown`, replayed from `tests/fixtures/proof-render/` (with no new captures unless `PROOF_REGEN=1` was run by hand);
-  - the `librarian` steps `lesson` and `result`, the `reviewer` step `review`, and the `designer` steps (`ship` with a Proof image).
-- [ ] 2.3 Add the mutation control for two scenarios, and the `SLOWEST_FIRST` line.
+  - the `reviewer` step `review`, and the `designer` steps (`ship` with a Proof image).
+- [ ] 2.3 Add the mutation control for two scenarios (PR 1 holds the mutation table for its own scenarios).
 
 ## 3. Question suite (PR 3)
 - [ ] 3.1 Write `tests/e2e_question_test.sh`, failing on the missing chief-answer steps.

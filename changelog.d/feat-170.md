@@ -1,0 +1,1 @@
+Add an end-to-end test harness and a lifecycle suite that drive the team from a `ready` issue to a librarian lesson, `team-status --json` and the proof gate, with a fake GitHub that can simulate an API outage.

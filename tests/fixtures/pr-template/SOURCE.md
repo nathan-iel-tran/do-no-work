@@ -1,0 +1,1 @@
+`check-pr-body.sh` is a verbatim copy of `scripts/check-pr-body.sh` from `nathan-iel-tran/.github` at commit `ea17fa0d5e6a2a6738395cf52c0f1083e19a017c`. Refresh it by copying the file again and updating this commit.

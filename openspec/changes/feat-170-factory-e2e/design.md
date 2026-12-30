@@ -198,3 +198,13 @@ The smoke runs the engineer with the owner's credentials until feat-56 5d, on a 
     - the wrapper fires a planted hook without `--setting-sources ""` and not with it.
   - **Scenarios.** Each scenario tests behaviour that already exists, so its fail-first proof is a control: the builder runs it once against a mutated `$T/bin/team-dispatch`. The fixture copies `team-dispatch` and `team-lib.sh` into each world (F:303), and the harness copies the other `bin/team-*` scripts the same way, so a `sed` on the copy breaks the asserted line. The PR's Proof shows the failing check names, then the pass on real code. The mutation is never committed.
 - Every scenario annotation in the spec names the mined source line and the unit test that covers the piece. tasks.md maps each scenario to its suite.
+
+## Changes found while building PR 1 (30 Dec 2026)
+- `tests/run-all.sh` has no `SLOWEST_FIRST` list any more. Suites are ordered from `tests/suite-seconds*.txt`, and a suite with no line counts 5 s, so a new suite needs no edit there (D8).
+- The front `gh` is a hand-written script under `$FAKE/e2e/bin`, not an extension of `tests/team_fake_gh_repo.sh`: the base fake and its library are held by open PRs. Every call it passes through goes to the base fake with stderr captured, and an exit 99 is written to `$FAKE/e2e/unhandled.log` so `e2e_offline` can see it (the base fake prints the `unhandled` line to stderr only).
+- `curl` is already a fake in the dispatch fixture: it plays the GitHub App token endpoint (`tests/fixtures/team-app/`). `e2e_offline` therefore allows `https://api.github.com/` URLs in its argv log and fails on any other URL; `wget` is a failing fake.
+- `e2e_merge_pr` calls the front `gh pr merge`, so one code path serves the owner's merge and a later lander's `--match-head-commit` merge.
+- Holds on `gh` match by substring of the arguments and fire once. The `--after <line>` form was not needed yet and is not built.
+- `team-librarian` reads `TEAM_NOW` as well as `TEAM_TODAY`, and its search window is `--merged-at <from>..<to>`.
+- After a `blocked` or `failed` run, the next run keeps the worktree when it holds commits (`RESUME_WT`, bin/team-dispatch:1822). The rerun scenario asserts that.
+- `chief_log` appears only after a question. The question stage of the status scenario escalates through the chief-answer pass (`chief_answers` true), so the field is present and checked as an array of `at`/`outcome` objects.
