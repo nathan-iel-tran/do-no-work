@@ -314,6 +314,21 @@ Optional, next to `config.json`: settings for [`team-miner`](scripts.md#team-min
 
 Example: [`examples/team/miner.json`](../examples/team/miner.json).
 
+#### `lander.json`
+
+Next to `config.json`: the policy of [`team-lander`](scripts.md#team-lander). It is required for the lander and for the engine's [lander gate](team.md#lander); a missing file stops the lander. Unknown keys, wrong types and bad JSON exit 2.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | required | `false` makes the lander do nothing and cover nothing |
+| `owners` | required | Owners searched for the topic |
+| `topic` | `claude-team` | GitHub topic that puts a repo in scope |
+| `repos` | `[]` | Extra `owner/repo` entries in scope without the topic |
+| `review_status_creators` | `[]` | Logins allowed to have created the `independent-review` status; empty turns that evidence off |
+| `token_file` | `~/.config/do-no-work/lander/token` | Absolute or `~/` path of the lander's token; mode `600` |
+
+Example: [`examples/team/lander.json`](../examples/team/lander.json).
+
 </details>
 
 ### `CLAUDE.md.example`

@@ -114,6 +114,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`team-dispatch`](scripts.md#team-dispatch) | Claim trusted `ready` issues and start headless engineers |
 | [`team-librarian`](scripts.md#team-librarian) | Nightly lessons from merged PRs into the private config repo |
 | [`team-miner`](scripts.md#team-miner) | Weekly repeated corrections into draft `correction` issues |
+| [`team-lander`](scripts.md#team-lander) | Scheduled merge of the team repos' PRs that `land.sh` prints READY for, under its own token |
 | [`team-mechanic`](scripts.md#team-mechanic) | Build a new engineer role or repair failing runs, as a PR the owner merges |
 | [`team-security`](scripts.md#team-security) | Weekly read-only security audit of the fleet, public-safe reporting |
 | [`team-status`](scripts.md#team-status) | Zero-token view of team runs (`--scope-json` for the scope as JSON) |
