@@ -30,7 +30,7 @@ Syncs logs, plans and handoff notes at the end of a session, then pushes persona
 
 Shrinks the context loaded at startup.
 
-| When it runs | You type `/prune` every few sessions |
+| When it runs | The end of every `/log`, or type `/prune` |
 |---|---|
 | **Disable** | Delete the file |
 | **Source** | [`claude/commands/prune.md`](../claude/commands/prune.md) |

@@ -1,6 +1,6 @@
 Prune documentation across all active repos and personal-kb to reduce context token overhead. Usage: /prune
 
-Run this periodically (every few sessions) or when startup context is getting heavy.
+Runs at the end of every `/log`, or on its own when startup context is getting heavy.
 
 ## What gets pruned
 
@@ -32,7 +32,7 @@ Identify which repos have been touched recently from the daily-log and notes. On
 Read daily-log.md, find the cutoff line (entry for date = today - 3 days), archive everything older. Rewrite todo.md keeping only `[ ]` items. Trim notes.md current-work lines.
 
 ### 3. PLAN.md pruning (each active repo in parallel)
-For each done phase: replace the full checklist with `## Phase N: Title (done — one-sentence summary)`. Keep current + next phases intact.
+For every active repo other than personal-kb, first create a worktree on a branch (`git -C ~/Github/<repo> worktree add ../<repo>-prune -b chore-prune-YYYY-MM-DD origin/main`) and make steps 3-5 edits there, never in the primary checkout. For each done phase: replace the full checklist with `## Phase N: Title (done — one-sentence summary)`. Keep current + next phases intact.
 
 ### 4. CHANGELOG.md check (each active repo in parallel)
 Verify Unreleased section is accurate. Flag anything misplaced but don't restructure if unclear.
@@ -45,7 +45,7 @@ For every repo under `~/Github` that has linked worktrees (`git -C <repo> worktr
 
 `safe-worktree-remove --sweep <repo>`
 
-It is allow-listed, so no permission prompt. It removes only worktrees whose branch head is in a merged PR and prunes worktree entries whose directory is gone; every other worktree is kept with a reason. Never use `rm`, `git worktree remove --force` or `git branch -D` directly. `--dry-run` is an option when asked, not the default.
+Do not chain it with other commands. If it exits 1 (for example no GitHub remote or `gh` failing), report that repo and its message and continue with the next. It removes only worktrees whose branch head is in a merged PR and prunes worktree entries whose directory is gone; every other worktree is kept with a reason. Never use `rm`, `git worktree remove --force` or `git branch -D` directly. `--dry-run` is an option when asked, not the default.
 
 ### 7. Commit all changes
 Run each command as its own Bash call, never chained.
@@ -55,7 +55,7 @@ personal-kb (direct to main, plain non-force push):
 2. `git -C ~/Github/personal-kb commit -m "prune: YYYY-MM-DD rolling window + todo + notes"`
 3. `git -C ~/Github/personal-kb push`
 
-Every other repo never gets a push to main. Make the edits in a worktree on a branch, then:
+Every other repo never gets a push to main. Its edits were made in the worktree from step 3, so:
 1. `git -C <worktree> add PLAN.md CHANGELOG.md CLAUDE.md`
 2. `git -C <worktree> commit -m "chore: prune docs for context efficiency"`
 3. `git -C <worktree> push -u origin <branch>`, then open a pull request with `gh pr create`
