@@ -286,6 +286,7 @@ Blocks until a PR's checks finish, and exits 1 on any failure.
 
 - Polls and prints each result: `ci-wait 42 -R owner/repo` prints `test (ubuntu-latest): success` and so on.
 - Exit 0 only if all passed (success, skipped, neutral). Exit 1 on failure, timeout or no checks. Exit 2 on bad usage.
+- A GitHub rate limit does not end the wait: it prints `ci-wait: rate limited, waiting until <UTC time>`, sleeps until the graphql reset from `gh api rate_limit` (60 s after a secondary limit, `CI_WAIT_SECONDARY_WAIT` for tests) and polls again. When the reset is past `CI_WAIT_TIMEOUT` it waits to the timeout and exits 1 with `timed out after <N>s (rate limited until <time>)`; call it again then.
 - A foreground Bash call is capped at 10 minutes, below the 1200 s default: run `ci-wait <PR>` with `run_in_background`, or `CI_WAIT_TIMEOUT=270 ci-wait <PR>` in the foreground with a Bash timeout of 300000 (a subagent's prompt cache expires after 5 minutes), calling it again on `timed out`.
 
 | Env | Default |
