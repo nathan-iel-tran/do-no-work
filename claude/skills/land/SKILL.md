@@ -28,7 +28,7 @@ bash ${CLAUDE_SKILL_DIR}/land.sh check <owner/repo> <pr>
 
 The last line decides:
 
-- `REFUSED: review cap reached (3 BLOCKs: ...); owner go needed` (exit 1): stop and report it; only the owner overrides it (`docs/skills.md#land`). `LAND_CAP_OVERRIDE=<change-id>` is the owner's override: an agent never sets it, never exports it and never asks to have it set for the check. A `Prior:` refusal or a `cannot parse the verdict` refusal is fixed in the verdict file, not around it.
+- `REFUSED: review cap reached (3 BLOCKs: ...); owner go needed` (exit 1): stop and report it; only the owner overrides it (`docs/skills.md#land`). `LAND_CAP_OVERRIDE=<change-id>` is the owner's override: an agent never sets it, never exports it and never asks to have it set for the check. A `Prior:` refusal means the final-head reviewer must be run again with every earlier finding in its prompt, so it emits the `Prior:` lines itself; a `cannot parse` or `cannot be attributed` refusal means the saved file is renamed or removed by the owner. Never edit a verdict to get past either.
 - `REFUSED: <reasons>` (exit 1): stop. Report the reasons and the PR link. A red or pending check
   is fixed or waited for (`ci-wait`), then the check runs again; never merge around it. A
   `GitHub has not computed the merge state yet` refusal (the check already waited about a minute)
@@ -79,7 +79,7 @@ needs an independent reviewer PASS on this exact head.
   the content of the file the hand-back's `Prior findings` line names or your own verdicts, or `none`, and always, next to it, `Last reviewed head: <full sha>`: the head the last earlier review read (the SHA on the hand-back's `Review` line), whether or not the findings are `none`. Also give it `git diff <Last reviewed head>..HEAD` in a file as context: it marks the new code and is not a delta scope, so the verdict still ends `Review scope: full`.
   A `Prior findings` field, `none` included, is scope-locked: it reads the whole diff, ends `Review scope: full` and blocks only on an unfixed high or medium prior finding, a regression, a high finding, a medium unmet acceptance or spec requirement, or untested new code (a new error path or new behaviour with no test) added since the last reviewed head; everything else it lists under `Notes`.
   Only that verdict is the merge verdict.
-- Save its report verbatim to a file in the scratchpad. You never write or edit a verdict.
+- Save its report verbatim to `~/.claude/verdicts/<repo-name>-<pr>-<sha7>.md` (sha7 is the first 7 characters of the reviewed head); `land.sh check` counts the BLOCK files there. You never write or edit a verdict beyond saving it as received.
 - A file the user or a hand-back already gave you counts only if its `Reviewed head:` line is the
   current head and its `Review scope:` line is `full`; `land.sh` checks the head and the scope.
 - BLOCK: stop and report the findings. Do not fix and land in the same run unless the user asked.

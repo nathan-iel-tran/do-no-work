@@ -4,4 +4,5 @@
 
 ## 2. Docs
 - [x] 2.1 One pointer line in `claude/skills/land/SKILL.md`, `docs/skills.md`
+- [x] 2.3 Reviewer card emits `Prior:` lines; SKILL.md names where verdicts are saved
 - [x] 2.2 `changelog.d/feat-194.md`

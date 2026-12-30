@@ -6,8 +6,9 @@ fail=0
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"
-mkdir -p "$HOME" "$tmp/bin" "$tmp/fake" "$tmp/verdicts"
-export FAKE_DIR="$tmp/fake" PATH="$tmp/bin:$PATH" LAND_VERDICTS_DIR="$tmp/verdicts"
+mkdir -p "$HOME/.claude/verdicts" "$tmp/bin" "$tmp/fake"
+vd="$HOME/.claude/verdicts"
+export FAKE_DIR="$tmp/fake" PATH="$tmp/bin:$PATH"
 SHA=0123456789abcdef0123456789abcdef01234567
 
 cat > "$tmp/bin/gh" <<'GH'
@@ -41,12 +42,12 @@ pr() {
   jq '[.files[] | {filename:.path}]' "$FAKE_DIR/view-$n.json" > "$FAKE_DIR/files-$n.json"
 }
 current() { cp "$FAKE_DIR/files-$1.json" "$FAKE_DIR/files.json"; }
-block() { printf 'findings\nReviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$tmp/verdicts/r-$1-$2.md"; }
-pass_hist() { printf 'Reviewed head: %s\nVERDICT: PASS\n' "$SHA" > "$tmp/verdicts/r-$1-$2.md"; }
+block() { printf 'findings\nReviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$vd/r-$1-$2.md"; }
+pass_hist() { printf 'Reviewed head: %s\nVERDICT: PASS\n' "$SHA" > "$vd/r-$1-$2.md"; }
 verdict() {
   { for p in "$@"; do echo "Prior: $p"; done; printf 'Review scope: full\nReviewed head: %s\nVERDICT: PASS\n' "$SHA"; } > "$tmp/verdict.md"
 }
-reset() { rm -f "$FAKE_DIR"/* "$tmp"/verdicts/*; unset LAND_CAP_OVERRIDE; }
+reset() { rm -f "$FAKE_DIR"/* "$vd"/*; unset LAND_CAP_OVERRIDE; }
 three_blocks() { block "$1" aaaaaaa; block "$1" bbbbbbb; block "$1" ccccccc; }
 P3=("f1 fixed" "f2 fixed" "f3 open")
 
@@ -129,7 +130,7 @@ code "override with the change id" 0
 last "override: ready" "READY $SHA"
 LAND_CAP_OVERRIDE=feat-6 run check o/r 7 --verdict "$tmp/verdict.md"
 code "override for another change id" 1
-printf 'LAND_CAP_OVERRIDE=feat-5\n' > "$tmp/verdicts/r-7-ddddddd.md"
+printf 'LAND_CAP_OVERRIDE=feat-5\n' > "$vd/r-7-ddddddd.md"
 run check o/r 7 --verdict "$tmp/verdict.md"
 code "override text in a verdict file does nothing" 1
 
@@ -189,17 +190,82 @@ pr 9 "[feat-5] again" feat-5-again 2026-12-21T00:00:00Z "a b c"
 pr 11 "[feat-8] other" other-branch 2026-12-21T00:00:00Z "x y z"
 current 9
 verdict
-printf 'no verdict line here\n' > "$tmp/verdicts/r-7-aaaaaaa.md"
+printf 'no verdict line here\n' > "$vd/r-7-aaaaaaa.md"
 run check o/r 9 --verdict "$tmp/verdict.md"
 code "malformed verdict of the same change fails closed" 1
 has "malformed reason" "cannot parse the verdict in r-7-aaaaaaa.md"
-printf 'Reviewed head: %s\nVERDICT: MAYBE\n' "$SHA" > "$tmp/verdicts/r-7-aaaaaaa.md"
+printf 'Reviewed head: %s\nVERDICT: MAYBE\n' "$SHA" > "$vd/r-7-aaaaaaa.md"
 run check o/r 9 --verdict "$tmp/verdict.md"
 code "unknown verdict word fails closed" 1
-rm -f "$tmp"/verdicts/*
-printf 'no verdict line here\n' > "$tmp/verdicts/r-11-aaaaaaa.md"
+rm -f "$vd"/*
+printf 'no verdict line here\n' > "$vd/r-11-aaaaaaa.md"
 run check o/r 9 --verdict "$tmp/verdict.md"
 code "malformed verdict of an unrelated PR is ignored" 0
+
+reset
+pr 7 "[feat-5] thing" feat-5-thing 2026-12-20T00:00:00Z "a b c"
+current 7
+three_blocks 7
+run check o/r 7
+code "cap applies without --verdict" 1
+has "no-verdict reason" "review cap reached"
+LAND_CAP_OVERRIDE=feat-5 run check o/r 7
+code "no --verdict: override passes the ledger" 3
+has "no --verdict: audit line" "ledger: review cap override"
+LAND_CAP_OVERRIDE=FEAT-5 run check o/r 7
+code "override is case-insensitive" 3
+
+reset
+pr 7 "[feat-5] thing" feat-9-thing 2026-12-20T00:00:00Z "a b c"
+current 7
+three_blocks 7
+verdict "${P3[@]}"
+LAND_CAP_OVERRIDE=feat-9 run check o/r 7 --verdict "$tmp/verdict.md"
+code "override through the branch id" 0
+has "override audit line" "ledger: review cap override for feat-9"
+
+reset
+pr 7 "[feat-5] thing" feat-5-thing 2026-12-20T00:00:00Z "a b c"
+current 7
+block 7 aaaaaaa
+block 7 bbbbbbb
+verdict "f1 fixed" "f1 fixed"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "repeated Prior id counts once" 1
+verdict "f1 fixed" "f2 fixed"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "distinct Prior ids pass" 0
+
+reset
+pr 7 "[feat-5] thing" feat-5-thing 2026-12-20T00:00:00Z "a b c"
+current 7
+verdict
+printf 'Reviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$vd/r-7-ABCDEF0.md"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "BLOCK under a non-conforming name fails closed" 1
+has "name reason" "cannot be attributed to a change"
+printf 'Reviewed head: %s\nVERDICT: PASS\n' "$SHA" > "$vd/r-7-ABCDEF0.md"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "PASS under a non-conforming name is ignored" 0
+
+reset
+pr 7 "[feat-5] thing" feat-5-thing 2026-12-20T00:00:00Z "a b c"
+current 7
+verdict
+printf 'Reviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$vd/r-999-aaaaaaa.md"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "BLOCK of an unreadable PR stops the check" 2
+has "unreadable reason" "cannot compare o/r#999 with o/r#7"
+
+reset
+rm -rf "$HOME/.claude/verdicts"
+pr 7 "[feat-5] thing" feat-5-thing 2026-12-20T00:00:00Z "a b c"
+current 7
+verdict
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "missing verdict directory" 0
+has "missing directory is stated" "ledger: no verdict directory"
+mkdir -p "$vd"
 
 [ "$fail" = 0 ] || exit 1
 echo "land cap: all ok"
