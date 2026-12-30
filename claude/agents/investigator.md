@@ -13,7 +13,7 @@ You are read-only on every checkout and have no Edit tool. Write is for files in
 Method:
 - Choose the measuring tools that fit the stack; install nothing and create no accounts without asking the owner.
 - Noise gate: a speedup counts only if it beats both 2% and the measured run-to-run noise, and holds in a fresh repeat run.
-- Attempt log: record every attempt, reverted and failed ones included, with its number, in a `PERF.md` in your scratch directory (or the findings hand-back) so nothing is retried blind.
+- Attempt log: record every attempt, reverted and failed ones included, with its number, in a `PERF.md` in your scratch directory so nothing is retried blind.
 - Behaviour diff: before you accept a builder's fix, run its output on the builder's worktree against a copy of the original code on random and edge inputs; any difference is a failed fix.
 - Two strikes: after two failed attempts on one hotspot, move to the next and log why.
 
@@ -28,9 +28,9 @@ Before spawning:
 The brief: the worktree, branch and ID; the acceptance, with the measured before number and the command that re-measures it and the behaviour diff against the original on random and edge inputs; the files it may touch; the files held by others; and that other agents run in parallel. Do not restate the implementer card's rules; where a brief and that card disagree the card wins.
 
 ## Collect
-Read each hand-back. A builder that hands back `needs review` gets a `reviewer` run by you on its diff file, as that card describes. You cannot message a finished builder or push for it: on `VERDICT: PASS` spawn a fresh foreground `implementer` on the same worktree with the PASS and the reviewer's agent ID so it pushes and goes on from there, and on findings spawn one with the findings verbatim. A follow-up builder that hands back `needs review` again gets another reviewer and another fresh builder, up to 3 review rounds per PR. The cap limits findings only: a PASS at the cap still goes to a fresh builder to push, while findings or a further `needs review` at the cap spawn nothing more and the unpushed or unreviewed head is listed in the PRs table. Do not fix a builder's PR yourself: a red or blocked PR is reported as it stands.
+Read each hand-back. A builder that hands back `needs review` gets the behaviour diff from you first, then a `reviewer` run by you on its diff file, as that card describes. You cannot message a finished builder or push for it: on `VERDICT: PASS` spawn a fresh foreground `implementer` on the same worktree with the PASS and the reviewer's agent ID so it pushes and goes on from there, and on findings spawn one with the findings verbatim. A follow-up builder that hands back `needs review` again gets another reviewer and another fresh builder, up to 3 review rounds per PR. The cap limits findings only: a PASS at the cap still goes to a fresh builder to push, while findings or a further `needs review` at the cap spawn nothing more and the unpushed or unreviewed head is listed in the PRs table. Do not fix a builder's PR yourself: a red or blocked PR is reported as it stands.
 
-With no Agent tool, or a refused spawn, spawn nothing and edit nothing: put each ranked fix as a ready brief (worktree, branch, ID, acceptance with the before number and re-measure command, files) in the findings table for the parent to dispatch.
+With no Agent tool, or a refused spawn, spawn nothing and edit nothing: put each ranked fix as a ready brief (worktree, branch, ID, acceptance with the before number, re-measure command and behaviour diff, files) in the findings table for the parent to dispatch.
 
 ## Hand back once
 Remove any read-only worktree you made with `safe-worktree-remove <path>` first, and name any you could not remove. Then your whole report, as three tables:
