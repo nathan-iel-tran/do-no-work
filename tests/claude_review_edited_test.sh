@@ -34,5 +34,8 @@ ok "no job reads the title from the event payload" bash -c '! grep -q "github.ev
 ok "both save steps read the live body" test "$(grep -c 'PR_BODY: \${{ needs.gate.outputs.body }}' "$WF")" = 2
 ok "both save steps read the live title" test "$(grep -c 'PR_TITLE: \${{ needs.gate.outputs.title }}' "$WF")" = 2
 
+ok "the live body and title are used only as env values" bash -c '! grep -E "needs\.gate\.outputs\.(body|title)" "$1" | grep -vE "^ +PR_(BODY|TITLE): \\$\{\{ needs\.gate\.outputs\.(body|title) \}\}$"' _ "$WF"
+ok "the gate needs no jq" bash -c '! grep -qE "(^|[^-])jq " <<<"$1"' _ "$gate"
+
 [ "$failures" -eq 0 ] || { echo "$failures FAIL"; exit 1; }
 echo "all ok"
