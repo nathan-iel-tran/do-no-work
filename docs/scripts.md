@@ -356,7 +356,7 @@ Reruns `pr-proof` on the local head, rewrites the PR body's `## Proof` block in 
 <details>
 <summary>Details and examples</summary>
 
-- `pr-push -C <worktree> -R <owner/repo> -- ./tests/run-all.sh` runs the command through `pr-proof --sha <local head>` with `GOFLAGS` extended by `-count=1` (so Go output is never `(cached)`), replaces everything from the `## Proof` heading to its closing `</details>` with the new block, keeps the text after it (the declared-untested list) and every other section, then runs `git push -u origin HEAD`. `--pr N` picks the PR; the default is the current branch's.
+- `pr-push -C <worktree> -R <owner/repo> -- ./tests/run-all.sh` runs the command through `pr-proof --sha <local head>` with `GOFLAGS` extended by `-count=1` (so Go output is never `(cached)`), replaces everything from the `## Proof` heading to its closing `</details>` with the new block, keeps the text after it (the declared-untested list) and every other section, then pushes exactly the stamped commit with `git push -u origin <head>:refs/heads/<branch>`. `--pr N` picks the PR; the default is the one for the current branch.
 - Refuses with a non-zero exit, before any edit or push, when the tree is dirty, the proof run fails or counts nothing, or the body has no `## Proof` section with a closing `</details>`. If `git push` fails after the body edit, it says so.
 
 Test: `tests/pr_push_test.sh`.

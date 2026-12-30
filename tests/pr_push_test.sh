@@ -14,6 +14,18 @@ mkdir -p "$TMP/bin"
 stub_install "$TMP/bin" gh <<'FAKE'
 #!/bin/bash
 [ "$1" = pr ] || { echo "gh: unexpected call: $*" >&2; exit 1; }
+pos="" repo=""
+for a in "${@:3}"; do
+  case "$a" in
+    -R) repo=next ;;
+    --json | --jq | --body-file | .body) ;;
+    -*) ;;
+    *) if [ "$repo" = next ]; then repo="$a"; elif [ -z "$pos" ] && [ "${prev:-}" != --json ] && [ "${prev:-}" != --jq ] && [ "${prev:-}" != --body-file ]; then pos="$a"; fi ;;
+  esac
+  prev="$a"
+done
+echo "$2 pos=$pos repo=$repo" >>"$FAKE_CALLS"
+if [ -n "$repo" ] && [ -z "$pos" ]; then echo "gh: argument required when using the --repo flag" >&2; exit 1; fi
 case "$2" in
   view) cat "$FAKE_BODY" ;;
   edit)
@@ -25,7 +37,8 @@ case "$2" in
 esac
 FAKE
 PATH="$TMP/bin:$PATH"
-export FAKE_BODY="$TMP/body" FAKE_LOG="$TMP/log"
+export FAKE_BODY="$TMP/body" FAKE_LOG="$TMP/log" FAKE_CALLS="$TMP/calls"
+unset GOFLAGS
 
 ORIGIN="$TMP/origin.git"
 GIT="$TMP/repo"
@@ -72,6 +85,7 @@ BODY
 
 run() {
   rc=0
+  : >"$FAKE_CALLS"
   "$PP" -C "$GIT" "$@" >"$TMP/out" 2>"$TMP/err" || rc=$?
   err="$(cat "$TMP/err")"
 }
@@ -124,6 +138,16 @@ printf '## Proof\n\nhand written\n\n## Risk\n\nlow\n' >"$FAKE_BODY"
 run -- bash -c 'printf "ok   one\n"'
 check "Proof without details: refuses" '[ "$rc" != 0 ] && grep -q "no closing </details>" <<<"$err"'
 check "Proof without details: body untouched" '[ ! -s "$FAKE_LOG" ] && grep -q "hand written" "$FAKE_BODY"'
+
+write_body
+run -R o/r -- bash -c 'printf "ok   one\n"'
+check "-R without --pr: succeeds, targets the current branch" '[ "$rc" = 0 ] && grep -qxF "view pos=feat-1 repo=o/r" "$FAKE_CALLS" && grep -qxF "edit pos=feat-1 repo=o/r" "$FAKE_CALLS"'
+write_body
+run -R o/r --pr 7 -- bash -c 'printf "ok   one\n"'
+check "-R with --pr: targets that PR" '[ "$rc" = 0 ] && grep -qxF "edit pos=7 repo=o/r" "$FAKE_CALLS"'
+write_body
+GOFLAGS=-v run -- bash -c 'echo "GOFLAGS=$GOFLAGS"; printf "ok   one\n"'
+check "existing GOFLAGS is kept and -count=1 appended" 'grep -qxF "GOFLAGS=-v -count=1" "$FAKE_BODY"'
 
 run
 check "no command: refuses" '[ "$rc" != 0 ] && grep -q "give the proof command" <<<"$err"'
