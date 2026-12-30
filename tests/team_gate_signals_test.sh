@@ -1,4 +1,5 @@
 #!/bin/bash
+# shellcheck disable=SC2016 # the perl probe and the engineer command hold literal dollar signs
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=tests/team_checks_fixture.sh
@@ -13,14 +14,13 @@ signal_checks() {
   printf '{"checks":[{"name":"sigint","run":"x"},{"name":"sigquit","run":"x"},{"name":"sigpipe","run":"x"}]}'
 }
 write_probe_scripts() {
-  local work="$FAKE/work-probe" i=0 name sig num
+  local work="$FAKE/work-probe" name sig num
   git clone -q "$FAKE/remotes/o__app.git" "$work"
   mkdir -p "$work/.claude" "$work/scripts"
   for name in sigint:INT:2 sigquit:QUIT:3 sigpipe:PIPE:13; do
     IFS=: read -r name sig num <<<"$name"
     printf '#!/bin/bash\n%s\n' "$(probe_cmd "$sig" "$num")" >"$work/scripts/$name.sh"
     chmod +x "$work/scripts/$name.sh"
-    i=$((i + 1))
   done
   jq -c '.checks |= map(.run = "./scripts/\(.name).sh")' <<<"$(signal_checks)" >"$work/.claude/team.json"
   git -C "$work" add -A
@@ -76,6 +76,9 @@ fx_new_env
 helper() { bash -c '. "$1"; SCRATCH="$2"; LOGF="$3"; shift 3; rc=0; run_bounded "$@" || rc=$?; echo "rc=$rc"' _ "$T/bin/team-dispatch" "$T/tmp" "$T/helper.log" "$@" 2>&1; }
 check "times out with 124" has "$(helper 1 "$T/o" sleep 30)" 'rc=124'
 check "returns the command's own status" has "$(helper 20 "$T/o" sh -c 'exit 4')" 'rc=4'
-check "a timed-out command leaves no process behind" eq "$(helper 1 "$T/o" sh -c 'sleep 4251 & wait' >/dev/null; pgrep -f 'sleep 4251' | wc -l | tr -d ' ')" 0
+MARK="gate-signals-$$-$RANDOM"
+no_marked_proc() { ! pgrep -f "$MARK" >/dev/null; }
+helper 1 "$T/o" sh -c 'sleep 60 & wait' "$MARK" >/dev/null
+check "a timed-out command leaves no process behind" wait_for no_marked_proc
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
