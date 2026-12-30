@@ -137,6 +137,21 @@ rc=0; CI_WAIT_TIMEOUT=30 RL || rc=$?
 check "exit 2" "[ $rc -eq 2 ]"
 check "both errors shown" "grep -q 'API rate limit exceeded' '$TMP/err' && grep -q 'rate_limit lookup failed' '$TMP/err'"
 
+echo "-- rate limit response has no graphql reset"
+seq_reset; put_err 1 "$primary"; echo null > "$TMP/seq/reset"
+rc=0; CI_WAIT_TIMEOUT=30 RL || rc=$?
+check "exit 2 naming the missing reset" "[ $rc -eq 2 ] && grep -q 'no graphql reset time' '$TMP/err' && grep -q 'API rate limit exceeded' '$TMP/err'"
+
+echo "-- reset already passed"
+seq_reset; put_err 1 "$primary"; put 2 "$(wrap "$ok")"; set_reset -5
+rc=0; start=$(date +%s); CI_WAIT_TIMEOUT=30 RL || rc=$?; took=$(( $(date +%s) - start ))
+check "polls again at once and exits 0" "[ $rc -eq 0 ] && [ $took -lt 3 ]"
+
+echo "-- rate limited with the timeout already spent"
+seq_reset; put_err 1 "$primary"; put 2 "$(wrap "$ok")"; set_reset 100
+rc=0; CI_WAIT_TIMEOUT=0 RL || rc=$?
+check "exit 1 without waiting" "[ $rc -eq 1 ] && grep -q 'timed out after 0s (rate limited until' '$TMP/err'"
+
 echo "-- other gh error is unchanged"
 seq_reset; put_err 1 "gh: HTTP 502 from api"
 rc=0; CI_WAIT_TIMEOUT=30 RL || rc=$?
