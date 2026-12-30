@@ -310,14 +310,17 @@ fi
 
 branch_table() { section "$CARD" 'Review before the first push' | tr '\n' ' '; }
 table_says() { grep -qF -- "$1" <<<"$(branch_table)"; }
-check "branch table: header is Branch, File:line, Test" table_says '`| Branch | File:line | Test |`'
-check "branch table: written before the first review and every later round" table_says 'Before the first review and before every later round'
-check "branch table: lists guards, fallbacks, early returns and error paths the diff adds or changes" table_says 'every conditional branch, early return, guard, fallback (`??`, `||`, a default, a catch arm) and error path the diff adds or changes'
-check "branch table: each row names its test or says Open with a reason" table_says 'Open: <why it cannot be tested>'
-check "branch table: goes in the PR body under Proof and to the reviewer" table_says 'under `## Proof` and in the reviewer prompt'
-check "branch table: a missing untested branch is a sweep failure that redoes the whole table" table_says 'a sweep failure: redo the whole table, not one row'
+check "branch table: lists only the branches it declares untested, each with Open and a reason" table_says 'list only the conditional branches, early returns, guards, fallbacks and error paths the diff adds or changes that you declare untested, as `| Branch | File:line | Open: <why> |` rows'
+check "branch table: coverage and the reviewer cover the rest" table_says 'coverage and the reviewer cover the rest'
+check "branch table: goes in the PR body under Proof and in the reviewer prompt" table_says 'under `## Proof` and in the reviewer prompt'
+check "branch table: a missing untested branch is a sweep failure that redoes the whole list" table_says 'a sweep failure: Grep the repo for the pattern and redo the whole list'
 check "branch table: refers to the reviewer class sweep" table_says 'class sweep in the reviewer card'
-check "branch table: Proof keeps the table when it is regenerated" section_says "$CARD" 'After the push' 'paste what it prints.*Then add the branch table under it, and keep it whenever Proof is regenerated'
+check "branch table: no full hand-written table" not table_says 'write the table'
+check "branch table: Proof keeps the list when it is regenerated" section_says "$CARD" 'After the push' 'paste what it prints.*Then add the declared-untested list under it, and keep it whenever Proof is regenerated'
+check "fix scope: rounds 2 and later fix only the findings, no new harness, checker or framework" table_says 'From round 2 on, fix only the findings: no new harness, checker, test framework or extras beyond what a finding needs'
+check "verdict file: saved byte-for-byte, never shortened, reformatted or trimmed" table_says 'Save a reviewer'"'"'s report to a verdict file byte-for-byte, with no shortened paths, reformatting or trimming'
+check "verdict file: too long or unsafe is said in the hand-back, not edited" table_says 'when it is too long or holds something unsafe, say so in the hand-back instead of editing it'
+check "sticky grades: later reviewers get earlier findings, Notes and the Open list" table_says 'Every later reviewer gets all earlier findings and Notes and your declared Open list'
 check "branch table: the reviewer card has the class sweep it refers to" grep -qF 'Report a finding class once' "$REVIEWER"
 
 SPEC="$REPO/openspec/changes/feat-65-implementer-agent/specs/implementer-agent/spec.md"

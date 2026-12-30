@@ -79,7 +79,13 @@ check "closing lines: delta scope only when the prompt gives a last reviewed hea
 check "re-review: new code with an error path or new behaviour and no test is medium and blocks" in_section "## Re-review" 'new code in the delta since the last reviewed head that adds an error path or new behaviour with no test covering it is medium and blocks'
 check "re-review: no Follow-ups section survives beside Notes" not grep -qF 'Follow-ups' "$CARD"
 
-check "class sweep: a found finding class is searched across the whole diff and every instance listed in one finding" grep -qF -- 'search the whole diff for every other instance and list them all with `file:line` in that one finding, so the builder fixes the class in one round' "$CARD"
+check "class sweep: a found finding class is Grepped across the repo, outside the diff too, and every instance listed in one finding" grep -qF -- 'Grep the repo for the changed literal or pattern, parallel lists, docs and diagrams outside the diff included, and list every other instance with `file:line` in that one finding, so the builder fixes the class in one round' "$CARD"
+check "sticky grades: section exists" has_line "## Sticky grades"
+check "sticky grades: every later review gets earlier findings, Notes and the declared Open list" in_section "## Sticky grades" "Every later review on a PR gets all earlier verdicts' findings and Notes and the PR's declared Open list"
+check "sticky grades: no re-raising a low or Open item unless its code changed" in_section "## Sticky grades" "Do not raise an item an earlier review graded low or the PR declared under Open unless the code under it changed since that grade"
+check "sticky grades: a late finding on code an earlier full review read says why it was missed and caps at medium unless a real defect" in_section "## Sticky grades" "must say why an earlier full review missed it, and is at most medium unless it is a real defect (wrong behaviour or a security issue), not a missing test"
+check "sticky grades: the final-head review stays full scope with the grades as read-only inputs" in_section "## Sticky grades" "A final-head review stays full scope and gets these grades as read-only inputs"
+check "sticky grades: a BLOCK report holds no optional suggestions" in_section "## Sticky grades" "A BLOCK report holds findings only; optional suggestions go under Notes"
 check "class sweep: a fix that adds a branch without a test is itself a finding" grep -qF -- 'A fix that adds a branch without a test is itself a finding.' "$CARD"
 
 exit "$fail"

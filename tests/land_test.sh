@@ -1133,6 +1133,9 @@ skill_says "skill: the final-head prompt gets the new-code file, git diff Last r
 skill_says "skill: a re-review PASS clears its round only and is never the merge verdict" 're-review PASS clears that round only and is never passed to .land.sh check --verdict.'
 skill_says "skill: the merge verdict is a fresh full-diff review of the final head without re-review inputs" 'fresh reviewer, with no .model. so it runs on the card.s Opus, for a full-diff review of the final head, with no Re-review inputs.*Only that verdict is the merge verdict'
 skill_says "skill: a first review still gets a fresh reviewer" 'Spawn one fresh .reviewer. agent, never one that reviewed an earlier round'
+skill_says "skill: every later review gets earlier findings, Notes and the declared Open list" "Every later review of the PR gets all earlier verdicts' findings and Notes and the PR's declared Open list"
+skill_says "skill: the final-head reviewer gets the prior grades as read-only inputs and stays full scope" 'prior grades as read-only inputs, not Re-review inputs'
+skill_says "skill: the reviewer may not re-raise a low or Open item unless its code changed" 'may not raise an item graded low or declared in Open unless the code under it changed since that grade'
 skill_says "skill: the reviewer prompt asks for the three closing lines" 'three lines `Review scope: full`.*`Reviewed head: <full sha>`.*`VERDICT: PASS` or `VERDICT: BLOCK`'
 skill_says "skill: land.sh refuses a verdict that is not a full review" 'land.sh. checks the head and the scope'
 
