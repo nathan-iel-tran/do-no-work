@@ -22,26 +22,34 @@ orig_handle = pg.handle
 
 FLAG = r"-{1,2}[A-Za-z][A-Za-z0-9-]*(=[^\s;&|]+|\s+[^-\s;&|][^\s;&|]*)?"
 MERGE_RE = re.compile(r"gh\s+pr(\s+" + FLAG + r")*\s+merge(\s|$)", re.M)
-SUBST_LEAD = re.compile(r"(\$\([^()]*\)|`[^`]*`)[^\s;&|]*\s+(pr|merge)(\s|$)")
+SUBST_LEAD = re.compile(r"(^|[;&|\n({])\s*(\$\([^()]*\)|`[^`]*`)")
 UNRES = re.compile(r"[$`*?\[{]")
+CMD_UNRES = re.compile(r"[$`*?{]")
 LEAD = {"builtin", "command", "exec"}
+SKIP = set(pg.WRAP) | LEAD | {"env"}
+INERT = {"echo", "printf", "which", "type", "whereis", "man", "grep", "rg", "cat", "ls", "test", "["}
+gh_calls = []
 REPO_FLAGS = ("-R", "--repo")
-OPEN_ASK = ("ask", "a command substitution follows gh pr", "merge-word-expansion")
-events, asks = [], []
+OPEN_ASK = ("ask", "gh pr has no subcommand word the gate can read (a substitution or stdin may supply it)", "merge-word-expansion")
+GH_BUILTIN = set("alias api attestation auth browse cache codespace completion config copilot extension gist gpg-key help issue label licenses org preview project release repo ruleset run search secret ssh-key status variable workflow".split())
+SHELL_NAMES = {"bash", "sh", "zsh", "dash", "ksh"}
+events, asks, opaque = [], [], []
 
 
 def ask(msg, tag):
     asks.append((msg, tag))
 
 
-def classify(args, opens_subst):
+def classify(args):
     i = 0
     while i < len(args) and args[i].startswith("-"):
         i += 2 if args[i] in REPO_FLAGS else 1
     if i >= len(args):
-        return OPEN_ASK if opens_subst else None
+        return OPEN_ASK
     if UNRES.search(args[i]):
         return ("ask", "the gh subcommand word holds a shell expansion", "gh-word-expansion")
+    if args[i] not in GH_BUILTIN and args[i] != "pr":
+        return ("ask", "gh " + args[i] + " is not a built-in command and may be an alias for pr merge", "gh-alias")
     if args[i] != "pr":
         return None
     j, takes = i + 1, False
@@ -51,7 +59,7 @@ def classify(args, opens_subst):
             if a in REPO_FLAGS:
                 j, takes = j + 2, False
             else:
-                j, takes = j + 1, "=" not in a
+                j, takes = j + 1, (a.startswith("--") and "=" not in a) or len(a) == 2
             continue
         if a == "merge":
             return ("merge", args, j)
@@ -60,7 +68,7 @@ def classify(args, opens_subst):
         if not takes:
             return None
         j, takes = j + 1, False
-    return OPEN_ASK if opens_subst else None
+    return OPEN_ASK
 
 
 def merge_info(args, j):
@@ -89,7 +97,8 @@ def merge_info(args, j):
 
 
 def do_gh(args, env, ctx, depth):
-    r = classify(args, ctx.cut == "`" or ctx.raw.rstrip().endswith("$"))
+    gh_calls.append(1)
+    r = classify(args)
     if r is None:
         return
     if r[0] == "ask":
@@ -98,23 +107,36 @@ def do_gh(args, env, ctx, depth):
     events.append(("merge", r[1], r[2], ctx.raw))
 
 
-def handle(w, ctx, depth):
+def lead_index(w):
     i = 0
-    while i < len(w) and pg.RE_ENV.match(w[i]):
+    while i < len(w) and (pg.RE_ENV.match(w[i]) or w[i] in SKIP or w[i].startswith("-")):
         i += 1
-    rest = w[i:]
-    while rest and rest[0] in LEAD:
-        rest = rest[1:]
-    if rest and os.path.basename(rest[0]) == "pushd":
-        events.append(("pushd",))
-    elif rest and os.path.basename(rest[0]) == "cd":
-        events.append(("cd", rest[1:]))
-    for j, x in enumerate(w):
-        if UNRES.search(x) and not pg.RE_ENV.match(x) and any(y in ("pr", "merge") for y in w[j + 1:]):
-            ask("the command word holds a shell expansion next to pr or merge", "command-word-expansion")
-        if not (pg.RE_ENV.match(x) or x in pg.WRAP or x == "env" or x.startswith("-")):
-            break
+    return i
+
+
+def handle(w, ctx, depth):
+    rest = w[lead_index(w):]
+    if rest:
+        base = os.path.basename(rest[0])
+        if base == "pushd":
+            events.append(("pushd",))
+        elif base == "cd":
+            events.append(("cd", rest[1:]))
+        if CMD_UNRES.search(rest[0]):
+            ask("the command word holds a shell expansion", "command-word-expansion")
+        if base == "eval" and any(UNRES.search(x) for x in rest[1:]):
+            ask("eval runs text the gate cannot read", "eval-expansion")
+        if base in SHELL_NAMES:
+            for k, a in enumerate(rest[1:], 1):
+                if a.startswith("-") and not a.startswith("--") and "c" in a and k + 1 < len(rest) and UNRES.search(rest[k + 1]):
+                    ask("a shell runs text the gate cannot read", "shell-expansion")
+            if len(rest) == 1:
+                opaque.append("a shell reads commands from stdin")
+    before = len(gh_calls)
     orig_handle(w, ctx, depth)
+    inert = rest and os.path.basename(rest[0]) in INERT
+    if len(gh_calls) == before and not inert and any(os.path.basename(x) == "gh" for x in w):
+        opaque.append("gh is run through a wrapper the gate cannot read")
 
 
 def scan(cmd, ctx, depth):
@@ -146,7 +168,7 @@ def cd_target(args):
 
 cmd = sys.stdin.read()
 if SUBST_LEAD.search(cmd):
-    ask("a command substitution leads a command followed by pr or merge", "command-word-expansion")
+    ask("a command substitution is the command word", "command-word-expansion")
 pg.scan, pg.handle, pg.do_gh = scan, handle, do_gh
 scan(cmd, pg.Ctx(sys.argv[2], False), 0)
 
@@ -156,7 +178,7 @@ for idx, e in enumerate(events):
     if key is not None and key not in seen:
         seen.add(key)
         merges.append((idx, e))
-out = {"count": len(merges), "visible": sum(len(list(MERGE_RE.finditer(e[3]))) for _, e in merges), "ask": None, "tag": None}
+out = {"count": len(merges), "visible": sum(len(list(MERGE_RE.finditer(e[3]))) for _, e in merges), "ask": None, "tag": None, "opaque": opaque[0] if opaque else None}
 if asks:
     out["ask"], out["tag"] = asks[0]
 if merges:
@@ -173,13 +195,17 @@ raw_n=0
 [ "$merge_rc" -ne 0 ] || raw_n=$(printf '%s' "$cmd" | grep -oE "$MERGE_BODY([[:space:]]|\$)" | wc -l | tr -d ' ')
 start_dir=$(printf '%s' "$input" | jq -r '.cwd // empty')
 [ -n "$start_dir" ] || start_dir=$PWD
-tok=$(printf '%s' "$cmd" | python3 -c "$WORDS_PY" "$(dirname "$0")/push-guard.py" "$start_dir") || decision ask "gate-self-merge: could not read the command words, so a gh pr merge could be hidden in it" words-failed
+tok=$(printf '%s' "$cmd" | python3 -I -c "$WORDS_PY" "$(dirname "$0")/push-guard.py" "$start_dir") || decision ask "gate-self-merge: could not read the command words, so a gh pr merge could be hidden in it" words-failed
 tok_field() { printf '%s' "$tok" | jq -r "$1"; }
 tok_ask=$(tok_field '.ask // empty')
 [ -z "$tok_ask" ] || decision ask "gate-self-merge: $tok_ask: run one gh pr merge with a literal PR number and -R repo" "$(tok_field '.tag')"
 tok_n=$(tok_field '.count')
 tok_vis=$(tok_field '.visible')
 mode=words
+tok_opaque=$(tok_field '.opaque // empty')
+if [ -n "$tok_opaque" ] && { [ "$tok_n" -gt 0 ] || [ "$raw_n" -eq 0 ]; }; then
+  decision ask "gate-self-merge: $tok_opaque, so a gh pr merge could be hidden in it: run one gh pr merge with a literal PR number and -R repo" opaque-merge
+fi
 if [ "$tok_n" -eq 0 ]; then
   [ "$raw_n" -gt 0 ] || exit 0
   mode=text
@@ -200,7 +226,7 @@ if [ "$mode" = text ]; then
   pin_count=$(printf '%s' "$seg" | grep -oE -- '--match-head-commit' | wc -l | tr -d ' ')
   pin_val=$(printf '%s' "$seg" | grep -oE -- '--match-head-commit[[:space:]=]+[^[:space:]]+' | awk 'NR == 1' | sed -E 's/^--match-head-commit[[:space:]=]+//')
   if [ -z "$repo" ]; then
-    pre=$(printf '%s' "$cmd" | python3 -c 'import re,sys; print(re.split(r"gh\s+pr\b", sys.stdin.read(), maxsplit=1)[0])')
+    pre=$(printf "%s" "$cmd" | python3 -I -c 'import re,sys; print(re.split(r"gh\s+pr\b", sys.stdin.read(), maxsplit=1)[0])')
     printf '%s' "$pre" | grep_drain -Eq '(^|[;&|[:space:]])pushd[[:space:]]'
     [ "$?" -ne 1 ] && pushd_seen=1
     cds=$(printf '%s' "$pre" | grep -oE '(^|[;&|[:space:]])cd[[:space:]]+[^[:space:];&|]+' | sed -E 's/^[;&|[:space:]]*cd[[:space:]]+//' | sed -E "s/^['\"]//; s/['\"]\$//; s|^~|$HOME|")

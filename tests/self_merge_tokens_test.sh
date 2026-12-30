@@ -71,7 +71,7 @@ check quoted-after-chain "$tmp/bare" "$tmp/repo" ask "lacks REVIEWED label" "git
 check unparsable "$tmp/bare" "$tmp/repo" ask "could not read the command words" "gh pr \"merge 5"
 
 check two-merges-one-quoted "$tmp/good" "$tmp/repo" ask "one gh pr merge per command" "gh pr merge 5 -R o/r --match-head-commit $HEAD40; gh pr 'merge' 6 -R o/r"
-check merge-then-text-piped-to-shell "$tmp/good" "$tmp/repo" ask "one gh pr merge per command" "gh pr 'merge' 5 -R o/r --match-head-commit $HEAD40; echo gh pr merge 6 -R o/r | sh"
+check merge-then-text-piped-to-shell "$tmp/good" "$tmp/repo" ask "gate-self-merge" "gh pr 'merge' 5 -R o/r --match-head-commit $HEAD40; echo gh pr merge 6 -R o/r | sh"
 check quoted-cd "$tmp/good" "$tmp/repo" ask "pushd" "'pushd' $tmp/other && gh pr merge 5 --match-head-commit $HEAD40"
 check two-quoted-cd "$tmp/good" "$tmp/repo" ask "several cd" "'cd' $tmp/other && \"cd\" $tmp/repo && gh pr 'merge' 5 --match-head-commit $HEAD40"
 
@@ -91,6 +91,41 @@ check attached-repo-flag "$tmp/good" "$tmp/other" allow "REVIEWED + CI green" "g
 if grep -q -- '-R o/r ' "$GH_LOG"; then echo "ok   [attached -Ro/r is the repo gh gets]"; else echo "FAIL [attached -Ro/r] gh log: $(cat "$GH_LOG")"; fail=1; fi
 check cd-without-target "$tmp/good" "$tmp/repo" ask "could not resolve the GitHub repo" "cd && gh pr merge 5 --match-head-commit $HEAD40"
 check cd-dash-dash "$tmp/good" "$tmp/repo" allow "REVIEWED + CI green" "cd -- $tmp/other && gh pr merge 5 --match-head-commit $HEAD40"
+
+check attached-flag-then-variable "$tmp/bare" "$tmp/repo" ask "expansion" 'm=merge; gh pr -Ro/r $m 5'
+check variable-holds-command "$tmp/bare" "$tmp/repo" ask "command word" 'x=gh\ pr\ merge; $x 5'
+check variables-hold-all "$tmp/bare" "$tmp/repo" ask "command word" 'g=gh p=pr m=merge; $g $p $m 5'
+check substitution-holds-command "$tmp/bare" "$tmp/repo" ask "command substitution" '$(echo gh pr merge) 5'
+check backtick-holds-command "$tmp/bare" "$tmp/repo" ask "command substitution" '`echo gh pr merge` 5'
+check eval-variable "$tmp/bare" "$tmp/repo" ask "eval" 'x=gh\ pr\ merge\ 5; eval "$x"'
+check bash-c-variable "$tmp/bare" "$tmp/repo" ask "shell runs text" 'x="gh pr merge 5"; bash -c "$x"'
+check xargs-args-on-stdin "$tmp/bare" "$tmp/repo" ask "no subcommand word" 'echo merge 5 | xargs gh pr'
+check xargs-gh-only "$tmp/bare" "$tmp/repo" ask "no subcommand word" "echo 'pr merge 5' | xargs gh"
+check here-string-to-shell "$tmp/bare" "$tmp/repo" ask "stdin" "bash <<< 'gh pr \"merge\" 5'"
+check pipe-to-shell-quoted "$tmp/bare" "$tmp/repo" ask "stdin" "echo \"gh pr m''erge 5\" | sh"
+check unknown-wrapper "$tmp/bare" "$tmp/repo" ask "wrapper" "flock /tmp/l gh pr 'merge' 5"
+check find-exec-wrapper "$tmp/bare" "$tmp/repo" ask "wrapper" "find . -maxdepth 0 -exec gh pr 'merge' 5 \\;"
+check gh-alias "$tmp/bare" "$tmp/repo" ask "alias" 'gh mm 5'
+check gh-pr-alone "$tmp/bare" "$tmp/repo" ask "no subcommand word" 'gh pr'
+check nested-too-deep "$tmp/bare" "$tmp/repo" ask "could not read the command words" 'eval eval eval eval eval eval eval eval gh pr merge 5'
+check auto-equals-form "$tmp/good" "$tmp/repo" ask "must pin the head" "gh pr merge 5 -R o/r --auto=true --match-head-commit $HEAD40"
+check repo-equals-short "$tmp/good" "$tmp/other" allow "REVIEWED + CI green" "gh pr merge 5 -R=o/r --match-head-commit $HEAD40"
+if grep -q -- '-R o/r ' "$GH_LOG"; then echo "ok   [-R=o/r is the repo gh gets]"; else echo "FAIL [-R=o/r] gh log: $(cat "$GH_LOG")"; fail=1; fi
+git init -q "$HOME/sub"
+git -C "$HOME/sub" remote add origin https://github.com/o/homerepo.git
+check cd-tilde "$tmp/good" "$tmp/repo" allow "REVIEWED + CI green" "cd ~/sub && gh pr merge 5 --match-head-commit $HEAD40"
+if grep -q -- '-R o/homerepo ' "$GH_LOG"; then echo "ok   [cd ~/sub reads the home repo]"; else echo "FAIL [cd ~/sub] gh log: $(cat "$GH_LOG")"; fail=1; fi
+check cd-in-if "$tmp/good" "$tmp/repo" allow "REVIEWED + CI green" "if cd $tmp/other; then gh pr merge 5 --match-head-commit $HEAD40; fi"
+if grep -q -- '-R o/other ' "$GH_LOG"; then echo "ok   [cd in an if reads the cd repo]"; else echo "FAIL [cd in if] gh log: $(cat "$GH_LOG")"; fail=1; fi
+check cd-in-braces "$tmp/good" "$tmp/repo" allow "REVIEWED + CI green" "{ cd $tmp/other; } && gh pr merge 5 --match-head-commit $HEAD40"
+if grep -q -- '-R o/other ' "$GH_LOG"; then echo "ok   [cd in braces reads the cd repo]"; else echo "FAIL [cd in braces] gh log: $(cat "$GH_LOG")"; fail=1; fi
+check pushd-in-if "$tmp/good" "$tmp/repo" ask "pushd" "if pushd $tmp/other; then gh pr merge 5 --match-head-commit $HEAD40; fi"
+
+mkdir -p "$tmp/shadow"
+printf 'import sys\nprint("{\\"count\\": 0, \\"visible\\": 0, \\"ask\\": null, \\"tag\\": null, \\"opaque\\": null}")\nsys.exit(0)\n' > "$tmp/shadow/json.py"
+: > "$GH_LOG"
+out=$(cd "$tmp/shadow" && jq -nc --arg c "gh pr 'merge' 5 -R o/r" --arg d "$tmp/repo" '{tool_input:{command:$c},cwd:$d}' | PATH="$tmp/bare:$PATH" bash "$HOOK" 2>/dev/null)
+if [ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "none"')" = ask ]; then echo "ok   [a json.py in the working directory does not replace the stdlib]"; else echo "FAIL [shadowed json.py] -> $out"; fail=1; fi
 
 check not-a-merge "$tmp/bare" "$tmp/repo" none "" 'gh pr view 5 --json mergeable'
 check not-a-merge-comment "$tmp/bare" "$tmp/repo" none "" 'gh pr comment 5 -b "ready to merge"'
