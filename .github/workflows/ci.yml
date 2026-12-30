@@ -66,6 +66,7 @@ jobs:
       - name: Check the parts cover every suite
         run: |
           ./tests/run-all.sh --check-parts 4
+          ./tests/run-all.sh --check-parts 3
           SUITE_SECONDS=tests/suite-seconds.txt ./tests/run-all.sh --check-parts 2
       - name: Changelog fragments
         run: ./scripts/changelog.sh check

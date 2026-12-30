@@ -26,7 +26,8 @@ mkdir -p "$SB/scripts"
 cp scripts/ci-plan.sh "$SB/scripts/ci-plan.sh"
 printf '%s\n' 'cat > "$STUB_STDIN"' 'if [ -n "${STUB_RC:-}" ]; then exit "$STUB_RC"; fi' 'printf "%s\n" "${STUB_OUT-}"' | stub_install "$SB/scripts" ci-touched-suites.sh
 
-UBUNTU_ROWS='ubuntu-latest 1 4|ubuntu-latest 2 4|ubuntu-latest 3 4|ubuntu-latest 4 4|'
+UBUNTU_FOUR='ubuntu-latest 1 4|ubuntu-latest 2 4|ubuntu-latest 3 4|ubuntu-latest 4 4|'
+UBUNTU_THREE='ubuntu-latest 1 3|ubuntu-latest 2 3|ubuntu-latest 3 3|'
 
 plan() {
   local event="$1"
@@ -41,7 +42,9 @@ rows_of() {
 suites_of() { sed -n 's/^suites=//p' "$WORKT/out"; }
 asked_touched() { [ -f "$WORKT/stub-in" ]; }
 plan_is() {
-  [ "$PLAN_RC" = 0 ] && [ "$(rows_of ubuntu-latest)" = "$UBUNTU_ROWS" ] && [ "$(rows_of macos-latest)" = "$1" ] && [ "$(suites_of)" = "$2" ]
+  local ubuntu="$UBUNTU_FOUR"
+  if [ "$1" = "$MAC_FULL" ]; then ubuntu="$UBUNTU_THREE"; fi
+  [ "$PLAN_RC" = 0 ] && [ "$(rows_of ubuntu-latest)" = "$ubuntu" ] && [ "$(rows_of macos-latest)" = "$1" ] && [ "$(suites_of)" = "$2" ]
 }
 MAC_NONE=''
 MAC_FULL='macos-latest 1 2|macos-latest 2 2|'
@@ -60,25 +63,25 @@ ok "the plan is one matrix object on stdout" has '^matrix=\{"include":\[.*\]\}$'
 echo "-- pull request, a CI file changed"
 for p in .github/workflows/ci.yml .github/pr-size.conf scripts/ci-plan.sh scripts/ci-touched-suites.sh scripts/ci-push-dedupe.sh tests/run-all.sh tests/suite-seconds.txt tests/suite-seconds.Linux.txt tests/test-lib.sh tests/fixtures/a.txt tests/helpers/h.sh; do
   plan pull_request "$p"
-  ok "$p: two macOS parts, everything" plan_is "$MAC_FULL" full
+  ok "$p: two macOS parts, three Ubuntu parts, everything" plan_is "$MAC_FULL" full
   ok "$p: ci-touched-suites is not asked" test "$(asked_touched && echo asked)" = ""
 done
 plan pull_request docs/x.md tests/run-all.sh
-ok "a CI file among prose paths: two macOS parts, everything" plan_is "$MAC_FULL" full
+ok "a CI file among prose paths: two macOS parts, three Ubuntu parts, everything" plan_is "$MAC_FULL" full
 plan pull_request bin/foo tests/run-all.sh
-ok "a CI file among code paths: two macOS parts, everything" plan_is "$MAC_FULL" full
+ok "a CI file among code paths: two macOS parts, three Ubuntu parts, everything" plan_is "$MAC_FULL" full
 
 echo "-- pull request, ci-touched-suites decides"
 STUB_OUT=full plan pull_request bin/shared
-ok "ci-touched-suites says full: two macOS parts, everything" plan_is "$MAC_FULL" full
+ok "ci-touched-suites says full: two macOS parts, three Ubuntu parts, everything" plan_is "$MAC_FULL" full
 ok "ci-touched-suites got the changed paths on stdin" test "$(cat "$WORKT/stub-in")" = "bin/shared"
 STUB_OUT='a_test.sh,portability_test.sh' plan pull_request bin/foo docs/x.md
-ok "a list: one macOS part running that list" plan_is "$MAC_ONE" 'a_test.sh,portability_test.sh'
+ok "a list: one macOS part running that list, four Ubuntu parts" plan_is "$MAC_ONE" 'a_test.sh,portability_test.sh'
 ok "ci-touched-suites got every changed path, prose included" test "$(sort "$WORKT/stub-in" | tr '\n' ' ')" = "bin/foo docs/x.md "
 STUB_OUT='b_test.sh,portability_test.sh' plan pull_request tests/b_test.sh
 ok "a top-level test file is not a CI file: one macOS part" plan_is "$MAC_ONE" 'b_test.sh,portability_test.sh'
 STUB_OUT=full plan pull_request
-ok "no changed paths: two macOS parts, everything, without asking ci-touched-suites" plan_is "$MAC_FULL" full
+ok "no changed paths: two macOS parts, three Ubuntu parts, everything, without asking ci-touched-suites" plan_is "$MAC_FULL" full
 STUB_RC=3 STUB_OUT=full plan pull_request bin/foo
 ok "ci-touched-suites failing fails the plan" test "$PLAN_RC" != 0
 ok "a failed plan prints no matrix, so nothing falls back to a wider or narrower one" test ! -s "$WORKT/out"
@@ -89,7 +92,7 @@ ok "that prints no matrix either" test ! -s "$WORKT/out"
 echo "-- merge group and push"
 for event in merge_group push; do
   STUB_OUT=a_test.sh plan "$event" docs/x.md
-  ok "$event: two macOS parts, everything, whatever paths there are" plan_is "$MAC_FULL" full
+  ok "$event: two macOS parts, three Ubuntu parts, everything, whatever paths there are" plan_is "$MAC_FULL" full
   ok "$event: ci-touched-suites is not asked" test "$(asked_touched && echo asked)" = ""
 done
 
