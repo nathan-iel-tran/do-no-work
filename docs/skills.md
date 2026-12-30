@@ -75,6 +75,30 @@ Transcribes the newest call recording on your machine and summarises it.
 
 </details>
 
+### `floor`
+
+Cost analysis that cuts a lane until every cost has a floor reason: time, big-O, CPU, memory, disk, network, tokens and money.
+
+| When it runs | `/floor <lane> [--runs N] [--max-fixes N] [--measure-only]`, "why is this slow", "floor ledger", "cut CI time", "resource use", "complexity of" |
+|---|---|
+| **Disable** | Delete the skill folder |
+| **Source** | [`claude/skills/floor/SKILL.md`](../claude/skills/floor/SKILL.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+1. Picks one lane: a CI workflow, test suite, endpoint, function or agent loop.
+2. Measures it over 3 or more runs; never estimates what it can measure.
+3. Writes a ledger, `| Cost | Now | Floor | Floor reason | Gap |`. A row with no floor reason is a target.
+4. Ranks fixes by gap times frequency over risk, at most 5 per run.
+5. Hands each fix to a sonnet [`implementer`](#implementer), one PR each. The skill never edits code.
+6. Reports `| What | Before | After | Change | Runs |`.
+
+- Run it in the main session, or spawn the [`investigator`](#investigator) agent with a brief to read the skill file (the agent has no Skill tool).
+- `/floor ci.yml --measure-only` stops after the ranked ledger.
+
+</details>
+
 ### `hookify`
 
 Turns a correction into an enforced rule: one markdown file for [`rules-gate`](hooks.md#rules-gate) plus a test case.
@@ -142,30 +166,6 @@ Researches a port, rewrite, migration or new feature in any project and ends in 
 - For a port, `design.md` gets a source-to-target concept map with a cited source and a gotcha per row.
 - Adapted from ECC's `spec-miner`, `prp-plan`, `deep-research` and `search-first` (MIT).
 - Build the result with [`autobuild`](#autobuild) or a normal worktree session.
-
-</details>
-
-### `floor`
-
-Cost analysis that cuts a lane until every cost has a floor reason: time, big-O, CPU, memory, disk, network, tokens and money.
-
-| When it runs | `/floor <lane> [--runs N] [--max-fixes N] [--measure-only]`, "why is this slow", "floor ledger", "cut CI time", "resource use", "complexity of" |
-|---|---|
-| **Disable** | Delete the skill folder |
-| **Source** | [`claude/skills/floor/SKILL.md`](../claude/skills/floor/SKILL.md) |
-
-<details>
-<summary>Details and examples</summary>
-
-1. Picks one lane: a CI workflow, test suite, endpoint, function or agent loop.
-2. Measures it over 3 or more runs; never estimates what it can measure.
-3. Writes a ledger, `| Cost | Now | Floor | Floor reason | Gap |`. A row with no floor reason is a target.
-4. Ranks fixes by gap times frequency over risk, at most 5 per run.
-5. Hands each fix to a sonnet [`implementer`](#implementer), one PR each. The skill never edits code.
-6. Reports `| What | Before | After | Change | Runs |`.
-
-- Runs as or under the [`investigator`](#investigator) agent.
-- `/floor ci.yml --measure-only` stops after the ranked ledger.
 
 </details>
 
