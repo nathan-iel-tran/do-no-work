@@ -71,7 +71,8 @@ One row per cost, from the largest down:
 
 Score = gap x frequency / risk. Frequency is runs per day or week from real history. Risk is
 1 (config, cache key) to 5 (changes behaviour, a shared hook, a guard). Keep at most 5 fixes
-per run (`--max-fixes` may lower it; above 5 or non-numeric is refused). The rest go in the ledger as targets with their score.
+per run (`--max-fixes` may lower it; below 1, above 5 or non-numeric is refused).
+The rest go in the ledger as targets with their score.
 
 Prefer the fix that removes work over one that speeds it up: skip, cache, batch, parallelise,
 shrink the input, then optimise. Reject a fix that hides the cost (a retry, a clamp, a
@@ -82,8 +83,8 @@ raised timeout) instead of removing it.
 `--measure-only` stops here and reports the ledger and ranking.
 
 One `implementer` per fix: `subagent_type: implementer`, `model: sonnet`,
-`run_in_background: false`, spawned together in one message up to the parent's batch cap
-(default 3). Before spawning:
+`run_in_background: false`, spawned together in one message up to the batch cap the
+caller names (default 3). Before spawning:
 
 - Cut each its own worktree from fetched `origin/main`, with its own branch and change ID.
 - Make the file sets disjoint; name files held by open PRs as off limits.
@@ -100,7 +101,8 @@ A builder that hands back `needs review` has not pushed. Then:
 2. Run a `reviewer` on its diff file (`subagent_type: reviewer`, no `model`).
 3. On `VERDICT: PASS` spawn a fresh foreground `implementer` on the same worktree with the
    PASS and the reviewer's agent ID so it pushes; on findings spawn one with them verbatim.
-4. Cap 3 review rounds per PR. At the cap spawn nothing more and list the unpushed head.
+4. Cap 3 review rounds per PR. At the cap a PASS still goes to a fresh builder to push;
+   findings or another `needs review` spawn nothing more and the head is listed unpushed.
 
 The same steps are in `~/.claude/agents/investigator.md`, which wins on a conflict.
 

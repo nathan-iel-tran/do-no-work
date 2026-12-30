@@ -20,6 +20,7 @@ check "builders are sonnet implementers" "grep -q 'subagent_type: implementer' '
 check "fix cap of 5" "grep -q 'at most 5 fixes' '$SKILL'"
 check "investigator spawn spelled out" "grep -q 'subagent_type: investigator' '$SKILL'"
 check "needs-review procedure inline" "grep -q 'needs review' '$SKILL' && grep -q 'Cap 3 review rounds' '$SKILL'"
+check "PASS at the review cap still pushes" "grep -q 'a PASS still goes to a fresh builder to push' '$SKILL'"
 check "measure-only flag documented" "grep -q -- '--measure-only' '$SKILL'"
 check "noise gate present" "grep -q 'Noise gate' '$SKILL'"
 check "never section present" "grep -q '^## Never' '$SKILL'"
