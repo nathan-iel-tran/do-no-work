@@ -233,7 +233,7 @@ check "docs: the card says it reviews before its first push" doc_says 'before it
 check "docs: the card says a fresh reviewer per round, delta only" doc_says 'fresh reviewer.*only the diff since'
 check "docs: the card says why it never resumes a reviewer" doc_says 'no SendMessage because a reply reaches a nested agent only while it keeps making tool calls.*lands in the main session.*never resumes a reviewer'
 check "docs: the card says CI is awaited in the foreground" doc_says 'foreground'
-check "docs: the card lists the six hand-back lines" doc_says 'PR.*Head.*CI.*Review.*Tests.*Open'
+check "docs: the card lists the seven hand-back lines" doc_says 'PR.*Head.*CI.*Review.*Tests.*Open.*Prior findings'
 check "docs: the card says its PR body ends with Lessons" doc_says 'PR body ends with a .## Lessons. section'
 check "docs: the card says the hand-back names the Prior findings file for the final-head reviewer" doc_says 'Prior findings.*every finding of every round.*final-head reviewer'
 check "docs: the card says untested new error-path code blocks a re-review" doc_says 'new code in the delta with an error path or behaviour and no test blocks'

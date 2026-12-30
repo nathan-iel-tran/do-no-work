@@ -43,7 +43,7 @@ check "severity: same bar for first, re-review and final-head reviews" grep -qF 
 check "re-review: no longer says any finding blocks a first review" not in_section "## Re-review" "any finding in it still ends"
 check "land and review-pass accept only Review scope: full" grep -qF '`land` and `review-pass` accept only `Review scope: full` as the merge verdict, so a delta review never clears a merge.' "$CARD"
 check "Re-review section kept" has_line "## Re-review"
-check "re-review: delta rule kept" in_section "## Re-review" "check the earlier findings it lists and the delta only"
+check "re-review: delta rule kept" in_section "## Re-review" "check the earlier findings it lists and the delta only (the diff since that head)"
 check "re-review: Notes never change the verdict" in_section "## Re-review" "Notes never change the verdict"
 
 check "has a ## Checklist section" has_line "## Checklist"
@@ -61,7 +61,7 @@ check "full review: nits go under Notes and the verdict follows the severity bar
 check "full review: ends with Nothing else found. before the closing lines" in_section "## Full review" 'end with the line `Nothing else found.` just before the `Review scope`, `Reviewed head` and `VERDICT` lines'
 check "nit drop rule is gone" not grep -qF 'Drop style nits' "$CARD"
 
-check "re-review: scope is locked to the prior findings and their fixes" in_section "## Re-review" "scope is locked: check the earlier findings it lists and the delta only (the diff since that head), for whether each earlier finding is fixed and whether the fix introduced a regression; the cases below also block"
+check "re-review: scope is locked to the prior findings and their fixes" in_section "## Re-review" "scope is locked: with a delta file, check the earlier findings it lists and the delta only (the diff since that head), for whether each earlier finding is fixed and whether the fix introduced a regression; the cases below also block"
 check "re-review: a prior verdict file counts as earlier findings" in_section "## Re-review" "a prior verdict file"
 check "re-review: a new finding outside the delta blocks only when high or unmet acceptance, the rest is Notes" in_section "## Re-review" 'A new finding outside the delta counts only when it is high (a security issue, data loss, or a crash or wrong result on input the change will meet) or medium because the task'"'"'s acceptance or a spec requirement is left unmet.'
 check "re-review: the final-head review reads the whole diff and ends scope full" in_section "## Re-review" 'The review reads the whole diff and still ends `Review scope: full`'
