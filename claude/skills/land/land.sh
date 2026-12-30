@@ -221,11 +221,16 @@ has_queue() {
 cmd_check() {
   parse_target "$@"
   shift 2
-  local verdict="" view sha url state draft branch base ms labels files reasons owner mflag
-  if [ $# -gt 0 ]; then
-    [ "$1" = --verdict ] && [ $# -eq 2 ] || die "usage: land.sh check <owner/repo> <pr> [--verdict <file>]"
-    verdict=$2
-  fi
+  local verdict="" reviewer="" view sha url state draft branch base ms labels files reasons owner mflag
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || die "usage: land.sh check <owner/repo> <pr> [--verdict <file>] [--reviewer <agent-id>]"
+    case "$1" in
+      --verdict) verdict=$2 ;;
+      --reviewer) reviewer=$2 ;;
+      *) die "usage: land.sh check <owner/repo> <pr> [--verdict <file>] [--reviewer <agent-id>]" ;;
+    esac
+    shift 2
+  done
   # GitHub computes mergeability in the background after the base moves: https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request
   local tries=${LAND_UNKNOWN_TRIES:-6} pause=${LAND_UNKNOWN_SLEEP:-10}
   while :; do
@@ -295,7 +300,9 @@ cmd_check() {
     [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }
     echo "review: verdict PASS on $sha"
     if [ "$(lower "$REPO")" = "$DNW_REPO" ] && [ "$nh" = 1 ]; then
-      cmds="review-pass $REPO $PR $sha $(printf '%q' "$verdict")"
+      [ -n "$reviewer" ] || { echo "REFUSED: review-pass needs the reviewer agent id: run the check again with --reviewer <agent-id> (the id the Agent tool returned for the final-head reviewer)"; exit 1; }
+      [[ "$reviewer" =~ ^[A-Za-z0-9_-]{6,64}$ ]] || { echo "REFUSED: bad reviewer agent id '$reviewer': use the id the Agent tool returned (6 to 64 letters, digits, _ or -)"; exit 1; }
+      cmds="review-pass $REPO $PR $sha $(printf '%q' "$verdict") $reviewer"
     fi
     printf '%s\n' "$labels" | grep -qx reviewed || cmds="$cmds${cmds:+
 }gh pr edit $PR -R $REPO --add-label REVIEWED"
@@ -339,5 +346,5 @@ case "${1:-}" in
   check) shift; cmd_check "$@" ;;
   after) shift; cmd_after "$@" ;;
   classify) shift; cmd_classify "$@" ;;
-  *) die "usage: land.sh check <owner/repo> <pr> [--verdict <file>] | land.sh after <owner/repo> <pr> | land.sh classify <policy-file> <path>..." ;;
+  *) die "usage: land.sh check <owner/repo> <pr> [--verdict <file>] [--reviewer <agent-id>] | land.sh after <owner/repo> <pr> | land.sh classify <policy-file> <path>..." ;;
 esac

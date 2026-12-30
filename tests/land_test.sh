@@ -558,7 +558,7 @@ view '["REVIEWED","needs-human"]'
 run check nathan-iel-tran/do-no-work 7
 code "needs-human with CI REVIEWED still needs a verdict" 3
 verdict "$SHA" PASS
-run check nathan-iel-tran/do-no-work 7 --verdict "$tmp/verdict.md"
+run check nathan-iel-tran/do-no-work 7 --verdict "$tmp/verdict.md" --reviewer a1b2c3d4e5
 has "needs-human with CI REVIEWED: review-pass printed" "review-pass nathan-iel-tran/do-no-work 7 $SHA"
 hasnt "needs-human with REVIEWED on: no label step" "--add-label"
 
@@ -617,14 +617,21 @@ view '["needs-human"]'
 echo '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"me","type":"User"}}]' > "$FAKE_DIR/events.json"
 verdict "$SHA" PASS
 run check nathan-iel-tran/do-no-work 7 --verdict "$tmp/verdict.md"
-code "dnw needs-human with verdict: ready" 0
-has "dnw needs-human: review-pass" "review-pass nathan-iel-tran/do-no-work 7 $SHA $tmp/verdict.md"
+code "dnw needs-human with verdict and no reviewer: refused" 1
+has "no reviewer: names the flag" "--reviewer <agent-id>"
+hasnt "no reviewer: no broken review-pass line" "review-pass nathan-iel-tran"
+run check nathan-iel-tran/do-no-work 7 --verdict "$tmp/verdict.md" --reviewer "bad id"
+code "bad reviewer id: refused" 1
+has "bad reviewer id: reason" "bad reviewer agent id"
+run check nathan-iel-tran/do-no-work 7 --reviewer a1b2c3d4e5 --verdict "$tmp/verdict.md"
+code "dnw needs-human with verdict and reviewer: ready" 0
+has "dnw needs-human: review-pass with reviewer" "review-pass nathan-iel-tran/do-no-work 7 $SHA $tmp/verdict.md a1b2c3d4e5"
 hasnt "hand REVIEWED does not count as CI" "NEEDS-REVIEW"
 
 mkdir -p "$tmp/my dir"
 cp "$tmp/verdict.md" "$tmp/my dir/v.md"
-run check nathan-iel-tran/do-no-work 7 --verdict "$tmp/my dir/v.md"
-has "verdict path with a space is quoted" "review-pass nathan-iel-tran/do-no-work 7 $SHA $tmp/my\\ dir/v.md"
+run check nathan-iel-tran/do-no-work 7 --verdict "$tmp/my dir/v.md" --reviewer a1b2c3d4e5
+has "verdict path with a space is quoted" "review-pass nathan-iel-tran/do-no-work 7 $SHA $tmp/my\\ dir/v.md a1b2c3d4e5"
 
 run check acme/do-no-work 7 --verdict "$tmp/verdict.md"
 hasnt "fork named do-no-work: no review-pass" "review-pass"
@@ -634,6 +641,10 @@ run check o/r 7x
 code "bad pr number: usage" 2
 run check o/r 7 --verdict
 code "verdict flag without file: usage" 2
+run check o/r 7 --reviewer
+code "reviewer flag without id: usage" 2
+run check o/r 7 --bogus x
+code "unknown flag: usage" 2
 
 reset
 run after nathan-iel-tran/do-no-work 7

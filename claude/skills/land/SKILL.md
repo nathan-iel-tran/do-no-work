@@ -84,8 +84,12 @@ needs an independent reviewer PASS on this exact head.
 Then run the check again with the verdict:
 
 ```bash
-bash ${CLAUDE_SKILL_DIR}/land.sh check <owner/repo> <pr> --verdict <file>
+bash ${CLAUDE_SKILL_DIR}/land.sh check <owner/repo> <pr> --verdict <file> --reviewer <agent-id>
 ```
+
+`--reviewer` is the agent id the Agent tool returned for the final-head reviewer. It is required
+only when the check prints a `review-pass` line (do-no-work `needs-human`); without it the check
+refuses instead of printing a command `review-pass` would reject.
 
 ## 3. Run the printed commands
 
