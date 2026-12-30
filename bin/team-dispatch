@@ -332,11 +332,13 @@ kill_group() {
   kill -KILL -- "-$pgid" 2>/dev/null || team_log "kill -KILL of process group $pgid failed"
 }
 
+SIG_RESET='$SIG{INT} = $SIG{QUIT} = $SIG{PIPE} = "DEFAULT";'
+
 run_bounded() {
   local secs="$1" out="$2" pid watcher rc=0 flag="$SCRATCH/timed-out"
   shift 2
   rm -f "$flag"
-  perl -MPOSIX -e 'POSIX::setsid() != -1 or die "setsid: $!"; exec @ARGV or die "exec: $!"' -- "$@" >"$out" 2>>"$LOGF" </dev/null &
+  perl -MPOSIX -e "$SIG_RESET"'POSIX::setsid() != -1 or die "setsid: $!"; exec @ARGV or die "exec: $!"' -- "$@" >"$out" 2>>"$LOGF" </dev/null &
   pid=$!
   (
     stop=0
@@ -2257,7 +2259,7 @@ spawn_run() {
   rm -f "$RUNS/$key.exit" "$io/result.json" "$io/budget-warned"
   [ "$mode" = answer ] || rm -f "$io/answer.md"
   printf '== %s start%s\n' "$(now)" "$([ "$mode" = new ] || echo " ($mode resume)")" >>"$RUNS/$key.log"
-  env -i "${TEAM_ENV[@]}" DNW_TEAM_ROLE=eng TEAM_KEY="$key" DNW_TEAM_IO="$io" bash -c "$RUNNER" team-run "$wt" "$RUNS/$key.exit" \
+  perl -e "$SIG_RESET"'exec @ARGV or die "exec: $!"' -- env -i "${TEAM_ENV[@]}" DNW_TEAM_ROLE=eng TEAM_KEY="$key" DNW_TEAM_IO="$io" bash -c "$RUNNER" team-run "$wt" "$RUNS/$key.exit" \
     claude -p --agent "$ROLE_AGENT" --permission-mode dontAsk --allowedTools "$tools" \
     --settings "$RUNS/$key.settings" --add-dir "$io" --output-format json ${ROLE_ARGS[@]+"${ROLE_ARGS[@]}"} -- \
     "$(eng_prompt "$repo" "$n" "$FENCE" "$mode" "$io")
