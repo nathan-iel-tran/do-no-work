@@ -1647,9 +1647,35 @@ PLAN_LIMIT=0
 PREFLIGHT_OK=""
 PREFLIGHT_BAD=""
 
+LANDER_WHY=""
+
 plan_limit_reason() {
   PLAN_LIMIT=1
-  FAIL_REASON="$1 is private on a plan without branch protection (GitHub: $PLAN_LIMIT_ERR), so the team cannot work it. The owner can make it public, upgrade the plan or remove it from scope"
+  FAIL_REASON="$1 is private on a plan without branch protection (GitHub: $PLAN_LIMIT_ERR), so the team cannot work it. The owner can make it public, upgrade the plan or remove it from scope${LANDER_WHY:+, or put it under the lander gate ($LANDER_WHY)}"
+}
+
+lander_covers() {
+  local repo="$1" lander="$SELF_DIR/team-lander" out rc=0
+  LANDER_WHY=""
+  if [ ! -x "$lander" ]; then
+    LANDER_WHY="team-lander is not installed next to team-dispatch"
+    return 1
+  fi
+  out="$("$lander" --covers "$repo" 2>&1 >/dev/null)" || rc=$?
+  [ "$rc" -ne 0 ] || return 0
+  LANDER_WHY="$(clean "$out" 300)"
+  return 1
+}
+
+plan_limit_gate() {
+  local repo="$1"
+  if lander_covers "$repo"; then
+    PLAN_LIMIT=0
+    PROTECTION_MISSING=""
+    return 0
+  fi
+  plan_limit_reason "$repo"
+  return 1
 }
 
 protection_read() {
@@ -1657,8 +1683,8 @@ protection_read() {
   PLAN_LIMIT=0
   if ! gh_run api "repos/$repo/rules/branches/$branch" || ! jq -e 'type == "array"' <<<"$GH_OUT" >/dev/null 2>&1; then
     if [[ "$GH_ERR" == *"$PLAN_LIMIT_ERR"* ]]; then
-      plan_limit_reason "$repo"
-      return 1
+      plan_limit_gate "$repo"
+      return
     fi
     FAIL_REASON="cannot verify the protection of the default branch $branch of $repo: ${GH_ERR:-the rules are not a JSON array}"
     return 1
@@ -1674,8 +1700,8 @@ protection_read() {
   if gh_run api "repos/$repo/branches/$branch/protection"; then
     PROTECTION_CLASSIC="$GH_OUT"
   elif [[ "$GH_ERR" == *"$PLAN_LIMIT_ERR"* ]]; then
-    plan_limit_reason "$repo"
-    return 1
+    plan_limit_gate "$repo"
+    return
   elif [[ "$GH_ERR" != *"Branch not protected"* ]]; then
     FAIL_REASON="cannot verify the protection of the default branch $branch of $repo: $GH_ERR"
     return 1

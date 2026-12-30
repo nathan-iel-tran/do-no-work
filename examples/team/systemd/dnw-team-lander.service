@@ -1,0 +1,9 @@
+[Unit]
+Description=do-no-work team lander: merge the PRs land.sh prints READY for
+
+[Service]
+Type=oneshot
+Environment=TEAM_CONFIG_DIR=%h/.config/do-no-work/team
+Nice=10
+IOSchedulingClass=idle
+ExecStart=/usr/bin/env bash -lc '%h/.local/bin/team-lander'

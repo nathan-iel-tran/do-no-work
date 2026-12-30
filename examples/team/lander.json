@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "owners": ["your-github-login"],
+  "topic": "claude-team",
+  "repos": [],
+  "review_status_creators": ["your-github-login"],
+  "token_file": "~/.config/do-no-work/lander/token"
+}

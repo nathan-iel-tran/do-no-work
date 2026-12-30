@@ -1,0 +1,1 @@
+`team-lander` merges the team repos' PRs that `land.sh check` prints READY for every 10 minutes under its own token, on head-bound evidence it fetches itself, and `team-dispatch` accepts the lander gate for a private repo whose branch protection GitHub cannot show.
