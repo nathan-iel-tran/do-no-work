@@ -287,6 +287,8 @@ Blocks until a PR's checks finish, and exits 1 on any failure.
 
 - Polls and prints each result: `ci-wait 42 -R owner/repo` prints `test (ubuntu-latest): success` and so on.
 - Exit 0 only if all passed (success, skipped, neutral). Exit 1 on failure, timeout or no checks. Exit 2 on bad usage.
+- A GitHub rate limit does not end the wait: it prints `ci-wait: rate limited, waiting until <UTC time>`, sleeps until the graphql reset from `gh api rate_limit` (60 s after a secondary limit) and polls again. The reported reset is a hint, not a promise, so under a primary limit it polls again at least every `CI_WAIT_LIMIT_RECHECK` seconds, and it never sleeps past `CI_WAIT_TIMEOUT`: at the timeout it prints the last check results it read and exits 1 with `timed out after <N>s (rate limited until <time>)`, or `(still rate limited after the reported reset <time>)` when that reset has passed; call it again then.
+- An env value that is not a whole number of seconds exits 2 and names the variable.
 - A foreground Bash call is capped at 10 minutes, below the 1200 s default: run `ci-wait <PR>` with `run_in_background`, or `CI_WAIT_TIMEOUT=270 ci-wait <PR>` in the foreground with a Bash timeout of 300000 (a subagent's prompt cache expires after 5 minutes), calling it again on `timed out`.
 
 | Env | Default |
@@ -294,6 +296,8 @@ Blocks until a PR's checks finish, and exits 1 on any failure.
 | `CI_WAIT_TIMEOUT` | 1200 s |
 | `CI_WAIT_INTERVAL` | 15 s |
 | `CI_WAIT_EMPTY_GRACE` | 60 s of waiting for checks to appear |
+| `CI_WAIT_SECONDARY_WAIT` | 60 s of waiting after a secondary rate limit (GitHub asks for at least a minute; lower it only in tests) |
+| `CI_WAIT_LIMIT_RECHECK` | 60 s at most between polls under a primary rate limit |
 
 Test: `tests/ci_wait_test.sh`.
 
