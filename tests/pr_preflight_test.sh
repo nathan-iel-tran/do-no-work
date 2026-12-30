@@ -291,6 +291,23 @@ rc=0
 out="$(bash "$PF" --bogus 2>&1)" || rc=$?
 check "bad argument: exit 2 with usage" '[ "$rc" = 2 ] && printf "%s\n" "$out" | grep -q "^Usage: pr-preflight"'
 
+for flag in -C --base; do
+  rc=0
+  out="$(bash "$PF" "$flag" 2>&1)" || rc=$?
+  check "$flag with no value: exit 2" '[ "$rc" = 2 ] && printf "%s\n" "$out" | grep -q "needs a"'
+done
+
+new_repo
+code_lines 3
+frag feat-1
+put bin/newcmd $'#!/bin/bash\necho hi\n'
+git -C "$R" rm -q -f README.md
+git -C "$R" add -A
+git -C "$R" update-index --chmod=+x bin/newcmd
+git -C "$R" commit -q -m work
+run --base main
+check "no README.md at all: new command FAIL" 'printf "%s\n" "$out" | grep -q "^FAIL .*bin/newcmd.*README.md"'
+
 rc=0
 out="$(bash "$PF" --help 2>&1)" || rc=$?
 check "--help: exit 0 with usage" '[ "$rc" = 0 ] && printf "%s\n" "$out" | grep -q "^Usage: pr-preflight"'
