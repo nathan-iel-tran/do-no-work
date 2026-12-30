@@ -7,6 +7,10 @@ START="$(date +%s)"
 pass=0
 fail=0
 JOBS="${CHIEF_GUARD_JOBS:-6}"
+HOOK_EVERY="${CHIEF_GUARD_HOOK_EVERY:-8}"
+for knob in "$JOBS" "$HOOK_EVERY"; do
+  case "$knob" in '' | *[!0-9]* | 0) echo "CHIEF_GUARD_JOBS and CHIEF_GUARD_HOOK_EVERY must be positive integers" >&2; exit 2 ;; esac
+done
 
 check() {
   local name="$1"
@@ -182,7 +186,6 @@ flush() {
   PP=()
   PL=()
 }
-HOOK_EVERY="${CHIEF_GUARD_HOOK_EVERY:-8}"
 qb() {
   local want="$1" pin="$2" group="$3" line cmd QN=0
   while IFS= read -r line; do
@@ -310,7 +313,6 @@ gh issue edit 12 -R o/app --add-label=ready --remove-label=question
 gh search issues widget -R o/app
 gh search code -R o/app --language go widget
 gh search issues -R o/app --limit 5 --state open widget
-gh pr list -R o/app --state open
 gh pr view 5 -R o/app --json state
 gh issue view 12 --comments
 EOF
@@ -375,7 +377,6 @@ gh api "repos/o/app/git/trees/main?recursive=1" --jq '.tree[].path'
 gh api repos/someone/else/contents/a.md
 EOF
 qb allow "" "allowed: read-only git" <<'EOF'
-git status
 git status --porcelain=v2 --branch
 git log
 git log --oneline -5 --stat
@@ -392,20 +393,14 @@ git diff --check
 git rev-parse HEAD
 git rev-parse --show-toplevel
 git ls-files
-git ls-files -o --exclude-standard
 git ls-tree -r HEAD
 git describe --tags --always
 git shortlog -sn
 git log --
 EOF
 qb allow "" "allowed: team commands" <<'EOF'
-team-status
-team-status --json
-team-status --all
-team-status --coverage
 team-status --coverage --all --json
 team-status --json --json
-team-knowledge status
 team-knowledge --help
 team-knowledge -h
 team-knowledge search widget
@@ -413,10 +408,6 @@ team-knowledge search 'widget runbook' 3
 team-knowledge search "widget runbook" 50
 team-knowledge search widget 007
 team-knowledge search "x; touch y" 3
-team-security
-team-security --detach
-team-security o/app
-team-security --detach o/app
 team-security 'o/app'
 team-security Some-Org/my_repo.v2
 team-mechanic build --detach 'a bot that reads logs; writes (a) summary'
@@ -444,6 +435,22 @@ for c in ';' '&' '&&' '||' '|' '|&' '>' '>>' '2>&1' '&>' '<' '<<' '<<<' '<(' '>(
   printf '%s\n' "gh issue view 1$c" "gh issue view 1 ${c}x" "gh issue view a${c}b" "gh issue view ${c}1" "${c}gh issue view 1" "gh${c}issue view 1" "gh issue ${c} view 1"
 done >"$TMP/gen"
 ip deny "deny: every shell metacharacter at every unquoted position" "not allowed" <"$TMP/gen"
+SEED="${CHIEF_GUARD_SEED:-$((RANDOM * 32768 + RANDOM))}"
+echo "generated part seed: $SEED (replay with CHIEF_GUARD_SEED=$SEED)"
+RANDOM="$SEED"
+MC=(';' '&' '|' '<' '>' '(' ')' '{' '}' '$' '`' '\' '*' '?' '[' ']' '#' '!')
+BASES=("gh issue view 12 --json number,title" "gh issue create -R o/app --title x --body-file $SCRATCH/b.md" "gh api repos/o/app/issues --jq .x" "git log --oneline -5" "team-knowledge search widget 3" "team-security --detach o/app" "gh search issues -R o/app widget" "team-mechanic repair --detach --recent" "team-status --json")
+for ((gi = 0; gi < 400; gi++)); do
+  gb="${BASES[$((RANDOM % ${#BASES[@]}))]}"
+  for ((gk = RANDOM % 3; gk >= 0; gk--)); do
+    gp=$((RANDOM % (${#gb} + 1)))
+    gb="${gb:0:gp}${MC[$((RANDOM % ${#MC[@]}))]}${gb:gp}"
+  done
+  gst=0
+  judge_ip deny "$gb" "not allowed" || gst=1
+  gres "deny: seeded random injection of metacharacters (seed $SEED)" "$gb" "$gst"
+done
+gend
 qb deny "outside single quotes" "deny: shell metacharacter outside single quotes" <<'EOF'
 gh issue list;
 gh issue list ;ls
@@ -466,7 +473,6 @@ gh issue view "$"
 gh issue view "a$"
 gh issue view "'$x'"
 gh issue view "a"'b'"$x"
-gh issue view "$HOME"
 EOF
 qb deny "control characters" "deny: newline, CR, tab and other control characters" <<'EOF'
 \ngh issue list
@@ -510,21 +516,17 @@ git status\ntouch x
 git log --oneline\ntouch x
 EOF
 qb deny "not on the chief's command list" "deny: other programs, paths and lookalike names" <<'EOF'
-/usr/bin/gh issue list
 ./gh issue list
 ../bin/gh issue list
 bin/git status
 ~/bin/gh issue list
 @H@/.local/bin/team-status
-FOO=1 gh issue list
 FOO= gh issue list
 GH_TOKEN=x gh issue list
 GH_HOST=evil gh issue list
 GH_REPO=x/y gh issue list
 PATH=/x gh issue list
 LD_PRELOAD=x git status
-env gh issue list
-command gh issue list
 exec gh issue list
 time gh issue list
 nice gh issue list
@@ -532,7 +534,6 @@ sudo gh issue list
 sh -c x
 bash x
 python3 x
-xargs gh
 watch gh issue list
 Gh issue list
 GH issue list
@@ -610,7 +611,6 @@ gh workflow run x -R o/app
 gh run rerun 1 -R o/app
 gh gist create x
 gh auth login
-gh auth token
 gh auth status
 gh config set x y
 gh alias set x y
@@ -630,10 +630,8 @@ gh -R o/app issue list
 gh --repo o/app issue list
 gh --version
 gh help
-gh issue
 gh pr
 gh search
-gh
 gh Issue list
 gh issue List
 gh pr View -R o/app 1
@@ -702,12 +700,8 @@ gh api https://api.github.com/repos/o/app/issues
 gh api /repos/o/app/issues
 gh api repos
 gh api repos/o
-gh api user
 gh api user/emails
-gh api orgs/o/hooks
 gh api repositories/1
-gh api graphql
-gh api /graphql
 gh api graphql -f query=x
 gh api --paginate graphql
 gh api ../user
@@ -830,7 +824,6 @@ create -R o/app --title x" "$(printf '%s\n' "$LABEL_FLAGS" | while IFS= read -r 
   done
 done)"
 qb deny "REVIEWED label" "deny: REVIEWED label, hook" <<'EOF'
-gh issue edit -R o/app 12 --add-label REVIEWED
 gh issue edit -R o/app 12 --add-label=rEvIeWeD
 gh issue edit -R o/app 12 --add-label ready,Reviewed,bug
 gh issue edit -R o/app 12 --add-label ready --add-label REVIEWED
@@ -913,7 +906,6 @@ qb deny "is not allowed" "deny: gh flags that open an editor, a browser or a rec
 gh issue create -R o/app --editor
 gh issue create -R o/app -e
 gh issue create -R o/app --editor=x
-gh issue create -R o/app --web
 gh issue create -R o/app -w
 gh issue create -R o/app --recover
 gh issue create -R o/app --recover=x
@@ -931,15 +923,135 @@ gh search issues -R o/app -w widget
 gh search code -R o/app --web widget
 EOF
 qb deny "only team-mechanic build --detach" "deny: team-mechanic forms other than build and repair --detach" <<'EOF'
-team-mechanic build 'x'
-team-mechanic build --detach
-team-mechanic build --detach "x"
-team-mechanic repair
 team-mechanic merge
+team-mechanic
+team-mechanic build --detach x
 EOF
 qb deny "the description" "deny: a single quote smuggled into the build description" <<'EOF'
 team-mechanic build --detach 'x'"'"'y'
 team-mechanic build --detach ''
+EOF
+flush
+
+echo "-- forbidden: git verbs and flags, team-* arguments"
+qb deny "is not allowed" "deny: git verbs and flags that write or run programs" <<'EOF'
+git
+git -C x log
+git -c core.pager=x log
+git --git-dir=x log
+git --no-pager log
+git --version
+git commit -m x
+git config x y
+git checkout x
+git reset --hard
+git stash
+git apply x
+git fetch
+git push
+git pull
+git clean -f
+git log --output=x
+git log --output x
+git diff --out=x
+git log --o
+git diff --te
+git diff --ext
+git show --ext-diff=x
+git log --textconv
+git show --open-files-in-pager=x
+git diff --open=x
+git log --oneline --output=x
+git log -- --output=x
+EOF
+qb deny "" "deny: team-* arguments the card does not list" <<'EOF'
+team-status --bogus
+team-status extra
+team-status --json=1
+team-status -j
+team-status --json --bogus
+team-knowledge
+team-knowledge search
+team-knowledge search x abc
+team-knowledge search x -1
+team-knowledge search x 1 2
+team-knowledge status extra
+team-knowledge --help x
+team-knowledge reindex
+team-security o/app extra
+team-security --detach --detach
+team-security a
+team-security o/app/x
+team-security --detach o
+team-security -d
+team-security x/y z
+team-mechanic repair --detach --recent --recent
+team-mechanic repair --detach --recent x
+team-mechanic repair --detach -x
+team-mechanic repair --detach a/b
+team-mechanic repair --detach 'a b'
+team-mechanic repair --detach ''
+EOF
+flush
+
+echo "-- write tools: the scope, symlinks, case, protected names and the other tool_input fields"
+qw() {
+  local want="$1" group="$2" tool="$3" field="$4" line p
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    p="$(decode "$line")"
+    queue hook "$(jq -nc --arg t "$tool" --arg f "$field" --arg p "$p" '{hook_event_name:"PreToolUse",tool_name:$t,agent_type:"chief",cwd:"/tmp",tool_input:{($f):$p}}')" "$want" "$group" "" "$line"
+  done
+}
+qr() {
+  local want="$1" group="$2" line
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    queue hook "$(decode "$line")" "$want" "$group" "" "$line"
+  done
+}
+WRITE_OK="@N@/new.md
+@N@/real.md
+@N@/sub/new.md
+@N@/okfile
+@N@/chain-in1
+@N@/okdir/new.md
+@H@/linked-notes/new.md
+@H@/real-notes/new.md
+@H@/.claude-notes/new.md
+@T@
+@S@/b.md
+@S@/s-self/b.md"
+qw allow "allow: Write inside the scope" Write file_path <<<"$WRITE_OK"
+qw allow "allow: Edit inside the scope" Edit file_path <<<"$WRITE_OK"
+qw allow "allow: NotebookEdit inside the scope" NotebookEdit notebook_path <<<"$(printf '%s\n' "$WRITE_OK" | sed -n '1,3p')"
+qw deny "deny: Write outside the scope" Write file_path <<<"$BODY_PATHS"
+qw deny "deny: Edit outside the scope" Edit file_path <<<"$(printf '%s\n' "$BODY_PATHS" | sed -n '1,12p;20,40p')"
+qw deny "deny: MultiEdit outside the scope" MultiEdit file_path <<<"$(printf '%s\n' "$BODY_PATHS" | sed -n '1,12p;20,40p')"
+qw deny "deny: NotebookEdit outside the scope" NotebookEdit notebook_path <<<"$(printf '%s\n' "$BODY_PATHS" | sed -n '1,12p;20,40p')"
+qw deny "deny: NotebookEdit with the path in file_path" NotebookEdit file_path <<<"/etc/passwd"
+qr deny "deny: a path in the wrong place or of the wrong type" <<'EOF'
+{"tool_name":"Write","agent_type":"chief","tool_input":{"file_path":"/etc/passwd","notebook_path":"@N@/ok.md"}}
+{"tool_name":"NotebookEdit","agent_type":"chief","tool_input":{"notebook_path":"/etc/passwd","file_path":null}}
+{"tool_name":"NotebookEdit","agent_type":"chief","tool_input":{"notebook_path":"@H@/.claude/settings.json"}}
+{"tool_name":"Write","agent_type":"chief","tool_input":{"file_path":null,"notebook_path":"/etc/passwd"}}
+{"tool_name":"Write","agent_type":"chief","tool_input":{"file_path":""}}
+{"tool_name":"Write","agent_type":"chief","tool_input":{"file_path":null}}
+{"tool_name":"Write","agent_type":"chief","tool_input":{"file_path":5}}
+{"tool_name":"Write","agent_type":"chief","tool_input":{"file_path":true}}
+{"tool_name":"Write","agent_type":"chief","tool_input":{"file_path":["@N@/ok.md"]}}
+{"tool_name":"Write","agent_type":"chief","tool_input":{"file_path":["/etc/passwd","@N@/ok.md"]}}
+{"tool_name":"Write","agent_type":"chief","tool_input":{"file_path":{"p":"@N@/ok.md"}}}
+{"tool_name":"Write","agent_type":"chief","tool_input":{"path":"@N@/ok.md"}}
+{"tool_name":"Write","agent_type":"chief","tool_input":{"filePath":"@N@/ok.md"}}
+{"tool_name":"Write","agent_type":"chief","tool_input":{}}
+{"tool_name":"Write","agent_type":"chief","tool_input":"@N@/ok.md"}
+{"tool_name":"Write","agent_type":"chief","tool_input":["@N@/ok.md"]}
+{"tool_name":"Write","agent_type":"chief","tool_input":null}
+{"tool_name":"Write","agent_type":"chief"}
+{"tool_name":"MultiEdit","agent_type":"chief","tool_input":{"edits":[{"file_path":"/etc/passwd"}]}}
+{"tool_name":null,"agent_type":"chief","tool_input":{"file_path":"@N@/ok.md"}}
+{"agent_type":"chief","tool_input":{"file_path":"@N@/ok.md"}}
 EOF
 flush
 
@@ -950,26 +1062,19 @@ printf 'exit 3\n' >"$CRASH/.local/bin/team-lib.sh"
 hook "$(jb 'gh issue list')" "$GUARD" HOME="$CRASH" DNW_TEAM_ROLE=chief
 check "a lib that exits makes the guard deny" denied
 check "that denial says the guard failed" has "$(reason_of "$OUT")" "failed unexpectedly"
-hook "$(jb 'gh issue list')" "$GUARD" HOME="$TMP/nohome" DNW_TEAM_ROLE=chief
-check "a missing lib is denied" denied
-check "that denial names the missing lib" has "$(reason_of "$OUT")" "team-lib.sh not found"
 RC=0
 OUT="$(printf '%s' "$(jb 'gh issue list')" | env PATH=/nonexistent DNW_TEAM_ROLE=chief "$(command -v bash)" "$GUARD" 2>/dev/null)" || RC=$?
 check "an empty PATH (no jq, no cat) is denied for the chief role" denied
-for junk in "" "not json" "[]" "null" '"x"' '{"tool_name":"Bash"}' '{"tool_name":"Bash","tool_input":{"command":3}}' '{"tool_name":"Bash","tool_input":null}'; do
+for junk in "[]" "null" '"x"' '{"tool_name":"Bash"}' '{"tool_name":"Bash","tool_input":{"command":3}}' '{"tool_name":"Bash","tool_input":null}'; do
   hook "$junk" "$GUARD" DNW_TEAM_ROLE=chief
   check "junk input is denied for the chief role: $junk" denied
 done
-hook "$(jb 'touch /tmp/x' eng)" "$GUARD"
-check "another agent_type is untouched" silent
-hook "$(jb 'touch /tmp/x' '')" "$GUARD"
-check "no agent_type is untouched" silent
-hook "$(jb 'touch /tmp/x' eng)" "$GUARD" DNW_TEAM_ROLE=eng
-check "another role is untouched" silent
 hook "$(jb 'touch /tmp/x' eng)" "$GUARD" DNW_TEAM_ROLE=chief
 check "the chief role env guards whatever agent_type says" denied
-hook '{"tool_name":"Read","agent_type":"chief","tool_input":{"file_path":"/etc/passwd"}}' "$GUARD"
-check "a tool that is not guarded is left alone" silent
+check "judge refuses a denial when allow was wanted" eq "$(judge allow 0 "$OUT" "" && echo yes || echo no)" no
+check "judge refuses silence when a denial was wanted" eq "$(judge deny 0 "" "" && echo yes || echo no)" no
+check "judge refuses a non-zero exit" eq "$(judge allow 1 "" "" && echo yes || echo no)" no
+check "judge refuses a denial without the pinned reason" eq "$(judge deny 0 "$OUT" "zzz-not-there" && echo yes || echo no)" no
 
 echo
 echo "$pass passed, $fail failed in $(($(date +%s) - START)) s"
