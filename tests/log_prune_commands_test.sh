@@ -34,11 +34,11 @@ trap 'rm -rf "$TMP"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 mkdir "$TMP/bin"
-printf '#!/bin/bash\nexit 1\n' > "$TMP/bin/gh"
+printf '#!/bin/bash\ncase "$*" in "pr list -R acme/demo --state open --json headRefName --jq "*) cat "$FAKE_OPEN_PRS";; *) exit 1;; esac\n' > "$TMP/bin/gh"
 chmod +x "$TMP/bin/gh"
-export PATH="$TMP/bin:$REPO/bin:$PATH"
+export PATH="$TMP/bin:$REPO/bin:$PATH" FAKE_OPEN_PRS="$TMP/open_prs"
 documented() { grep -o "\`[^\`]*$1[^\`]*\`" "$PRUNE" | head -1 | tr -d '`'; }
-as_run() { printf '%s\n' "$1" | sed -e "s|~/Github|$TMP/Github|g" -e "s|<worktree>|$TMP/Github/demo-prune-$2|g" -e "s|<repo>|demo|g" -e "s|<stamp>|$2|g"; }
+as_run() { printf '%s\n' "$1" | sed -e "s|~/Github|$TMP/Github|g" -e "s|<worktree>|$TMP/Github/demo-prune-$2|g" -e "s|<owner>|acme|g" -e "s|<repo>|demo|g" -e "s|<stamp>|$2|g"; }
 run_doc() { rc=0; eval "$(as_run "$1" "$2")" > "$TMP/out" 2> "$TMP/err" || rc=$?; }
 has_branch() { git -C "$TMP/Github/demo" show-ref --verify --quiet "refs/heads/$1"; }
 
@@ -55,6 +55,18 @@ remove_wt=$(documented "safe-worktree-remove <worktree>")
 stage=$(documented "<worktree> add ")
 commit=$(documented "<worktree> commit ")
 check "prune.md documents the worktree, removal, stage and commit commands" '[ -n "$add_wt" ] && [ -n "$remove_wt" ] && [ -n "$stage" ] && [ -n "$commit" ]'
+
+open_prs=$(documented "gh pr list")
+skip_prefix=$(grep -o "prints a branch starting with \`[^\`]*\`" "$PRUNE" | head -1 | cut -d'`' -f2)
+made_branch=$(printf '%s\n' "$add_wt" | sed -n 's/.* -b \([^ ]*\)<stamp> .*/\1/p')
+check "prune.md documents the open prune PR lookup and its branch prefix" '[ -n "$open_prs" ] && [ -n "$skip_prefix" ]'
+check "the open-PR skip prefix is the prefix of the branch /prune makes" '[ -n "$made_branch" ] && [ "$skip_prefix" = "$made_branch" ]'
+printf 'feat-1-other\n%s20260101-000000\n' "$made_branch" > "$FAKE_OPEN_PRS"
+run_doc "$open_prs" 20260102-030405
+check "documented lookup finds a repo whose prune PR is still open" '[ $rc -eq 0 ] && grep -q "^$skip_prefix" "$TMP/out"'
+printf 'feat-1-other\n' > "$FAKE_OPEN_PRS"
+run_doc "$open_prs" 20260102-030405
+check "documented lookup finds nothing when only other PRs are open" '[ $rc -eq 0 ] && ! grep -q "^$skip_prefix" "$TMP/out"'
 
 run_doc "$add_wt" 20260102-030405
 check "documented worktree add works" '[ $rc -eq 0 ] && [ -d "$TMP/Github/demo-prune-20260102-030405" ]'

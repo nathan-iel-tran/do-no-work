@@ -37,7 +37,7 @@ For every active repo other than personal-kb, change nothing yet. Run `git -C ~/
 - CHANGELOG.md: entries under Unreleased that are already in a tagged release. Flag anything unclear in the report instead of listing it as an edit.
 - CLAUDE.md: dead file references, stale gotchas, outdated secrets or versions.
 
-A repo with no edits to make gets no worktree and no branch: report it as "nothing to prune". Skip a repo that already has an open prune pull request (`gh pr list -R <owner>/<repo> --state open --json headRefName --jq '.[].headRefName'` prints a branch starting with `chore-prune-`) and report that PR instead of opening a second one.
+A repo with no edits to make gets no worktree and no branch: report it as "nothing to prune". Skip a repo that already has an open prune pull request (`<owner>/<repo>` comes from `git -C ~/Github/<repo> remote get-url origin`; `gh pr list -R <owner>/<repo> --state open --json headRefName --jq '.[].headRefName'` prints a branch starting with `chore-prune-`) and report that PR instead of opening a second one.
 
 ### 4. Edit in a prune worktree (each repo that needs edits, in parallel)
 Take one `<stamp>` for the whole run from `date +%Y%m%d-%H%M%S`, so a second run on the same day never reuses a path or a branch. For each repo with edits listed in step 3, never edit the primary checkout:
@@ -68,7 +68,7 @@ Otherwise:
 2. `git -C <worktree> commit -m "chore: prune docs for context efficiency"`
 3. `git -C <worktree> push -u origin chore-prune-<stamp>`, then open a pull request with `gh pr create`
 
-If the commit, the push or `gh pr create` fails, leave the worktree in place and report the repo, the worktree path and the error. The sweep removes the worktree on a later run, once its pull request is merged.
+If the commit, the push or `gh pr create` fails, leave the worktree in place and report the repo, the worktree path and the error. When a pull request was opened, the sweep removes the worktree on a later run once it is merged. When none was opened, the worktree stays until it is dealt with by hand: step 3 will not see it, and the sweep keeps it.
 
 ### 6. Sweep dead worktrees
 For every repo under `~/Github` that has linked worktrees (`git -C <repo> worktree list --porcelain` lists more than the main entry), skip directories that are themselves linked worktrees, then run one plain Bash call per repo:
