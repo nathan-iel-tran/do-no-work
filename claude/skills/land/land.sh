@@ -244,13 +244,17 @@ block_ledger() {
     [[ "$rest" =~ ^([0-9]+)-[0-9a-f]{7}\.md$ ]] || continue
     n=${BASH_REMATCH[1]}
     v=$(grep -E '^[[:space:]]*VERDICT([: ]|$)' "$f" | tail -n 1)
-    [ "$v" = "VERDICT: BLOCK" ] || continue
+    [ "$v" != "VERDICT: PASS" ] || continue
     if [ "$n" != "$PR" ]; then
       case "$seen" in
         *" $n:yes "*) ;;
         *" $n:no "*) continue ;;
         *) if same_change "$n"; then seen="$seen$n:yes "; else seen="$seen$n:no "; continue; fi ;;
       esac
+    fi
+    if [ "$v" != "VERDICT: BLOCK" ]; then
+      echo "REFUSED: cannot parse the verdict in $base (last VERDICT line: '${v:-none}'); fix or remove the file"
+      exit 1
     fi
     LEDGER_FILES="$LEDGER_FILES${LEDGER_FILES:+, }$base"
     LEDGER_COUNT=$((LEDGER_COUNT + 1))

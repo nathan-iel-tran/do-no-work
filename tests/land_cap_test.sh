@@ -183,5 +183,23 @@ run check o/r 7 --verdict "$tmp/verdict.md"
 code "a BLOCK verdict is still refused" 1
 has "BLOCK reason unchanged" "VERDICT: BLOCK"
 
+reset
+pr 7 "[feat-5] thing" feat-5-thing 2026-12-20T00:00:00Z "a b c"
+pr 9 "[feat-5] again" feat-5-again 2026-12-21T00:00:00Z "a b c"
+pr 11 "[feat-8] other" other-branch 2026-12-21T00:00:00Z "x y z"
+current 9
+verdict
+printf 'no verdict line here\n' > "$tmp/verdicts/r-7-aaaaaaa.md"
+run check o/r 9 --verdict "$tmp/verdict.md"
+code "malformed verdict of the same change fails closed" 1
+has "malformed reason" "cannot parse the verdict in r-7-aaaaaaa.md"
+printf 'Reviewed head: %s\nVERDICT: MAYBE\n' "$SHA" > "$tmp/verdicts/r-7-aaaaaaa.md"
+run check o/r 9 --verdict "$tmp/verdict.md"
+code "unknown verdict word fails closed" 1
+rm -f "$tmp"/verdicts/*
+printf 'no verdict line here\n' > "$tmp/verdicts/r-11-aaaaaaa.md"
+run check o/r 9 --verdict "$tmp/verdict.md"
+code "malformed verdict of an unrelated PR is ignored" 0
+
 [ "$fail" = 0 ] || exit 1
 echo "land cap: all ok"

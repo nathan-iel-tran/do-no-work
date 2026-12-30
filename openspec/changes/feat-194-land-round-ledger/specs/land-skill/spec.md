@@ -21,6 +21,10 @@ When 3 or more BLOCK verdicts belong to the change, `check` SHALL print `REFUSED
 - **WHEN** the change has 1 earlier BLOCK and the verdict has no `Prior:` line
 - **THEN** `check` refuses with the reason
 
+#### Scenario: Malformed verdict fails closed
+- **WHEN** a verdict file of the same change has no `VERDICT: PASS` or `VERDICT: BLOCK` as its last `VERDICT:` line
+- **THEN** `check` prints `REFUSED: cannot parse the verdict in <file>` and exits 1
+
 #### Scenario: First round and PASS history unaffected
 - **WHEN** the change has no BLOCK verdict
 - **THEN** the ledger changes nothing
