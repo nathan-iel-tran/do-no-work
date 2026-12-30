@@ -1,0 +1,94 @@
+#!/bin/bash
+set -uo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+HOOK="$REPO/claude/hooks/gate-self-merge.sh"
+fail=0
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp/home"
+mkdir -p "$HOME"
+export CLAUDE_GUARD_LOG=/dev/null
+export GH_LOG="$tmp/gh.log"
+HEAD40=cccccccccccccccccccccccccccccccccccccccc
+
+git init -q "$tmp/repo"
+git -C "$tmp/repo" remote add origin https://github.com/o/r.git
+git init -q "$tmp/other"
+git -C "$tmp/other" remote add origin https://github.com/o/other.git
+
+mkdir -p "$tmp/bare" "$tmp/good"
+cat > "$tmp/bare/gh" <<'GH'
+#!/bin/bash
+printf '%s\n' "$*" >> "$GH_LOG"
+printf '%s' '{"number":5,"labels":[],"statusCheckRollup":[],"headRefOid":"0000000000000000000000000000000000000000"}'
+GH
+cat > "$tmp/good/gh" <<'GH'
+#!/bin/bash
+printf '%s\n' "$*" >> "$GH_LOG"
+case "$1 $2" in
+  "api repos/"*"/issues/"*) printf '%s' '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"github-actions[bot]","type":"Bot"},"created_at":"2026-12-25T00:00:09Z"}]' ;;
+  *) printf '%s' '{"headRefOid":"cccccccccccccccccccccccccccccccccccccccc","labels":[{"name":"REVIEWED"}],"statusCheckRollup":[{"name":"t","conclusion":"SUCCESS","status":"COMPLETED","startedAt":"2026-12-25T00:00:01Z"}]}' ;;
+esac
+GH
+chmod +x "$tmp/bare/gh" "$tmp/good/gh"
+
+run() {
+  local ghdir=$1 cwd=$2 cmd=$3
+  : > "$GH_LOG"
+  jq -nc --arg c "$cmd" --arg d "$cwd" '{tool_input:{command:$c},cwd:$d}' | PATH="$ghdir:$PATH" bash "$HOOK" 2>/dev/null
+}
+
+check() {
+  local name=$1 ghdir=$2 cwd=$3 want=$4 why=$5 cmd=$6 out got reason
+  out=$(run "$ghdir" "$cwd" "$cmd")
+  got=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // empty')
+  got=${got:-none}
+  reason=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecisionReason // ""')
+  if [ "$got" != "$want" ]; then echo "FAIL [$name] -> $got (want $want): $cmd"; fail=1; return; fi
+  case "$reason" in
+    *"$why"*) echo "ok   [$name] -> $want" ;;
+    *) echo "FAIL [$name] reason '$reason' lacks '$why': $cmd"; fail=1 ;;
+  esac
+}
+
+check plain "$tmp/bare" "$tmp/repo" ask "lacks REVIEWED label" 'gh pr merge 5 --squash'
+check quoted-pr "$tmp/bare" "$tmp/repo" ask "lacks REVIEWED label" 'gh pr "merge" 5 --squash'
+check empty-quotes-in-merge "$tmp/bare" "$tmp/repo" ask "lacks REVIEWED label" "gh pr m''erge 5 --squash"
+check backslash-in-merge "$tmp/bare" "$tmp/repo" ask "lacks REVIEWED label" 'gh pr mer\ge 5 --squash'
+check quoted-gh "$tmp/bare" "$tmp/repo" ask "lacks REVIEWED label" '"gh" pr merge 5'
+check empty-quotes-in-gh "$tmp/bare" "$tmp/repo" ask "lacks REVIEWED label" "g''h pr merge 5"
+check variable-merge "$tmp/bare" "$tmp/repo" ask "expansion" 'm=merge; gh pr $m 5 --squash'
+check substitution-merge "$tmp/bare" "$tmp/repo" ask "expansion" 'gh pr $(echo merge) 5 --squash'
+check variable-gh "$tmp/bare" "$tmp/repo" ask "expansion" 'g=gh; $g pr merge 5'
+check substitution-gh "$tmp/bare" "$tmp/repo" ask "command substitution" '$(echo gh) pr merge 5'
+check backtick-merge "$tmp/bare" "$tmp/repo" ask "substitution" 'gh pr `echo merge` 5'
+check glob-merge "$tmp/bare" "$tmp/repo" ask "expansion" 'gh pr mer* 5'
+check ansi-c-merge "$tmp/bare" "$tmp/repo" ask "expansion" "gh pr \$'merge' 5"
+check quoted-in-bash-c "$tmp/bare" "$tmp/repo" ask "lacks REVIEWED label" "bash -c \"gh pr 'merge' 5\""
+check quoted-in-eval "$tmp/bare" "$tmp/repo" ask "lacks REVIEWED label" "eval \"g''h pr merge 5\""
+check quoted-after-env "$tmp/bare" "$tmp/repo" ask "lacks REVIEWED label" "FOO=1 command g''h pr m''erge 5"
+check quoted-after-chain "$tmp/bare" "$tmp/repo" ask "lacks REVIEWED label" "git status && gh pr 'merge' 5"
+check unparsable "$tmp/bare" "$tmp/repo" ask "could not read the command words" "gh pr \"merge 5"
+
+check two-merges-one-quoted "$tmp/good" "$tmp/repo" ask "one gh pr merge per command" "gh pr merge 5 -R o/r --match-head-commit $HEAD40; gh pr 'merge' 6 -R o/r"
+check merge-then-text-piped-to-shell "$tmp/good" "$tmp/repo" ask "one gh pr merge per command" "gh pr 'merge' 5 -R o/r --match-head-commit $HEAD40; echo gh pr merge 6 -R o/r | sh"
+check quoted-cd "$tmp/good" "$tmp/repo" ask "pushd" "'pushd' $tmp/other && gh pr merge 5 --match-head-commit $HEAD40"
+check two-quoted-cd "$tmp/good" "$tmp/repo" ask "several cd" "'cd' $tmp/other && \"cd\" $tmp/repo && gh pr 'merge' 5 --match-head-commit $HEAD40"
+
+check allowed-plain "$tmp/good" "$tmp/repo" allow "REVIEWED + CI green" "gh pr merge 5 -R o/r --squash --match-head-commit $HEAD40"
+check allowed-quoted "$tmp/good" "$tmp/repo" allow "REVIEWED + CI green" "gh pr 'merge' 5 -R o/r --squash --match-head-commit $HEAD40"
+check allowed-quoted-flag-values "$tmp/good" "$tmp/repo" allow "REVIEWED + CI green" "gh pr merge '5' '--repo=o/r' '--match-head-commit=$HEAD40'"
+check no-pin-quoted "$tmp/good" "$tmp/repo" ask "must pin the head" "gh pr 'merge' 5 -R o/r --squash"
+check pin-other-head-quoted "$tmp/good" "$tmp/repo" ask "must pin the head" "gh pr 'merge' 5 -R o/r --match-head-commit dddddddddddddddddddddddddddddddddddddddd"
+check auto-quoted "$tmp/good" "$tmp/repo" ask "must pin the head" "gh pr 'merge' 5 -R o/r --auto --match-head-commit $HEAD40"
+check cd-before-quoted-merge "$tmp/good" "$tmp/repo" allow "REVIEWED + CI green" "cd $tmp/other && gh pr 'merge' 5 --match-head-commit $HEAD40"
+if grep -q -- '-R o/other' "$GH_LOG"; then echo "ok   [cd-before-quoted-merge reads the cd repo]"; else echo "FAIL [cd-before-quoted-merge] gh log: $(cat "$GH_LOG")"; fail=1; fi
+check cd-after-quoted-merge "$tmp/good" "$tmp/repo" allow "REVIEWED + CI green" "gh pr 'merge' 5 --match-head-commit $HEAD40; cd $tmp/other"
+if grep -q -- '-R o/r ' "$GH_LOG"; then echo "ok   [cd-after-quoted-merge reads the cwd repo]"; else echo "FAIL [cd-after-quoted-merge] gh log: $(cat "$GH_LOG")"; fail=1; fi
+
+check not-a-merge "$tmp/bare" "$tmp/repo" none "" 'gh pr view 5 --json mergeable'
+check not-a-merge-comment "$tmp/bare" "$tmp/repo" none "" 'gh pr comment 5 -b "ready to merge"'
+check not-a-merge-expansion-in-list "$tmp/bare" "$tmp/repo" none "" 'gh pr list --author $USER'
+check not-a-merge-expansion-after-view "$tmp/bare" "$tmp/repo" none "" 'gh pr view $n --json state'
+
+exit $fail

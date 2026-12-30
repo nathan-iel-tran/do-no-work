@@ -12,26 +12,215 @@ decision() { [ "$1" = allow ] || guard_log gate-self-merge "$3" "$1" "${cmd:-$in
 cmd=$(printf '%s' "$input" | python3 "$(dirname "$0")/push-guard.py" --strip) || decision ask "gate-self-merge: push-guard --strip failed" strip-failed
 MERGE_FLAG='-{1,2}[A-Za-z][A-Za-z0-9-]*(=[^[:space:];&|]+|[[:space:]]+[^-[:space:];&|][^[:space:];&|]*)?'
 MERGE_BODY="gh[[:space:]]+pr([[:space:]]+$MERGE_FLAG)*[[:space:]]+merge"
+WORDS_PY='
+import importlib.util, json, os, re, shlex, sys
+
+spec = importlib.util.spec_from_file_location("push_guard", sys.argv[1])
+pg = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pg)
+orig_handle = pg.handle
+
+FLAG = r"-{1,2}[A-Za-z][A-Za-z0-9-]*(=[^\s;&|]+|\s+[^-\s;&|][^\s;&|]*)?"
+MERGE_RE = re.compile(r"gh\s+pr(\s+" + FLAG + r")*\s+merge(\s|$)", re.M)
+SUBST_LEAD = re.compile(r"(\$\([^()]*\)|`[^`]*`)[^\s;&|]*\s+(pr|merge)(\s|$)")
+UNRES = re.compile(r"[$`*?\[{]")
+LEAD = {"builtin", "command", "exec"}
+REPO_FLAGS = ("-R", "--repo")
+OPEN_ASK = ("ask", "a command substitution follows gh pr", "merge-word-expansion")
+events, asks = [], []
+
+
+def ask(msg, tag):
+    asks.append((msg, tag))
+
+
+def classify(args, opens_subst):
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        i += 2 if args[i] in REPO_FLAGS else 1
+    if i >= len(args):
+        return OPEN_ASK if opens_subst else None
+    if UNRES.search(args[i]):
+        return ("ask", "the gh subcommand word holds a shell expansion", "gh-word-expansion")
+    if args[i] != "pr":
+        return None
+    j, takes = i + 1, False
+    while j < len(args):
+        a = args[j]
+        if a.startswith("-"):
+            if a in REPO_FLAGS:
+                j, takes = j + 2, False
+            else:
+                j, takes = j + 1, "=" not in a
+            continue
+        if a == "merge":
+            return ("merge", args, j)
+        if UNRES.search(a) and not takes:
+            return ("ask", "the word after gh pr holds a shell expansion", "merge-word-expansion")
+        if not takes:
+            return None
+        j, takes = j + 1, False
+    return OPEN_ASK if opens_subst else None
+
+
+def merge_info(args, j):
+    rest = args[j + 1:]
+    num = rest[0] if rest and re.fullmatch(r"[0-9]+", rest[0]) else ""
+    ref = next((a for a in rest if not a.startswith("-")), "")
+    repo, pins, auto, k = "", [], False, 0
+    while k < len(args):
+        a = args[k]
+        if a in REPO_FLAGS and k + 1 < len(args):
+            repo = repo or args[k + 1]
+            k += 1
+        elif a.startswith("--repo="):
+            repo = repo or a[7:]
+        elif a.startswith("-R") and not a.startswith("--") and len(a) > 2:
+            repo = repo or a[2:].lstrip("=")
+        elif a == "--match-head-commit":
+            pins.append(args[k + 1] if k + 1 < len(args) else "")
+            k += 1
+        elif a.startswith("--match-head-commit="):
+            pins.append(a.split("=", 1)[1])
+        elif a == "--auto" or a.startswith("--auto="):
+            auto = True
+        k += 1
+    return {"num": num, "ref": ref, "repo": repo, "pins": pins, "auto": auto}
+
+
+def do_gh(args, env, ctx, depth):
+    r = classify(args, ctx.cut == "`" or ctx.raw.rstrip().endswith("$"))
+    if r is None:
+        return
+    if r[0] == "ask":
+        ask(r[1], r[2])
+        return
+    events.append(("merge", r[1], r[2], ctx.raw))
+
+
+def handle(w, ctx, depth):
+    i = 0
+    while i < len(w) and pg.RE_ENV.match(w[i]):
+        i += 1
+    rest = w[i:]
+    while rest and rest[0] in LEAD:
+        rest = rest[1:]
+    if rest and os.path.basename(rest[0]) == "pushd":
+        events.append(("pushd",))
+    elif rest and os.path.basename(rest[0]) == "cd":
+        events.append(("cd", rest[1:]))
+    for j, x in enumerate(w):
+        if UNRES.search(x) and not pg.RE_ENV.match(x) and any(y in ("pr", "merge") for y in w[j + 1:]):
+            ask("the command word holds a shell expansion next to pr or merge", "command-word-expansion")
+        if not (pg.RE_ENV.match(x) or x in pg.WRAP or x == "env" or x.startswith("-")):
+            break
+    orig_handle(w, ctx, depth)
+
+
+def scan(cmd, ctx, depth):
+    if depth > 6:
+        raise ValueError("nesting too deep")
+    cmd = pg.CUR_SUBST.sub(pg.CUR, cmd)
+    for seg, cut in pg.split_segments(cmd):
+        if depth < 6:
+            for inner in re.findall(r"\$\(([^()]*)\)", seg) + re.findall(r"`([^`]*)`", seg):
+                if inner.strip() and inner != seg:
+                    scan(inner, ctx, depth + 1)
+        words = shlex.split(pg.strip_redirects(seg))
+        outer = (ctx.raw, ctx.cut)
+        ctx.raw, ctx.cut = seg, cut
+        handle(words, ctx, depth)
+        ctx.raw, ctx.cut = outer
+
+
+def cd_target(args):
+    if args and args[0] == "--":
+        args = args[1:]
+    t = args[0] if args else ""
+    if not t or t.startswith("-"):
+        return "?unresolved"
+    if t == "~" or t.startswith("~/"):
+        return os.environ.get("HOME", "") + t[1:]
+    return t
+
+
+cmd = sys.stdin.read()
+if SUBST_LEAD.search(cmd):
+    ask("a command substitution leads a command followed by pr or merge", "command-word-expansion")
+pg.scan, pg.handle, pg.do_gh = scan, handle, do_gh
+scan(cmd, pg.Ctx(sys.argv[2], False), 0)
+
+merges, seen = [], set()
+for idx, e in enumerate(events):
+    key = (tuple(e[1]), e[3]) if e[0] == "merge" else None
+    if key is not None and key not in seen:
+        seen.add(key)
+        merges.append((idx, e))
+out = {"count": len(merges), "visible": sum(len(list(MERGE_RE.finditer(e[3]))) for _, e in merges), "ask": None, "tag": None}
+if asks:
+    out["ask"], out["tag"] = asks[0]
+if merges:
+    idx, e = merges[0]
+    out.update(merge_info(e[1], e[2]))
+    out["pushd"] = any(p[0] == "pushd" for p in events[:idx])
+    out["cds"] = [cd_target(p[1]) for p in events[:idx] if p[0] == "cd"]
+print(json.dumps(out))
+'
 printf '%s' "$cmd" | grep_drain -Eq "$MERGE_BODY([[:space:]]|\$)"
 merge_rc=$?
-[ "$merge_rc" -ne 1 ] || exit 0
-[ "$merge_rc" -eq 0 ] || decision ask "gate-self-merge: grep failed scanning for gh pr merge" scan-failed
-[ "$(printf '%s' "$cmd" | grep -oE "$MERGE_BODY([[:space:]]|\$)" | wc -l)" -eq 1 ] || decision ask "one gh pr merge per command" multi-merge
-seg=$(printf '%s' "$cmd" | grep -oE "$MERGE_BODY([[:space:]][^;&|]*)?" | awk 'NR == 1')
-after=$(printf '%s' "$seg" | sed -E "s/^gh[[:space:]]+pr([[:space:]]+$MERGE_FLAG)*[[:space:]]+merge//")
-num=$(printf '%s' "$after" | grep -oE '^[[:space:]]+[0-9]+' | grep -oE '[0-9]+' | awk 'NR == 1')
-repo=$(printf '%s' "$seg" | grep -oE '(-R|--repo)[[:space:]=]+[^[:space:];&|]+' | awk 'NR == 1' | sed -E 's/^(-R|--repo)[[:space:]=]+//')
+[ "$merge_rc" -le 1 ] || decision ask "gate-self-merge: grep failed scanning for gh pr merge" scan-failed
+raw_n=0
+[ "$merge_rc" -ne 0 ] || raw_n=$(printf '%s' "$cmd" | grep -oE "$MERGE_BODY([[:space:]]|\$)" | wc -l | tr -d ' ')
+start_dir=$(printf '%s' "$input" | jq -r '.cwd // empty')
+[ -n "$start_dir" ] || start_dir=$PWD
+tok=$(printf '%s' "$cmd" | python3 -c "$WORDS_PY" "$(dirname "$0")/push-guard.py" "$start_dir") || decision ask "gate-self-merge: could not read the command words, so a gh pr merge could be hidden in it" words-failed
+tok_field() { printf '%s' "$tok" | jq -r "$1"; }
+tok_ask=$(tok_field '.ask // empty')
+[ -z "$tok_ask" ] || decision ask "gate-self-merge: $tok_ask: run one gh pr merge with a literal PR number and -R repo" "$(tok_field '.tag')"
+tok_n=$(tok_field '.count')
+tok_vis=$(tok_field '.visible')
+mode=words
+if [ "$tok_n" -eq 0 ]; then
+  [ "$raw_n" -gt 0 ] || exit 0
+  mode=text
+  [ "$raw_n" -eq 1 ] || decision ask "one gh pr merge per command" multi-merge
+else
+  { [ "$tok_n" -eq 1 ] && [ "$raw_n" -le "$tok_vis" ]; } || decision ask "one gh pr merge per command" multi-merge
+fi
+pushd_seen=0
+cds=""
+if [ "$mode" = text ]; then
+  seg=$(printf '%s' "$cmd" | grep -oE "$MERGE_BODY([[:space:]][^;&|]*)?" | awk 'NR == 1')
+  after=$(printf '%s' "$seg" | sed -E "s/^gh[[:space:]]+pr([[:space:]]+$MERGE_FLAG)*[[:space:]]+merge//")
+  num=$(printf '%s' "$after" | grep -oE '^[[:space:]]+[0-9]+' | grep -oE '[0-9]+' | awk 'NR == 1')
+  ref=$(printf '%s' "$after" | tr -s ' \t' '\n' | grep -vE '^-|^$' | awk 'NR == 1')
+  repo=$(printf '%s' "$seg" | grep -oE '(-R|--repo)[[:space:]=]+[^[:space:];&|]+' | awk 'NR == 1' | sed -E 's/^(-R|--repo)[[:space:]=]+//')
+  has_auto=0
+  printf '%s' "$seg" | grep -Eq -- '(^|[[:space:]])--auto([[:space:]=]|$)' && has_auto=1
+  pin_count=$(printf '%s' "$seg" | grep -oE -- '--match-head-commit' | wc -l | tr -d ' ')
+  pin_val=$(printf '%s' "$seg" | grep -oE -- '--match-head-commit[[:space:]=]+[^[:space:]]+' | awk 'NR == 1' | sed -E 's/^--match-head-commit[[:space:]=]+//')
+  if [ -z "$repo" ]; then
+    pre=$(printf '%s' "$cmd" | python3 -c 'import re,sys; print(re.split(r"gh\s+pr\b", sys.stdin.read(), maxsplit=1)[0])')
+    printf '%s' "$pre" | grep_drain -Eq '(^|[;&|[:space:]])pushd[[:space:]]'
+    [ "$?" -ne 1 ] && pushd_seen=1
+    cds=$(printf '%s' "$pre" | grep -oE '(^|[;&|[:space:]])cd[[:space:]]+[^[:space:];&|]+' | sed -E 's/^[;&|[:space:]]*cd[[:space:]]+//' | sed -E "s/^['\"]//; s/['\"]\$//; s|^~|$HOME|")
+  fi
+else
+  num=$(tok_field '.num')
+  ref=$(tok_field '.ref')
+  repo=$(tok_field '.repo')
+  has_auto=$(tok_field 'if .auto then 1 else 0 end')
+  pin_count=$(tok_field '.pins | length')
+  pin_val=$(tok_field '.pins[0] // ""')
+  [ "$(tok_field '.pushd')" = true ] && pushd_seen=1
+  cds=$(tok_field '.cds[]?')
+fi
 if [ -z "$repo" ]; then
-  pre=$(printf '%s' "$cmd" | python3 -c 'import re,sys; print(re.split(r"gh\s+pr\b", sys.stdin.read(), maxsplit=1)[0])')
-  printf '%s' "$pre" | grep_drain -Eq '(^|[;&|[:space:]])pushd[[:space:]]'
-  [ "$?" -ne 1 ] && decision ask "pushd with gh pr merge: pass -R owner/repo" pushd
-  cds=$(printf '%s' "$pre" | grep -oE '(^|[;&|[:space:]])cd[[:space:]]+[^[:space:];&|]+' | sed -E 's/^[;&|[:space:]]*cd[[:space:]]+//')
+  [ "$pushd_seen" -eq 0 ] || decision ask "pushd with gh pr merge: pass -R owner/repo" pushd
   [ "$(printf '%s' "$cds" | grep -c .)" -le 1 ] || decision ask "several cd with gh pr merge: pass -R owner/repo" multi-cd
-  dir=$(printf '%s' "$input" | jq -r '.cwd // empty')
-  [ -n "$dir" ] || dir=$PWD
+  dir=$start_dir
   if [ -n "$cds" ]; then
-    target=$(printf '%s' "$cds" | sed -E "s/^['\"]//; s/['\"]\$//; s|^~|$HOME|")
-    case "$target" in /*) dir=$target ;; *) dir="$dir/$target" ;; esac
+    case "$cds" in /*) dir=$cds ;; *) dir="$dir/$cds" ;; esac
   fi
   url=$(git -C "$dir" remote get-url origin 2>/dev/null)
   repo=$(printf '%s' "$url" | sed -nE 's#^(https://|ssh://)?([^@/]+@)?github\.com[:/]([^/]+/[^/]+)$#\3#p' | sed -E 's/\.git$//')
@@ -39,7 +228,6 @@ if [ -z "$repo" ]; then
 fi
 ref_used=0
 if [ -z "$num" ]; then
-  ref=$(printf '%s' "$after" | tr -s ' \t' '\n' | grep -vE '^-|^$' | awk 'NR == 1')
   [ -n "$ref" ] && ref_used=1 && num=$(gh pr view "$ref" -R "$repo" --json number -q .number 2>/dev/null)
 fi
 [ -n "$num" ] || decision ask "no PR number parsed: run one gh pr merge per command with a literal PR number and -R repo (no loops or shell variables) so REVIEWED + CI can be checked" no-pr-number
@@ -88,9 +276,9 @@ pinned_to_head() {
   local head
   head=$(printf '%s' "$data" | jq -r '.headRefOid // empty') || return 1
   [[ "$head" =~ ^[0-9a-f]{40}$ ]] || return 1
-  printf '%s' "$seg" | grep -Eq -- '(^|[[:space:]])--auto([[:space:]=]|$)' && return 1
-  [ "$(printf '%s' "$seg" | grep -oE -- '--match-head-commit' | wc -l)" -eq 1 ] || return 1
-  printf '%s' "$seg" | grep -Eq -- "--match-head-commit[[:space:]=]+$head([[:space:]]|\$)"
+  [ "$has_auto" = 0 ] || return 1
+  [ "$pin_count" -eq 1 ] || return 1
+  [ "$pin_val" = "$head" ]
 }
 head_bound_review_ok() {
   pinned_to_head || return 1
