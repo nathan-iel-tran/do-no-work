@@ -87,6 +87,19 @@ rc="$(run_hook "$(bash_call s2 "$plain")")"
 expect "cwd outside a repo exits 0" "$rc" 0
 expect "cwd outside a repo records nothing" "$(find "$TMPDIR" -name 'claude-stop-gate-s2*' | wc -l | tr -d ' ')" 0
 
+pad="$(head -c 9000 /dev/zero | tr '\0' x)"
+rc="$(run_hook "$(printf '{"session_id":"long","cwd":"%s","tool_name":"Bash","tool_input":{"command":"%s"}}' "$repo" "$pad")")"
+file3="$(expected_name long "$repo")"
+expect "input over 8192 characters exits 0" "$rc" 0
+expect "input over 8192 characters records the baseline" "$(cat "$file3" 2>/dev/null)" "$(expected_content "$repo")"
+rc="$(run_hook "$(printf '{"session_id":"long","cwd":"%s","tool_name":"Bash","tool_input":{"command":"%s"}}' "$repo" "$pad")")"
+expect "input over 8192 characters adds one cat for the rest of stdin" "$(spawned)" "1 cat,1 cksum,1 git,1 jq,"
+
+: > "$SPAWN_LOG"
+printf '{"session_id":"nul",\0"cwd":"%s","tool_name":"Bash","tool_input":{"command":"ls"}}' "$repo" | env PATH="$tmp/shims:$PATH" bash "$HOOK" --baseline > "$tmp/out" 2> "$tmp/err"
+file4="$(expected_name nul "$repo")"
+expect "input holding a NUL byte exits 0 and records the baseline" "$(cat "$file4" 2>/dev/null)" "$(expected_content "$repo")"
+
 rc="$(run_hook 'not json')"
 expect "malformed input falls back to the full parse and exits 0" "$rc" 0
 expect "malformed input writes no stdout" "$(cat "$tmp/out")" ""
