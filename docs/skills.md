@@ -75,6 +75,30 @@ Transcribes the newest call recording on your machine and summarises it.
 
 </details>
 
+### `floor`
+
+Cost analysis that cuts a lane until every cost has a floor reason: time, big-O, CPU, memory, disk, network, tokens and money.
+
+| When it runs | `/floor <lane> [--runs N] [--max-fixes N] [--measure-only]`, "why is this slow", "floor ledger", "cut CI time", "resource use", "complexity of" |
+|---|---|
+| **Disable** | Delete the skill folder |
+| **Source** | [`claude/skills/floor/SKILL.md`](../claude/skills/floor/SKILL.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+1. Picks one lane: a CI workflow, test suite, endpoint, function or agent loop.
+2. Measures it over 3 or more runs; never estimates what it can measure.
+3. Writes a ledger, `| Cost | Now | Floor | Floor reason | Gap |`. A row with no floor reason is a target.
+4. Ranks fixes by gap times frequency over risk, at most 5 per run.
+5. Hands each fix to a sonnet [`implementer`](#implementer), one PR each. The skill never edits code.
+6. Reports `| What | Before | After | Change | Runs |`.
+
+- Run it in the main session, or spawn the [`investigator`](#investigator) agent with a brief to read the skill file (the agent has no Skill tool).
+- `/floor ci.yml --measure-only` stops after the ranked ledger.
+
+</details>
+
 ### `hookify`
 
 Turns a correction into an enforced rule: one markdown file for [`rules-gate`](hooks.md#rules-gate) plus a test case.
@@ -122,7 +146,8 @@ Lands one PR under the fleet merge rule: final head green and reviewed, label an
 - On `READY` it prints the commands to run, one call each: `review-pass` (do-no-work `needs-human`), the `REVIEWED` label when missing, `gh pr merge --match-head-commit <sha>` (`--squash` only without a merge queue), then `land.sh after`. The session runs them so [`gate-self-merge`](hooks.md#gate-self-merge) still sees the label and the merge.
 - `land.sh after <owner/repo> <pr>` runs [`pr-wait-merged`](scripts.md#pr-wait-merged), prints `MERGED <sha>`, `NOT-MERGED` (closed or dequeued) or `WAIT-FAILED` (timeout or error, rerun), and for do-no-work runs `dnw-apply` and prints its last line.
 - A `claude-review / review` check that failed only with routing annotations (`not auto-approved, labelled needs-human: <codes>` with codes from `t2`, `review_config`, `human_floor`, `unseen`, `size`, plus `Process completed with exit code 1.`) is not red when the review evidence is a full PASS on the head; any other annotation keeps it red.
-- Tests: `tests/land_test.sh`, `tests/land_tiers_test.sh` and `tests/land_detector_test.sh` (fake `gh`).
+- Review round ledger: every `check` counts the `VERDICT: BLOCK` files named `<repo>-<pr>-<sha7>.md` in `~/.claude/verdicts` that belong to the same change, whatever PR they were written for. Another PR is the same change when its title id (`[feat-12]`, `[TICKET-1]`), its branch name or its branch id prefix matches, or when it was created up to 14 days earlier and shares over half the files of the smaller PR, so renaming the change id does not reset the count. At 3 BLOCKs it answers `REFUSED: review cap reached (3 BLOCKs: <files>); owner go needed` (exit 1). Owner only: `LAND_CAP_OVERRIDE=<change-id>` (the title id or branch id prefix) in the environment of the check; no file can set it. With 1 or more earlier BLOCKs a `--verdict` file needs one distinct `Prior: <id> fixed|open|disputed` line per earlier BLOCK verdict (the [`reviewer`](#reviewer) emits them in a re-review). A verdict file of the same change whose last `VERDICT:` line is neither PASS nor BLOCK (or is missing) fails closed: `REFUSED: cannot parse the verdict in <file>`; a non-PASS file named `<repo>-<digits>...` but not `<repo>-<pr>-<sha7>.md` is refused too. The cap also applies to a CI-applied `REVIEWED` with no `--verdict`.
+- Tests: `tests/land_test.sh`, `tests/land_tiers_test.sh` and `tests/land_detector_test.sh` (fake `gh`), `tests/land_cap_test.sh` (the ledger).
 
 </details>
 
@@ -246,7 +271,7 @@ Implements one task in its own worktree, has an independent reviewer pass the di
 - Before its first push it spawns one [`reviewer`](#reviewer) on the diff, written to a file outside the worktree, and fixes until `VERDICT: PASS`. Each later round is a fresh reviewer spawned with `model: sonnet` (the first and the final-head reviews take no `model`, so they run on the card's Opus), given the earlier findings word for word and the delta file: a re-review covers only the diff since the last reviewed head and ends `Review scope: delta since <sha>`, and a finding outside it counts only if high or an unmet acceptance or spec requirement, the rest going under `Open` (new code in the delta with an error path or behaviour and no test blocks). Before round 1 it runs the reviewer card's `## Checklist` on its own diff and fixes every instance of a finding class. A delta PASS clears that round only; `land` and `review-pass` accept only a `Review scope: full` verdict. The implementer never resumes a reviewer.
 - After the push it waits for CI in the foreground (`ci-wait`), fixes red, and reviews each fix before pushing it. Its PR body ends with a `## Lessons` section of one or two bullets, or `- none`, which the librarian collects.
 - Hands back once, with seven lines: `PR`, `Head`, `CI`, `Review`, `Tests`, `Open`, `Prior findings`. The last is the absolute path of one file in its `mktemp -d` directory holding every finding of every round verbatim, or `none`; the parent passes its content as `Prior findings` to the final-head reviewer, always with `Last reviewed head` (the SHA on the `Review` line) next to it, `none` or not. It reports early only when blocked on the owner, when a hard rule would break, after three failed rounds on one check, or at the review cap; `needs review` below is a hand-back before any push, not a report.
-- Review cap: three `VERDICT: BLOCK` verdicts per PR, whatever the findings, before and after the push together. At the third it starts no fourth round, does not push that head and hands back with `Blocked: review cap` and each open finding; the same class of finding twice is reported as a wrong approach. A delta after a PASS that changes only files under `changelog.d/` takes no new round and is named under `Open`; agent cards, skills and specs are behaviour and are never exempt.
+- Review cap: three `VERDICT: BLOCK` verdicts per change (enforced by `land.sh check`), whatever the findings, before and after the push together. At the third it starts no fourth round, does not push that head and hands back with `Blocked: review cap` and each open finding; the same class of finding twice is reported as a wrong approach. A delta after a PASS that changes only files under `changelog.d/` takes no new round and is named under `Open`; agent cards, skills and specs are behaviour and are never exempt.
 - Before a later push whose Proof counts or other body facts changed, it reruns `pr-proof` on the local head and updates the body with `gh pr edit --body-file`, because CI's review reads the body as it stands when the push event fires.
 - Never labels or merges. The parent still runs a fresh final-head review, `review-pass` and the merge.
 - With no Agent tool it does not push: it hands back `needs review` with its diff file, and the parent, which spawned the reviewer and so receives its replies, runs it and resumes that same reviewer for later rounds, sending the last reviewed head, the delta file and each earlier finding with its status. The reviewer you resume keeps the model it started on (Opus), so those rounds are not on Sonnet.

@@ -84,6 +84,10 @@ The CI `claude-review` job runs a model on untrusted PR text with a few tools. [
 
 Label an issue `ready` and an unattended engineer builds it into a PR; a chief of staff files the issues, a nightly librarian keeps the lessons and a miner turns repeated corrections into draft issues and a read-only security auditor reviews every repo for security findings (public repos only ever get a private report) and a mechanic builds new engineer roles and repairs failing bots, always as a PR only you merge (`team-mechanic`). It runs only when there is work, from a timer, and it trusts the `ready` label only when one of your own logins applied it. Engineers cannot edit labels or merge; one blocked on a decision can ask a question, which the chief of staff answers from your notes and the repo's rules, or escalates to you; with a `knowledge` block in the private config the chief searches your notes and updates them inside folders you name. In a repo with a verify skill an engineer proves its PR with a `dnw-verify` receipt. Setup, roles and the security model: [docs/team.md](docs/team.md).
 
+### Lander (owner action)
+
+`team-lander` merges the team repos' PRs that `land.sh check` prints READY for, every 10 minutes, for private repos where GitHub Pro features are missing. It runs under its own token and is never enabled by `team-schedule install`. Installing the token and enabling the timer are steps only you do: put the token in `~/.config/do-no-work/lander/token` (mode `600`), copy `examples/team/lander.json` next to your team `config.json`, copy `examples/team/systemd/dnw-team-lander.{service,timer}` to `~/.config/systemd/user/` and run `systemctl --user enable --now dnw-team-lander.timer`. Details and the evidence it accepts: [docs/team.md#lander](docs/team.md#lander).
+
 ## Install
 
 1. Clone and run the installer:
@@ -112,7 +116,7 @@ Every guard deny or ask is logged to `~/.claude/guard-log.jsonl` (hashed command
 | [Catalogue](docs/REFERENCE.md) | Every hook, command, skill, script and config file, one line each |
 | [Hooks](docs/hooks.md) | Guard, gate and context hooks |
 | [Commands](docs/commands.md) | `/log`, `/prune`, `/test`, `/review-pr`, `/deploy`, `/hc`, `/rollback` |
-| [Skills and agents](docs/skills.md) | `autobuild`, `backlog`, `call`, `hookify`, `research`, `tighten`, `wanderlog`, `reviewer`, `implementer`, `investigator`, `general-purpose` and `Explore` (replace the built-ins of those names), `ui-designer`, `design-reviewer`, `chief`, `chief-answer`, `designer`, `eng`, `librarian`, `miner`, `mechanic`, `security` |
+| [Skills and agents](docs/skills.md) | `autobuild`, `backlog`, `call`, `floor`, `hookify`, `research`, `tighten`, `wanderlog`, `reviewer`, `implementer`, `investigator`, `general-purpose` and `Explore` (replace the built-ins of those names), `ui-designer`, `design-reviewer`, `chief`, `chief-answer`, `designer`, `eng`, `librarian`, `miner`, `mechanic`, `security` |
 | [Scripts](docs/scripts.md) | `bin/` CLI scripts, repo scripts and installers |
 | [Config and CI](docs/config.md) | Settings example, templates, CI workflows |
 | [Install](docs/install.md) | Install steps, what lands where, personal overlay |

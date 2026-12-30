@@ -1,0 +1,328 @@
+#!/bin/bash
+# Merge the PRs of the team's repos that `land.sh check` prints READY for.
+#
+# Usage: team-lander [--dry-run]
+#        team-lander --covers <owner/repo>
+#
+# Reads $TEAM_CONFIG_DIR/lander.json (see docs/config.md) and runs under the token in its token_file.
+# For each open PR of each in-scope repo it runs `land.sh check`, accepts only head-bound review evidence
+# it fetches itself (the CI REVIEWED label, or the independent-review commit status review-pass posts),
+# and executes only the label and the head-pinned merge that land.sh printed, as separate gh calls.
+# --covers exits 0 when the lander's gate covers <owner/repo>; team-dispatch asks it where GitHub
+# cannot show branch protection.
+# Exit 0 done, 1 a gh call or a PR failed (nothing merged for it), 2 usage, policy or token error.
+set -uo pipefail
+
+ENGINE_REPO=nathan-iel-tran/do-no-work
+CI_BOT='github-actions[bot]'
+DRY=0
+COVERS=""
+ERRORS=0
+WORK=""
+GH_OUT=""
+GH_ERR=""
+LAND_OUT=""
+LAND_RC=0
+LANDER_LOGIN=""
+
+say() { printf 'team-lander: %s\n' "$*"; }
+err() {
+  printf 'team-lander: %s\n' "$*" >&2
+  ERRORS=$((ERRORS + 1))
+}
+die() {
+  printf 'team-lander: %s\n' "$*" >&2
+  exit 2
+}
+
+usage() {
+  cat <<'USAGE'
+Usage: team-lander [--dry-run]
+       team-lander --covers <owner/repo>
+Merge the PRs of the in-scope repos that land.sh check prints READY for, under the lander's own token.
+  --dry-run  run every check and print what would be merged; run no gh write
+  --covers   exit 0 when the lander's gate covers the repo (policy enabled, token private, repo in scope)
+Exit 0 done, 1 a PR or gh call failed, 2 usage, policy or token error.
+USAGE
+}
+
+parse_args() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      --dry-run) DRY=1 ;;
+      --covers)
+        [ $# -ge 2 ] || die "--covers needs owner/repo"
+        COVERS="$2"
+        shift
+        ;;
+      *)
+        usage >&2
+        exit 2
+        ;;
+    esac
+    shift
+  done
+  [ -z "$COVERS" ] || [[ "$COVERS" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "bad repo: $COVERS"
+}
+
+lower() { printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+POLICY_CHECK='
+def strs: type == "array" and all(.[]; type == "string");
+def repore: "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$";
+if type != "object" then "top level must be a JSON object" else (
+  (keys_unsorted[] | select(. as $k | ["enabled","owners","topic","repos","review_status_creators","token_file"] | index($k) | not) | "unknown key \(.)"),
+  (select(has("enabled") | not) | "enabled is required"),
+  (select(has("enabled") and (.enabled | type != "boolean")) | "enabled must be true or false"),
+  (select(has("owners") | not) | "owners is required"),
+  (select(has("owners") and ((.owners | strs and length > 0 and all(.[]; test("^[A-Za-z0-9._-]+$"))) | not)) | "owners must be a non-empty array of owner names"),
+  (select(has("topic") and ((.topic | type == "string" and test("^[a-z0-9][a-z0-9-]{0,49}$")) | not)) | "topic must be a GitHub topic"),
+  (select(has("repos") and ((.repos | strs and all(.[]; test(repore))) | not)) | "repos must be an array of owner/repo"),
+  (select(has("review_status_creators") and ((.review_status_creators | strs and all(.[]; test("^[A-Za-z0-9-]+(\\[bot\\])?$"))) | not)) | "review_status_creators must be an array of logins"),
+  (select(has("token_file") and ((.token_file | type == "string" and test("\\A(/|~/)[^\\n]*[^/\\n]\\z")) | not)) | "token_file must be an absolute or ~/ path")
+) end'
+
+load_policy() {
+  local dir file problems line
+  dir="${TEAM_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/do-no-work/team}"
+  file="$dir/lander.json"
+  [ -f "$file" ] || die "$file not found; copy examples/team/lander.json there"
+  jq -e type "$file" >/dev/null 2>&1 || die "invalid JSON in $file"
+  problems="$(jq -r "$POLICY_CHECK" "$file")" || die "cannot check $file"
+  if [ -n "$problems" ]; then
+    while IFS= read -r line; do printf 'team-lander: lander.json: %s\n' "$line" >&2; done <<<"$problems"
+    exit 2
+  fi
+  ENABLED="$(jq -r '.enabled' "$file")" || die "cannot read $file"
+  OWNERS="$(jq -r '.owners[]' "$file")" || die "cannot read $file"
+  TOPIC="$(jq -r '.topic // "claude-team"' "$file")" || die "cannot read $file"
+  REPOS="$(jq -r '(.repos // [])[]' "$file")" || die "cannot read $file"
+  CREATORS_JSON="$(jq -c '[(.review_status_creators // [])[] | ascii_downcase]' "$file")" || die "cannot read $file"
+  TOKEN_FILE="$(jq -r '.token_file // "~/.config/do-no-work/lander/token"' "$file")" || die "cannot read $file"
+  case "$TOKEN_FILE" in "~/"*) TOKEN_FILE="$HOME/${TOKEN_FILE:2}" ;; esac
+}
+
+load_token() {
+  local perms token
+  [ -f "$TOKEN_FILE" ] && [ -r "$TOKEN_FILE" ] || { TOKEN_WHY="the token file $TOKEN_FILE is missing or unreadable"; return 1; }
+  perms="$(ls -lLd "$TOKEN_FILE" | cut -c1-10)"
+  [ "${perms:4:6}" = "------" ] || { TOKEN_WHY="the token file $TOKEN_FILE is accessible to group or others ($perms); chmod 600 it"; return 1; }
+  token="$(head -n 1 "$TOKEN_FILE" | tr -d '[:space:]')"
+  [ -n "$token" ] || { TOKEN_WHY="the token file $TOKEN_FILE is empty"; return 1; }
+  unset GITHUB_TOKEN GH_ENTERPRISE_TOKEN GH_HOST
+  GH_TOKEN="$token"
+  export GH_TOKEN
+}
+
+ghq() {
+  local errfile rc=0
+  errfile="$WORK/gh.err"
+  GH_OUT="$(gh "$@" 2>"$errfile")" || rc=$?
+  GH_ERR="$(tr '\n' ' ' <"$errfile" | cut -c1-300)"
+  return "$rc"
+}
+
+find_land() {
+  local cand
+  for cand in "${LANDER_LAND_SH:-}" "$HOME/.claude/skills/land/land.sh"; do
+    [ -n "$cand" ] && [ -r "$cand" ] && { LAND_SH="$cand"; return 0; }
+  done
+  die "land.sh not found: install the land skill (dnw-apply) or set LANDER_LAND_SH"
+}
+
+scope_repos() {
+  local owner all=""
+  while IFS= read -r owner; do
+    [ -n "$owner" ] || continue
+    if ! ghq search repos --owner "$owner" --topic "$TOPIC" --json fullName,isArchived --limit 1000; then
+      err "owner $owner: topic search failed, no repo of it is in scope this run: $GH_ERR"
+      continue
+    fi
+    if ! jq -e 'type == "array" and length < 1000 and all(.[]; (.fullName | type == "string") and (.isArchived | type == "boolean"))' <<<"$GH_OUT" >/dev/null 2>&1; then
+      err "owner $owner: the topic search answer is unusable or cut off, no repo of it is in scope this run"
+      continue
+    fi
+    all="$all$(jq -r '.[] | select(.isArchived | not) | .fullName' <<<"$GH_OUT")"$'\n'
+  done <<<"$OWNERS"
+  all="$all$REPOS"$'\n'
+  printf '%s' "$all" | tr '[:upper:]' '[:lower:]' | grep -E '^[a-z0-9._-]+/[a-z0-9._-]+$' | grep -vxF "$(lower "$ENGINE_REPO")" | sort -u
+}
+
+land_check() {
+  LAND_RC=0
+  LAND_OUT="$(LAND_UNKNOWN_TRIES=1 bash "$LAND_SH" check "$@" 2>&1)" || LAND_RC=$?
+}
+
+last_line() { printf '%s\n' "$1" | tail -n 1; }
+
+label_fresh() {
+  local repo="$1" n="$2" sha="$3" started label_at
+  ghq pr view "$n" -R "$repo" --json headRefOid,statusCheckRollup || { err "$repo#$n: cannot read the head and checks: $GH_ERR"; return 2; }
+  [ "$(jq -r '.headRefOid // ""' <<<"$GH_OUT")" = "$sha" ] || { say "$repo#$n: skip: the head moved since the check"; return 1; }
+  started="$(jq -r '[.statusCheckRollup[]? | (.startedAt // .createdAt // "") | select(. != "")] | min // ""' <<<"$GH_OUT")" || { err "$repo#$n: cannot read the check start times"; return 2; }
+  ghq api --paginate "repos/$repo/issues/$n/events" || { err "$repo#$n: cannot read the label events: $GH_ERR"; return 2; }
+  label_at="$(jq -s -r --arg bot "$CI_BOT" '[.[][] | select((.event == "labeled" or .event == "unlabeled") and ((.label.name // "") | ascii_downcase) == "reviewed")] | last | select(.event == "labeled" and .actor.login == $bot and .actor.type == "Bot") | .created_at // ""' <<<"$GH_OUT")" || { err "$repo#$n: cannot parse the label events"; return 2; }
+  if [ -z "$started" ] || [ -z "$label_at" ] || [[ "$label_at" < "$started" ]]; then
+    say "$repo#$n: not evidence: REVIEWED is not newer than the first check of the head"
+    return 1
+  fi
+}
+
+status_ok() {
+  local repo="$1" n="$2" sha="$3" rc=0
+  ghq api --paginate "repos/$repo/commits/$sha/statuses?per_page=100" || { err "$repo#$n: cannot read the commit statuses: $GH_ERR"; return 2; }
+  jq -s -e --arg s12 "${sha:0:12}" --argjson creators "$CREATORS_JSON" '
+    [.[][] | select(.context == "independent-review")] | sort_by(.id) | last
+    | . != null and .state == "success" and .creator.type == "User"
+      and ((.creator.login // "" | ascii_downcase) as $l | any($creators[]; . == $l))
+      and ((.description // "") | test("^independent reviewer PASS on " + $s12 + " by [A-Za-z0-9_-]{6,64}$"))' <<<"$GH_OUT" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -lt 2 ] || { err "$repo#$n: cannot parse the commit statuses"; return 2; }
+  return "$rc"
+}
+
+execute() {
+  local repo="$1" n="$2" sha="$3" out="$4" line cmd label=0 merge=0 squash="" note=""
+  while IFS= read -r line; do
+    case "$line" in "run: "*) ;; *) continue ;; esac
+    cmd="${line#run: }"
+    case "$cmd" in
+      "gh pr edit $n -R $repo --add-label REVIEWED") label=1 ;;
+      "gh pr merge $n -R $repo --squash --match-head-commit $sha")
+        merge=$((merge + 1))
+        squash="--squash"
+        ;;
+      "gh pr merge $n -R $repo --match-head-commit $sha") merge=$((merge + 1)) ;;
+      "bash "*" after $repo $n") ;;
+      *)
+        err "$repo#$n: not merged: land.sh printed a command the lander does not run: $cmd"
+        return 1
+        ;;
+    esac
+  done <<<"$out"
+  [ "$merge" -eq 1 ] || { err "$repo#$n: not merged: land.sh printed $merge merge commands, want one"; return 1; }
+  [ "$label" -eq 0 ] || note=" after labelling REVIEWED"
+  if [ "$DRY" -eq 1 ]; then
+    say "$repo#$n: would merge $sha$note"
+    return 0
+  fi
+  if [ "$label" -eq 1 ]; then
+    ghq pr edit "$n" -R "$repo" --add-label REVIEWED || { err "$repo#$n: not merged: cannot add REVIEWED: $GH_ERR"; return 1; }
+  fi
+  if [ -n "$squash" ]; then
+    ghq pr merge "$n" -R "$repo" --squash --match-head-commit "$sha" || { err "$repo#$n: not merged: $GH_ERR"; return 1; }
+  else
+    ghq pr merge "$n" -R "$repo" --match-head-commit "$sha" || { err "$repo#$n: not merged: $GH_ERR"; return 1; }
+  fi
+  say "$repo#$n: merged $sha"
+}
+
+check_pr() {
+  local repo="$1" n="$2" sha last rc verdict
+  land_check "$repo" "$n"
+  last="$(last_line "$LAND_OUT")"
+  case "$LAND_RC" in
+    0)
+      sha="${last#READY }"
+      [[ "$last" == "READY "* && "$sha" =~ ^[0-9a-f]{40}$ ]] || { err "$repo#$n: unexpected land.sh answer: $last"; return 1; }
+      rc=0
+      label_fresh "$repo" "$n" "$sha" || rc=$?
+      [ "$rc" -ne 2 ] || return 1
+      [ "$rc" -eq 0 ] && { execute "$repo" "$n" "$sha" "$LAND_OUT"; return; }
+      ;;
+    3)
+      sha="${last#NEEDS-REVIEW }"
+      [[ "$last" == "NEEDS-REVIEW "* && "$sha" =~ ^[0-9a-f]{40}$ ]] || { err "$repo#$n: unexpected land.sh answer: $last"; return 1; }
+      ;;
+    1 | 4)
+      say "$repo#$n: skip: $last"
+      return 0
+      ;;
+    *)
+      err "$repo#$n: land.sh check failed (exit $LAND_RC): $last"
+      return 1
+      ;;
+  esac
+  rc=0
+  status_ok "$repo" "$n" "$sha" || rc=$?
+  [ "$rc" -ne 2 ] || return 1
+  if [ "$rc" -ne 0 ]; then
+    say "$repo#$n: skip: no head-bound review evidence for $sha"
+    return 0
+  fi
+  verdict="$WORK/verdict-$n.md"
+  printf 'Review scope: full\nReviewed head: %s\nVERDICT: PASS\n' "$sha" >"$verdict"
+  land_check "$repo" "$n" --verdict "$verdict"
+  last="$(last_line "$LAND_OUT")"
+  if [ "$LAND_RC" -ne 0 ] || [ "$last" != "READY $sha" ]; then
+    say "$repo#$n: skip: land.sh did not print READY for the reviewed head: $last"
+    return 0
+  fi
+  execute "$repo" "$n" "$sha" "$LAND_OUT"
+}
+
+run_repo() {
+  local repo="$1" n author count
+  if ! ghq pr list -R "$repo" --state open --limit 200 --json number,author; then
+    err "$repo: cannot list the open PRs: $GH_ERR"
+    return 0
+  fi
+  jq -e 'type == "array" and all(.[]; (.number | type == "number") and ((.author.login // "") | type == "string"))' <<<"$GH_OUT" >/dev/null 2>&1 || { err "$repo: the PR list is unusable"; return 0; }
+  count="$(jq 'length' <<<"$GH_OUT")"
+  [ "$count" -lt 200 ] || say "$repo: 200 open PRs listed, the rest wait for a later run"
+  while IFS=$'\t' read -r n author; do
+    [ -n "$n" ] || continue
+    if [ "$(lower "$author")" = "$(lower "$LANDER_LOGIN")" ]; then
+      say "$repo#$n: skip: authored by the lander's own login"
+      continue
+    fi
+    check_pr "$repo" "$n" || true
+  done <<<"$(jq -r '.[] | [.number, (.author.login // "")] | @tsv' <<<"$GH_OUT")"
+}
+
+cmd_run() {
+  local repo
+  [ "$ENABLED" = true ] || { say "disabled in lander.json, nothing to do"; return 0; }
+  load_token || die "$TOKEN_WHY"
+  find_land
+  ghq api user || die "cannot read the lander's login: $GH_ERR"
+  LANDER_LOGIN="$(jq -r '.login // ""' <<<"$GH_OUT")"
+  [ -n "$LANDER_LOGIN" ] || die "GitHub answered no login for the lander token"
+  scope_repos >"$WORK/scope.txt"
+  while IFS= read -r repo; do
+    [ -n "$repo" ] || continue
+    run_repo "$repo"
+  done <"$WORK/scope.txt"
+  [ "$ERRORS" -eq 0 ]
+}
+
+cmd_covers() {
+  local owner
+  [ "$ENABLED" = true ] || { echo "team-lander: covers: disabled in lander.json" >&2; return 1; }
+  [ "$(lower "$COVERS")" != "$(lower "$ENGINE_REPO")" ] || { echo "team-lander: covers: the engine repo is never in scope" >&2; return 1; }
+  load_token || { echo "team-lander: covers: $TOKEN_WHY" >&2; return 1; }
+  if printf '%s\n' "$REPOS" | grep -qixF "$COVERS"; then return 0; fi
+  owner="${COVERS%%/*}"
+  printf '%s\n' "$OWNERS" | grep -qixF "$owner" || { echo "team-lander: covers: $owner is not in owners" >&2; return 1; }
+  ghq api "repos/$COVERS" || { echo "team-lander: covers: cannot read $COVERS: $GH_ERR" >&2; return 1; }
+  jq -e --arg t "$TOPIC" '.archived == false and ((.topics // []) | index($t) != null)' <<<"$GH_OUT" >/dev/null 2>&1 || { echo "team-lander: covers: $COVERS is archived or lacks the topic $TOPIC" >&2; return 1; }
+}
+
+main() {
+  parse_args "$@"
+  command -v jq >/dev/null 2>&1 || die "jq is not installed"
+  command -v gh >/dev/null 2>&1 || die "gh is not installed"
+  WORK="$(mktemp -d)" || die "cannot create a temporary directory"
+  trap 'rm -rf "$WORK"' EXIT
+  load_policy
+  if [ -n "$COVERS" ]; then
+    cmd_covers
+    exit $?
+  fi
+  cmd_run
+}
+
+main "$@"

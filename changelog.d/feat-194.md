@@ -1,0 +1,1 @@
+`land.sh check` counts BLOCK review verdicts per change across PRs (title id, branch, file overlap) and refuses at 3 unless the owner sets `LAND_CAP_OVERRIDE`; later rounds must carry `Prior:` status lines.
