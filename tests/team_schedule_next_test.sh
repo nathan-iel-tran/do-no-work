@@ -46,6 +46,10 @@ echo "systemctl $*" >>"$FAKE_LOG"
 case "$*" in
   "--user show-environment") exit 0 ;;
   *list-timers*) [ -f "$FAKE_TIMERS" ] && cat "$FAKE_TIMERS" || echo '[]' ;;
+  *"show -p ActiveState --value dnw-team-dispatch.service"*)
+    [ -z "${FAKE_SHOW_ERR:-}" ] || { echo "$FAKE_SHOW_ERR" >&2; exit 1; }
+    echo "${FAKE_ACTIVE:-inactive}"
+    ;;
   *) exit 2 ;;
 esac
 FAKE
@@ -118,6 +122,26 @@ run "$SCHEDULE" next
 check "systemd without a miner timer still exits 0" eq "$RC" 0
 check "systemd miner is null with a reason" eq "$(jq -c '[.miner, (.unknown.miner | length > 0)]' <<<"$OUT")" '[null,true]'
 check "systemd without a miner timer keeps the other times" eq "$(jq -r .librarian <<<"$OUT")" "2026-12-23T15:30:00Z"
+NO_DISPATCH_NEXT='[{"unit":"dnw-team-dispatch.timer"},{"next":1798039800000000,"unit":"dnw-team-librarian.timer"},{"next":1798342200000000,"unit":"dnw-team-miner.timer"},{"next":1798086600000000,"unit":"dnw-team-gc.timer"}]'
+printf '%s\n' "$NO_DISPATCH_NEXT" >"$FAKE_TIMERS"
+run "$SCHEDULE" next
+check "dispatch without next and an idle service keeps the no-next reason" \
+  eq "$(jq -c '[.dispatch, .unknown.dispatch]' <<<"$OUT")" '[null,"dnw-team-dispatch.timer has no next run"]'
+check "dispatch without next still exits 0 and keeps the other times" eq "$RC:$(jq -r .gc <<<"$OUT")" "0:2026-12-24T04:30:00Z"
+FAKE_ACTIVE=active run "$SCHEDULE" next
+check "dispatch without next and a running service says a tick is running" \
+  eq "$(jq -c '[.dispatch, .unknown.dispatch]' <<<"$OUT")" '[null,"a dispatcher tick is running now; the timer is rescheduled when it exits"]'
+check "a running dispatcher tick leaves the other reasons alone" eq "$(jq -c '.unknown | keys' <<<"$OUT")" '["dispatch"]'
+FAKE_ACTIVE=activating run "$SCHEDULE" next
+check "an activating service also counts as running" has "$(jq -r .unknown.dispatch <<<"$OUT")" "tick is running now"
+FAKE_SHOW_ERR="Failed to connect to bus" run "$SCHEDULE" next
+check "a failing systemctl show is reported as the reason" \
+  eq "$(jq -r .unknown.dispatch <<<"$OUT")" "dnw-team-dispatch.timer has no next run; systemctl --user show dnw-team-dispatch.service failed: Failed to connect to bus"
+check "a failing systemctl show keeps dispatch null and exits 0" eq "$RC:$(jq -c .dispatch <<<"$OUT")" "0:null"
+: >"$FAKE_LOG"
+printf '%s\n' '[{"next":1797997257876181,"unit":"dnw-team-dispatch.timer"}]' >"$FAKE_TIMERS"
+FAKE_ACTIVE=active run "$SCHEDULE" next
+check "a dispatch timer with a next run never asks about the service" eq "$(grep -c 'show' "$FAKE_LOG" || true)" 0
 printf '%s\n' '[{"next":1798342200000000,"unit":"dnw-team-miner.timer"}]' >"$FAKE_TIMERS"
 run "$SCHEDULE" next
 check "a miner timer alone is a known time, exit 0" eq "$RC" 0
