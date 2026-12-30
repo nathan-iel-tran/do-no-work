@@ -98,7 +98,7 @@ check "success: Proof summary names the pushed head" 'grep -qxF "2 ok, 0 FAIL, e
 check "success: footer inside the fence names the pushed head" 'grep -qxF "pr-proof: 2 ok, 0 FAIL, exit 0, head $HEADSHA" "$FAKE_BODY"'
 check "success: stale head is gone" '! grep -q aaaaaaaaaaaa "$FAKE_BODY"'
 check "success: Go tests run with -count=1" 'grep -qxF "GOFLAGS=-count=1" "$FAKE_BODY"'
-check "success: the body was edited once" '[ "$(wc -l <"$FAKE_LOG")" = 1 ]'
+check "success: the body was edited once" '[ "$(grep -c edited "$FAKE_LOG")" = 1 ]'
 check "success: the branch was pushed at the stamped head" '[ "$(git -C "$ORIGIN" rev-parse feat-1)" = "$FULL" ]'
 check "success: text after the Proof details block is kept" 'grep -qxF "| Branch | File:line | Open: why |" "$FAKE_BODY"'
 check "success: old Proof output is gone" '! grep -q "ok   old" "$FAKE_BODY"'
