@@ -4,14 +4,16 @@ fix-139 (issue 314). `review-pin-bump` writes its changelog line into `CHANGELOG
 ## What Changes
 - When the target repo's default branch has a `changelog.d/` directory, the tool adds `changelog.d/chore-N.md` (one line, no ID) and never touches `CHANGELOG.md`.
 - N is one above the highest `chore-N` among `CHANGELOG.md`, the fragments on the default branch and the fragments that other open PRs add.
-- Refreshing an open pin PR keeps its fragment and number: the fragment on the pin branch holding this short SHA's entry is reused, never duplicated or renumbered.
+- Refreshing an open pin PR keeps the fragment its branch adds and its number, as long as that number is still free on the default branch (fragments and `CHANGELOG.md`) and among other open PRs.
+- A pin branch that edits `CHANGELOG.md` (opened by the old tool) or whose fragment number has since been taken is superseded: the tool writes nothing to it, leaves its PR open, names it as `superseded=...`, and does the bump on `NO-TICKET-review-pin-<short>-2` (then `-3`, ...) with a newly allocated fragment. The tool never closes a PR.
 - Repos without `changelog.d/` behave exactly as before (CHANGELOG.md entry, or `[NO-TICKET]` when there is no CHANGELOG).
 
 ## Non-goals
-- No change to how the pin lines or the owner are rewritten, or to stale-PR reporting.
+- No change to how the pin lines or the owner are rewritten. Stale-PR reporting is unchanged; a superseded pin PR is listed there too.
+- The tool does not repair, rename or delete anything on a superseded branch; the owner closes its PR.
 - Branch names such as `chore-N-slug` are not counted (the tool reads the target repo through the API, not a clone).
 
 ## Impact
 - Touches no guard hook and no deny rule. `bin/review-*` is in the veto tier of `land.sh`.
-- Specs: `pr-tooling` gains "Review pin bump changelog fragments".
-- Code: `bin/review-pin-bump`, `tests/review_pin_bump_test.sh`, `docs/scripts.md` (the review-pin-bump lines), `changelog.d/fix-139.md`.
+- Specs: `pr-tooling` gains "Review pin bump changelog fragments" and "Review pin bump supersedes an unusable pin branch".
+- Code: `bin/review-pin-bump`, `tests/review_pin_bump_test.sh`, `docs/scripts.md` (the review-pin-bump lines), `docs/operations.md` (one line), `changelog.d/fix-139.md`.

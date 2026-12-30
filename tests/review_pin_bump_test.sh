@@ -20,15 +20,19 @@ echo "$*" >> "$GH_LOG"
 FX="$FAKE_DIR"
 key() { echo "$1" | tr '/' '_'; }
 repo_of() { sed -n 's#.*repos/\([^/]*/[^/?]*\)/.*#\1#p' <<<"$*" | head -1; }
+sfx() { sed -n 's#.*NO-TICKET-review-pin-[0-9a-f]\{7\}\(-[0-9][0-9]*\).*#\1#p' <<<"$*" | head -1; }
 case "$*" in
   "pr create"*) cat > "$GH_PRBODY"; echo "https://github.com/o/a/pull/7" ;;
   "pr edit"*) cat > "$GH_PRBODY" ;;
   *"--input -"*) cat >> "$GH_INPUT"; echo >> "$GH_INPUT"; echo '{}' ;;
   *"/commits/"*".commit.message"*) printf 'chore: the target commit subject\n\nbody line\n' ;;
-  "pr list"*) cat "$FX/prs.json" 2>/dev/null || echo '[]' ;;
+  "pr list"*) [ -z "${FAKE_PRLIST_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }; cat "$FX/prs.json" 2>/dev/null || echo '[]' ;;
   *"/commits/"*) echo "${FAKE_SHA:-cccccccccccccccccccccccccccccccccccccccc}" ;;
   *"--paginate"*"/labels?"*) [ -z "${FAKE_LABELS_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }; cat "$FX/labels" 2>/dev/null || true ;;
-  *"/branches/"*) r=$(repo_of "$*"); [ -f "$FX/$(key "$r").branch" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }; echo name ;;
+  *"/compare/"*)
+    [ -z "${FAKE_COMPARE_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
+    r=$(repo_of "$*"); cat "$FX/$(key "$r").compare$(sfx "$*")" 2>/dev/null || true ;;
+  *"/branches/"*) r=$(repo_of "$*"); [ -f "$FX/$(key "$r").branch$(sfx "$*")" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }; echo name ;;
   *"-X "*) echo '{}' ;;
   *"contents/CHANGELOG.md?ref=NO-TICKET"*"--jq .sha"*) echo clbranchblob ;;
   *"contents/CHANGELOG.md"*"--jq .sha"*) echo clblob ;;
@@ -38,13 +42,14 @@ case "$*" in
     elif grep -q 'git/refs' "$GH_LOG" && [ -f "$FX/$(key "$r").cl" ]; then cat "$FX/$(key "$r").cl"
     else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
   *"contents/CHANGELOG.md"*)
+    [ -z "${FAKE_CL_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
     r=$(repo_of "$*"); f="$FX/$(key "$r").cl"
     if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
   *"contents/.github/workflows/review.yml?ref=NO-TICKET"*"--jq .sha"*)
-    r=$(repo_of "$*"); if [ -f "$FX/$(key "$r").branch" ]; then echo branchblob; else echo blob123; fi ;;
+    r=$(repo_of "$*"); if [ -f "$FX/$(key "$r").branch$(sfx "$*")" ]; then echo branchblob; else echo blob123; fi ;;
   *"contents/.github/workflows/review.yml"*"--jq .sha"*) echo blob123 ;;
   *"contents/.github/workflows/review.yml?ref=NO-TICKET"*)
-    r=$(repo_of "$*"); f="$FX/$(key "$r").branch"
+    r=$(repo_of "$*"); f="$FX/$(key "$r").branch$(sfx "$*")"
     case "$*" in *vnd.github.raw*) ;; *) echo '{"content":""}'; exit 0 ;; esac
     if [ -f "$f" ]; then cat "$f"
     elif grep -q 'git/refs' "$GH_LOG"; then cat "$FX/$(key "$r").yml"
@@ -53,14 +58,6 @@ case "$*" in
     r=$(repo_of "$*"); f="$FX/$(key "$r").yml"
     case "$*" in *vnd.github.raw*) ;; *) echo '{"content":""}'; exit 0 ;; esac
     [ -z "${FAKE_WARN:-}" ] || echo "gh: warning: upgrade available" >&2
-    if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
-  *"contents/changelog.d/"*"--jq .sha"*) echo fragblob ;;
-  *"contents/changelog.d/"*)
-    [ -z "${FAKE_FRAGBODY_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
-    r=$(repo_of "$*"); n=$(sed -n 's#.*contents/changelog.d/\([^?]*\)?.*#\1#p' <<<"$*" | head -1); f="$FX/$(key "$r").fragbody.$n"
-    if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
-  *"contents/changelog.d?ref=NO-TICKET"*)
-    r=$(repo_of "$*"); f="$FX/$(key "$r").fragbranch"
     if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
   *"contents/changelog.d?ref="*)
     [ -z "${FAKE_FRAG_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
@@ -86,7 +83,7 @@ caller() {
 reset() {
   find "$TMP/fx" -type f -delete
   : > "$GH_LOG"; : > "$GH_PRBODY"; : > "$GH_INPUT"
-  unset FAKE_SHA FAKE_WARN FAKE_LABELS_FAIL FAKE_ARCHIVED FAKE_FRAG_FAIL FAKE_FRAGBODY_FAIL || true
+  unset FAKE_SHA FAKE_WARN FAKE_LABELS_FAIL FAKE_ARCHIVED FAKE_FRAG_FAIL FAKE_COMPARE_FAIL FAKE_PRLIST_FAIL FAKE_CL_FAIL || true
 }
 mutations() { grep -cE -- '-X |^pr create|^pr edit' "$GH_LOG" || true; }
 cl_content() { head -1 "$GH_INPUT" | jq -r .content | base64 -d; }
@@ -418,54 +415,166 @@ echo "-- changelog.d: refresh keeps fragment and number"
 reset
 frag_repo
 caller nathan-iel-tran "$FAR" "" > "$TMP/fx/o_a.branch"
-printf 'README.md\nchore-7.md\nchore-8.md\nfeat-3.md\n' > "$TMP/fx/o_a.fragbranch"
-printf '%s\n' "$FRAGLINE" > "$TMP/fx/o_a.fragbody.chore-8.md"
+printf '.github/workflows/review.yml\nchangelog.d/chore-8.md\n' > "$TMP/fx/o_a.compare"
 printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[{"path":".github/workflows/review.yml"},{"path":"changelog.d/chore-8.md"}]}]' > "$TMP/fx/prs.json"
 run --repos o/a
+check "the branch's changes are read against the default branch" "grep -q 'repos/o/a/compare/main...NO-TICKET-review-pin-ccccccc ' '$GH_LOG'"
 check "stale caller refreshed, no second fragment, no CHANGELOG write" "grep -q 'pr-updated' '$TMP/out' && ! grep -q -- '-X PUT repos/o/a/contents/changelog.d' '$GH_LOG' && [ \$(cl_writes) = 0 ] && grep -q -- '-X PUT repos/o/a/contents/.github/workflows/review.yml' '$GH_LOG'"
 check "number kept: title and Why stay chore-8, never chore-9" "grep -q 'pr edit https://github.com/o/a/pull/3 -R o/a --title \\[chore-8\\] ci: bump' '$GH_LOG' && sed -n '/^## Why/{n;p;}' '$GH_PRBODY' | grep -qx chore-8 && ! grep -q 'chore-9' '$GH_LOG'"
 reset
 frag_repo
 caller nathan-iel-tran "$NEW" "" > "$TMP/fx/o_a.branch"
-printf 'README.md\nchore-7.md\nchore-8.md\nfeat-3.md\n' > "$TMP/fx/o_a.fragbranch"
-printf '%s\n' "$FRAGLINE" > "$TMP/fx/o_a.fragbody.chore-8.md"
+printf '.github/workflows/review.yml\nchangelog.d/chore-8.md\n' > "$TMP/fx/o_a.compare"
 printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[{"path":"changelog.d/chore-8.md"}]}]' > "$TMP/fx/prs.json"
 run --repos o/a
-check "branch already complete: pr-open and no mutation" "grep -qE 'pr-open[ ,]' '$TMP/out' && [ \$(mutations) = 0 ]"
+check "branch already complete: pr-open and no mutation" "grep -qE 'pr-open[ ,]' '$TMP/out' && [ \$(mutations) = 0 ] && ! grep -q superseded '$TMP/out'"
 reset
 frag_repo
 caller nathan-iel-tran "$FAR" "" > "$TMP/fx/o_a.branch"
-printf 'README.md\nchore-7.md\nfeat-3.md\n' > "$TMP/fx/o_a.fragbranch"
+printf '.github/workflows/review.yml\n' > "$TMP/fx/o_a.compare"
 printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[{"path":".github/workflows/review.yml"}]}]' > "$TMP/fx/prs.json"
 run --repos o/a
 check "branch without its fragment gets one" "grep -q -- '-X PUT repos/o/a/contents/changelog.d/chore-8.md' '$GH_LOG' && grep -q pr-updated '$TMP/out'"
+reset
+frag_repo
+printf '# Changelog\n\n## [Unreleased]\n\n- chore-80: older.\n' > "$TMP/fx/o_a.cl"
+printf 'README.md\nchore-7.md\nchore-81.md\n' > "$TMP/fx/o_a.frags"
+caller nathan-iel-tran "$NEW" "" > "$TMP/fx/o_a.branch"
+printf '.github/workflows/review.yml\nchangelog.d/chore-8.md\n' > "$TMP/fx/o_a.compare"
+printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[{"path":"changelog.d/chore-8.md"}]},{"url":"https://github.com/o/a/pull/5","headRefName":"x","files":[{"path":"changelog.d/chore-82.md"}]}]' > "$TMP/fx/prs.json"
+run --repos o/a
+check "chore-8 is not taken by chore-80, chore-81 or chore-82" "grep -qE 'pr-open[ ,]' '$TMP/out' && [ \$(mutations) = 0 ] && ! grep -q superseded '$TMP/out'"
 
-echo "-- changelog.d: pin PR opened by the CHANGELOG-editing tool"
+superseded_checks() {
+  local frag="$1"
+  check "$2: exit 0 and nothing written to the old branch or its PR" "[ $RC = 0 ] && ! grep -q -- '-f branch=NO-TICKET-review-pin-ccccccc -f' '$GH_LOG' && ! grep -q '^pr edit' '$GH_LOG' && ! grep -q '^pr close' '$GH_LOG'"
+  check "$2: CHANGELOG.md is never written" "[ \$(cl_writes) = 0 ] && [ ! -s '$GH_INPUT' ]"
+  check "$2: fresh branch -2 from the default head" "grep -q 'POST repos/o/a/git/refs -f ref=refs/heads/NO-TICKET-review-pin-ccccccc-2 -f sha=basesha' '$GH_LOG'"
+  check "$2: caller and new fragment $frag on -2" "grep -- '-X PUT repos/o/a/contents/.github/workflows/review.yml' '$GH_LOG' | grep -q -- '-f branch=NO-TICKET-review-pin-ccccccc-2 -f' && grep -- '-X PUT repos/o/a/contents/changelog.d/$frag.md' '$GH_LOG' | grep -q -- '-f branch=NO-TICKET-review-pin-ccccccc-2 -f' && [ \"\$(grep -- '-X PUT' '$GH_LOG' | grep -c 'contents/changelog.d/')\" = 1 ]"
+  check "$2: PR opened from -2 titled [$frag]" "grep 'pr create -R o/a --base main --head NO-TICKET-review-pin-ccccccc-2 ' '$GH_LOG' | grep -q -- '--title \\[$frag\\] ci: bump'"
+}
+
+echo "-- changelog.d: pin PR opened by the CHANGELOG-editing tool is superseded"
 reset
 frag_repo
 caller nathan-iel-tran "$NEW" "" > "$TMP/fx/o_a.branch"
-printf '# Changelog\n\n## [Unreleased]\n\n- chore-9: `claude-review` caller pinned to do-no-work ccccccc.\n- chore-6: older.\n' > "$TMP/fx/o_a.clbranch"
-printf 'README.md\nchore-7.md\nfeat-3.md\n' > "$TMP/fx/o_a.fragbranch"
-printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[{"path":"CHANGELOG.md"}]}]' > "$TMP/fx/prs.json"
+printf '.github/workflows/review.yml\nCHANGELOG.md\n' > "$TMP/fx/o_a.compare"
+printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[{"path":".github/workflows/review.yml"},{"path":"CHANGELOG.md"}]}]' > "$TMP/fx/prs.json"
 run --repos o/a
-cl_content > "$TMP/got.cl"
-check "branch CHANGELOG.md restored to the base content" "cmp -s '$TMP/fx/o_a.cl' '$TMP/got.cl' && head -1 '$GH_INPUT' | jq -e '.sha == \"clbranchblob\"' >/dev/null"
-check "its number is kept for the fragment and the title" "grep -q -- '-X PUT repos/o/a/contents/changelog.d/chore-9.md' '$GH_LOG' && grep -q 'pr edit https://github.com/o/a/pull/3 -R o/a --title \\[chore-9\\]' '$GH_LOG' && grep -q pr-updated '$TMP/out'"
+superseded_checks chore-8 "old-tool PR"
+check "old PR named as superseded and as stale" "grep -qxF 'superseded=https://github.com/o/a/pull/3 (edits CHANGELOG.md)' '$TMP/out' && grep -q 'stale-pr=https://github.com/o/a/pull/3' '$TMP/out'"
+check "summary row carries the new PR" "grep -qE '^o/a +1111111 +ccccccc +pr-opened +https://github.com/o/a/pull/7,stale-pr=' '$TMP/out'"
+check "checklist names only the caller and the fragment" "grep -q 'changelog.d/chore-8.md changed' '$GH_PRBODY' && ! grep -q 'CHANGELOG.md' '$GH_PRBODY'"
+reset
+frag_repo
+caller nathan-iel-tran "$NEW" "" > "$TMP/fx/o_a.branch"
+printf '.github/workflows/review.yml\nCHANGELOG.md\n' > "$TMP/fx/o_a.compare"
+run --repos o/a
+superseded_checks chore-8 "old-tool branch without a PR"
+check "branch named when it has no open PR" "grep -qxF 'superseded=NO-TICKET-review-pin-ccccccc (edits CHANGELOG.md)' '$TMP/out' && ! grep -q 'stale-pr' '$TMP/out'"
 
-echo "-- changelog.d: fragment body read failure"
+echo "-- changelog.d: fragment number taken since the pin PR opened"
+reset
+frag_repo
+printf 'README.md\nchore-7.md\nchore-8.md\nfeat-3.md\n' > "$TMP/fx/o_a.frags"
+caller nathan-iel-tran "$FAR" "" > "$TMP/fx/o_a.branch"
+printf '.github/workflows/review.yml\nchangelog.d/chore-8.md\n' > "$TMP/fx/o_a.compare"
+printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[{"path":"changelog.d/chore-8.md"}]}]' > "$TMP/fx/prs.json"
+run --repos o/a
+superseded_checks chore-9 "taken by a base fragment"
+check "reason names the ID" "grep -qxF 'superseded=https://github.com/o/a/pull/3 (chore-8 is taken)' '$TMP/out'"
 reset
 frag_repo
 caller nathan-iel-tran "$FAR" "" > "$TMP/fx/o_a.branch"
-printf 'README.md\nchore-7.md\nchore-8.md\n' > "$TMP/fx/o_a.fragbranch"
+printf '.github/workflows/review.yml\nchangelog.d/chore-8.md\n' > "$TMP/fx/o_a.compare"
+printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[{"path":"changelog.d/chore-8.md"}]},{"url":"https://github.com/o/a/pull/5","headRefName":"chore-8-other","files":[{"path":"changelog.d/chore-8.md"}]}]' > "$TMP/fx/prs.json"
+run --repos o/a
+superseded_checks chore-9 "taken by another open PR"
+reset
+frag_repo
+printf '# Changelog\n\n## [Unreleased]\n\n- chore-8: released elsewhere.\n- chore-6: older.\n' > "$TMP/fx/o_a.cl"
+caller nathan-iel-tran "$FAR" "" > "$TMP/fx/o_a.branch"
+printf '.github/workflows/review.yml\nchangelog.d/chore-8.md\n' > "$TMP/fx/o_a.compare"
+printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[{"path":"changelog.d/chore-8.md"}]}]' > "$TMP/fx/prs.json"
+run --repos o/a
+superseded_checks chore-9 "taken by the base CHANGELOG"
+
+echo "-- changelog.d: runs after a supersede reuse the -2 branch"
+after_supersede() {
+  frag_repo
+  caller nathan-iel-tran "$NEW" "" > "$TMP/fx/o_a.branch"
+  printf '.github/workflows/review.yml\nCHANGELOG.md\n' > "$TMP/fx/o_a.compare"
+  caller nathan-iel-tran "$1" "" > "$TMP/fx/o_a.branch-2"
+  printf '.github/workflows/review.yml\nchangelog.d/chore-8.md\n' > "$TMP/fx/o_a.compare-2"
+  printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[{"path":"CHANGELOG.md"}]},{"url":"https://github.com/o/a/pull/9","headRefName":"NO-TICKET-review-pin-ccccccc-2","files":[{"path":"changelog.d/chore-8.md"}]}]' > "$TMP/fx/prs.json"
+}
+reset
+after_supersede "$NEW"
+run --repos o/a
+check "complete -2 branch: pr-open on its PR, no mutation, no -3" "grep -qE '^o/a +1111111 +ccccccc +pr-open +https://github.com/o/a/pull/9,stale-pr=https://github.com/o/a/pull/3' '$TMP/out' && [ \$(mutations) = 0 ] && ! grep -q 'ccccccc-3' '$GH_LOG' && [ $RC = 0 ]"
+check "old PR still named" "grep -qxF 'superseded=https://github.com/o/a/pull/3 (edits CHANGELOG.md)' '$TMP/out'"
+reset
+after_supersede "$FAR"
+run --repos o/a
+check "stale -2 branch refreshed in place with its number" "grep -- '-X PUT repos/o/a/contents/.github/workflows/review.yml' '$GH_LOG' | grep -q -- '-f branch=NO-TICKET-review-pin-ccccccc-2 -f' && grep -q 'pr edit https://github.com/o/a/pull/9 -R o/a --title \\[chore-8\\] ci: bump' '$GH_LOG' && ! grep -q -- '-X PUT repos/o/a/contents/changelog.d' '$GH_LOG' && ! grep -q 'git/refs' '$GH_LOG'"
+reset
+after_supersede "$NEW"
+printf 'README.md\nchore-7.md\nchore-8.md\nfeat-3.md\n' > "$TMP/fx/o_a.frags"
+run --repos o/a
+check "-2 superseded in turn: bump goes to -3 with chore-9" "grep -qxF 'superseded=https://github.com/o/a/pull/9 (chore-8 is taken)' '$TMP/out' && grep -q 'POST repos/o/a/git/refs -f ref=refs/heads/NO-TICKET-review-pin-ccccccc-3 ' '$GH_LOG' && grep -- '-X PUT repos/o/a/contents/changelog.d/chore-9.md' '$GH_LOG' | grep -q -- '-f branch=NO-TICKET-review-pin-ccccccc-3 -f' && ! grep -q -- '-f branch=NO-TICKET-review-pin-ccccccc-2 -f' '$GH_LOG'"
+
+echo "-- changelog.d: supersede in a dry run"
+reset
+frag_repo
+caller nathan-iel-tran "$NEW" "" > "$TMP/fx/o_a.branch"
+printf '.github/workflows/review.yml\nCHANGELOG.md\n' > "$TMP/fx/o_a.compare"
+run --dry-run --repos o/a
+check "dry run plans the -2 branch and fragment, makes no mutating call" "grep -q 'dry  branch NO-TICKET-review-pin-ccccccc-2 from main' '$TMP/out' && grep -q 'dry  write changelog.d/chore-8.md on NO-TICKET-review-pin-ccccccc-2' '$TMP/out' && grep -q '^superseded=NO-TICKET-review-pin-ccccccc ' '$TMP/out' && [ \$(mutations) = 0 ]"
+
+echo "-- changelog.d: branch changes read failure"
+reset
+frag_repo
+caller nathan-iel-tran "$FAR" "" > "$TMP/fx/o_a.branch"
 printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[]}]' > "$TMP/fx/prs.json"
-FAKE_FRAGBODY_FAIL=1 run --repos o/a
-check "a failed read of the branch fragment fails the repo, no write" "grep -q 'FAILED(fragment)' '$TMP/out' && [ \$(mutations) = 0 ] && [ $RC = 1 ]"
+FAKE_COMPARE_FAIL=1 run --repos o/a
+check "a failed read of the branch's changes fails the repo, no write" "grep -q 'FAILED(fragment)' '$TMP/out' && [ \$(mutations) = 0 ] && [ $RC = 1 ]"
+
+echo "-- no changelog.d: branch changes are never read"
+reset
+caller nathan-iel-tran "$OLD" "" > "$TMP/fx/o_a.yml"
+cl_fixture > "$TMP/fx/o_a.cl"
+caller nathan-iel-tran "$FAR" "" > "$TMP/fx/o_a.branch"
+cl_fixture > "$TMP/fx/o_a.clbranch"
+printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc"}]' > "$TMP/fx/prs.json"
+FAKE_COMPARE_FAIL=1 run --repos o/a
+check "CHANGELOG repo refresh makes no compare call and still updates" "! grep -q '/compare/' '$GH_LOG' && grep -q 'pr-updated' '$TMP/out' && [ $RC = 0 ]"
 
 echo "-- changelog.d: listing failure"
 reset
 frag_repo
 FAKE_FRAG_FAIL=1 run --repos o/a
 check "a failed changelog.d listing fails the repo and writes nothing" "grep -q 'FAILED(read-fragments)' '$TMP/out' && [ \$(mutations) = 0 ] && [ $RC = 1 ]"
+
+echo "-- changelog.d: CHANGELOG read, PR list and empty directory"
+reset
+frag_repo
+FAKE_CL_FAIL=1 run --repos o/a
+check "a failed CHANGELOG.md read fails the repo and writes nothing" "grep -q 'FAILED(read-changelog)' '$TMP/out' && [ \$(mutations) = 0 ] && [ $RC = 1 ]"
+reset
+frag_repo
+FAKE_PRLIST_FAIL=1 run --repos o/a
+check "a failed PR list fails the repo and writes nothing" "grep -q 'FAILED(pr-list)' '$TMP/out' && [ \$(mutations) = 0 ] && [ $RC = 1 ]"
+reset
+frag_repo
+printf 'not json' > "$TMP/fx/prs.json"
+run --repos o/a
+check "an unreadable PR list fails the repo and writes nothing" "grep -q 'FAILED(pr-list)' '$TMP/out' && [ \$(mutations) = 0 ] && [ $RC = 1 ]"
+reset
+frag_repo
+: > "$TMP/fx/o_a.frags"
+run --repos o/a
+cl_content > "$TMP/got.cl"
+check "an empty changelog.d listing is handled as a CHANGELOG repo" "grep -q -- '- chore-7: .claude-review. caller pinned' '$TMP/got.cl' && ! grep -q -- '-X PUT repos/o/a/contents/changelog.d' '$GH_LOG' && [ $RC = 0 ]"
 
 echo "-- changelog.d: dry run"
 reset

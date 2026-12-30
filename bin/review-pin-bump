@@ -7,10 +7,14 @@
 # line (dropping any trailing comment, and fixing the owner when a renamed repo still points at the
 # old one) and the `tools-ref:` SHA in .github/workflows/review.yml. Everything else stays byte-identical.
 # Changelog: when the repo's default branch has changelog.d/, adds the fragment changelog.d/chore-N.md
-# (one line, no ID) and never writes CHANGELOG.md; N is one above the highest chore-N in CHANGELOG.md,
-# the default branch's fragments and the fragments other open PRs add, and a refresh keeps the pin
-# branch's own fragment and number. Without changelog.d/ it adds one `chore-N` line to CHANGELOG.md
-# when the repo has one. Opens NO-TICKET-review-pin-<short>;
+# (one line, no ID) and never writes CHANGELOG.md on any branch; N is one above the highest chore-N in
+# CHANGELOG.md, the default branch's fragments and the fragments other open PRs add, and a refresh keeps
+# the fragment the pin branch adds while its number is still free in all three. A pin branch there that
+# changes CHANGELOG.md (opened by an older version) or whose fragment number has been taken is
+# superseded: nothing is written to it or its PR, it is printed as superseded=<PR URL or branch> (<reason>),
+# and the bump goes to NO-TICKET-review-pin-<short>-2 (then -3, ...) with a newly allocated fragment.
+# Without changelog.d/ it adds one `chore-N` line to CHANGELOG.md when the repo has one.
+# Opens NO-TICKET-review-pin-<short>;
 # an open PR is refreshed (files, title, body), other open pin PRs are reported as stale-pr=<url>,
 # never closed. Archived repos are skipped. Continues past failures; exit 1 if any repo failed.
 #
@@ -44,11 +48,11 @@ FRAG_HAVE=0
 FRAG_PATH=""
 FRAG_BASE_NAMES=""
 FRAG_CL=""
-FRAG_HAS_CL=0
-FRAG_RESTORE=0
-FRAG_RESTORE_BLOB=""
 DIR_NAMES=""
 OTHER_IDS=""
+PR_LIST=""
+PIN_BRANCH=""
+SUPERSEDE=""
 ROWS=()
 FAILS=0
 ERRF=""
@@ -333,10 +337,6 @@ put_fragment() {
 
 sync_fragment() {
   [ "$FRAG" = 1 ] || return 0
-  if [ "$FRAG_RESTORE" = 1 ]; then
-    put_changelog "$1" "$2" "$FRAG_RESTORE_BLOB" || return 1
-    BRANCH_CHANGED=1
-  fi
   [ "$FRAG_HAVE" = 0 ] || return 0
   put_fragment "$1" "$2" || return 1
   BRANCH_CHANGED=1
@@ -399,10 +399,14 @@ read_caller_into() {
   return "$rc"
 }
 
-pr_lookup() {
-  local repo="$1" br="$2" list fields="url,headRefName"
+pr_list() {
+  local fields="url,headRefName"
   [ "$FRAG" = 0 ] || fields="$fields,files"
-  list=$(gh pr list -R "$repo" --state open --limit 100 --json "$fields") || return 1
+  PR_LIST=$(gh pr list -R "$1" --state open --limit 100 --json "$fields")
+}
+
+pr_lookup() {
+  local br="$1" list="$PR_LIST"
   OTHER_IDS=""
   if [ "$FRAG" = 1 ]; then
     OTHER_IDS=$(jq -r --arg b "$br" '[.[] | select(.headRefName != $b) | (.files // [])[].path
@@ -420,8 +424,12 @@ refresh_pr() {
 
 publish() {
   local repo="$1" br="${BRANCH_PREFIX}${SHORT}"
-  pr_lookup "$repo" "$br" || { fail_row "$repo" "pr-list" "${OLD_USES_SHA:0:7}"; return 1; }
-  [ "$FRAG" = 0 ] || frag_build "$repo" "$br" || { fail_row "$repo" "fragment" "${OLD_USES_SHA:0:7}"; return 1; }
+  pr_list "$repo" || { fail_row "$repo" "pr-list" "${OLD_USES_SHA:0:7}"; return 1; }
+  pr_lookup "$br" || { fail_row "$repo" "pr-list" "${OLD_USES_SHA:0:7}"; return 1; }
+  if [ "$FRAG" = 1 ]; then
+    frag_build "$repo" "$br" || { fail_row "$repo" "fragment" "${OLD_USES_SHA:0:7}"; return 1; }
+    br="$PIN_BRANCH"
+  fi
   sync_branch "$repo" "$br" || { fail_row "$repo" "write" "${OLD_USES_SHA:0:7}"; return 1; }
   if [ -n "$OPEN_PR" ]; then
     PR_URL="$OPEN_PR"
@@ -476,52 +484,47 @@ list_dir() {
 
 prepare_fragments() {
   local repo="$1" rc=0
-  FRAG=1 FRAG_BASE_NAMES="$DIR_NAMES" FRAG_CL="" FRAG_HAS_CL=0 CL_TARGET=""
+  FRAG=1 FRAG_BASE_NAMES="$DIR_NAMES" FRAG_CL="" CL_TARGET=""
   read_file "$repo" "$CL_FILE" "$BASE" || rc=$?
   case "$rc" in
-    0) FRAG_CL="$FBODY" FRAG_HAS_CL=1 ;;
+    0) FRAG_CL="$FBODY" ;;
     2) ;;
     *) fail_row "$repo" "read-changelog" "${OLD_USES_SHA:0:7}"; return 1 ;;
   esac
 }
 
-own_fragment() {
-  local repo="$1" br="$2" f want rc
-  want="$(cl_text)"$'\n'
-  list_dir "$repo" changelog.d "$br" || return 1
-  for f in $DIR_NAMES; do
-    [[ "$f" =~ ^chore-[0-9]+\.md$ ]] || continue
-    grep -qxF -- "$f" <<<"$FRAG_BASE_NAMES" && continue
-    rc=0
-    read_file "$repo" "changelog.d/$f" "$br" || rc=$?
-    [ "$rc" != 1 ] || return 1
-    [ "$rc" = 0 ] && [ "$FBODY" = "$want" ] || continue
-    CL_N=${f#chore-}
-    CL_N=${CL_N%.md}
-    FRAG_HAVE=1
-    return 0
-  done
-  return 0
+id_taken() {
+  printf '%s\n' "$FRAG_BASE_NAMES" "$FRAG_CL" "$OTHER_IDS" | grep -oE 'chore-[0-9]+' | grep -qxF -- "$1"
 }
 
-branch_changelog() {
-  local repo="$1" br="$2" rc=0
-  [ "$FRAG_HAS_CL" = 1 ] || return 0
-  read_file "$repo" "$CL_FILE" "$br" || rc=$?
-  [ "$rc" != 1 ] || return 1
-  [ "$rc" = 0 ] || return 0
-  [ "$FBODY" != "$FRAG_CL" ] || return 0
-  FRAG_RESTORE=1 FRAG_RESTORE_BLOB="$FBLOB"
-  [ -n "$CL_N" ] || CL_N=$(cl_existing_n "$FBODY")
+branch_state() {
+  local repo="$1" br="$2" files own id
+  SUPERSEDE=""
+  files=$(gh api "repos/$repo/compare/$BASE...$br" --jq '.files[].filename') \
+    || { echo "read of the changes on $br failed" >&2; return 1; }
+  if grep -qxF -- "$CL_FILE" <<<"$files"; then SUPERSEDE="edits $CL_FILE"; return 0; fi
+  own=$(grep -E '^changelog\.d/chore-[0-9]+\.md$' <<<"$files" | sed -e 's#^changelog\.d/##' -e 's/\.md$//')
+  [ -n "$own" ] || return 0
+  for id in $own; do
+    if id_taken "$id"; then SUPERSEDE="$id is taken"; return 0; fi
+  done
+  CL_N=$(sed -n 1p <<<"$own")
+  CL_N=${CL_N#chore-}
+  FRAG_HAVE=1
 }
 
 frag_build() {
-  local repo="$1" br="$2"
-  CL_N="" FRAG_HAVE=0 FRAG_RESTORE=0 FRAG_RESTORE_BLOB="" NEWCL="$FRAG_CL"
-  if branch_exists "$repo" "$br"; then
-    own_fragment "$repo" "$br" || return 1
-    branch_changelog "$repo" "$br" || return 1
-  fi
+  local repo="$1" br="$2" i=1
+  CL_N="" FRAG_HAVE=0
+  while branch_exists "$repo" "$br"; do
+    branch_state "$repo" "$br" || return 1
+    [ -n "$SUPERSEDE" ] || break
+    echo "superseded=${OPEN_PR:-$br} ($SUPERSEDE)"
+    i=$((i + 1))
+    br="${BRANCH_PREFIX}${SHORT}-$i"
+    pr_lookup "$br" || return 1
+  done
+  PIN_BRANCH="$br"
   [ -n "$CL_N" ] || CL_N=$(cl_next_n "$FRAG_BASE_NAMES $FRAG_CL $OTHER_IDS")
   FRAG_PATH="changelog.d/chore-$CL_N.md"
   CL_TARGET="$FRAG_PATH"
