@@ -131,38 +131,58 @@ run_edited_check() {
   [ "$rc" -eq 0 ] || gate_fail "type/lint check of edited files" "$rc" "$out" "$EDIT_LIMIT"
 }
 
-baseline_path() {
-  printf '%s.base.%s' "$STATE" "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
+baseline_file() {
+  local sum
+  sum=$(printf '%s' "$1" | cksum)
+  BASELINE_FILE="$STATE.base.${sum%% *}"
+}
+
+trim_newlines() {
+  TRIMMED=${1%"${1##*[!$'\n']}"}
+}
+
+trim_slashes() {
+  TRIMMED=$1
+  while [ "${#TRIMMED}" -gt 1 ] && [ "${TRIMMED%/}" != "$TRIMMED" ]; do TRIMMED=${TRIMMED%/}; done
+}
+
+parent_of() {
+  trim_slashes "$1"
+  case $TRIMMED in
+    */*)
+      trim_slashes "${TRIMMED%/*}"
+      [ -n "$TRIMMED" ] || TRIMMED=/
+      ;;
+    *) TRIMMED=. ;;
+  esac
+  trim_newlines "$TRIMMED"
+  PARENT=$TRIMMED
 }
 
 baseline_dir() {
-  local dir
-  dir=$(dirname "$FILE_PATH")
-  while [ "$dir" != / ] && [ "$dir" != . ] && [ ! -d "$dir" ]; do dir=$(dirname "$dir"); done
-  [ -d "$dir" ] && [ "$dir" != . ] && { printf '%s' "$dir"; return; }
-  printf '%s' "$CWD"
+  parent_of "$FILE_PATH"
+  while [ "$PARENT" != / ] && [ "$PARENT" != . ] && [ ! -d "$PARENT" ]; do parent_of "$PARENT"; done
+  if [ -d "$PARENT" ] && [ "$PARENT" != . ]; then BASELINE_DIR=$PARENT; else BASELINE_DIR=$CWD; fi
 }
 
 record_baseline() {
-  local dir root file
-  dir=$(baseline_dir)
-  [ -n "$dir" ] || exit 0
-  root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || exit 0
-  file=$(baseline_path "$root")
-  [ -e "$file" ] && exit 0
+  local root
+  baseline_dir
+  [ -n "$BASELINE_DIR" ] || exit 0
+  root=$(git -C "$BASELINE_DIR" rev-parse --show-toplevel 2>/dev/null) || exit 0
+  baseline_file "$root"
+  [ -e "$BASELINE_FILE" ] && exit 0
   cd "$root" || exit 0
-  tree_fingerprint "" > "$file"
+  tree_fingerprint "" > "$BASELINE_FILE"
   exit 0
 }
 
-baseline_fields() {
-  printf '%s' "$INPUT" | jq -nj '
-    [inputs] | if length == 1 and (.[0] | type) == "object" then .[0] else error("shape") end
-    | (.session_id // "none") as $s | (.cwd // "") as $c | (.tool_input // {}) as $t
-    | if ($s | type) == "string" and ($c | type) == "string" and ($t | type) == "object" and (($t.file_path // "") | type) == "string"
-      then ($s | gsub("\u0000"; "_")), "\u0000", ($c | gsub("\u0000"; "")), "\u0000", ($t.file_path // "" | gsub("\u0000"; "")), "\u0000"
-      else error("shape") end' 2>/dev/null
-}
+BASELINE_FILTER='
+  [inputs] | if length == 1 and (.[0] | type) == "object" then .[0] else error("shape") end
+  | (.session_id // "none") as $s | (.cwd // "") as $c | (.tool_input // {}) as $t
+  | if ($s | type) == "string" and ($c | type) == "string" and ($t | type) == "object" and (($t.file_path // "") | type) == "string"
+    then ($s | gsub("\u0000"; "_")), "\u0000", ($c | gsub("\u0000"; "")), "\u0000", ($t.file_path // "" | gsub("\u0000"; "")), "\u0000"
+    else error("shape") end'
 
 parse_full() {
   CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty')
@@ -170,10 +190,27 @@ parse_full() {
   SESSION=$(printf '%s' "$INPUT" | jq -r '.session_id // "none"' | tr -c 'A-Za-z0-9_-' '_')
 }
 
-INPUT=$(cat)
+read_input() {
+  local rest
+  IFS= read -r -d '' -n 8192 INPUT && {
+    if [ "${#INPUT}" -ge 8192 ]; then rest=$(cat); else rest=$({ printf '\0'; cat; }); fi
+    INPUT+=$rest
+  }
+  trim_newlines "$INPUT"
+  INPUT=$TRIMMED
+}
+
+sanitize_session() {
+  local had=${LC_ALL+x} saved=${LC_ALL-}
+  LC_ALL=C
+  SESSION=${SESSION//[^A-Za-z0-9_-]/_}_
+  if [ -n "$had" ]; then LC_ALL=$saved; else unset LC_ALL; fi
+}
+
+if [ "${1:-}" != --baseline ]; then INPUT=$(cat); else read_input; fi
 if [ "${1:-}" = --baseline ]; then
-  if { IFS= read -r -d '' SESSION && IFS= read -r -d '' CWD && IFS= read -r -d '' FILE_PATH; } < <(baseline_fields); then
-    SESSION=$(printf '%s\n' "$SESSION" | tr -c 'A-Za-z0-9_-' '_')
+  if { IFS= read -r -d '' SESSION && IFS= read -r -d '' CWD && IFS= read -r -d '' FILE_PATH; } < <(jq -nj "$BASELINE_FILTER" <<<"$INPUT" 2>/dev/null); then
+    sanitize_session
     CWD=${CWD%"${CWD##*[!$'\n']}"}
     FILE_PATH=${FILE_PATH%"${FILE_PATH##*[!$'\n']}"}
   else
@@ -185,8 +222,8 @@ else
 fi
 
 STATE="${TMPDIR:-/tmp}/claude-stop-gate-$SESSION"
-ACC="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}/claude-$(id -u)}/claude-edited-$SESSION"
 [ "${1:-}" = --baseline ] && record_baseline
+ACC="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}/claude-$(id -u)}/claude-edited-$SESSION"
 
 [ -n "$CWD" ] && { cd "$CWD" || exit 0; }
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
@@ -200,7 +237,8 @@ CMD=$(select_cmd)
 EDITED=$(edited_list)
 [ -n "$CMD" ] || [ -n "$EDITED" ] || exit 0
 
-BASELINE=$(baseline_path "$ROOT")
+baseline_file "$ROOT"
+BASELINE=$BASELINE_FILE
 [ -f "$BASELINE" ] && [ "$(cat "$BASELINE")" = "$(tree_fingerprint "")" ] && exit 0
 
 GREEN="$STATE.green"
