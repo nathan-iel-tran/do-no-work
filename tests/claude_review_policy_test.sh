@@ -223,11 +223,11 @@ check "an invalid human_floor names the key" "[[ \"\$(load hf_string 2>&1)\" == 
 
 check "the real own policy adds its floor to the built-in floor and keeps the second_check defaults" "[ \"\$(printf '%s' \"\$OWN\" | jq '.human_floor | length')\" = \"\$((BUILTIN_FLOOR_COUNT + \$(jq '.human_floor | length' '$REPO/.github/review-policy.json')))\" ] && [ \"\$(printf '%s' \"\$OWN\" | jq -r .second_check.mode)\" = shadow ]"
 check "this repo's own policy: the guard helpers and review scripts are floor" "[ \"\$(floor_flag claude/hooks/push-guard.py \"\$OWN\")\" = true ] && [ \"\$(floor_flag scripts/claude-review-collect.sh \"\$OWN\")\" = true ] && [ \"\$(floor_flag claude/hooks/stop-gate.sh \"\$OWN\")\" = false ]"
-commit_policy land_keys '{"t2": ["extra/**"], "land_allow": ["src/**"], "owner_only": ["src/vault/**"], "owner_only_branches": ["role-*"], "first_party_owners": ["corp"]}'
+commit_policy land_keys '{"t2": ["extra/**"], "land_allow": ["src/**"], "owner_only": ["src/vault/**"], "owner_only_branches": ["role-*"], "first_party_owners": ["corp"], "approvers": ["ori-bot[bot]"]}'
 LK=$(load land_keys)
 check "policy: the land keys load without an error" "[ -n \"\$LK\" ] && tier_is T2 extra/a.ts \"\$LK\""
-check "policy: the merged policy drops the land keys" "printf '%s' \"\$LK\" | jq -e 'has(\"land_allow\") or has(\"owner_only\") or has(\"owner_only_branches\") or has(\"first_party_owners\")' >/dev/null; [ \$? = 1 ]"
-for k in land_allow owner_only owner_only_branches first_party_owners; do
+check "policy: the merged policy drops the land keys" "printf '%s' \"\$LK\" | jq -e 'has(\"land_allow\") or has(\"owner_only\") or has(\"owner_only_branches\") or has(\"first_party_owners\") or has(\"approvers\")' >/dev/null; [ \$? = 1 ]"
+for k in land_allow owner_only owner_only_branches first_party_owners approvers; do
   commit_policy "bad_$k" "{\"$k\": \"x\"}"
   commit_policy "bad_${k}_num" "{\"$k\": [1]}"
   check "invalid policy fails closed: $k as a string" "! load bad_$k >/dev/null 2>&1"
