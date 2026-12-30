@@ -150,24 +150,24 @@ echo "-- the tests run in parts"
 ok "a full plan has a matrix row for every OS the required checks name" test "$(awk '{ print $1 }' <<< "$ROWS" | sort -u | tr '\n' ' ')" = "macos-latest ubuntu-latest "
 ok "ubuntu-latest rows are parts 1 to n of the same n" rows_complete ubuntu-latest
 ok "macos-latest rows are parts 1 to n of the same n" rows_complete macos-latest
-ok "ubuntu-latest runs in 4 parts" test "$(parts_of ubuntu-latest)" = 4
+ok "ubuntu-latest runs in 3 parts when macOS runs in 2" test "$(parts_of ubuntu-latest)" = 3
 ok "macos-latest runs in 2 parts" test "$(parts_of macos-latest)" = 2
 ROWS_SAVED="$ROWS"
 ROWS="$(sed '$d' <<< "$ROWS_SAVED")"
 ok "a missing last row is caught" incomplete macos-latest
 ROWS="$(sed 's/^macos-latest 2 2$/macos-latest 2 3/' <<< "$ROWS_SAVED")"
 ok "a row whose n disagrees is caught" incomplete macos-latest
-ROWS="$(sed 's/^ubuntu-latest 2 4$/ubuntu-latest 1 4/' <<< "$ROWS_SAVED")"
+ROWS="$(sed 's/^ubuntu-latest 2 3$/ubuntu-latest 1 3/' <<< "$ROWS_SAVED")"
 ok "a repeated part is caught" incomplete ubuntu-latest
-ROWS="$(grep -v '^ubuntu-latest 4 4$' <<< "$ROWS_SAVED")"
-ok "a missing ubuntu part 4 is caught" incomplete ubuntu-latest
+ROWS="$(grep -v '^ubuntu-latest 3 3$' <<< "$ROWS_SAVED")"
+ok "a missing ubuntu part 3 is caught" incomplete ubuntu-latest
 ROWS="$ROWS_SAVED"
 ok "no job is named like a required check except the aggregator" test "$(grep -c '^    name: test (' "$WF")" = 1
 ok "the shard job is not named test" lacks '^    name: test' "$(job shard)"
 ok "the shard job name carries the part" has '^    name: shard \(\$\{\{ matrix\.os \}\} \$\{\{ matrix\.part \}\}/\$\{\{ matrix\.parts \}\}\)$' "$(job shard)"
 STATIC="$(job static)"
-ok "a static job checks that the parts cover every suite, for every part count in the matrix" test "$(grep -c 'run-all\.sh --check-parts' <<< "$STATIC")" = 2
-ok "the static job checks the Ubuntu part count" has 'run-all\.sh --check-parts 4$' "$STATIC"
+ok "a static job checks that the parts cover every suite, for every part count in the matrix" test "$(grep -c 'run-all\.sh --check-parts' <<< "$STATIC")" = 3
+ok "the static job checks the Ubuntu part counts" test "$(grep -c '^ *\./tests/run-all\.sh --check-parts [34]$' <<< "$STATIC")" = 2
 ok "the static job checks the macOS part count with the macOS seconds" has 'SUITE_SECONDS=tests/suite-seconds\.txt \./tests/run-all\.sh --check-parts 2$' "$STATIC"
 ok "the static job runs the shell syntax check" has 'bash -n' "$STATIC"
 ok "the static job runs the changelog check" has 'scripts/changelog\.sh check' "$STATIC"

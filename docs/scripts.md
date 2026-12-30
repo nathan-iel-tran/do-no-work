@@ -1230,7 +1230,7 @@ Decides the shard matrix of `ci.yml`, so a pull request holds only the Mac Mini 
 <details>
 <summary>Details and examples</summary>
 
-- `scripts/ci-plan.sh <pull_request|merge_group|push> < changed-paths` prints `matrix=<json>` and `suites=<list>`, the two lines the `plan` job appends to `$GITHUB_OUTPUT`. The four Ubuntu parts are always in the matrix. The reason goes to stderr (`plan: ...`).
+- `scripts/ci-plan.sh <pull_request|merge_group|push> < changed-paths` prints `matrix=<json>` and `suites=<list>`, the two lines the `plan` job appends to `$GITHUB_OUTPUT`. The matrix has three Ubuntu parts beside the two macOS parts (a merge group, a push, or a pull request that goes full) and four Ubuntu parts when macOS gets one part or none. The reason goes to stderr (`plan: ...`).
 - **Pull request**, from the changed paths of the merge commit against its first parent: no macOS entry when every path is prose (`docs/`, `changelog.d/`, `openspec/changes/`, a top-level `*.md`, `LICENSE`); macOS parts 1/2 and 2/2 running everything (`suites=full`) when a path is under `.github/`, is `scripts/ci-*.sh`, `tests/suite-seconds*.txt`, or any `tests/` file that is not a top-level `tests/<name>_test.sh` (the runner, helpers, fixtures), or when [`ci-touched-suites.sh`](#ci-touched-suitessh) prints `full`; otherwise one macOS part `1/1` running the suites it printed.
 - **Merge group and push**: macOS parts 1/2 and 2/2, everything.
 - A `ci-touched-suites.sh` that fails or prints nothing fails the script, so the `plan` job fails, `shard` is skipped and both required checks fail; nothing falls back to another plan. Any other event exits 2.

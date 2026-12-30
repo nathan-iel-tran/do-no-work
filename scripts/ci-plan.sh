@@ -3,7 +3,8 @@ set -euo pipefail
 export LC_ALL=C
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-UBUNTU='{"os":"ubuntu-latest","part":1,"parts":4},{"os":"ubuntu-latest","part":2,"parts":4},{"os":"ubuntu-latest","part":3,"parts":4},{"os":"ubuntu-latest","part":4,"parts":4}'
+UBUNTU_FOUR='{"os":"ubuntu-latest","part":1,"parts":4},{"os":"ubuntu-latest","part":2,"parts":4},{"os":"ubuntu-latest","part":3,"parts":4},{"os":"ubuntu-latest","part":4,"parts":4}'
+UBUNTU_THREE='{"os":"ubuntu-latest","part":1,"parts":3},{"os":"ubuntu-latest","part":2,"parts":3},{"os":"ubuntu-latest","part":3,"parts":3}'
 MACOS_FULL='{"os":"macos-latest","part":1,"parts":2},{"os":"macos-latest","part":2,"parts":2}'
 MACOS_ONE='{"os":"macos-latest","part":1,"parts":1}'
 
@@ -11,8 +12,8 @@ usage() {
   cat <<'USAGE'
 Usage: scripts/ci-plan.sh <pull_request|merge_group|push> < changed-paths
 Prints the shard plan of ci.yml as two lines for $GITHUB_OUTPUT: matrix=<json> and suites=<list>.
-The four Ubuntu parts are always in the matrix. For a pull request the changed paths are read from
-stdin, one per line, from inside a git checkout of the change: no macOS part when every path is prose,
+Three Ubuntu parts run beside the two macOS parts and four otherwise. For a pull request the changed
+paths are read from stdin, one per line, from inside a git checkout of the change: no macOS part when every path is prose,
 two macOS parts running everything when a CI file changed or scripts/ci-touched-suites.sh prints
 "full", otherwise one macOS part running the suites it printed. A merge group or a push gets two
 macOS parts running everything and reads no paths. The reason goes to stderr.
@@ -22,7 +23,8 @@ USAGE
 note() { printf 'plan: %s\n' "$*" >&2; }
 
 emit() {
-  local rows="$UBUNTU"
+  local rows="$UBUNTU_FOUR"
+  if [ "$1" = "$MACOS_FULL" ]; then rows="$UBUNTU_THREE"; fi
   if [ -n "$1" ]; then rows="$rows,$1"; fi
   printf 'matrix={"include":[%s]}\n' "$rows"
   printf 'suites=%s\n' "$2"
