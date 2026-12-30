@@ -344,6 +344,25 @@ Test: `tests/pr_proof_test.sh`.
 
 </details>
 
+### `pr-push`
+
+Reruns `pr-proof` on the local head, rewrites the PR body's `## Proof` block in place and pushes, so the body CI's review reads when the push event fires names the head being pushed.
+
+| When it runs | By hand or by the `implementer` agent, for every push after the first |
+|---|---|
+| **Disable** | Stop calling it; `git push` and a hand-made body refresh still work |
+| **Source** | [`bin/pr-push`](../bin/pr-push) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `pr-push -C <worktree> -R <owner/repo> -- ./tests/run-all.sh` runs the command through `pr-proof --sha <local head>` with `GOFLAGS` extended by `-count=1` (so Go output is never `(cached)`), replaces everything from the `## Proof` heading to its closing `</details>` with the new block, keeps the text after it (the declared-untested list) and every other section, then pushes exactly the stamped commit with `git push -u origin <head>:refs/heads/<branch>`. `--pr N` picks the PR; the default is the one for the current branch.
+- Refuses with a non-zero exit, before any edit or push, when the tree is dirty, the proof run fails or counts nothing, or the body has no `## Proof` section with a closing `</details>`. If `git push` fails after the body edit, it says so.
+
+Test: `tests/pr_push_test.sh`.
+
+</details>
+
 ### `token-ledger`
 
 Reads local Claude Code transcripts and prints what they cost: $ per role and model, cache hit rate, the cost of cache rebuilt after it expired (by role), and $ per merged PR. It is the before and after measure for a token-saving change.

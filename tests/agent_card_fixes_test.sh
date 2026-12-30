@@ -66,7 +66,7 @@ NOFOURTH='start no fourth round, do not push that head.*Blocked: review cap.*eac
 SAMECLASS='same class of finding in two rounds.*approach is wrong.*in .Blocked.'
 PROSE='delta after a pass that changes only files under .changelog\.d/.,? which takes no new round.*push it and name it under .Open.'
 NOTEXEMPT='Agent cards, skills, hooks, scripts, tests and OpenSpec text are behaviour and are never exempt'
-REFRESH='regenerate Proof with .pr-proof -C <worktree> -- <test command>. on the local head about to be pushed.*gh pr edit <PR> -R <owner/repo> --body-file <file>.*then push'
+REFRESH='Every push after the first, with no condition, is .pr-push -C <worktree> -R <owner/repo> -- <test command>.: it reruns .pr-proof. on the local head, rewrites the body.s .## Proof. block and then pushes'
 
 check "implementer: the cap is three BLOCK verdicts per PR, any findings, before and after the push" says_re implementer "$CAP"
 check "implementer: at the cap no fourth round, no push, hands back Blocked: review cap with the open findings" says_re implementer "$NOFOURTH"
@@ -74,7 +74,7 @@ check "implementer: the same class of finding twice means the approach is wrong"
 check "implementer: a changelog.d delta takes no new round and is named under Open" says_re implementer "$PROSE"
 check "implementer: the later-push pass exempts changelog.d deltas" says_re implementer 'Every head you push after that carries a pass too, except a delta after a pass that changes only files under'
 check "implementer: the early hand-back list names the review cap and keeps the old sentence" says_re implementer 'only when blocked on the owner.*hard rule.*three rounds.*three BLOCKs on the same finding, or three red runs of one check.*review cap'
-check "implementer: the PR body is refreshed with pr-proof then gh pr edit then push" says_re implementer "$REFRESH"
+check "implementer: every later push goes through pr-push with no condition" says_re implementer "$REFRESH"
 check "implementer: the refresh is because CI reads the body when the push event fires" says_re implementer 'CI.s review reads the body as it stands when the push event fires'
 check "implementer: the changelog.d exemption sits after the push gate, not in the BLOCK loop" not says_re implementer 'never another round\. Three.*review cap.*takes no new round.*5\. Then push'
 check "implementer: the stop condition allows a later changelog.d head named under Open" says_re implementer 'green on the head the reviewer passed, or on a later head that changes only files under .changelog\.d/. and is named under .Open.'
@@ -87,7 +87,7 @@ check "mutation: exempting a delta with no pass is caught" caught 's/a delta aft
 check "mutation: three BLOCK verdicts changed to five is caught" caught 's/Three `VERDICT: BLOCK` verdicts/Five `VERDICT: BLOCK` verdicts/' "$CAP"
 check "mutation: dropping Blocked: review cap is caught" caught 's/Blocked: review cap/Blocked: stuck/' "$NOFOURTH"
 check "mutation: deleting the same-class sentence is caught" caught 's/approach is wrong/approach is fine/' "$SAMECLASS"
-check "mutation: deleting the body refresh is caught" caught 's/gh pr edit/gh pr view/' "$REFRESH"
+check "mutation: making pr-push conditional is caught" caught 's/with no condition/when the counts changed/' "$REFRESH"
 check "mutation: an exempt delta taking a round is caught" caught 's/takes no new round/takes a new round/' "$PROSE"
 NEEDSCAP='cap counts the parent.s .VERDICT: BLOCK. findings the same way.*hand back .needs review. with .Blocked: review cap. and each open finding, and do not push'
 check "implementer: the cap holds on the needs review path" says_re implementer "$NEEDSCAP"

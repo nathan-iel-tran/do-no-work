@@ -1,0 +1,104 @@
+#!/bin/bash
+set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+Usage: pr-push [-C DIR] [-R OWNER/REPO] [--pr N] -- CMD [ARG...]
+Runs CMD in DIR through pr-proof with the local HEAD stamped (GOFLAGS gets -count=1, so Go tests never print
+"(cached)"), rewrites the PR body's `## Proof` block in place with `gh pr edit --body-file`, then runs
+`git push -u origin <head>:refs/heads/<branch>`. Text after the Proof block's closing </details> and every other section are kept.
+Refuses, non-zero and before any edit or push, when the tree is dirty, the proof run fails, or the body has no
+`## Proof` section with a <details> block. Without --pr, the PR is the one for the current branch (gh needs a positional argument with -R).
+USAGE
+}
+
+die() {
+  echo "pr-push: $*" >&2
+  exit 1
+}
+
+DIR=.
+REPO=""
+PR=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h | --help) usage; exit 0 ;;
+    -C) [ $# -ge 2 ] || die "-C needs a directory"; DIR="$2"; shift 2 ;;
+    -R) [ $# -ge 2 ] || die "-R needs OWNER/REPO"; REPO="$2"; shift 2 ;;
+    --pr) [ $# -ge 2 ] || die "--pr needs a number"; PR="$2"; shift 2 ;;
+    --) shift; break ;;
+    *) die "unknown option: $1" ;;
+  esac
+done
+[ $# -gt 0 ] || die "give the proof command after --"
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROOF="${PR_PROOF:-$HERE/pr-proof}"
+
+[ -z "$(git -C "$DIR" status --porcelain)" ] || die "the tree is dirty; commit or remove changes first"
+SHA="$(git -C "$DIR" rev-parse --short=12 HEAD)"
+FULL="$(git -C "$DIR" rev-parse HEAD)"
+BRANCH="$(git -C "$DIR" symbolic-ref --short HEAD)" || die "HEAD is detached; check out the PR branch"
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+GH_ARGS=()
+if [ -n "$REPO" ]; then GH_ARGS+=(-R "$REPO"); fi
+TARGET=("${PR:-$BRANCH}")
+
+PROOF_RC=0
+GOFLAGS="${GOFLAGS:+$GOFLAGS }-count=1" "$PROOF" -C "$DIR" --sha "$SHA" -- "$@" >"$WORK/proof" 2>"$WORK/proof.err" || PROOF_RC=$?
+if [ "$PROOF_RC" -ne 0 ]; then
+  cat "$WORK/proof.err" >&2
+  tail -n 40 "$WORK/proof" >&2
+  die "the proof run failed (exit $PROOF_RC); nothing edited or pushed"
+fi
+
+(cd "$DIR" && gh pr view "${TARGET[@]}" ${GH_ARGS[@]+"${GH_ARGS[@]}"} --json body --jq .body) >"$WORK/body" || die "cannot read the PR body"
+
+AWK_RC=0
+LC_ALL=C awk -v proof="$WORK/proof" '
+function fence_toggle(line,    s) {
+  if (line !~ /^`+/) return
+  s = line
+  match(s, /^`+/)
+  if (RLENGTH < 3) return
+  if (!infence) { infence = 1; flen = RLENGTH; return }
+  if (line ~ /^`+[ \t]*$/ && RLENGTH >= flen) infence = 0
+}
+{
+  line = $0
+  if (state == 1) {
+    wasfence = infence
+    fence_toggle(line)
+    if (!wasfence && !infence && line ~ /^## /) { missing = 1; exit }
+    if (!wasfence && line ~ /^<\/details>[ \t]*$/) {
+      while ((getline p < proof) > 0) print p
+      close(proof)
+      state = 2
+    }
+    next
+  }
+  if (state == 0) {
+    wasfence = infence
+    fence_toggle(line)
+    if (!wasfence && line ~ /^## Proof[ \t]*$/) { print line; print ""; state = 1; next }
+  }
+  print line
+}
+END {
+  if (missing || state == 1) exit 4
+  if (state == 0) exit 3
+}' "$WORK/body" >"$WORK/new" || AWK_RC=$?
+case "$AWK_RC" in
+  0) ;;
+  3) die "the PR body has no ## Proof section; nothing edited or pushed" ;;
+  4) die "the ## Proof section has no closing </details> to replace; nothing edited or pushed" ;;
+  *) die "could not rewrite the PR body (awk exit $AWK_RC)" ;;
+esac
+
+(cd "$DIR" && gh pr edit "${TARGET[@]}" ${GH_ARGS[@]+"${GH_ARGS[@]}"} --body-file "$WORK/new") || die "gh pr edit failed; nothing pushed"
+
+git -C "$DIR" push -u origin "$FULL:refs/heads/$BRANCH" || die "git push failed; the PR body already names head $SHA"
+echo "pr-push: pushed $SHA with the Proof block restamped"
