@@ -145,6 +145,30 @@ Researches a port, rewrite, migration or new feature in any project and ends in 
 
 </details>
 
+### `floor`
+
+Cost analysis that cuts a lane until every cost has a floor reason: time, big-O, CPU, memory, disk, network, tokens and money.
+
+| When it runs | `/floor <lane> [--runs N] [--max-fixes N] [--measure-only]`, "why is this slow", "floor ledger", "cut CI time", "resource use", "complexity of" |
+|---|---|
+| **Disable** | Delete the skill folder |
+| **Source** | [`claude/skills/floor/SKILL.md`](../claude/skills/floor/SKILL.md) |
+
+<details>
+<summary>Details and examples</summary>
+
+1. Picks one lane: a CI workflow, test suite, endpoint, function or agent loop.
+2. Measures it over 3 or more runs; never estimates what it can measure.
+3. Writes a ledger, `| Cost | Now | Floor | Floor reason | Gap |`. A row with no floor reason is a target.
+4. Ranks fixes by gap times frequency over risk, at most 5 per run.
+5. Hands each fix to a sonnet [`implementer`](#implementer), one PR each. The skill never edits code.
+6. Reports `| What | Before | After | Change | Runs |`.
+
+- Runs as or under the [`investigator`](#investigator) agent.
+- `/floor ci.yml --measure-only` stops after the ranked ledger.
+
+</details>
+
 ### `tighten`
 
 Cleanup that fixes what it reviews, for a PR or a single file.
