@@ -2,7 +2,7 @@
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-BIN="$REPO/bin/review-pin-bump"
+BIN="${REVIEW_PIN_BUMP_BIN:-$REPO/bin/review-pin-bump}"
 fail=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
@@ -53,6 +53,16 @@ case "$*" in
     r=$(repo_of "$*"); f="$FX/$(key "$r").yml"
     case "$*" in *vnd.github.raw*) ;; *) echo '{"content":""}'; exit 0 ;; esac
     [ -z "${FAKE_WARN:-}" ] || echo "gh: warning: upgrade available" >&2
+    if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
+  *"contents/changelog.d/"*"--jq .sha"*) echo fragblob ;;
+  *"contents/changelog.d/"*)
+    r=$(repo_of "$*"); n=$(sed -n 's#.*contents/changelog.d/\([^?]*\)?.*#\1#p' <<<"$*" | head -1); f="$FX/$(key "$r").fragbody.$n"
+    if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
+  *"contents/changelog.d?ref=NO-TICKET"*)
+    r=$(repo_of "$*"); f="$FX/$(key "$r").fragbranch"
+    if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
+  *"contents/changelog.d?ref="*)
+    r=$(repo_of "$*"); f="$FX/$(key "$r").frags"
     if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
   *"repos/o/gone "*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   *"default_branch"*) echo "main ${FAKE_ARCHIVED:-false}" ;;
@@ -359,6 +369,80 @@ caller nathan-iel-tran "$OLD" "" > "$TMP/fx/o_a.yml"
 cl_fixture > "$TMP/fx/o_a.cl"
 run --dry-run --repos o/a
 check "dry run plans the CHANGELOG write and makes no mutating call" "grep -q 'dry  write CHANGELOG.md on NO-TICKET-review-pin-ccccccc' '$TMP/out' && [ \$(mutations) = 0 ] && [ ! -s '$GH_INPUT' ]"
+
+FRAGLINE='`claude-review` caller pinned to do-no-work ccccccc.'
+frag_put_content() { { grep -- '-X PUT' "$GH_LOG" | grep 'contents/changelog.d/' | grep -o 'content=[^ ]*' | head -1 | cut -d= -f2- | base64 -d; } || true; }
+cl_writes() { grep -- '-X ' "$GH_LOG" | grep -c 'contents/CHANGELOG.md' || true; }
+frag_repo() {
+  caller nathan-iel-tran "$OLD" "" > "$TMP/fx/o_a.yml"
+  printf '# Changelog\n\n## [Unreleased]\n\n- chore-6: older.\n' > "$TMP/fx/o_a.cl"
+  printf 'README.md\nchore-7.md\nfeat-3.md\n' > "$TMP/fx/o_a.frags"
+}
+
+echo "-- changelog.d: fragment instead of CHANGELOG.md"
+reset
+frag_repo
+run --repos o/a
+printf '%s\n' "$FRAGLINE" > "$TMP/want.frag"
+frag_put_content > "$TMP/got.frag"
+check "exit 0" "[ $RC = 0 ]"
+check "fragment chore-8 holds the one entry line, no ID" "grep -q -- '-X PUT repos/o/a/contents/changelog.d/chore-8.md' '$GH_LOG' && cmp -s '$TMP/want.frag' '$TMP/got.frag'"
+check "CHANGELOG.md is never written" "[ \$(cl_writes) = 0 ] && [ ! -s '$GH_INPUT' ]"
+check "fragment PUT targets the pin branch with the chore title" "grep -- 'changelog.d/chore-8.md' '$GH_LOG' | grep -q -- '-f branch=NO-TICKET-review-pin-ccccccc' && grep -- 'changelog.d/chore-8.md' '$GH_LOG' | grep -q -- '-f message=\\[chore-8\\] ci: bump claude-review to do-no-work ccccccc'"
+check "PR title is [chore-8]" "grep 'pr create' '$GH_LOG' | grep -q -- '--title \\[chore-8\\] ci: bump claude-review to do-no-work ccccccc'"
+check "Why starts with chore-8 and the checklist names the fragment" "sed -n '/^## Why/{n;p;}' '$GH_PRBODY' | grep -qx chore-8 && grep -q 'changelog.d/chore-8.md changed' '$GH_PRBODY' && ! grep -q 'CHANGELOG.md' '$GH_PRBODY'"
+check "caller first, fragment second" "[ \"\$(grep -- '-X PUT' '$GH_LOG' | sed -n 1p | grep -c review.yml)\" = 1 ] && [ \"\$(grep -- '-X PUT' '$GH_LOG' | sed -n 2p | grep -c changelog.d/chore-8.md)\" = 1 ]"
+check "the caller is still bumped" "[ \"\$(put_content | grep -c $NEW)\" = 2 ]"
+
+echo "-- changelog.d: ID taken by another open PR's fragment"
+reset
+frag_repo
+printf '[{"url":"https://github.com/o/a/pull/5","headRefName":"chore-8-other","files":[{"path":"changelog.d/chore-8.md"},{"path":"bin/x"}]},{"url":"https://github.com/o/a/pull/6","headRefName":"feat-2","files":[{"path":"changelog.d/feat-40.md"}]}]' > "$TMP/fx/prs.json"
+run --repos o/a
+check "chore-9 when an open PR adds chore-8" "grep -q -- '-X PUT repos/o/a/contents/changelog.d/chore-9.md' '$GH_LOG' && ! grep -q 'changelog.d/chore-8.md' '$GH_LOG' && grep 'pr create' '$GH_LOG' | grep -q -- '--title \\[chore-9\\]'"
+check "PR list asks for the files" "grep 'pr list' '$GH_LOG' | grep -q 'files'"
+reset
+frag_repo
+printf '# Changelog\n\n## [Unreleased]\n\n- chore-12: older.\n' > "$TMP/fx/o_a.cl"
+run --repos o/a
+check "CHANGELOG.md ID above every fragment still counts" "grep -q -- '-X PUT repos/o/a/contents/changelog.d/chore-13.md' '$GH_LOG'"
+reset
+caller nathan-iel-tran "$OLD" "" > "$TMP/fx/o_a.yml"
+printf 'README.md\nchore-7.md\n' > "$TMP/fx/o_a.frags"
+run --repos o/a
+check "no CHANGELOG.md at all: numbered from the fragments, exit 0" "[ $RC = 0 ] && grep -q -- '-X PUT repos/o/a/contents/changelog.d/chore-8.md' '$GH_LOG'"
+
+echo "-- changelog.d: refresh keeps fragment and number"
+reset
+frag_repo
+caller nathan-iel-tran "$FAR" "" > "$TMP/fx/o_a.branch"
+printf 'README.md\nchore-7.md\nchore-8.md\nfeat-3.md\n' > "$TMP/fx/o_a.fragbranch"
+printf '%s\n' "$FRAGLINE" > "$TMP/fx/o_a.fragbody.chore-8.md"
+printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[{"path":".github/workflows/review.yml"},{"path":"changelog.d/chore-8.md"}]}]' > "$TMP/fx/prs.json"
+run --repos o/a
+check "stale caller refreshed, no second fragment, no CHANGELOG write" "grep -q 'pr-updated' '$TMP/out' && ! grep -q -- '-X PUT repos/o/a/contents/changelog.d' '$GH_LOG' && [ \$(cl_writes) = 0 ] && grep -q -- '-X PUT repos/o/a/contents/.github/workflows/review.yml' '$GH_LOG'"
+check "number kept: title and Why stay chore-8, never chore-9" "grep -q 'pr edit https://github.com/o/a/pull/3 -R o/a --title \\[chore-8\\] ci: bump' '$GH_LOG' && sed -n '/^## Why/{n;p;}' '$GH_PRBODY' | grep -qx chore-8 && ! grep -q 'chore-9' '$GH_LOG'"
+reset
+frag_repo
+caller nathan-iel-tran "$NEW" "" > "$TMP/fx/o_a.branch"
+printf 'README.md\nchore-7.md\nchore-8.md\nfeat-3.md\n' > "$TMP/fx/o_a.fragbranch"
+printf '%s\n' "$FRAGLINE" > "$TMP/fx/o_a.fragbody.chore-8.md"
+printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[{"path":"changelog.d/chore-8.md"}]}]' > "$TMP/fx/prs.json"
+run --repos o/a
+check "branch already complete: pr-open and no mutation" "grep -qE 'pr-open[ ,]' '$TMP/out' && [ \$(mutations) = 0 ]"
+reset
+frag_repo
+caller nathan-iel-tran "$FAR" "" > "$TMP/fx/o_a.branch"
+printf 'README.md\nchore-7.md\nfeat-3.md\n' > "$TMP/fx/o_a.fragbranch"
+printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[{"path":".github/workflows/review.yml"}]}]' > "$TMP/fx/prs.json"
+run --repos o/a
+check "branch without its fragment gets one" "grep -q -- '-X PUT repos/o/a/contents/changelog.d/chore-8.md' '$GH_LOG' && grep -q pr-updated '$TMP/out'"
+
+echo "-- changelog.d: dry run"
+reset
+frag_repo
+run --dry-run --repos o/a
+check "dry run plans the fragment write, makes no mutating call" "grep -q 'dry  write changelog.d/chore-8.md on NO-TICKET-review-pin-ccccccc' '$TMP/out' && [ \$(mutations) = 0 ] && ! grep -q 'dry  write CHANGELOG.md' '$TMP/out'"
 
 echo "-- class guard: contents reads need the raw media type"
 bad_reads() {

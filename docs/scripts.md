@@ -136,11 +136,11 @@ Bumps the `claude-review` pin in each fleet repo's `review.yml` by PR, touching 
 
 - `review-pin-bump [--ref <ref>] [--dry-run] [--repos owner/a,owner/b | owner/repo...]`; no repos reads `FLEET_FILE` or `~/.config/do-no-work/fleet.txt`.
 - Rewrites the SHA on the `uses:` line (dropping any trailing comment; it never writes one), `tools-ref`, and the owner of a renamed repo. Everything else in `review.yml` stays byte-identical.
-- Adds one `chore-N` line to the repo's `CHANGELOG.md` (under `Unreleased`, else the first `## ` heading, else at the end; N is the highest `chore-N` + 1), read raw and written as JSON on stdin. No CHANGELOG: `[NO-TICKET]` and no write. Commit and PR title: `[chore-N] ci: bump claude-review to do-no-work <short>`.
+- Repo with a `changelog.d/` directory on its default branch: adds the fragment `changelog.d/chore-N.md` (one line, no ID) and never writes `CHANGELOG.md`; N is one above the highest `chore-N` in `CHANGELOG.md`, the default branch's fragments and the fragments other open PRs add. Otherwise adds one `chore-N` line to the repo's `CHANGELOG.md` (under `Unreleased`, else the first `## ` heading, else at the end; N is the highest `chore-N` + 1), read raw and written as JSON on stdin; no CHANGELOG: `[NO-TICKET]` and no write. Commit and PR title: `[chore-N] ci: bump claude-review to do-no-work <short>`.
 - PR body passes the fleet `pr-template` check: `## Why` starts with the ID, `## Proof` is the source commit subject plus SHA grep counts in a `<details>` block.
 - Reads file bodies with the raw media type only (the plain contents API returns an empty `content` over 1 MB). Refuses to write on an empty body, a CRLF file, a changed line count, a change outside the pin lines, or when `uses:` and `tools-ref` do not both end up at the target (`lockstep-after`).
 - Fails a repo whose `uses:` and `tools-ref` SHAs differ (`lockstep`); skips repos with no caller, a local `uses: ./`, or that are archived (`skip(archived)`).
-- Opens `NO-TICKET-review-pin-<short>`, refreshes it if open (files, title and body; the CHANGELOG line is added once), reports other open pin PRs as `stale-pr=<url>`. Prints a repo / from / to / result / pr table; exit 1 if any repo failed.
+- Opens `NO-TICKET-review-pin-<short>`, refreshes it if open (files, title and body; the changelog line or fragment is added once and keeps its number), reports other open pin PRs as `stale-pr=<url>`. Prints a repo / from / to / result / pr table; exit 1 if any repo failed.
 - `--dry-run` prints the planned calls and the diff and writes nothing.
 
 Tests: `tests/review_pin_bump_test.sh`.
