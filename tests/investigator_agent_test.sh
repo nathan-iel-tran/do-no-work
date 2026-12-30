@@ -83,6 +83,15 @@ if [ -f "$CARD" ]; then
   check "investigate: an estimate is labelled" section_says "$CARD" Investigate 'estimate is labelled as one'
   check "investigate: ranked by saving" section_says "$CARD" Investigate 'Rank findings by saving'
 
+  check "method: tools are the investigator's choice, nothing installed or signed up without asking" section_says "$CARD" Investigate 'choose the measuring tools that fit the stack.*install nothing and create no accounts without asking the owner'
+  check "method: noise gate of 2% and run-to-run noise, held in a fresh repeat" section_says "$CARD" Investigate 'noise gate.*beats both 2% and the measured run-to-run noise.*fresh repeat'
+  check "method: attempt log keeps reverted and failed attempts in PERF.md" section_says "$CARD" Investigate 'attempt log.*reverted and failed ones included, with its number, in a .PERF\.md. in your scratch directory'
+  check "method: behaviour diff against a copy of the original on random and edge inputs" section_says "$CARD" Investigate 'behaviour diff.*before you accept a builder.s fix.*builder.s worktree.*copy of the original.*random and edge inputs; any difference is a failed fix'
+  check "builders: the brief carries the behaviour diff against the original" section_says "$CARD" 'Hand fixes to builders' 're-measures it and the behaviour diff against the original on random and edge inputs'
+  check "method: the attempt log is a required PERF.md with no hand-back escape" not grep -qiE 'or the findings hand-back' "$CARD"
+  check "collect: the fallback brief carries the behaviour diff" section_says "$CARD" Collect 'ready brief \(worktree, branch, ID, acceptance with the before number, re-measure command and behaviour diff, files\)'
+  check "method: two strikes on a hotspot, move on and log why" section_says "$CARD" Investigate 'two strikes.*two failed attempts on one hotspot.*move to the next.*log why'
+  check "method: no profiler, benchmark tool or service is named" not grep -qiE 'codspeed|pprof|cprofile|py-spy|perf record|flamegraph|hyperfine|criterion|valgrind|benchstat' "$CARD"
   check "builders: one fix per builder" section_says "$CARD" 'Hand fixes to builders' 'One fix per builder'
   check "builders: foreground implementer spawn with no model" section_says "$CARD" 'Hand fixes to builders' 'subagent_type: implementer.*no .model.*run_in_background: false'
   check "builders: every builder of a batch in one message" section_says "$CARD" 'Hand fixes to builders' 'every builder of a batch in one message.*at the same time'
@@ -98,7 +107,7 @@ if [ -f "$CARD" ]; then
   check "builders: the brief names files it may touch and files held by others" section_says "$CARD" 'Hand fixes to builders' 'files it may touch.*files held by others.*other agents run in parallel'
   check "builders: the brief does not restate the implementer card, the card wins" section_says "$CARD" 'Hand fixes to builders' "not restate the implementer card.s rules.*the card wins"
 
-  check "collect: needs review gets a reviewer run by the investigator" section_says "$CARD" Collect 'needs review. gets a .reviewer. run by you on its diff file'
+  check "collect: needs review gets a reviewer run by the investigator" section_says "$CARD" Collect 'needs review. gets the behaviour diff from you first, then a .reviewer. run by you on its diff file'
   check "collect: never fixes a builder's PR, reports red as it stands" section_says "$CARD" Collect 'not fix a builder.s PR yourself.*red or blocked PR is reported as it stands'
   check "collect: a PASS or findings go to a fresh foreground implementer on the same worktree" section_says "$CARD" Collect 'cannot message a finished builder.*PASS.*spawn a fresh foreground .implementer. on the same worktree.*reviewer.s agent ID.*findings verbatim'
   check "collect: a second needs review gets another reviewer and builder up to 3 rounds" section_says "$CARD" Collect 'hands back .needs review. again gets another reviewer and another fresh builder, up to 3 review rounds per PR'
