@@ -1135,7 +1135,8 @@ skill_says "skill: the merge verdict is a fresh full-diff review of the final he
 skill_says "skill: a first review still gets a fresh reviewer" 'Spawn one fresh .reviewer. agent, never one that reviewed an earlier round'
 skill_says "skill: every later review gets earlier findings, Notes and the declared Open list" "Every later review of the PR gets all earlier verdicts' findings and Notes and the PR's declared Open list"
 skill_says "skill: the final-head reviewer gets the prior grades as read-only inputs and stays full scope" 'prior grades as read-only inputs, not Re-review inputs'
-skill_says "skill: the reviewer may not re-raise a low or Open item unless its code changed" 'may not raise an item graded low or declared in Open unless the code under it changed since that grade'
+skill_says "skill: the reviewer may not re-raise a low item unless its code changed" 'may not raise an item an earlier review graded low unless the code under it changed since that grade'
+skill_says "skill: the Open list never excuses untested new or changed code" 'Open list never excuses untested new or changed code'
 skill_says "skill: the reviewer prompt asks for the three closing lines" 'three lines `Review scope: full`.*`Reviewed head: <full sha>`.*`VERDICT: PASS` or `VERDICT: BLOCK`'
 skill_says "skill: land.sh refuses a verdict that is not a full review" 'land.sh. checks the head and the scope'
 
