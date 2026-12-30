@@ -210,6 +210,13 @@ routing_only() {
       and all($m[]; . == "Process completed with exit code 1." or test("^not auto-approved, labelled needs-human: (" + $codes + ")(, (" + $codes + "))*$"))' <<<"$ann" >/dev/null
 }
 
+only_review_check_not_green() {
+  jq -e '[.statusCheckRollup[]?
+      | select(((.status // "COMPLETED") | ascii_upcase) != "COMPLETED" or ((.conclusion // .state // "") | ascii_upcase | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not))
+      | (.name // .context)] as $bad
+    | ($bad | length) > 0 and all($bad[]; . == "claude-review / review")' <<<"$1" >/dev/null
+}
+
 check_reasons() {
   local line text job rows
   rows=$(check_rows "$1") || return 1
@@ -448,14 +455,13 @@ hold	$listed files listed of $expected changed, so owner-only paths cannot be ru
   reasons=""
   [ "$state" = OPEN ] || reasons="PR is $state"
   [ "$draft" = false ] || reasons="$reasons${reasons:+; }PR is a draft"
-  local c covered=0 rows
+  local c covered=0
   { [ "$vok" = 1 ] || [ -n "$pass" ]; } && covered=1
   c=$(check_reasons "$view" "$covered") || die "cannot parse the checks of $REPO#$PR"
-  rows=$(check_rows "$view") || die "cannot parse the checks of $REPO#$PR"
   c=$(join_lines "$c")
   case "$ms" in
     CLEAN | HAS_HOOKS | BEHIND) ;;
-    UNSTABLE) { [ -n "$rows" ] && [ -z "$c" ]; } || reasons="$reasons${reasons:+; }merge state is $ms" ;;
+    UNSTABLE) { [ -z "$c" ] && only_review_check_not_green "$view"; } || reasons="$reasons${reasons:+; }merge state is $ms" ;;
     UNKNOWN) reasons="$reasons${reasons:+; }GitHub has not computed the merge state yet: run the check again" ;;
     *) reasons="$reasons${reasons:+; }merge state is $ms" ;;
   esac

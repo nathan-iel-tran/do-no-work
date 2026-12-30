@@ -1088,7 +1088,7 @@ run check o/r 7 --verdict "$tmp/verdict.md"
 code "unreadable annotations: refused" 1
 has "unreadable annotations stay red" "red: claude-review / review (failure)"
 
-routing_pr
+reset
 view '["REVIEWED"]' "[$(row test CI SUCCESS 50),$(row 'claude-review / review' claude-review FAILURE 300)]" UNSTABLE
 ann 9 '["not auto-approved, labelled needs-human: t2","Process completed with exit code 1."]'
 verdict "$SHA" PASS
@@ -1119,6 +1119,12 @@ view '["REVIEWED"]' "[$(row test CI SUCCESS 50),$(row 'claude-review / review' c
 run check o/r 7 --verdict "$tmp/verdict.md"
 code "UNSTABLE routing red beside a pending check: refused" 1
 has "UNSTABLE beside a pending check names the state" "merge state is UNSTABLE"
+for hidden in "$(row deploy-gate CI CANCELLED 100),$(row deploy-gate CI SUCCESS 101)" "$(row deploy-gate CI CANCELLED 100),$(row test CI SUCCESS 101)" "$(row deploy-gate CI FAILURE 100),$(row deploy-gate CI SUCCESS 101)"; do
+  view '["REVIEWED"]' "[$hidden,$(row 'claude-review / review' claude-review FAILURE 300)]" UNSTABLE
+  run check o/r 7 --verdict "$tmp/verdict.md"
+  code "UNSTABLE with a superseded red beside the routing red: refused" 1
+  has "UNSTABLE with a superseded red names the state" "merge state is UNSTABLE"
+done
 view '["REVIEWED"]' "$GREEN" UNSTABLE
 run check o/r 7 --verdict "$tmp/verdict.md"
 code "UNSTABLE with every check green: refused" 1
