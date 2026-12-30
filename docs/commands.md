@@ -20,7 +20,7 @@ Syncs logs, plans and handoff notes at the end of a session, then pushes persona
 
 - Updates the daily log, notes, todo, `PLAN.md` current state, CHANGELOG, repo CLAUDE.md and memory.
 - Writes a gitignored per-worktree `.claude/HANDOFF.md`: 25 lines, with the HEAD sha.
-- Commits and pushes personal-kb. Assumes `~/Github/personal-kb`.
+- Commits and pushes personal-kb, then runs `/prune`. Assumes `~/Github/personal-kb`.
 - `/log` after merging a PR adds the PR to today's daily-log and moves the todo to completed.
 - The repo template says PRs add a `changelog.d/` fragment instead of editing `CHANGELOG.md`. Adjust step 6 if you use fragments.
 
@@ -30,7 +30,7 @@ Syncs logs, plans and handoff notes at the end of a session, then pushes persona
 
 Shrinks the context loaded at startup.
 
-| When it runs | You type `/prune` every few sessions |
+| When it runs | The end of every `/log`, or type `/prune` |
 |---|---|
 | **Disable** | Delete the file |
 | **Source** | [`claude/commands/prune.md`](../claude/commands/prune.md) |
@@ -42,7 +42,9 @@ Shrinks the context loaded at startup.
 - Completed todos move to an archive.
 - One-line notes per project.
 - Done phases leave `PLAN.md`; stale references leave CLAUDE.md.
-- It commits and pushes. Edit the rules in the file.
+- Sweeps dead worktrees in every `~/Github` repo with `safe-worktree-remove --sweep`: only merged-PR worktrees go, the rest are kept with a reason.
+- It commits personal-kb straight to main. Another repo gets a `<repo>-prune-<stamp>` worktree, a branch and a PR only when it has something to prune; a worktree that ends up with no change is removed with `safe-worktree-remove <worktree> --branch`. Edit the rules in the file.
+- To run without permission prompts, allow `safe-worktree-remove` in your own `settings.json`; `claude/settings.example.json` does not.
 
 </details>
 
