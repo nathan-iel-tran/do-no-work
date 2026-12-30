@@ -44,6 +44,9 @@ FRAG_HAVE=0
 FRAG_PATH=""
 FRAG_BASE_NAMES=""
 FRAG_CL=""
+FRAG_HAS_CL=0
+FRAG_RESTORE=0
+FRAG_RESTORE_BLOB=""
 DIR_NAMES=""
 OTHER_IDS=""
 ROWS=()
@@ -329,7 +332,12 @@ put_fragment() {
 }
 
 sync_fragment() {
-  [ "$FRAG" = 1 ] && [ "$FRAG_HAVE" = 0 ] || return 0
+  [ "$FRAG" = 1 ] || return 0
+  if [ "$FRAG_RESTORE" = 1 ]; then
+    put_changelog "$1" "$2" "$FRAG_RESTORE_BLOB" || return 1
+    BRANCH_CHANGED=1
+  fi
+  [ "$FRAG_HAVE" = 0 ] || return 0
   put_fragment "$1" "$2" || return 1
   BRANCH_CHANGED=1
 }
@@ -468,36 +476,53 @@ list_dir() {
 
 prepare_fragments() {
   local repo="$1" rc=0
-  FRAG=1 FRAG_BASE_NAMES="$DIR_NAMES" FRAG_CL="" CL_TARGET=""
+  FRAG=1 FRAG_BASE_NAMES="$DIR_NAMES" FRAG_CL="" FRAG_HAS_CL=0 CL_TARGET=""
   read_file "$repo" "$CL_FILE" "$BASE" || rc=$?
   case "$rc" in
-    0) FRAG_CL="$FBODY" ;;
+    0) FRAG_CL="$FBODY" FRAG_HAS_CL=1 ;;
     2) ;;
     *) fail_row "$repo" "read-changelog" "${OLD_USES_SHA:0:7}"; return 1 ;;
   esac
 }
 
 own_fragment() {
-  local repo="$1" br="$2" f want
+  local repo="$1" br="$2" f want rc
   want="$(cl_text)"$'\n'
   list_dir "$repo" changelog.d "$br" || return 1
   for f in $DIR_NAMES; do
     [[ "$f" =~ ^chore-[0-9]+\.md$ ]] || continue
     grep -qxF -- "$f" <<<"$FRAG_BASE_NAMES" && continue
-    read_file "$repo" "changelog.d/$f" "$br" || continue
-    [ "$FBODY" = "$want" ] || continue
+    rc=0
+    read_file "$repo" "changelog.d/$f" "$br" || rc=$?
+    [ "$rc" != 1 ] || return 1
+    [ "$rc" = 0 ] && [ "$FBODY" = "$want" ] || continue
     CL_N=${f#chore-}
     CL_N=${CL_N%.md}
+    FRAG_HAVE=1
     return 0
   done
   return 0
 }
 
+branch_changelog() {
+  local repo="$1" br="$2" rc=0
+  [ "$FRAG_HAS_CL" = 1 ] || return 0
+  read_file "$repo" "$CL_FILE" "$br" || rc=$?
+  [ "$rc" != 1 ] || return 1
+  [ "$rc" = 0 ] || return 0
+  [ "$FBODY" != "$FRAG_CL" ] || return 0
+  FRAG_RESTORE=1 FRAG_RESTORE_BLOB="$FBLOB"
+  [ -n "$CL_N" ] || CL_N=$(cl_existing_n "$FBODY")
+}
+
 frag_build() {
   local repo="$1" br="$2"
-  CL_N="" FRAG_HAVE=0
-  if branch_exists "$repo" "$br"; then own_fragment "$repo" "$br" || return 1; fi
-  if [ -n "$CL_N" ]; then FRAG_HAVE=1; else CL_N=$(cl_next_n "$FRAG_BASE_NAMES $FRAG_CL $OTHER_IDS"); fi
+  CL_N="" FRAG_HAVE=0 FRAG_RESTORE=0 FRAG_RESTORE_BLOB="" NEWCL="$FRAG_CL"
+  if branch_exists "$repo" "$br"; then
+    own_fragment "$repo" "$br" || return 1
+    branch_changelog "$repo" "$br" || return 1
+  fi
+  [ -n "$CL_N" ] || CL_N=$(cl_next_n "$FRAG_BASE_NAMES $FRAG_CL $OTHER_IDS")
   FRAG_PATH="changelog.d/chore-$CL_N.md"
   CL_TARGET="$FRAG_PATH"
 }

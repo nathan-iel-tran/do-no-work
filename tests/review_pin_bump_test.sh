@@ -56,6 +56,7 @@ case "$*" in
     if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
   *"contents/changelog.d/"*"--jq .sha"*) echo fragblob ;;
   *"contents/changelog.d/"*)
+    [ -z "${FAKE_FRAGBODY_FAIL:-}" ] || { echo "gh: HTTP 502" >&2; exit 1; }
     r=$(repo_of "$*"); n=$(sed -n 's#.*contents/changelog.d/\([^?]*\)?.*#\1#p' <<<"$*" | head -1); f="$FX/$(key "$r").fragbody.$n"
     if [ -f "$f" ]; then cat "$f"; else echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi ;;
   *"contents/changelog.d?ref=NO-TICKET"*)
@@ -85,7 +86,7 @@ caller() {
 reset() {
   find "$TMP/fx" -type f -delete
   : > "$GH_LOG"; : > "$GH_PRBODY"; : > "$GH_INPUT"
-  unset FAKE_SHA FAKE_WARN FAKE_LABELS_FAIL FAKE_ARCHIVED FAKE_FRAG_FAIL || true
+  unset FAKE_SHA FAKE_WARN FAKE_LABELS_FAIL FAKE_ARCHIVED FAKE_FRAG_FAIL FAKE_FRAGBODY_FAIL || true
 }
 mutations() { grep -cE -- '-X |^pr create|^pr edit' "$GH_LOG" || true; }
 cl_content() { head -1 "$GH_INPUT" | jq -r .content | base64 -d; }
@@ -438,6 +439,27 @@ printf 'README.md\nchore-7.md\nfeat-3.md\n' > "$TMP/fx/o_a.fragbranch"
 printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[{"path":".github/workflows/review.yml"}]}]' > "$TMP/fx/prs.json"
 run --repos o/a
 check "branch without its fragment gets one" "grep -q -- '-X PUT repos/o/a/contents/changelog.d/chore-8.md' '$GH_LOG' && grep -q pr-updated '$TMP/out'"
+
+echo "-- changelog.d: pin PR opened by the CHANGELOG-editing tool"
+reset
+frag_repo
+caller nathan-iel-tran "$NEW" "" > "$TMP/fx/o_a.branch"
+printf '# Changelog\n\n## [Unreleased]\n\n- chore-9: `claude-review` caller pinned to do-no-work ccccccc.\n- chore-6: older.\n' > "$TMP/fx/o_a.clbranch"
+printf 'README.md\nchore-7.md\nfeat-3.md\n' > "$TMP/fx/o_a.fragbranch"
+printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[{"path":"CHANGELOG.md"}]}]' > "$TMP/fx/prs.json"
+run --repos o/a
+cl_content > "$TMP/got.cl"
+check "branch CHANGELOG.md restored to the base content" "cmp -s '$TMP/fx/o_a.cl' '$TMP/got.cl' && head -1 '$GH_INPUT' | jq -e '.sha == \"clbranchblob\"' >/dev/null"
+check "its number is kept for the fragment and the title" "grep -q -- '-X PUT repos/o/a/contents/changelog.d/chore-9.md' '$GH_LOG' && grep -q 'pr edit https://github.com/o/a/pull/3 -R o/a --title \\[chore-9\\]' '$GH_LOG' && grep -q pr-updated '$TMP/out'"
+
+echo "-- changelog.d: fragment body read failure"
+reset
+frag_repo
+caller nathan-iel-tran "$FAR" "" > "$TMP/fx/o_a.branch"
+printf 'README.md\nchore-7.md\nchore-8.md\n' > "$TMP/fx/o_a.fragbranch"
+printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"NO-TICKET-review-pin-ccccccc","files":[]}]' > "$TMP/fx/prs.json"
+FAKE_FRAGBODY_FAIL=1 run --repos o/a
+check "a failed read of the branch fragment fails the repo, no write" "grep -q 'FAILED(fragment)' '$TMP/out' && [ \$(mutations) = 0 ] && [ $RC = 1 ]"
 
 echo "-- changelog.d: listing failure"
 reset
