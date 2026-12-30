@@ -125,6 +125,12 @@ sid='caf'"$(printf '\303\251')"
 rc="$(LC_ALL=$utf8 run_hook "$(edit_call "$sid" "$repo" "$repo/a.txt")")"
 expect "non-ASCII session id keeps the tr-based file name" "$(cat "$(LC_ALL=$utf8 expected_name "$sid" "$repo")" 2>/dev/null)" "$(expected_content "$repo")"
 
+git init -q "$repo/nested"
+: > "$SPAWN_LOG"
+(cd "$plain" && edit_call p8 "$plain" "$repo/nested//" | env PATH="$tmp/shims:$PATH" bash "$HOOK" --baseline > "$tmp/out" 2> "$tmp/err")
+expect "trailing slashes: a nested repo's parent directory is the outer repo" "$([ -e "$(expected_name p8 "$repo")" ] && echo outer)" outer
+expect "trailing slashes: nothing is recorded for the nested repo" "$(find "$TMPDIR" -name 'claude-stop-gate-p8_.base.*' | wc -l | tr -d ' ')" 1
+
 rc="$(run_hook 'not json')"
 expect "malformed input falls back to the full parse and exits 0" "$rc" 0
 expect "malformed input writes no stdout" "$(cat "$tmp/out")" ""
