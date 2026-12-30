@@ -15,28 +15,42 @@ concurrency:
 
 jobs:
   dedupe:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       actions: read
       contents: read
+      pull-requests: read
     outputs:
-      skip: ${{ steps.dedupe.outputs.skip }}
+      skip: ${{ steps.dedupe.outputs.skip || steps.tree.outputs.skip }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
             scripts/ci-push-dedupe.sh
+            scripts/ci-tree-dedupe.sh
             drive/package-lock.json
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Look for a merge group run that already passed this commit
         id: dedupe
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           DRIVE_LOCK_HASH: ${{ hashFiles('drive/package-lock.json') }}
         run: scripts/ci-push-dedupe.sh --cache-ref "$GITHUB_REF" --cache-key "dnw-drive-Linux-X64-github-hosted-$DRIVE_LOCK_HASH" "$GITHUB_REPOSITORY" "$GITHUB_SHA" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'
+      - name: Look for a pull request run that already passed this tree
+        id: tree
+        if: github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.event.merge_group.head_ref }}
+        run: |
+          pr="${HEAD_REF#refs/heads/}"
+          pr="${pr#gh-readonly-queue/*/pr-}"
+          pr="${pr%%-*}"
+          scripts/ci-tree-dedupe.sh lookup "$GITHUB_REPOSITORY" "$(git rev-parse 'HEAD^{tree}')" ci.yml "$pr" 'test (ubuntu-latest)' 'test (macos-latest)'
 
   static:
     needs: dedupe
@@ -175,7 +189,7 @@ jobs:
   test:
     name: test (${{ matrix.os }})
     needs: [dedupe, static, shard]
-    if: ${{ always() && needs.dedupe.outputs.skip != 'true' }}
+    if: ${{ always() && (needs.dedupe.outputs.skip != 'true' || github.event_name == 'merge_group') }}
     strategy:
       matrix:
         os: [ubuntu-latest, macos-latest]
@@ -185,11 +199,38 @@ jobs:
       - name: Every shard passed
         env:
           SHARDS: ${{ needs.shard.result == 'success' && needs.static.result == 'success' && 'success' || 'failure' }}
+          TREE_SKIP: ${{ github.event_name == 'merge_group' && needs.dedupe.result == 'success' && needs.dedupe.outputs.skip == 'true' && needs.static.result == 'skipped' && needs.shard.result == 'skipped' && 'true' || 'false' }}
         run: |
+          if [ "$TREE_SKIP" = true ]; then
+            echo "::notice::static and the shards were skipped: a pull request run already passed the full suite on this tree"
+            exit 0
+          fi
           if [ "$SHARDS" != success ]; then
             echo "::error::the static or shard jobs did not all succeed; the failing one is named in the check list as static or shard (<os> <part>/<parts>)"
             exit 1
           fi
+      - name: Check out the tested merge commit
+        if: github.event_name == 'pull_request' && matrix.os == 'ubuntu-latest' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Record the tree when the full suite ran on it
+        id: record
+        if: github.event_name == 'pull_request' && matrix.os == 'ubuntu-latest' && github.event.pull_request.head.repo.full_name == github.repository
+        run: scripts/ci-tree-dedupe.sh record
+      - name: Write the tested tree
+        if: steps.record.outputs.record == 'true'
+        env:
+          TREE: ${{ steps.record.outputs.tree }}
+        run: printf '%s\n' "$TREE" > "$RUNNER_TEMP/tested-tree"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.record.outputs.record == 'true'
+        with:
+          name: tested-tree-${{ steps.record.outputs.tree }}
+          path: ${{ runner.temp }}/tested-tree
+          retention-days: 7
+          if-no-files-found: error
 
   public-safety:
     runs-on: ubuntu-latest

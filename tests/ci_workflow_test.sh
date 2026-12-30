@@ -16,6 +16,7 @@ ok() {
 
 has() { grep -qE -- "$1" <<< "$2"; }
 lacks() { ! has "$@"; }
+has_fixed() { grep -qF -- "$1" <<< "$2"; }
 before() { [ -n "$1" ] && [ -n "$2" ] && [ "$1" -lt "$2" ]; }
 
 job() { awk -v head="  $1:" '$0 == head { on = 1; next } on && /^  [a-z][a-z-]*:/ { exit } on' "$WF"; }
@@ -188,7 +189,7 @@ AGG_IF="$(expr_of "$(setting if test)")"
 agg_runs() {
   local outputs="${2:-}"
   [ -n "$outputs" ] || outputs='{}'
-  evaluate "$AGG_IF" "{\"needs\":{\"dedupe\":{\"outputs\":$outputs}},\"__cancelled\":$1}"
+  evaluate "$AGG_IF" "{\"github\":{\"event_name\":\"${3:-push}\"},\"needs\":{\"dedupe\":{\"outputs\":$outputs}},\"__cancelled\":$1}"
 }
 ok "the required checks come from one job named test (<os>) over exactly the two OSes" test "$(sed -n 's/^        os: \[\(.*\)\]$/\1/p' <<< "$AGG")" = "ubuntu-latest, macos-latest"
 ok "test (<os>) needs the dedupe, static and shard jobs" has '^    needs: \[dedupe, static, shard\]$' "$AGG"
@@ -228,25 +229,26 @@ test_runs() {
 ok "ci.yml has a dedupe job" test -n "$DEDUPE"
 ok "dedupe runs on a push" test "$(dedupe_runs push)" = True
 ok "dedupe does not run on a pull request" test "$(dedupe_runs pull_request)" = False
-ok "dedupe does not run on a merge group" test "$(dedupe_runs merge_group)" = False
+ok "dedupe runs on a merge group" test "$(dedupe_runs merge_group)" = True
 ok "dedupe runs on a hosted runner" has '^    runs-on: ubuntu-latest$' "$DEDUPE"
-ok "dedupe may read Actions runs and the checkout, nothing else" test "$(sed -n '/^    permissions:$/,/^    [a-z]/p' <<< "$DEDUPE" | grep -c '^      ')" = 2
+ok "dedupe may read Actions runs, the pull request and the checkout, nothing else" test "$(sed -n '/^    permissions:$/,/^    [a-z]/p' <<< "$DEDUPE" | grep -c '^      ')" = 3
 ok "dedupe has actions: read" has '^      actions: read$' "$DEDUPE"
+ok "dedupe has pull-requests: read to read the current head sha" has '^      pull-requests: read$' "$DEDUPE"
 ok "dedupe has contents: read" has '^      contents: read$' "$DEDUPE"
 ok "dedupe passes the repository and the pushed SHA and names ci.yml" has 'scripts/ci-push-dedupe\.sh .*"\$GITHUB_REPOSITORY" "\$GITHUB_SHA" ci\.yml ' "$DEDUPE"
-ok "dedupe exposes the script's skip output" has 'skip: \$\{\{ steps\.dedupe\.outputs\.skip \}\}' "$DEDUPE"
+ok "dedupe exposes the skip output of whichever step ran" has_fixed 'skip: ${{ steps.dedupe.outputs.skip || steps.tree.outputs.skip }}' "$DEDUPE"
 ok "the step that sets that output has the id dedupe" has '^        id: dedupe$' "$DEDUPE"
 DEDUPE_CALL="$(grep 'scripts/ci-push-dedupe.sh ' <<< "$DEDUPE")"
 ok "dedupe is limited to 10 minutes, the only bound on a hung API request" test "$(sed -n 's/^    timeout-minutes: //p' <<< "$DEDUPE")" -le 10
-has_fixed() { grep -qF -- "$1" <<< "$2"; }
 CACHE_KEY_TEMPLATE="$(job shard | sed -n 's/^ *key: \(dnw-drive-.*\)$/\1/p' | head -1)"
 HASH_EXPR="$(grep -o '[$]{{ hashFiles([^}]*}}' <<< "$CACHE_KEY_TEMPLATE")"
 HASHED_FILE="$(sed "s/.*hashFiles('\([^']*\)').*/\1/" <<< "$HASH_EXPR")"
 cache_key_for() { sed -e "s/[$]{{ runner.os }}/$1/" -e "s/[$]{{ runner.arch }}/$2/" -e "s/[$]{{ runner.environment }}/$3/" -e 's/[$]{{ hashFiles([^}]*}}/$DRIVE_LOCK_HASH/' <<< "$CACHE_KEY_TEMPLATE"; }
 ok "the shard job restores the drive runtime cache under a key hashed from one file" test -n "$HASHED_FILE" -a -n "$CACHE_KEY_TEMPLATE"
-ok "dedupe checks out its script and that file, and nothing else" test "$(sed -n '/sparse-checkout: |/,/sparse-checkout-cone-mode/p' <<< "$DEDUPE" | grep -c '^            ')" = 2
+ok "dedupe checks out its two scripts and that file, and nothing else" test "$(sed -n '/sparse-checkout: |/,/sparse-checkout-cone-mode/p' <<< "$DEDUPE" | grep -c '^            ')" = 3
 ok "the checkout lists the file the cache key is hashed from" has_fixed "            $HASHED_FILE" "$DEDUPE"
-ok "the checkout lists the script" has_fixed "            scripts/ci-push-dedupe.sh" "$DEDUPE"
+ok "the checkout lists the push script" has_fixed "            scripts/ci-push-dedupe.sh" "$DEDUPE"
+ok "the checkout lists the tree script" has_fixed "            scripts/ci-tree-dedupe.sh" "$DEDUPE"
 ok "dedupe hashes that file the way the cache key does" has_fixed "DRIVE_LOCK_HASH: $HASH_EXPR" "$DEDUPE"
 ok "dedupe looks in the ref that was pushed" has_fixed '--cache-ref "$GITHUB_REF"' "$DEDUPE_CALL"
 ok "dedupe needs the Linux cache a push run on a hosted runner saves" has_fixed "--cache-key \"$(cache_key_for Linux X64 github-hosted)\"" "$DEDUPE_CALL"
@@ -267,6 +269,56 @@ for result in failure cancelled skipped; do
   ok "a plan that is $result does not start the tests, so the required checks fail" test "$(test_runs pull_request '{}' '' "$result")" = False
 done
 ok "public-safety, windows and gitleaks do not wait for dedupe" lacks 'dedupe' "$OTHERS"
+
+echo "-- a merge group skips the tests a pull request already passed on the same tree"
+steps_in() { job "$1" | awk '/^      - / { if (n) printf "%s\036", cur; cur = ""; n = 1 } n { cur = cur $0 "\n" } END { if (n) printf "%s\036", cur }'; }
+step_in() { steps_in "$1" | awk -v RS='\036' -v pat="$2" 'index($0, pat) { printf "%s", $0; exit }'; }
+TREE_STEP="$(step_in dedupe 'id: tree')"
+PUSH_STEP="$(step_in dedupe 'id: dedupe')"
+ok "dedupe has a tree step with the id tree" test -n "$TREE_STEP"
+ok "the tree step runs on a merge group only" has_fixed "if: github.event_name == 'merge_group'" "$TREE_STEP"
+ok "the push step runs on a push only" has_fixed "if: github.event_name == 'push'" "$PUSH_STEP"
+ok "the tree step looks up the group commit's tree and pull request for this repository in ci.yml" has_fixed "ci-tree-dedupe.sh lookup \"\$GITHUB_REPOSITORY\" \"\$(git rev-parse 'HEAD^{tree}')\" ci.yml \"\$pr\" 'test (ubuntu-latest)' 'test (macos-latest)'" "$TREE_STEP"
+ok "the tree step reads the pull request number from the merge group head ref" has_fixed 'HEAD_REF: ${{ github.event.merge_group.head_ref }}' "$TREE_STEP"
+PR_PARSE="$(sed -n 's/^          \(pr=.*\)$/\1/p' <<< "$TREE_STEP")"
+ok "the full head ref refs/heads/gh-readonly-queue/main/pr-42-<sha> yields pull request 42" test "$(HEAD_REF=refs/heads/gh-readonly-queue/main/pr-42-0123abc bash -c "$PR_PARSE"'; echo "$pr"')" = 42
+ok "the head ref gh-readonly-queue/main/pr-42-<sha> yields pull request 42" test "$(HEAD_REF=gh-readonly-queue/main/pr-42-0123abc bash -c "$PR_PARSE"'; echo "$pr"')" = 42
+ok "the tree step has a token to read artifacts" has_fixed 'GH_TOKEN: ${{ github.token }}' "$TREE_STEP"
+ok "test (<os>) runs on a merge group whose tree matched, so both required checks report" test "$(agg_runs false '{"skip":"true"}' merge_group)" = True
+ok "test (<os>) runs on a merge group whose tree did not match" test "$(agg_runs false '{"skip":"false"}' merge_group)" = True
+ok "test (<os>) is still skipped on a push that a merge group passed" test "$(agg_runs false '{"skip":"true"}' push)" = False
+ok "static and the shards are skipped on a merge group whose tree matched" test "$(test_runs merge_group '{"skip":"true"}')" = False
+ok "static and the shards run on a merge group whose tree did not match" test "$(test_runs merge_group '{"skip":"false"}')" = True
+TREE_SKIP_EXPR="$(expr_of "$(grep 'TREE_SKIP: ' <<< "$AGG")")"
+tree_skip() { evaluate "$TREE_SKIP_EXPR" "{\"github\":{\"event_name\":\"$1\"},\"needs\":{\"dedupe\":{\"result\":\"$2\",\"outputs\":{\"skip\":\"$3\"}},\"static\":{\"result\":\"$4\"},\"shard\":{\"result\":\"$4\"}}}"; }
+ok "a matched merge group with dedupe, static and the shards as expected is a tree skip" test "$(tree_skip merge_group success true skipped)" = true
+ok "a push is never a tree skip" test "$(tree_skip push success true skipped)" = false
+ok "a merge group with skip=false is not a tree skip" test "$(tree_skip merge_group success false skipped)" = false
+ok "a merge group whose dedupe failed is not a tree skip" test "$(tree_skip merge_group failure true skipped)" = false
+ok "a merge group whose shards ran is not a tree skip" test "$(tree_skip merge_group success true success)" = false
+tree_exit() { TREE_SKIP="$1" SHARDS="$2" bash -c "$AGG_RUN" > /dev/null 2>&1; echo $?; }
+ok "a tree skip passes the check although the shards were skipped" test "$(tree_exit true failure)" = 0
+ok "without a tree skip a skipped shard still fails the check" test "$(tree_exit false failure)" = 1
+ok "without a tree skip passing shards pass the check" test "$(tree_exit false success)" = 0
+RECORD_CHECKOUT="$(step_in test 'Check out the tested merge commit')"
+RECORD_STEP="$(step_in test 'id: record')"
+WRITE_STEP="$(step_in test 'Write the tested tree')"
+UPLOAD_STEP="$(step_in test 'actions/upload-artifact@')"
+ok "the record checkout is a merge commit checkout with its parent" has '^          fetch-depth: 2$' "$RECORD_CHECKOUT"
+ok "the record checkout does not persist credentials" has '^          persist-credentials: false$' "$RECORD_CHECKOUT"
+RECORD_IF="$(sed -n 's/^        if: //p' <<< "$RECORD_CHECKOUT")"
+record_runs() { evaluate "$RECORD_IF" "{\"github\":{\"event_name\":\"$1\",\"repository\":\"o/r\",\"event\":{\"pull_request\":{\"head\":{\"repo\":{\"full_name\":\"$2\"}}}}},\"matrix\":{\"os\":\"$3\"}}"; }
+ok "an own-repository pull request records on the ubuntu entry" test "$(record_runs pull_request o/r ubuntu-latest)" = True
+ok "only one matrix entry records, so the artifact name is unique" test "$(record_runs pull_request o/r macos-latest)" = False
+ok "a fork pull request records nothing" test "$(record_runs pull_request evil/r ubuntu-latest)" = False
+ok "a merge group records nothing" test "$(record_runs merge_group o/r ubuntu-latest)" = False
+ok "a push records nothing" test "$(record_runs push o/r ubuntu-latest)" = False
+ok "the record step runs ci-tree-dedupe.sh record" has 'scripts/ci-tree-dedupe\.sh record$' "$RECORD_STEP"
+ok "the record steps come after the aggregating step, so only a passed run records" before "$(job test | grep -n 'name: Every shard passed' | cut -d: -f1)" "$(job test | grep -n 'name: Check out the tested merge commit' | cut -d: -f1)"
+ok "the artifact is written and uploaded only when record said true" test "$(grep -c "steps.record.outputs.record == 'true'" <<< "$WRITE_STEP$UPLOAD_STEP")" = 2
+ok "the artifact is named for the recorded tree" has_fixed 'name: tested-tree-${{ steps.record.outputs.tree }}' "$UPLOAD_STEP"
+ok "upload-artifact is pinned to a commit SHA" has '^      - uses: actions/upload-artifact@[0-9a-f]{40} # v' "$UPLOAD_STEP"
+ok "the artifact fails the step when the file is missing" has '^          if-no-files-found: error$' "$UPLOAD_STEP"
 
 echo "-- steps that cannot run on the Mini"
 SUDO_UNGUARDED="$(steps_of | awk -v RS='\036' '/sudo / && !/if: .*runner\.environment == .github-hosted./')"
