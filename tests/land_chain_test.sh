@@ -226,6 +226,51 @@ land chain o/r 7 "$C" "$(V f.md)" "$(V nohead.md)"
 code "link without a Reviewed head line" 1
 has "no head reason" "no full 'Reviewed head:' line"
 
+echo "-- a BLOCK of the PR newer than the full review"
+mkdir -p "$HOME/.claude/verdicts"
+printf 'Reviewed head: %s\nVERDICT: BLOCK\n' "$A" > "$HOME/.claude/verdicts/r-7-aaaaaaa.md"
+printf 'Prior: f1 fixed\nPrior: f2 fixed\nReview scope: full\nReviewed head: %s\nVERDICT: PASS\n' "$B" > "$tmp/v/fb.md"
+delta db.md "$C" "$B"
+cmp_ok "$A" "$B"; cmp_ok "$B" "$C"; cmp_ok "$A" "$C"
+land check o/r 7 --verdict "$(V fb.md)" --verdict "$(V db.md)"
+code "an older BLOCK before the full review" 0
+land chain o/r 7 "$C" "$(V fb.md)" "$(V db.md)"
+code "chain subcommand accepts an older BLOCK" 0
+printf 'Reviewed head: %s\nVERDICT: BLOCK\n' "$D" > "$HOME/.claude/verdicts/r-7-ddddddd.md"
+cmp_ok "$D" "$B" "src/x.sh" diverged
+land check o/r 7 --verdict "$(V fb.md)" --verdict "$(V db.md)"
+code "a BLOCK the chain skips" 1
+land chain o/r 7 "$C" "$(V fb.md)" "$(V db.md)"
+code "chain subcommand sees the skipped BLOCK" 1
+has "skipped BLOCK reason" "a BLOCK restarts the chain"
+rm -f "$FAKE_DIR/cmp-d-b.json"
+land chain o/r 7 "$C" "$(V fb.md)" "$(V db.md)"
+code "BLOCK that cannot be compared" 1
+has "BLOCK compare failure reason" "cannot compare the earlier BLOCK"
+printf 'Reviewed head: x\nVERDICT: BLOCK\n' > "$HOME/.claude/verdicts/r-7-ddddddd.md"
+cmp_ok "$D" "$B" "src/x.sh" diverged
+land chain o/r 7 "$C" "$(V fb.md)" "$(V db.md)"
+code "BLOCK with no full head falls back to the file name" 1
+rm -f "$HOME/.claude/verdicts"/*
+
+echo "-- printed commands, absolute chain paths, usage"
+setup_pr "$C"
+jq '.labels = [{name:"needs-human"}]' "$FAKE_DIR/view.json" > "$FAKE_DIR/v2.json"
+mv "$FAKE_DIR/v2.json" "$FAKE_DIR/view.json"
+all_links_ok
+full f.md "$A"; delta d1.md "$B" "$A"; delta d2.md "$C" "$B"
+land check nathan-iel-tran/do-no-work 7 --verdict "$(V f.md)" --verdict "$(V d1.md)" --verdict "$(V d2.md)" --reviewer "$AGENT"
+code "needs-human chain" 0
+has "review-pass line holds every file" "run: review-pass nathan-iel-tran/do-no-work 7 $C $(V f.md) $(V d1.md) $(V d2.md) $AGENT"
+chain_file f.md d1.md d2.md
+land check nathan-iel-tran/do-no-work 7 --verdict "$(V chain.txt)" --reviewer "$AGENT"
+has "review-pass line holds the chain file" "run: review-pass nathan-iel-tran/do-no-work 7 $C $(V chain.txt) $AGENT"
+chain_file "$(V f.md)" "$(V d1.md)" "$(V d2.md)"
+land chain o/r 7 "$C" "$(V chain.txt)"
+code "absolute paths in a chain file" 0
+land chain o/r 7
+code "chain without files" 2
+
 echo "-- review-pass"
 setup_pr "$C"
 full f.md "$A"; delta d1.md "$B" "$A"; delta d2.md "$C" "$B"
@@ -237,6 +282,7 @@ grep -q 'delta since' "$FAKE_DIR/comment" && grep -q 'Review scope: full' "$FAKE
 chain_file f.md d1.md d2.md
 rpass o/r 7 "$C" "$(V chain.txt)" "$AGENT"
 code "review-pass chain file" 0
+grep -q 'delta since' "$FAKE_DIR/comment" && grep -q 'Review scope: full' "$FAKE_DIR/comment" && ok "the chain file's comment holds every link" || bad "the chain file's comment holds every link" "x"
 delta d1.md "$B" "$X"
 rpass o/r 7 "$C" "$(V f.md)" "$(V d1.md)" "$(V d2.md)" "$AGENT"
 code "review-pass forged base" 1

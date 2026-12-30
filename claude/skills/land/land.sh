@@ -278,6 +278,22 @@ chain_delta_reason() {
   done <<<"$CMP_FILES"
 }
 
+chain_ledger_reason() {
+  local dir=$HOME/.claude/verdicts name=${REPO#*/} f h
+  [ -d "$dir" ] || return 0
+  for f in "$dir"/"$name"-"$PR"-*.md; do
+    [ -f "$f" ] || continue
+    [ "$(verdict_line "$f" '^[[:space:]]*VERDICT([: ]|$)')" = "VERDICT: BLOCK" ] || continue
+    h=$(verdict_head "$f")
+    [[ "$h" =~ ^[0-9a-f]{40}$ ]] || { h=${f##*/}; h=${h%.md}; h=${h##*-}; }
+    compare_pair "$h" "$1" || { echo "cannot compare the earlier BLOCK ${f##*/} ($h) with chain link 1"; return; }
+    case "$CMP_STATUS" in
+      ahead | identical) ;;
+      *) echo "earlier BLOCK ${f##*/} is not before the chain's full review $1 (compare says '${CMP_STATUS:-none}'): a BLOCK restarts the chain, run a new full review of the head"; return ;;
+    esac
+  done
+}
+
 chain_reason() {
   local sha=$1 i=0 prev="" f head v scope m b r
   shift
@@ -293,6 +309,8 @@ chain_reason() {
     [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "chain link $i has no full 'Reviewed head:' line"; return; }
     if [ "$i" -eq 1 ]; then
       [ "$scope" = "Review scope: full" ] || { echo "chain link 1 scope is '${scope:-missing}': a chain starts with a Review scope: full PASS"; return; }
+      r=$(chain_ledger_reason "$head")
+      [ -z "$r" ] || { echo "$r"; return; }
     else
       [[ "$scope" =~ $DELTA_RE ]] || { echo "chain link $i scope is '${scope:-missing}', not Review scope: delta since <sha>"; return; }
       b=${BASH_REMATCH[1]}
@@ -474,18 +492,18 @@ require_reviewer() {
 cmd_check() {
   parse_target "$@"
   shift 2
-  local verdict="" reviewer="" view sha url state draft branch base ms labels files reasons vargs="" raw=()
+  local verdict="" reviewer="" view sha url state draft branch base ms labels files reasons vargs="" vraw=()
   while [ $# -gt 0 ]; do
     [ $# -ge 2 ] || die "usage: land.sh check <owner/repo> <pr> [--verdict <file>]... [--reviewer <agent-id>]"
     case "$1" in
-      --verdict) raw+=("$2"); vargs="$vargs${vargs:+ }$(printf '%q' "$2")" ;;
+      --verdict) vraw+=("$2"); vargs="$vargs${vargs:+ }$(printf '%q' "$2")" ;;
       --reviewer) reviewer=$2 ;;
       *) die "usage: land.sh check <owner/repo> <pr> [--verdict <file>]... [--reviewer <agent-id>]" ;;
     esac
     shift 2
   done
-  if [ "${#raw[@]}" -gt 0 ]; then
-    expand_verdicts "${raw[@]}"
+  if [ "${#vraw[@]}" -gt 0 ]; then
+    expand_verdicts "${vraw[@]}"
     verdict=${VERDICTS[0]}
   fi
   local now
