@@ -5,7 +5,7 @@
 
 The push configuration given with `git -c`, `--config-env`, `GIT_CONFIG_COUNT` with `GIT_CONFIG_KEY_<n>` and `GIT_CONFIG_VALUE_<n>`, `GIT_CONFIG_PARAMETERS`, or an earlier `export` of these SHALL apply to the push check: the keys `push.*`, `remote.*.push`, `remote.pushDefault`, `branch.*.pushRemote`, `branch.*.merge` and `branch.*.remote` are passed to the resolution of the push target, a `remote.*.push` value is checked as a refspec, and a value that cannot be read answers `ask`. `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` or `GIT_CONFIG` on a push SHALL answer `ask`.
 
-`git send-pack`, `git http-push` and `git subtree push` SHALL be treated as pushes: their refspecs are checked like `git push` refspecs, a `send-pack` without a refspec or with `--stdin` answers `ask`, and with `--less` each is reported as a push. The fast path of `autonomy-gate` SHALL send `send-pack`, and a `git` or `gh` word followed in the same segment by `$`, a backtick or `{`, to the parser.
+`git send-pack`, `git http-push` and `git subtree push` SHALL be treated as pushes: their refspecs are checked like `git push` refspecs, a `send-pack` without a refspec or with `--stdin` answers `ask`, and with `--less` each is reported as a push. These answers SHALL replace the clause "SHALL make no decision on other commands" of the requirement "Push and merge block in less mode" for the commands named here, at either dial level. The fast path of `autonomy-gate` SHALL send `send-pack`, and a `git` or `gh` word followed in the same segment by `$`, a backtick or `{`, to the parser.
 
 #### Scenario: Expansion in the subcommand word
 - **WHEN** the command is `a=pu; git ${a}sh origin HEAD:main`, `git $(printf pu)sh origin HEAD:main`, `gh pr $m 5` or `gh $(echo pr) merge 5`

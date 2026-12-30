@@ -135,7 +135,7 @@ CUR = "__CUR__"
 class Ctx:
     def __init__(self, cwd, less):
         self.cwd, self.less, self.found, self.raw, self.cut = cwd, less, [], "", ""
-        self.opens, self.exported = False, {}
+        self.opens, self.exported, self.assigned, self.auto_export = False, {}, {}, False
 
     def add(self, kind, why):
         self.found.append((kind, why.replace('"', "'").replace("\\", "/")))
@@ -243,8 +243,11 @@ def handle(w, ctx, depth):
         elif b in ("cd", "pushd", "popd"):
             ctx.cwd = cd_target(b, w[1:], ctx)
             return
-        elif b == "export":
-            ctx.exported.update(a.partition("=")[::2] for a in w[1:] if RE_ENV.match(a))
+        elif b in ("export", "declare", "typeset"):
+            export_names(w[1:], ctx)
+            return
+        elif b == "set":
+            ctx.auto_export = ctx.auto_export or any(a.startswith("-") and not a.startswith("--") and "a" in a for a in w[1:])
             return
         elif b in ("git", "gh"):
             (do_git if b == "git" else do_gh)(w[1:], env, ctx, depth)
@@ -267,6 +270,17 @@ def handle(w, ctx, depth):
             if ("$" in t) and any(x in ("push", "merge") for x in w[1:]):
                 ctx.add("ASK", "command word is a shell variable next to push/merge")
             return
+    ctx.assigned.update(env)
+    if ctx.auto_export:
+        ctx.exported.update(env)
+
+
+def export_names(args, ctx):
+    for a in args:
+        k, eq, v = a.partition("=")
+        if a.startswith("-") or not RE_ENV.match(k + "="):
+            continue
+        ctx.exported[k] = v if eq else ctx.assigned.get(k, "$")
 
 
 def cd_target(b, args, ctx):
@@ -282,10 +296,12 @@ def cd_target(b, args, ctx):
 
 
 def resolve_cwd(base, d):
-    if base is None or d == "-" or d.startswith("+") or EXPAND.search(d):
+    if d == "-" or d.startswith("+") or EXPAND.search(d):
         return None
     d = os.path.expanduser(d)
-    return d if os.path.isabs(d) else os.path.join(base, d)
+    if os.path.isabs(d):
+        return d
+    return None if base is None else os.path.join(base, d)
 
 
 COMMIT_VAL_OPTS = {"-m", "-F", "-C", "-c", "-t", "--message", "--file", "--reuse-message", "--reedit-message", "--template"}
@@ -319,9 +335,9 @@ def hook_args(sub, rest, ctx):
 
 def env_config(env):
     out, n = [], env.get("GIT_CONFIG_COUNT", "0") or "0"
-    if not n.isdigit():
+    if not n.isdigit() or int(n) > 64:
         return [(None, None)]
-    for j in range(min(int(n), 64)):
+    for j in range(int(n)):
         k, v = env.get(f"GIT_CONFIG_KEY_{j}"), env.get(f"GIT_CONFIG_VALUE_{j}", "")
         out.append((None if k is None or EXPAND.search(k) else k.lower(), None if EXPAND.search(v) else v))
     if "GIT_CONFIG_PARAMETERS" in env:
@@ -329,7 +345,9 @@ def env_config(env):
             items = shlex.split(env["GIT_CONFIG_PARAMETERS"])
         except ValueError:
             return out + [(None, None)]
-        out += [(k.lower(), v) for k, _, v in (it.partition("=") for it in items)]
+        for it in items:
+            k, _, v = it.partition("=")
+            out.append((None if EXPAND.search(k) else k.lower(), None if EXPAND.search(v) else v))
     return out
 
 
@@ -352,7 +370,8 @@ def subtree_push_args(rest):
             skip = True
         else:
             out.append(a)
-    if "push" not in out:
+    words = [a for a in out if not a.startswith("-")]
+    if not words or words[0] != "push":
         return None
     out.remove("push")
     return out

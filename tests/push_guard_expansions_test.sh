@@ -4,6 +4,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOKS="$REPO/claude/hooks"
 fail=0
 tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"
 export CLAUDE_GUARD_LOG=/dev/null
 export GIT_CONFIG_GLOBAL="$tmp/gitconfig" GIT_CONFIG_NOSYSTEM=1
@@ -63,7 +64,15 @@ ask git-C-substitution-then-push 'git -C $(pwd) push origin HEAD:main'
 ask git-c-substitution-then-push 'git -c user.name=$(whoami) push origin HEAD:main'
 ask gh-R-substitution-then-merge 'gh -R $(echo o/r) pr merge 5'
 
+ask newline-before-git $'a=pu\ngit ${a}sh origin HEAD:main'
+ask tab-after-git $'git\t${a}sh origin HEAD:main'
+ask tab-after-gh $'gh\tpr $m 5'
+ask gh-glued-backtick 'gh pr mer`echo ge` 5'
+
 echo "-- cd to a target that cannot be resolved"
+ask pushd-plus-then-push 'pushd +1 && git push'
+ask cd-no-arg-then-push-main-repo 'cd && git push' "$tmp/feat"
+none cd-unknown-then-absolute-git-C "cd \$D && git -C $tmp/feat push origin feature"
 ask cd-var-then-push "D=$tmp/onmain; cd \$D && git push"
 ask cd-home-relative-then-push 'cd $HOME/../repo2 && git push'
 ask cd-substitution-then-push 'cd $(pwd) && git push'
@@ -98,6 +107,19 @@ none c-remote-mirror-false 'git -c remote.b.mirror=false push b feature'
 ask env-count-not-a-number 'GIT_CONFIG_COUNT=$N git push b'
 ask env-parameters-unbalanced 'GIT_CONFIG_PARAMETERS="'"'push.default"'" git push b'
 ask env-key-expansion 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=$K GIT_CONFIG_VALUE_0=upstream git push b'
+deny c-bare-mirror-key 'git -c remote.b.mirror push b feature'
+ask env-count-missing-key 'GIT_CONFIG_COUNT=1 git push b'
+ask env-count-over-cap 'GIT_CONFIG_COUNT=100 git push b'
+ask env-parameters-key-expansion 'GIT_CONFIG_PARAMETERS="'"'"'$K'"'"'='"'"'HEAD:main'"'"'" git push b'
+ask env-parameters-value-expansion 'GIT_CONFIG_PARAMETERS="'"'"'push.default'"'"'='"'"'$V'"'"'" git push b'
+deny export-bare-names 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.b.push GIT_CONFIG_VALUE_0=HEAD:main; export GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0; git push b'
+ask export-bare-name-unseen 'export GIT_CONFIG_COUNT; git push b'
+deny declare-x 'declare -x GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=upstream; git push b'
+deny set-a 'set -a; GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=upstream; git push b'
+none unexported-assignment 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=upstream; git push b'
+ask env-config-system 'GIT_CONFIG_SYSTEM=/tmp/x git push b'
+ask env-config-bare 'GIT_CONFIG=/tmp/x git push b'
+ask exported-config-global 'export GIT_CONFIG_GLOBAL=/tmp/x; git push b'
 ask env-config-global 'GIT_CONFIG_GLOBAL=/tmp/x git push b'
 none c-unrelated 'git -c color.ui=never push b'
 none c-push-default-simple 'git -c push.default=simple push b'
@@ -115,12 +137,14 @@ deny subtree-push-short-main 'git subtree push -P x b main'
 deny subtree-push-colon-main 'git subtree push --prefix=x b HEAD:main'
 none subtree-push-feature 'git subtree push --prefix=x b feature'
 none subtree-pull 'git subtree pull --prefix=x b main'
+none subtree-add-remote-named-push 'git subtree add --prefix=x push main'
 deny http-push-main 'git http-push b HEAD:main'
 deny send-pack-in-sh-c "sh -c 'git send-pack b HEAD:main'"
 
 echo "-- less mode reports the plumbing as a push"
 echo less > "$HOME/.claude/autonomy-level"
 deny less-send-pack 'git send-pack b HEAD:feature'
+deny less-http-push 'git http-push b HEAD:feature'
 deny less-subtree-push 'git subtree push --prefix=x b feature'
 none less-subtree-pull 'git subtree pull --prefix=x b feature'
 none less-git-status 'git status'

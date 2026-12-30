@@ -12,6 +12,9 @@ if [ "${#input}" -lt 20000 ] && { [ ! -e "$f" ] || [ -r "$f" ]; } \
    && [[ $input =~ \"command\"[[:space:]]*:[[:space:]]*\"(([^\"\\]|\\.)*)\" ]]; then
   esc=${BASH_REMATCH[1]}
   flat=${esc//'\\\n'/}
+  flat=${flat//'\n'/ }
+  flat=${flat//'\t'/ }
+  flat=${flat//'\r'/ }
   flat=${flat//[\"\'\\]/}
   shopt -s nocasematch
   case $esc in
