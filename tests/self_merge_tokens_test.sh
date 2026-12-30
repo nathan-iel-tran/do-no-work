@@ -86,6 +86,12 @@ if grep -q -- '-R o/other' "$GH_LOG"; then echo "ok   [cd-before-quoted-merge re
 check cd-after-quoted-merge "$tmp/good" "$tmp/repo" allow "REVIEWED + CI green" "gh pr 'merge' 5 --match-head-commit $HEAD40; cd $tmp/other"
 if grep -q -- '-R o/r ' "$GH_LOG"; then echo "ok   [cd-after-quoted-merge reads the cwd repo]"; else echo "FAIL [cd-after-quoted-merge] gh log: $(cat "$GH_LOG")"; fail=1; fi
 
+check variable-subcommand "$tmp/bare" "$tmp/repo" ask "gh subcommand word" 'gh $x pr merge 5'
+check attached-repo-flag "$tmp/good" "$tmp/other" allow "REVIEWED + CI green" "gh pr merge 5 -Ro/r --match-head-commit $HEAD40"
+if grep -q -- '-R o/r ' "$GH_LOG"; then echo "ok   [attached -Ro/r is the repo gh gets]"; else echo "FAIL [attached -Ro/r] gh log: $(cat "$GH_LOG")"; fail=1; fi
+check cd-without-target "$tmp/good" "$tmp/repo" ask "could not resolve the GitHub repo" "cd && gh pr merge 5 --match-head-commit $HEAD40"
+check cd-dash-dash "$tmp/good" "$tmp/repo" allow "REVIEWED + CI green" "cd -- $tmp/other && gh pr merge 5 --match-head-commit $HEAD40"
+
 check not-a-merge "$tmp/bare" "$tmp/repo" none "" 'gh pr view 5 --json mergeable'
 check not-a-merge-comment "$tmp/bare" "$tmp/repo" none "" 'gh pr comment 5 -b "ready to merge"'
 check not-a-merge-expansion-in-list "$tmp/bare" "$tmp/repo" none "" 'gh pr list --author $USER'
