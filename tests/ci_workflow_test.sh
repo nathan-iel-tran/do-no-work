@@ -167,7 +167,8 @@ ok "the shard job is not named test" lacks '^    name: test' "$(job shard)"
 ok "the shard job name carries the part" has '^    name: shard \(\$\{\{ matrix\.os \}\} \$\{\{ matrix\.part \}\}/\$\{\{ matrix\.parts \}\}\)$' "$(job shard)"
 STATIC="$(job static)"
 ok "a static job checks that the parts cover every suite, for every part count in the matrix" test "$(grep -c 'run-all\.sh --check-parts' <<< "$STATIC")" = 3
-ok "the static job checks the Ubuntu part counts" test "$(grep -c '^ *\./tests/run-all\.sh --check-parts [34]$' <<< "$STATIC")" = 2
+ok "the static job checks three Ubuntu parts" has '^ *\./tests/run-all\.sh --check-parts 3$' "$STATIC"
+ok "the static job checks four Ubuntu parts" has '^ *\./tests/run-all\.sh --check-parts 4$' "$STATIC"
 ok "the static job checks the macOS part count with the macOS seconds" has 'SUITE_SECONDS=tests/suite-seconds\.txt \./tests/run-all\.sh --check-parts 2$' "$STATIC"
 ok "the static job runs the shell syntax check" has 'bash -n' "$STATIC"
 ok "the static job runs the changelog check" has 'scripts/changelog\.sh check' "$STATIC"
