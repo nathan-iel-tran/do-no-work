@@ -5,7 +5,6 @@ SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]
 DNW_REPO=nathan-iel-tran/do-no-work
 FILES_API_CAP=3000
 CARD_MARKER='<!-- intent-card -->'
-VETO_HOURS=12
 ROUTING_CODES='t2|review_config|human_floor|unseen|size'
 WORKFLOW_RE='^\.github/(actions|workflows)/|(^|/)action\.ya?ml$'
 DETECT_RE='^\.github/workflows/[^/]+\.ya?ml$|(^|/)action\.ya?ml$'
@@ -23,6 +22,10 @@ VETO=$(words 'pre-commit-config.yaml lefthook.yml lefthook.yaml settings*.json m
 GUARD_DIRS=$(words 'claude/hooks/* claude/rules.d/* githooks/* git-hooks/* husky/*')
 CONTEXT_HOOKS=$(words 'claude/hooks/team-chief-context.sh claude/hooks/team-context-budget.sh claude/hooks/compact-reinject.sh')
 LAND_SELF='skills/land/*'
+TEST_DIRS=$(words '*/tests/* */test/* */__tests__/*')
+TEST_FILES=$(words '*_test.sh *_test.py *_test.go test_*.py *.test.ts *.test.tsx *.test.js *.test.jsx *.test.mjs *.test.cjs *.spec.ts *.spec.tsx *.spec.js *.spec.jsx')
+TEST_ASK=$(words '*github* *hooks* *githooks* *husky* *claude* *fixture* *testdata* *snapshot* *workflow*
+  *land* *review* *guard* *gate* *hook* *autonomy* *policy* *merge* *sandbox* *block_secrets* *block-secrets* *approver* *pr_size* *pr-size* *team_* *team-* *app_token* *app-token* *deny*')
 LAND_EVALS='claude/skills/land/evals/*'
 HOLD=$(words 'auth/* *auth.* *auth_* *auth-* *-auth* *_auth* *oauth* *login* *secret* *credential*
   *password* *passwd* *token* *session* *jwt* *crypto* *encrypt* *keychain* *keyring* *apikey* *api-key*
@@ -95,6 +98,37 @@ read_policy() {
 
 is_workflow() { [[ "$1" =~ $WORKFLOW_RE ]]; }
 
+hold_only_by_name() {
+  local g
+  while IFS= read -r g; do
+    [ -n "$g" ] || continue
+    # shellcheck disable=SC2254 # $g is a glob pattern on purpose
+    case "/$1" in $g) ;; *) continue ;; esac
+    # shellcheck disable=SC2254 # $g is a glob pattern on purpose
+    case "/${1##*/}" in $g) ;; *) return 1 ;; esac
+  done <<<"$HOLD_DEEP"
+  return 0
+}
+
+hold_directory() {
+  local acc="" seg parts=()
+  [ "${1%/*}" != "$1" ] || return 1
+  IFS=/ read -r -a parts <<<"${1%/*}"
+  for seg in "${parts[@]}"; do
+    acc="$acc/$seg"
+    hit "$acc" "$HOLD_DEEP" && return 0
+    hit "$acc/" "$HOLD_DEEP" && return 0
+  done
+  return 1
+}
+
+is_test_file() {
+  hit "/$1" "$TEST_ASK" && return 1
+  hit "/$1" "$TEST_DIRS" || return 1
+  hit "${1##*/}" "$TEST_FILES" || return 1
+  ! hold_directory "$1" && hold_only_by_name "$1"
+}
+
 tier_of() {
   local p n
   p=$(lower "$1")
@@ -103,7 +137,7 @@ tier_of() {
   case "$p" in
     .github/workflows/*/*) hit "/$n" "$HOLD_DEEP" && { echo hold; return; } ;;
     .github/workflows/*.yml | .github/workflows/*.yaml | .github/actions/action.yml | .github/actions/action.yaml | .github/actions/*/action.yml | .github/actions/*/action.yaml) ;;
-    *) hit "/$n" "$HOLD_DEEP" && { echo hold; return; } ;;
+    *) is_test_file "$n" || { hit "/$n" "$HOLD_DEEP" && { echo hold; return; }; } ;;
   esac
   hit "/$n" "$FLOOR_DEEP" && { echo veto; return; }
   is_workflow "$p" && [[ "$p" =~ \.ya?ml$ ]] && { echo auto; return; }
@@ -488,9 +522,6 @@ card_outside() {
   printf '%s' "$out"
 }
 
-iso() { jq -rn --argjson e "$1" '$e | todate'; }
-epoch() { jq -rn --arg t "$1" '$t | fromdateiso8601'; }
-
 require_reviewer() {
   [ -n "$1" ] || { echo "REFUSED: review-pass needs the reviewer agent id: run the check again with --reviewer <agent-id> (the id the Agent tool returned for the final-head reviewer)"; exit 1; }
   [[ "$1" =~ ^[A-Za-z0-9_-]{6,64}$ ]] || { echo "REFUSED: bad reviewer agent id '$1': use the id the Agent tool returned (6 to 64 letters, digits, _ or -)"; exit 1; }
@@ -513,9 +544,6 @@ cmd_check() {
     expand_verdicts "${vraw[@]}"
     verdict=${VERDICTS[0]}
   fi
-  local now
-  now=$(date +%s)
-  [[ "$now" =~ ^[0-9]+$ ]] || die "cannot read the clock: $now"
   # GitHub computes mergeability in the background after the base moves: https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request
   local tries=${LAND_UNKNOWN_TRIES:-6} pause=${LAND_UNKNOWN_SLEEP:-10}
   while :; do
@@ -604,13 +632,12 @@ hold	$listed files listed of $expected changed, so owner-only paths cannot be ru
     echo "REFUSED: vetoed by owner reply $veto_id"
     exit 1
   fi
-  local need=0 creasons="" outside
-  [ "$tier" = auto ] && [ "$listed" -le 3 ] || need=1
-  if [ "$need" = 1 ] && [ -z "$ap" ]; then
+  local creasons="" outside
+  if [ "$tier" != auto ] && [ -z "$ap" ]; then
     echo "NEEDS-OWNER $tier $url: .github/review-policy.json on $base has no approvers, so an owner go or yes cannot be verified"
     exit 4
   fi
-  if [ "$need" = 1 ] || [ "$go" = true ]; then
+  if [ "$tier" != auto ] || [ "$go" = true ]; then
     if [ "$has_card" != true ]; then
       creasons="no intent card"
     else
@@ -654,20 +681,7 @@ hold	$listed files listed of $expected changed, so owner-only paths cannot be ru
       rp="review-pass $REPO $PR $sha $vargs $reviewer"
     fi
     printf '%s\n' "$labels" | grep -qx reviewed || cmds="gh pr edit $PR -R $REPO --add-label REVIEWED"
-    if [ "$tier" = veto ]; then
-      local ready=$now
-      if [ -n "$pass" ]; then
-        ready=$(epoch "$pass") || die "cannot parse the review status time '$pass'"
-        [[ "$ready" =~ ^[0-9]+$ ]] || die "cannot parse the review status time '$pass'"
-      fi
-      ready=$((ready + VETO_HOURS * 3600))
-      if [ "$now" -lt "$ready" ]; then
-        [ -z "$rp" ] || echo "run: $rp"
-        echo "veto: ready at $(iso "$ready")"
-        echo "VETO-WAIT $(((ready - now + 3599) / 3600))h $url"
-        exit 5
-      fi
-    elif [ -z "$pass" ] || [ "$yes" != true ]; then
+    if [ -z "$pass" ] || [ "$yes" != true ]; then
       [ -z "$rp" ] || echo "run: $rp"
       echo "HOLD-WAIT $url"
       exit 6

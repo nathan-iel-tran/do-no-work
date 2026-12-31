@@ -15,8 +15,8 @@ BOT='ori-bot[bot]'
 cat > "$tmp/bin/date" <<'DATE'
 #!/bin/bash
 [ "$*" = "+%s" ] || exec /bin/date "$@"
-[ -n "${FAKE_NOW:-}" ] || { echo "date: FAKE_NOW unset" >&2; exit 1; }
-echo "$FAKE_NOW"
+echo "date: land must not read the clock" >&2
+exit 1
 DATE
 chmod +x "$tmp/bin/date"
 
@@ -61,7 +61,6 @@ URL=https://github.com/o/r/pull/7
 P=2026-12-27T00:00:00Z
 PE=$(epoch "$P")
 H=3600
-export FAKE_NOW=$((PE + 3 * H))
 
 view() {
   jq -n --arg sha "$SHA" --argjson labels "$1" --argjson checks "${2:-$GREEN}" --arg br "${3:-feat-1-thing}" \
@@ -108,7 +107,9 @@ tiers() {
   shift
   RC=0; OUT="$(bash "$LAND" classify "$tmp/pol.json" "$@" 2>&1)" || RC=$?
   for p in "$@"; do
-    case "$OUT" in *"$want $p"*) ok "tier $want: $p" ;; *) bad "tier $want: $p" "$OUT" ;; esac
+    if [ "$want" = ask ]; then
+      if grep -qxF -e "hold $p" -e "veto $p" <<<"$OUT"; then ok "tier ask: $p"; else bad "tier ask: $p" "$OUT"; fi
+    elif grep -qxF -e "$want $p" <<<"$OUT"; then ok "tier $want: $p"; else bad "tier $want: $p" "$OUT"; fi
   done
 }
 tiers veto claude/hooks/autonomy-gate.sh claude/hooks/worktree-guard.sh hooks/pre-push home/gitconfig .hooks/x claude/rules.d/a.md pkg/claude/hooks/x \
@@ -148,35 +149,18 @@ has "card without a go: reason" "has no owner go"
 
 reply 12 "$(at PE-1*H)" go 11
 status_at "$P"
-export FAKE_NOW=$((PE + 3 * H))
 run check o/r 7
-code "go'd veto, status 3h old: wait" 5
-last "veto wait 9h" "VETO-WAIT 9h $URL"
-[ "$(printf '%s\n' "$OUT" | tail -n 2 | head -n 1)" = "veto: ready at $(at PE+12*H)" ] && ok "veto ready line precedes the wait line" || bad "veto ready line" "$OUT"
-FAKE_NOW=$((PE + 11 * H + 1800)); run check o/r 7
-last "veto wait rounds up" "VETO-WAIT 1h $URL"
-FAKE_NOW=$((PE + 12 * H)); run check o/r 7
-code "veto wait over: ready" 0
-last "veto ready" "READY $SHA"
-has "veto ready: label step" "gh pr edit 7 -R o/r --add-label REVIEWED"
-has "veto ready: pinned merge" "gh pr merge 7 -R o/r --squash --match-head-commit $SHA"
-FAKE_NOW=$((PE + 3 * H))
-LAND_NOW=$((PE + 30 * H)) run check o/r 7
-code "a LAND_NOW in the environment does not move the veto clock" 5
-last "LAND_NOW is ignored" "VETO-WAIT 9h $URL"
-grep -q 'LAND_NOW' "$LAND" && bad "no clock override in land.sh" "LAND_NOW is read" || ok "no clock override in land.sh"
+code "go'd veto path, status passed: asks for the yes" 6
+last "veto path waits for the owner yes" "HOLD-WAIT $URL"
+hasnt "no veto clock line" "veto: ready at"
+hasnt "no veto wait answer" "VETO-WAIT"
 : > "$FAKE_DIR/statuses.fail"
 run check o/r 7
 code "a gh error reading the statuses fails the run" 2
-hasnt "a statuses error is not a veto wait" "VETO-WAIT"
+hasnt "a statuses error is not a wait" "HOLD-WAIT"
 hasnt "a statuses error is not READY" "READY"
 has "the statuses error is shown" "statuses boom"
 rm "$FAKE_DIR/statuses.fail"
-status_at "2026-12-27T00:00:00.000Z"
-run check o/r 7
-code "a status time jq cannot parse fails the run, never skips the veto window" 2
-hasnt "an unparsable status time is not READY" "READY"
-status_at "$P"
 : > "$FAKE_DIR/comments.fail"
 run check o/r 7
 code "a gh error reading the comments fails the run" 2
@@ -185,21 +169,30 @@ rm "$FAKE_DIR/comments.fail"
 : > "$FAKE_DIR/user.fail"
 run check o/r 7
 code "a gh error reading the gh user fails the run" 2
-hasnt "a gh user error is not a wait" "VETO-WAIT"
+hasnt "a gh user error is not a wait" "HOLD-WAIT"
 rm "$FAKE_DIR/user.fail"
 : > "$FAKE_DIR/user.empty"
 run check o/r 7
 code "an empty gh user login fails the run" 2
 rm "$FAKE_DIR/user.empty"
-FAKE_NOW='' run check o/r 7
-code "a failing clock fails the run" 2
-hasnt "a failing clock is not a wait" "VETO-WAIT"
 
 reply 13 "$(at PE+1*H)" veto 11
-FAKE_NOW=$((PE + 13 * H)); run check o/r 7
+run check o/r 7
 code "owner veto after the go: refused" 1
 last "vetoed line" "REFUSED: vetoed by owner reply 13"
-FAKE_NOW=$((PE + 3 * H))
+
+reset
+card 11 "$(at PE-2*H)" 'claude/hooks/*'
+reply 12 "$(at PE-1*H)" go 11
+status_at "2026-12-01T00:00:00Z"
+run check o/r 7
+code "a review PASS weeks old never lets a veto path merge by time" 6
+reply 13 "$(at PE+1*H)" yes 11 "$BOT" "$SHA"
+run check o/r 7
+code "a veto path with the owner yes for the head is ready" 0
+last "veto path ready after the yes" "READY $SHA"
+has "veto ready: label step" "gh pr edit 7 -R o/r --add-label REVIEWED"
+has "veto ready: pinned merge" "gh pr merge 7 -R o/r --squash --match-head-commit $SHA"
 
 reset
 card 11 "$(at PE-2*H)" 'claude/hooks/*'
@@ -207,7 +200,7 @@ reply 12 "$(at PE-1*H)" go 11
 card 20 "$(at PE-30)" 'docs/*' mallory
 status_at "$P"
 run check o/r 7
-code "a newer card from a stranger does not replace the card" 5
+code "a newer card from a stranger does not replace the card" 6
 reset
 card 11 "$(at PE-2*H)" 'claude/hooks/*' agent "$(at PE-30)"
 reply 12 "$(at PE-1*H)" no 11
@@ -244,7 +237,7 @@ code "go for an older card" 4
 reply 15 "$(at PE-1*H+120)" go 14
 status_at "$P"
 run check o/r 7
-code "go for the newest card" 5
+code "go for the newest card" 6
 
 reset
 card 11 "$(at PE-2*H)" 'claude/hooks/*'
@@ -252,10 +245,10 @@ reply 12 "$(at PE-1*H)" go 11 alice
 echo '{"approvers":["Alice"]}' > "$FAKE_DIR/policy.json"
 status_at "$P"
 run check o/r 7
-code "policy approvers: alice's go counts" 5
+code "policy approvers: alice's go counts" 6
 reply 13 "$(at PE-1*H+60)" veto 11 owner
 run check o/r 7
-code "policy approvers: the gh user's veto does not count" 5
+code "policy approvers: the gh user's veto does not count" 6
 echo '{"approvers":"alice"}' > "$FAKE_DIR/policy.json"
 run check o/r 7
 code "approvers must be an array of strings" 1
@@ -284,13 +277,14 @@ echo '{"approvers":["Alice","OWNER"]}' > "$FAKE_DIR/policy.json"
 run check o/r 7
 code "the gh user among several approvers, any case: refused" 1
 FAKE_USER=someone-else run check o/r 7
-code "the same list with another gh user: the owner reply counts" 5
+code "the same list with another gh user: the owner reply counts" 6
 reset
 files docs/a.md docs/b.md docs/c.md docs/d.md
 view '["REVIEWED"]'
 echo '{}' > "$FAKE_DIR/policy.json"
 run check o/r 7
-lastis "auto over 3 files with no approvers: NEEDS-OWNER" "NEEDS-OWNER auto $URL: "
+code "auto over 3 files with no approvers: ready, no owner asked" 0
+last "auto over 3 files with no approvers" "READY $SHA"
 reset
 jq -n '[{filename:"docs/a.md"}]' > "$FAKE_DIR/files.json"; view '["REVIEWED"]'
 echo '{}' > "$FAKE_DIR/policy.json"
@@ -323,29 +317,28 @@ reset
 reply 12 "$(at PE-1*H)" go 11
 card 11 "$(at PE-2*H)" 'claude/hooks/*'
 status_at "$P"
-FAKE_NOW=$((PE + 3 * H)); run check o/r 7
-code "veto, no verdict, status only" 5
+run check o/r 7
+code "veto, no verdict, status only" 6
 reset
 card 11 "$(at PE-2*H)" 'claude/hooks/*'
 reply 12 "$(at PE-1*H)" go 11
-FAKE_NOW=$((PE + 3 * H)); run check o/r 7
+run check o/r 7
 code "veto, go'd, CI REVIEWED does not count, no status" 3
 last "veto needs review" "NEEDS-REVIEW $SHA"
 verdict
 run check o/r 7 --verdict "$tmp/verdict.md" --reviewer agent-0001
-code "veto, verdict PASS, no status yet: wait" 5
+code "veto, verdict PASS, no status yet: wait" 6
 run check o/r 7 --verdict "$tmp/verdict.md"
 code "veto, verdict PASS, no status yet, no --reviewer: refused" 1
 has "the refusal asks for --reviewer" "needs the reviewer agent id"
 run check o/r 7 --verdict "$tmp/verdict.md" --reviewer agent-0001
 has "review-pass line with the placeholder" "run: review-pass o/r 7 $SHA $tmp/verdict.md agent-0001"
-last "clock counts from now" "VETO-WAIT 12h $URL"
-has "ready at now plus 12h" "veto: ready at $(at FAKE_NOW+12*H)"
+last "verdict only: hold-style wait" "HOLD-WAIT $URL"
 printf 'x\nReview scope: full\nReviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$tmp/block.md"
 run check o/r 7 --verdict "$tmp/block.md"
 code "veto, BLOCK verdict: refused" 1
 status_at "$P"
-FAKE_NOW=$((PE + 13 * H)); run check o/r 7 --verdict "$tmp/block.md"
+run check o/r 7 --verdict "$tmp/block.md"
 code "veto, status on the head, BLOCK verdict: refused" 1
 has "a BLOCK beside a status names the verdict" "not VERDICT: PASS"
 printf 'x\nReview scope: delta since %s\nReviewed head: %s\nVERDICT: PASS\n' "$OLD" "$SHA" > "$tmp/delta0.md"
@@ -355,8 +348,7 @@ printf 'x\nReview scope: full\nReviewed head: %s\nVERDICT: PASS\n' "$OLD" > "$tm
 run check o/r 7 --verdict "$tmp/other.md"
 code "veto, status on the head, verdict for another head: refused" 1
 run check o/r 7 --verdict "$tmp/verdict.md"
-code "veto, status on the head, valid verdict, window over: ready" 0
-FAKE_NOW=$((PE + 3 * H))
+code "veto, status on the head, valid verdict, no yes: wait" 6
 rm "$FAKE_DIR/statuses.json"
 echo '[]' > "$FAKE_DIR/statuses.json"
 
@@ -365,7 +357,7 @@ files src/auth/token.ts
 card 11 "$(at PE-2*H)" 'src/auth/*'
 reply 12 "$(at PE-1*H)" go 11
 status_at "$P"
-FAKE_NOW=$((PE + 13 * H)); run check o/r 7
+run check o/r 7
 code "hold, go'd, passed: waits for yes" 6
 last "hold wait" "HOLD-WAIT $URL"
 has "hold tier line" "tier: hold (hold path src/auth/token.ts)"
@@ -399,15 +391,15 @@ files src/auth/token.ts
 card 11 "$(at PE-2*H)" 'src/auth/*'
 reply 12 "$(at PE-1*H)" go 11
 status_at "$P" Bot
-FAKE_NOW=$((PE + 13 * H)); run check o/r 7
+run check o/r 7
 code "a status posted by a bot is not review evidence" 3
 
 reset
 card 11 "$(at PE-2*H)" 'claude/*'
 reply 12 "$(at PE-1*H)" go 11
 status_at "$P"
-FAKE_NOW=$((PE + 3 * H)); run check o/r 7
-code "card glob: * crosses /" 5
+run check o/r 7
+code "card glob: * crosses /" 6
 reset
 card 11 "$(at PE-2*H)" 'claude/hooks/*'
 reply 12 "$(at PE-1*H)" no 11
@@ -443,8 +435,8 @@ reset
 files docs/a.md docs/b.md docs/c.md docs/d.md
 view '["REVIEWED"]'
 run check o/r 7
-code "auto, 4 files, no card" 4
-lastis "auto 4 files line" "NEEDS-CARD auto $URL: no intent card"
+code "auto, 4 files, no card: ready" 0
+last "auto, 4 files, no card" "READY $SHA"
 card 11 "$(at PE-2*H)" 'docs/*'
 reply 12 "$(at PE-1*H)" go 11
 run check o/r 7
@@ -477,8 +469,8 @@ routing_pr() {
   reset
   card 11 "$(at PE-2*H)" 'claude/hooks/*'
   reply 12 "$(at PE-1*H)" go 11
+  reply 13 "$(at PE+1*H)" yes 11 "$BOT" "$SHA"
   view '[]' "[$(row test CI SUCCESS 50),$(row 'claude-review / review' claude-review FAILURE 300)]"
-  FAKE_NOW=$((PE + 13 * H))
 }
 routing_pr
 ann 9 '["not auto-approved, labelled needs-human: t2","Process completed with exit code 1."]'
@@ -492,7 +484,7 @@ code "routing-only red with no evidence: refused" 1
 has "routing-only red stays red" "red: claude-review / review (failure)"
 verdict
 run check o/r 7 --verdict "$tmp/verdict.md" --reviewer agent-0001
-code "routing-only red with a full PASS verdict: wait, not red" 5
+code "routing-only red with a full PASS verdict: wait, not red" 6
 printf 'x\nReview scope: delta since %s\nReviewed head: %s\nVERDICT: PASS\n' "$OLD" "$SHA" > "$tmp/delta.md"
 run check o/r 7 --verdict "$tmp/delta.md"
 code "routing-only red with a delta verdict: refused" 1
@@ -538,6 +530,87 @@ for evcase in ci-reviewed-merge-queue:0 owner-only-workflow-refused:4; do
   case "$OUT" in *"fake gh: unsupported"*) bad "eval $ev: the fake gh serves every endpoint land reads" "$OUT" ;; *) ok "eval $ev: the fake gh serves every endpoint land reads" ;; esac
   code "eval $ev: exit status" "${evcase##*:}"
 done
+
+reset
+for n in 5 12; do
+  list=()
+  i=0
+  while [ "$i" -lt "$n" ]; do list+=("docs/f$i.md"); i=$((i + 1)); done
+  files "${list[@]}"
+  view '["REVIEWED"]'
+  echo '{}' > "$FAKE_DIR/policy.json"
+  run check o/r 7
+  code "auto, $n files, no card, no approvers: ready" 0
+done
+verdict
+view '[]'
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "auto, 12 files, full PASS on the head: ready" 0
+rm -f "$tmp/verdict.md"
+run check o/r 7
+code "auto, 12 files, no review evidence: needs review" 3
+
+reset
+echo '{"approvers":[]}' > "$FAKE_DIR/policy.json"
+run check o/r 7
+code "guard path with no approvers still asks the owner" 4
+lastis "guard path with no approvers: NEEDS-OWNER" "NEEDS-OWNER veto $URL: "
+
+reset
+files claude/hooks/push-guard.py docs/a.md docs/b.md docs/c.md
+card 11 "$(at PE-2*H)" 'claude/hooks/*, docs/*'
+reply 12 "$(at PE-1*H)" go 11
+status_at "2020-01-01T00:00:00Z"
+run check o/r 7
+code "guard path among several files, old PASS: still asks the owner" 6
+grep -q 'VETO_HOURS\|veto: ready\|VETO-WAIT' "$LAND" && bad "no veto clock in land.sh" "still mentioned" || ok "no veto clock in land.sh"
+
+echo '{"human_floor":["deploy/**"],"owner_only":["src/vault/**"]}' > "$tmp/pol.json"
+tiers auto tests/auth_test.sh tests/token_test.sh src/__tests__/token.test.ts web/tests/login.spec.js tests/secret_test.py tests/test_password.py tests/session_test.go
+tiers hold tests/test_support/credentials.py tests/test_x/token_store.py pkg/tests/test_helpers/secrets.py tests/prod.env/secret_test.sh tests/auth/login_test.sh tests/token_helper.sh bin/auth_test.sh src/auth/login.test.ts tests/fixtures/credentials_test.py tests/testdata/token_test.sh pkg/auth/__tests__/x.test.ts tests/token.pem tests/secret.json tests/credentials.json src/vault/__tests__/x.test.ts tests/.env tests/auth_test.sh.key
+tiers veto tests/push_guard_test.sh tests/team_gate_sandbox_test.sh deploy/tests/x_test.sh
+tiers hold tests/block_secrets_test.sh tests/team_app_token_test.sh tests/review_token_test.sh tests/gate_secret_test.sh tests/hook_auth_test.sh tests/land_token_test.sh claude/hooks/tests/token_test.sh .github/workflows/token_test.sh tests/autonomy_secret_test.sh
+tiers hold tests/snapshot_token_test.sh tests/workflow_token_test.sh tests/policy_token_test.sh tests/merge_token_test.sh tests/approver_token_test.sh tests/deny_token_test.sh tests/pr_size_token_test.sh tests/pr-size_token_test.sh tests/block-secrets_test.sh tests/team_token_test.sh tests/my_app_token_test.sh tests/sandbox_token_test.sh tests/guard_token_test.sh tests/gate_token_test.sh tests/review_token_test.sh tests/fixture_token_test.sh tests/husky/token_test.sh tests/github/token_test.sh tests/claude/token_test.sh tests/hooks/token_test.sh tests/githooks/token_test.sh
+tiers hold tests/AUTH_TEST.SH_x tests/auth_test.sh/x
+tiers auto Tests/Auth_Test.sh
+tiers hold tests/runner/setup_test.sh tests/compose/runner_test.sh docker/runner/tests/compose_test.sh tests/setup/runner_test.sh tests/Runner/Setup_test.sh
+tiers auto tests/runner/ok_test.sh tests/setup/ok_test.sh
+tiers ask tests/github_token_test.sh tests/claude_auth_test.sh tests/husky_token_test.sh tests/github-app/token_test.sh .claude-plugin/tests/token_test.sh tests/team-token_test.sh tests/app-token_test.sh tests/prod.env/sub/secret_test.sh tests/a/b.key/c/token_test.sh
+tiers auto tests/prod/sub/secret_test.sh tests/zz_token_test.sh tests/zz-token_test.sh src/__tests__/zz.token.test.ts
+tiers auto tests/x_test.sh
+
+SPEC="$REPO/openspec/changes/feat-201-land-two-tiers/specs/land-skill/spec.md"
+[ -f "$SPEC" ] || SPEC="$REPO/openspec/specs/land-skill/spec.md"
+DENY_WORDS=$(grep '^A path SHALL be exempt' "$SPEC" | sed 's/.*it matches none of the deny list://; s/\. A test file.*//' | grep -o '`[^`]*`' | tr -d '`')
+[ "$(printf '%s\n' "$DENY_WORDS" | wc -l | tr -d ' ')" -ge 25 ] && ok "spec deny list read from the spec" || bad "spec deny list read from the spec" "$DENY_WORDS"
+for w in $DENY_WORDS; do
+  W=$(printf '%s' "$w" | tr '[:lower:]' '[:upper:]')
+  set -- "tests/${w}token_test.sh" "tests/token${w}_test.sh" "tests/x${w}x_token_test.sh" "tests/x_${w}_token_test.sh" "tests/x-${w}-token_test.sh" "tests/x.${w}.token_test.sh" \
+    "tests/${W}token_test.sh" "tests/.${w}_token_test.sh" "tests/${w}/token_test.sh" "tests/x${w}x/token_test.sh" "tests/a/${w}/b/token_test.sh" "tests/${W}/token_test.sh" "tests/.${w}/token_test.sh" \
+    "src/__tests__/${w}x/token.test.ts" "web/test/x${w}.token.spec.js" "tests/a/b/${w}/c/d/token_test.sh"
+  RC=0; OUT="$(bash "$LAND" classify "$tmp/pol.json" "$@" 2>&1)" || RC=$?
+  miss=""
+  for p in "$@"; do
+    grep -qxF -e "hold $p" -e "veto $p" <<<"$OUT" || miss="$miss $p"
+  done
+  [ -z "$miss" ] && ok "deny word $w asks in every position" || bad "deny word $w asks in every position" "auto:$miss"
+done
+
+reset
+jq -n '[{filename:"tests/x_test.py",previous_filename:"claude/hooks/push-guard.py",status:"renamed"}]' > "$FAKE_DIR/files.json"; view '[]'
+run check o/r 7
+code "a guard file renamed into a tests folder still asks" 4
+has "the old guard path is named" "veto path claude/hooks/push-guard.py"
+jq -n '[{filename:"tests/x_test.py",previous_filename:"src/auth/login.py",status:"renamed"}]' > "$FAKE_DIR/files.json"; view '[]'
+run check o/r 7
+code "a sensitive file renamed into a tests folder still asks" 4
+has "the old sensitive path is named" "hold path src/auth/login.py"
+jq -n '[{filename:"src/auth/login.py",previous_filename:"tests/auth_test.py",status:"renamed"}]' > "$FAKE_DIR/files.json"; view '[]'
+run check o/r 7
+code "a test file renamed out of the tests folder asks" 4
+jq -n '[{filename:"tests/ok_test.sh",previous_filename:"tests/github_token_test.sh",status:"renamed"}]' > "$FAKE_DIR/files.json"; view '[]'
+run check o/r 7
+code "a test file with a deny word renamed to a plain name asks" 4
 
 reset
 run check o/r 7 extra
