@@ -107,7 +107,9 @@ tiers() {
   shift
   RC=0; OUT="$(bash "$LAND" classify "$tmp/pol.json" "$@" 2>&1)" || RC=$?
   for p in "$@"; do
-    case "$OUT" in *"$want $p"*) ok "tier $want: $p" ;; *) bad "tier $want: $p" "$OUT" ;; esac
+    if [ "$want" = ask ]; then
+      if grep -qxF -e "hold $p" -e "veto $p" <<<"$OUT"; then ok "tier ask: $p"; else bad "tier ask: $p" "$OUT"; fi
+    elif grep -qxF -e "$want $p" <<<"$OUT"; then ok "tier $want: $p"; else bad "tier $want: $p" "$OUT"; fi
   done
 }
 tiers veto claude/hooks/autonomy-gate.sh claude/hooks/worktree-guard.sh hooks/pre-push home/gitconfig .hooks/x claude/rules.d/a.md pkg/claude/hooks/x \
@@ -573,6 +575,26 @@ tiers hold tests/AUTH_TEST.SH_x tests/auth_test.sh/x
 tiers auto Tests/Auth_Test.sh
 tiers hold tests/runner/setup_test.sh tests/compose/runner_test.sh docker/runner/tests/compose_test.sh tests/setup/runner_test.sh tests/Runner/Setup_test.sh
 tiers auto tests/runner/ok_test.sh tests/setup/ok_test.sh
+tiers ask tests/github_token_test.sh tests/claude_auth_test.sh tests/husky_token_test.sh tests/github-app/token_test.sh .claude-plugin/tests/token_test.sh tests/team-token_test.sh tests/app-token_test.sh tests/prod.env/sub/secret_test.sh tests/a/b.key/c/token_test.sh
+tiers auto tests/prod/sub/secret_test.sh tests/zz_token_test.sh tests/zz-token_test.sh src/__tests__/zz.token.test.ts
+tiers auto tests/x_test.sh
+
+SPEC="$REPO/openspec/changes/feat-201-land-two-tiers/specs/land-skill/spec.md"
+[ -f "$SPEC" ] || SPEC="$REPO/openspec/specs/land-skill/spec.md"
+DENY_WORDS=$(grep '^A path SHALL be exempt' "$SPEC" | sed 's/.*it matches none of the deny list://; s/\. A test file.*//' | grep -o '`[^`]*`' | tr -d '`')
+[ "$(printf '%s\n' "$DENY_WORDS" | wc -l | tr -d ' ')" -ge 25 ] && ok "spec deny list read from the spec" || bad "spec deny list read from the spec" "$DENY_WORDS"
+for w in $DENY_WORDS; do
+  W=$(printf '%s' "$w" | tr '[:lower:]' '[:upper:]')
+  set -- "tests/${w}token_test.sh" "tests/token${w}_test.sh" "tests/x${w}x_token_test.sh" "tests/x_${w}_token_test.sh" "tests/x-${w}-token_test.sh" "tests/x.${w}.token_test.sh" \
+    "tests/${W}token_test.sh" "tests/.${w}_token_test.sh" "tests/${w}/token_test.sh" "tests/x${w}x/token_test.sh" "tests/a/${w}/b/token_test.sh" "tests/${W}/token_test.sh" "tests/.${w}/token_test.sh" \
+    "src/__tests__/${w}x/token.test.ts" "web/test/x${w}.token.spec.js" "tests/a/b/${w}/c/d/token_test.sh"
+  RC=0; OUT="$(bash "$LAND" classify "$tmp/pol.json" "$@" 2>&1)" || RC=$?
+  miss=""
+  for p in "$@"; do
+    grep -qxF -e "hold $p" -e "veto $p" <<<"$OUT" || miss="$miss $p"
+  done
+  [ -z "$miss" ] && ok "deny word $w asks in every position" || bad "deny word $w asks in every position" "auto:$miss"
+done
 
 reset
 jq -n '[{filename:"tests/x_test.py",previous_filename:"claude/hooks/push-guard.py",status:"renamed"}]' > "$FAKE_DIR/files.json"; view '[]'
@@ -586,6 +608,9 @@ has "the old sensitive path is named" "hold path src/auth/login.py"
 jq -n '[{filename:"src/auth/login.py",previous_filename:"tests/auth_test.py",status:"renamed"}]' > "$FAKE_DIR/files.json"; view '[]'
 run check o/r 7
 code "a test file renamed out of the tests folder asks" 4
+jq -n '[{filename:"tests/ok_test.sh",previous_filename:"tests/github_token_test.sh",status:"renamed"}]' > "$FAKE_DIR/files.json"; view '[]'
+run check o/r 7
+code "a test file with a deny word renamed to a plain name asks" 4
 
 reset
 run check o/r 7 extra

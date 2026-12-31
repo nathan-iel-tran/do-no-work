@@ -24,8 +24,8 @@ CONTEXT_HOOKS=$(words 'claude/hooks/team-chief-context.sh claude/hooks/team-cont
 LAND_SELF='skills/land/*'
 TEST_DIRS=$(words '*/tests/* */test/* */__tests__/*')
 TEST_FILES=$(words '*_test.sh *_test.py *_test.go test_*.py *.test.ts *.test.tsx *.test.js *.test.jsx *.test.mjs *.test.cjs *.spec.ts *.spec.tsx *.spec.js *.spec.jsx')
-TEST_ASK=$(words '*github/* *husky/* */claude/* *fixture* *testdata* *snapshot* *workflow*
-  *land* *review* *guard* *gate* *hook* *autonomy* *policy* *merge* *sandbox* *block_secrets* *block-secrets* *approver* *pr_size* *pr-size* *team_* *app_token* *deny*')
+TEST_ASK=$(words '*github* *hooks* *githooks* *husky* *claude* *fixture* *testdata* *snapshot* *workflow*
+  *land* *review* *guard* *gate* *hook* *autonomy* *policy* *merge* *sandbox* *block_secrets* *block-secrets* *approver* *pr_size* *pr-size* *team_* *team-* *app_token* *app-token* *deny*')
 LAND_EVALS='claude/skills/land/evals/*'
 HOLD=$(words 'auth/* *auth.* *auth_* *auth-* *-auth* *_auth* *oauth* *login* *secret* *credential*
   *password* *passwd* *token* *session* *jwt* *crypto* *encrypt* *keychain* *keyring* *apikey* *api-key*
@@ -110,11 +110,23 @@ hold_only_by_name() {
   return 0
 }
 
+hold_directory() {
+  local acc="" seg parts=()
+  [ "${1%/*}" != "$1" ] || return 1
+  IFS=/ read -r -a parts <<<"${1%/*}"
+  for seg in "${parts[@]}"; do
+    acc="$acc/$seg"
+    hit "$acc" "$HOLD_DEEP" && return 0
+    hit "$acc/" "$HOLD_DEEP" && return 0
+  done
+  return 1
+}
+
 is_test_file() {
   hit "/$1" "$TEST_ASK" && return 1
   hit "/$1" "$TEST_DIRS" || return 1
   hit "${1##*/}" "$TEST_FILES" || return 1
-  ! hit "/${1%/*}" "$HOLD_DEEP" && ! hit "/${1%/*}/" "$HOLD_DEEP" && hold_only_by_name "$1"
+  ! hold_directory "$1" && hold_only_by_name "$1"
 }
 
 tier_of() {
