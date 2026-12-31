@@ -125,9 +125,17 @@ check "an empty directory gives nothing" eq "$(pick acme/widget)" ""
 check "an empty directory succeeds" lessons_for_repo acme/widget "$D" 8
 
 new_dir
+lesson wrapped 'repos: [acme/widget,
+  acme/gadget]' "$(src acme/widget#1)"
+lesson wrappedsrc 'repos: [acme/widget]' 'sources: [https://github.com/acme/widget/pull/1,
+  https://github.com/acme/gadget/pull/2]'
+lesson tabdate 'repos: [acme/widget]' "$(src acme/widget#1)" $'2026-01-01\t# checked'
+check "a flow list that wraps over lines is not used" eq "$(pick acme/widget)" "tabdate.md "
+
+new_dir
 lesson ok 'repos: [acme/widget]
 ' "$(src acme/widget#1)"
-if [ -r /proc/self/status ] && [ "$(id -u)" != 0 ]; then
+if [ "$(id -u)" != 0 ]; then
   lesson locked 'repos: [acme/widget]
 ' "$(src acme/widget#1)"
   chmod 000 "$D/locked.md"

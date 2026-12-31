@@ -79,12 +79,13 @@ NR == 1 { if ($0 != "---") exit; next }
 $0 == "---" { done = 1; exit }
 /^[^ \t-]/ { cur = "" }
 /^stale:[ \t]*true/ { stale = 1 }
-/^last_verified:/ { v = flat(substr($0, 15)) }
+/^last_verified:/ { split(flat(substr($0, 15)), p, /[ \t]+/); v = p[1] }
 /^(repos|sources):/ {
   cur = substr($0, 1, index($0, ":") - 1)
   line = substr($0, index($0, ":") + 1)
   gsub(/^[ \t]+|[ \t]+$/, "", line)
   if (line == "") next
+  if (line ~ /^\[/ && line !~ /\]$/) bad = 1
   gsub(/^\[|\]$/, "", line)
   n = split(line, a, ",")
   for (i = 1; i <= n; i++) add(a[i])
@@ -92,7 +93,7 @@ $0 == "---" { done = 1; exit }
   next
 }
 cur != "" && /^[ \t]*-/ { line = $0; sub(/^[ \t]*-/, "", line); add(line) }
-END { if (done && !stale && nrepo > 0 && !badrepo && nsrc > 0 && !badsrc) printf "%d\t%s\t%s\n", nsrc, v, FILENAME }
+END { if (done && !stale && !bad && nrepo > 0 && !badrepo && nsrc > 0 && !badsrc) printf "%d\t%s\t%s\n", nsrc, v, FILENAME }
 '
 LEAK_AWK='
 function norm(t) { t = tolower(t); gsub(/[ \t\r]+/, " ", t); sub(/^ /, "", t); sub(/ $/, "", t); return t }
