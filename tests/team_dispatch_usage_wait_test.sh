@@ -163,21 +163,27 @@ check "slept: one wait counted" eq "$(rec o__app__1 .limit_waits)" 1
 echo "-- two ticks at once start one engineer"
 limited "resets 3pm (UTC)" 2026-12-30T13:00:00Z
 release_slot
-unset FAKE_CLAUDE_MODE FAKE_STDOUT FAKE_CLAUDE_EXIT
 due ""
-"$T/bin/team-dispatch" >"$T/o1" 2>"$T/e1" &
-p1=$!
-"$T/bin/team-dispatch" >"$T/o2" 2>"$T/e2" &
-p2=$!
-r1=0
-r2=0
-wait "$p1" || r1=$?
-wait "$p2" || r2=$?
-check "both ticks end 0 or 3" eq "$(((r1 == 0 || r1 == 3) && (r2 == 0 || r2 == 3)))" 1
-check "one engineer started for the resume" wait_for nclaude_is eng 2
-sleep 1
-check "still only one resume" nclaude_is eng 2
+sleep 300 &
+holder=$!
+BGPIDS+=("$holder")
+mkdir "$TEAM_STATE_DIR/lock"
+printf '%s\n' "$holder" >"$TEAM_STATE_DIR/lock/pid"
+tick
+check "a tick that meets a held lock exits 3" eq "$RC" 3
+check "a tick that meets a held lock starts nothing" nclaude_is eng 1
+check "a tick that meets a held lock leaves the record waiting" eq "$(rec o__app__1 .status)" waiting
+rm -rf "$TEAM_STATE_DIR/lock"
+unset FAKE_CLAUDE_MODE FAKE_STDOUT FAKE_CLAUDE_EXIT
+export FAKE_CLAUDE_MODE=sleep
+tick
+check "the tick that holds the lock starts the engineer" wait_for nclaude_is eng 2
 check "the run count is 2" eq "$(rec o__app__1 .runs)" 2
+tick
+tick
+check "later ticks start no second engineer" nclaude_is eng 2
+check "the record is running" eq "$(rec o__app__1 .status)" running
+check "the run count stays 2" eq "$(rec o__app__1 .runs)" 2
 
 echo "-- the bound on waits"
 limited "resets 3pm (UTC)" 2026-12-30T13:00:00Z
