@@ -10,6 +10,9 @@
 - [x] 2.2 `guard/pre-push`
 - [x] 2.3 `install.sh`: placement, rc line, `--guard-repos`, `--unguard-repos`, `--remove-action-guard`
 - [x] 2.4 Mutate each new branch once and confirm a test fails
+- [x] 2.5 After review: one accepted `gh pr merge` form and command position instead of an imitation of gh's parser; aliases refused unless shown harmless; `mergeBranch`; a red run replaced only by a newer `success`; rc file without a final newline; stdin copy failure, cleanup and binary bodies; branch-merge route only on a write
+- [x] 2.6 Action guard tests pass `--no-deps` on every `install.sh` call and fail if a package manager stand-in is called; `install.sh` pins `@fission-ai/openspec` to 1.7.0
+- [x] 2.7 Mutate again, in an environment with a throwaway `HOME` and stand-ins for every package manager
 
 ## 3. Docs
 
@@ -21,3 +24,6 @@
 - [ ] 4.2 `claude/skills/land/land.sh`: a subcommand for the routing-only check, so the wrapper calls it instead of carrying a copy
 - [ ] 4.3 `docs/diagrams/install*` and `guardrails*`: add the action guard (needs the diagram-design plugin)
 - [ ] 4.4 A session hook that enrols the session's repository, so a new clone is covered without rerunning the installer
+- [ ] 4.5 `claude/skills/autobuild/SKILL.md`: its merge line has no `--match-head-commit`, which the wrapper refuses; change it to the accepted form
+- [ ] 4.6 `tests/portability_test.sh`: add `guard/*` to the files its bash 3.2 and BSD checks scan
+- [ ] 4.7 `installer` spec: the `Placement mode` managed set does not list `guard/`

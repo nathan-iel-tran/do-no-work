@@ -5,21 +5,23 @@ The existing guards read a command string and answer before the command runs. Ev
 ## Decisions
 
 ### The wrapper checks arguments, not text
-`guard/gh` is found through `PATH`, so a `gh` started by `sh -c`, `xargs`, `env`, `command`, a gh shell alias or a pipe into a shell reaches it with the final arguments. It then needs only gh's own rules:
+`guard/gh` is found through `PATH`, so a `gh` started by `sh -c`, `xargs`, `env`, `command`, a gh shell alias or a pipe into a shell reaches it with the final arguments. The first version then repeated gh's own rules for finding the command behind flags and for reading `gh pr merge` flags. Review showed that an imitation of gh's parser has the same weakness as a parser of shell text: every form gh accepts and the imitation reads differently is a way through. So the wrapper does not imitate gh. It accepts one written form and refuses the rest:
 
-- Which command runs: gh (cobra) skips flags to find the command word, and treats a flag written without `=` as taking the next argument unless it is one of its own boolean flags. The wrapper repeats that walk for the root and for `pr`, so `gh pr -R o/r merge 5` is a merge and `gh pr comment 5 --body merge` is not. It does not model the boolean flags (`--help`, `--version`): with one of those before the command word gh prints help or its version and merges nothing, whichever way the wrapper reads it. Arguments after `--` are still read as command words, which only over-matches.
-- `gh pr merge` flags: gh (pflag) accepts `--flag value`, `--flag=value`, clustered short flags and `--`. The wrapper parses the same forms against the list of `gh pr merge` flags and refuses a flag it does not know, so it never passes on arguments it read differently from gh.
-- `gh api`: no flag parsing. Every argument, every body file and stdin when it is the body are searched for the three GraphQL mutation names; JSON bodies are also decoded with `jq` so an escaped name is seen. An endpoint-shaped argument is matched against the two REST merge routes after percent-decoding. This over-matches (a query that only mentions a mutation name is refused), which is the safe side.
-- Aliases: when the command word is not a gh core command the wrapper reads `gh alias list`. A shell alias (`!...`) passes: the `gh` it starts comes back through the wrapper. Any other expansion is classified like a typed command, and a merge is refused instead of checked, because the wrapper's expansion is an approximation of gh's.
+- The command is read from the first two arguments only. A flag or an empty argument before the command, or between `pr` and its subcommand, is refused when anything follows it, instead of being interpreted.
+- `gh pr merge` is accepted only as `gh pr merge <number>` plus whole arguments from a short closed list (`--squash`, `--merge`, `--rebase`, `--delete-branch`, `-R`/`--repo <value>`, `--match-head-commit <value>`). Each of those means the same to gh whatever surrounds it. `--flag=value`, clustered short flags, `--`, `--help` and every other flag are refused with the accepted form in the message, so the wrapper never passes on arguments it might have read differently from gh.
+- Everything else must be shown harmless. A list of long-standing command pairs (`pr view`, `issue list`, ...) passes at once: gh does not let an alias take the name of an existing command, so such a pair is the built-in command. For any other command the wrapper reads `gh alias list` and refuses when an alias named by the first argument, or nested under it, could be anything but a listed pair: a `$` placeholder, a shell alias, an alias of an alias, a block expansion or an unlisted target is refused, not expanded. An alias name it cannot read as one or two plain words stops every unlisted command until it is removed. With no such alias, an unlisted command is a built-in other than `pr merge` and `api`, or an extension, and passes.
+- `gh api`: no flag parsing. Every argument, every body file and stdin when it is the body are searched for the four GraphQL mutation names; JSON bodies are also decoded with `jq` so an escaped name is seen. A call that writes (a method, field or input flag anywhere) is refused when a path-shaped argument, percent-decoded, holds `pulls/` followed by `merge`, is the `repos/<owner>/<repo>/merges` route, or has a `.` or `..` segment. This over-matches (a query that only mentions a mutation name is refused), which is the safe side; reads are untouched.
+
+The price is that some harmless spellings are refused: `gh pr -R o/r view 5`, an alias for a command with no subcommand, `gh pr merge --help`. The message names what to type instead.
 
 ### Pass-through is `exec`
-Anything that is not a merge, and an allowed merge, ends in `exec` of the real `gh` with the original arguments. There is no child process, so stdin, stdout, stderr, the terminal, signals and the exit code are gh's own. The one exception is a `gh api` call whose body is stdin: the wrapper must read it to search it, so it replays it from a temporary file and returns gh's exit code.
+Anything let through, and an allowed merge, ends in `exec` of the real `gh` with the original arguments. There is no child process, so stdin, stdout, stderr, the terminal, signals and the exit code are gh's own. A `gh api` call whose body is stdin is the same with one step before it: the wrapper copies stdin to a temporary file to search it, opens the copy, deletes it and then `exec`s gh reading from the open file. If the copy cannot be written in full the call is refused, so gh never sends a shortened body. A listed pair costs one bash start; an unlisted command costs one `gh alias list` more.
 
 ### The real gh
 The first `gh` on `PATH` that does not carry the wrapper's marker line. The wrapper itself carries it, so it skips itself, and two installed copies skip each other instead of looping.
 
 ### Checks and the `claude-review` routing red
-The wrapper reads the same `statusCheckRollup` as `gate-self-merge` and `land.sh` and takes one run per workflow and check name: a run that has not completed if there is one, otherwise the latest. Green is `success`, `neutral` or `skipped`. A check of the same name in another workflow never stands in for a red one. It counts every reported check, which is stricter than "required", and stricter than `land.sh`, which also forgives a cancelled run that a newer run of its workflow replaced.
+The wrapper reads the same `statusCheckRollup` as `gate-self-merge` and `land.sh` and judges every reported row. A row that has not completed blocks. A completed row that is not `success`, `neutral` or `skipped` blocks unless a completed `success` of the same workflow and check name has a higher Actions run id, which is `land.sh`'s rule for a rerun. A later `skipped` or `neutral` run therefore never hides a failure, and neither does a check of the same name in another workflow. It counts every reported check, which is stricter than "required", and it leaves out `land.sh`'s two extra allowances for cancelled runs, so it is never looser than `land.sh`.
 
 `land.sh` treats a failed `claude-review / review` as routing, not failure, when its failure annotations are only the `needs-human` routing message and an independent review covers the head. `land.sh` cannot be sourced (it dispatches on its arguments at load) and has no subcommand for this, so reuse without editing it was not possible. The wrapper carries the same `ROUTING_CODES` and annotation filter, and `tests/action_guard_gh_test.sh` fails when either differs from `land.sh`.
 
@@ -42,7 +44,7 @@ Move to config-defined hooks once every machine has a git that supports them.
 Claude Code sets `CLAUDECODE=1` in the shells it starts (verified in a session: `env` shows it). Without it the wrapper is one `exec` and the hook only runs the chained hook, so the owner's terminal behaves as before.
 
 ### Direct pushes to `main`
-`~/.claude/hooks/direct-main-repos` lists remote URLs, one per line. The hook compares its second argument, the URL git is really pushing to, after dropping the scheme, user, a trailing `.git` and turning the scp-form colon into a slash. Only a fast-forward or the creation of the branch is exempt; a delete or a rewrite is refused there too. The file lives under `~/.claude/hooks/` because the tamper guard already denies Bash writes there. It is the owner's and is not installed.
+`~/.claude/hooks/direct-main-repos` lists remote URLs, one per line. The hook compares its second argument, the URL git is really pushing to, after dropping the scheme, the user part in front of the host, a trailing `.git` and turning the scp-form colon into a slash. A refusal prints that normalised form, so a token in the URL is not shown. Only a fast-forward or the creation of the branch is exempt; a delete or a rewrite is refused there too. The file lives under `~/.claude/hooks/` because the tamper guard already denies Bash writes there. It is the owner's and is not installed.
 
 ## Limits
 
@@ -55,8 +57,12 @@ Stated plainly, without a recipe:
 - The wrapper checks that `REVIEWED` is present, not who applied it.
 - Only a GitHub ruleset or branch protection on the default branch closes these, because it is enforced on the server.
 
+### Tests never reach a real installer
+The mutation run of the first version dropped the `exit` after `--remove-action-guard`, and the installer went on to its package steps with the machine's real `npm`. So every `install.sh` call in the action guard tests passes `--no-deps`, runs in a throwaway `HOME` with stand-ins for `npm`, `npx`, `brew`, `uv` and `curl` first on `PATH`, and the suite fails if one of them was called. `install.sh` now also pins `@fission-ai/openspec` to the version CI validates with, so an install cannot move a machine to a release the specs were not checked against.
+
 ## Risks
 
-- A gh release that adds a merge flag: the wrapper refuses the unknown flag with a message until the list is updated. It fails closed.
-- A new gh core command is treated as a possible alias: one extra `gh alias list` call, then pass-through.
+- A gh release that adds a merge flag, or a new `gh pr` subcommand form: the wrapper refuses what it does not list, with a message, until the list is updated. It fails closed.
+- A gh command outside the list is treated as a possible alias: one extra `gh alias list` call, then pass-through.
+- The accepted merge form is narrower than gh's. A script that merges with another spelling is refused inside a session and has to be changed to the accepted one.
 - `PATH` order is set by the shell rc. If something later in the rc puts the real `gh` first, the wrapper is not used; `command -v gh` in a session shows which one is.

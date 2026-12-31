@@ -12,6 +12,12 @@ export HOME="$TMP/home" GIT_CONFIG_NOSYSTEM=1
 unset XDG_CONFIG_HOME GIT_DIR GIT_WORK_TREE
 mkdir -p "$HOME/.claude/hooks" "$HOME/.local/share/do-no-work/guard"
 ln -s "$HOOK" "$HOME/.local/share/do-no-work/guard/pre-push"
+mkdir "$TMP/no"
+for tool in npm npx brew uv curl; do
+  printf '#!/bin/bash\necho "%s $*" >>"%s"\necho "test bug: the real %s would have run" >&2\nexit 97\n' "$tool" "$TMP/reached" "$tool" >"$TMP/no/$tool"
+  chmod +x "$TMP/no/$tool"
+done
+export PATH="$TMP/no:$PATH" npm_config_prefix="$TMP/npm"
 W="$TMP/work"
 ZERO=0000000000000000000000000000000000000000
 
@@ -38,7 +44,7 @@ refused() {
 }
 
 commit one
-"$REPO/install.sh" --guard-repos "$W" >/dev/null
+"$REPO/install.sh" --no-deps --guard-repos "$W" >/dev/null
 env -u CLAUDECODE git -C "$W" push -q origin feature:main
 check "outside a session a push to main goes through" '[ "$(remote_sha origin main)" = "$(head_sha)" ]'
 CLAUDECODE="" git -C "$W" push -q origin feature:master
@@ -93,10 +99,12 @@ for url in git@github.com:o/kb.git ssh://git@github.com/o/kb https://github.com/
   direct kb "$url"
   check "listed URL form $url" '[ "$rc" = 0 ]'
 done
-for url in https://github.com/o/kb2 https://github.com/x/kb https://example.com/github.com/o/kb /srv/o/kb; do
+for url in https://github.com/o/kb2 https://github.com/x/kb https://example.com/github.com/o/kb https://example.com/a@github.com/o/kb /srv/o/kb; do
   direct kb "$url"
   check "unlisted URL $url" '[ "$rc" = 1 ]'
 done
+direct kb https://user:tok@example.com/o/x
+check "a refusal names the remote without the user part of its URL" '[ "$rc" = 1 ] && [[ "$err" == *" example.com/o/x is a default branch"* ]] && [[ "$err" != *tok* ]]'
 direct kb https://github.com/o/kb 1111111111111111111111111111111111111111
 check "a remote commit this repo does not have cannot be a fast-forward" '[ "$rc" = 1 ] && [[ "$err" == *"only be fast-forwarded"* ]]'
 rm -f "$HOME/.claude/hooks/direct-main-repos"
@@ -125,7 +133,7 @@ git -C "$W" remote add origin "$TMP/origin.git"
 printf '#!/bin/bash\n{ echo "args=$*"; cat; } >>"%s"\nexit "$(cat "%s")"\n' "$TMP/chained.log" "$TMP/chained.rc" >"$W/.git/hooks/pre-push"
 chmod +x "$W/.git/hooks/pre-push"
 echo 0 >"$TMP/chained.rc"
-"$REPO/install.sh" --guard-repos "$W" >/dev/null
+"$REPO/install.sh" --no-deps --guard-repos "$W" >/dev/null
 commit c1
 push origin feature:c1
 check "the chained hook gets git's arguments and ref lines" '[ "$rc" = 0 ] && grep -qxF "args=origin $TMP/origin.git" "$TMP/chained.log" && grep -qxF "refs/heads/feature $(head_sha) refs/heads/c1 $ZERO" "$TMP/chained.log"'
@@ -142,6 +150,7 @@ check "the chained hook runs outside a session too" 'grep -q "refs/heads/c3" "$T
 : >"$TMP/chained.log"
 (cd "$W" && CLAUDECODE=1 "$HOOK" --chained "$W/.git/hooks/pre-push.dnw-chained" origin url </dev/null)
 check "with no ref lines the chained hook gets an empty stdin" '[ "$(cat "$TMP/chained.log")" = "args=origin url" ] && [ "$(grep -c "" "$TMP/chained.log")" = 1 ]'
+check "no package manager was reached" '[ ! -e "$TMP/reached" ]'
 
 [ "$fail" = 0 ] && echo "all action_guard_push tests passed"
 exit "$fail"

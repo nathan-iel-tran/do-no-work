@@ -2,14 +2,16 @@
 DNW_GH_GUARD=action-guard-wrapper
 
 ROUTING_CODES='t2|review_config|human_floor|unseen|size'
-CORE=" auth browse codespace discussion gist issue org project release repo skill cache run workflow agent-task alias attestation completion config copilot event extension gpg-key label licenses preview ruleset search secret ssh-key status variable help version "
-USE='gh pr merge <number> -R <owner/repo> --squash --match-head-commit <head sha>'
-MUTATION_RE='mergePullRequest|enqueuePullRequest|enablePullRequestAutoMerge'
-BRANCH_MERGE_RE='/merges([/?#[:space:]]|$)'
-PR_MERGE_RE='pulls/+[0-9]+/+merge([/?#[:space:]]|$)'
-REAL="" KIND=pass VIA="" STDIN_COPY="" PIN="" REPO=""
-HELP=0 DISABLE=0 PINS=0
-REST=() POS=()
+USE='gh pr merge <number> -R <owner/repo> --squash --delete-branch --match-head-commit <head sha>'
+SAFE='|pr checkout|pr checks|pr close|pr comment|pr create|pr diff|pr edit|pr list|pr ready|pr reopen|pr review|pr status|pr view|issue close|issue comment|issue create|issue edit|issue list|issue reopen|issue status|issue view|repo clone|repo create|repo fork|repo list|repo view|run list|run rerun|run view|run watch|workflow list|workflow run|workflow view|release create|release download|release list|release upload|release view|label create|label edit|label list|search code|search issues|search prs|search repos|secret list|secret set|auth git-credential|auth status|auth token|'
+PAIR_RE='^[a-z-]+ [a-z-]+$'
+NAME_RE='^[A-Za-z0-9_.-]+( [A-Za-z0-9_.-]+)?$'
+NUMBER_RE='^[1-9][0-9]*$'
+MUTATION_RE='mergePullRequest|enqueuePullRequest|enablePullRequestAutoMerge|mergeBranch'
+PR_MERGE_RE='pulls/[^[:space:]?#]*merge'
+BRANCH_MERGE_RE='repos/+[^/[:space:]]+/+[^/[:space:]]+/+merges/*([?#[:space:]]|$)'
+DOT_SEGMENT_RE='/\.\.?([/?#[:space:]]|$)'
+REAL="" STDIN_COPY=""
 
 refuse() { echo "gh guard: refused: $*" >&2; exit 1; }
 
@@ -30,66 +32,21 @@ find_real() {
   [ -n "$REAL" ]
 }
 
-command_word() {
-  local a=("$@") n=$# i=0 s
-  WORD=-1
-  while [ "$i" -lt "$n" ]; do
-    s=${a[$i]}
-    i=$((i + 1))
-    case "$s" in
-      -- | -*=* | '') ;;
-      --* | -?) i=$((i + 1)) ;;
-      -*) ;;
-      *) WORD=$((i - 1)); return 0 ;;
-    esac
-  done
-}
+safe_pair() { [[ "$1" =~ $PAIR_RE && "$SAFE" == *"|$1|"* ]]; }
 
-without_word() {
-  local a=("$@")
-  REST=("${a[@]:0:$WORD}" "${a[@]:$((WORD + 1))}")
-}
-
-alias_expansion() {
-  local name=$1 list line found=0
-  EXPANSION=""
-  list=$("$REAL" alias list 2>/dev/null) || refuse "cannot read the gh aliases to see what '$name' runs"
+aliases_safe() {
+  local list line name exp words
+  list=$("$REAL" alias list 2>/dev/null) || refuse "cannot read the gh aliases to see what 'gh $1' runs"
   while IFS= read -r line; do
+    case "$line" in '' | [[:space:]]*) continue ;; esac
     line=${line//[\"\']/}
-    if [ "$found" = 1 ]; then
-      case "$line" in [[:space:]]*) EXPANSION="$EXPANSION $line" ;; *) break ;; esac
-    else
-      case "$line" in "$name:"*) found=1; EXPANSION=${line#"$name:"} ;; esac
-    fi
+    name=${line%%: *} exp=${line#*: }
+    [[ "$line" == *": "* && "$name" =~ $NAME_RE ]] || refuse "a gh alias has a name that cannot be read safely; remove it with gh alias delete"
+    case "$name" in "$1" | "$1 "*) ;; *) continue ;; esac
+    set -f; words=($exp); set +f
+    [[ "$exp" != *'$'* ]] && safe_pair "${words[0]} ${words[1]}" ||
+      refuse "the gh alias '$name' cannot be shown not to merge; run the gh command it stands for, and merge only as: $USE"
   done < <(printf '%s\n' "$list")
-  [ "$found" = 1 ]
-}
-
-classify() {
-  local depth=$1 word words
-  shift
-  command_word "$@"
-  [ "$WORD" -ge 0 ] || return 0
-  local a=("$@")
-  word=${a[$WORD]}
-  without_word "$@"
-  case "$word" in
-    pr)
-      command_word "${REST[@]}"
-      [ "$WORD" -ge 0 ] && [ "${REST[$WORD]}" = merge ] || return 0
-      without_word "${REST[@]}"
-      KIND=merge ;;
-    api) KIND=api ;;
-    *)
-      case "$CORE" in *" $word "*) return 0 ;; esac
-      alias_expansion "$word" || return 0
-      set -f; words=($EXPANSION); set +f
-      case "${words[0]}" in '|'* | '>'*) words=("${words[@]:1}") ;; esac
-      case "${words[0]}" in '!'*) return 0 ;; esac
-      [ -n "$VIA" ] || VIA=$word
-      [ "$depth" -lt 5 ] || refuse "alias $VIA does not end in a gh command; run $USE"
-      classify $((depth + 1)) "${words[@]}" "${REST[@]:$WORD}" ;;
-  esac
 }
 
 dial() {
@@ -101,18 +58,17 @@ dial() {
 }
 
 api_merges() {
-  local a=("$@") n=$# i=0 s f text="" paths="" write=0 files=() hit=1
-  while [ "$i" -lt "$n" ]; do
-    s=${a[$i]}
-    i=$((i + 1))
+  local s f prev="" text="" paths="" write=0 files=() hit=1
+  for s in "$@"; do
     text="$text $s"
+    [ "$prev" != --input ] || files+=("$s")
+    prev=$s
     case "$s" in
-      --input) [ "$i" -lt "$n" ] && files+=("${a[$i]}") ;;
       --input=*) files+=("${s#--input=}") ;;
       *=@*) files+=("${s#*=@}") ;;
     esac
     case "$s" in
-      -X* | --method* | -f* | -F* | --field* | --raw-field* | --input* | -[!-]*[XfF]*) write=1 ;;
+      -X* | -f* | -F* | --method* | --field* | --raw-field* | --input* | -[!-]*[XfF]*) write=1 ;;
       *=*) case "${s%%=*}" in */*) paths="$paths $s" ;; esac ;;
       *) paths="$paths $s" ;;
     esac
@@ -120,74 +76,26 @@ api_merges() {
   for f in "${files[@]}"; do
     if [ "$f" = - ]; then
       [ -z "$STDIN_COPY" ] || continue
-      STDIN_COPY=$(mktemp "${TMPDIR:-/tmp}/dnw-gh-guard.XXXXXX") || refuse "cannot keep a copy of stdin to check the request body"
-      cat >"$STDIN_COPY"
+      STDIN_COPY=$(mktemp "${TMPDIR:-/tmp}/dnw-gh-guard.XXXXXX") || refuse "cannot make a file to copy stdin into, so the request body cannot be checked"
+      trap 'rm -f "$STDIN_COPY"' EXIT
+      cat >"$STDIN_COPY" || refuse "the copy of stdin is incomplete, so the request body is not sent"
       f=$STDIN_COPY
     fi
     [ -e "$f" ] || continue
     { [ -f "$f" ] && [[ "$f" != /dev/* ]]; } || refuse "the request body $f is not a regular file, so it cannot be checked; pass a file"
     command -v jq >/dev/null 2>&1 || refuse "jq is missing, so the request body cannot be checked"
-    text="$text $(cat "$f") $(jq -r '.. | strings' "$f" 2>/dev/null)"
+    text="$text $(LC_ALL=C tr -d '\000' <"$f") $(jq -r '.. | strings' "$f" 2>/dev/null)"
   done
   case "$paths" in *%*) paths="$paths $(printf '%b' "${paths//%/\\x}")" ;; esac
   shopt -s nocasematch
-  if [[ "$text" =~ $MUTATION_RE ]] || [[ "$paths" =~ $BRANCH_MERGE_RE ]]; then hit=0; fi
-  if [ "$write" = 1 ] && [[ "$paths" =~ $PR_MERGE_RE ]]; then hit=0; fi
+  if [[ "$text" =~ $MUTATION_RE ]]; then hit=0; fi
+  if [ "$write" = 1 ] && [[ "$paths" =~ $PR_MERGE_RE || "$paths" =~ $BRANCH_MERGE_RE || "$paths" =~ $DOT_SEGMENT_RE ]]; then hit=0; fi
   shopt -u nocasematch
   return "$hit"
 }
 
-flag_value() {
-  [ "$has" = 1 ] && return 0
-  [ "$i" -lt "$n" ] || refuse "$1 needs a value"
-  val=${a[$i]}
-  i=$((i + 1))
-}
-
-merge_flags() {
-  local a=("$@") n=$# i=0 s name val has rest c dashes=0
-  while [ "$i" -lt "$n" ]; do
-    s=${a[$i]}
-    i=$((i + 1))
-    if [ "$dashes" = 1 ]; then POS+=("$s"); continue; fi
-    case "$s" in
-      --) dashes=1 ;;
-      --*)
-        name=${s#--} val="" has=0
-        case "$name" in *=*) val=${name#*=} name=${name%%=*} has=1 ;; esac
-        case "$name" in
-          admin) refuse "--admin is never allowed" ;;
-          auto) refuse "--auto merges later, on a head nobody pinned; merge when the checks are green" ;;
-          help) HELP=$((1 - has)) ;;
-          disable-auto) DISABLE=$((1 - has)) ;;
-          delete-branch | merge | rebase | squash) ;;
-          author-email | body | body-file | subject) flag_value "--$name" ;;
-          repo) flag_value --repo; REPO=$val ;;
-          match-head-commit) flag_value --match-head-commit; PIN=$val PINS=$((PINS + 1)) ;;
-          *) refuse "unknown flag --$name for gh pr merge" ;;
-        esac ;;
-      -?*)
-        rest=${s#-}
-        while [ -n "$rest" ]; do
-          c=${rest:0:1} rest=${rest:1} has=0
-          case "$c" in
-            h) HELP=1 ;;
-            d | m | r | s) ;;
-            A | b | F | t | R)
-              case "$rest" in =*) val=${rest#=} has=1 ;; ?*) val=$rest has=1 ;; esac
-              flag_value "-$c"
-              rest=""
-              [ "$c" != R ] || REPO=$val ;;
-            *) refuse "unknown flag -$c for gh pr merge" ;;
-          esac
-        done ;;
-      *) POS+=("$s") ;;
-    esac
-  done
-}
-
 routing_only() {
-  local slug=$1 job=$2 ann st
+  local slug=$1 job=$2 pin=$3 ann st
   ann=$("$REAL" api --paginate "repos/$slug/check-runs/$job/annotations" 2>/dev/null) || refuse "cannot read the annotations of the failed claude-review / review"
   if ! jq -s -e --arg codes "$ROUTING_CODES" '
     [.[][] | select(.annotation_level == "failure") | .message] as $m
@@ -196,61 +104,72 @@ routing_only() {
   then
     refuse "checks not green: claude-review / review (failure) is more than a needs-human routing"
   fi
-  st=$("$REAL" api --paginate "repos/$slug/commits/$PIN/statuses" 2>/dev/null) || refuse "cannot read the statuses of $PIN"
+  st=$("$REAL" api --paginate "repos/$slug/commits/$pin/statuses" 2>/dev/null) || refuse "cannot read the statuses of $pin"
   printf '%s' "$st" | jq -s -e 'any(.[][]; .context == "independent-review" and .state == "success" and .creator.type == "User")' >/dev/null ||
     refuse "claude-review / review only routed this PR to needs-human, but the head has no independent-review success from a user (review-pass)"
 }
 
 check_merge() {
-  local view verdict
-  merge_flags "$@"
-  [ "$HELP" = 0 ] && [ "$DISABLE" = 0 ] || return 0
+  local n="" repo="" pin="" pins=0 view verdict
   dial
-  [ "${#POS[@]}" -eq 1 ] || refuse "name exactly one pull request; run $USE"
-  [ "$PINS" -eq 1 ] || refuse "give --match-head-commit exactly once; run $USE"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --squash | --merge | --rebase | --delete-branch) ;;
+      -R | --repo | --match-head-commit)
+        case "${2-}" in '' | -*) refuse "$1 needs a value; a merge is only accepted as: $USE" ;; esac
+        if [ "$1" = --match-head-commit ]; then pin=$2 pins=$((pins + 1)); else repo=$2; fi
+        shift ;;
+      *)
+        [[ "$1" =~ $NUMBER_RE ]] && [ -z "$n" ] || refuse "'$1' is not accepted; a merge is only accepted as: $USE"
+        n=$1 ;;
+    esac
+    shift
+  done
+  [ -n "$n" ] && [ "$pins" -eq 1 ] || refuse "name one pull request by number and give --match-head-commit once: $USE"
   command -v jq >/dev/null 2>&1 || refuse "jq is missing, so the pull request cannot be checked"
-  view=$("$REAL" pr view ${REPO:+-R "$REPO"} --json number,url,headRefOid,labels,statusCheckRollup -- "${POS[0]}" 2>&1) ||
-    refuse "cannot read pull request ${POS[0]}: $view"
-  verdict=$(printf '%s' "$view" | jq -r --arg pin "$PIN" '
+  view=$("$REAL" pr view "$n" ${repo:+-R "$repo"} --json number,url,headRefOid,labels,statusCheckRollup) || refuse "cannot read pull request $n"
+  verdict=$(printf '%s' "$view" | jq -r --arg pin "$pin" '
     (.headRefOid // "") as $head
-    | ([.statusCheckRollup[]? | {n: (.name // .context // ""), w: (.workflowName // ""), t: (.startedAt // .createdAt // ""), u: (.detailsUrl // ""),
-        s: ((.status // "COMPLETED") | ascii_upcase), c: ((.conclusion // .state // "") | ascii_upcase)}]
-      | group_by([.w, .n]) | map(map(select(.s != "COMPLETED"))[0] // max_by(.t))) as $latest
-    | [$latest[] | select(.s != "COMPLETED" or (.c | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not))] as $bad
+    | [.statusCheckRollup[]? | {n: (.name // .context // ""), w: (.workflowName // ""), u: (.detailsUrl // ""),
+        r: ((.detailsUrl // "" | capture("/actions/runs/(?<r>[0-9]+)(/|$)").r | tonumber)? // null),
+        s: ((.status // "COMPLETED") | ascii_upcase), c: ((.conclusion // .state // "") | ascii_upcase)}] as $all
+    | [$all[] | . as $x
+        | select(.s != "COMPLETED" or (.c | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not))
+        | select(.s != "COMPLETED" or .r == null
+            or (any($all[]; .n == $x.n and .w == $x.w and .s == "COMPLETED" and .c == "SUCCESS" and .r > $x.r) | not))] as $bad
     | if $head | test("^[0-9a-f]{40}$") | not then "the pull request has no usable head sha"
       elif $pin != $head then "--match-head-commit \($pin) is not the live head \($head)"
       elif [.labels[]?.name | ascii_downcase] | index("reviewed") == null then "PR #\(.number) lacks the REVIEWED label"
-      elif $latest | length == 0 then "PR #\(.number) has no checks"
+      elif $all | length == 0 then "PR #\(.number) has no checks"
       elif $bad | length == 0 then "ok"
       elif ($bad | length) == 1 and $bad[0].n == "claude-review / review" and $bad[0].c == "FAILURE" and ($bad[0].u | test("/job/[0-9]+$"))
         then "routing \(.url | sub("^https?://[^/]+/"; "") | sub("/pull/.*$"; "")) \($bad[0].u | sub("^.*/job/"; ""))"
       else "checks not green: \([$bad[] | "\(.n) (\(if .s != "COMPLETED" or .c == "" then "pending" else .c | ascii_downcase end))"] | join(", "))" end') ||
-    refuse "cannot parse pull request ${POS[0]}"
+    refuse "cannot parse pull request $n"
   case "$verdict" in
     ok) ;;
-    "routing "*) routing_only ${verdict#routing } ;;
+    "routing "*) routing_only ${verdict#routing } "$pin" ;;
     *) refuse "$verdict" ;;
   esac
 }
 
 find_real || { echo "gh guard: no real gh on PATH" >&2; exit 127; }
-[ -n "${CLAUDECODE:-}" ] || exec "$REAL" "$@"
-classify 0 "$@"
-case "$KIND" in
-  merge)
-    [ -z "$VIA" ] || { dial; refuse "alias $VIA expands to a merge, which cannot be checked; run $USE"; }
-    check_merge "${REST[@]}" ;;
+[ -n "${CLAUDECODE:-}" ] && [ $# -gt 0 ] || exec "$REAL" "$@"
+case "$1" in
+  '' | -*) [ $# -eq 1 ] || refuse "put the gh command first, with no flag or empty argument before it; a merge is only accepted as: $USE" ;;
   api)
-    if api_merges "${REST[@]}"; then
-      [ -z "$STDIN_COPY" ] || rm -f "$STDIN_COPY"
-      dial
-      refuse "${VIA:+alias $VIA: }this gh api call merges, queues or auto-merges a pull request; run $USE"
-    fi
+    ! api_merges "${@:2}" || refuse "this gh api call may merge, queue or auto-merge a pull request, or its path cannot be checked; merge only as: $USE"
     if [ -n "$STDIN_COPY" ]; then
-      "$REAL" "$@" <"$STDIN_COPY"
-      rc=$?
+      exec 3<"$STDIN_COPY"
       rm -f "$STDIN_COPY"
-      exit "$rc"
+      exec "$REAL" "$@" <&3 3<&-
     fi ;;
+  pr)
+    case "${2-}" in
+      merge) check_merge "${@:3}" ;;
+      '' | -*) [ $# -eq 1 ] || refuse "put the pr subcommand right after pr; a merge is only accepted as: $USE" ;;
+      *) safe_pair "pr $2" || aliases_safe pr ;;
+    esac ;;
+  *) safe_pair "$1 ${2-}" || aliases_safe "$1" ;;
 esac
 exec "$REAL" "$@"

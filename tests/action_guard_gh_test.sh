@@ -19,11 +19,15 @@ cd "$TMP/work" || exit 1
 stub_install "$TMP/real" gh <<'FAKE'
 #!/bin/bash
 printf '%s\n' "$*" >>"$FAKE_LOG"
+has_word() { case " $ARGS " in *" $1 "*) return 0 ;; esac; return 1; }
+ARGS=$*
+if has_word pr && has_word merge && [ "${2:-}" != comment ]; then echo MERGED >>"$FAKE_LOG"; exit 0; fi
 case "${1:-} ${2:-}" in
-  "pr view") [ ! -e "$FAKE_DIR/view-fails" ] || { echo "no pull requests found" >&2; exit 1; }; cat "$FAKE_DIR/view" ;;
-  "pr merge" | "pr -R" | "pr --squash=true") echo MERGED >>"$FAKE_LOG" ;;
+  "pr view")
+    [ ! -e "$FAKE_DIR/view-fails" ] || { echo "no pull requests found" >&2; exit 1; }
+    [ ! -e "$FAKE_DIR/view-noisy" ] || echo "debug noise" >&2
+    cat "$FAKE_DIR/view" ;;
   "alias list") [ ! -e "$FAKE_DIR/alias-fails" ] || exit 1; cat "$FAKE_DIR/aliases" ;;
-  "shmerge "*) shift; exec sh -c 'gh pr merge "$@"' sh "$@" ;;
   "sleepy "*) trap 'echo TERM >>"$FAKE_LOG"; exit 43' TERM; : >"$2"; while :; do sleep 0.1; done ;;
   "tty ") if [ -t 0 ] && [ -t 1 ]; then echo tty=yes; else echo tty=no; fi ;;
   *)
@@ -44,7 +48,7 @@ WP="$TMP/w1:$TMP/real:$PATH"
 SHA=0123456789abcdef0123456789abcdef01234567
 OTHER=1111111111111111111111111111111111111111
 REV='[{"name":"REVIEWED"}]'
-run_ok() { printf '{"name":"%s","status":"COMPLETED","conclusion":"%s","startedAt":"2026-01-0%sT00:00:00Z","detailsUrl":"https://github.com/o/r/actions/runs/1/job/%s"}' "$1" "$2" "$3" "${4:-2}"; }
+run_ok() { printf '{"name":"%s","status":"COMPLETED","conclusion":"%s","detailsUrl":"https://github.com/o/r/actions/runs/%s/job/%s"}' "$1" "$2" "$3" "${4:-2}"; }
 GREEN="[$(run_ok test SUCCESS 1)]"
 view() { printf '{"number":5,"url":"https://github.com/o/r/pull/5","headRefOid":"%s","labels":%s,"statusCheckRollup":%s}\n' "${3:-$SHA}" "$1" "$2" >"$FAKE_DIR/view"; }
 PIN="--match-head-commit $SHA"
@@ -61,7 +65,7 @@ refused() {
   local name=$1 why=$2
   shift 2
   run "$@"
-  check "refused: $name" '[ "$rc" = 1 ] &&! merged && [[ "$err" == *"gh guard: refused:"*"$why"* ]]'
+  check "refused: $name" '[ "$rc" = 1 ] && ! merged && [[ "$err" == *"gh guard: refused:"*"$why"* ]]'
 }
 allowed() {
   local name=$1
@@ -107,54 +111,56 @@ err=$(PATH="$TMP/w1:$TMP/w2" CLAUDECODE=1 /bin/bash "$TMP/w1/gh" issue list 2>&1
 check "no real gh: exit 127" '[ "$rc" = 127 ] && [[ "$err" == *"no real gh on PATH"* ]]'
 
 passes "no arguments" "" gh
-passes "pr view" "pr view 5" gh pr view 5
 passes "merge as a flag value" "pr comment 5 --body merge" gh pr comment 5 --body merge
-passes "merge as the value of an unknown pr flag" "pr --frob merge 5" gh pr --frob merge 5
-passes "pr is the value of an unknown root flag" "--frob pr merge 5" gh --frob pr merge 5
-passes "help for merge" "pr merge --help" gh pr merge --help
-passes "disable auto-merge" "pr merge 5 --disable-auto" gh pr merge 5 --disable-auto
-passes "an extension" "frob 5" gh frob 5
-passes "an extension whose arguments look like a merge" "frob pr merge 5" gh frob pr merge 5
-passes "no command word" "--version" gh --version
-check "no command word: the aliases are not read and nothing else is printed" '! logged "alias list" && [ "$err" = "err:--version" ]'
+passes "one flag and nothing else" "--version" gh --version
+check "one flag: the aliases are not read and nothing else is printed" '! logged "alias list" && [ "$err" = "err:--version" ]'
+passes "pr with nothing after it" "pr" gh pr
 : >"$FAKE_DIR/alias-fails"
-passes "a core command never reads the aliases" "issue list" gh issue list
+for pair in "pr create" "pr edit" "pr view" "pr list" "pr checks" "pr diff" "pr comment" "issue view" "issue edit" "issue create" "issue list" "issue comment" \
+  "repo view" "repo list" "repo clone" "run view" "run list" "label create" "label list" "search repos" "search prs" "search issues" "search code" \
+  "secret set" "secret list" "release create" "auth git-credential"; do
+  passes "gh $pair, as this repo's scripts and skills run it, without reading the aliases" "$pair x --json y" gh $pair x --json y
+done
+passes "a known command with a merge-shaped tail" "pr view --help merge" gh pr view --help merge
+refused "two listed names glued into one argument are not a listed command" "aliases" gh "pr checkout|pr" checks
 rm -f "$FAKE_DIR/alias-fails"
-passes "short help for merge" "pr merge -h" gh pr merge -h
+passes "an extension" "frob 5" gh frob 5
+check "an unknown command reads the aliases once" '[ "$(grep -cx "alias list" "$FAKE_LOG")" = 1 ]'
+passes "an extension whose arguments look like a merge" "frob pr merge 5" gh frob pr merge 5
+passes "a pr subcommand outside the list" "pr revert 5" gh pr revert 5
+passes "a command with no subcommand and a flag" "status --org x" gh status --org x
 
 allowed "reviewed, green, pinned" gh pr merge 5 -R o/r --squash $PIN
 check "the real gh gets the same merge arguments" 'logged "pr merge 5 -R o/r --squash $PIN"'
-check "the view names the same PR and repo" 'grep -q "^pr view -R o/r --json .* -- 5$" "$FAKE_LOG"'
-allowed "flags before merge" gh pr -R o/r merge 5 $PIN
-allowed "--flag=value and a bool with a value" gh pr --squash=true merge "--match-head-commit=$SHA" 5 --delete-branch=false
-allowed "a short cluster ending in a value" gh pr merge -sdRo/q 5 -t subject -bbody $PIN
-check "-Ro/q reaches the view" 'grep -q "^pr view -R o/q " "$FAKE_LOG"'
-allowed "a short flag with =" gh pr merge -R=o/p 5 $PIN
-check "-R=o/p reaches the view" 'grep -q "^pr view -R o/p " "$FAKE_LOG"'
-allowed "the PR after --" gh pr merge $PIN -- 5
-allowed "help switched off again" gh pr merge 5 --help --help=false $PIN
-allowed "every other merge flag" gh pr merge 5 --merge --rebase -mr -A a@example.com -F f --author-email b@example.com --body b --body-file f --subject s --repo o/x $PIN
-check "--repo reaches the view" 'grep -q "^pr view -R o/x " "$FAKE_LOG"'
-view '[{"name":"bug"},{"name":"Reviewed"}]' "[$(run_ok a NEUTRAL 1),$(run_ok b SKIPPED 1),{\"context\":\"ci/status\",\"state\":\"SUCCESS\",\"startedAt\":\"2026-01-01T00:00:00Z\"}]"
+check "the view names the same PR and repo" 'grep -q "^pr view 5 -R o/r --json " "$FAKE_LOG"'
+allowed "the other accepted flags, in another order" gh pr merge $PIN --repo o/x --merge --rebase --delete-branch 5
+check "--repo reaches the view" 'grep -q "^pr view 5 -R o/x --json " "$FAKE_LOG"'
+allowed "no repo named" gh pr merge 5 $PIN
+check "with no repo the view names none" 'grep -q "^pr view 5 --json " "$FAKE_LOG"'
+: >"$FAKE_DIR/view-noisy"
+allowed "gh writes to stderr while the PR is read" gh pr merge 5 $PIN
+check "that stderr text is shown, not parsed" '[[ "$err" == *"debug noise"* ]]'
+rm -f "$FAKE_DIR/view-noisy"
+view '[{"name":"bug"},{"name":"Reviewed"}]' "[$(run_ok a NEUTRAL 1),$(run_ok b SKIPPED 1),{\"context\":\"ci/status\",\"state\":\"SUCCESS\"}]"
 allowed "label in another case, neutral, skipped and a status context" gh pr merge 5 $PIN
 view "$REV" "[$(run_ok test FAILURE 1),$(run_ok test SUCCESS 2)]"
 allowed "a later green run replaces a red one" gh pr merge 5 $PIN
 
 view "$REV" "$GREEN"
-refused "--admin" "--admin" gh pr merge 5 --admin $PIN
-refused "--admin=false" "--admin" gh pr merge 5 --admin=false $PIN
-refused "--auto" "--auto" gh pr merge 5 --auto $PIN
-refused "no PR named" "exactly one pull request" gh pr merge $PIN
-refused "two PRs" "exactly one pull request" gh pr merge 5 6 $PIN
-refused "a flag after -- is a second PR" "exactly one pull request" gh pr merge 5 $PIN -- --squash
-refused "no pin" "exactly once" gh pr merge 5 --squash
-refused "pin given twice" "exactly once" gh pr merge 5 $PIN $PIN
+for arg in --admin --admin=false --auto --disable-auto --help -h -s --force -- 6 "--match-head-commit=$SHA" -Ro/r --body=x ""; do
+  refused "a reviewed, green merge with the extra argument '$arg'" "is not accepted" gh pr merge 5 $PIN "$arg"
+done
+for pr in 05 0 main https://github.com/o/r/pull/5; do
+  refused "a reviewed, green pull request named as '$pr'" "is not accepted" gh pr merge "$pr" $PIN
+done
+refused "no PR named" "name one pull request" gh pr merge $PIN
+refused "no pin" "--match-head-commit once" gh pr merge 5 --squash
+refused "pin given twice" "--match-head-commit once" gh pr merge 5 $PIN $PIN
 refused "pin is not the head" "not the live head" gh pr merge 5 --match-head-commit "$OTHER"
-refused "unknown long flag" "unknown flag --force" gh pr merge 5 --force $PIN
-refused "unknown short flag" "unknown flag -x" gh pr merge 5 -sx $PIN
-refused "a flag with no value" "needs a value" gh pr merge 5 --match-head-commit
-refused "a short flag with no value" "needs a value" gh pr merge 5 $PIN -R
-refused "a short bool flag with a value" "unknown flag -=" gh pr merge 5 -s=true $PIN
+refused "a pin with no value" "needs a value" gh pr merge 5 --match-head-commit
+refused "a repo with no value" "needs a value" gh pr merge 5 $PIN -R
+refused "a repo flag followed by a flag" "-R needs a value" gh pr merge 5 $PIN -R --squash
+refused "an empty repo" "--repo needs a value" gh pr merge 5 $PIN --repo ""
 printf 'not json' >"$FAKE_DIR/view"
 refused "the PR answer is not JSON" "cannot parse" gh pr merge 5 $PIN
 view '[{"name":"bug"}]' "$GREEN"
@@ -163,23 +169,40 @@ view "$REV" '[]'
 refused "no checks" "no checks" gh pr merge 5 $PIN
 view "$REV" "[$(run_ok test SUCCESS 1),$(run_ok lint FAILURE 1)]"
 refused "a failed check" "lint (failure)" gh pr merge 5 $PIN
-view "$REV" "[$(run_ok test SUCCESS 1),{\"name\":\"slow\",\"status\":\"IN_PROGRESS\",\"conclusion\":\"\",\"startedAt\":\"2026-01-01T00:00:00Z\"}]"
+view "$REV" "[$(run_ok test FAILURE 1),$(run_ok test SKIPPED 2)]"
+refused "a later skipped run does not hide a red one" "test (failure)" gh pr merge 5 $PIN
+view "$REV" "[$(run_ok test FAILURE 1),$(run_ok test NEUTRAL 2)]"
+refused "a later neutral run does not hide a red one" "test (failure)" gh pr merge 5 $PIN
+view "$REV" "[$(run_ok test SUCCESS 1),$(run_ok test FAILURE 2)]"
+refused "an earlier green run does not hide a red one" "test (failure)" gh pr merge 5 $PIN
+view "$REV" "[$(run_ok test FAILURE 2),$(run_ok test SUCCESS 2)]"
+refused "a green run of the same run id does not hide a red one" "test (failure)" gh pr merge 5 $PIN
+view "$REV" "[$(run_ok test FAILURE 1),{\"name\":\"test\",\"status\":\"IN_PROGRESS\",\"conclusion\":\"SUCCESS\",\"detailsUrl\":\"https://github.com/o/r/actions/runs/2/job/2\"}]"
+refused "a later run still going does not hide a red one" "test (failure)" gh pr merge 5 $PIN
+view "$REV" "[{\"name\":\"test\",\"status\":\"COMPLETED\",\"conclusion\":\"FAILURE\"},$(run_ok test SUCCESS 2)]"
+refused "a red check with no run id is never replaced" "test (failure)" gh pr merge 5 $PIN
+view "$REV" "[{\"name\":\"test\",\"status\":\"IN_PROGRESS\",\"conclusion\":\"\",\"detailsUrl\":\"https://github.com/o/r/actions/runs/1/job/2\"},$(run_ok test SUCCESS 2)]"
+refused "a run still going is not excused by a newer green run" "test (pending)" gh pr merge 5 $PIN
+view "$REV" "[$(run_ok test SUCCESS 1),{\"context\":\"ci/status\",\"state\":\"FAILURE\"}]"
+refused "a failed status context" "ci/status (failure)" gh pr merge 5 $PIN
+view "$REV" "[$(run_ok test SUCCESS 1),{\"name\":\"slow\",\"status\":\"IN_PROGRESS\",\"conclusion\":\"\"}]"
 refused "a pending check" "slow (pending)" gh pr merge 5 $PIN
-view "$REV" "[$(run_ok test SUCCESS 1),{\"name\":\"rerun\",\"status\":\"QUEUED\",\"conclusion\":\"SUCCESS\",\"startedAt\":\"2026-01-01T00:00:00Z\"}]"
+view "$REV" "[$(run_ok test SUCCESS 1),{\"name\":\"rerun\",\"status\":\"QUEUED\",\"conclusion\":\"SUCCESS\"}]"
 refused "a queued check with an old conclusion" "rerun (pending)" gh pr merge 5 $PIN
-view "$REV" "[$(run_ok test SUCCESS 1),{\"context\":\"ci/status\",\"state\":\"FAILURE\",\"startedAt\":\"2026-01-01T00:00:00Z\"}]"
-refused "a failed status context" "ci/status" gh pr merge 5 $PIN
-view "$REV" "[{\"name\":\"test\",\"workflowName\":\"release\",\"status\":\"COMPLETED\",\"conclusion\":\"FAILURE\",\"startedAt\":\"2026-01-01T00:00:00Z\"},{\"name\":\"test\",\"workflowName\":\"ci\",\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\",\"startedAt\":\"2026-01-02T00:00:00Z\"}]"
+view "$REV" "[$(run_ok test SUCCESS 1),{\"context\":\"ci/status\",\"state\":\"PENDING\"}]"
+refused "a pending status context" "ci/status (pending)" gh pr merge 5 $PIN
+view "$REV" "[{\"name\":\"test\",\"workflowName\":\"release\",\"status\":\"COMPLETED\",\"conclusion\":\"FAILURE\",\"detailsUrl\":\"https://github.com/o/r/actions/runs/1/job/2\"},{\"name\":\"test\",\"workflowName\":\"ci\",\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\",\"detailsUrl\":\"https://github.com/o/r/actions/runs/2/job/2\"}]"
 refused "a red check is not hidden by a green one of the same name in another workflow" "test (failure)" gh pr merge 5 $PIN
-view "$REV" "[$(run_ok test SUCCESS 1),{\"name\":\"test\",\"status\":\"QUEUED\",\"conclusion\":null,\"startedAt\":null}]"
-refused "a requeued run with no start time is not hidden by its older green run" "test (pending)" gh pr merge 5 $PIN
-view "$REV" "$GREEN"
-refused "--disable-auto=false is a merge" "exactly once" gh pr merge 5 --squash --disable-auto=false
+view "$REV" "[$(run_ok test FAILURE 1),$(run_ok other SUCCESS 2)]"
+refused "a red check is not hidden by a later green one of another name" "test (failure)" gh pr merge 5 $PIN
+view "$REV" "[$(run_ok test SUCCESS 1),{\"name\":\"test\",\"status\":\"QUEUED\",\"conclusion\":null}]"
+refused "a requeued run is not hidden by its older green run" "test (pending)" gh pr merge 5 $PIN
 view "$REV" "$GREEN" not-a-sha
 refused "no usable head" "head" gh pr merge 5 --match-head-commit not-a-sha
 view "$REV" "$GREEN"
 : >"$FAKE_DIR/view-fails"
-refused "the PR cannot be read" "cannot read" gh pr merge 5 $PIN
+refused "the PR cannot be read" "cannot read pull request 5" gh pr merge 5 $PIN
+check "gh's own error is shown too" '[[ "$err" == *"no pull requests found"* ]]'
 rm -f "$FAKE_DIR/view-fails"
 rc=0
 err=$(PATH="$TMP/w1:$TMP/real" CLAUDECODE=1 /bin/bash "$TMP/w1/gh" pr merge 5 $PIN 2>&1 </dev/null) || rc=$?
@@ -188,7 +211,6 @@ check "refused: jq missing" '[ "$rc" = 1 ] && [[ "$err" == *"gh guard: refused:"
 echo less >"$HOME/.claude/autonomy-level"
 refused "dial less" "autonomy level is less" gh pr merge 5 $PIN
 check "dial less: the PR is not read" '! grep -q "pr view" "$FAKE_LOG"'
-refused "dial less: API merge" "autonomy level is less" gh api -X PUT repos/o/r/pulls/5/merge
 passes "dial less: other commands" "pr view 5" gh pr view 5
 if [ "$(id -u)" != 0 ]; then
   chmod 000 "$HOME/.claude/autonomy-level"
@@ -199,30 +221,51 @@ echo full >"$HOME/.claude/autonomy-level"
 allowed "dial full" gh pr merge 5 $PIN
 
 view '[]' "$GREEN"
-printf 'co: pr checkout\nmm: pr merge\nm2: mm\nloop: loop\nam: api -X PUT repos/o/r/pulls/5/merge\nblock: |-\n    pr\n    "merge"\nshmerge: '"'"'!gh pr merge "$@"'"'"'\nv: pr view\n' >"$FAKE_DIR/aliases"
 refused "sh -c" "REVIEWED" sh -c 'gh pr merge 5 --match-head-commit '"$SHA"
 refused "xargs" "" sh -c 'echo pr merge 5 | xargs gh || exit 1'
 refused "xargs env" "" sh -c 'echo pr merge 5 | xargs env gh || exit 1'
 refused "env and quotes" "" sh -c 'env gh pr "merge" 5'
 refused "a pipe into a shell" "" sh -c 'echo fh pr merge 5 | tr f g | sh'
 refused "command and a variable" "" bash -c 'm=mer; command gh pr ${m}ge 5'
-refused "flags before merge" "" gh pr -R o/r merge 5
-refused "merge after --" "" gh pr -- merge 5
-refused "a short cluster before merge" "" gh pr -sd merge 5
-refused "a flag with = before merge" "" gh pr --squash=true merge 5
-refused "an empty argument before pr" "" gh "" pr merge 5
-refused "help switched off again" "REVIEWED" gh pr merge 5 --help --help=false $PIN
-refused "a gh shell alias" "" gh shmerge 5
-check "the shell alias itself ran, after one alias lookup" 'logged "shmerge 5" && [ "$(grep -cx "alias list" "$FAKE_LOG")" = 1 ]'
-refused "an alias for pr merge" "alias mm" gh mm 5 $PIN
-refused "an alias of an alias" "alias m2" gh m2 5 $PIN
-refused "an alias that never ends" "alias loop" gh loop
-refused "a block-style alias with quotes" "alias block" gh block 5
-refused "an alias for an API merge" "alias am" gh am
-passes "an alias that does not merge" "v 5" gh v 5
+view "$REV" "$GREEN"
+refused "a flag with a value between pr and merge" "right after pr" gh pr -R o/r merge 5 $PIN
+refused "-- between pr and merge" "right after pr" gh pr -- merge 5 $PIN
+refused "a flag with = between pr and merge" "right after pr" gh pr --squash=true merge 5 $PIN
+refused "help between pr and merge, switched off later" "right after pr" gh pr --help merge 5 $PIN --help=false
+refused "an empty argument between pr and merge" "right after pr" gh pr "" merge 5 $PIN
+refused "pr with only a flag and a value" "right after pr" gh pr --help x
+refused "help before pr merge, switched off later" "gh command first" gh --help pr merge 5 $PIN --admin --help=false
+refused "an empty argument before pr" "gh command first" gh "" pr merge 5 $PIN
+refused "a flag before a harmless command" "gh command first" gh --help issue list
+
+printf '%s\n' 'co: pr checkout' 'mm: pr merge' 'm2: mm' 'am: api -X PUT repos/o/r/pulls/$1/merge' 'p: pr $1' 'pr ship: pr merge' 'issue ship: pr merge' \
+  'block: |-' '    pr' '    "merge"' "sh: '!gh pr merge \"\$@\"'" 'v: pr view' 'vd: pr view $1' 's: status' '"quoted": '"'pr merge'" >"$FAKE_DIR/aliases"
+refused "an alias for pr merge" "alias 'mm'" gh mm 5 $PIN
+refused "an alias of an alias" "alias 'm2'" gh m2 5 $PIN
+refused "an alias for an API merge with a placeholder" "alias 'am'" gh am 5
+refused "an alias whose placeholder becomes the subcommand" "alias 'p'" gh p merge 5 $PIN
+refused "an alias under pr" "alias 'pr ship'" gh pr ship 5 $PIN
+refused "another pr subcommand while an alias under pr could merge" "alias 'pr ship'" gh pr revert 5
+refused "an alias under another command" "alias 'issue ship'" gh issue ship 5 $PIN
+refused "that alias with a flag before its name" "alias 'issue ship'" gh issue --help ship 5 $PIN
+refused "a block-style alias" "alias 'block'" gh block 5
+refused "a gh shell alias" "alias 'sh'" gh sh 5 $PIN
+refused "an alias with a placeholder after a harmless command" "alias 'vd'" gh vd 5
+refused "an alias for a command with no subcommand" "alias 's'" gh s
+refused "an alias with a quoted name and expansion" "alias 'quoted'" gh quoted 5
+passes "an alias for a listed command, beside block lines" "v 5" gh v 5
 passes "the default co alias" "co 5" gh co 5
+passes "a listed command while unsafe aliases exist" "pr view 5" gh pr view 5
+printf '%s\n' 'issue mine: issue list --mention @me' >"$FAKE_DIR/aliases"
+passes "an alias under a command, for a listed command" "issue mine" gh issue mine
+printf '%s\n' 'v: pr view' "'pr  ship': pr merge" >"$FAKE_DIR/aliases"
+refused "an alias name that cannot be read safely stops every unlisted command" "cannot be read safely" gh frob
+refused "that alias itself" "cannot be read safely" gh pr ship 5 $PIN
+printf '%s\n' 'v: pr view' 'orphan' >"$FAKE_DIR/aliases"
+refused "an alias line with no expansion" "cannot be read safely" gh frob
+: >"$FAKE_DIR/aliases"
 : >"$FAKE_DIR/alias-fails"
-refused "aliases cannot be read" "aliases" gh mm 5
+refused "aliases cannot be read" "aliases" gh frob 5
 rm -f "$FAKE_DIR/alias-fails"
 
 Q='mutation{mergePullRequest(input:{pullRequestId:"x"}){clientMutationId}}'
@@ -233,14 +276,20 @@ refused "REST merge, a field" "" gh api repos/o/r/pulls/5/merge -f merge_method=
 refused "REST merge, percent-encoded" "" gh api -X PUT 'repos/o/r/pulls/5/%6Derge'
 refused "REST merge, full URL and query" "" gh api -X PUT 'https://api.github.com/repos/o/r/pulls/5/merge?x=1'
 refused "REST merge, other letter case" "" gh api -X PUT repos/o/r/Pulls/5/Merge
+refused "REST merge, a dot segment" "" gh api -X PUT repos/o/r/pulls/5/./merge
+refused "REST merge, the path taken as another flag's value by the wrapper only" "" gh api -H --input repos/o/r/pulls/5/merge -X PUT
 printf '{}' >"$TMP/empty.json"
-for flag in "-F a=b" "--field a=b" "--raw-field a=b" "--input $TMP/empty.json" "-X=PUT"; do
+for flag in "-F a=b" "--field a=b" "--raw-field a=b" "--input $TMP/empty.json" "-X=PUT" "-if a=b" "-iF a=b"; do
   refused "REST merge, write flag $flag" "" gh api repos/o/r/pulls/5/merge $flag
 done
 refused "REST branch merge" "" gh api repos/o/r/merges -f base=main -f head=x
+refused "REST branch merge, trailing slash and full URL" "" gh api -X POST https://api.github.com/repos/o/r/merges/ -f base=main
+refused "REST branch merge, a dot segment" "" gh api -X POST repos/o/r/./merges -f base=main
+refused "a write whose path has a parent segment" "" gh api -X POST repos/o/r/x/../merges
 refused "GraphQL merge" "" gh api graphql -f "query=$Q"
 refused "GraphQL enqueue" "" gh api graphql -f 'query=mutation{enqueuePullRequest(input:{pullRequestId:"x"}){clientMutationId}}'
 refused "GraphQL auto-merge" "" gh api graphql -F 'query=mutation{enablePullRequestAutoMerge(input:{pullRequestId:"x"}){clientMutationId}}'
+refused "GraphQL branch merge" "" gh api graphql -f 'query=mutation{mergeBranch(input:{repositoryId:"R",base:"main",head:"x"}){clientMutationId}}'
 refused "GraphQL through the REST path" "" gh api /graphql -f "query=$Q"
 printf '%s' "$Q" >"$TMP/q.graphql"
 refused "GraphQL from a field file" "" gh api graphql -F "query=@$TMP/q.graphql"
@@ -259,7 +308,7 @@ mkdir "$TMP/t"
 : >"$FAKE_LOG"
 rc=0
 err=$(PATH="$WP" CLAUDECODE=1 TMPDIR="$TMP/t" gh api graphql --input - <"$TMP/body.json" 2>&1 >/dev/null) || rc=$?
-check "refused: GraphQL merge on stdin" '[ "$rc" = 1 ] && [[ "$err" == *"gh guard: refused:"* ]] && [ ! -s "$FAKE_LOG" ]'
+check "refused: GraphQL merge on stdin, and its copy is removed" '[ "$rc" = 1 ] && [[ "$err" == *"gh guard: refused:"* ]] && [ ! -s "$FAKE_LOG" ] && [ -z "$(ls -A "$TMP/t")" ]'
 rc=0
 out=$(printf '{"query":"query{viewer{login}}"}' | PATH="$WP" CLAUDECODE=1 TMPDIR="$TMP/t" FAKE_READ=1 FAKE_RC=3 gh api graphql --input - 2>/dev/null) || rc=$?
 check "a harmless stdin body is replayed and the exit code kept" '[ "$rc" = 3 ] && [[ "$out" == *"stdin={\"query\":\"query{viewer{login}}\"}"* ]]'
@@ -269,13 +318,46 @@ check "no copy of stdin is left behind" '[ -z "$(ls -A "$TMP/t")" ]'
 : >"$FAKE_LOG"
 rc=0
 err=$(printf '{}' | PATH="$WP" CLAUDECODE=1 TMPDIR="$TMP/absent" gh api x --input - 2>&1 >/dev/null) || rc=$?
-check "refused: stdin cannot be copied" '[ "$rc" = 1 ] && [[ "$err" == *"gh guard: refused:"*"copy of stdin"* ]] && [ ! -s "$FAKE_LOG" ]'
+check "refused: no file for the stdin copy" '[ "$rc" = 1 ] && [[ "$err" == *"gh guard: refused:"*"file to copy stdin into"* ]] && [ ! -s "$FAKE_LOG" ]'
+mkdir "$TMP/nocat"
+printf '#!/bin/bash\nexit 1\n' >"$TMP/nocat/cat"
+chmod +x "$TMP/nocat/cat"
+: >"$FAKE_LOG"
+rc=0
+err=$(printf '{}' | PATH="$TMP/nocat:$WP" CLAUDECODE=1 TMPDIR="$TMP/t" gh api x --input - 2>&1 >/dev/null) || rc=$?
+check "refused: the stdin copy cannot be written, and nothing is sent" '[ "$rc" = 1 ] && [[ "$err" == *"gh guard: refused:"*"copy of stdin is incomplete"* ]] && [ ! -s "$FAKE_LOG" ] && [ -z "$(ls -A "$TMP/t")" ]'
+mkfifo "$TMP/hold"
+PATH="$WP" CLAUDECODE=1 TMPDIR="$TMP/t" gh api x --input - <"$TMP/hold" >/dev/null 2>&1 &
+pid=$!
+exec 9>"$TMP/hold"
+for _ in $(seq 1 100); do [ -n "$(ls -A "$TMP/t")" ] && break; sleep 0.1; done
+check "the copy exists while stdin is still open" '[ -n "$(ls -A "$TMP/t")" ]'
+kill -TERM "$pid"
+wait "$pid"
+exec 9>&-
+check "a signal while stdin is copied leaves no copy behind" '[ -z "$(ls -A "$TMP/t")" ]'
+printf 'a\0b' >"$TMP/binary"
+run gh api uploads/x --input "$TMP/binary"
+check "passes: a binary body, with nothing added to stderr" '[ "$rc" = 0 ] && logged "api uploads/x --input $TMP/binary" && [ "$err" = "err:api" ]'
+echo '{}' >b.json
+passes "a body file named with a relative path" "api repos/o/r/issues --input ./b.json" gh api repos/o/r/issues --input ./b.json
 passes "REST merge status read" "api repos/o/r/pulls/5/merge" gh api repos/o/r/pulls/5/merge
 passes "REST read with a jq filter" "api repos/o/r/pulls/5/merge -q .x" gh api repos/o/r/pulls/5/merge -q .x
-passes "another PR write" "api -X PATCH repos/o/r/pulls/5 -f title=x" gh api -X PATCH repos/o/r/pulls/5 -f title=x
+passes "a read of a file under a merges directory" "api repos/o/r/contents/src/merges/foo.py" gh api repos/o/r/contents/src/merges/foo.py
+passes "a read of a ref named merges" "api repos/o/r/git/ref/heads/merges/x" gh api repos/o/r/git/ref/heads/merges/x
+passes "a read of the branch merge route" "api repos/o/r/merges" gh api repos/o/r/merges
+passes "a read whose path has a dot segment" "api repos/o/r/./pulls" gh api repos/o/r/./pulls
+passes "a write to a file under a merges directory" "api -X PUT repos/o/r/contents/src/merges/foo.py -f message=x" gh api -X PUT repos/o/r/contents/src/merges/foo.py -f message=x
+passes "another PR write, with a jq filter of one dot" "api -X PATCH repos/o/r/pulls/5 -f title=x -q ." gh api -X PATCH repos/o/r/pulls/5 -f title=x -q .
+passes "a write to a file named merges" "api -X PUT repos/o/r/contents/docs/merges -f message=x" gh api -X PUT repos/o/r/contents/docs/merges -f message=x
+passes "a PR write with a jq filter that names merged" "api -X PATCH repos/o/r/pulls/5 -f title=x -q .merged" gh api -X PATCH repos/o/r/pulls/5 -f title=x -q .merged
+passes "a PR write with merge only in its query string" "api -X PATCH repos/o/r/pulls/5?note=merge -f title=x" gh api -X PATCH 'repos/o/r/pulls/5?note=merge' -f title=x
 passes "merge route inside a field value" "api repos/o/r/issues/5/comments -f body=see pulls/5/merge" gh api repos/o/r/issues/5/comments -f 'body=see pulls/5/merge'
 passes "a GraphQL query" "api graphql -f query=query{viewer{login}}" gh api graphql -f 'query=query{viewer{login}}'
 passes "a missing body file is left to gh" "api graphql --input $TMP/absent" gh api graphql --input "$TMP/absent"
+echo less >"$HOME/.claude/autonomy-level"
+refused "dial less: an API merge is refused like any other" "gh api call" gh api -X PUT repos/o/r/pulls/5/merge
+echo full >"$HOME/.claude/autonomy-level"
 
 routing() { view "$REV" "[$(run_ok test SUCCESS 1),$(run_ok 'claude-review / review' FAILURE 1 "${1:-9}")${2:-}]"; }
 printf '[{"annotation_level":"failure","message":"not auto-approved, labelled needs-human: t2, size"},{"annotation_level":"failure","message":"Process completed with exit code 1."},{"annotation_level":"warning","message":"important"}]' >"$FAKE_DIR/ann"

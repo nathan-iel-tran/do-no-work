@@ -12,12 +12,12 @@ ZERO_RE='^0+$'
 refuse() { echo "pre-push guard: refused: $*" >&2; exit 1; }
 
 normal_url() {
-  local u=$1
+  local u=$1 host
   u=${u%/}
   u=${u%.git}
   case "$u" in *://*) u=${u#*://} ;; *:*) u=${u/://} ;; esac
-  case "$u" in *@*) u=${u#*@} ;; esac
-  printf '%s' "$u"
+  host=${u%%/*}
+  printf '%s' "${host##*@}${u#"$host"}"
 }
 
 listed_remote() {
@@ -36,7 +36,8 @@ fast_forward() {
 }
 
 check_refs() {
-  local level="" f="${HOME:-}/.claude/autonomy-level" lref lsha rref rsha
+  local level="" f="${HOME:-}/.claude/autonomy-level" lref lsha rref rsha where
+  where=$(normal_url "$URL")
   if [ -e "$f" ]; then
     [ -r "$f" ] || refuse "cannot read $f"
     IFS= read -r level <"$f"
@@ -44,8 +45,8 @@ check_refs() {
   fi
   while read -r lref lsha rref rsha; do
     case "$rref" in refs/heads/main | refs/heads/master) ;; *) continue ;; esac
-    listed_remote || refuse "$rref on $URL is a default branch: push a feature branch and open a pull request"
-    fast_forward "$lsha" "$rsha" || refuse "$rref on $URL may only be fast-forwarded, never deleted or rewritten"
+    listed_remote || refuse "$rref on $where is a default branch: push a feature branch and open a pull request"
+    fast_forward "$lsha" "$rsha" || refuse "$rref on $where may only be fast-forwarded, never deleted or rewritten"
   done < <(printf '%s\n' "$REFS")
 }
 

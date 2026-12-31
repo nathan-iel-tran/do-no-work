@@ -62,7 +62,7 @@ Flags and env for each installer: [`install.sh`](scripts.md#installsh), [`instal
 
 **Packages**, installed unless you pass `--no-deps`:
 
-- npm: `chrome-devtools-mcp`, `@fission-ai/openspec`, `@charmland/crush`
+- npm: `chrome-devtools-mcp`, `@fission-ai/openspec` (pinned to 1.7.0, the version CI validates the specs with), `@charmland/crush`
 - uv: `mcp-proxy`, `aider-chat`
 - `dnw-drive setup`: the browser-driving runtime. It needs `node` 22.12 or later and `npm`. It installs the engine's pinned packages from `drive/package-lock.json` with `npm ci --ignore-scripts` into `${XDG_DATA_HOME:-~/.local/share}/do-no-work/drive-runtime`, then Chromium's headless shell (a download of roughly 110 to 140 MB). It never runs `sudo`. With `--no-deps` the installer skips it and prints `drive: run dnw-drive setup to drive a browser`; run it yourself when you want to drive a browser. A failure is logged and the install continues. See [`dnw-drive`](scripts.md#dnw-drive).
 

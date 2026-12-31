@@ -107,7 +107,7 @@ install_deps() {
 
 install_cli_tools() {
   if command -v npm >/dev/null; then
-    npm install -g chrome-devtools-mcp @fission-ai/openspec @charmland/crush || log "npm globals failed (continuing)"
+    npm install -g chrome-devtools-mcp @fission-ai/openspec@1.7.0 @charmland/crush || log "npm globals failed (continuing)"
   fi
   if command -v uv >/dev/null; then
     for t in mcp-proxy aider-chat; do uv tool install "$t" || log "uv tool $t failed (continuing)"; done
@@ -221,7 +221,9 @@ install_action_guard() {
   place "$REPO/guard/gh" "$GUARD_HOME/bin/gh"
   place "$REPO/guard/pre-push" "$GUARD_HOME/pre-push"
   while IFS= read -r rc; do
-    grep -qxF "$GUARD_RC_LINE" "$rc" 2>/dev/null || printf '%s\n' "$GUARD_RC_LINE" >> "$rc"
+    if grep -qxF "$GUARD_RC_LINE" "$rc" 2>/dev/null; then continue; fi
+    if [ -n "$(tail -c 1 "$rc" 2>/dev/null)" ]; then printf '\n' >> "$rc"; fi
+    printf '%s\n' "$GUARD_RC_LINE" >> "$rc"
   done < <(rc_files)
   log "action guard: gh wrapper and pre-push guard placed; enrol repos with ./install.sh --guard-repos DIR"
 }
@@ -241,11 +243,16 @@ remove_action_guard() {
   log "action guard removed; repo shims now run only their chained hook (delete $GUARD_OPT_OUT to install it again)"
 }
 
+guard_is_top() {
+  local up
+  up="$(git -C "$1" rev-parse --show-cdup 2>/dev/null)" && [ -z "$up" ]
+}
+
 guard_repo_list() {
   local d
-  if git -C "$1" rev-parse --git-dir >/dev/null 2>&1; then printf '%s\n' "$1"; return 0; fi
+  if guard_is_top "$1"; then printf '%s\n' "$1"; return 0; fi
   for d in "$1"/*/; do
-    git -C "$d" rev-parse --git-dir >/dev/null 2>&1 && printf '%s\n' "${d%/}"
+    guard_is_top "$d" && printf '%s\n' "${d%/}"
   done
   return 0
 }
@@ -302,7 +309,7 @@ unguard_repo() {
   for f in "$hooks/pre-push" "$hooks/pre-push.legacy"; do
     guard_is_shim "$f" || continue
     rm -f "$f" || return 1
-    if [ -e "$hooks/pre-push.dnw-chained" ]; then mv "$hooks/pre-push.dnw-chained" "$f" || return 1; fi
+    if [ -e "$hooks/pre-push.dnw-chained" ] || [ -L "$hooks/pre-push.dnw-chained" ]; then mv "$hooks/pre-push.dnw-chained" "$f" || return 1; fi
     log "action guard: removed from $repo"
   done
   return 0
