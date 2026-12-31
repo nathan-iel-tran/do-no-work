@@ -239,7 +239,7 @@ ctx_lacks() { case "$2" in *$3*) echo "FAIL post-pr-create $1"; fail=1 ;; *) ech
 label_after_pass() { local before="${2%%gh pr edit*}"; case "$before" in *"VERDICT: PASS"*) echo "ok   post-pr-create $1: label only after PASS" ;; *) echo "FAIL post-pr-create $1: label only after PASS"; fail=1 ;; esac; }
 out="$(prc "$tmp/ci")"
 ctx_has "ci: names claude-review" "$out" 'claude-review'
-ctx_has "ci: wait command capped at 270 s with the PR number" "$out" 'CI_WAIT_TIMEOUT=270 ci-wait 42 -R '
+ctx_has "ci: wait command capped at 270 s with the PR number" "$out" 'CI_WAIT_TIMEOUT=270 ci-wait 42 -R o/r,'
 ctx_has "ci: says to call it again on timed out" "$out" 'again on timed out'
 ctx_lacks "ci: never tells to --watch" "$out" '--watch'
 ctx_has "ci: merge command" "$out" 'gh pr merge 42 --squash --delete-branch'
@@ -278,7 +278,7 @@ silent "heredoc mentions create" "$(printf 'cat > spec.md <<EOF\n- WHEN gh pr cr
 silent "failed create" 'gh pr create --fill' 'pull request create failed: GraphQL: No commits'
 silent "url mid-line only" 'gh pr create --fill' 'see https://github.com/o/r/pull/42 for details'
 out="$(prc_raw 'git push -u origin x && gh pr create --fill' "$(printf 'Creating pull request\nhttps://github.com/o/r/pull/7')" | jq -r '.hookSpecificOutput.additionalContext // empty')"
-ctx_has "compound create uses PR number" "$out" 'ci-wait 7 -R '
+ctx_has "compound create uses PR number" "$out" 'ci-wait 7 -R o/r,'
 mkdir -p "$tmp/fakegh" "$tmp/remote/.github/workflows" "$tmp/remote-bare/.github/workflows"
 cp "$REPO/.github/workflows/review.yml" "$REPO/.github/workflows/claude-review.yml" "$tmp/remote/.github/workflows/"
 printf 'name: ci\non: [pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n' > "$tmp/remote-bare/.github/workflows/ci.yml"

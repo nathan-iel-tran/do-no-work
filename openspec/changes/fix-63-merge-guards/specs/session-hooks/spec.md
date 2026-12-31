@@ -7,7 +7,7 @@ The `post-pr-create` PostToolUse hook SHALL tell the session how a new PR gets r
 - **WHEN** a `gh pr create` result contains a PR URL and the repo's workflows reference `claude-review`, found in the local checkout when its origin matches the PR repo, else through the GitHub API at the PR head
 - **THEN** the context says:
   - CI `claude-review` applies `REVIEWED`
-  - wait with `gh pr checks <n> --watch`
+  - wait with `CI_WAIT_TIMEOUT=270 ci-wait <n> -R <owner/repo>`, calling it again on `timed out`
   - merge only on `REVIEWED` plus green checks
   - never add `REVIEWED` yourself to a PR that is not `needs-human`
   - a `needs-human` PR instead takes the independent-review path

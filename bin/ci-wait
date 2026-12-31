@@ -142,7 +142,7 @@ all_passed() {
 }
 
 wait_loop() {
-  local start now checks total pending fetched
+  local start now checks total pending fetched left
   start=$(date +%s)
   while :; do
     fetched=0
@@ -166,7 +166,8 @@ wait_loop() {
       echo "ci-wait: timed out after ${TIMEOUT}s" >&2
       exit 1
     fi
-    sleep "$INTERVAL"
+    left=$((start + TIMEOUT - now))
+    if [ "$left" -lt "$INTERVAL" ]; then sleep "$left"; else sleep "$INTERVAL"; fi
   done
   report "$checks"
   all_passed "$checks"

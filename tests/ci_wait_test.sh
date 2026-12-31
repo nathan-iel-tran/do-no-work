@@ -15,6 +15,7 @@ f="$FAKE_SEQ/$n.json"
 cat "$f"
 FAKE
 chmod +x "$TMP/bin/gh"
+unset CI_WAIT_BACKGROUND
 export PATH="$TMP/bin:$PATH" FAKE_SEQ="$TMP/seq" CI_WAIT_INTERVAL=0 CI_WAIT_EMPTY_GRACE=1
 
 seq_reset() { find "$TMP/seq" -type f -delete; }
@@ -222,6 +223,7 @@ exec /bin/date "$@"
 FAKE
 cat > "$TMP/clockbin/sleep" <<'FAKE'
 #!/bin/bash
+echo "$1" >> "$FAKE_SEQ/sleeps"
 exit 0
 FAKE
 chmod +x "$TMP/clockbin/date" "$TMP/clockbin/sleep"
@@ -266,6 +268,12 @@ echo "-- a capped run that finishes in time still passes"
 seq_reset; put 1 "$(wrap "$run")"; put 2 "$(wrap "$ok")"
 rc=0; CI_WAIT_TIMEOUT=900 CLK || rc=$?
 check "exit 0 and the cap line" "[ $rc -eq 0 ] && grep -qxF '$CAPMSG' '$TMP/err'"
+
+echo "-- a poll interval longer than the time left never sleeps past the cap"
+seq_reset; put 1 "$(wrap "$run")"
+rc=0; CI_WAIT_TIMEOUT=270 CI_WAIT_INTERVAL=600 CLK || rc=$?
+check "exit 1 timed out after 270s" "[ $rc -eq 1 ] && grep -q 'timed out after 270s' '$TMP/err'"
+check "every sleep is shorter than the interval and inside the cap" "[ -s '$TMP/seq/sleeps' ] && [ \$(sort -n '$TMP/seq/sleeps' | tail -1) -le 270 ]"
 
 echo "-- an empty CI_WAIT_BACKGROUND is foreground"
 seq_reset; put 1 "$(wrap "$run")"
