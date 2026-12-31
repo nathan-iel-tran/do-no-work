@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: One e2e harness over the existing team fixtures
-`tests/e2e_fixture.sh` SHALL be the single harness for every `tests/e2e_*_test.sh` suite. It SHALL source `tests/team_dispatch_fixture.sh` and reuse its helpers, fakes and state layout instead of copying them. Every helper it adds SHALL be named `e2e_*`. It SHALL NOT change the behaviour of any existing `team_*_test.sh` suite. Each scenario SHALL build its own world with `new_env` plus the e2e additions (a config repo with a bare remote, the agent cards in the world's `HOME`, a notify stub). It SHALL reach a worktree or run directory only through `e2e_work_dir` and `e2e_run_io`. All harness state, including the front `gh`, the step queues, the step library, holds and logs, SHALL live under `$FAKE/e2e/`. The engineer is started with `env -i` and only the `eng_env` patterns, and `$FAKE` is the one harness variable those patterns pass.
+`tests/e2e_fixture.sh` SHALL be the single harness for every `tests/e2e_*_test.sh` suite. It SHALL source `tests/team_dispatch_fixture.sh` and reuse its helpers, fakes and state layout instead of copying them. Every harness helper it adds SHALL be named `e2e_*`, except the shared assertion and issue helpers `ready`, `file_issue`, `nrecords`, `known_fault` and `jqt`. A check that something was refused SHALL assert the refusal's own reason or output (`e2e_denied` for the chief guard), never only a non-zero exit. It SHALL NOT change the behaviour of any existing `team_*_test.sh` suite. Each scenario SHALL build its own world with `new_env` plus the e2e additions (a config repo with a bare remote, the agent cards in the world's `HOME`, a notify stub). It SHALL reach a worktree or run directory only through `e2e_work_dir` and `e2e_run_io`. All harness state, including the front `gh`, the step queues, the step library, holds and logs, SHALL live under `$FAKE/e2e/`. The engineer is started with `env -i` and only the `eng_env` patterns, and `$FAKE` is the one harness variable those patterns pass.
 
 #### Scenario: Harness self-test
 - **WHEN** `tests/e2e_harness_test.sh` runs
@@ -13,7 +13,7 @@
 
 #### Scenario: Hold and release
 - **WHEN** a front `gh` hold is set on `search issues` with the name `board`, a tick starts, and the test waits for `$FAKE/e2e/entered/board`
-- **THEN** the marker appears while the tick is still running, the tick finishes only after `$FAKE/e2e/release/board` is written, and a hold that is never released exits 98 after its bound (set to 1 s here with `FAKE_E2E_HOLD_SECONDS`; the default is 120 s) and fails `e2e_offline`
+- **THEN** the marker appears while the tick is still running, the tick finishes only after `$FAKE/e2e/release/board` is written, and a hold that is never released exits 98 after its bound (set to 1 s here with `FAKE_E2E_HOLD_SECONDS`; the default is 120 s) and fails `e2e_offline`, which names the hold and the held call. A held call whose world directory is removed exits 96 at once, so an aborted suite leaves no held step waiting out its bound
 
 #### Scenario: Setting-sources canary in the wrapper
 - **WHEN** a worktree holds a planted `.claude/settings.local.json` `Stop` hook that writes a canary, and the wrapped `claude` is called there once without `--setting-sources` and once with `--setting-sources ""`
@@ -24,7 +24,7 @@
 - **THEN** every `tests/team_*_test.sh` suite passes with the same `ok` count as before (mined: six suites source `tests/team_dispatch_fixture.sh:1-443`)
 
 ### Requirement: Fake GitHub backed by local bare repos
-The harness SHALL put a front `gh` ahead of the fixture's fake on `PATH`. It SHALL handle `pr create` from a branch pushed to the repo's local bare remote, `pr diff` computed from that remote, `search prs --merged-at`, `issue create`, `issue list`, `label list`, `repo list`, `repo view --json visibility`, and `--jq` on any answer. Every other call SHALL go to the base fake unchanged. `pr create` SHALL refuse a head branch that the bare remote does not hold. For each call it answers itself, the front `gh` SHALL append one line in the base fake's `calls.log` format, and it SHALL append none for a call it passes through. The PR record it writes SHALL carry the remote ref's sha as `headRefOid`, `isCrossRepository: false` and `state: OPEN`. `e2e_merge_pr` SHALL advance the bare `main` to the PR head, mark the PR `MERGED` with a `mergedAt` day, and close the issue named by `Closes #<n>`.
+The harness SHALL put a front `gh` ahead of the fixture's fake on `PATH`. It SHALL handle `pr create` from a branch pushed to the repo's local bare remote, `pr diff` computed from that remote, `search prs --merged-at`, `issue create`, `issue list`, `label list`, `repo list`, `repo view --json visibility`, and `--jq` on any answer. Every other call SHALL go to the base fake unchanged. `pr create` SHALL refuse a head branch that the bare remote does not hold. For each call it answers itself, the front `gh` SHALL append one line in the base fake's `calls.log` format, and it SHALL append none for a call it passes through. The PR record it writes SHALL carry the remote ref's sha as `headRefOid`, `isCrossRepository: false` and `state: OPEN`. While the PR is open, `pr view` and `pr merge` SHALL read `headRefOid` from the branch on the bare remote, so it follows later pushes; a merged PR and a PR whose branch was deleted keep their last head. `e2e_merge_pr` SHALL advance the bare `main` to the PR head, mark the PR `MERGED` with a `mergedAt` day, and close the issue named by `Closes #<n>`.
 
 #### Scenario: PR from a pushed branch
 - **WHEN** a fake engineer pushes `issue-1-hello` to the bare remote of `o/app` and runs `gh pr create --title t --body-file b`
@@ -34,6 +34,10 @@ The harness SHALL put a front `gh` ahead of the fixture's fake on `PATH`. It SHA
 - **WHEN** one `gh pr create` and one passed-through `gh issue view` run through the front `gh`
 - **THEN** `ncalls 'pr create'` is 1 and `calls.log` holds exactly one `issue view` line (mined: only the base fake logs today, tests/team_dispatch_fixture.sh:50; tests/team_dispatch_fixture.sh:381)
 
+#### Scenario: Head follows a push
+- **WHEN** a second commit is pushed to the branch of an open PR and `gh pr view <url>` runs, then `gh pr merge --match-head-commit <the first sha>`
+- **THEN** `pr view` shows the new sha, and the merge is refused with `Head branch was modified` and leaves the PR open
+
 #### Scenario: Branch never pushed
 - **WHEN** `gh pr create --head missing` runs
 - **THEN** it exits non-zero and writes no PR file
@@ -41,6 +45,23 @@ The harness SHALL put a front `gh` ahead of the fixture's fake on `PATH`. It SHA
 #### Scenario: Pass-through keeps unit knobs
 - **WHEN** a world touches `$FAKE/gh/edit_fail_o__app__1` and the dispatcher tries the claim edit
 - **THEN** the base fake's failure is returned and the claim is abandoned as in `tests/team_dispatch_test.sh:428-432`
+
+The front `gh` SHALL keep the state a lifecycle needs: an `issue edit --add-label ready` appends a `labeled` event whose actor is set with `e2e_actor`, `issue create` numbers issues and PRs from one sequence, `pr merge` (and `e2e_merge_pr`, which calls it) refuses a `--match-head-commit` that is not the PR head, and `pr edit --add-label` and `pr list` read and write the PR record.
+
+#### Scenario: Ready event actor
+- **WHEN** `gh issue edit 5 -R o/app --add-label ready` runs after `e2e_actor Bob`
+- **THEN** the issue's events end with a `labeled` `ready` event by `Bob`
+
+### Requirement: API outage switch
+`e2e_api_down <mode> [verb pattern]` SHALL make every front `gh` call whose arguments hold the pattern (all calls when it is empty) fail and still be logged, until `e2e_api_up`. Mode `primary` SHALL fail with HTTP 403 and `API rate limit exceeded for user ID 1`, `secondary` with HTTP 403 and `secondary rate limit`, and `http502` with `HTTP 502`. Each call it refuses SHALL add one `<mode> gh <args>` line to `$FAKE/e2e/faults.log`, which `e2e_nfaults <pattern>` counts. In modes `primary` and `secondary`, `gh api rate_limit` SHALL still answer healthy (core `remaining` 4992 of `limit` 5000) whatever the pattern is, because that is what GitHub answered while real calls were refused (observed 30 Dec 2026). No `bin/team-*` script reads that endpoint today.
+
+#### Scenario: Primary rate limit
+- **WHEN** `e2e_api_down primary` is set and `gh issue view` and then `gh api rate_limit` run
+- **THEN** the first exits 1 with HTTP 403 and the rate limit text, the second prints core `remaining` 4992 of 5000, and after `e2e_api_up` the first succeeds
+
+#### Scenario: Rate limit endpoint outside the pattern
+- **WHEN** `e2e_api_down secondary 'issue view'` is set and `gh api rate_limit` runs, and then `e2e_api_down http502` is set and it runs again
+- **THEN** the first call prints core `remaining` 4992, and the second exits 1 with `HTTP 502`
 
 ### Requirement: Scriptable fake model per role
 The harness SHALL wrap the fixture's fake `claude` and, for each `--agent`, run the next queued step script from `$FAKE/e2e/script/<agent>/` in the role's real cwd and environment. With no script queued it SHALL fall through to the base fake. It SHALL accept every flag the real call sites pass, including `--mcp-config`, `--strict-mcp-config`, `--json-schema`, `--max-turns`, `--tools ""`, `--setting-sources ""`, `--settings` and `--agents`. It SHALL record argv, prompt, cwd, environment, stdin, settings and agents per call. Each step that ends a run SHALL print one envelope with the 26-key set of a real `claude -p --output-format json` result, which includes `type`, `subtype`, `is_error`, `result`, `session_id`, `num_turns`, `total_cost_usd`, `usage` and `permission_denials`, plus `structured_output` for schema passes.
@@ -65,22 +86,26 @@ The harness SHALL control time only through `TEAM_TODAY` for day-keyed outputs, 
 - **THEN** the run is killed as `timeout` in that tick, with no wait longer than the 3 s kill grace (mined: bin/team-dispatch:1423-1427, :293-300)
 
 #### Scenario: Librarian night
-- **WHEN** a PR is merged with `mergedAt` 2026-12-15 and `TEAM_TODAY=2026-12-16 team-librarian` runs
-- **THEN** the librarian asks for `--merged-at 2026-12-15` and writes `librarian/2026-12-16.json` (mined: bin/team-librarian:158-169)
+- **WHEN** a PR is merged with `mergedAt` 2026-12-15T12:00:00Z and `TEAM_TODAY=2026-12-16 TEAM_NOW=2026-12-16T15:30:00Z team-librarian` runs
+- **THEN** the librarian asks for a `--merged-at <from>..<to>` window that holds the merge and writes `librarian/2026-12-16.json` (mined: bin/team-librarian:158-185; `TEAM_NOW` was added after this change was mined)
 
 ### Requirement: No network in the e2e suite
-Every e2e world SHALL run with no network. `curl` and `wget` SHALL be fakes that log and fail, `GIT_ALLOW_PROTOCOL` SHALL be `file`, `GH_TOKEN` and `GITHUB_TOKEN` SHALL be unset, and no real `claude` SHALL run. `e2e_offline` SHALL run at the end of every world. It SHALL fail when any `gh` call reached `fake gh: unhandled`, any `curl` or `wget` call was made, or any remote URL is not a local path.
+Every e2e world SHALL run with no network. `wget` SHALL be a fake that logs and fails and `curl` SHALL be the dispatch fixture's GitHub App fake, which logs every URL, `GIT_ALLOW_PROTOCOL` SHALL be `file`, `GH_TOKEN` and `GITHUB_TOKEN` SHALL be unset, and no real `claude` SHALL run. `e2e_offline` SHALL run at the end of every world. It SHALL fail when any `gh` call reached `fake gh: unhandled`, any `wget` call was made, any `curl` call named a URL other than `https://api.github.com/`, any hold ran past its bound, or any remote URL is not a local path. On failure it SHALL print one line per cause on stderr, each holding the offending call, URL or hold.
 
 #### Scenario: Unhandled call is a failure
 - **WHEN** a script under test calls a `gh` verb that neither fake handles
-- **THEN** the world's `e2e_offline` check fails and names the call
+- **THEN** the world's `e2e_offline` check fails and its output holds `unhandled gh call: gh <the arguments>`
+
+#### Scenario: Remote that is not a local path
+- **WHEN** the config repo's `origin` is set to an `https` URL
+- **THEN** `e2e_offline` fails and its output holds that URL
 
 #### Scenario: Planted fetch
 - **WHEN** a fake engineer step runs `curl https://example.invalid`
-- **THEN** the curl log holds the call and `e2e_offline` fails
+- **THEN** the curl argv log holds the URL and `e2e_offline` fails
 
 ### Requirement: Speed budget and runner integration
-The e2e suites SHALL be `tests/e2e_*_test.sh` files, discovered by `tests/run-all.sh` with no change to `.github/workflows/ci.yml`, each listed in `SLOWEST_FIRST`. On `ubuntu-latest` their seconds in the run-all table SHALL add up to 180 or less, with no suite over 45 s. On `macos-latest` each suite SHALL finish inside `TEST_TIMEOUT`. They SHALL run on bash 3.2 with BSD tools. No suite file SHALL hold the literal `/claude/hooks`; the harness builds hook paths. `./tests/run-all.sh --only 'e2e_*'` SHALL run exactly the e2e suites.
+The e2e suites SHALL be `tests/e2e_*_test.sh` files, discovered by `tests/run-all.sh` with no change to `.github/workflows/ci.yml`. On `ubuntu-latest` their seconds in the run-all table SHALL add up to 180 or less, with no suite over 45 s. On `macos-latest` each suite SHALL finish inside `TEST_TIMEOUT`. They SHALL run on bash 3.2 with BSD tools. No suite file SHALL hold the literal `/claude/hooks`; the harness builds hook paths. `./tests/run-all.sh --only 'e2e_*'` SHALL run exactly the e2e suites.
 
 #### Scenario: Discovered without CI edits
 - **WHEN** `tests/run-all.sh --list` runs after the suites are added
@@ -98,16 +123,16 @@ The e2e suites SHALL be `tests/e2e_*_test.sh` files, discovered by `tests/run-al
 An issue labelled `ready` by a `label_actors` login SHALL travel the whole loop in one world: claim, engineer run, proof gate, PR, reviewer pass, merge, librarian lesson, `team-status`, `--gc`. The claim SHALL swap `ready` for `claimed:eng` and post no comment. The engineer SHALL edit, commit, push and open a PR whose body holds `Closes #<n>`, `## Proof` and `## Lessons`. The next tick SHALL record `pr` with `checks.status` `passed`, keep `claimed:eng`, and post one `## team reviewer` PR comment when the repo has no CI review. After the merge, the librarian SHALL commit the lesson under `lessons/` on the config repo's remote in one commit. `--gc` SHALL remove the worktree and per-run files and keep the log. A config dir that is not the root of its own git repo SHALL fail the librarian night before anything is read or written. The night still leaves a `failed` record and sends one DM.
 
 #### Scenario: Ready to lesson
-- **WHEN** `o/app#1` is labelled `ready` by `alice`, the engineer step ships `README.md` with lesson `- run tests with bash tests/run.sh`, the PR is merged with `e2e_merge_pr`, and `team-librarian` runs the next day
-- **THEN** the labels go `ready` to `claimed:eng`, the record ends `pr` with `checks=passed` and `runs=1`, the PR head is the pushed commit, one `## team reviewer` comment is on the PR, the issue is closed, the config remote's `main` has one new commit `librarian: +1 lessons, 0 merged, 0 flagged stale` adding the scripted `lessons/<file>.md`, the night record is `done` with `prs` 1, and `ready` is never re-added (mined: bin/team-dispatch:1607-1623, :557-574, :469-505; bin/team-librarian:473-491; unit: tests/team_dispatch_finalise_test.sh:9-21, tests/team_dispatch_review_test.sh:22-58, tests/team_librarian_test.sh:269-284)
+- **WHEN** `o/app#1` is filed and labelled `ready` by `alice` with the chief's own command forms, each passed through `claude/hooks/team-chief-write-guard.sh` first, a merged PR by `mallory` with a Lessons section sits among the PRs, the engineer step ships `README.md` with lesson `- run tests with bash tests/run.sh`, the PR is merged with `e2e_merge_pr`, and `team-librarian` runs the next day
+- **THEN** the labels go `ready` to `claimed:eng`, the record ends `pr` with `checks=passed` and `runs=1`, the PR head is the pushed commit, one `## team reviewer` comment is on the PR, the issue is closed, the config remote's `main` has one new commit `librarian: +1 lessons, 0 merged, 0 flagged stale` adding the scripted `lessons/<file>.md`, the night record is `done` with `prs` 1 (the `mallory` PR is skipped with a logged note), and the dispatcher never adds `ready` (mined: bin/team-dispatch:1607-1623, :557-574, :469-505; bin/team-librarian:473-491; unit: tests/team_dispatch_finalise_test.sh:9-21, tests/team_dispatch_review_test.sh:22-58, tests/team_librarian_test.sh:269-284)
 
 #### Scenario: Status and cleanup after the loop
 - **WHEN** `team-status` and then `team-dispatch --gc` run on that world
 - **THEN** `team-status` shows a `pr` line for `o/app#1` with `runs=1` and `checks=passed`, and a `librarian  2026-12-16` line with `status=done`, and `--gc` calls `safe-worktree-remove` on the worktree, drops `runs/o__app__1.json`, `.approved`, `.settings` and the run directory, and keeps `runs/o__app__1.log` (mined: bin/team-status:123-170, :244-263; bin/team-dispatch:2304-2327; unit: tests/team_dispatch_handoff_test.sh:371-383)
 
 #### Scenario: Config dir not repo root
-- **WHEN** `TEAM_CONFIG_DIR` is a symlink to a subdirectory of another git repo with its own remote, and `TEAM_TODAY=2026-12-16 team-librarian` runs
-- **THEN** it exits 1, `librarian/2026-12-16.json` has `status` `failed` and a `summary` containing `is not the root of its git repo`, the notify log has exactly one `librarian:` line, no `search prs` call is recorded, and neither repo's remote gains a commit (mined: bin/team-librarian:201-208, :227-233, :549; verified: every recorded night on the owner's host failed this way, research.md R2; unit: tests/team_librarian_test.sh:505-506 covers a nested dir, not a symlink)
+- **WHEN** `TEAM_CONFIG_DIR` is a symlink to a subdirectory of another git repo with its own remote and `origin/HEAD`, a merged PR with a lesson is in the window and a librarian step is queued, and `TEAM_TODAY=2026-12-16 team-librarian` runs
+- **THEN** it exits 1, the librarian model is never run, `librarian/2026-12-16.json` has `status` `failed` and a `summary` containing `is not the root of its git repo`, the notify log has exactly one `librarian:` line, no `search prs` call is recorded, and neither repo's remote gains a commit (mined: bin/team-librarian:201-208, :227-233, :549; verified: every recorded night on the owner's host failed this way, research.md R2; unit: tests/team_librarian_test.sh:505-506 covers a nested dir, not a symlink)
 
 ### Requirement: Reviewer pass only without CI review
 The dispatcher SHALL run the reviewer pass after a `pr` outcome only when the default branch's `.github/workflows/review.yml` does not name `claude-review.yml`. The pass SHALL never change a label or the run record.
@@ -121,11 +146,11 @@ The dispatcher SHALL run the reviewer pass after a `pr` outcome only when the de
 - **THEN** the record stays `pr`, no PR comment is posted, labels are unchanged and the tick exits 1 (mined: bin/team-dispatch:469-505; unit: tests/team_dispatch_review_test.sh:83-92)
 
 ### Requirement: Proof gate failure and a fresh run
-A `pr` result whose declared check or comment check fails SHALL end `blocked` `proof gate failed: <names>`, with one `## team checks` PR comment, `needs-human` on the issue and no reviewer pass. A later `ready` from a `label_actors` login SHALL start a fresh run in a new worktree, and that run can end `pr`.
+A `pr` result whose declared check or comment check fails SHALL end `blocked` `proof gate failed: <names>`, with one `## team checks` PR comment, `needs-human` on the issue and no reviewer pass. A later `ready` from a `label_actors` login SHALL start a fresh run, which keeps the worktree and the first run's commits (`RESUME_WT`, bin/team-dispatch:1822), and that run can end `pr`.
 
 #### Scenario: Narration comment, then a clean rerun
 - **WHEN** the first engineer ships a script with the comment `# loop over the files`, and after the `needs-human` hand-off `alice` relabels `ready` and the second engineer ships it without the comment
-- **THEN** the first run is `blocked` with `proof gate failed: comments`, the PR comment quotes the checker's error line, the issue gets `needs-human`, and no reviewer runs; the second run has `runs` 2, a new worktree (`safe-worktree-remove` called on the old one) and ends `pr` with `checks=passed` (mined: bin/team-dispatch:866-901, :733-742, :1729-1745; unit: tests/team_proof_gate_test.sh:322-349)
+- **THEN** the first run is `blocked` with `proof gate failed: comments`, the PR comment quotes the checker's error line, the issue gets `needs-human`, and no reviewer runs; the second run has `runs` 2, keeps the same worktree (`safe-worktree-remove` is not called) and ends `pr` with `checks=passed` (mined: bin/team-dispatch:866-901, :733-742, :1729-1745; unit: tests/team_proof_gate_test.sh:322-349)
 
 ### Requirement: Designer run with screenshot proof
 A run whose single trusted role label is `role:design` SHALL run the `designer` agent with the role's MCP config. It SHALL end `pr` only when GitHub's renderer shows an image in the PR body's `## Proof` section. The front `gh` SHALL answer `api markdown` from recorded real renders in `tests/fixtures/proof-render/`.
@@ -362,3 +387,22 @@ For each feat-56 group not yet on `main`, `tests/e2e_trust_test.sh` SHALL carry 
 #### Scenario: Never discovered
 - **WHEN** `tests/run-all.sh --list` runs
 - **THEN** no `factory_smoke` entry is listed (mined: tests/run-all.sh:76-98 globs only `tests/*_test.sh`)
+
+### Requirement: Outages, hostile text and pinned engine faults
+`tests/e2e_failure_test.sh` SHALL drive a tick with nothing ready, a tick through a primary limit, a secondary limit and a 502 followed by recovery, hostile issue text and a hostile chief answer. It SHALL pin each known engine fault with `known_fault`: a check that passes while the fault exists and fails once it is fixed, so a fix is noticed and the check is flipped to assert the fixed behaviour. A pin's own comparison SHALL hold the evidence that its named cause fired (the refused call counted from the fake's `faults.log` with `e2e_nfaults`, the engine's own reason text, or the issue state that makes the case), so it passes only when that fault is what happened. A pin SHALL be evaluated before any wait that its fix would leave unanswered, so a fixed fault prints the pin's `FAIL` line and the suite still prints its summary (the mutation control in the PR's Proof applies a throwaway fix per pin to a scratch copy of `bin/team-dispatch` and shows both lines). The PR that adds a pin SHALL NOT fix the engine.
+
+#### Scenario: Empty queue
+- **WHEN** a tick runs with no `ready` issue
+- **THEN** it exits 0, starts no engineer and writes no run record
+
+#### Scenario: Rate limit then recovery
+- **WHEN** the events read hits a primary limit, the board a secondary limit and the approved text read a 502, each in its own tick, and the API then recovers
+- **THEN** each failed tick exits 1 and leaves the issue `ready` with no record, and the next healthy tick claims it once and the run reaches a PR
+
+#### Scenario: Hostile chief answer
+- **WHEN** the chief answers with a mention, a URL, an issue reference, a markdown link and an HTML tag
+- **THEN** the posted answer comment has each of them defanged with a zero-width space
+
+#### Scenario: Known faults
+- **WHEN** the claim re-read fails, the PR read and the label edit both fail at finalise, one `pr view` returns 502 at finalise, a question comment fails to post once, or a ready issue names an unmerged dependency
+- **THEN** each run ends in today's stuck, failed or started state, and the pin fails when the engine is fixed, when its fault is not injected, and when a different call fails instead
