@@ -11,5 +11,5 @@ Foreground `ci-wait` and `gh pr checks --watch` calls that run longer than 270 s
 ## Impact
 - Code: `bin/ci-wait`, `claude/hooks/post-pr-create.sh`, `tests/ci_wait_test.sh`, `tests/hooks_test.sh`.
 - Text: `claude/agents/implementer.md`, `claude/skills/autobuild/SKILL.md`, `claude/skills/tighten/HOOK-INSTALL.md`, `docs/scripts.md`, `docs/hooks.md`.
-- Spec: `pr-tooling` "Waiting for CI".
+- Spec: `pr-tooling` "Waiting for CI" and "Foreground wait cap"; `session-hooks` "Review path hint after PR creation". The in-flight deltas in `fix-63-merge-guards`, `docs-12-fleet-merge-grant`, `fix-106-ci-wait-cache-window` and `hook-tuning` are edited to agree.
 - Risk: a background caller that does not set `CI_WAIT_BACKGROUND=1` returns after 270 s with `timed out` and has to call again. No merge decision changes.
