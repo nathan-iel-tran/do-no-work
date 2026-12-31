@@ -70,6 +70,54 @@ check "eng: never runs the skill's scripts itself" "mentions_re '$f' 'never call
 check "eng: never claims a pass the runner did not give" "mentions_re '$f' 'never (claim|report) a pass'"
 check "eng: with no verify skill it says so under Proof" "mentions_re '$f' 'no verify skill'"
 
+PRCHECK="$REPO/tests/fixtures/pr-template/check-pr-body.sh"
+PRTMP="$(mktemp -d)"
+trap 'rm -rf "$PRTMP"' EXIT
+
+card_pr_body() {
+  awk '/^ *```markdown$/ { on = 1; next } on && /^ *```$/ { exit } on { sub(/^   /, ""); print }' "$1" |
+    sed -e 's/<id>/issue-12/' -e 's/<n>/12/'
+}
+
+pr_passes() { bash "$PRCHECK" "$1" >/dev/null 2>&1; }
+pr_error() {
+  local out
+  out="$(PR_TITLE="${2:-[issue-12] fix: a thing}" bash "$PRCHECK" "$1" 2>&1 || true)"
+  grep -qF -- "$3" <<<"$out"
+}
+
+for name in eng designer; do
+  f="$AGENTS/$name.md"
+  good="$PRTMP/$name-good.md"
+  card_pr_body "$f" >"$good"
+  check "$name: the card's PR body shape has a body to test" "[ -s '$good' ]"
+  check "$name: a body written to the card passes the real PR text checker" "pr_passes '$good' && PR_TITLE='[issue-12] fix: a thing' bash '$PRCHECK' '$good' >/dev/null"
+
+  bad="$PRTMP/$name-why.md"
+  sed 's/^issue-12: .*/The signal handler dropped the exit code, so the gate failed./' "$good" >"$bad"
+  check "$name: a body whose Why starts with prose (team-watch #99's shape) fails the checker" "! pr_passes '$bad' && pr_error '$bad' '' \"'## Why' must start with an ID\""
+
+  bad="$PRTMP/$name-risk.md"
+  sed -e 's/^\*\*Risk:\*\* .*/**Risk:**/' -e 's/^\*\*Rollback:\*\* .*/**Rollback:**/' "$good" >"$bad"
+  check "$name: bare Risk and Rollback labels fail as an empty section" "! pr_passes '$bad' && pr_error '$bad' '' \"'## Risk + rollback' is empty\""
+
+  bad="$PRTMP/$name-claim.md"
+  awk '/^## Proof$/ { print; print "tested locally"; skip = 1; next } /^## / { skip = 0 } !skip { print }' "$good" >"$bad"
+  check "$name: a Proof that only claims local testing fails" "! pr_passes '$bad' && pr_error '$bad' '' 'only claims the work was tested'"
+
+  bad="$PRTMP/$name-count.md"
+  sed 's/^<summary line>$/12 ok, 0 FAIL/' "$good" >"$bad"
+  check "$name: a Proof count absent from the pasted output fails" "! pr_passes '$bad' && pr_error '$bad' '' 'never shows that number'"
+
+  bad="$PRTMP/$name-footer.md"
+  { cat "$good"; printf 'Generated with Claude Code\n'; } >"$bad"
+  check "$name: a Claude footer fails" "! pr_passes '$bad' && pr_error '$bad' '' 'Generated with'"
+
+  check "$name: a title without an ID fails" "pr_error '$good' 'fix: a thing' 'must look like'"
+  check "$name: the card says which ID to use with a changelog ID, with an OpenSpec change id and with none" "mentions_re '$f' 'changelog ID' && mentions_re '$f' 'OpenSpec change id' && mentions '$f' 'issue-<n>' && mentions '$f' 'NO-TICKET'"
+  check "$name: the card names the Proof, emoji and footer rules" "mentions_re '$f' 'tested locally' && mentions_re '$f' 'No emoji' && mentions_re '$f' 'Generated with'"
+done
+
 f="$AGENTS/chief.md"
 check "chief: no memory (the hook reloads state)" "! frontmatter '$f' | grep -q '^memory:'"
 check "chief: tools are Read Glob Grep Bash WebFetch Edit Write" "[ \"\$(tool_names '$f')\" = 'Bash Edit Glob Grep Read WebFetch Write' ]"
