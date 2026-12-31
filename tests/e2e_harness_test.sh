@@ -188,6 +188,8 @@ RC=0
 gh issue view 1 -R o/app >/dev/null 2>&1 || RC=$?
 check "timeout: a hold nobody releases exits 98" eq "$RC" 98
 check "timeout: e2e_offline fails and names the hold and its call" offline_names 'hold never released: hold slow timed out: issue view 1 -R o/app'
+SECONDS=0
+check "timeout: e2e_wait_entered gives up on a marker that never appears, at the hold bound" eq "$(e2e_wait_entered never || echo gave-up) $([ "$SECONDS" -lt 10 ] && echo inside-the-bound)" 'gave-up inside-the-bound'
 export FAKE_E2E_HOLD_SECONDS=5
 e2e_hold 'issue view' orphan
 (gh issue view 1 -R o/app >/dev/null 2>&1) &
@@ -235,5 +237,6 @@ check "e2e_fenced: another fence in the prompt fails" eq "$(e2e_fenced "$T/fence
 check "e2e_fenced: a prompt that names no fence fails" eq "$(e2e_fenced "$T/fenced" 'no fence here' && echo fenced)" ''
 printf '<<<TEAMDATA-00112233aabbccdd\nbody\n' >"$T/fenced"
 check "e2e_fenced: a file with no closing fence fails" eq "$(e2e_fenced "$T/fenced" '<<<TEAMDATA-00112233aabbccdd' && echo fenced)" ''
+check "offline: no unhandled gh call and no network" e2e_offline
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

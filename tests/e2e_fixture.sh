@@ -352,7 +352,14 @@ e2e_queue() {
 e2e_hold() { printf '%s\n' "$1" >"$E2E/holds/$2"; }
 e2e_release() { : >"$E2E/release/$1"; }
 e2e_entered() { [ -e "$E2E/entered/$1" ]; }
-e2e_wait_entered() { wait_for e2e_entered "$1"; }
+e2e_wait_entered() {
+  local i=0 max="${FAKE_E2E_HOLD_SECONDS:-120}"
+  until e2e_entered "$1"; do
+    [ "$i" -lt $((max * 10)) ] || return 1
+    i=$((i + 1))
+    sleep 0.1
+  done
+}
 e2e_actor() { printf '%s\n' "$1" >"$E2E/actor"; }
 e2e_api_down() { printf '%s %s\n' "$1" "${2:-}" >"$E2E/down"; }
 e2e_api_up() { rm -f "$E2E/down"; }
