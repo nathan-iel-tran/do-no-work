@@ -97,9 +97,14 @@ git commit -m "updated logs for YYYY-MM-DD"
 git push
 ```
 
-### 10. Report
+### 10. Run /prune
+
+Run the `/prune` command (`claude/commands/prune.md`) in this same session, after the personal-kb push.
+
+### 11. Report
 
 Present a brief summary of what was updated:
 - Files modified
 - Items added/moved
 - Any stale info that was cleaned up
+- What `/prune` did (its report, including the worktree sweep counts and kept lines)

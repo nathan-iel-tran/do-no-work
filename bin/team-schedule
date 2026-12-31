@@ -635,10 +635,23 @@ next_systemd() {
   m="$(timer_next "$out" dnw-team-miner.timer)" || return 1
   g="$(timer_next "$out" dnw-team-gc.timer)" || return 1
   [ -z "$d" ] || d="$(epoch_iso "$d")"
+  [ -n "$d" ] || dwhy="$(dispatch_missing_why "$dwhy")"
   [ -z "$l" ] || l="$(epoch_iso "$l")"
   [ -z "$m" ] || m="$(epoch_iso "$m")"
   [ -z "$g" ] || g="$(epoch_iso "$g")"
   finish_next "$d" "$l" "$m" "$g" "$dwhy" "$lwhy" "$mwhy" "$gwhy"
+}
+
+dispatch_missing_why() {
+  local state
+  state="$(systemctl --user --no-pager show -p ActiveState --value dnw-team-dispatch.service 2>&1)" || {
+    printf '%s; systemctl --user show dnw-team-dispatch.service failed: %s\n' "$1" "$state"
+    return
+  }
+  case "$state" in
+    active | activating | reloading) printf 'a dispatcher tick is running now; the timer is rescheduled when it exits\n' ;;
+    *) printf '%s\n' "$1" ;;
+  esac
 }
 
 timer_next() {
