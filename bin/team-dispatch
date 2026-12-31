@@ -2233,7 +2233,7 @@ RUNNER='cd "$1" || exit 66; ex="$2"; shift 2; rc=0; "$@" || rc=$?; echo "$rc" >"
 REAP_KICK_TRIES=60
 REAP_KICK_WAIT=5
 REAP_HANDOFF_DELAY=60
-REAP_WATCHER='ex="$1"; pid="$2"; self="$3"; tries="$4"; wait_s="$5"; res="$6"; runlog="$7"; delay="$8"; lib="${9:-}"; max="${10:-}"
+REAP_WATCHER='ex="$1"; pid="$2"; self="$3"; tries="$4"; wait_s="$5"; res="$6"; runlog="$7"; delay="$8"; lib="${9:-}"; max="${10:-}"; state="${11:-}"
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 fail() { echo "== $(stamp) $1" | tee -a "$runlog" >&2; exit 1; }
 while [ ! -e "$ex" ]; do
@@ -2241,8 +2241,8 @@ while [ ! -e "$ex" ]; do
   sleep 1
 done
 st=""
-if [ -n "$lib" ] && . "$lib"; then
-  rcopy="$(mktemp "${TMPDIR:-/tmp}/team-reap.XXXXXX")" && team_read_file "$res" "$rcopy" "$max" 2>>"$runlog" && st="$(jq -r .status "$rcopy" 2>/dev/null)"
+if [ -n "$lib" ] && [ -n "$state" ] && . "$lib"; then
+  rcopy="$(mktemp "${TMPDIR:-/tmp}/team-reap.XXXXXX")" && team_dir_plain "${res%/*}" "$state" 2>>"$runlog" && team_read_file "$res" "$rcopy" "$max" 2>>"$runlog" && st="$(jq -r .status "$rcopy" 2>/dev/null)"
   rm -f -- "$rcopy"
 fi
 if [ "$(cat "$ex" 2>/dev/null)" != 0 ] || [ "$st" != pr ]; then sleep "$delay"; fi
@@ -2264,7 +2264,7 @@ watch_exit() {
   [ "$(team_cfg .reap_on_exit)" = true ] || return 0
   bash -c "$REAP_WATCHER" team-reap "$RUNS/$key.exit" "$pid" "$SELF_DIR/$(basename "${BASH_SOURCE[0]}")" \
     "${TEAM_REAP_KICK_TRIES:-$REAP_KICK_TRIES}" "${TEAM_REAP_KICK_WAIT:-$REAP_KICK_WAIT}" \
-    "$(io_dir "$key")/result.json" "$RUNS/$key.log" "${TEAM_REAP_HANDOFF_DELAY:-$REAP_HANDOFF_DELAY}" "$SELF_DIR/team-lib.sh" "$RUN_FILE_MAX" \
+    "$(io_dir "$key")/result.json" "$RUNS/$key.log" "${TEAM_REAP_HANDOFF_DELAY:-$REAP_HANDOFF_DELAY}" "$SELF_DIR/team-lib.sh" "$RUN_FILE_MAX" "$STATE" \
     >>"$STATE/reap-kick.log" 2>&1 </dev/null &
 }
 

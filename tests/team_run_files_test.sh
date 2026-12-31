@@ -195,7 +195,7 @@ printf '{"status":"blocked","reason":"from outside"}' >"$OUTSIDE/file"
 ln -s "$OUTSIDE/file" "$IO/result.json"
 finalize
 check "result.json: a link to a file is not read" eq "$CONCLUDED" "failed:no result file"
-check "result.json: a refused link is logged" has "$(cat "$TMP/finalize.err")" "result.json"
+check "result.json: a refused link is logged" has "$(cat "$TMP/finalize.err")" "refused"
 check "result.json: a refused link leaves its target alone" eq "$(cat "$OUTSIDE/file")" '{"status":"blocked","reason":"from outside"}'
 
 fresh_io
@@ -321,7 +321,7 @@ reap() {
   printf '#!/bin/bash\ntouch "%s"\nexit 0\n' "$TMP/self.called" >"$self"
   chmod +x "$self"
   printf '0\n' >"$TMP/ex"
-  bash -c "$REAP_WATCHER" team-reap "$TMP/ex" 1 "$self" 3 1 "$res" "$TMP/reap.log" "$delay" "$lib" "$RUN_FILE_MAX" >/dev/null 2>&1 &
+  bash -c "$REAP_WATCHER" team-reap "$TMP/ex" 1 "$self" 3 1 "$res" "$TMP/reap.log" "$delay" "$lib" "$RUN_FILE_MAX" "$STATE" >/dev/null 2>&1 &
   REAP_PID=$!
 }
 reap_stop() { kill "$REAP_PID" 2>/dev/null; wait "$REAP_PID" 2>/dev/null; pkill -P "$REAP_PID" 2>/dev/null; return 0; }
@@ -354,6 +354,17 @@ reap "$IO/result.json" 4 "$TMP/no-such-lib.sh"
 sleep 1.5
 check "watcher: a missing library means the status is unread and the delay applies" test ! -e "$TMP/self.called"
 reap_stop
+
+fresh_io
+printf '{"status":"pr"}' >"$IO/result.json"
+mv "$RUNS" "$RUNS.real"
+ln -s "$RUNS.real" "$RUNS"
+reap "$IO/result.json" 4
+sleep 1.5
+check "watcher: a runs directory that is a link is not read, so the delay applies" test ! -e "$TMP/self.called"
+reap_stop
+rm "$RUNS"
+mv "$RUNS.real" "$RUNS"
 
 echo "-- the clone exclude file"
 CL="$TMP/clone"
@@ -390,6 +401,27 @@ echo "-- clearing fails"
 if [ "$(id -u)" = 0 ]; then
   echo "ok   clearing: skipped as root"
 else
+  excl
+  ln -s "$OUTSIDE/dir" "$CL/.git/info"
+  chmod 0500 "$CL/.git"
+  FAIL_REASON=""
+  quiet clone_exclude "$CL"
+  check "exclude: an info path that cannot be replaced fails" eq "$FAIL_REASON" "cannot replace $CL/.git/info"
+  chmod 0700 "$CL/.git"
+  rm -rf "$CL/.git/info"
+  chmod 0500 "$CL/.git"
+  FAIL_REASON=""
+  quiet clone_exclude "$CL"
+  check "exclude: an info directory that cannot be created fails" eq "$FAIL_REASON" "cannot use $CL/.git/info"
+  chmod 0700 "$CL/.git"
+  mkdir -p "$CL/.git/info"
+  printf 'build/\n' >"$CL/.git/info/exclude"
+  chmod 0500 "$CL/.git/info"
+  FAIL_REASON=""
+  quiet clone_exclude "$CL"
+  check "exclude: a file that cannot be replaced fails" eq "$FAIL_REASON" "cannot write $CL/.git/info/exclude"
+  check "exclude: the old file is kept when it cannot be replaced" eq "$(cat "$CL/.git/info/exclude")" "build/"
+  chmod 0700 "$CL/.git/info"
   fresh_io
   printf 'old' >"$IO/result.json"
   chmod 0500 "$IO"
