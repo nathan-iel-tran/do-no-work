@@ -104,7 +104,7 @@ hold_only_by_name() {
     [ -n "$g" ] || continue
     # shellcheck disable=SC2254 # $g is a glob pattern on purpose
     case "/$1" in $g) ;; *) continue ;; esac
-    # shellcheck disable=SC2254
+    # shellcheck disable=SC2254 # $g is a glob pattern on purpose
     case "/${1##*/}" in $g) ;; *) return 1 ;; esac
   done <<<"$HOLD_DEEP"
   return 0
