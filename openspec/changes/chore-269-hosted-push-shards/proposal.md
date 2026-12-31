@@ -9,6 +9,7 @@ The two self-hosted Mac Mini runners carry the full macOS set of every push to `
 
 - `.github/workflows/ci.yml`: `push` leaves the Mini condition of the `shard` job's `runs-on`. Pull request (same-repo, by a user) and `merge_group` stay on the Mini. Job names, the `dedupe` call, the `test (<os>)` jobs and every `if:` stay as they are.
 - `tests/ci_workflow_test.sh`: a push routes macOS to `macos-latest`; the shard timeout stays 30 minutes.
+- `tests/team_chief_flags_test.sh`: cases with no locale of their own run under `LC_ALL=C` instead of the caller's. A full run on hosted `macos-latest` (the runner has `LC_ALL=en_US.UTF-8`) failed one case of this suite: the guard denied `ready` plus a zero-width space for a different reason under a UTF-8 locale, so the pinned message did not match. The guard's decision (deny) was the same; the UTF-8 cases keep their explicit locale.
 - `docs/config.md`, `docs/operations.md`: routing and the undo.
 
 ## Impact

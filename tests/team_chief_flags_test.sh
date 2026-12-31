@@ -63,7 +63,7 @@ judge() {
 }
 
 cases() {
-  local want="$1" group="$2" pin="$3" lc="${4:-${LC_ALL:-}}" line i=0 n running=0 st
+  local want="$1" group="$2" pin="$3" lc="${4:-C}" line i=0 n running=0 st
   local lines=()
   while IFS= read -r line; do
     [ -n "$line" ] || continue
