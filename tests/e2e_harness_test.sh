@@ -87,6 +87,7 @@ check "down: the failed calls are logged" eq "$(ncalls 'issue view')" 6
 e2e_api_up
 gh_rc issue view 1 -R o/app
 check "up: calls succeed again" eq "$RC" 0
+check "offline: no unhandled gh call and no network" e2e_offline
 
 echo "-- the step queue and a real engineer start"
 e2e_world
@@ -122,6 +123,17 @@ e2e_queue other "exit 3"
 RC=0
 (cd "$T" && claude -p --agent other -- prompt </dev/null >/dev/null) || RC=$?
 check "exit step: the wrapper exits with the step's code" eq "$RC" 3
+check "offline: no unhandled gh call and no network" e2e_offline
+
+echo "-- the base fake's knobs reach the dispatcher through the front gh"
+e2e_world
+trusted_issue o/app 1 ready
+: >"$FAKE/gh/edit_fail_o__app__1"
+tick
+check "claim edit knob: the tick exits 1" eq "$RC" 1
+check "claim edit knob: the dispatcher abandons the claim" eq "$(labels_of o/app 1) $(nclaude eng)" 'ready 0'
+check "claim edit knob: the log says so" has "$ERR" 'claim abandoned, edit failed'
+check "offline: no unhandled gh call and no network" e2e_offline
 
 echo "-- holds"
 e2e_world

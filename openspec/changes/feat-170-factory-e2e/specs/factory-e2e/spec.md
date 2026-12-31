@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: One e2e harness over the existing team fixtures
-`tests/e2e_fixture.sh` SHALL be the single harness for every `tests/e2e_*_test.sh` suite. It SHALL source `tests/team_dispatch_fixture.sh` and reuse its helpers, fakes and state layout instead of copying them. Every helper it adds SHALL be named `e2e_*`. It SHALL NOT change the behaviour of any existing `team_*_test.sh` suite. Each scenario SHALL build its own world with `new_env` plus the e2e additions (a config repo with a bare remote, the agent cards in the world's `HOME`, a notify stub). It SHALL reach a worktree or run directory only through `e2e_work_dir` and `e2e_run_io`. All harness state, including the front `gh`, the step queues, the step library, holds and logs, SHALL live under `$FAKE/e2e/`. The engineer is started with `env -i` and only the `eng_env` patterns, and `$FAKE` is the one harness variable those patterns pass.
+`tests/e2e_fixture.sh` SHALL be the single harness for every `tests/e2e_*_test.sh` suite. It SHALL source `tests/team_dispatch_fixture.sh` and reuse its helpers, fakes and state layout instead of copying them. Every harness helper it adds SHALL be named `e2e_*`, except the shared assertion and issue helpers `ready`, `file_issue`, `nrecords`, `known_fault`, `denied` and `jqt`. It SHALL NOT change the behaviour of any existing `team_*_test.sh` suite. Each scenario SHALL build its own world with `new_env` plus the e2e additions (a config repo with a bare remote, the agent cards in the world's `HOME`, a notify stub). It SHALL reach a worktree or run directory only through `e2e_work_dir` and `e2e_run_io`. All harness state, including the front `gh`, the step queues, the step library, holds and logs, SHALL live under `$FAKE/e2e/`. The engineer is started with `env -i` and only the `eng_env` patterns, and `$FAKE` is the one harness variable those patterns pass.
 
 #### Scenario: Harness self-test
 - **WHEN** `tests/e2e_harness_test.sh` runs
@@ -375,3 +375,22 @@ For each feat-56 group not yet on `main`, `tests/e2e_trust_test.sh` SHALL carry 
 #### Scenario: Never discovered
 - **WHEN** `tests/run-all.sh --list` runs
 - **THEN** no `factory_smoke` entry is listed (mined: tests/run-all.sh:76-98 globs only `tests/*_test.sh`)
+
+### Requirement: Outages, hostile text and pinned engine faults
+`tests/e2e_failure_test.sh` SHALL drive a tick with nothing ready, a tick through a primary limit, a secondary limit and a 502 followed by recovery, hostile issue text and a hostile chief answer. It SHALL pin each known engine fault with `known_fault`: a check that passes while the fault exists and fails once it is fixed, so a fix is noticed and the check is flipped to assert the fixed behaviour. The PR that adds a pin SHALL NOT fix the engine.
+
+#### Scenario: Empty queue
+- **WHEN** a tick runs with no `ready` issue
+- **THEN** it exits 0, starts no engineer and writes no run record
+
+#### Scenario: Rate limit then recovery
+- **WHEN** the events read hits a primary limit, the board a secondary limit and the approved text read a 502, each in its own tick, and the API then recovers
+- **THEN** each failed tick exits 1 and leaves the issue `ready` with no record, and the next healthy tick claims it once and the run reaches a PR
+
+#### Scenario: Hostile chief answer
+- **WHEN** the chief answers with a mention, a URL, an issue reference, a markdown link and an HTML tag
+- **THEN** the posted answer comment has each of them defanged with a zero-width space
+
+#### Scenario: Known faults
+- **WHEN** the claim re-read fails, the PR read and the label edit both fail at finalise, one `pr view` returns 502 at finalise, a question comment fails to post once, or a ready issue names an unmerged dependency
+- **THEN** each run ends in today's stuck, failed or started state, and the pin fails when the engine is fixed

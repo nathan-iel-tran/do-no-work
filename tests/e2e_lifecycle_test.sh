@@ -58,6 +58,8 @@ check "librarian: a merged PR by an author outside label_actors is skipped and s
 tick --gc
 check "gc: a merged run drops its worktree" test ! -d "$(e2e_work_dir $KEY)"
 check "gc: a merged run drops its record" test ! -f "$TEAM_STATE_DIR/runs/$KEY.json"
+check "gc: the worktree went through safe-worktree-remove" has "$(cat "$FAKE/swr.calls")" "$KEY"
+check "gc: the approved text, settings and run directory are dropped" none_exist "$TEAM_STATE_DIR/runs/$KEY.approved" "$TEAM_STATE_DIR/runs/$KEY.settings" "$(e2e_run_io $KEY)"
 check "gc: the log is kept" test -f "$TEAM_STATE_DIR/runs/$KEY.log"
 check "offline: no unhandled gh call and no network" e2e_offline
 

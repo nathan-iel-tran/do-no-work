@@ -81,10 +81,12 @@ file_issue 1 'Add hello'
 ready 1
 e2e_api_down http502 'issue view'
 tick
+check "claim re-read: the first tick logs the abandoned claim" has "$ERR" 'claim abandoned, cannot re-read labels'
 e2e_api_up
 tick
 tick
 known_fault "claim edit works, the re-read fails: the issue sticks on claimed:eng with no record" eq "$(labels_of o/app 1) $(nrecords) $(nclaude eng)" 'claimed:eng 0 0'
+check "offline: no unhandled gh call and no network" e2e_offline
 
 shipped
 e2e_api_down http502 'o/app'
@@ -92,6 +94,7 @@ tick
 e2e_api_up
 tick
 known_fault "PR read and label edit both fail at finalise: failed, still claimed:eng, never retried" eq "$(rec $KEY .status) $(labels_of o/app 1)" 'failed claimed:eng'
+check "offline: no unhandled gh call and no network" e2e_offline
 
 shipped
 e2e_api_down http502 'pr view'
@@ -99,6 +102,7 @@ tick
 e2e_api_up
 tick
 known_fault "one 502 on pr view at finalise fails a finished run for good" eq "$(rec $KEY '"\(.status) \(.reason)"') $(jq -r .state "$FAKE/gh/prs/o__app__2.json")" 'failed cannot read PR: gh: HTTP 502: Bad Gateway (https://api.github.com/graphql) OPEN'
+check "offline: no unhandled gh call and no network" e2e_offline
 
 e2e_world
 e2e_queue eng "hang run"
@@ -109,6 +113,7 @@ e2e_wait_entered run
 known_fault "a ready issue that names an unmerged dependency is started" eq "$(labels_of o/app 2) $(nclaude eng)" 'claimed:eng 1'
 e2e_release run
 wait_run o__app__2
+check "offline: no unhandled gh call and no network" e2e_offline
 # shellcheck disable=SC2154 # pass and fail are set by the sourced fixture
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

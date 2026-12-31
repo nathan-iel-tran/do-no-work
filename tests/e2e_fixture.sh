@@ -378,6 +378,6 @@ jqt() { jq -e "$@" >/dev/null; }
 e2e_offline() {
   [ ! -s "$E2E/unhandled.log" ] && [ ! -s "$E2E/net.log" ] && [ ! -e "$E2E/timeouts.log" ] &&
     ! grep -qF 'fake gh: unhandled' "$T/err" 2>/dev/null &&
-    ! { grep -hoE 'https?://[^ ]+' "$FAKE/app/argv.log" 2>/dev/null | grep -v '^https://api.github.com/'; } &&
-    ! { grep -rhE '^[[:space:]]*url[[:space:]]*=' --include=config "$TEAM_STATE_DIR/repos" "$TEAM_CONFIG_DIR/.git" 2>/dev/null | grep -v '= /'; }
+    ! { grep -hoE 'https?://[^ ]+' "$FAKE/app/argv.log" 2>/dev/null | grep -v '^https://api\.github\.com/'; } &&
+    ! { { grep -rhE '^[[:space:]]*url[[:space:]]*=' --include=config "$TEAM_STATE_DIR/repos" "$TEAM_CONFIG_DIR/.git" 2>/dev/null || true; } | grep -v '= /'; }
 }

@@ -47,7 +47,7 @@ A scenario is named by its spec requirement and scenario title.
 - [ ] 2.3 Add the mutation control for two scenarios (PR 1 holds the mutation table for its own scenarios).
 
 ## 3. Question suite (PR 3)
-- [x] 3.0 Done in the first PR with the failure suite: `tests/e2e_question_test.sh` (chief answers and the engineer resumes, chief escalates and the owner answers with an outsider ignored, chief off, question post fails once) and `tests/e2e_failure_test.sh` (empty queue, rate limits and a 502 then recovery, hostile text, five known engine faults pinned by `known_fault`). Still open below: handoff, cap, edits while parked, bad chief replies, timeout.
+- [x] 3.0 Done in the first PR with the failure suite: `tests/e2e_question_test.sh` (chief answers and the engineer resumes, chief escalates and the owner answers with an outsider ignored, chief off, question post fails once) and `tests/e2e_failure_test.sh` (empty queue, rate limits and a 502 then recovery, hostile text, five known engine faults pinned by `known_fault`). Still open below: handoff, cap, edits while parked, bad chief replies, timeout, and the "Question label left on" scenario.
 - [ ] 3.1 Write `tests/e2e_question_test.sh`, failing on the missing chief-answer steps.
   - Question answered by the chief: "Chief answers, engineer resumes and ships".
   - Question escalated and answered by the owner: "Owner answer, outsider ignored", "Question label left on".
