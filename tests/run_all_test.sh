@@ -244,6 +244,48 @@ RUN_RC=0
 env -u GITHUB_ACTIONS SLOT_LOG="$T/slot.log" DNW_SLOTS_DIR="$T/stale" DNW_HOST_SLOTS=1 SUITE_DIR="$SLOT_SUITES" JOBS=2 "$RUNNER" --only 'a*' >/dev/null 2>&1 || RUN_RC=$?
 if [ "$RUN_RC" -eq 0 ] && [ "$(grep -c '^e ' "$T/slot.log")" -eq 1 ] && [ -z "$(ls "$T/stale")" ]; then ok "a slot held by a dead pid is reclaimed"; else bad "stale slot rc=$RUN_RC: $(ls "$T/stale")"; fi
 
+race_slot="$(
+  dir="$T/race-slot"
+  mkdir -p "$dir"
+  . "$RUNNER"
+  SLOTS_DIR="$dir"
+  holder="$$"
+  raced=0
+  readlink() {
+    if [ "$raced" -eq 0 ] && [ "${1:-}" = "$dir/slot.1" ]; then
+      raced=1
+      command ln -s "$holder" "$dir/slot.1"
+      return 1
+    fi
+    command readlink "$@"
+  }
+  slot_reclaim 1 ""
+  command readlink "$dir/slot.1" || true
+)"
+if [ -n "$race_slot" ]; then ok "a slot claimed while a reclaim looks at it is not removed"; else bad "reclaim removed a freshly claimed slot"; fi
+
+race_guard="$(
+  dir="$T/race-guard"
+  mkdir -p "$dir"
+  . "$RUNNER"
+  SLOTS_DIR="$dir"
+  holder="$$"
+  raced=0
+  ln -s "$holder" "$dir/reclaim"
+  readlink() {
+    if [ "$raced" -eq 0 ] && [ "${1:-}" = "$dir/reclaim" ]; then
+      raced=1
+      command rm -f "$dir/reclaim"
+      command ln -s "$holder" "$dir/reclaim"
+      return 1
+    fi
+    command readlink "$@"
+  }
+  slot_reclaim 1 "99999999"
+  command readlink "$dir/reclaim" || true
+)"
+if [ -n "$race_guard" ]; then ok "a reclaim guard taken by another run is not removed"; else bad "reclaim removed another run's guard"; fi
+
 RUN_RC=0
 GITHUB_ACTIONS=true SLOT_LOG="$T/slot.log" DNW_SLOTS_DIR="$T/ci-slots" DNW_HOST_SLOTS=1 SUITE_DIR="$SLOT_SUITES" JOBS=2 "$RUNNER" --only 'a*' >/dev/null 2>&1 || RUN_RC=$?
 if [ "$RUN_RC" -eq 0 ] && [ ! -e "$T/ci-slots" ]; then ok "host slots are a no-op under GITHUB_ACTIONS"; else bad "CI slots rc=$RUN_RC"; fi
