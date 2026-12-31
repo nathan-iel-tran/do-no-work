@@ -67,7 +67,8 @@ Search with Grep and Glob, read with offset and limit, and never cat large files
    - none
    ```
    - `## What`, `## Why`, `## Proof` and `## Risk + rollback` must each hold real text: a bare `**Risk:**` label or an HTML comment counts as empty.
-   - The first line of `## Why` starts with an ID: the repo's changelog ID (for example `fix-12`, from its changelog script) or its OpenSpec change id when it has one; with neither, `issue-<n>` (or `NO-TICKET`). Use the same ID in the title, `[<id>] <type>: <description>`.
+   - All four headings must be present. The first line of `## Why` starts with an ID: the repo's changelog ID (for example `fix-12`, from its changelog script), else its OpenSpec change id, else `issue-<n>` (or `NO-TICKET`).
+   - The title is `[<id>] <type>: <description>` with a lowercase type and an `<id>` like `fix-12` or `issue-<n>` (or `NO-TICKET`): the changelog ID when the repo has one, else `issue-<n>`. A bare OpenSpec change id fails the title check, so it goes in `## Why` only.
    - `## Proof` is pasted output, never "tested locally". Every count in the summary line (for example `12 ok`) must appear in the output under `<details>`.
    - No emoji, no "Generated with" footer and no co-author line anywhere in the body or title.
 4. `gh pr create --title "<title>" --body-file <run directory>/pr-body.md`. `gh pr edit` is denied, so the body must be right before you create the PR. Confirm with `gh pr view <url> --json body --jq .body` that `## Lessons` is in it.

@@ -79,6 +79,8 @@ card_pr_body() {
     sed -e 's/<id>/issue-12/' -e 's/<n>/12/'
 }
 
+EMOJI_TITLE="$(printf '[issue-12] fix: a thing \360\237\230\200')"
+
 pr_passes() { bash "$PRCHECK" "$1" >/dev/null 2>&1; }
 pr_error() {
   local out
@@ -113,6 +115,18 @@ for name in eng designer; do
   { cat "$good"; printf 'Generated with Claude Code\n'; } >"$bad"
   check "$name: a Claude footer fails" "! pr_passes '$bad' && pr_error '$bad' '' 'Generated with'"
 
+  bad="$PRTMP/$name-coauthor.md"
+  { cat "$good"; printf 'Co-Authored-By: Claude <noreply@example.com>\n'; } >"$bad"
+  check "$name: a Claude co-author line fails" "! pr_passes '$bad' && pr_error '$bad' '' 'Co-Authored-By'"
+
+  bad="$PRTMP/$name-emoji.md"
+  { cat "$good"; printf 'done \360\237\230\200\n'; } >"$bad"
+  check "$name: an emoji in the body fails" "! pr_passes '$bad' && pr_error '$bad' '' 'contains emoji'"
+  check "$name: an emoji in the title fails" "pr_error '$good' \"\$EMOJI_TITLE\" 'title contains emoji'"
+
+  check "$name: a title built from the card's rule with a changelog ID, issue-<n> or NO-TICKET passes" "for id in fix-12 issue-12 NO-TICKET; do PR_TITLE=\"[\$id] fix: a thing\" bash '$PRCHECK' '$good' >/dev/null || exit 1; done"
+  check "$name: a title with a bare OpenSpec change id fails, so the card keeps it out of the title" "pr_error '$good' '[add-pr-text-rule] feat: a thing' 'must look like' && mentions_re '$f' 'bare OpenSpec change id fails the title'"
+  check "$name: the card names the co-author rule and all four headings" "mentions_re '$f' 'no co-author line' && mentions_re '$f' 'all four headings'"
   check "$name: a title without an ID fails" "pr_error '$good' 'fix: a thing' 'must look like'"
   check "$name: the card says which ID to use with a changelog ID, with an OpenSpec change id and with none" "mentions_re '$f' 'changelog ID' && mentions_re '$f' 'OpenSpec change id' && mentions '$f' 'issue-<n>' && mentions '$f' 'NO-TICKET'"
   check "$name: the card names the Proof, emoji and footer rules" "mentions_re '$f' 'tested locally' && mentions_re '$f' 'No emoji' && mentions_re '$f' 'Generated with'"
