@@ -3,7 +3,8 @@
 <title id="guardrails-title">Guardrails: how a Bash call is decided</title>
 <desc id="guardrails-desc">Decision flow for a Bash command through autonomy-gate, gate-self-merge and openspec-autonomy, with settings deny rules always winning.</desc>
 <defs>
-      <style>#guardrails-root { --color-paper: #F7F5F2; --color-ink: #2C2C2A; --color-muted: #5C5650; }
+      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
+      #guardrails-root { --color-paper: #F7F5F2; --color-ink: #2C2C2A; --color-muted: #5C5650; }
       #guardrails-root { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; color: var(--color-ink); }
       #guardrails-root .diagram-container { width: 100%; overflow-x: auto; }
       @media print {
@@ -50,7 +51,7 @@
 <rect x="404" y="164" width="148" height="76" rx="6" fill="#FCFBF9" stroke="#2C2C2A" stroke-width="1"/>
 <text x="478" y="194" fill="#2C2C2A" font-size="12" font-weight="600" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif" text-anchor="middle">gate-self-merge</text>
 <text x="478" y="210" fill="#5C5650" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">gh pr merge only</text>
-<text x="478" y="222" fill="#5C5650" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">one PR, no cd or -C</text>
+<text x="478" y="222" fill="#5C5650" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">literal PR, pinned head</text>
 <rect x="596" y="164" width="148" height="76" rx="6" fill="#F7F5F2"/>
 <rect x="596" y="164" width="148" height="76" rx="6" fill="#FCFBF9" stroke="#2C2C2A" stroke-width="1"/>
 <text x="670" y="194" fill="#2C2C2A" font-size="12" font-weight="600" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif" text-anchor="middle">openspec-autonomy</text>
@@ -75,7 +76,7 @@
 <rect x="404" y="304" width="148" height="76" rx="6" fill="#FCFBF9" stroke="#2C2C2A" stroke-width="1"/>
 <text x="478" y="334" fill="#2C2C2A" font-size="12" font-weight="600" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif" text-anchor="middle">ASK</text>
 <text x="478" y="350" fill="#5C5650" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">no or unbacked REVIEWED</text>
-<text x="478" y="362" fill="#5C5650" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">red or pending CI</text>
+<text x="478" y="362" fill="#5C5650" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">red/pending CI, no pin</text>
 <text x="596" y="324" fill="#5C5650" font-size="14" font-style="italic" font-family="ui-serif, Georgia, 'Times New Roman', serif" text-anchor="start">Deny rules always win. Heredoc data</text>
 <text x="596" y="342" fill="#5C5650" font-size="14" font-style="italic" font-family="ui-serif, Georgia, 'Times New Roman', serif" text-anchor="start">is skipped; hook edits ask; lint config</text>
 <text x="596" y="360" fill="#5C5650" font-size="14" font-style="italic" font-family="ui-serif, Georgia, 'Times New Roman', serif" text-anchor="start">asks; stop-gate tests at turn end,</text>

@@ -31,6 +31,7 @@ cd $HOME\Github\do-no-work; powershell -ExecutionPolicy Bypass -File .\install.p
 |---|---|
 | Windows | Runs `install.sh --copy` through Git Bash. Claude Code on Windows runs hooks through Git Bash too, so the bash hooks work unchanged. Unless `-NoDeps`, it then runs `dnw-drive setup` through Git Bash and only warns if that fails |
 | macOS | Shell config goes in both `~/.zshrc` and `~/.bash_profile` |
+| Created if missing | `~/.claude/autonomy-level` (`full`; the "go less" and "go full" dial), `~/CLAUDE.md` from the template and `~/.gitconfig.local` from `GIT_NAME` and `GIT_EMAIL`. The shell rc line goes in `~/.bashrc` |
 | Reruns | Identical files are left alone. Anything that differs is moved to `~/.dotfiles-backup/<timestamp>/` before it is replaced |
 | Non-interactive | Set `GIT_NAME` and `GIT_EMAIL` |
 | PyYAML | The [`land`](skills.md#land) workflow detector parses workflows with `python3` and PyYAML, which the installers do not add. Without it every workflow change is tier hold; `dnw-doctor` warns. Install with `pip3 install pyyaml`, or `python3 -m pip install --break-system-packages --no-user pyyaml` for Homebrew Python |
@@ -47,7 +48,7 @@ Flags and env for each installer: [`install.sh`](scripts.md#installsh), [`instal
 | `claude/rules.d/` | `~/.claude/rules.d/` | One-file rules read by `rules-gate` | [hooks.md](hooks.md#rules-gate) |
 | `claude/agents/` | `~/.claude/agents/` | `reviewer` read-only review subagent; `implementer` for one task with a pre-push review; `investigator` for a measured lane whose fixes go to foreground builders; `general-purpose` and `Explore`, which replace the Claude Code built-ins of those names with a smaller context (delete the file to get the built-in back); `ui-designer` and `design-reviewer` for UI work in a session; `chief`, `chief-answer`, `designer`, `eng`, `librarian`, `mechanic`, `miner`, `security` for the [software team](team.md) | [skills.md](skills.md#agents) |
 | `claude/commands/` | `~/.claude/commands/` | `/log`, `/prune`, `/test`, `/review-pr`, `/deploy`, `/hc`, `/rollback` | [commands.md](commands.md) |
-| `claude/skills/` | `~/.claude/skills/` | `autobuild`, `tighten`, `backlog`, `call`, `floor`, `hookify`, `wanderlog` | [skills.md](skills.md) |
+| `claude/skills/` | `~/.claude/skills/` | `autobuild`, `backlog`, `call`, `floor`, `hookify`, `land`, `research`, `tighten`, `wanderlog` | [skills.md](skills.md) |
 | `claude/CLAUDE.md.example` | `~/CLAUDE.md` if you have none | Global instructions template | [config.md](config.md#claudemdexample) |
 | `bin/` | `~/.local/bin/` | CLI scripts, plus the sourced libraries `team-lib.sh` and `team-authority.sh` (mode 644, never executed) | [scripts.md](scripts.md) |
 | `drive/` | `~/.local/share/do-no-work/drive/` | The `dnw-drive` engine's source, `package.json` and lockfile; linked whole, or copied without `node_modules`. Its packages are built into a runtime outside the repo by `dnw-drive setup`. Never overlaid | [scripts.md](scripts.md#dnw-drive) |
@@ -56,11 +57,12 @@ Flags and env for each installer: [`install.sh`](scripts.md#installsh), [`instal
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/install-dark.svg">
-  <img src="diagrams/install.svg" alt="Install map: install.ps1 and install.sh place home config, bin scripts, Claude config, upstream skills and dependencies; settings merge and the diagram-design plugin are manual">
+  <img src="diagrams/install.svg" alt="Install map: install.ps1 and install.sh place home config, bin scripts, Claude config, the drive engine, upstream skills and dependencies; settings merge and the diagram-design plugin are manual">
 </picture>
 
 **Packages**, installed unless you pass `--no-deps`:
 
+- System: `install.sh` runs `brew install git gh jq node uv gitleaks pre-commit oh-my-posh pass ffmpeg` (it installs Homebrew first on macOS; on Linux without Homebrew it only prints the list). `install.ps1` uses winget for Git, GitHub CLI, jq, Node LTS, uv, gitleaks, oh-my-posh and FFmpeg.
 - npm: `chrome-devtools-mcp`, `@fission-ai/openspec`, `@charmland/crush`
 - uv: `mcp-proxy`, `aider-chat`
 - `dnw-drive setup`: the browser-driving runtime. It needs `node` 22.12 or later and `npm`. It installs the engine's pinned packages from `drive/package-lock.json` with `npm ci --ignore-scripts` into `${XDG_DATA_HOME:-~/.local/share}/do-no-work/drive-runtime`, then Chromium's headless shell (a download of roughly 110 to 140 MB). It never runs `sudo`. With `--no-deps` the installer skips it and prints `drive: run dnw-drive setup to drive a browser`; run it yourself when you want to drive a browser. A failure is logged and the install continues. See [`dnw-drive`](scripts.md#dnw-drive).
@@ -97,7 +99,7 @@ Edit `config.json` (owners, allowed repos, `label_actors`), then follow [Set it 
 - After merges, Claude runs `dnw-apply`. It installs only merged, fast-forwarded main and DMs you when a guard hook changes. See [`dnw-apply`](scripts.md#dnw-apply).
 - `dnw-apply --dry-run` prints the plan and writes nothing.
 - When `drive/package-lock.json` changes and the machine already has a drive runtime, `dnw-apply` rebuilds it (`drive runtime: rebuilt <key>`). A machine that never ran `dnw-drive setup` is left alone. `dnw-doctor` reports a missing or stale runtime and never fails on it.
-- `dnw-apply` installs the team scripts but no timers. On a machine with a team config, `dnw-doctor` (run at the end of `dnw-apply`) warns `team no next run for: miner` until `team-schedule install` has been run once; it is idempotent. On `cron` it only prints the lines, so the warning stays until you add the miner line to your crontab.
+- `dnw-apply` installs the team scripts but no timers. On a machine with a team config, `dnw-doctor` (run at the end of `dnw-apply`) warns `team no next run for: <timers>` until `team-schedule install` has been run once; it is idempotent. On `cron` it only prints the lines, so the warning stays until you add them to your crontab.
 
 ---
 

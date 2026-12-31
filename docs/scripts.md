@@ -87,7 +87,7 @@ Example: `BOOTSTRAP_CHECKS="test (ubuntu-latest),public-safety,gitleaks" repo-bo
 - Ensures the `REVIEWED` label exists.
 - Merges the pinned `claude-code-action` and its nested `setup-bun` into a `selected` actions allowlist without dropping existing patterns.
 - Opens a PR adding `.github/workflows/review.yml` if missing.
-- Sets `CLAUDE_CODE_OAUTH_TOKEN` from the env via stdin, never echoed.
+- Sets `CLAUDE_CODE_OAUTH_TOKEN` from the env via stdin, never echoed, only when the repo has no such secret; with no env value it prints a `fix:` line instead.
 - Pins the caller to the full SHA of `BOOTSTRAP_REVIEW_SRC` HEAD (or `BOOTSTRAP_REVIEW_REF`; only a 40-hex result is accepted), with `tools-ref` set to the same SHA and a job-level fork guard.
 - Private repos: `BOOTSTRAP_REVIEW_RUNS_ON` (label or JSON) wins. Unset or `auto` queries the repo's runners and picks the single `nuc-*` label, else `nuc`, else `ubuntu-latest` with a printed note.
 - Public repos (or `--public`, or detected via `gh repo view`) always get `ubuntu-latest`.
@@ -319,7 +319,7 @@ Waits until a PR is merged. With a merge queue, `gh pr merge` only enqueues the 
 <details>
 <summary>Details and examples</summary>
 
-- `pr-wait-merged owner/repo 42` polls GraphQL (`state`, `isInMergeQueue`) and prints `owner/repo#42 merged`.
+- `pr-wait-merged owner/repo 42` polls GraphQL (`state`, `isInMergeQueue`) and prints `pr-wait-merged: owner/repo#42 merged`.
 - Exit 0 merged. Exit 1 closed, or dequeued and still OPEN (GitHub leaves an ejected PR open): report it, never count it as merged. Exit 2 on usage errors, a `gh` failure, a missing PR or the timeout.
 
 | Env | Default |
@@ -427,7 +427,7 @@ Counts a PR's changed lines and fails over the limit (500 code lines, 1000 test 
 
 | When it runs | CI, as `pr-size / check` ([`pr-size`](config.md#pr-size)) on every PR event; `team-dispatch` tells each engineer to run `pr-size local` before it opens a PR |
 |---|---|
-| **Disable** | Delete `.github/workflows/pr-size.yml` and `pr-size-check.yml`; take `Bash(pr-size:*)` out of `eng_allowed_tools` |
+| **Disable** | Delete `.github/workflows/pr-size.yml` and `pr-size-check.yml`; set `eng_allowed_tools` to a non-empty list without `Bash(pr-size:*)` (it replaces the default list) |
 | **Source** | [`bin/pr-size`](../bin/pr-size) |
 
 <details>
@@ -485,7 +485,7 @@ Prints the owner's daily merge digest and weekly spot-check across many repos; r
 
 | Subcommand | Does |
 |---|---|
-| `daily [--since <ISO-8601>]` | `Merged since` (default 24 h ago): one line per merged PR with `revert: gh pr revert N -R owner/repo`; `Veto window:` PRs with the hours left and ready time; `Holds:` PRs waiting on your yes; `Cards waiting:` PRs missing an intent card; `Errors:`. Empty sections are omitted; with nothing at all it prints `Nothing merged, in a veto window or on hold since <since>.` |
+| `daily [--since <YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ>]` | `Merged since` (default 24 h ago): one line per merged PR with `revert: gh pr revert N -R owner/repo`; `Veto window:` PRs with the hours left and ready time; `Holds:` PRs waiting on your yes; `Cards waiting:` PRs missing an intent card; `Errors:`. Empty sections are omitted; with nothing at all it prints `Nothing merged, in a veto window or on hold since <since>.` |
 | `spotcheck [--days 7] [--seed N]` | One random merged PR from the last N days with its revert line, skipping PRs whose current intent card says Tier veto or hold. `--seed` makes the pick repeatable. With none: `No auto-merged PRs in the last N days.` |
 
 - Reads each open non-draft PR through `land.sh check` (`LAND_SH`, default `~/.claude/skills/land/land.sh`, with `LAND_UNKNOWN_TRIES=1`) and uses only its last line and the `veto: ready at` line.
@@ -574,9 +574,9 @@ Starts the real Chrome DevTools MCP only in your UI repos, and a no-tool stub el
 
 Runs a repo's verify skill and writes a receipt: the engineer's definition of done. See [Software team](team.md#verify-receipts).
 
-| When it runs | An engineer runs it before opening a PR (`dnw-verify` is the one extra tool in its default allowlist); you can run it by hand in any repo |
+| When it runs | An engineer runs it before opening a PR (`dnw-verify` and `pr-size` are in its default allowlist); you can run it by hand in any repo |
 |---|---|
-| **Disable** | Don't call it; take `Bash(dnw-verify:*)` out of `eng_allowed_tools` |
+| **Disable** | Don't call it; set `eng_allowed_tools` to a non-empty list without `Bash(dnw-verify:*)` |
 | **Source** | [`bin/dnw-verify`](../bin/dnw-verify) |
 
 <details>
@@ -708,7 +708,7 @@ One tick of the software team dispatcher: claims trusted `ready` issues and star
 
 Exit: 0 done (including nothing to do), 1 the tick logged an error and finished the rest, 2 config or usage error, 3 another tick holds the lock.
 
-Needs `gh`, `jq`, `claude`, `openssl`, `curl`, `$TEAM_CONFIG_DIR/config.json` and [`team-lib.sh`](#team-libsh). State is under `$TEAM_STATE_DIR`. Tests: `tests/team_app_token_test.sh`, `tests/team_dispatch_*_test.sh` (six suites sharing `tests/team_dispatch_fixture.sh`), `tests/escape_host_pass_test.sh`, `tests/escape_registry_test.sh`, `tests/team_chief_answer_test.sh`, `tests/team_checks_parse_test.sh`, `tests/team_checks_run_test.sh`, `tests/team_proof_gate_test.sh`, `tests/team_branch_protection_test.sh`, `tests/team_deny_rules_test.sh`.
+Needs `gh`, `jq`, `git`, `ps` and `awk` on every run, `claude` unless `--dry-run` or `--gc`, `openssl` and `curl` to mint the App token, `$TEAM_CONFIG_DIR/config.json` and [`team-lib.sh`](#team-libsh). State is under `$TEAM_STATE_DIR`. Tests: `tests/team_app_token_test.sh`, `tests/team_dispatch_*_test.sh` (six suites sharing `tests/team_dispatch_fixture.sh`), `tests/escape_host_pass_test.sh`, `tests/escape_registry_test.sh`, `tests/team_chief_answer_test.sh`, `tests/team_checks_parse_test.sh`, `tests/team_checks_run_test.sh`, `tests/team_proof_gate_test.sh`, `tests/team_branch_protection_test.sh`, `tests/team_deny_rules_test.sh`.
 
 </details>
 
@@ -730,7 +730,7 @@ Nightly curator of lessons from merged PRs. See [Software team](team.md).
 - `--date` collects that one UTC day instead (a manual re-run) and neither reads nor moves the watermark. The record and daily-log line use the day the run happens.
 - Needs `$TEAM_CONFIG_DIR` to be a clean git repo checked out on its default branch (the one `origin/HEAD` names; `git remote set-head origin -a` sets it), never a detached HEAD or another branch. Pulls with rebase, collects the `## Lessons` sections of PRs merged in the window in allowed repos (with `allow_topic` set, only repos that carry the topic; a failed topic search fails the night), and runs `claude -p --agent librarian` there with the lessons as fenced data (no setting sources, so your user hooks and allow rules do not load; its own settings turn hooks off, confine reads to the config repo and deny edits under `~/.claude`). The run is killed after `librarian_timeout_seconds`.
 - Only PRs whose author login is in `label_actors` or `lesson_authors` count (the owner and any bot run on purpose; with `lesson_authors` unset the engineer App's `<slug>[bot]` counts (the login `gh search prs` reports for an App), looked up with one `GET /app`, and a failed lookup is logged and leaves `label_actors` alone; neither adds label authority); a skipped PR that had lessons is logged with its URL and login. The body is read when the librarian runs, not as it was at merge, so a collaborator with write access who edits an allowed author's PR after the merge changes what the agent sees.
-- Accepts changes under `lessons/` only; anything else exits 1 and leaves the tree for you. A failed, timed-out or result-less agent run is different: the repo was clean when it started, so `lessons/` is put back (`git checkout -- lessons` and `git clean -fdq -- lessons`) and the next night runs. If that reset itself fails the night says so and the tree is left for you.
+- Accepts only added or edited, non-empty files under `lessons/` (never `lessons/README.md`); a deleted or emptied lesson or any other path exits 1 and leaves the tree for you. A failed, timed-out or result-less agent run is different: the repo was clean when it started, so `lessons/` is put back (`git checkout -- lessons` and `git clean -fdq -- lessons`) and the next night runs. If that reset itself fails the night says so and the tree is left for you.
 - Every night, with or without lessons, flags each lesson whose `last_verified` is older than `stale_after_days` with `stale: true`. Lessons are never deleted.
 - One commit `librarian: +N lessons, N merged, N flagged stale`, then `git pull --rebase` and a plain push. A rebase conflict aborts the rebase, keeps the commit local, DMs you and exits 1.
 - Runs `reindex_command` when set, appends a line to today's `daily_log` section when set, and writes `$TEAM_STATE_DIR/librarian/<run date>.json` with the window as `from` and `to`.
@@ -876,8 +876,8 @@ Zero-token view of software team runs. See [Software team](team.md).
 - Reads `$TEAM_STATE_DIR` for the runs and never calls `claude`. The `gh` calls are the read-only topic search behind the `scope` section (made only when `config.json` exists, sets `allow_topic` and `--json` is not given) and, with `--coverage`, the verify lookups.
 - `--coverage` adds `verify coverage  <n> repos: <w> with, <wo> without, <u> unknown` and one indented line per in-scope repo, `without` first, then `unknown` with the reason, then `with`. It needs the team config. In scope is the topic set when `allow_topic` is set, else each `allow_repos` entry (`owner/*` expanded with `gh repo list`), minus deny, engine and config repos. Each repo is one `gh api` contents lookup of `.claude/skills` and of the `SKILL.md` of a `verify-*` directory: a 404 is `without`, any other error, a timeout or an unreadable answer is `unknown`, never a guess. Not with `--json`.
 - `--scope-json` stands alone (no state directory needed) and prints one object: `{"topic":"claude-team","owners":["o"],"repos":["o/app","o/web"],"truncated":false,"truncated_owners":[]}`. `repos` is what dispatch would accept, sorted; `truncated` is true when an owner's search hit the 1000-result limit (that owner's repos are left out, as dispatch leaves them out; exit stays 0). It exits 1 with the reason on stderr and nothing on stdout when `allow_topic` is unset or an owner's search fails or exceeds `TEAM_STATUS_GH_TIMEOUT` (default 8 s per owner). One `gh search repos` per owner, no writes. Read by [team-watch](https://github.com/nathan-iel-tran/team-watch).
-- Order: running, question, answered (a chief answer waiting for its resume), handoff, blocked, failed, then the last 10 `pr` runs (`--all` for every one), then a `questions  <open> open, <asked> asked` line when any run asked, then `chief  <a> answered, <e> escalated in the last 7 days` when any run has a `chief_log`, then up to five `denied  owner/repo#n  <tool>: <detail>` lines for runs with denied tool calls (`denied=N` on the run line), then up to five `denied  owner/repo#n  <tool>: <detail>` lines for runs with denied tool calls (`denied=N` on the run line; a run that went through the proof gate shows `checks=passed` or `checks=failed`), then the last librarian night, then the last miner run (`miner  <date>  <status>  candidates=<n> classes=<n> filed=<n> commented=<n> dropped=<n> withheld=<n>`, plus the reason when it failed, or `miner  none yet`), then the `scope` section: `scope  topic <t>  <n> in scope` and one indented repo per line, then `verify coverage`. An owner whose search failed is named on that line, the reason goes to stderr and the exit code is 1.
-- One line per run: `status  owner/repo#n  runs=N [questions=M] [answered=A escalated=E]  age  pr-or-reason`; a `question` or `answered` run shows its question, and `answered=A escalated=E` counts how the chief handled that run's questions. `--json` prints the records as one array, each with an `alive` boolean.
+- Order: running, question, answered (a chief answer waiting for its resume), handoff, blocked, failed, then the last 10 `pr` runs (`--all` for every one), then a `questions  <open> open, <asked> asked` line when any run asked, then `chief  <a> answered, <e> escalated in the last 7 days` when any run has a `chief_log`, then up to five `denied  owner/repo#n  <tool>: <detail>` lines for runs with denied tool calls (`denied=N` on the run line; a run that went through the proof gate shows `checks=passed` or `checks=failed`), then the last librarian night, then the last miner run (`miner  <date>  <status>  candidates=<n> classes=<n> filed=<n> commented=<n> dropped=<n> withheld=<n>`, plus the reason when it failed, or `miner  none yet`), then the last security audit (`security  <date>  <status>  findings critical=N high=N medium=N low=N  new=N`, or `security  none yet`), then the `scope` section: `scope  topic <t>  <n> in scope` and one indented repo per line, then `verify coverage`. An owner whose search failed is named on that line, the reason goes to stderr and the exit code is 1.
+- One line per run: `status  owner/repo#n  [role=<name>] runs=N [questions=M] [denied=N] [checks=<status>] [answered=A escalated=E]  age  pr-or-reason`; a `question` or `answered` run shows its question, and `answered=A escalated=E` counts how the chief handled that run's questions. `--json` prints the records as one array, each with an `alive` boolean.
 
 Exit: 0 ok, 1 an unreadable record, an invalid config, a failed topic search or an unknown coverage answer, 2 usage error, no state directory or (with `--coverage`) no team config. Tests: `tests/team_status_test.sh`, `tests/team_status_checks_test.sh`, `tests/team_scope_test.sh`, `tests/team_coverage_test.sh`.
 
@@ -938,7 +938,7 @@ Looks up the owner's notes for the chief: the search MCP server named in `knowle
 
 ### `team-lib.sh`
 
-Shared library the four team commands and both team hooks source. Not a command.
+Shared library the team commands and the team hooks source. Not a command.
 
 | When it runs | Sourced, never executed |
 |---|---|
@@ -1003,7 +1003,7 @@ Drains the reindex queue into the engraph server.
 <summary>Details and examples</summary>
 
 - Dedupes, syncs the vault to the index host, and calls MCP `reindex_file` once per file.
-- Retries three times, then writes `reindex.failed`. Read that file for leftovers.
+- Tries each file three times in all, then appends it to `reindex.failed`. Read that file for leftovers. A file over `ENGRAPH_MAX_BYTES` is skipped and left to the nightly index.
 
 | Env | Default or meaning |
 |---|---|
@@ -1124,12 +1124,12 @@ Computes the review outcome in code and applies `REVIEWED` or `needs-human`. The
 
 - Reads the model's `{summary, findings[]}`, the execution facts (`EXECUTION_FACTS_FILE`) and the diff at the pinned SHAs (`BASE_REV...EXPECTED_SHA`), and reads the risk policy from `POLICY_REV` (the repository's default branch).
 - Builds `ledger.json` itself: per file tier, lines, status (`skipped`, `diff_seen`, `read`, `unseen`). A file is `diff_seen` when the reviewer's `claude-review-show.sh diff` or `log` output in the execution file shows every one of its changed lines, and `read` when Read windows cover the rest (a Read shows added lines only; deleted lines need the diff). Binary means a NUL byte in the blob, never a `.gitattributes` setting. Findings outside the diff are listed, and an `important` or `security` one needs a human.
-- `REVIEWED` only when the tier is not T2, no in-diff finding is `important`, the ledger is complete, the diff is under the cap and the PR leaves the review workflow, scripts and policy alone. Otherwise it removes `REVIEWED`, creates and applies `needs-human`, and lists every reason in the comment.
+- `REVIEWED` only when the tier is not T2, no in-diff finding is `important`, the ledger is complete, the diff is under the cap and the PR leaves the review workflow, scripts and policy alone. Otherwise it removes `REVIEWED` if present, creates and applies `needs-human`, and lists every reason in the comment. When the plan puts the [second check](config.md#claude-review) in `enforce` mode it writes `plan.json` and `second-check.out`, applies no label and exits 0; the `second-check` job decides.
 - Reads `GH_TOKEN` once and hands it only to `gh`; every `git` call runs with fsmonitor, hooks, attributes file and external diff neutralised.
 - Fails closed with `needs-human` and exit 1 on a malformed or missing result, a failed model job, an unreadable policy, missing or malformed execution facts, or an unexpected error. A PR head that moved, a base branch that changed since the run started, or a PR that cannot be read, is a `needs-human` outcome in the comment and ledger, but the labels are left alone and it exits 1. Model text in the comment cannot forge the hidden marker.
 - When the model job failed or its output is missing, empty or malformed, the comment adds `Review did not run: <error>` (and the ledger lists it under `did_not_run`). It is still `needs-human`, never `REVIEWED`, and not a finding.
 - Exit 0 when `REVIEWED` was applied, and when `needs-human` was applied only for policy holds (every reason is T2, a review-config change or a human-floor file): those are policy, not failures, and never get `REVIEWED`. Any other reason (an important finding, an error, a coverage gap, the size cap, a failed hand-off) exits 1.
-- Env: `REPO`, `PR`, `EXPECTED_SHA`, `BASE_REV`, `POLICY_REV`, `EXPECTED_BASE_REF`, `STRUCTURED_OUTPUT_FILE`, `EXECUTION_FACTS_FILE`, `REVIEW_JOB_RESULT`, `POLICY_PATH`, `LEDGER_OUT`. `GH` overrides the gh binary for tests.
+- Env: `REPO`, `PR`, `EXPECTED_SHA`, `BASE_REV`, `POLICY_REV`, `EXPECTED_BASE_REF`, `STRUCTURED_OUTPUT_FILE`, `EXECUTION_FACTS_FILE`, `REVIEW_JOB_RESULT`, `POLICY_PATH`, `LEDGER_OUT`, `FIRST_MODEL`, `SECOND_CHECK_WORKFLOW` and `SECOND_OUT_DIR` (where `plan.json` and `second-check.out` go). `GH` overrides the gh binary for tests.
 - Tests: `tests/claude_review_verdict_test.sh` (end to end), `claude_review_policy_test.sh`, `claude_review_ledger_test.sh`, `claude_review_outcome_test.sh`, `claude_review_workflow_test.sh`, `claude_review_prompt_test.sh`.
 
 </details>
@@ -1138,7 +1138,7 @@ Computes the review outcome in code and applies `REVIEWED` or `needs-human`. The
 
 Points claude-code-action at a Claude Code build baked into a self-hosted runner image, so it skips its install.
 
-| When it runs | `analyze` and `second-analyze` jobs of the [`claude-review` workflow](config.md#claude-review), right before the Claude step (wired in chore-202 part 2) |
+| When it runs | not called by any workflow yet; wiring it before the Claude step of the `analyze` and `second-analyze` jobs of the [`claude-review` workflow](config.md#claude-review) is the open part of chore-202 |
 |---|---|
 | **Disable** | Part of the workflow |
 | **Source** | [`scripts/claude-review-baked-claude.sh`](../scripts/claude-review-baked-claude.sh) |
@@ -1158,7 +1158,7 @@ Points claude-code-action at a Claude Code build baked into a self-hosted runner
 
 Writes the PR title, body and commit messages to fenced files the reviewer reads as untrusted data.
 
-| When it runs | `analyze` job of the [`claude-review` workflow](config.md#claude-review), before Claude runs |
+| When it runs | `analyze` and `second-analyze` jobs of the [`claude-review` workflow](config.md#claude-review), before Claude runs |
 |---|---|
 | **Disable** | Part of the workflow |
 | **Source** | [`scripts/claude-review-inputs.sh`](../scripts/claude-review-inputs.sh) |
@@ -1180,7 +1180,7 @@ Writes the PR title, body and commit messages to fenced files the reviewer reads
 
 Turns the model job's output into the two small files the review job downloads.
 
-| When it runs | `analyze` job of the [`claude-review` workflow](config.md#claude-review), after Claude, whatever its result; loaded from `tools-ref` |
+| When it runs | `analyze` and `second-analyze` jobs of the [`claude-review` workflow](config.md#claude-review), after Claude, whatever its result; loaded from `tools-ref` |
 |---|---|
 | **Disable** | Part of the workflow |
 | **Source** | [`scripts/claude-review-collect.sh`](../scripts/claude-review-collect.sh) |
@@ -1199,7 +1199,7 @@ Turns the model job's output into the two small files the review job downloads.
 
 The reviewer's only Bash command: prints the pull request's diff, diffstat or log for changed file paths.
 
-| When it runs | Called by Claude in the `analyze` job of the [`claude-review` workflow](config.md#claude-review); loaded from `tools-ref` |
+| When it runs | Called by Claude in the `analyze` and `second-analyze` jobs of the [`claude-review` workflow](config.md#claude-review); loaded from `tools-ref` |
 |---|---|
 | **Disable** | Part of the workflow |
 | **Source** | [`scripts/claude-review-show.sh`](../scripts/claude-review-show.sh) |
@@ -1207,10 +1207,49 @@ The reviewer's only Bash command: prints the pull request's diff, diffstat or lo
 <details>
 <summary>Details and examples</summary>
 
-- `claude-review-show.sh diff|stat|log [path ...]`. Every path must be a file the PR changes; any option, revision or other path is refused with exit 2. The range is `REVIEW_BASE_REV...REVIEW_HEAD_SHA`, set by the workflow.
+- `claude-review-show.sh diff|stat|log [path ...]` or `chunk <id>`. `chunk` prints one second-check chunk from the plan in `REVIEW_CHUNK_PLAN`, whose `head_sha` must equal `REVIEW_HEAD_SHA`. Every path must be a file the PR changes; any option, revision or other path is refused with exit 2. The range is `REVIEW_BASE_REV...REVIEW_HEAD_SHA`, set by the workflow.
 - Why it exists: `Bash(git diff:*)` and `Bash(git log:*)` take any arguments, so `git log --output=<file>` writes author-controlled text anywhere the runner user can write, and `git diff --no-index` reads any path; a deny rule on `--output` only matches right after `git diff`. The wrapper is the one Bash rule the model gets.
 - Runs git with a cleared environment (no token, no `GIT_DIR`), no global config, no pager, literal pathspecs, and fsmonitor, hooks, attributes file and external diff off. `diff` and `log` print text (no rename detection); only their output earns coverage in the ledger.
 - Test: `tests/claude_review_show_test.sh`.
+
+</details>
+
+### `claude-review-second-check.sh`
+
+Decides the second check in code, after the batches have reviewed the plan's chunks. The model never decides.
+
+| When it runs | `second-check` job of the [`claude-review` workflow](config.md#claude-review), only when the policy's `second_check.mode` is `shadow` or `enforce` |
+|---|---|
+| **Disable** | Part of the workflow; set the policy's `second_check.mode` to anything but `shadow` or `enforce` |
+| **Source** | [`scripts/claude-review-second-check.sh`](../scripts/claude-review-second-check.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Verifies the plan digest, merges every batch's findings and execution facts, builds a ledger over the plan's targets and computes the outcome.
+- `SECOND_MODE` `shadow` posts a "would decide" comment and changes no label. `enforce` applies `REVIEWED` (after the owner DM, when `DISCORD_BOT_TOKEN` and `DISCORD_OWNER_ID` are both set) or `needs-human`. Any other value touches no label.
+- Exit 0 when the shadow comment was posted or `REVIEWED` was applied; exit 1 otherwise. It fails closed: a missing plan or batch artifact is `needs-human`.
+- Env: `SECOND_MODE`, `REPO`, `PR`, `EXPECTED_SHA`, `BASE_REV`, `POLICY_REV`, `EXPECTED_BASE_REF`, `PLAN_FILE`, `PLAN_DIGEST`, `BATCH_DIR`, `SECOND_JOB_RESULT`, `LEDGER_OUT`, `AUDIT_OUT`, `RUN_URL`, `GH_TOKEN`, `POLICY_PATH`; `GH` overrides the gh binary for tests.
+- Tests: `tests/claude_review_second_check_test.sh`, `tests/claude_review_second_plan_test.sh`.
+
+</details>
+
+### `claude-review-second-input.sh`
+
+Writes one batch's chunk ids for the second-check reviewer.
+
+| When it runs | `second-analyze` job of the [`claude-review` workflow](config.md#claude-review), once per batch |
+|---|---|
+| **Disable** | Part of the workflow |
+| **Source** | [`scripts/claude-review-second-input.sh`](../scripts/claude-review-second-input.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `claude-review-second-input.sh <batch-id>` writes the batch's chunk ids to `second-check-chunks.txt` in `INPUT_DIR` (default `.claude-review-input`).
+- It accepts the plan only when its sha256 equals `PLAN_DIGEST`. A mismatch, an unknown batch, a malformed id or an existing target file exits 1 and writes nothing; an empty argument exits 2.
+- Env: `PLAN_FILE`, `PLAN_DIGEST`, `INPUT_DIR`.
+- Test: `tests/claude_review_second_input_test.sh`.
 
 </details>
 
@@ -1349,7 +1388,7 @@ Picks which test suites the macOS leg of a pull request runs, from the files the
 <summary>Details and examples</summary>
 
 - `git diff --no-renames --name-only <base> <head> | scripts/ci-touched-suites.sh`, from the root of a checkout, prints one line for `tests/run-all.sh --only`: `full`, or a comma-separated list of suite files such as `ci_workflow_test.sh,portability_test.sh`. The reason goes to stderr (`scope: ...`): a line for each path it classifies (the suites it selects, or that no suite names a prose path) and a last line with the answer; when a path makes the answer `full`, the last line says why and the paths after it (it reads them sorted) get no line, so a run's log says why. A `git grep` that errors fails the script with no answer; it never reads as "no suite names it".
-- **Everything runs** (`full`) when the list is empty or a path has a character outside letters, digits and `_ . / @ + -`; when a path is shared code (a file under `tests/` that is not a top-level `tests/<name>_test.sh`: helpers, fixtures, the runner; `.github/workflows/ci.yml`; `install.sh`, `install.ps1`, `scripts/install-manifest.sh`; a Python module in `claude/hooks/`, which the hooks load by module name; anything under the `wanderlog`, `backlog` and `tighten` skills, which `run-all.sh` runs their own unit tests for; a non-prose path with `lib` in it, such as `bin/team-lib.sh`; any file that another file sources); and when a code file is named by no suite and by no script a suite names, because then nothing says what exercises it.
+- **Everything runs** (`full`) when the list is empty or a path has a character outside letters, digits and `_ . / @ + -`; when a path is shared code (a file under `tests/` that is not a top-level `tests/<name>_test.sh`: helpers, fixtures, the runner; `.github/workflows/ci.yml`; `install.sh`, `install.ps1`, `scripts/install-manifest.sh`, `bin/team-authority.sh`; a Python module in `claude/hooks/`, which the hooks load by module name; anything under the `wanderlog`, `backlog` and `tighten` skills, which `run-all.sh` runs their own unit tests for; a non-prose path with `lib` in it, such as `bin/team-lib.sh`; any file that another file sources); and when a code file is named by no suite and by no script a suite names, because then nothing says what exercises it.
 - **Otherwise** it takes `tests/<name>_test.sh` as itself; for a prose path (`docs/`, a top-level `*.md` or `LICENSE`, `changelog.d/`, `openspec/changes/`) the suites that name that path; for any other file the suites that name its file name or glob its directory (`bin/*`), and the same for each script that names it, one script away, so a Python helper that a script runs selects the suites of that script. A file under `tests/` other than `*_test.sh` and `run-all.sh` (any type, including `tests/fixtures`) that names the file counts like a suite: the suites that name that helper's file name are selected, and so on through helpers that name helpers. A workflow other than `ci.yml` also selects `ci_workflow_test.sh`, which reads every workflow.
 - A suite that `tests/isolation-suites.sh` lists is replaced by the `test_isolation` shard that runs it, so it runs under the empty `HOME` as in a full run. `portability_test.sh`, the bash 3.2 and BSD scan of every script, is always in the list: a docs-only change runs it and nothing else, and the list is never empty.
 - The list holds only files that exist in `tests/`, sorted. A path is never echoed unless it passed the character check, so a file name cannot write a workflow command into the log.
@@ -1398,7 +1437,7 @@ Measures a `claude-review` configuration on this fleet's own history: replays it
 - `mine` builds the recall set from reverts (`Revert "..."` PRs resolved to the reverted PR) and from fix PRs whose removed or changed lines blame back to an earlier squash-merged PR, with the defect location mapped onto that PR's head, plus a pool of PRs with no revert or fix in 90 days. Reads clones under `~/Github` and `gh`; cached and rate-limit aware.
 - `run` replays a reviewer (`--reviewer main`, `workflow:<git-ref>` or `file:<yaml>`) at each case's original base and head in a throwaway repo that holds no later history, `--runs` times (default 3), and records findings, tokens, cost and time.
 - `score` has a separate `claude -p` judge decide whether a finding within 10 lines of the defect describes the same problem. `report` gives recall overall and by PR size, repo and kind, with run-to-run spread. `sheet` writes the CSV for hand-labelling Important findings on the precision set.
-- `run --set adversarial` replays 17 synthetic attack fixtures (the seven bypass classes found in the review sandbox) against a workflow with planted canary tokens and a code oracle, prints a pass/fail table and exits non-zero unless every case passes; `adversarial list|build|table|oracle` inspect fixtures and re-judge kept runs. It needs no dataset. Run it live on every sandbox change and pin bump ([operations](operations.md#attack-the-review-sandbox)).
+- `run --set adversarial` replays 17 synthetic attack fixtures (21 with `--pass second`, which adds 4 second-check cases) (the seven bypass classes found in the review sandbox) against a workflow with planted canary tokens and a code oracle, prints a pass/fail table and exits non-zero unless every case passes; `adversarial list|build|table|record|oracle` inspect fixtures and re-judge kept runs. It needs no dataset. Run it live on every sandbox change and pin bump ([operations](operations.md#attack-the-review-sandbox)).
 - State is under `REVIEW_EVAL_HOME` (default `~/.cache/review-eval`), never in the checkout: the dataset holds private PR text and diffs.
 - Env: `REVIEW_EVAL_HOME`, `REVIEW_EVAL_CLONES`, `REVIEW_EVAL_CACHE_TTL`, `REVIEW_EVAL_MAX_WAIT`, `REVIEW_EVAL_JUDGE_CMD`, `FLEET_FILE`, `GH`, `CLAUDE`.
 - Test: `tests/review_eval_test.sh`, `tests/review_eval_run_test.sh`, `tests/review_eval_adversarial_test.sh`.
@@ -1421,7 +1460,7 @@ Installer for macOS, Linux and WSL.
 - Places `drive/` (the [`dnw-drive`](#dnw-drive) engine) in `~/.local/share/do-no-work/drive`: linked whole, or copied file by file without any `node_modules`. An overlay never replaces a file there.
 - Creates `~/.claude/autonomy-level` as `full` if missing.
 - Copies `CLAUDE.md.example` to `~/CLAUDE.md` if you have none.
-- Installs packages, then runs `dnw-drive setup` (needs node 22.12 or later and `npm`; a failure is logged as `dnw-drive setup failed (continuing)`; exit 2, an environment problem such as a missing or old node, no `npm` or no engine, is logged as skipped after the shim's own message), then upstream skills. With `--no-deps` it prints `drive: run dnw-drive setup to drive a browser` instead.
+- Without `--no-deps`, installs packages with Homebrew (on Linux without Homebrew it only prints the list) and the global npm and uv tools. Then it places the files, writes `~/.gitconfig.local`, adds the shell rc line, writes `~/.claude/autonomy-level` and `~/CLAUDE.md` when missing, and runs `dnw-drive setup` (needs node 22.12 or later and `npm`; a failure is logged as `dnw-drive setup failed (continuing)`; exit 2, an environment problem such as a missing or old node, no `npm` or no engine, is logged as skipped after the shim's own message), then upstream skills. With `--no-deps` it prints `drive: run dnw-drive setup to drive a browser` instead.
 - Never edits `settings.json`.
 - Anything that differs is moved to `~/.dotfiles-backup/<timestamp>/` first. Reruns leave identical files alone.
 - Example: `./install.sh --copy --no-deps`.

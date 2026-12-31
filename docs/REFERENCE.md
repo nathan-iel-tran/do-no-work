@@ -8,10 +8,10 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 
 | Page | Covers |
 |---|---|
-| [hooks.md](hooks.md) | 14 hook scripts, plus 1 in a skill |
+| [hooks.md](hooks.md) | 23 hooks (22 in `claude/hooks/`, 1 in a skill), plus helper scripts |
 | [commands.md](commands.md) | 7 slash commands |
-| [skills.md](skills.md) | 7 skills and 15 agents |
-| [scripts.md](scripts.md) | 19 `bin/` scripts, repo scripts, installers |
+| [skills.md](skills.md) | 9 skills and 15 agents |
+| [scripts.md](scripts.md) | 42 `bin/` entries (40 commands and 2 libraries), repo scripts, installers |
 | [config.md](config.md) | CI workflows, settings example, templates |
 | [install.md](install.md) | Install steps and the personal overlay |
 | [team.md](team.md) | The software team: roles, labels, setup, security model |
@@ -44,6 +44,8 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`team-chief-write-guard`](hooks.md#team-chief-write-guard) | Deny a chief edit outside `knowledge.write_paths` and any Bash command off its short list |
 | [`team-chief-after-write`](hooks.md#team-chief-after-write) | Run `knowledge.after_write` after a chief edit and surface a failure |
 | [`team-context-budget`](hooks.md#team-context-budget) | Tell an unattended engineer to hand off at the context budget |
+
+Helpers with no card of their own: [`push-guard`](hooks.md#autonomy-gate) parses commands for `autonomy-gate`, [`guard-log`](hooks.md#decision-log) writes the decision log and `stop-typecheck` runs the edited-file check for [`stop-gate`](hooks.md#stop-gate).
 
 ## Slash commands
 
@@ -136,6 +138,8 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`claude-review-baked-claude.sh`](scripts.md#claude-review-baked-claudesh) | The runner's baked Claude Code, when it matches the action's version and the release checksum |
 | [`claude-review-collect.sh`](scripts.md#claude-review-collectsh) | Redacted findings and execution facts from the model job, never the raw log |
 | [`claude-review-show.sh`](scripts.md#claude-review-showsh) | The reviewer's only command: the PR diff for changed file paths |
+| [`claude-review-second-input.sh`](scripts.md#claude-review-second-inputsh) | One second-check batch's chunk ids, checked against the plan digest |
+| [`claude-review-second-check.sh`](scripts.md#claude-review-second-checksh) | The second check's outcome in code: shadow comment, or `REVIEWED` or `needs-human` in enforce mode |
 | [`public-safety-check.sh`](scripts.md#public-safety-checksh) | Fail on personal data in tracked files |
 | [`changelog.sh`](scripts.md#changelogsh-and-changelogd) | Changelog fragments |
 | [`comment-check.sh`](scripts.md#comment-checksh) | The CI comment rule, run on the pushed commit as a pre-push hook |
