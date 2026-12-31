@@ -61,7 +61,7 @@ expect "baseline steady state: no id" "$(count id)" 0
 expect "baseline steady state: still one jq, git and cksum" "$(count jq)$(count git)$(count cksum)" 111
 expect "baseline steady state: input still read by cat" "$(count cat)" 1
 
-for sid in 'a b' 'é' 'x/y' 'c.d' '''a-b_c9Z'; do
+for sid in 'a b' 'é' 'x/y' 'c.d' '' 'a-b_c9Z'; do
   run_hook --baseline "$(bash_call "$sid" "$repo")" > /dev/null
   expect "session '$sid': baseline name and content" "$(cat "$(expected_name "$sid" "$repo")" 2>/dev/null)" "$(expected_content "$repo")"
 done
