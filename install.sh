@@ -217,10 +217,7 @@ install_rc() {
 
 install_action_guard() {
   local rc
-  if [ -e "$GUARD_OPT_OUT" ]; then
-    log "action guard: skipped ($GUARD_OPT_OUT exists; delete it to install)"
-    return 0
-  fi
+  [ ! -e "$GUARD_OPT_OUT" ] || { log "action guard: skipped ($GUARD_OPT_OUT exists; delete it to install)"; return 0; }
   place "$REPO/guard/gh" "$GUARD_HOME/bin/gh"
   place "$REPO/guard/pre-push" "$GUARD_HOME/pre-push"
   while IFS= read -r rc; do
@@ -246,10 +243,7 @@ remove_action_guard() {
 
 guard_repo_list() {
   local d
-  if git -C "$1" rev-parse --git-dir >/dev/null 2>&1; then
-    printf '%s\n' "$1"
-    return 0
-  fi
+  if git -C "$1" rev-parse --git-dir >/dev/null 2>&1; then printf '%s\n' "$1"; return 0; fi
   for d in "$1"/*/; do
     git -C "$d" rev-parse --git-dir >/dev/null 2>&1 && printf '%s\n' "${d%/}"
   done

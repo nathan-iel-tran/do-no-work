@@ -7,17 +7,9 @@ USE='gh pr merge <number> -R <owner/repo> --squash --match-head-commit <head sha
 MUTATION_RE='mergePullRequest|enqueuePullRequest|enablePullRequestAutoMerge'
 BRANCH_MERGE_RE='/merges([/?#[:space:]]|$)'
 PR_MERGE_RE='pulls/+[0-9]+/+merge([/?#[:space:]]|$)'
-REAL=""
-KIND=pass
-VIA=""
-REST=()
-STDIN_COPY=""
-HELP=0
-DISABLE=0
-PINS=0
-PIN=""
-REPO=""
-POS=()
+REAL="" KIND=pass VIA="" STDIN_COPY="" PIN="" REPO=""
+HELP=0 DISABLE=0 PINS=0
+REST=() POS=()
 
 refuse() { echo "gh guard: refused: $*" >&2; exit 1; }
 
@@ -91,9 +83,7 @@ classify() {
     *)
       case "$CORE" in *" $word "*) return 0 ;; esac
       alias_expansion "$word" || return 0
-      set -f
-      words=($EXPANSION)
-      set +f
+      set -f; words=($EXPANSION); set +f
       case "${words[0]}" in '|'* | '>'*) words=("${words[@]:1}") ;; esac
       case "${words[0]}" in '!'*) return 0 ;; esac
       [ -n "$VIA" ] || VIA=$word
@@ -155,8 +145,7 @@ flag_value() {
 }
 
 merge_flags() {
-  local n=$# i=0 s name val has rest c dashes=0
-  local a=("$@")
+  local a=("$@") n=$# i=0 s name val has rest c dashes=0
   while [ "$i" -lt "$n" ]; do
     s=${a[$i]}
     i=$((i + 1))
@@ -249,10 +238,7 @@ find_real || { echo "gh guard: no real gh on PATH" >&2; exit 127; }
 classify 0 "$@"
 case "$KIND" in
   merge)
-    if [ -n "$VIA" ]; then
-      dial
-      refuse "alias $VIA expands to a merge, which cannot be checked; run $USE"
-    fi
+    [ -z "$VIA" ] || { dial; refuse "alias $VIA expands to a merge, which cannot be checked; run $USE"; }
     check_merge "${REST[@]}" ;;
   api)
     if api_merges "${REST[@]}"; then
