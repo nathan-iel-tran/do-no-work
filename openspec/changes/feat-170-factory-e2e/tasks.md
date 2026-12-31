@@ -33,7 +33,7 @@ A scenario is named by its spec requirement and scenario title.
 
 ## 2. Lifecycle suite (PR 2)
 - [x] 2.1 Write `tests/e2e_lifecycle_test.sh` with the scenarios below, failing on the missing librarian steps and config remote (done in PR 1, with `team-status --json` at the running, question and pr stages added).
-  - Issue to lesson: "Ready to lesson". Lesson, status and cleanup after the merge: "Status and cleanup after the loop". Librarian refuses a config dir that is not its repo root: "Config dir not repo root".
+  - Issue to lesson: "Ready to lesson", "Status and cleanup after the loop", "Config dir not repo root".
   - Proof gate failure and a fresh run: "Narration comment, then a clean rerun".
 - [ ] 2.1b Add the remaining lifecycle scenarios to the suite.
   - Reviewer pass only without CI review: "Repo with CI review", "Reviewer fails".
@@ -48,7 +48,7 @@ A scenario is named by its spec requirement and scenario title.
 - [ ] 2.3 Add the mutation control for two scenarios (PR 1 holds the mutation table for its own scenarios).
 
 ## 3. Question suite (PR 3)
-- [x] 3.0 Done in the first PR with the failure suite: `tests/e2e_question_test.sh` (chief answers and the engineer resumes, chief escalates and the owner answers with an outsider ignored, chief off, question post fails once) and `tests/e2e_failure_test.sh` (empty queue, rate limits and a 502 then recovery, hostile text, five known engine faults pinned by `known_fault`). Still open below: handoff, cap, edits while parked, bad chief replies, timeout, and the "Question label left on" scenario.
+- [x] 3.0 Done in the first PR with the failure suite: `tests/e2e_question_test.sh` (chief answers and the engineer resumes, chief escalates and the owner answers with an outsider ignored, chief off, question post fails once, with one known engine fault pinned by `known_fault`) and `tests/e2e_failure_test.sh` (empty queue, rate limits and a 502 then recovery, hostile text, four known engine faults pinned by `known_fault`). Every injected fault is checked for evidence that it fired (the fake's `faults.log` through `e2e_nfaults`, or the engine's own reason text), beside its outcome, and each pin's own comparison holds that evidence, so a pin passes only when its named fault is what happened. Still open below: handoff, cap, edits while parked, bad chief replies, timeout, and the "Question label left on" scenario.
 - [ ] 3.1 Write `tests/e2e_question_test.sh`, failing on the missing chief-answer steps.
   - Question answered by the chief: "Chief answers, engineer resumes and ships".
   - Question escalated and answered by the owner: "Owner answer, outsider ignored", "Question label left on".
@@ -75,8 +75,9 @@ A scenario is named by its spec requirement and scenario title.
 - [ ] 5.1 Write `tests/e2e_recovery_test.sh`, failing on the missing `e2e_kill_wrapper` and `e2e_kill_tick`. Every scenario orders its processes with holds and `e2e_wait_entered`, never with a sleep.
   - Concurrent ticks and the lock: "Two ticks at once".
   - Concurrency cap: "Three issues, two slots".
-  - Crash mid-run and an idempotent re-tick: "Engineer wrapper killed" (asserts the orphaned `claude` child is still alive, then kills it), "Record without a pid file". Killed tick and an idempotent re-tick: "Tick killed between claim and record", "Re-read fails after the claim edit", "Dispatcher killed while the engineer works". The stuck-claim and orphan checks pin today's behaviour, and each check names the research.md finding it pins. The fix for either finding must flip its check.
+  - Crash mid-run and an idempotent re-tick: "Engineer wrapper killed" (asserts the orphaned `claude` child is still alive, then kills it), "Tick killed between claim and record", "Re-read fails after the claim edit", "Dispatcher killed while the engineer works", "Record without a pid file". The stuck-claim and orphan checks pin today's behaviour, and each check names the research.md finding it pins. The fix for either finding must flip its check.
 - [ ] 5.2 Harness additions:
+  - the `--after <line>` form of `e2e_hold`, not built yet: the two spec scenarios that set a hold with `--after` ("Tick killed between claim and record", "Dispatcher killed while the engineer works") stay open until it is;
   - `e2e_kill_wrapper <key>`, which sends SIGKILL to the pid in `runs/<key>.pid` (the `team-run` wrapper) and not to `claude`;
   - `e2e_kill_tick <pid>`, which sends SIGKILL to a backgrounded tick and its held `gh`;
   - `e2e_reap_world`, which at world exit releases every hold and kills any process whose command line names the world's dir.

@@ -96,7 +96,7 @@ rm -f "$FAKE/gh/qcomment_fail"
 tick
 check "post fails: the cause is on the issue" has "$(issue_comments)" 'cannot post the question'
 check "offline: no unhandled gh call and no network" e2e_offline
-known_fault "one failed question post fails the run for good: no retry on the next tick" eq "$(count_comments '## team question') $(rec $KEY .status)" '0 failed'
+known_fault "one failed question post fails the run for good: no retry on the next tick" eq "$(rec $KEY '"\(.status) \(.reason)"') $(count_comments '## team question') $(count_comments '## team answer')" 'failed cannot post the question: gh: HTTP 500 0 0'
 # shellcheck disable=SC2154 # pass and fail are set by the sourced fixture
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

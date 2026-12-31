@@ -141,6 +141,7 @@ if [ -f "$E/down" ]; then
   case "$*" in
     *"$pat"*)
       log "$@"
+      printf '%s gh %s\n' "$mode" "$*" >>"$E/faults.log"
       case "$mode" in
         primary) die "gh: API rate limit exceeded for user ID 1. If you reach out to GitHub Support for help, please include the request ID E2E (HTTP 403)" ;;
         secondary) die "gh: You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)" ;;
@@ -355,6 +356,7 @@ e2e_wait_entered() { wait_for e2e_entered "$1"; }
 e2e_actor() { printf '%s\n' "$1" >"$E2E/actor"; }
 e2e_api_down() { printf '%s %s\n' "$1" "${2:-}" >"$E2E/down"; }
 e2e_api_up() { rm -f "$E2E/down"; }
+e2e_nfaults() { grep -c -- "$1" "$E2E/faults.log" 2>/dev/null || [ -f "$E2E/faults.log" ] || echo 0; }
 e2e_backdate() { touch -t 200001010000 "$1"; }
 e2e_work_dir() { printf '%s/worktrees/%s' "$TEAM_STATE_DIR" "$1"; }
 e2e_run_io() { printf '%s/runs/%s.io' "$TEAM_STATE_DIR" "$1"; }

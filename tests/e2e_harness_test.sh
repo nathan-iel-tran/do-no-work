@@ -91,6 +91,7 @@ check "unknown verb: the base fake says so" has "$ERR" 'fake gh: unhandled'
 echo "-- the outage switch"
 e2e_world
 add_issue o/app 1 ready
+check "no outage yet: no fault is counted" eq "$(e2e_nfaults .)" 0
 for mode in primary secondary http502; do
   e2e_api_down "$mode"
   gh_rc issue view 1 -R o/app
@@ -115,9 +116,11 @@ check "http502: Bad Gateway" has "$ERR" 'HTTP 502'
 gh_rc api rate_limit
 check "http502: rate_limit fails like every other call" eq "$RC $ERR" '1 gh: HTTP 502: Bad Gateway (https://api.github.com/graphql)'
 check "down: the failed calls are logged" eq "$(ncalls 'issue view')" 6
+check "down: faults.log holds each refused call with its mode, and no call that was answered" eq "$(e2e_nfaults 'gh issue view 1 -R o/app$') $(e2e_nfaults '^secondary gh issue view ') $(e2e_nfaults '^http502 gh api rate_limit$') $(e2e_nfaults .)" '6 2 1 7'
 e2e_api_up
 gh_rc issue view 1 -R o/app
 check "up: calls succeed again" eq "$RC" 0
+check "up: a call that succeeds adds no fault" eq "$(e2e_nfaults .)" 7
 check "offline: no unhandled gh call and no network" e2e_offline
 
 echo "-- the step queue and a real engineer start"
