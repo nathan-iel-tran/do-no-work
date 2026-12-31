@@ -6,7 +6,23 @@
 # Per repo, rewrites only the SHA on the `uses: <owner>/<name>/.github/workflows/claude-review.yml@<sha>`
 # line (dropping any trailing comment, and fixing the owner when a renamed repo still points at the
 # old one) and the `tools-ref:` SHA in .github/workflows/review.yml. Everything else stays byte-identical.
-# Adds one `chore-N` line to CHANGELOG.md when the repo has one. Opens NO-TICKET-review-pin-<short>;
+# Changelog: when the repo's default branch has changelog.d/, adds the fragment changelog.d/chore-N.md
+# (one line, no ID) and never writes CHANGELOG.md on any branch; N is one above the highest chore-N in
+# CHANGELOG.md, the default branch's fragments and the fragments other open PRs add, and a refresh keeps
+# the fragment the pin branch adds while its number is still free in all three. IDs are read as decimal
+# numbers (chore-09 is 9), here and in CHANGELOG.md repos. A pin branch there that changes CHANGELOG.md
+# (opened by an older version), adds more than one chore-N fragment, or whose fragment number has been
+# taken is superseded: nothing is written to it or its PR and it is printed as
+# superseded=<PR URL, or the branch name when it has no open PR> (<reason>).
+# The bump goes to the open PR of the series NO-TICKET-review-pin-<short>, -2, -3, ... with the highest
+# suffix that is not superseded; with none, to the first name of the series that has no open PR and whose
+# branch is absent or not superseded.
+# A repo fails with no write when a pin-branch lookup fails with anything but a 404, when the changes of
+# an existing pin branch cannot be read, or when it has
+# 100 open PRs, an open PR with 100 files, 1000 changelog.d entries or a pin branch changing 300 files
+# (the API returns no more, so the IDs in use could not all be read).
+# Without changelog.d/ it adds one `chore-N` line to CHANGELOG.md when the repo has one.
+# Opens NO-TICKET-review-pin-<short>;
 # an open PR is refreshed (files, title, body), other open pin PRs are reported as stale-pr=<url>,
 # never closed. Archived repos are skipped. Continues past failures; exit 1 if any repo failed.
 #
@@ -33,7 +49,24 @@ HAS_CL=0
 CL_N=""
 CL_BODY=""
 CL_BLOB=""
+CL_TARGET="CHANGELOG.md"
 NEWCL=""
+FRAG=0
+FRAG_HAVE=0
+FRAG_PATH=""
+FRAG_BASE_NAMES=""
+FRAG_CL=""
+DIR_NAMES=""
+OTHER_IDS=""
+PR_LIST=""
+PIN_BRANCH=""
+SERIES_HEADS=""
+BRANCH_N=""
+BRANCH_PRESENT=0
+PR_LIMIT=100
+DIR_LIMIT=1000
+COMPARE_LIMIT=300
+SUPERSEDE=""
 ROWS=()
 FAILS=0
 ERRF=""
@@ -196,12 +229,19 @@ commit_title() { printf '%s ci: bump claude-review to do-no-work %s' "$(commit_p
 sha_count() { printf '%s' "$NEW" | grep -c "$1" || true; }
 
 cl_next_n() {
-  local max
-  max=$(printf '%s' "$1" | grep -oE 'chore-[0-9]+' | sed 's/chore-//' | sort -n | tail -1)
-  echo $(( ${max:-0} + 1 ))
+  printf '%s\n' "$1" | awk '{
+    s = $0
+    while (match(s, /chore-[0-9]+/)) {
+      n = substr(s, RSTART + 6, RLENGTH - 6) + 0
+      if (n > max) max = n
+      s = substr(s, RSTART + RLENGTH)
+    }
+  } END { print max + 1 }'
 }
 
-cl_entry() { printf -- '- chore-%s: `claude-review` caller pinned to do-no-work %s.' "$1" "$SHORT"; }
+cl_text() { printf '`claude-review` caller pinned to do-no-work %s.' "$SHORT"; }
+
+cl_entry() { printf -- '- chore-%s: %s' "$1" "$(cl_text)"; }
 
 cl_existing_n() {
   grep -E -- "^- chore-[0-9]+: \`claude-review\` caller pinned to do-no-work $SHORT\\.\$" <<<"$1" \
@@ -247,6 +287,7 @@ pr_body() {
   if [ -n "$CL_N" ]; then
     why_id="chore-$CL_N"
     cl_line="- Adds the CHANGELOG entry the repo requires per PR."
+    [ "$FRAG" = 0 ] || cl_line="- Adds the changelog fragment the repo requires per PR."
   fi
   cat <<BODY
 ## What
@@ -278,12 +319,18 @@ $(sha_count "$OLD_USES_SHA")
 **Rollback:** revert this PR.
 
 ## Checklist
-- [x] Only $CALLER${cl_line:+ and $CL_FILE} changed
+- [x] Only $CALLER${cl_line:+ and $CL_TARGET} changed
 - [x] uses and tools-ref carry the same SHA
 BODY
 }
 
-branch_exists() { gh api "repos/$1/branches/$2" --jq .name >/dev/null 2>&1; }
+branch_lookup() {
+  BRANCH_PRESENT=0
+  if gh api "repos/$1/branches/$2" --jq .name >/dev/null 2>"$ERRF"; then BRANCH_PRESENT=1; return 0; fi
+  if grep -q 'HTTP 404' "$ERRF"; then return 0; fi
+  echo "review-pin-bump: $1: lookup of branch $2 failed: $(cat "$ERRF")" >&2
+  return 1
+}
 
 create_branch() {
   local repo="$1" br="$2" base_sha
@@ -306,6 +353,20 @@ put_file() {
     -f "content=$(printf '%s' "$NEW" | base64 | tr -d '\n')" -f "sha=$blob"
 }
 
+put_fragment() {
+  local repo="$1" br="$2"
+  mutate "write $FRAG_PATH on $br" gh api -X PUT "repos/$repo/contents/$FRAG_PATH" \
+    -f "message=$(commit_title)" -f "branch=$br" \
+    -f "content=$(printf '%s\n' "$(cl_text)" | base64 | tr -d '\n')"
+}
+
+sync_fragment() {
+  [ "$FRAG" = 1 ] || return 0
+  [ "$FRAG_HAVE" = 0 ] || return 0
+  put_fragment "$1" "$2" || return 1
+  BRANCH_CHANGED=1
+}
+
 create_pr() {
   local repo="$1" br="$2" label=() labels
   labels=$(repo_labels "$repo") || { echo "review-pin-bump: $repo: could not list labels" >&2; return 1; }
@@ -323,11 +384,12 @@ create_pr() {
 sync_branch() {
   local repo="$1" br="$2"
   BRANCH_CHANGED=0
-  if ! branch_exists "$repo" "$br"; then
+  if [ "$BRANCH_PRESENT" = 0 ]; then
     create_branch "$repo" "$br" || return 1
     if [ "$DRY_RUN" = 1 ]; then
       put_file "$repo" "$br" "$BLOB" || return 1
       [ "$HAS_CL" = 0 ] || put_changelog "$repo" "$br" "$CL_BLOB" || return 1
+      sync_fragment "$repo" "$br" || return 1
       BRANCH_CHANGED=1
       return 0
     fi
@@ -340,6 +402,7 @@ sync_branch() {
   fi
   [ "$HAS_CL" = 0 ] || [ "$BRANCH_CL" = "$NEWCL" ] || put_changelog "$repo" "$br" "$BRANCH_CL_BLOB" || return 1
   [ "$HAS_CL" = 0 ] || [ "$BRANCH_CL" = "$NEWCL" ] || BRANCH_CHANGED=1
+  sync_fragment "$repo" "$br" || return 1
   return 0
 }
 
@@ -361,9 +424,20 @@ read_caller_into() {
   return "$rc"
 }
 
+pr_list() {
+  local fields="url,headRefName" over
+  [ "$FRAG" = 0 ] || fields="$fields,files"
+  PR_LIST=$(gh pr list -R "$1" --state open --limit "$PR_LIMIT" --json "$fields") || return 1
+  [ "$FRAG" = 1 ] || return 0
+  over=$(jq -r --argjson m "$PR_LIMIT" 'if length >= $m then "open PRs"
+    elif any(.[]; (.files // []) | length >= $m) then "files in one open PR" else "" end' <<<"$PR_LIST") || return 1
+  [ -z "$over" ] || { echo "review-pin-bump: $1: reached the limit of $PR_LIMIT $over, so the fragment IDs in use cannot all be read" >&2; return 1; }
+}
+
 pr_lookup() {
-  local repo="$1" br="$2" list
-  list=$(gh pr list -R "$repo" --state open --limit 100 --json url,headRefName) || return 1
+  local br="$1" list="$PR_LIST"
+  OTHER_IDS=$(jq -r --arg b "$br" '[.[] | select(.headRefName != $b) | (.files // [])[].path
+    | select(test("^changelog\\.d/chore-[0-9]+\\.md$")) | sub("^changelog\\.d/"; "") | sub("\\.md$"; "")] | join(" ")' <<<"$list") || return 1
   OPEN_PR=$(jq -r --arg b "$br" '[.[] | select(.headRefName == $b) | .url][0] // empty' <<<"$list") || return 1
   STALE=$(jq -r --arg b "$br" --arg p "$BRANCH_PREFIX" \
     '[.[] | select((.headRefName | startswith($p)) and .headRefName != $b) | .url] | join(",")' <<<"$list") || return 1
@@ -376,7 +450,14 @@ refresh_pr() {
 
 publish() {
   local repo="$1" br="${BRANCH_PREFIX}${SHORT}"
-  pr_lookup "$repo" "$br" || { fail_row "$repo" "pr-list" "${OLD_USES_SHA:0:7}"; return 1; }
+  pr_list "$repo" || { fail_row "$repo" "pr-list" "${OLD_USES_SHA:0:7}"; return 1; }
+  pr_lookup "$br" || { fail_row "$repo" "pr-list" "${OLD_USES_SHA:0:7}"; return 1; }
+  if [ "$FRAG" = 1 ]; then
+    frag_build "$repo" || { fail_row "$repo" "fragment" "${OLD_USES_SHA:0:7}"; return 1; }
+    br="$PIN_BRANCH"
+  else
+    branch_lookup "$repo" "$br" || { fail_row "$repo" "branch" "${OLD_USES_SHA:0:7}"; return 1; }
+  fi
   sync_branch "$repo" "$br" || { fail_row "$repo" "write" "${OLD_USES_SHA:0:7}"; return 1; }
   if [ -n "$OPEN_PR" ]; then
     PR_URL="$OPEN_PR"
@@ -418,9 +499,106 @@ prepare() {
   fi
 }
 
+list_dir() {
+  local out
+  DIR_NAMES=""
+  if ! out=$(gh api "repos/$1/contents/$2?ref=$3" --jq 'if type == "array" then .[].name else empty end' 2>"$ERRF"); then
+    grep -qi 'not found' "$ERRF" && return 2
+    echo "read of $2 failed: $(cat "$ERRF")" >&2
+    return 1
+  fi
+  DIR_NAMES="$out"
+}
+
+prepare_fragments() {
+  local repo="$1" rc=0
+  FRAG=1 FRAG_BASE_NAMES="$DIR_NAMES" FRAG_CL="" CL_TARGET=""
+  if [ "$(grep -c . <<<"$DIR_NAMES")" -ge "$DIR_LIMIT" ]; then
+    echo "review-pin-bump: $repo: changelog.d listing reached the limit of $DIR_LIMIT entries, so the fragment IDs in use cannot all be read" >&2
+    fail_row "$repo" "read-fragments" "${OLD_USES_SHA:0:7}"; return 1
+  fi
+  read_file "$repo" "$CL_FILE" "$BASE" || rc=$?
+  case "$rc" in
+    0) FRAG_CL="$FBODY" ;;
+    2) ;;
+    *) fail_row "$repo" "read-changelog" "${OLD_USES_SHA:0:7}"; return 1 ;;
+  esac
+}
+
+id_taken() {
+  printf '%s\n' "$FRAG_BASE_NAMES" "$FRAG_CL" "$OTHER_IDS" | grep -oE 'chore-[0-9]+' \
+    | awk -v n="${1#chore-}" '{ sub(/^chore-/, "") } $0 + 0 == n + 0 { hit = 1 } END { exit !hit }'
+}
+
+branch_state() {
+  local repo="$1" br="$2" files own
+  SUPERSEDE="" BRANCH_N=""
+  files=$(gh api "repos/$repo/compare/$BASE...$br" --jq '.files[].filename') \
+    || { echo "read of the changes on $br failed" >&2; return 1; }
+  if [ "$(grep -c . <<<"$files")" -ge "$COMPARE_LIMIT" ]; then
+    echo "review-pin-bump: $repo: $br changes $COMPARE_LIMIT files or more, so its changes cannot all be read" >&2
+    return 1
+  fi
+  if grep -qxF -- "$CL_FILE" <<<"$files"; then SUPERSEDE="edits $CL_FILE"; return 0; fi
+  own=$(grep -E '^changelog\.d/chore-[0-9]+\.md$' <<<"$files" | sed -e 's#^changelog\.d/##' -e 's/\.md$//')
+  [ -n "$own" ] || return 0
+  if [ "$(grep -c . <<<"$own")" -gt 1 ]; then SUPERSEDE="adds more than one chore fragment"; return 0; fi
+  if id_taken "$own"; then SUPERSEDE="$own is taken"; return 0; fi
+  BRANCH_N=${own#chore-}
+}
+
+series_heads() {
+  jq -r --arg b "${BRANCH_PREFIX}${SHORT}" '[.[].headRefName | select(test("^" + $b + "(-([2-9]|[1-9][0-9]+))?$"))]
+    | sort_by(ltrimstr($b) | ltrimstr("-") | if . == "" then 1 else tonumber end) | reverse | .[]' <<<"$PR_LIST"
+}
+
+pick_open_pr() {
+  local repo="$1" br
+  for br in $SERIES_HEADS; do
+    pr_lookup "$br" || return 1
+    branch_state "$repo" "$br" || return 1
+    if [ -n "$SUPERSEDE" ]; then echo "superseded=$OPEN_PR ($SUPERSEDE)"; continue; fi
+    [ -z "$PIN_BRANCH" ] || continue
+    PIN_BRANCH="$br" CL_N="$BRANCH_N" BRANCH_PRESENT=1
+  done
+}
+
+pick_free_name() {
+  local repo="$1" br="${BRANCH_PREFIX}${SHORT}" i=1
+  while :; do
+    if ! grep -qxF -- "$br" <<<"$SERIES_HEADS"; then
+      branch_lookup "$repo" "$br" || return 1
+      [ "$BRANCH_PRESENT" = 1 ] || { BRANCH_N=""; break; }
+      pr_lookup "$br" || return 1
+      branch_state "$repo" "$br" || return 1
+      [ -n "$SUPERSEDE" ] || break
+      echo "superseded=$br ($SUPERSEDE)"
+    fi
+    i=$((i + 1))
+    br="${BRANCH_PREFIX}${SHORT}-$i"
+  done
+  PIN_BRANCH="$br" CL_N="$BRANCH_N"
+}
+
+frag_build() {
+  local repo="$1"
+  PIN_BRANCH=""
+  SERIES_HEADS=$(series_heads) || return 1
+  pick_open_pr "$repo" || return 1
+  [ -n "$PIN_BRANCH" ] || pick_free_name "$repo" || return 1
+  pr_lookup "$PIN_BRANCH" || return 1
+  if [ -n "$CL_N" ]; then FRAG_HAVE=1; else CL_N=$(cl_next_n "$FRAG_BASE_NAMES $FRAG_CL $OTHER_IDS") || return 1; fi
+  FRAG_PATH="changelog.d/chore-$CL_N.md"
+  CL_TARGET="$FRAG_PATH"
+}
+
 prepare_changelog() {
   local repo="$1" rc=0
-  HAS_CL=0 CL_N="" CL_BODY="" CL_BLOB="" NEWCL=""
+  HAS_CL=0 FRAG=0 FRAG_HAVE=0 CL_N="" CL_BODY="" CL_BLOB="" NEWCL="" CL_TARGET="$CL_FILE"
+  list_dir "$repo" changelog.d "$BASE" || rc=$?
+  [ "$rc" != 1 ] || { fail_row "$repo" "read-fragments" "${OLD_USES_SHA:0:7}"; return 1; }
+  if [ "$rc" = 0 ] && [ -n "$DIR_NAMES" ]; then prepare_fragments "$repo"; return; fi
+  rc=0
   read_file "$repo" "$CL_FILE" "$BASE" || rc=$?
   [ "$rc" != 2 ] || return 0
   [ "$rc" = 0 ] || { fail_row "$repo" "read-changelog" "${OLD_USES_SHA:0:7}"; return 1; }
