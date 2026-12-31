@@ -39,10 +39,292 @@ check_file() {
   reason="$(team_knowledge_write_ok "$path" 2>&1)" || deny "${reason:-$path is not an allowed write target}" outside-scope
 }
 
+CG_OUTPUT="json::v jq:q:v"
+CG_LIST="label:l:label state:s:v limit:L:v search:S:v assignee:a:v author:A:v"
+CG_GIT_LONG="oneline stat: name-only name-status numstat shortstat patch follow check cached staged all graph decorate reverse merges no-merges first-parent no-ext-diff no-textconv abbrev-commit pretty: format= grep= since= until= author= date= max-count= output-indicator-new= output-indicator-old= porcelain: branch short: others modified exclude-standard show-toplevel abbrev-ref is-inside-work-tree verify tags always"
+CG_GIT_SHORT="-p -r -o -s -n -sn -ns"
+
+cg_table() {
+  CG_SCOPED=0
+  CG_ARGS=any
+  case "$CG_VERB" in
+    "issue create")
+      CG_SPEC="title:t:v body:b:v body-file:F:file label:l:label"
+      CG_SCOPED=1
+      CG_ARGS=none
+      ;;
+    "issue comment")
+      CG_SPEC="body:b:v body-file:F:file"
+      CG_SCOPED=1
+      CG_ARGS=number
+      ;;
+    "issue edit")
+      CG_SPEC="title:t:v body:b:v body-file:F:file add-label::label remove-label::label"
+      CG_SCOPED=1
+      CG_ARGS=number
+      ;;
+    "issue view" | "pr view") CG_SPEC="comments:c:b $CG_OUTPUT" ;;
+    "issue list") CG_SPEC="$CG_LIST milestone:m:v $CG_OUTPUT" ;;
+    "pr list") CG_SPEC="$CG_LIST base:B:v head:H:v draft:d:b $CG_OUTPUT" ;;
+    "search issues")
+      CG_SPEC="label::label state::v limit:L:v sort::v order::v assignee::v author::v created::v updated::v closed::v match::v language::v milestone::v include-prs::b $CG_OUTPUT"
+      CG_SCOPED=1
+      ;;
+    "search code")
+      CG_SPEC="language::v filename::v extension::v match::v limit:L:v $CG_OUTPUT"
+      CG_SCOPED=1
+      ;;
+    *)
+      _team_bash_fail "gh $CG_VERB is not allowed: the chief may run gh issue create|view|comment|edit|list, gh search issues|code, gh pr view|list and gh api GET reads of repos/<owner>/<repo>/..."
+      return
+      ;;
+  esac
+  CG_SPEC="repo:R:repo $CG_SPEC"
+}
+
+cg_lookup() {
+  local by="$1" want="$2" entry long short
+  for entry in $CG_SPEC; do
+    long="${entry%%:*}"
+    short="${entry#*:}"
+    short="${short%%:*}"
+    if [ "$by" = long ]; then
+      [ "$long" = "$want" ] || continue
+    else
+      [ "$short" = "$want" ] || continue
+    fi
+    CG_FLAG="--$long"
+    CG_KIND="${entry##*:}"
+    return 0
+  done
+  _team_bash_fail "gh $CG_VERB $3 is not allowed: it is not one of the flags the chief may use with gh $CG_VERB"
+}
+
+cg_repo() {
+  local err=""
+  CG_REPOS=$((CG_REPOS + 1))
+  [ "$CG_REPOS" -eq 1 ] || _team_bash_fail "gh -R/--repo may be given once: gh would use the last one" || return 1
+  case "$1" in
+    */*/* | *[!A-Za-z0-9_./-]* | *.[Gg][Ii][Tt]) ;;
+    ?*/?*)
+      [ "$CG_SCOPED" = 1 ] || return 0
+      err="$(team_repo_allowed_local "$1" 2>&1)" && return 0
+      ;;
+  esac
+  _team_bash_fail "gh -R $1 is not a repo the chief may write to or search: it must be one plain owner/repo matching allow_repos and not in deny_repos, the engine repo or the private config repo${err:+ ($err)}"
+}
+
+cg_label() {
+  local rest="$1," name
+  while [ -n "$rest" ]; do
+    name="${rest%%,*}"
+    rest="${rest#*,}"
+    case "$name" in
+      "" | " "* | *" " | *"  "* | *[!A-Za-z0-9:._\ -]*)
+        _team_bash_fail "a label value is a comma list of plain names (ASCII letters, digits, ':', '.', '_', '-' and single inner spaces; no double quote), not '$1'"
+        return
+        ;;
+      [Rr][Ee][Vv][Ii][Ee][Ww][Ee][Dd])
+        _team_bash_fail "the REVIEWED label is applied by the review check or the owner, never by the chief"
+        return
+        ;;
+    esac
+  done
+}
+
+cg_value() {
+  case "$CG_KIND" in
+    repo) cg_repo "$1" ;;
+    label) cg_label "$1" ;;
+    file) _team_bash_scope_path "$1" ;;
+    header)
+      case "$1" in [Aa]ccept:*) return 0 ;; esac
+      _team_bash_fail "gh api allows only an Accept header, not '$1'"
+      ;;
+    method)
+      case "$1" in GET | get) return 0 ;; esac
+      _team_bash_fail "gh api is read-only for the chief: -X/--method must be GET, not '$1'"
+      ;;
+  esac
+}
+
+cg_flags() {
+  local i="$1" n="${#TB_WORDS[@]}" word name rest
+  CG_ARGV=()
+  CG_REPOS=0
+  while [ "$i" -lt "$n" ]; do
+    word="${TB_WORDS[$i]}"
+    i=$((i + 1))
+    rest=""
+    case "$word" in
+      --)
+        _team_bash_fail "gh $CG_VERB takes no '--': the words after it are read as arguments, not flags"
+        return
+        ;;
+      --*)
+        name="${word#--}"
+        cg_lookup long "${name%%=*}" "${word%%=*}" || return 1
+        case "$name" in
+          *=*)
+            [ "$CG_KIND" != b ] || _team_bash_fail "$CG_FLAG is a switch and takes no value" || return 1
+            cg_value "${name#*=}" || return 1
+            continue
+            ;;
+        esac
+        [ "$CG_KIND" != b ] || continue
+        ;;
+      -?*)
+        rest="${word#-}"
+        while [ -n "$rest" ]; do
+          cg_lookup short "${rest:0:1}" "-${rest:0:1}" || return 1
+          rest="${rest:1}"
+          [ "$CG_KIND" = b ] || break
+          case "$rest" in =*) _team_bash_fail "$CG_FLAG is a switch and takes no value" || return 1 ;; esac
+        done
+        [ "$CG_KIND" != b ] || continue
+        case "$rest" in =?*) rest="${rest#=}" ;; esac
+        ;;
+      *)
+        CG_ARGV[${#CG_ARGV[@]}]="$word"
+        continue
+        ;;
+    esac
+    if [ -z "$rest" ]; then
+      [ "$i" -lt "$n" ] || _team_bash_fail "$CG_FLAG needs a value" || return 1
+      rest="${TB_WORDS[$i]}"
+      i=$((i + 1))
+    fi
+    cg_value "$rest" || return 1
+  done
+}
+
+cg_endpoint() {
+  local path="${1%%\?*}" query=""
+  case "$1" in *\?*) query="${1#*\?}" ;; esac
+  case "/$path/" in
+    */./* | *//* | *[!A-Za-z0-9_./@+~-]*) ;;
+    /repos/?*/?*/*)
+      case "$1" in
+        *..*) ;;
+        *)
+          case "$query" in *[!A-Za-z0-9_.=\&,:+/@~-]*) ;; *) return 0 ;; esac
+          ;;
+      esac
+      ;;
+  esac
+  _team_bash_fail "gh api takes one repos/<owner>/<repo>/... endpoint of plain path segments (no '%', '..', '.' or empty segment, no placeholder), got '$1'"
+}
+
+cg_args() {
+  local arg
+  case "$CG_ARGS" in
+    any) return 0 ;;
+    endpoint)
+      [ "${#CG_ARGV[@]}" -eq 1 ] || _team_bash_fail "gh api takes one repos/<owner>/<repo>/... endpoint, got ${#CG_ARGV[@]}" || return 1
+      cg_endpoint "${CG_ARGV[0]}"
+      return
+      ;;
+  esac
+  for arg in "${CG_ARGV[@]}"; do
+    [ "$CG_ARGS" != none ] || _team_bash_fail "gh $CG_VERB takes no argument, got '$arg'" || return 1
+    case "$arg" in
+      "" | *[!0-9]*) _team_bash_fail "gh $CG_VERB takes issue numbers only, not '$arg'" || return 1 ;;
+    esac
+  done
+}
+
+cg_gh() {
+  local start=3
+  LC_ALL=C
+  CG_VERB="${TB_WORDS[1]:-} ${TB_WORDS[2]:-}"
+  case "$CG_VERB" in
+    "api "*)
+      CG_VERB=api
+      CG_SPEC="jq:q:v paginate::b slurp::b header:H:header method:X:method"
+      CG_SCOPED=0
+      CG_ARGS=endpoint
+      start=2
+      ;;
+    *) cg_table || return 1 ;;
+  esac
+  cg_flags "$start" || return 1
+  cg_args || return 1
+  [ "$CG_SCOPED" = 1 ] || return 0
+  [ "$CG_REPOS" -eq 1 ] || _team_bash_fail "gh $CG_VERB needs -R <owner/repo> so the target repo can be checked" || return 1
+  _team_bash_gh_words "$CG_VERB"
+}
+
+cg_git_flag() {
+  local name="${1#--}" entry digits
+  case "$1" in
+    --*)
+      for entry in $CG_GIT_LONG; do
+        case "$entry" in
+          *=) case "$name" in "$entry"?*) return 0 ;; esac ;;
+          *:) case "$name" in "${entry%:}" | "${entry%:}"=*) return 0 ;; esac ;;
+          *) [ "$name" != "$entry" ] || return 0 ;;
+        esac
+      done
+      ;;
+    *)
+      digits="${1#-}"
+      digits="${digits#n}"
+      case "$digits" in "" | *[!0-9]*) ;; *) return 0 ;; esac
+      for entry in $CG_GIT_SHORT; do
+        [ "$1" != "$entry" ] || return 0
+      done
+      ;;
+  esac
+  _team_bash_fail "git $1 is not allowed: it is not one of the read flags the chief may use, spelled in full"
+}
+
+cg_git() {
+  local i=2 sub="${TB_WORDS[1]:-}" word paths=0
+  LC_ALL=C
+  case "$sub" in
+    status | log | show | diff | rev-parse | ls-files | ls-tree | describe | shortlog) ;;
+    *)
+      _team_bash_fail "git ${sub:-} is not allowed: the chief may run git status, log, show, diff, rev-parse, ls-files, ls-tree, describe and shortlog"
+      return
+      ;;
+  esac
+  while [ "$i" -lt "${#TB_WORDS[@]}" ]; do
+    word="${TB_WORDS[$i]}"
+    i=$((i + 1))
+    if [ "$paths" = 0 ]; then
+      case "$word" in
+        --)
+          paths=1
+          continue
+          ;;
+        -*)
+          cg_git_flag "$word" || return 1
+          continue
+          ;;
+      esac
+    fi
+    case "$word" in
+      -* | /* | .. | ../* | */.. | */../*)
+        _team_bash_fail "git argument '$word' is not allowed: no absolute path, '..' segment or dash-led path"
+        return
+        ;;
+    esac
+  done
+}
+
+chief_bash_ok() {
+  _team_bash_split "${1:-}" || return 1
+  case "${TB_WORDS[0]:-}" in
+    gh) cg_gh ;;
+    git) cg_git ;;
+    *) team_knowledge_bash_ok "${1:-}" ;;
+  esac
+}
+
 check_bash() {
   local command reason
   command="$(printf '%s' "$input" | jq -er '.tool_input.command' 2>/dev/null)" || deny "the Bash call has no command" command-missing
-  reason="$(team_knowledge_bash_ok "$command" 2>&1)" || deny "${reason:-the command is not allowed}" bash-denied
+  reason="$(chief_bash_ok "$command" 2>&1)" || deny "${reason:-the command is not allowed}" bash-denied
 }
 
 main() {
