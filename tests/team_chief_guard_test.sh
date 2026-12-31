@@ -20,6 +20,14 @@ check() {
     echo "FAIL $name"
   fi
 }
+selfcheck() {
+  local name="$1" before="$fail" counted
+  shift
+  "$@" >/dev/null
+  counted=$((fail - before))
+  fail="$before"
+  check "$name" test "$counted" -eq 1
+}
 eq() { [ "$1" = "$2" ]; }
 has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 
@@ -459,11 +467,7 @@ for m in POST DELETE; do
   printf '%s\n' "gh api -X GET -X $m repos/o/app/issues" "gh api -X $m -X GET repos/o/app/issues" "gh api --method GET --method $m repos/o/app/issues" "gh api --method $m --method GET repos/o/app/issues" "gh api -X GET --method=$m repos/o/app/issues" "gh api --method=GET -X $m repos/o/app/issues"
 done >"$TMP/gen"
 ip deny "deny: the last gh api method wins and the first never hides it" "read-only" <"$TMP/gen"
-before="$fail"
-ip allow "self-check" "" <<<'rm -rf x' >/dev/null
-counted=$((fail - before))
-fail="$before"
-check "ip counts a case that does not behave as wanted" test "$counted" -eq 1
+selfcheck "ip counts a case that does not behave as wanted" ip allow "self-check" "" <<<'rm -rf x'
 qb deny "gh api" "deny: gh api writes, fields, headers and other endpoints" <<'EOF'
 gh api --method GET --method POST repos/o/app/issues ~~ gh api --method POST --method GET repos/o/app/issues ~~ gh api -X GET -X POST repos/o/app/issues ~~ gh api -X POST -X GET repos/o/app/issues
 gh api -X GET --method=DELETE repos/o/app/issues ~~ gh api --method=GET -X DELETE repos/o/app/issues ~~ gh api repos/o/app/issues -X GET -X PATCH ~~ gh api -XPOST repos/o/app/issues
@@ -852,11 +856,23 @@ WRITE_OK="@N@/new.md
 qw allow "allow: Write inside the scope" Write file_path <<<"$WRITE_OK"
 qw allow "allow: Edit inside the scope" Edit file_path <<<"$WRITE_OK"
 qw allow "allow: NotebookEdit inside the scope" NotebookEdit notebook_path <<<"$(printf '%s\n' "$WRITE_OK" | sed -n '1,3p')"
-qw deny "deny: Write outside the scope" Write file_path "team: knowledge:" <<<"$BODY_PATHS"
-qw deny "deny: Edit outside the scope" Edit file_path "team: knowledge:" <<<"$(printf '%s\n' "$BODY_PATHS" | sed -n '1,12p;20,40p')"
-qw deny "deny: MultiEdit outside the scope" MultiEdit file_path "team: knowledge:" <<<"$(printf '%s\n' "$BODY_PATHS" | sed -n '1,12p;20,40p')"
-qw deny "deny: NotebookEdit outside the scope" NotebookEdit notebook_path "team: knowledge:" <<<"$(printf '%s\n' "$BODY_PATHS" | sed -n '1,12p;20,40p')"
-qw deny "deny: NotebookEdit with the path in file_path" NotebookEdit file_path "team: knowledge:" <<<"/etc/passwd"
+SCOPE_PIN="is outside knowledge.write_paths|is a protected path|is the team config|too many symlinks|cannot read the symlink"
+REL_PATHS="~/.ssh/k
+~
+b.md
+./b.md
+../b.md
+-
+''"
+REL_PIN="path is not absolute|empty path"
+ABS_PATHS="$(printf '%s\n' "$BODY_PATHS" | grep -vxF -f <(printf '%s\n' "$REL_PATHS"))"
+for tool in Write Edit MultiEdit; do
+  qw deny "deny: $tool outside the scope" "$tool" file_path "$SCOPE_PIN" <<<"$ABS_PATHS"
+  qw deny "deny: $tool with a relative or empty path" "$tool" file_path "$REL_PIN" <<<"$REL_PATHS"
+done
+qw deny "deny: NotebookEdit outside the scope" NotebookEdit notebook_path "$SCOPE_PIN" <<<"$ABS_PATHS"
+qw deny "deny: NotebookEdit with a relative or empty path" NotebookEdit notebook_path "$REL_PIN" <<<"$REL_PATHS"
+qw deny "deny: NotebookEdit with the path in file_path" NotebookEdit file_path "$SCOPE_PIN" <<<"/etc/passwd"
 qr deny "deny: a path in the wrong place or of the wrong type" "team: knowledge:|no readable path|no tool_name" <<'EOF'
 {"tool_name":"Write","agent_type":"chief","tool_input":{"file_path":"/etc/passwd","notebook_path":"@N@/ok.md"}}
 {"tool_name":"NotebookEdit","agent_type":"chief","tool_input":{"notebook_path":"/etc/passwd","file_path":null}}
@@ -882,8 +898,8 @@ qr deny "deny: a tool_input that is not an object" "no readable path" <<'EOF'
 {"tool_name":"Write","agent_type":"chief","tool_input":null}
 {"tool_name":"Write","agent_type":"chief"}
 EOF
-qw deny "deny: a relative path" Write file_path "not absolute" <<<"notes/inbox/x.md"
-qw deny "deny: . and empty path components do not move the base" Write file_path "team: knowledge:" <<'EOF'
+qw deny "deny: a relative path" Write file_path "path is not absolute" <<<"notes/inbox/x.md"
+qw deny "deny: . and empty path components do not move the base" Write file_path "$SCOPE_PIN" <<'EOF'
 @N@/./../x.md
 @N@//../x.md
 EOF
@@ -914,42 +930,37 @@ check "judge refuses silence when a denial was wanted" eq "$(judge deny 0 "" "" 
 check "judge refuses a non-zero exit" eq "$(judge allow 1 "" "" && echo yes || echo no)" no
 check "judge refuses a denial without the pinned reason" eq "$(judge deny 0 "$OUT" "zzz-not-there" && echo yes || echo no)" no
 check "judge refuses a guard crash nobody expected" eq "$(judge deny 0 "$(jq -nc '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:"x: the guard failed unexpectedly, so the edit is blocked"}}')" "" && echo yes || echo no)" no
-before="$fail"
-queue "" allow "self-check" "" "an empty input" >/dev/null
-counted=$((fail - before))
-fail="$before"
-check "queue counts an empty input as a failure" test "$counted" -eq 1
-qb allow "" "self-check" </dev/null >/dev/null
-counted=$((fail - before))
-fail="$before"
-check "a group that queued no case is a failure" test "$counted" -eq 1
-hook "" "$GUARD" DNW_TEAM_ROLE=chief >/dev/null
-counted=$((fail - before))
-fail="$before"
-check "hook counts an empty input as a failure" test "$counted" -eq 1
+selfcheck "queue counts an empty input as a failure" queue "" allow "self-check" "" "an empty input"
+selfcheck "a group that queued no case is a failure" qb allow "" "self-check" </dev/null
+selfcheck "hook counts an empty input as a failure" hook "" "$GUARD" DNW_TEAM_ROLE=chief
 check "hook leaves a failing status after an empty input" test "$RC" -ne 0
 UTF8=""
+LOCALES="$(locale -a 2>/dev/null || true)"
 for loc in C.UTF-8 en_US.UTF-8 C.utf8 en_US.utf8; do
-  if [ -z "$UTF8" ] && locale -a 2>/dev/null | grep -qx "$loc"; then UTF8="$loc"; fi
+  if [ -z "$UTF8" ] && printf '%s\n' "$LOCALES" | grep -qx "$loc"; then UTF8="$loc"; fi
 done
 JP="$(printf '\xe6\x97\xa5%.0s' $(seq 1 683))"
-hook "$(jb "gh issue create -R o/app --title x --body '$JP'")" "$GUARD" LC_ALL="${UTF8:-C}" DNW_TEAM_ROLE=chief
-check "the byte cap counts bytes, not characters, under a UTF-8 locale" denies "longer than 2048 bytes"
 if [ -n "$UTF8" ]; then
+  hook "$(jb "gh issue create -R o/app --title x --body '$JP'")" "$GUARD" LC_ALL="$UTF8" DNW_TEAM_ROLE=chief
+  check "the byte cap counts bytes, not characters, under a UTF-8 locale" denies "longer than 2048 bytes"
   hook "$(jb "gh issue create -R o/app --title 'a$(printf '\xc2\x85')b'")" "$GUARD" LC_ALL="$UTF8" DNW_TEAM_ROLE=chief
   check "a multibyte control character is denied under a UTF-8 locale" denies "control characters"
 else
-  echo "skip the multibyte control character case: no UTF-8 locale installed"
+  echo "skip the byte cap and multibyte control character cases: no UTF-8 locale installed"
 fi
 OTHER="$(jb 'touch /tmp/x' eng)"
 hook "$OTHER" "$GUARD"
 check "another agent is not guarded" eq "$(jq -r '.agent_type + .tool_name' <<<"$OTHER")|$RC|$OUT|$(cat "$TMP/err")" "engBash|0||"
 hook '{"tool_name":"Read","agent_type":"chief","tool_input":{"file_path":"/etc/passwd"}}' "$GUARD" DNW_TEAM_ROLE=chief
 check "a tool the guard does not list passes for the chief" silent
-MB="$(printf '\xe6\x97\xa5')"
-for ((i = 0; i < 19; i++)); do MB="$MB$MB"; done
-hook "$(printf '{"tool_name":"Write","agent_type":"chief","tool_input":{"file_path":"%s"}}' "$MB")" "$GUARD" LC_ALL="${UTF8:-C}" DNW_TEAM_ROLE=chief
-check "the input cap counts bytes, not characters, under a UTF-8 locale" denies "larger than"
+if [ -n "$UTF8" ]; then
+  MB="$(printf '\xe6\x97\xa5')"
+  for ((i = 0; i < 19; i++)); do MB="$MB$MB"; done
+  hook "$(printf '{"tool_name":"Write","agent_type":"chief","tool_input":{"file_path":"%s"}}' "$MB")" "$GUARD" LC_ALL="$UTF8" DNW_TEAM_ROLE=chief
+  check "the input cap counts bytes, not characters, under a UTF-8 locale" denies "larger than"
+else
+  echo "skip the input cap byte case: no UTF-8 locale installed"
+fi
 RC=0
 OUT="$(DNW_TEAM_ROLE=chief "$HB" "$GUARD" <"$TMP" 2>/dev/null)" || RC=$?
 check "an unreadable stdin makes the guard deny" denies "cannot read the hook input"
