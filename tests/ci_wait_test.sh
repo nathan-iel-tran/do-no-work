@@ -267,6 +267,11 @@ seq_reset; put 1 "$(wrap "$run")"; put 2 "$(wrap "$ok")"
 rc=0; CI_WAIT_TIMEOUT=900 CLK || rc=$?
 check "exit 0 and the cap line" "[ $rc -eq 0 ] && grep -qxF '$CAPMSG' '$TMP/err'"
 
+echo "-- an empty CI_WAIT_BACKGROUND is foreground"
+seq_reset; put 1 "$(wrap "$run")"
+rc=0; CI_WAIT_BACKGROUND= CI_WAIT_TIMEOUT=900 CLK || rc=$?
+check "capped at 270s" "[ $rc -eq 1 ] && grep -q 'timed out after 270s' '$TMP/err'"
+
 echo "-- an invalid CI_WAIT_BACKGROUND"
 for value in yes 2 true; do
   seq_reset; put 1 "$(wrap "$ok")"
