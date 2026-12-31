@@ -157,6 +157,29 @@ check "remove empties an rc file that held only the PATH line" '[ "$rc" = 0 ] &&
 for f in $(rcs); do rm -f "$f"; done
 install --remove-action-guard
 check "remove with no rc file creates none" '[ "$rc" = 0 ] && rcs_absent'
+RC1="$(rcs | cut -d" " -f1)"
+OPT_OUT="$HOME/.config/do-no-work/no-action-guard"
+mkdir "$TMP/rc-tmp" "$TMP/badgrep"
+seed_rc() {
+  printf '%s\n%s\n' "# mine" "$RC_LINE" >"$RC1"
+  rm -f "$OPT_OUT"
+}
+kept_line() { [ "$rc" = 1 ] && [[ "$out" == *"$1"*"$RC1"*"still has the PATH line"* ]] && [ "$(cat "$RC1")" = "# mine"$'\n'"$RC_LINE" ] && [ ! -e "$OPT_OUT" ] && [ -z "$(ls -A "$TMP/rc-tmp")" ]; }
+seed_rc
+TMPDIR="$TMP/absent-dir" install --remove-action-guard
+check "remove with no place for a temporary file fails and leaves the rc file whole" 'kept_line "cannot make a temporary file"'
+seed_rc
+chmod a-w "$RC1"
+TMPDIR="$TMP/rc-tmp" install --remove-action-guard
+chmod u+w "$RC1"
+check "remove with an rc file it cannot write fails, says so and leaves no temporary file" 'kept_line "cannot rewrite"'
+REAL_GREP="$(command -v grep)"
+printf '#!/bin/bash\n[ "$1" != -vxF ] || exit 2\nexec "%s" "$@"\n' "$REAL_GREP" >"$TMP/badgrep/grep"
+chmod +x "$TMP/badgrep/grep"
+seed_rc
+PATH="$TMP/badgrep:$PATH" TMPDIR="$TMP/rc-tmp" install --remove-action-guard
+check "remove whose filter of the rc file fails does not write the rc file" 'kept_line "cannot rewrite"'
+for f in $(rcs); do rm -f "$f"; done
 rm -rf "$HOME/.config"
 E="$TMP/wt"
 git -C "$A" commit -q --allow-empty -m one

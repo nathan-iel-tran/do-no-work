@@ -13,6 +13,7 @@
 - [x] 2.5 After review: one accepted `gh pr merge` form and command position instead of an imitation of gh's parser; aliases refused unless shown harmless; `mergeBranch`; a red run replaced only by a newer `success`; rc file without a final newline; stdin copy failure, cleanup and binary bodies; branch-merge route only on a write
 - [x] 2.6 Action guard tests pass `--no-deps` on every `install.sh` call and fail if a package manager stand-in is called; `install.sh` pins `@fission-ai/openspec` to 1.7.0
 - [x] 2.7 Mutate again, in an environment with a throwaway `HOME` and stand-ins for every package manager
+- [x] 2.8 After the second full review: every `gh api` argument with a `/` is checked on a write; `--remove-action-guard` exits 1 and cleans up when an rc file cannot be rewritten
 
 ## 3. Docs
 

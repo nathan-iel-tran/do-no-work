@@ -353,7 +353,13 @@ passes "another PR write, with a jq filter of one dot" "api -X PATCH repos/o/r/p
 passes "a write to a file named merges" "api -X PUT repos/o/r/contents/docs/merges -f message=x" gh api -X PUT repos/o/r/contents/docs/merges -f message=x
 passes "a PR write with a jq filter that names merged" "api -X PATCH repos/o/r/pulls/5 -f title=x -q .merged" gh api -X PATCH repos/o/r/pulls/5 -f title=x -q .merged
 passes "a PR write with merge only in its query string" "api -X PATCH repos/o/r/pulls/5?note=merge -f title=x" gh api -X PATCH 'repos/o/r/pulls/5?note=merge' -f title=x
-passes "merge route inside a field value" "api repos/o/r/issues/5/comments -f body=see pulls/5/merge" gh api repos/o/r/issues/5/comments -f 'body=see pulls/5/merge'
+passes "a field value with a slash that names no merge route" "api repos/o/r/issues/5/comments -f body=see docs/a.md" gh api repos/o/r/issues/5/comments -f 'body=see docs/a.md'
+passes "a PR write with a field value that names a file about merging" "api -X PATCH repos/o/r/pulls/5 -f body=docs/merge.md" gh api -X PATCH repos/o/r/pulls/5 -f 'body=docs/merge.md'
+passes "a field value that is a path under pulls" "api repos/o/r/issues/5/comments -f body=x/pulls/5/files" gh api repos/o/r/issues/5/comments -f 'body=x/pulls/5/files'
+passes "a read whose key=value argument names a merge route" "api repos/o/r/pulls/5 -q x=pulls/5/merge" gh api repos/o/r/pulls/5 -q 'x=pulls/5/merge'
+refused "a write whose key=value argument names a merge route" "gh pr merge <number>" gh api repos/o/r/issues/5/comments -f 'body=see pulls/5/merge'
+refused "a write whose key=value argument has a dot segment" "" gh api -X POST repos/o/r/issues -f 'body=a/../b'
+refused "a write whose key=value argument names the branch merge route" "" gh api -X POST repos/o/r/issues -f 'x=repos/o/r/merges'
 passes "a GraphQL query" "api graphql -f query=query{viewer{login}}" gh api graphql -f 'query=query{viewer{login}}'
 passes "a missing body file is left to gh" "api graphql --input $TMP/absent" gh api graphql --input "$TMP/absent"
 echo less >"$HOME/.claude/autonomy-level"

@@ -233,10 +233,13 @@ remove_action_guard() {
   rm -f "$GUARD_HOME/bin/gh" "$GUARD_HOME/pre-push"
   while IFS= read -r rc; do
     grep -qxF "$GUARD_RC_LINE" "$rc" 2>/dev/null || continue
-    tmp="$(mktemp "${TMPDIR:-/tmp}/dnw-rc.XXXXXX")"
-    grep -vxF "$GUARD_RC_LINE" "$rc" > "$tmp" || [ $? -eq 1 ]
-    cat "$tmp" > "$rc"
+    tmp="$(mktemp "${TMPDIR:-/tmp}/dnw-rc.XXXXXX")" || { echo "action guard: cannot make a temporary file, so $rc still has the PATH line" >&2; return 1; }
+    if grep -vxF "$GUARD_RC_LINE" "$rc" > "$tmp" || [ $? -eq 1 ]; then
+      if cat "$tmp" > "$rc"; then rm -f "$tmp"; continue; fi
+    fi
     rm -f "$tmp"
+    echo "action guard: cannot rewrite $rc, so it still has the PATH line" >&2
+    return 1
   done < <(rc_files)
   mkdir -p "$(dirname "$GUARD_OPT_OUT")"
   : > "$GUARD_OPT_OUT"

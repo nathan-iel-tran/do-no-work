@@ -69,9 +69,8 @@ api_merges() {
     esac
     case "$s" in
       -X* | -f* | -F* | --method* | --field* | --raw-field* | --input* | -[!-]*[XfF]*) write=1 ;;
-      *=*) case "${s%%=*}" in */*) paths="$paths $s" ;; esac ;;
-      *) paths="$paths $s" ;;
     esac
+    case "$s" in */*) paths="$paths $s" ;; esac
   done
   for f in "${files[@]}"; do
     if [ "$f" = - ]; then

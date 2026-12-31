@@ -53,7 +53,11 @@ For any other command the wrapper SHALL read `gh alias list` and exit 1 when it 
 - **THEN** the real `gh` receives the same arguments
 
 ### Requirement: API merges refused
-The wrapper SHALL refuse `gh api` with exit 1, naming the accepted `gh pr merge` form, when any argument, body file (`--input <file>` or an `@<file>` field value) or stdin (body `-`) holds `mergePullRequest`, `enqueuePullRequest`, `enablePullRequestAutoMerge` or `mergeBranch`, JSON bodies decoded first. It SHALL also refuse a call with a method, field or input flag whose path-shaped argument, percent-decoded, holds `pulls/` followed by `merge` before any `?` or `#`, is a repository's `merges` route (`repos/<owner>/<repo>/merges` or `repositories/<id>/merges`), or has a `.` or `..` segment.
+The wrapper SHALL refuse `gh api` with exit 1, naming the accepted `gh pr merge` form, when any argument, body file (`--input <file>` or an `@<file>` field value) or stdin (body `-`) holds `mergePullRequest`, `enqueuePullRequest`, `enablePullRequestAutoMerge` or `mergeBranch`, JSON bodies decoded first. It SHALL also refuse a call with a method, field or input flag when any argument that holds a `/`, a `key=value` argument included, percent-decoded, holds `pulls/` followed by `merge` before any `?` or `#`, is a repository's `merges` route (`repos/<owner>/<repo>/merges` or `repositories/<id>/merges`), or has a `.` or `..` segment. The wrapper does not tell an endpoint from a field value, so a field value that spells one of these is refused on a write too.
+
+#### Scenario: Field values
+- **WHEN** the command is a write whose field is `body=see docs/a.md`, and then one whose field is `body=see pulls/5/merge` or `body=a/../b`
+- **THEN** the first reaches the real `gh` unchanged and the others exit 1
 
 #### Scenario: API merges
 - **WHEN** the command is `gh api -X PUT repos/o/r/pulls/5/merge`, `gh api repos/o/r/merges -f base=main -f head=x`, `gh api graphql -f query='mutation{mergeBranch(...)}'`, `mergePullRequest` in an `--input` file with the name JSON-escaped, or the same on stdin with `--input -`
