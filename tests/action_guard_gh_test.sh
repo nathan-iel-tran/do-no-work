@@ -270,98 +270,107 @@ rm -f "$FAKE_DIR/alias-fails"
 
 Q='mutation{mergePullRequest(input:{pullRequestId:"x"}){clientMutationId}}'
 refused "REST merge, -X PUT" "gh pr merge <number>" gh api -X PUT repos/o/r/pulls/5/merge
-refused "REST merge, --method=PUT" "" gh api repos/o/r/pulls/5/merge --method=PUT
-refused "REST merge, clustered -iXPUT" "" gh api -iXPUT /repos/o/r/pulls/5/merge
-refused "REST merge, a field" "" gh api repos/o/r/pulls/5/merge -f merge_method=squash
-refused "REST merge, percent-encoded" "" gh api -X PUT 'repos/o/r/pulls/5/%6Derge'
-refused "REST merge, full URL and query" "" gh api -X PUT 'https://api.github.com/repos/o/r/pulls/5/merge?x=1'
-refused "REST merge, other letter case" "" gh api -X PUT repos/o/r/Pulls/5/Merge
-refused "REST merge, a dot segment" "" gh api -X PUT repos/o/r/pulls/5/./merge
-refused "REST merge, the path taken as another flag's value by the wrapper only" "" gh api -H --input repos/o/r/pulls/5/merge -X PUT
-printf '{}' >"$TMP/empty.json"
-for flag in "-F a=b" "--field a=b" "--raw-field a=b" "--input $TMP/empty.json" "-X=PUT" "-if a=b" "-iF a=b"; do
-  refused "REST merge, write flag $flag" "" gh api repos/o/r/pulls/5/merge $flag
+refused "REST merge names the accepted write form" "gh api [-X <method>] <endpoint>" gh api -X PUT repos/o/r/pulls/5/merge
+refused "REST merge, a leading slash" "merges" gh api -X PUT /repos/o/r/pulls/5/merge
+refused "REST merge, a field and no method" "merges" gh api repos/o/r/pulls/5/merge -f merge_method=squash
+refused "REST merge, other letter case" "merges" gh api -X PUT repos/o/r/Pulls/5/Merge
+refused "REST merge, even as an explicit GET" "merges" gh api -X GET repos/o/r/pulls/5/merge
+refused "REST merge, the path after a flag that takes a flag-shaped value" "merges" gh api -H --input repos/o/r/pulls/5/merge -X PUT
+refused "REST branch merge" "merges" gh api repos/o/r/merges -f base=main -f head=x
+refused "REST branch merge, the repository named by id" "merges" gh api -X POST repositories/123/merges -f base=main
+for ep in 'repos/o/r/pulls/5/%6Derge' 'https://api.github.com/repos/o/r/issues' 'repos/o/r/pulls/5?note=x' 'repos/o/r/issues#x' \
+  'repos/o/r/pulls/5/./merge' 'repos/o/r/x/../merges' 'repos/o/r//merges' 'repos/o/r/merges/' 'repos/o/r\issues' \
+  'repos/{owner}/{repo}/issues' 'repos/:owner/:repo/issues' 'repos/o/r/issues 5' '' '.' '..'; do
+  refused "a write to the endpoint '$ep'" "plain path" gh api -X POST "$ep" -f a=b
 done
-refused "REST branch merge" "" gh api repos/o/r/merges -f base=main -f head=x
-refused "REST branch merge, trailing slash and full URL" "" gh api -X POST https://api.github.com/repos/o/r/merges/ -f base=main
-refused "REST branch merge, the repository named by id" "" gh api -X POST repositories/123/merges -f base=main
-refused "REST branch merge, a dot segment" "" gh api -X POST repos/o/r/./merges -f base=main
-refused "a write whose path has a parent segment" "" gh api -X POST repos/o/r/x/../merges
-refused "GraphQL merge" "" gh api graphql -f "query=$Q"
+refused "a write with two endpoints" "one endpoint" gh api -X POST repos/o/r/issues repos/o/r/labels
+refused "a write with no endpoint" "one endpoint" gh api -X POST
+refused "a write whose last flag has no value" "needs a value" gh api repos/o/r/issues -X
+printf '{}' >"$TMP/empty.json"
+for flag in "--method=PUT" "-XPUT" "-iXPUT" "-X=PUT" "-fa=b" "--field=a=b" "--raw-field=a=b" "--input=$TMP/empty.json" "-if a=b" "-iF a=b" \
+  "-X PUT --hostname example.com" "-X PUT --" "-X PUT --slurp" "-X PUT -t x" "-X PUT --cache 1h" "-X PUT -p x" "-X PUT --verbose"; do
+  refused "a write with a flag form the guard cannot place: $flag" "not a flag the guard can place" gh api repos/o/r/issues $flag
+done
+for flag in "-F a=b" "--field a=b" "--raw-field a=b" "--input $TMP/empty.json" "--method PUT"; do
+  refused "REST merge, write flag $flag" "merges" gh api repos/o/r/pulls/5/merge $flag
+done
+
+refused "GraphQL merge" "must be a query" gh api graphql -f "query=$Q"
 refused "GraphQL enqueue" "" gh api graphql -f 'query=mutation{enqueuePullRequest(input:{pullRequestId:"x"}){clientMutationId}}'
-refused "GraphQL auto-merge" "" gh api graphql -F 'query=mutation{enablePullRequestAutoMerge(input:{pullRequestId:"x"}){clientMutationId}}'
+refused "GraphQL auto-merge" "" gh api graphql --raw-field 'query=mutation{enablePullRequestAutoMerge(input:{pullRequestId:"x"}){clientMutationId}}'
 refused "GraphQL branch merge" "" gh api graphql -f 'query=mutation{mergeBranch(input:{repositoryId:"R",base:"main",head:"x"}){clientMutationId}}'
-refused "GraphQL through the REST path" "" gh api /graphql -f "query=$Q"
-printf '%s' "$Q" >"$TMP/q.graphql"
-refused "GraphQL from a field file" "" gh api graphql -F "query=@$TMP/q.graphql"
-printf '{"query":"mutation{mergePullR\\u0065quest(input:{}){clientMutationId}}"}' >"$TMP/body.json"
-refused "GraphQL from an --input file, name escaped" "" gh api graphql --input "$TMP/body.json"
-refused "GraphQL from --input=file" "" gh api graphql "--input=$TMP/body.json"
-mkfifo "$TMP/fifo"
-refused "a body that is not a regular file" "regular file" gh api graphql --input "$TMP/fifo"
-rc=0
-err=$(PATH="$WP" CLAUDECODE=1 gh api graphql --input /dev/stdin <"$TMP/q.graphql" 2>&1 >/dev/null) || rc=$?
-check "refused: a body read through a device path" '[ "$rc" = 1 ] && [[ "$err" == *"gh guard: refused:"*"regular file"* ]]'
-rc=0
-err=$(PATH="$TMP/w1:$TMP/real" CLAUDECODE=1 /bin/bash "$TMP/w1/gh" api graphql --input "$TMP/body.json" 2>&1 </dev/null) || rc=$?
-check "refused: jq missing for a request body" '[ "$rc" = 1 ] && [[ "$err" == *"gh guard: refused:"*"jq"* ]]'
-mkdir "$TMP/t"
+refused "GraphQL, any other mutation" "" gh api graphql -f 'query=mutation{addStar(input:{starrableId:"x"}){clientMutationId}}'
+refused "GraphQL, a named mutation after spaces" "" gh api graphql -f 'query=  mutation M { addStar(input:{starrableId:"x"}){clientMutationId} }'
+refused "GraphQL, a mutation after a query" "" gh api graphql -f "query=query A{viewer{login}} $Q"
+refused "GraphQL, keyword in another letter case" "" gh api graphql -f 'query=query A{viewer{login}} MUTATION B{x}'
+refused "GraphQL, a subscription" "" gh api graphql -f 'query=subscription{x}'
+refused "GraphQL, a document that starts with a fragment" "" gh api graphql -f 'query=fragment F on User{login} query{viewer{...F}}'
+refused "GraphQL through a leading slash" "" gh api /graphql -f "query=$Q"
+refused "GraphQL endpoint in another letter case" "" gh api GraphQL -f "query=$Q"
+refused "GraphQL, the document as a typed field" "document once, as -f query=" gh api graphql -F 'query=query{viewer{login}}'
+refused "GraphQL, the document as a typed field, long flag" "" gh api graphql --field 'query=query{viewer{login}}'
+printf 'query{viewer{login}}' >"$TMP/q.graphql"
+refused "GraphQL, the document from a field file" "" gh api graphql -F "query=@$TMP/q.graphql"
+printf '{"query":"query{viewer{login}}"}' >"$TMP/body.json"
+refused "GraphQL, the document from an --input file" "" gh api graphql --input "$TMP/body.json"
+refused "GraphQL, the document beside an --input file" "" gh api graphql -f 'query=query{viewer{login}}' --input "$TMP/body.json"
 : >"$FAKE_LOG"
 rc=0
-err=$(PATH="$WP" CLAUDECODE=1 TMPDIR="$TMP/t" gh api graphql --input - <"$TMP/body.json" 2>&1 >/dev/null) || rc=$?
-check "refused: GraphQL merge on stdin, and its copy is removed" '[ "$rc" = 1 ] && [[ "$err" == *"gh guard: refused:"* ]] && [ ! -s "$FAKE_LOG" ] && [ -z "$(ls -A "$TMP/t")" ]'
-rc=0
-out=$(printf '{"query":"query{viewer{login}}"}' | PATH="$WP" CLAUDECODE=1 TMPDIR="$TMP/t" FAKE_READ=1 FAKE_RC=3 gh api graphql --input - 2>/dev/null) || rc=$?
-check "a harmless stdin body is replayed and the exit code kept" '[ "$rc" = 3 ] && [[ "$out" == *"stdin={\"query\":\"query{viewer{login}}\"}"* ]]'
-out=$(printf 'hello' | PATH="$WP" CLAUDECODE=1 TMPDIR="$TMP/t" FAKE_READ=1 gh api x --input - -F y=@- 2>/dev/null)
-check "stdin named twice is read once" '[[ "$out" == *"stdin=hello"* ]]'
-check "no copy of stdin is left behind" '[ -z "$(ls -A "$TMP/t")" ]'
-: >"$FAKE_LOG"
-rc=0
-err=$(printf '{}' | PATH="$WP" CLAUDECODE=1 TMPDIR="$TMP/absent" gh api x --input - 2>&1 >/dev/null) || rc=$?
-check "refused: no file for the stdin copy" '[ "$rc" = 1 ] && [[ "$err" == *"gh guard: refused:"*"file to copy stdin into"* ]] && [ ! -s "$FAKE_LOG" ]'
-mkdir "$TMP/nocat"
-printf '#!/bin/bash\nexit 1\n' >"$TMP/nocat/cat"
-chmod +x "$TMP/nocat/cat"
-: >"$FAKE_LOG"
-rc=0
-err=$(printf '{}' | PATH="$TMP/nocat:$WP" CLAUDECODE=1 TMPDIR="$TMP/t" gh api x --input - 2>&1 >/dev/null) || rc=$?
-check "refused: the stdin copy cannot be written, and nothing is sent" '[ "$rc" = 1 ] && [[ "$err" == *"gh guard: refused:"*"copy of stdin is incomplete"* ]] && [ ! -s "$FAKE_LOG" ] && [ -z "$(ls -A "$TMP/t")" ]'
-mkfifo "$TMP/hold"
-PATH="$WP" CLAUDECODE=1 TMPDIR="$TMP/t" gh api x --input - <"$TMP/hold" >/dev/null 2>&1 &
-pid=$!
-exec 9>"$TMP/hold"
-for _ in $(seq 1 100); do [ -n "$(ls -A "$TMP/t")" ] && break; sleep 0.1; done
-check "the copy exists while stdin is still open" '[ -n "$(ls -A "$TMP/t")" ]'
-kill -TERM "$pid"
-wait "$pid"
-exec 9>&-
-check "a signal while stdin is copied leaves no copy behind" '[ -z "$(ls -A "$TMP/t")" ]'
-printf 'a\0b' >"$TMP/binary"
-run gh api uploads/x --input "$TMP/binary"
-check "passes: a binary body, with nothing added to stderr" '[ "$rc" = 0 ] && logged "api uploads/x --input $TMP/binary" && [ "$err" = "err:api" ]'
-echo '{}' >b.json
-passes "a body file named with a relative path" "api repos/o/r/issues --input ./b.json" gh api repos/o/r/issues --input ./b.json
+err=$(printf '{"query":"query{viewer{login}}"}' | PATH="$WP" CLAUDECODE=1 gh api graphql --input - 2>&1 >/dev/null) || rc=$?
+check "refused: GraphQL, the document on stdin, and nothing is sent" '[ "$rc" = 1 ] && [[ "$err" == *"gh guard: refused:"* ]] && [ ! -s "$FAKE_LOG" ]'
+refused "GraphQL, two documents" "" gh api graphql -f 'query=query{viewer{login}}' -f 'query=query{viewer{id}}'
+refused "GraphQL, a query field and a typed one" "" gh api graphql -f 'query=query{viewer{login}}' -F 'query=x'
+refused "GraphQL, a nested query key" "" gh api graphql -f 'query=query{viewer{login}}' -f 'query[]=x'
+refused "GraphQL, a nested typed query key" "" gh api graphql -f 'query=query{viewer{login}}' -F 'query[a]=x'
+refused "GraphQL, a query field and a typed one, long flag" "" gh api graphql -f 'query=query{viewer{login}}' --field 'query=x'
+refused "GraphQL, a nested query key, long flag" "" gh api graphql -f 'query=query{viewer{login}}' --raw-field 'query[]=x'
+refused "GraphQL, a subscription after a query" "" gh api graphql -f 'query=query A{viewer{login}} subscription B{x}'
+refused "GraphQL, no document" "" gh api graphql -f a=b
+refused "GraphQL, a query field with no value sign" "" gh api graphql -f query -f a=b
+
 passes "REST merge status read" "api repos/o/r/pulls/5/merge" gh api repos/o/r/pulls/5/merge
-passes "REST read with a jq filter" "api repos/o/r/pulls/5/merge -q .x" gh api repos/o/r/pulls/5/merge -q .x
-passes "a read of a file under a merges directory" "api repos/o/r/contents/src/merges/foo.py" gh api repos/o/r/contents/src/merges/foo.py
-passes "a read of a ref named merges" "api repos/o/r/git/ref/heads/merges/x" gh api repos/o/r/git/ref/heads/merges/x
 passes "a read of the branch merge route" "api repos/o/r/merges" gh api repos/o/r/merges
+passes "a read with a query string, a header and a filter" "api repos/o/r/contents/a/b.yml?ref=abc -H Accept: application/vnd.github.raw --jq .sha" gh api 'repos/o/r/contents/a/b.yml?ref=abc' -H 'Accept: application/vnd.github.raw' --jq .sha
+passes "a paginated read" "api --paginate repos/o/r/issues/5/comments?per_page=100" gh api --paginate 'repos/o/r/issues/5/comments?per_page=100'
+passes "a read of a comparison" "api repos/o/r/compare/main...x?per_page=1 --jq .merge_base_commit.sha" gh api 'repos/o/r/compare/main...x?per_page=1' --jq .merge_base_commit.sha
+passes "a read with several query parameters" "api repos/o/r/commits?path=a/b&per_page=1 --jq .[0].sha" gh api 'repos/o/r/commits?path=a/b&per_page=1' --jq '.[0].sha'
+passes "a read of the user" "api user -q .login" gh api user -q .login
+passes "a read of the rate limit" "api rate_limit" gh api rate_limit
+passes "a read by full URL" "api https://api.github.com/repos/o/r" gh api https://api.github.com/repos/o/r
 passes "a read whose path has a dot segment" "api repos/o/r/./pulls" gh api repos/o/r/./pulls
-passes "a write to a file under a merges directory" "api -X PUT repos/o/r/contents/src/merges/foo.py -f message=x" gh api -X PUT repos/o/r/contents/src/merges/foo.py -f message=x
-passes "another PR write, with a jq filter of one dot" "api -X PATCH repos/o/r/pulls/5 -f title=x -q ." gh api -X PATCH repos/o/r/pulls/5 -f title=x -q .
-passes "a write to a file named merges" "api -X PUT repos/o/r/contents/docs/merges -f message=x" gh api -X PUT repos/o/r/contents/docs/merges -f message=x
-passes "a PR write with a jq filter that names merged" "api -X PATCH repos/o/r/pulls/5 -f title=x -q .merged" gh api -X PATCH repos/o/r/pulls/5 -f title=x -q .merged
-passes "a PR write with merge only in its query string" "api -X PATCH repos/o/r/pulls/5?note=merge -f title=x" gh api -X PATCH 'repos/o/r/pulls/5?note=merge' -f title=x
-passes "a field value with a slash that names no merge route" "api repos/o/r/issues/5/comments -f body=see docs/a.md" gh api repos/o/r/issues/5/comments -f 'body=see docs/a.md'
-passes "a PR write with a field value that names a file about merging" "api -X PATCH repos/o/r/pulls/5 -f body=docs/merge.md" gh api -X PATCH repos/o/r/pulls/5 -f 'body=docs/merge.md'
-passes "a field value that is a path under pulls" "api repos/o/r/issues/5/comments -f body=x/pulls/5/files" gh api repos/o/r/issues/5/comments -f 'body=x/pulls/5/files'
-passes "a read whose key=value argument names a merge route" "api repos/o/r/pulls/5 -q x=pulls/5/merge" gh api repos/o/r/pulls/5 -q 'x=pulls/5/merge'
-refused "a write whose key=value argument names a merge route" "gh pr merge <number>" gh api repos/o/r/issues/5/comments -f 'body=see pulls/5/merge'
-refused "a write whose key=value argument has a dot segment" "" gh api -X POST repos/o/r/issues -f 'body=a/../b'
-refused "a write whose key=value argument names the branch merge route" "" gh api -X POST repos/o/r/issues -f 'x=repos/o/r/merges'
-passes "a GraphQL query" "api graphql -f query=query{viewer{login}}" gh api graphql -f 'query=query{viewer{login}}'
-passes "a missing body file is left to gh" "api graphql --input $TMP/absent" gh api graphql --input "$TMP/absent"
+passes "a read with other flags" "api repos/o/r --slurp --cache 1h -t x" gh api repos/o/r --slurp --cache 1h -t x
+
+passes "write: a new branch ref" "api -X POST repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc" gh api -X POST repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc
+passes "write: a file, by fields" "api -X PUT repos/o/r/contents/.github/workflows/review.yml -f message=bump the pin -f branch=b -f content=YWJj -f sha=abc" gh api -X PUT repos/o/r/contents/.github/workflows/review.yml -f 'message=bump the pin' -f branch=b -f content=YWJj -f sha=abc
+passes "write: a commit status, endpoint first and no method" "api repos/o/r/statuses/$SHA -f state=success -f context=independent-review -f description=independent reviewer PASS on 0123 by a1" gh api "repos/o/r/statuses/$SHA" -f state=success -f context=independent-review -f 'description=independent reviewer PASS on 0123 by a1'
+passes "write: markdown rendered from a file field" "api markdown -f mode=gfm -f context=o/r -F text=@$TMP/q.graphql" gh api markdown -f mode=gfm -f context=o/r -F "text=@$TMP/q.graphql"
+passes "write: repository settings with typed and nested fields" "api -X PATCH repos/o/r -F has_wiki=false -f security_and_analysis[secret_scanning][status]=enabled" gh api -X PATCH repos/o/r -F has_wiki=false -f 'security_and_analysis[secret_scanning][status]=enabled'
+passes "write: an allowlist with an array field" "api -X PUT repos/o/r/actions/permissions/selected-actions -F github_owned_allowed=true -f patterns_allowed[]=a/b@*" gh api -X PUT repos/o/r/actions/permissions/selected-actions -F github_owned_allowed=true -f 'patterns_allowed[]=a/b@*'
+passes "write: a method and an endpoint alone" "api -X PUT repos/o/r/vulnerability-alerts" gh api -X PUT repos/o/r/vulnerability-alerts
+passes "write: a label" "api -X POST repos/o/r/labels -f name=REVIEWED -f color=0e8a16" gh api -X POST repos/o/r/labels -f name=REVIEWED -f color=0e8a16
+passes "write: long flag names and the other accepted flags" "api --method PATCH repos/o/r/pulls/5 --raw-field title=x --field draft=false --header X-A: b --jq .merged --paginate -i --include --silent" gh api --method PATCH repos/o/r/pulls/5 --raw-field title=x --field draft=false --header 'X-A: b' --jq .merged --paginate -i --include --silent
+passes "write: a file under a merges directory" "api -X PUT repos/o/r/contents/src/merges/foo.py -f message=x" gh api -X PUT repos/o/r/contents/src/merges/foo.py -f message=x
+passes "write: a file named merges" "api -X PUT repos/o/r/contents/docs/merges -f message=x" gh api -X PUT repos/o/r/contents/docs/merges -f message=x
+passes "write: short header and filter flags" "api -X PATCH repos/o/r/pulls/5 -f title=x -H X-B: c -q .merged" gh api -X PATCH repos/o/r/pulls/5 -f title=x -H 'X-B: c' -q .merged
+passes "write: a file whose path holds a merge route further in" "api -X PUT repos/o/r/contents/repos/a/b/merges -f message=x" gh api -X PUT repos/o/r/contents/repos/a/b/merges -f message=x
+passes "write: a path that only begins like a merge route" "api -X PUT repos/o/r/merges/x" gh api -X PUT repos/o/r/merges/x
+passes "write: a file named merge under a pulls directory" "api -X PUT repos/o/r/contents/pulls/5/merge -f message=x" gh api -X PUT repos/o/r/contents/pulls/5/merge -f message=x
+passes "write: field values are data, whatever they spell" "api repos/o/r/issues/5/comments -f body=see pulls/5/merge a/../b %6D \\c {branch} mutation" gh api repos/o/r/issues/5/comments -f 'body=see pulls/5/merge a/../b %6D \c {branch} mutation'
+rc=0
+out=$(printf '{"a":"\\u006d"}' | PATH="$WP" CLAUDECODE=1 FAKE_READ=1 FAKE_RC=3 gh api -X PUT repos/o/r/rulesets/7 --input - 2>/dev/null) || rc=$?
+check "write: a body on stdin reaches gh unchanged and the exit code is kept" '[ "$rc" = 3 ] && [[ "$out" == *"stdin={\"a\":\"\\u006d\"}"* ]]'
+rc=0
+out=$(printf '{"body":"x"}' | PATH="$WP" CLAUDECODE=1 FAKE_READ=1 gh api repos/o/r/issues/comments/12 -X PATCH --input - 2>/dev/null) || rc=$?
+check "write: a comment edit with the body on stdin" '[ "$rc" = 0 ] && [[ "$out" == *"out:api repos/o/r/issues/comments/12 -X PATCH --input -"*"stdin={\"body\":\"x\"}"* ]]'
+mkfifo "$TMP/fifo"
+run gh api -X POST uploads/x --input "$TMP/fifo"
+check "passes: write: a body file is never opened by the guard" '[ "$rc" = 0 ] && logged "api -X POST uploads/x --input $TMP/fifo" && [ "$err" = "err:api" ]'
+passes "write: a body file whose name starts with a dash" "api -X POST repos/o/r/issues --input -body.json" gh api -X POST repos/o/r/issues --input -body.json
+passes "GraphQL: the merge queue state of a pull request" 'api graphql -f query=query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){state isInMergeQueue}}} -f o=o -f n=r -F p=5' gh api graphql -f 'query=query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){state isInMergeQueue}}}' -f o=o -f n=r -F p=5
+passes "GraphQL: an issue's text, the document written with spaces" 'api graphql -f query=query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { title body lastEditedAt } } } -f owner=o -f name=r -F number=5' gh api graphql -f 'query=query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) { title body lastEditedAt } } }' -f owner=o -f name=r -F number=5
+passes "GraphQL: whether a branch has a merge queue" 'api graphql -f query=query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){mergeQueue(branch:$b){id}}} -f o=o -f n=r -f b=main' gh api graphql -f 'query=query($o:String!,$n:String!,$b:String!){repository(owner:$o,name:$n){mergeQueue(branch:$b){id}}}' -f o=o -f n=r -f b=main
+passes "GraphQL: the short query form and a variable that spells a keyword" "api graphql -f query={viewer{login}} -f note=mutation -F queryish=1" gh api graphql -f 'query={viewer{login}}' -f note=mutation -F queryish=1
+passes "GraphQL: the document as a long raw field" "api graphql --raw-field query=query{viewer{login}}" gh api graphql --raw-field 'query=query{viewer{login}}'
 echo less >"$HOME/.claude/autonomy-level"
 refused "dial less: an API merge is refused like any other" "gh api call" gh api -X PUT repos/o/r/pulls/5/merge
 echo full >"$HOME/.claude/autonomy-level"

@@ -228,18 +228,30 @@ install_action_guard() {
   log "action guard: gh wrapper and pre-push guard placed; enrol repos with ./install.sh --guard-repos DIR"
 }
 
+remove_rc_line() {
+  local rc="$1" bak new
+  [ -w "$rc" ] || { echo "action guard: cannot write $rc, so it still has the PATH line" >&2; return 1; }
+  bak="$(mktemp "${TMPDIR:-/tmp}/dnw-rc.XXXXXX")" || { echo "action guard: cannot make a temporary file, so $rc still has the PATH line" >&2; return 1; }
+  new="$bak.new"
+  if cat "$rc" > "$bak" && { grep -vxF "$GUARD_RC_LINE" "$bak" > "$new" || [ $? -eq 1 ]; }; then
+    if cat "$new" > "$rc"; then rm -f "$bak" "$new"; return 0; fi
+    if ! cat "$bak" > "$rc"; then
+      rm -f "$new"
+      echo "action guard: cannot rewrite $rc and cannot put it back; its complete earlier content is in $bak" >&2
+      return 1
+    fi
+  fi
+  rm -f "$bak" "$new"
+  echo "action guard: cannot rewrite $rc, so it still has the PATH line" >&2
+  return 1
+}
+
 remove_action_guard() {
-  local rc tmp
+  local rc
   rm -f "$GUARD_HOME/bin/gh" "$GUARD_HOME/pre-push"
   while IFS= read -r rc; do
     grep -qxF "$GUARD_RC_LINE" "$rc" 2>/dev/null || continue
-    tmp="$(mktemp "${TMPDIR:-/tmp}/dnw-rc.XXXXXX")" || { echo "action guard: cannot make a temporary file, so $rc still has the PATH line" >&2; return 1; }
-    if grep -vxF "$GUARD_RC_LINE" "$rc" > "$tmp" || [ $? -eq 1 ]; then
-      if cat "$tmp" > "$rc"; then rm -f "$tmp"; continue; fi
-    fi
-    rm -f "$tmp"
-    echo "action guard: cannot rewrite $rc, so it still has the PATH line" >&2
-    return 1
+    remove_rc_line "$rc" || return 1
   done < <(rc_files)
   mkdir -p "$(dirname "$GUARD_OPT_OUT")"
   : > "$GUARD_OPT_OUT"

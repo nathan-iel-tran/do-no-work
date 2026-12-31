@@ -53,30 +53,35 @@ For any other command the wrapper SHALL read `gh alias list` and exit 1 when it 
 - **THEN** the real `gh` receives the same arguments
 
 ### Requirement: API merges refused
-The wrapper SHALL refuse `gh api` with exit 1, naming the accepted `gh pr merge` form, when any argument, body file (`--input <file>` or an `@<file>` field value) or stdin (body `-`) holds `mergePullRequest`, `enqueuePullRequest`, `enablePullRequestAutoMerge` or `mergeBranch`, JSON bodies decoded first. It SHALL also refuse a call with a method, field or input flag when any argument that holds a `/`, a `key=value` argument included, percent-decoded, holds `pulls/` followed by `merge` before any `?` or `#`, is a repository's `merges` route (`repos/<owner>/<repo>/merges` or `repositories/<id>/merges`), or has a `.` or `..` segment. The wrapper does not tell an endpoint from a field value, so a field value that spells one of these is refused on a write too.
+A `gh api` call with no argument that is or begins a method, field or input flag (`-X`, `--method`, `-f`, `--raw-field`, `-F`, `--field`, `--input`, alone, with a value attached or inside a group of short flags) is a read and SHALL pass unchanged. Every other `gh api` call is a write and SHALL pass only in the one form the wrapper reads in full; anything else SHALL exit 1, naming that form and the accepted `gh pr merge` form. The wrapper SHALL decode nothing and SHALL open no request body.
 
-#### Scenario: Field values
-- **WHEN** the command is a write whose field is `body=see docs/a.md`, and then one whose field is `body=see pulls/5/merge` or `body=a/../b`
-- **THEN** the first reaches the real `gh` unchanged and the others exit 1
+The accepted write form is `gh api` followed, in any order, by whole arguments from this list only: `-X` or `--method` with a value; `-f`, `--raw-field`, `-F` or `--field` with a value; `--input` with a value; `-H` or `--header` with a value; `-q` or `--jq` with a value; `--paginate`, `-i`, `--include`, `--silent`; and exactly one endpoint. A flag that takes a value takes the next argument whatever it looks like. The endpoint SHALL be segments of letters, digits, `.`, `_` and `-` joined by single `/`, with an optional leading `/`, no segment `.` or `..`, and so no query, fragment, host, percent-encoding, backslash or placeholder. An endpoint that is, in any letter case, `repos/<owner>/<repo>/pulls/<n>/merge`, `repos/<owner>/<repo>/merges` or `repositories/<id>/merges` SHALL be refused. Field values and the request body are data and are not inspected.
+
+When the endpoint is `graphql` in any letter case, the call SHALL also carry its document exactly once, as `-f query=<document>` or `--raw-field query=<document>`, with no `--input`, no typed `query` field and no field whose key begins `query[`. The document SHALL begin, after optional white space, with `query` or `{`, and SHALL hold neither `mutation` nor `subscription` in any letter case. No mutation is on the list: this repository's own commands send none.
 
 #### Scenario: API merges
-- **WHEN** the command is `gh api -X PUT repos/o/r/pulls/5/merge`, `gh api repos/o/r/merges -f base=main -f head=x`, `gh api graphql -f query='mutation{mergeBranch(...)}'`, `mergePullRequest` in an `--input` file with the name JSON-escaped, or the same on stdin with `--input -`
+- **WHEN** the command is `gh api -X PUT repos/o/r/pulls/5/merge`, `gh api repos/o/r/merges -f base=main -f head=x`, `gh api -X POST repositories/123/merges`, or `gh api graphql -f query='mutation{...}'` for any mutation
 - **THEN** each exits 1 and the message names `gh pr merge`
 
-#### Scenario: API reads and other writes still pass
-- **WHEN** the command is `gh api repos/o/r/pulls/5/merge`, `gh api repos/o/r/contents/src/merges/foo.py`, `gh api -X PATCH repos/o/r/pulls/5 -f title=x`, or `gh api graphql --input -` with a query on stdin
-- **THEN** the real `gh` receives the same arguments and stdin
-
-### Requirement: API request bodies
-A body file that exists SHALL be a regular file outside `/dev`, and `jq` SHALL be present, or the call exits 1. A stdin body SHALL be copied to a temporary file, checked, and replayed to the real `gh` from that copy; when the copy cannot be made or written in full the call SHALL exit 1 and send nothing. The copy SHALL be removed before the real `gh` runs, on a refusal and on a terminating signal. A binary body SHALL add nothing to stderr.
-
-#### Scenario: Stdin copy fails
-- **WHEN** the copy of stdin cannot be written
+#### Scenario: Write the wrapper cannot read in full
+- **WHEN** a write's endpoint holds a `%`, a `?`, a host, a backslash, a `{placeholder}`, an empty segment or a `.` or `..` segment, or the call has two endpoints, a flag joined to its value, a group of short flags or a flag not on the list
 - **THEN** the call exits 1 and the real `gh` is never called
 
-#### Scenario: Unreadable body
-- **WHEN** a body file is a FIFO or `/dev/stdin`, or `jq` is missing
-- **THEN** the call exits 1
+#### Scenario: GraphQL document the wrapper cannot read
+- **WHEN** a `graphql` call gives its document with `-F`, from a file, with `--input`, on stdin or twice, or the document does not start with `query` or `{`
+- **THEN** the call exits 1 and the real `gh` is never called
+
+#### Scenario: Reads pass
+- **WHEN** the command is `gh api repos/o/r/pulls/5/merge`, `gh api 'repos/o/r/contents/a?ref=x' -H 'Accept: application/vnd.github.raw' --jq .sha` or `gh api --paginate repos/o/r/issues/5/comments`
+- **THEN** the real `gh` receives the same arguments
+
+#### Scenario: This repository's writes pass
+- **WHEN** the command is `gh api -X POST repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc`, `gh api -X PUT repos/o/r/contents/a/b.yml --input -` with a body on stdin, `gh api repos/o/r/statuses/<sha> -f state=success`, `gh api markdown -f mode=gfm -F text=@file`, `gh api repos/o/r/issues/comments/12 -X PATCH --input -`, or `gh api graphql -f query='query(...){...}' -f o=o -F p=5`
+- **THEN** the real `gh` receives the same arguments and the same stdin
+
+#### Scenario: Field values are data
+- **WHEN** a write to an accepted endpoint has a field value that spells a merge route, a dot segment, a percent sign, a backslash or the word `mutation`
+- **THEN** the real `gh` receives the same arguments
 
 ### Requirement: Accepted merge form
 In a session `gh pr merge` SHALL run only as `gh pr merge <number>` followed, in any order, by these whole arguments and no others: `--squash`, `--merge`, `--rebase`, `--delete-branch`, `-R <owner/repo>` or `--repo <owner/repo>`, and `--match-head-commit <sha>` exactly once. The number SHALL be digits without a leading zero. Any other argument (`--admin`, `--auto`, `--help`, a `--flag=value` form, clustered short flags, `--`, a second pull request, a URL or branch name) SHALL exit 1 with `gh guard: refused:` and the accepted form.

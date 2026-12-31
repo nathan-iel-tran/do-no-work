@@ -7,11 +7,11 @@ SAFE='|pr checkout|pr checks|pr close|pr comment|pr create|pr diff|pr edit|pr li
 PAIR_RE='^[a-z-]+ [a-z-]+$'
 NAME_RE='^[A-Za-z0-9_.-]+( [A-Za-z0-9_.-]+)?$'
 NUMBER_RE='^[1-9][0-9]*$'
-MUTATION_RE='mergePullRequest|enqueuePullRequest|enablePullRequestAutoMerge|mergeBranch'
-PR_MERGE_RE='pulls/[^[:space:]?#]*merge'
-BRANCH_MERGE_RE='(repos/+[^/[:space:]]+|repositories)/+[^/[:space:]]+/+merges/*([?#[:space:]]|$)'
-DOT_SEGMENT_RE='/\.\.?([/?#[:space:]]|$)'
-REAL="" STDIN_COPY=""
+API_USE='gh api [-X <method>] <endpoint> [-f|-F <key=value>]... [--input <file>] [-H <header>] [-q <filter>] [--paginate]'
+ENDPOINT_RE='^/?[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$'
+MERGE_ROUTE_RE='^/?(repos/[^/]+/[^/]+|repositories/[^/]+)/(merges|pulls/[^/]+/merge)$'
+QUERY_RE='^[[:space:]]*(query[^A-Za-z0-9_]|\{)'
+REAL=""
 
 refuse() { echo "gh guard: refused: $*" >&2; exit 1; }
 
@@ -57,40 +57,47 @@ dial() {
   [ "${level//[[:space:]]/}" != less ] || refuse "the autonomy level is less: merges are blocked until the owner says go full"
 }
 
-api_merges() {
-  local s f prev="" text="" paths="" write=0 files=() hit=1
+api_writes() {
+  local s
   for s in "$@"; do
-    text="$text $s"
-    [ "$prev" != --input ] || files+=("$s")
-    prev=$s
     case "$s" in
-      --input=*) files+=("${s#--input=}") ;;
-      *=@*) files+=("${s#*=@}") ;;
+      -X* | -f* | -F* | --method* | --field* | --raw-field* | --input* | -[!-]*[XfF]*) return 0 ;;
     esac
-    case "$s" in
-      -X* | -f* | -F* | --method* | --field* | --raw-field* | --input* | -[!-]*[XfF]*) write=1 ;;
+  done
+  return 1
+}
+
+refuse_api() { refuse "$1; a gh api call that writes is only accepted as: $API_USE; merge only as: $USE"; }
+
+check_api_write() {
+  local ep="" eps=0 doc="" docs=0 unread=0 flag
+  while [ $# -gt 0 ]; do
+    flag=$1
+    case "$flag" in
+      --paginate | -i | --include | --silent) ;;
+      -X | --method | -H | --header | -q | --jq | --input | -f | --raw-field | -F | --field)
+        [ $# -ge 2 ] || refuse_api "$flag needs a value"
+        case "$flag ${2%%=*}" in
+          "--input "*) unread=1 ;;
+          "-f query" | "--raw-field query") doc=${2#*=} docs=$((docs + 1)) ;;
+          -[fF]" query" | --*field" query" | -[fF]" query["* | --*field" query["*) unread=1 ;;
+        esac
+        shift ;;
+      -*) refuse_api "'$flag' is not a flag the guard can place in a call that writes" ;;
+      *) ep=$flag eps=$((eps + 1)) ;;
     esac
-    case "$s" in */*) paths="$paths $s" ;; esac
+    shift
   done
-  for f in "${files[@]}"; do
-    if [ "$f" = - ]; then
-      [ -z "$STDIN_COPY" ] || continue
-      STDIN_COPY=$(mktemp "${TMPDIR:-/tmp}/dnw-gh-guard.XXXXXX") || refuse "cannot make a file to copy stdin into, so the request body cannot be checked"
-      trap 'rm -f "$STDIN_COPY"' EXIT
-      cat >"$STDIN_COPY" || refuse "the copy of stdin is incomplete, so the request body is not sent"
-      f=$STDIN_COPY
-    fi
-    [ -e "$f" ] || continue
-    { [ -f "$f" ] && [[ "$f" != /dev/* ]]; } || refuse "the request body $f is not a regular file, so it cannot be checked; pass a file"
-    command -v jq >/dev/null 2>&1 || refuse "jq is missing, so the request body cannot be checked"
-    text="$text $(LC_ALL=C tr -d '\000' <"$f") $(jq -r '.. | strings' "$f" 2>/dev/null)"
-  done
-  case "$paths" in *%*) paths="$paths $(printf '%b' "${paths//%/\\x}")" ;; esac
+  [ "$eps" -eq 1 ] || refuse_api "the call must name one endpoint"
+  [[ "$ep" =~ $ENDPOINT_RE && "/$ep/" != */./* && "/$ep/" != */../* ]] ||
+    refuse_api "the endpoint must be a plain path of letters, digits, '.', '_', '-' and '/', with no query, encoding, placeholder or dot segment"
   shopt -s nocasematch
-  if [[ "$text" =~ $MUTATION_RE ]]; then hit=0; fi
-  if [ "$write" = 1 ] && [[ "$paths" =~ $PR_MERGE_RE || "$paths" =~ $BRANCH_MERGE_RE || "$paths" =~ $DOT_SEGMENT_RE ]]; then hit=0; fi
+  [[ ! "$ep" =~ $MERGE_ROUTE_RE ]] || refuse_api "this endpoint merges"
+  if [[ "${ep#/}" == graphql ]]; then
+    [ "$unread" = 0 ] && [ "$docs" -eq 1 ] && [[ "$doc" =~ $QUERY_RE && ! "$doc" =~ mutation|subscription ]] ||
+      refuse_api "a GraphQL call must give its document once, as -f query=..., and the document must be a query with no mutation or subscription in it"
+  fi
   shopt -u nocasematch
-  return "$hit"
 }
 
 routing_only() {
@@ -156,13 +163,7 @@ find_real || { echo "gh guard: no real gh on PATH" >&2; exit 127; }
 [ -n "${CLAUDECODE:-}" ] && [ $# -gt 0 ] || exec "$REAL" "$@"
 case "$1" in
   '' | -*) [ $# -eq 1 ] || refuse "put the gh command first, with no flag or empty argument before it; a merge is only accepted as: $USE" ;;
-  api)
-    ! api_merges "${@:2}" || refuse "this gh api call may merge, queue or auto-merge a pull request, or its path cannot be checked; merge only as: $USE"
-    if [ -n "$STDIN_COPY" ]; then
-      exec 3<"$STDIN_COPY"
-      rm -f "$STDIN_COPY"
-      exec "$REAL" "$@" <&3 3<&-
-    fi ;;
+  api) ! api_writes "${@:2}" || check_api_write "${@:2}" ;;
   pr)
     case "${2-}" in
       merge) check_merge "${@:3}" ;;
