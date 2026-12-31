@@ -17,7 +17,8 @@
 #   entries, then up to five lines of denied tool calls (denied=N on the run line), then the
 #   last librarian night and the last miner run
 #   age: time since start for a running run, since the end for the rest
-#   --json  print the records as one array, each with an "alive" boolean
+#   --json  print the records as one array, each with an "alive" boolean and, from runs/<key>.exit,
+#           "exit_code" and "exited" (null when the file is absent or unreadable)
 #
 # State dir: $TEAM_STATE_DIR, else ${XDG_STATE_HOME:-$HOME/.local/state}/do-no-work/team
 # Exit 0 ok, 1 an unreadable record or an unknown coverage answer (the rest is still printed),
@@ -113,18 +114,39 @@ last_line() {
   tail -n 1 "$1"
 }
 
+file_mtime() {
+  stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null
+}
+
+exit_fields() {
+  local file="$1" code mtime
+  [ -f "$file" ] || return 0
+  code="$(cat "$file" 2>/dev/null)" || return 0
+  case "$code" in '' | *[!0-9]*) return 0 ;; esac
+  mtime="$(file_mtime "$file")" || return 0
+  case "$mtime" in '' | *[!0-9]*) return 0 ;; esac
+  printf '%s %s' "$code" "$mtime"
+}
+
 emit_record() {
-  local file="$1" key alive=false tail_line line
+  local file="$1" key alive=false tail_line line exit_info code="" mtime=""
   key="$(basename "$file" .json)"
   if pid_alive "$STATE/runs/$key.pid"; then
     alive=true
+  fi
+  exit_info="$(exit_fields "$STATE/runs/$key.exit")"
+  if [ -n "$exit_info" ]; then
+    code="${exit_info% *}"
+    mtime="${exit_info#* }"
   fi
   tail_line="$(last_line "$STATE/runs/$key.log")" || {
     BAD=1
     tail_line=""
   }
-  line="$(jq -c --arg key "$key" --argjson alive "$alive" --arg tail "$tail_line" \
-    'if type != "object" then error("not a JSON object") else . + {alive: $alive, _key: $key, _tail: $tail} end' \
+  line="$(jq -c --arg key "$key" --argjson alive "$alive" --arg tail "$tail_line" --arg code "$code" --arg mtime "$mtime" \
+    'if type != "object" then error("not a JSON object") else . + {alive: $alive, _key: $key, _tail: $tail,
+       exit_code: (if $code == "" then null else ($code | tonumber) end),
+       exited: (if $mtime == "" then null else ($mtime | tonumber | todate) end)} end' \
     "$file")" || {
     echo "team-status: unreadable record $file" >&2
     BAD=1
