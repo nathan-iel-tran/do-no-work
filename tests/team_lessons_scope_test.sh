@@ -190,7 +190,7 @@ rejects "g. block item with no space after the dash" $'title: x\nrepos:\n  -acme
 rejects "g. block item with no value" $'title: x\nrepos:\n  - acme/widget\n  - \n'"$GOOD_S"
 rejects "g. nested brackets" $'title: x\nrepos: [[acme/widget]]\n'"$GOOD_S"
 rejects "g. a scalar repos" $'title: x\nrepos: acme/widget\n'"$GOOD_S"
-rejects "a text after the closing bracket" $'title: x\nrepos: [acme/widget] # note\n'"$GOOD_S"
+rejects "a text after the closing bracket" $'title: x\nrepos: [acme/widget] note\n'"$GOOD_S"
 rejects "a blank line inside" $'title: x\n\n'"$GOOD_R"$'\n'"$GOOD_S"
 rejects "a comment inside" $'title: x\n# note\n'"$GOOD_R"$'\n'"$GOOD_S"
 rejects "an indented line that is no item" $'title: x\n  more\n'"$GOOD_R"$'\n'"$GOOD_S"
