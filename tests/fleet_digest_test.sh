@@ -207,16 +207,17 @@ check "different seeds spread over PRs" "[ \$distinct -ge 3 ]"
 
 echo "-- spotcheck exclusion"
 reset
-merged o_a "$(mpr 1 'vetoed' o/a "$NOW1"),$(mpr 2 'held' o/a "$NOW1"),$(mpr 3 'auto' o/a "$NOW1"),$(mpr 4 'recarded' o/a "$NOW1")"
+merged o_a "$(mpr 1 'vetoed' o/a "$NOW1"),$(mpr 2 'held' o/a "$NOW1"),$(mpr 3 'auto' o/a "$NOW1"),$(mpr 4 'recarded' o/a "$NOW1"),$(mpr 5 'asked' o/a "$NOW1")"
+comments o/a 5 "[$(card ask 2026-12-20T00:00:00Z)]"
 comments o/a 1 "[$(card veto 2026-12-20T00:00:00Z)]"
 comments o/a 2 "[$(card hold 2026-12-20T00:00:00Z)]"
 comments o/a 3 "[$(card auto 2026-12-20T00:00:00Z)]"
 comments o/a 4 "[$(card veto 2026-12-20T00:00:00Z),$(card auto 2026-12-21T00:00:00Z)]"
 all=""
 for s in 1 2 3 4 5 6 7 8 9 10 11 12; do
-  all="$all $(bash "$FD" spotcheck --repos o/a --seed "$s" | head -n 1 | sed -E 's/.*  (auto|recarded)  merged.*/\1/')"
+  all="$all $(bash "$FD" spotcheck --repos o/a --seed "$s" | head -n 1 | sed -E 's/.*  (auto|recarded|asked)  merged.*/\1/')"
 done
-check "veto and hold PRs never picked" "! grep -qE 'vetoed|held' <<<\"\$all\""
+check "veto and hold PRs never picked" "! grep -qE 'vetoed|held|asked' <<<\"\$all\""
 check "newest card decides (veto then auto is eligible)" "grep -q recarded <<<\"\$all\""
 check "no-card PR is eligible" "grep -q 'auto' <<<\"\$all\""
 
