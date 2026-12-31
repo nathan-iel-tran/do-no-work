@@ -237,6 +237,11 @@ tick
 check "unreadable claim file: error, run left alone" eq "$RC$(rec "$(ckey)" .status)" 1running
 world
 tick
+echo '{not json' >"$HA/state/runs/$(ckey).json"
+tick
+check "unreadable run record: error, the claim is kept" eq "$RC$(claims_in)" 11
+world
+tick
 rm -f "$HA/state/claims/$(ckey)"
 tick
 check "running run with no claim takes one" test -f "$HA/state/claims/$(ckey)"

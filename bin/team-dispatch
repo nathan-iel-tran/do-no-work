@@ -1821,7 +1821,10 @@ claims_release_ended() {
   for file in "$CLAIMS"/*; do
     [ -e "$file" ] || continue
     key="$(basename "$file")"
-    status="$(jq -r '.status // ""' "$RUNS/$key.json" 2>/dev/null || true)"
+    status=""
+    if [ -f "$RUNS/$key.json" ]; then
+      status="$(jq -r '.status // ""' "$RUNS/$key.json")" || { err "$key: unreadable record, claim kept"; continue; }
+    fi
     case "$status" in running | handoff | answered) continue ;; esac
     claim_release "$key" || true
   done
