@@ -163,6 +163,7 @@ Checks:
 
 - missing or stale installed files
 - hooks from `settings.example.json` not wired into `~/.claude/settings.json`
+- hooks wired with a different `if` filter than the example (for instance a stale `Bash(gh pr:*)` on `gate-self-merge`), with a fix that sets or deletes the `if`
 - missing `statusLine` or deny rules
 - git identity, the shell rc source line, tools on PATH (`gh jq git node uv gitleaks shellcheck perl openssl curl`; `perl` is how `team-dispatch` puts each check in its own session, and `openssl` and `curl` mint the engineer's GitHub App token; all three ship with macOS and most Linux distributions)
 - the [`dnw-drive`](#dnw-drive) runtime: `ok tools drive runtime <key>`, or a warning with the fix `dnw-drive setup` when none was ever built (`missing`) or none matches the installed engine (`stale`). It never fails, and never starts a browser or calls `npm`

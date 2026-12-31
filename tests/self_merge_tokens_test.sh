@@ -105,6 +105,8 @@ check here-string-to-shell "$tmp/bare" "$tmp/repo" ask "stdin" "bash <<< 'gh pr 
 check pipe-to-shell-quoted "$tmp/bare" "$tmp/repo" ask "stdin" "echo \"gh pr m''erge 5\" | sh"
 check unknown-wrapper "$tmp/bare" "$tmp/repo" ask "wrapper" "flock /tmp/l gh pr 'merge' 5"
 check find-exec-wrapper "$tmp/bare" "$tmp/repo" ask "wrapper" "find . -maxdepth 0 -exec gh pr 'merge' 5 \\;"
+mkdir -p "$HOME/.config/gh"
+printf 'version: 1\naliases:\n    mm: pr merge\n    "pv": pr view\neditor:\n' > "$HOME/.config/gh/config.yml"
 check gh-alias "$tmp/bare" "$tmp/repo" ask "alias" 'gh mm 5'
 check gh-pr-alone "$tmp/bare" "$tmp/repo" ask "no subcommand word" 'gh pr'
 check nested-too-deep "$tmp/bare" "$tmp/repo" ask "could not read the command words" 'eval eval eval eval eval eval eval eval gh pr merge 5'
@@ -132,6 +134,29 @@ check ionice-wrapper "$tmp/bare" "$tmp/repo" ask "wrapper" "ionice -c3 gh pr 'me
 check inert-echo "$tmp/bare" "$tmp/repo" none "" 'echo gh pr view'
 check inert-grep "$tmp/bare" "$tmp/repo" none "" 'grep -rn gh src'
 check inert-cat "$tmp/bare" "$tmp/repo" none "" 'cat gh.txt'
+check pv-alias-is-also-asked "$tmp/bare" "$tmp/repo" ask "alias" 'gh pv 5'
+check gh-extension-not-an-alias "$tmp/bare" "$tmp/repo" none "" 'gh dash'
+check gh-version "$tmp/bare" "$tmp/repo" none "" 'gh --version'
+check gh-pr-help "$tmp/bare" "$tmp/repo" none "" 'gh pr --help'
+check command-v-gh "$tmp/bare" "$tmp/repo" none "" 'command -v gh'
+check brew-install-gh "$tmp/bare" "$tmp/repo" none "" 'brew install gh'
+check rm-gh-dir "$tmp/bare" "$tmp/repo" none "" 'rm -rf gh'
+check path-command-word "$tmp/bare" "$tmp/repo" none "" '"$REPO/bin/x" arg'
+check leading-substitution-path "$tmp/bare" "$tmp/repo" none "" '$(npm bin)/eslint .'
+check substitution-path-gh "$tmp/bare" "$tmp/repo" ask "command substitution" '$(npm bin)/gh pr merge 5'
+check upper-case-gh "$tmp/bare" "$tmp/repo" ask "lacks REVIEWED label" 'GH pr merge 5'
+check upper-case-gh-path "$tmp/bare" "$tmp/repo" ask "lacks REVIEWED label" '/opt/homebrew/bin/Gh pr "merge" 5'
+check bash-dash-s "$tmp/bare" "$tmp/repo" ask "stdin" "echo \"gh pr 'merge' 5\" | bash -s"
+check bash-dash "$tmp/bare" "$tmp/repo" ask "stdin" "echo \"gh pr 'merge' 5\" | bash -"
+check bash-dev-stdin "$tmp/bare" "$tmp/repo" ask "stdin" "echo \"gh pr 'merge' 5\" | bash /dev/stdin"
+check sh-flag "$tmp/bare" "$tmp/repo" ask "stdin" "echo \"gh pr 'merge' 5\" | sh -x"
+check bash-login "$tmp/bare" "$tmp/repo" ask "stdin" "echo \"gh pr 'merge' 5\" | bash -l"
+check source-dev-stdin "$tmp/bare" "$tmp/repo" ask "stdin" "echo \"gh pr 'merge' 5\" | source /dev/stdin"
+check dot-dev-stdin "$tmp/bare" "$tmp/repo" ask "stdin" "echo \"gh pr 'merge' 5\" | . /dev/stdin"
+check tcsh-stdin "$tmp/bare" "$tmp/repo" ask "stdin" "echo \"gh pr 'merge' 5\" | tcsh"
+check busybox-sh-stdin "$tmp/bare" "$tmp/repo" ask "stdin" "echo \"gh pr 'merge' 5\" | busybox sh"
+check shell-with-script-file "$tmp/bare" "$tmp/repo" none "" 'bash run.sh'
+check raw-only-second-merge "$tmp/good" "$tmp/repo" ask "one gh pr merge per command" "gh pr 'merge' 5 -R o/r --match-head-commit $HEAD40; python3 -c 'import os; os.system(\"gh pr merge 6\")'"
 check heredoc-into-shell "$tmp/good" "$tmp/repo" ask "stdin" $'bash <<EOF\ngh pr merge 5 -R o/r --match-head-commit '"$HEAD40"$'\nEOF'
 
 if jq -e '[.hooks.PreToolUse[].hooks[] | select(.command | test("gate-self-merge.sh")) | has("if")] | any | not' "$REPO/claude/settings.example.json" >/dev/null; then echo "ok   [settings example has no if filter on gate-self-merge]"; else echo "FAIL [settings example filters gate-self-merge with an if]"; fail=1; fi
@@ -205,6 +230,12 @@ echo 'x' > f.txt
 CORPUS
 quick_pair $'git status\nls'
 quick_pair $'git status\tls'
+quick_pair $'echo fh pr merge 5 | tr f g | env\tsh'
+quick_pair $'echo fh pr merge 5 | tr f g | #c\nsh'
+quick_pair $'echo fh pr merge 5 | tr f g | bash -s'
+quick_pair $'echo fh pr merge 5 | tr f g | tcsh'
+quick_pair $'. <(echo fh pr merge 5 | tr f g)'
+quick_pair $'echo fh pr merge 5 | tr f g | . /dev/fd/0'
 quick_pair $'echo a\\nb'
 quick_pair $'x=1\nflock /tmp/l g\\h pr merge 5'
 
@@ -235,7 +266,7 @@ table_row() {
 pin="--match-head-commit $HEAD40"
 cores=(
   'git status' 'ls -la' 'go test ./...' 'git push origin HEAD' 'gh pr view 5' 'gh pr list' 'gh issue list'
-  'gh pr comment 5 -b hi' 'gh pr view 5 --json mergeable' 'gh api repos/o/r' 'echo gh pr merge 5' 'grep -rn merge src'
+  'command -v gh' 'brew install gh' 'rm -rf gh' 'gh --version' 'gh pr --help' 'gh dash' '"$HOME/bin/x" arg' '$(npm bin)/eslint .' 'gh pr comment 5 -b hi' 'gh pr view 5 --json mergeable' 'gh api repos/o/r' 'echo gh pr merge 5' 'grep -rn merge src'
   'gh pr merge 5' 'gh pr merge 5 --squash' 'gh pr merge 5 6' 'gh pr merge feature-branch -R o/r'
   "gh pr merge 5 -R o/r --squash $pin" "gh pr merge 5 --repo o/r $pin" "gh pr merge 5 -R o/r --auto $pin"
   "gh pr merge 5 -R o/r --match-head-commit dddddddddddddddddddddddddddddddddddddddd"
@@ -256,7 +287,7 @@ for core in 'gh pr merge 5' "gh pr merge 5 -R o/r $pin" 'gh pr view 5'; do
 done
 for pre in "${prefixes[@]}"; do
   for v in 'gh pr "merge" 5' "gh pr 'merge' 5" "gh pr m''erge 5" 'gh pr mer\ge 5' '"gh" pr merge 5' "g''h pr merge 5" "'gh' pr merge 5" \
-    'gh "pr" merge 5' 'gh pr merge;' "gh -R o/r pr merge 5 $pin" 'm=merge; gh pr $m 5' 'gh pr $(echo merge) 5' 'g=gh; $g pr merge 5' 'gh pr mer* 5' "gh pr \$'merge' 5"; do
+    'gh "pr" merge 5' 'gh pr merge;' 'GH pr merge 5' "gh -R o/r pr merge 5 $pin" 'm=merge; gh pr $m 5' 'gh pr $(echo merge) 5' 'g=gh; $g pr merge 5' 'gh pr mer* 5' "gh pr \$'merge' 5"; do
     cmd="$pre$v"
     [ "$pre" != 'if true; then ' ] || cmd="$cmd; fi"
     table_row bypass "$cmd"
@@ -265,6 +296,8 @@ done
 for v in "gh pr \"merge\" 5 -R o/r $pin" "gh pr m''erge 5 -R o/r $pin" "g''h pr merge 5 -R o/r $pin" "gh pr 'merge' 5 -R o/r --auto $pin"; do
   table_row bypass "$v"
 done
+table_row stdin "echo \"gh pr 'merge' 5\" | bash -s"
+table_row stdin "echo \"gh pr 'merge' 5\" | tcsh"
 for merge in 'gh pr merge 5' "gh pr merge 5 -R o/r $pin"; do
   table_row stdin "bash <<EOF"$'\n'"$merge"$'\nEOF'
   table_row stdin "cat <<EOF | sh"$'\n'"$merge"$'\nEOF'

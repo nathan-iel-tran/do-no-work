@@ -2,14 +2,14 @@
 set -uo pipefail
 input=$(cat)
 quick_exit() {
-  local t=$input shell_word='(^|[^A-Za-z0-9_.-])(sh|source)([^A-Za-z0-9_-]|$)'
+  local t=$input shell_word='(^|[^A-Za-z0-9_.-])(sh|ash|csh|tcsh|fish|busybox|source)([^A-Za-z0-9_-]|$)'
   case $t in *'\\'*) return 1 ;; esac
-  t=${t//\\n/}
-  t=${t//\\t/}
-  t=${t//\\r/}
+  t=${t//\\n/ }
+  t=${t//\\t/ }
+  t=${t//\\r/ }
   t=${t//\{\"/}
   case $t in
-    *\\*|*[gG][hH]*|*\'*|*\$*|*\`*|*\**|*\?*|*\[*|*\{*|*eval*|*bash*|*zsh*|*dash*|*ksh*) return 1 ;;
+    *\\*|*[gG][hH]*|*\'*|*\$*|*\`*|*\**|*\?*|*\[*|*\{*|*eval*|*bash*|*zsh*|*dash*|*ksh*|*/dev/*|*/proc/*|*stdin*|*'<('*) return 1 ;;
   esac
   [[ $t =~ $shell_word ]] && return 1
   return 0
@@ -36,17 +36,20 @@ orig_handle = pg.handle
 
 FLAG = r"-{1,2}[A-Za-z][A-Za-z0-9-]*(=[^\s;&|]+|\s+[^-\s;&|][^\s;&|]*)?"
 MERGE_RE = re.compile(r"gh\s+pr(\s+" + FLAG + r")*\s+merge(\s|$)", re.M)
-SUBST_LEAD = re.compile(r"(^|[;&|\n({])\s*(\$\([^()]*\)|`[^`]*`)")
+SUBST_LEAD = re.compile(r"(^|[;&|\n({])\s*(\$\([^()]*\)|`[^`]*`)(\s|$|[;&|)])")
+SUBST_GH_PATH = re.compile(r"(^|[;&|\n({])\s*(\$\([^()]*\)|`[^`]*`)/(\S*/)?[Gg][Hh](\s|$)")
 UNRES = re.compile(r"[$`*?\[{]")
 CMD_UNRES = re.compile(r"[$`*?{]")
 LEAD = {"builtin", "command", "exec"}
 SKIP = set(pg.WRAP) | LEAD | {"env"}
-INERT = {"echo", "printf", "which", "type", "whereis", "man", "grep", "rg", "cat", "ls", "test", "["}
+INERT = {"echo", "printf", "which", "type", "whereis", "man", "grep", "rg", "cat", "ls", "test", "[", "cd", "mkdir", "rmdir", "rm", "cp", "mv", "touch", "chmod", "brew", "apt", "apt-get"}
 gh_calls = []
 REPO_FLAGS = ("-R", "--repo")
+HELP_FLAGS = ("--help", "-h", "--version")
 OPEN_ASK = ("ask", "gh pr has no subcommand word the gate can read (a substitution or stdin may supply it)", "merge-word-expansion")
 GH_BUILTIN = set("alias api attestation auth browse cache codespace completion config copilot extension gist gpg-key help issue label licenses org preview project release repo ruleset run search secret ssh-key status variable workflow".split())
-SHELL_NAMES = {"bash", "sh", "zsh", "dash", "ksh"}
+SHELL_NAMES = {"bash", "sh", "zsh", "dash", "ksh", "ash", "csh", "tcsh", "fish"}
+STDIN_FILES = ("/dev/", "/proc/")
 events, asks, opaque = [], [], []
 
 
@@ -54,22 +57,47 @@ def ask(msg, tag):
     asks.append((msg, tag))
 
 
+def gh_aliases():
+    base = os.environ.get("GH_CONFIG_DIR") or os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config"), "gh")
+    try:
+        lines = open(os.path.join(base, "config.yml")).read().splitlines()
+    except FileNotFoundError:
+        return set()
+    names, inside = set(), False
+    for line in lines:
+        if re.match(r"aliases:\s*$", line):
+            inside = True
+        elif inside and re.match(r"\s+\S", line):
+            m = re.match(r"\s+[\x22\x27]?([^:\x22\x27]+)[\x22\x27]?\s*:", line)
+            if m:
+                names.add(m.group(1))
+        elif line.strip():
+            inside = False
+    return names
+
+
 def classify(args):
     i = 0
     while i < len(args) and args[i].startswith("-"):
+        if args[i] in HELP_FLAGS:
+            return None
         i += 2 if args[i] in REPO_FLAGS else 1
     if i >= len(args):
         return OPEN_ASK
     if UNRES.search(args[i]):
         return ("ask", "the gh subcommand word holds a shell expansion", "gh-word-expansion")
     if args[i] not in GH_BUILTIN and args[i] != "pr":
-        return ("ask", "gh " + args[i] + " is not a built-in command and may be an alias for pr merge", "gh-alias")
+        if args[i] in gh_aliases():
+            return ("ask", "gh " + args[i] + " is an alias and may run pr merge", "gh-alias")
+        return None
     if args[i] != "pr":
         return None
     j, takes = i + 1, False
     while j < len(args):
         a = args[j]
         if a.startswith("-"):
+            if a in HELP_FLAGS:
+                return None
             if a in REPO_FLAGS:
                 j, takes = j + 2, False
             else:
@@ -128,15 +156,40 @@ def lead_index(w):
     return i
 
 
+def reads_stdin(args):
+    skip = False
+    for a in args:
+        if skip:
+            skip = False
+        elif a in ("-s", "-"):
+            return True
+        elif a in ("-o", "+o", "--rcfile", "--init-file"):
+            skip = True
+        elif a.startswith("-") or a.startswith("+"):
+            continue
+        else:
+            return a.startswith(STDIN_FILES)
+    return True
+
+
 def handle(w, ctx, depth):
-    rest = w[lead_index(w):]
+    lead = w[:lead_index(w)]
+    rest = w[len(lead):]
+    if "command" in lead and any(x in ("-v", "-V") for x in lead):
+        return
+    if rest and os.path.basename(rest[0]) == "busybox":
+        rest = rest[1:]
     if rest:
         base = os.path.basename(rest[0])
+        if base.lower() == "gh" and base != "gh":
+            do_gh(rest[1:], None, ctx, depth)
+            return
         if base == "pushd":
             events.append(("pushd",))
         elif base == "cd":
             events.append(("cd", rest[1:]))
-        if CMD_UNRES.search(rest[0]):
+        literal_path = "/" in rest[0] and not CMD_UNRES.search(base)
+        if CMD_UNRES.search(rest[0]) and not literal_path and rest[0] not in ("$", "`"):
             ask("the command word holds a shell expansion", "command-word-expansion")
         if base == "eval" and any(UNRES.search(x) for x in rest[1:]):
             ask("eval runs text the gate cannot read", "eval-expansion")
@@ -144,8 +197,11 @@ def handle(w, ctx, depth):
             for k, a in enumerate(rest[1:], 1):
                 if a.startswith("-") and not a.startswith("--") and "c" in a and k + 1 < len(rest) and UNRES.search(rest[k + 1]):
                     ask("a shell runs text the gate cannot read", "shell-expansion")
-            if len(rest) == 1:
+            runs_text = any(a.startswith("-") and not a.startswith("--") and "c" in a for a in rest[1:])
+            if not runs_text and reads_stdin(rest[1:]):
                 opaque.append("a shell reads commands from stdin")
+        if base in ("source", ".") and len(rest) > 1 and rest[1].startswith(STDIN_FILES):
+            opaque.append("a shell reads commands from stdin")
     before = len(gh_calls)
     orig_handle(w, ctx, depth)
     inert = rest and os.path.basename(rest[0]) in INERT
@@ -181,7 +237,7 @@ def cd_target(args):
 
 
 cmd = sys.stdin.read()
-if SUBST_LEAD.search(cmd):
+if SUBST_LEAD.search(cmd) or SUBST_GH_PATH.search(cmd):
     ask("a command substitution is the command word", "command-word-expansion")
 pg.scan, pg.handle, pg.do_gh = scan, handle, do_gh
 scan(cmd, pg.Ctx(sys.argv[2], False), 0)

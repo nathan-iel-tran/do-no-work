@@ -126,7 +126,7 @@ Checks every Bash command and blocks pushes to `main`, git hook bypasses and tam
 
 Lets `gh pr merge` through only when the PR has `REVIEWED`, every check is green, and the label came from CI for this head or the head has an independent review.
 
-| When it runs | PreToolUse on Bash with no settings `if` (a filter cannot see through quoting or expansion); a plain-bash quick exit skips commands that cannot hold a gh call, and the script acts only on `gh pr merge` |
+| When it runs | PreToolUse on Bash with no settings `if` (a filter cannot see through quoting or expansion); a plain-bash quick exit skips commands that cannot hold a gh call, and the script gates `gh pr merge` read from the shell words |
 |---|---|
 | **Disable** | Remove the entry. Merges go back to the normal prompt |
 | **Source** | [`gate-self-merge.sh`](../claude/hooks/gate-self-merge.sh) |
@@ -145,7 +145,7 @@ Lets `gh pr merge` through only when the PR has `REVIEWED`, every check is green
   - It reads history, not the labels now on the PR, so removing `needs-human` and adding `REVIEWED` yourself gains nothing.
   - A red check always asks. `-R` is read from the `gh pr merge` segment only. `gh pr -R o/r merge 5` (flags before `merge`) is gated like `gh pr merge`. [`review-pass`](scripts.md#review-pass) posts the status. A PR the owner labels by hand (a fork or Dependabot PR, which `claude-review` skips) asks in a session unless `review-pass` ran: merge it yourself or approve the prompt.
   - It does not prove the CI bot is `claude-review`: any workflow in the repo using `GITHUB_TOKEN` writes the same actor. A PR that rewrites its own review workflow can remove `needs-human` and label itself `REVIEWED` as the bot, and the gate allows that (the pin is still required). That trust is not closed here.
-- The script also exits early for other commands. It ignores `gh pr merge` that only appears inside a data heredoc body.
+- It reads `gh pr merge` from the shell words, so quoting, escapes and `gh -R o/r pr merge` do not hide it. It asks, with a reason, instead of guessing when an expansion could supply the command word, `pr` or `merge` (a bare variable as the command word, `eval` or `bash -c` given text with an expansion, a leading command substitution), when `gh` is a user alias or runs behind a wrapper it cannot read, and when a shell reads commands from stdin (a pipe, here-string or heredoc into `bash`, `sh`, `zsh`, `tcsh`, `fish` and the like, `source /dev/stdin`): a heredoc that holds a pinned `gh pr merge` used to be allowed and now asks. `gh --version`, `command -v gh` and `gh <extension>` make no decision. Other commands exit early without parsing; the quick exit only skips input that cannot hold or build a gh call.
 - It does not check the merge method. Squash comes from the review prompt and repo settings.
 - No env vars. Needs `gh` and `jq`.
 

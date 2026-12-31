@@ -100,6 +100,10 @@ write_settings '(.hooks.PreToolUse[].hooks[] | select(.command | test("gate-self
 snap
 check "old gate-self-merge if flagged" 'has "^warn +settings +hook filter differs under PreToolUse: bash ~/.claude/hooks/gate-self-merge.sh has if .Bash\(gh pr:\*\)., the example has if .none."'
 check "filter fix says delete the if" 'has "delete the \"if\" line on bash ~/.claude/hooks/gate-self-merge.sh"'
+write_settings 'del(.hooks.PostToolUse[].hooks[] | select(.command | test("post-pr-create")) | .if)'
+snap
+check "missing if flagged with the example's if" 'has "hook filter differs under PostToolUse: bash ~/.claude/hooks/post-pr-create.sh has if .none., the example has if .Bash\(gh pr create:\*\)."'
+check "missing if fix says set the if" 'has "set \"if\" to Bash\(gh pr create:\*\) on bash ~/.claude/hooks/post-pr-create.sh"'
 write_settings .
 snap
 check "matching filters not flagged" '! has "hook filter differs"'

@@ -40,7 +40,7 @@ A red or pending check, required or not, SHALL still make the gate ask. If any `
 - **THEN** the answer is `allow` and no status call is made
 
 ### Requirement: The merge gate sees global flags
-`gate-self-merge` SHALL treat `gh pr <flags> merge` (for example `gh pr -R o/r merge 5` and `gh pr --repo=o/r merge 5`) as a `gh pr merge`, and the `gate-self-merge` entry in `claude/settings.example.json` SHALL use the filter `Bash(gh pr:*)` so the hook runs for it. A `gh pr` command that does not merge SHALL still make no decision.
+`gate-self-merge` SHALL treat `gh pr <flags> merge` (for example `gh pr -R o/r merge 5` and `gh pr --repo=o/r merge 5`) as a `gh pr merge`, and the `gate-self-merge` entry in `claude/settings.example.json` SHALL carry no `if` filter (fix-136: a filter reads the raw text and cannot see through quoting or expansion). A `gh pr` command that does not merge SHALL still make no decision.
 
 #### Scenario: Flag before the subcommand
 - **WHEN** the command is `gh pr -R o/r merge 5 --squash` and PR 5 of `o/r` is REVIEWED and green
