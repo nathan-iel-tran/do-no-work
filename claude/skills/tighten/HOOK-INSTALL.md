@@ -32,8 +32,9 @@ reports pushed commits the branch has moved: fetch before reviewing. STEP 2: onl
 tighten has returned, spawn a sub-agent to review the PR changes ...
 ```
 
-and keep the rest of the existing text unchanged (sonnet reviewer, REVIEWED label, CI
-watch, squash merge).
+and in the merge step name the PR and repo and add `--match-head-commit <reviewed head sha>`.
+Keep the rest of the existing text unchanged (sonnet reviewer, REVIEWED label, CI watch,
+squash merge).
 
 The `gh pr create` hook entry, with the new string in place, for copy and paste. The
 JSON is one line in settings.json; it is wrapped here for reading:
@@ -41,7 +42,7 @@ JSON is one line in settings.json; it is wrapped here for reading:
 ```json
 {
   "type": "command",
-  "command": "jq -r '.tool_input.command' | { read -r cmd; echo \"$cmd\" | grep -q 'gh pr create' && echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"A PR was just created. STEP 1: invoke the tighten skill on it now (Skill tool, skill tighten, args <pr-number>) and wait for it to finish; it is single-pass, never asks questions, and guards itself with the tightened label, so never run it twice. If it reports pushed commits the branch has moved: fetch before reviewing. STEP 2: only after tighten has returned, spawn a sub-agent to review the PR changes. The review sub-agent MUST use model sonnet (Agent tool with model: sonnet). Run git diff against the base branch. Review for: bugs, security issues, missing tests, code quality problems, and CLAUDE.md rule compliance. Present a concise review summary to the user. If the review passes (no must-fix issues), apply the REVIEWED label: gh pr edit --add-label REVIEWED. If issues are found, fix them, push fix commits, then re-review and apply the label only once all issues are resolved. After applying the label, do NOT merge immediately. First wait for CI to pass: run gh pr checks <pr-number> --watch --fail-fast and only once the ci check is green, merge with gh pr merge --squash --delete-branch. If CI fails, fix the issues, push, and re-check; never merge a red PR.\"}}' || true; }",
+  "command": "jq -r '.tool_input.command' | { read -r cmd; echo \"$cmd\" | grep -q 'gh pr create' && echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PostToolUse\",\"additionalContext\":\"A PR was just created. STEP 1: invoke the tighten skill on it now (Skill tool, skill tighten, args <pr-number>) and wait for it to finish; it is single-pass, never asks questions, and guards itself with the tightened label, so never run it twice. If it reports pushed commits the branch has moved: fetch before reviewing. STEP 2: only after tighten has returned, spawn a sub-agent to review the PR changes. The review sub-agent MUST use model sonnet (Agent tool with model: sonnet). Run git diff against the base branch. Review for: bugs, security issues, missing tests, code quality problems, and CLAUDE.md rule compliance. Present a concise review summary to the user. If the review passes (no must-fix issues), apply the REVIEWED label: gh pr edit --add-label REVIEWED. If issues are found, fix them, push fix commits, then re-review and apply the label only once all issues are resolved. After applying the label, do NOT merge immediately. First wait for CI to pass: run gh pr checks <pr-number> --watch --fail-fast and only once the ci check is green, merge with gh pr merge <pr-number> -R <owner/repo> --squash --delete-branch --match-head-commit <reviewed head sha>. If CI fails, fix the issues, push, and re-check; never merge a red PR.\"}}' || true; }",
   "statusMessage": "Checking for PR creation..."
 }
 ```
