@@ -1677,10 +1677,11 @@ claims_init() {
   local f="$STATE/host-id" id
   mkdir -p "$CLAIMS" || { err "claims: cannot create $CLAIMS"; return 1; }
   if [ ! -f "$f" ]; then
-    id="$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" && printf '%s\n' "$id" >"$f.tmp.$$" && mv "$f.tmp.$$" "$f" || {
+    id="$(claim_rand)"
+    if ! { printf '%s\n' "$id" >"$f.tmp.$$" && mv "$f.tmp.$$" "$f"; }; then
       err "claims: cannot create the host id"
       return 1
-    }
+    fi
   fi
   HOST_ID="$(cat "$f")"
   case "$HOST_ID" in

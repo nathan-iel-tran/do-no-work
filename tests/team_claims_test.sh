@@ -134,7 +134,8 @@ advance 1900
 set_labels o/app 1 ready
 add_events o/app 1 alice
 use_dir "$HB"
-FAKE_CLAUDE_MODE=sleep tick
+export FAKE_CLAUDE_MODE=sleep
+tick
 check "takeover: second host starts after a stale claim" started
 check "takeover: second host holds the labels" has "$(labels_of o/app 1)" claimed:eng
 use_dir "$HA"

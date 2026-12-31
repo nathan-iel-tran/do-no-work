@@ -83,14 +83,14 @@ e2e_cfg '. + {cross_host_claims: true}'
 e2e_queue eng "ship README.md 'hello world' 'add hello' '$LESSON'"
 file_issue 1 'Add hello'
 ready 1
-claims_left() { jq -r '[.[] | select(.body | startswith("<!-- dnw-claim"))] | length' "$FAKE/gh/comments/$KEY.json"; }
+claims_left() { jq -r '[.[] | select(.body | startswith("<!-- dnw-claim:v1"))] | length' "$FAKE/gh/comments/$KEY.json"; }
 tick
 check "claims: one claim comment while the run is live" eq "$(claims_left)" 1
 check "claims: the issue is claimed:eng" eq "$(labels_of o/app 1)" claimed:eng
 wait_run $KEY
 tick
 check "claims: the run still ends as pr" eq "$(rec $KEY .status)" pr
-check "claims: the claim is deleted with the run" eq "$(claims_left)" 0
+check "claims: the claim is released with the run" eq "$(claims_left)" 0
 check "claims: no claim file left" test ! -e "$TEAM_STATE_DIR/claims/$KEY"
 check "claims: no unhandled gh call and no network" e2e_offline
 
