@@ -178,8 +178,8 @@ A `gh` wrapper and a git `pre-push` hook that check the action itself, after the
 
 - It receives the final argument list, so `sh -c`, `xargs`, `env`, `command`, a variable, a pipe into a shell and a gh shell alias all arrive as the same `gh pr merge`.
 - Anything that is not a merge is handed to the real `gh` with `exec`: same arguments, stdin, stdout, stderr, terminal, signals and exit code. The cost is one bash start per call: about 7 ms where it was measured (median of 25 runs; `tests/action_guard_gh_test.sh` prints the figure for the machine it runs on).
-- `gh pr merge` runs only when all of this holds, and is otherwise refused with exit 1 and the reason: exactly one pull request is named; `--match-head-commit` is given once and equals the live head; there is no `--admin` and no `--auto`, in any form, and no flag `gh pr merge` does not have; the PR has `REVIEWED`, has at least one check, and the latest run of every check name is `success`, `neutral` or `skipped`; and the dial is not `less`.
-- One red check is tolerated: a failed `claude-review / review` whose annotations only route the PR to `needs-human`, on a head with a successful `independent-review` status from a user. The rule is the one [`land`](skills.md#land) uses; a test fails if the two copies of it differ.
+- `gh pr merge` runs only when all of this holds, and is otherwise refused with exit 1 and the reason: exactly one pull request is named; `--match-head-commit` is given once and equals the live head; there is no `--admin` and no `--auto`, in any form, and no flag `gh pr merge` does not have; the PR has `REVIEWED`, has at least one check, and every check is `success`, `neutral` or `skipped` (per workflow and check name: a run still going, else the latest one); and the dial is not `less`.
+- One red check is tolerated: a failed `claude-review / review` whose annotations only route the PR to `needs-human`, on a head with a successful `independent-review` status from a user. The annotation rule is the one [`land`](skills.md#land) uses, and a test fails if the two copies differ. Unlike `land`, the wrapper cannot see a verdict file, so run `review-pass` before the merge `land` prints.
 - `gh api` calls that merge, queue or auto-merge are refused with the `gh pr merge` command to use: the REST routes `pulls/<n>/merge` (with a method, field or input flag) and `merges`, and the GraphQL mutations `mergePullRequest`, `enqueuePullRequest` and `enablePullRequestAutoMerge`, whether the query is an argument, a file or stdin.
 - A gh alias that expands to any of those is refused. A gh shell alias (`!...`) passes, because the `gh` it starts comes back through the wrapper.
 - It does not check who applied `REVIEWED`; `gate-self-merge` does.
@@ -190,12 +190,12 @@ A `gh` wrapper and a git `pre-push` hook that check the action itself, after the
 - git gives the hook the refs it is about to update and the URL it is pushing to, so a refspec, an upstream setting or a configured push target cannot hide the destination.
 - Refuses an update or delete of `refs/heads/main` or `refs/heads/master` on any remote, and every push when the dial is `less`. Other branches pass, force pushes included.
 - `~/.claude/hooks/direct-main-repos` lists remote URLs, one per line, that may take a fast-forward of `main` directly (a notes repo, say). The URL is compared without its scheme, user and trailing `.git`; a delete or a rewrite is refused there too. The file is yours and is not installed.
-- The hook a repo already had is moved to `pre-push.dnw-chained` and still runs after the guard, with the same arguments and input. `pre-commit install` later moves the shim to `pre-push.legacy` and keeps running it. A repo that keeps its hooks in a tracked directory is skipped with a message.
+- The hook a repo already had is moved to `pre-push.dnw-chained` and still runs after the guard, with the same arguments and input. `pre-commit install` later moves the shim to `pre-push.legacy` and keeps running it; a `pre-push` that pre-commit wrote stays where it is and the shim goes in as its `pre-push.legacy`. A repo whose hooks come from `core.hooksPath` (a directory in the work tree, or a global one) is skipped with a message and is not covered.
 
 **Limits**
 
 - Both parts trust their environment: they run only where the session's own lookup of `gh` and git's own hook run lead to them, and only while the process can tell it is in a session. An agent that sets out to go around either one is not stopped here; the text guards catch the plain spellings of that.
-- The hook covers enrolled repos only (run `--guard-repos` again after cloning), and a program that calls the GitHub API without `gh` is not seen.
+- The hook covers enrolled repos only (run `--guard-repos` again after cloning), and the wrapper checks merges only: any other write to a branch through the GitHub API, with `gh api` or without `gh`, is not checked.
 - Only a GitHub ruleset or branch protection on the default branch closes these, because the server enforces it.
 
 Tests: `tests/action_guard_gh_test.sh`, `tests/action_guard_push_test.sh`, `tests/action_guard_install_test.sh`.

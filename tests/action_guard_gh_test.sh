@@ -169,6 +169,12 @@ view "$REV" "[$(run_ok test SUCCESS 1),{\"name\":\"rerun\",\"status\":\"QUEUED\"
 refused "a queued check with an old conclusion" "rerun (pending)" gh pr merge 5 $PIN
 view "$REV" "[$(run_ok test SUCCESS 1),{\"context\":\"ci/status\",\"state\":\"FAILURE\",\"startedAt\":\"2026-01-01T00:00:00Z\"}]"
 refused "a failed status context" "ci/status" gh pr merge 5 $PIN
+view "$REV" "[{\"name\":\"test\",\"workflowName\":\"release\",\"status\":\"COMPLETED\",\"conclusion\":\"FAILURE\",\"startedAt\":\"2026-01-01T00:00:00Z\"},{\"name\":\"test\",\"workflowName\":\"ci\",\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\",\"startedAt\":\"2026-01-02T00:00:00Z\"}]"
+refused "a red check is not hidden by a green one of the same name in another workflow" "test (failure)" gh pr merge 5 $PIN
+view "$REV" "[$(run_ok test SUCCESS 1),{\"name\":\"test\",\"status\":\"QUEUED\",\"conclusion\":null,\"startedAt\":null}]"
+refused "a requeued run with no start time is not hidden by its older green run" "test (pending)" gh pr merge 5 $PIN
+view "$REV" "$GREEN"
+refused "--disable-auto=false is a merge" "exactly once" gh pr merge 5 --squash --disable-auto=false
 view "$REV" "$GREEN" not-a-sha
 refused "no usable head" "head" gh pr merge 5 --match-head-commit not-a-sha
 view "$REV" "$GREEN"

@@ -19,9 +19,11 @@ Anything that is not a merge, and an allowed merge, ends in `exec` of the real `
 The first `gh` on `PATH` that does not carry the wrapper's marker line. The wrapper itself carries it, so it skips itself, and two installed copies skip each other instead of looping.
 
 ### Checks and the `claude-review` routing red
-The wrapper reads the same `statusCheckRollup` as `gate-self-merge` and `land.sh` and takes the latest run per check name; green is `success`, `neutral` or `skipped`. It counts every reported check, which is stricter than "required".
+The wrapper reads the same `statusCheckRollup` as `gate-self-merge` and `land.sh` and takes one run per workflow and check name: a run that has not completed if there is one, otherwise the latest. Green is `success`, `neutral` or `skipped`. A check of the same name in another workflow never stands in for a red one. It counts every reported check, which is stricter than "required", and stricter than `land.sh`, which also forgives a cancelled run that a newer run of its workflow replaced.
 
-`land.sh` treats a failed `claude-review / review` as routing, not failure, when its failure annotations are only the `needs-human` routing message and an independent review covers the head. `land.sh` cannot be sourced (it dispatches on its arguments at load) and has no subcommand for this, so reuse without editing it was not possible. The wrapper carries the same `ROUTING_CODES` and annotation filter, and `tests/action_guard_gh_test.sh` fails when either differs from `land.sh`. Follow-up: give `land.sh` a subcommand both can call.
+`land.sh` treats a failed `claude-review / review` as routing, not failure, when its failure annotations are only the `needs-human` routing message and an independent review covers the head. `land.sh` cannot be sourced (it dispatches on its arguments at load) and has no subcommand for this, so reuse without editing it was not possible. The wrapper carries the same `ROUTING_CODES` and annotation filter, and `tests/action_guard_gh_test.sh` fails when either differs from `land.sh`.
+
+One difference remains. `land.sh` accepts two proofs that a review covers the head: an `independent-review` status, or a verdict file given with `--verdict`. The wrapper cannot see a verdict file, so it accepts only the status. Where `land.sh` printed `READY` on a verdict file alone, the merge is refused until `review-pass` has recorded the status. Follow-up: give `land.sh` a subcommand both can call, and have it record the status in that path.
 
 ### The hook is per repository, with a shim
 git 2.53 has no additive global hook. Config-defined hooks (`hook.<name>.command`) are documented on git's main branch and absent from the 2.53 manual. The alternatives:
@@ -32,7 +34,7 @@ git 2.53 has no additive global hook. Config-defined hooks (`hook.<name>.command
 | Config-defined hooks | every repository | needs a git newer than 2.53 on every machine; an older git ignores the key silently |
 | A shim in each repository's hooks directory (chosen) | enrolled repositories | a new clone is unguarded until `install.sh --guard-repos` runs again |
 
-The shim is a few lines and holds no logic: it runs `~/.local/share/do-no-work/guard/pre-push` when present and otherwise the chained hook. An existing `pre-push` is moved to `pre-push.dnw-chained` and run after the guard with the same arguments and stdin; when `pre-commit` later installs its own `pre-push` it moves the shim to `pre-push.legacy` and runs it first, and the shim still finds the chained hook beside it. A repository whose hooks path is inside its work tree (a tracked hooks directory) is skipped with a message. Worktrees share the common hooks directory, so enrolling a repository covers them.
+The shim is a few lines and holds no logic: it runs `~/.local/share/do-no-work/guard/pre-push` when present and otherwise the chained hook. An existing `pre-push` is moved to `pre-push.dnw-chained` and run after the guard with the same arguments and stdin; when `pre-commit` later installs its own `pre-push` it moves the shim to `pre-push.legacy` and runs it first, and the shim still finds the chained hook beside it. A `pre-push` that `pre-commit` generated is never chained, because a later `pre-commit install` would make it run itself: it stays, and the shim takes the `pre-push.legacy` place that hook already runs (a hook found there is chained). A repository whose hooks path is outside its own git directory (`core.hooksPath`: a tracked directory, or a global one shared by every repository) is skipped with a message, so a global hook is neither replaced nor chained and those repositories are not covered. Worktrees share the common hooks directory, so enrolling a repository covers them.
 
 Move to config-defined hooks once every machine has a git that supports them.
 
@@ -47,7 +49,8 @@ Claude Code sets `CLAUDECODE=1` in the shells it starts (verified in a session: 
 Stated plainly, without a recipe:
 
 - Both parts trust their environment. They run only where the session's own lookup of `gh` and git's own hook run lead to them, and only while the process can tell it is in a session. An agent that sets out to go around the wrapper or to have git skip its hooks is not stopped by this change. The text guards catch the literal forms of that; nothing that runs on the same machine as the agent catches all of them.
-- The hook exists only in enrolled repositories and only when git uses that hooks directory.
+- The hook exists only in enrolled repositories and only when git uses that hooks directory; a repository under `core.hooksPath` cannot be enrolled.
+- The wrapper checks merges. Any other write to a branch through the GitHub API, with `gh api` or without, is not checked, and the hook never sees it.
 - A gh extension or any other program that talks to the GitHub API itself never passes through the wrapper.
 - The wrapper checks that `REVIEWED` is present, not who applied it.
 - Only a GitHub ruleset or branch protection on the default branch closes these, because it is enforced on the server.

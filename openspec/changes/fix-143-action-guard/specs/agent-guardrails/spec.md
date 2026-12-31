@@ -49,7 +49,7 @@ The wrapper SHALL read `gh alias list` when the command word is not a core gh co
 - **THEN** it exits 1 and the message names `gh pr merge`
 
 ### Requirement: Merge conditions
-The wrapper SHALL run `gh pr merge` only when exactly one pull request is named, `--match-head-commit` appears once and equals the head `gh pr view` reports, the pull request carries `REVIEWED` in any letter case, and it reports at least one check with the latest run of each name completed with `success`, `neutral` or `skipped`. Otherwise it SHALL exit 1 with `gh guard: refused:` and the reason.
+The wrapper SHALL run `gh pr merge` only when exactly one pull request is named, `--match-head-commit` appears once and equals the head `gh pr view` reports, the pull request carries `REVIEWED` in any letter case, and it reports at least one check, each green. Per workflow and check name the run that counts is one not yet completed, else the latest; green is completed with `success`, `neutral` or `skipped`. Otherwise it SHALL exit 1 with `gh guard: refused:` and the reason.
 
 #### Scenario: Reviewed, green and pinned
 - **WHEN** the command is `gh pr merge 5 -R o/r --squash --match-head-commit <head>` and PR 5 has that head, `REVIEWED` and one successful check
@@ -59,6 +59,10 @@ The wrapper SHALL run `gh pr merge` only when exactly one pull request is named,
 - **WHEN** the merge has no pull request, two pull requests, no `--match-head-commit`, two of them, one that is not the live head, a PR without `REVIEWED`, or a failed, pending or missing check
 - **THEN** each exits 1 naming the reason and the real `gh pr merge` is never called
 
+#### Scenario: Same check name in two workflows
+- **WHEN** `test` failed in workflow `release` and a later `test` succeeded in workflow `ci`
+- **THEN** the merge is refused naming `test`
+
 ### Requirement: Merge flags
 The wrapper SHALL parse the `gh pr merge` arguments under gh's flag forms (`--flag value`, `--flag=value`, clustered short flags, `--`) and SHALL exit 1 with `gh guard: refused:` on `--admin` or `--auto` in any form and on any flag outside the `gh pr merge` set.
 
@@ -67,7 +71,7 @@ The wrapper SHALL parse the `gh pr merge` arguments under gh's flag forms (`--fl
 - **THEN** each exits 1 naming the flag and the real `gh pr merge` is never called
 
 ### Requirement: Merge guard dial and unreadable state
-Every merge SHALL be refused with exit 1 when `~/.claude/autonomy-level` holds `less` or exists and cannot be read, and a `gh pr merge` SHALL be refused when `jq` is missing or `gh pr view` cannot be read. A `gh pr merge` whose last help flag is a bare `--help` or `-h`, or that carries `--disable-auto`, merges nothing and SHALL pass through.
+Every merge SHALL be refused with exit 1 when `~/.claude/autonomy-level` holds `less` or exists and cannot be read, and a `gh pr merge` SHALL be refused when `jq` is missing or `gh pr view` cannot be read. A `gh pr merge` whose last help flag is a bare `--help` or `-h`, or whose last `--disable-auto` is bare, merges nothing and SHALL pass through; with a value (`--disable-auto=false`) it is checked as a merge.
 
 #### Scenario: Dial is less
 - **WHEN** `~/.claude/autonomy-level` holds `less` and the merge is reviewed, green and pinned
@@ -76,6 +80,10 @@ Every merge SHALL be refused with exit 1 when `~/.claude/autonomy-level` holds `
 #### Scenario: Help
 - **WHEN** the command is `gh pr merge --help`
 - **THEN** the real `gh` receives it
+
+#### Scenario: Disable-auto switched off
+- **WHEN** the command is `gh pr merge 5 --squash --disable-auto=false`
+- **THEN** it exits 1 for the missing `--match-head-commit`
 
 ### Requirement: Routing-only review red
 One non-green check SHALL be tolerated: a failed `claude-review / review` that is the only non-green check, whose details link ends in a job id, whose failure annotations are only the `needs-human` routing message with `land.sh`'s routing codes (plus the runner's exit-code line), on a head with a successful `independent-review` status created by a user. The codes and the annotation filter SHALL be the same text as in `claude/skills/land/land.sh`. Unreadable annotations or statuses SHALL refuse.

@@ -1428,7 +1428,7 @@ Installer for macOS, Linux and WSL.
 | `--copy` | Copy instead of symlink |
 | `--no-deps` | Skip packages and `dnw-drive setup` |
 | `--seed-overlay`, `--seed-overlay-from DIR`, `--record-overlay` | See [Personal overlay](install.md#personal-overlay) |
-| `--guard-repos DIR` | Put the `pre-push` guard shim in `DIR`'s git hooks, or in each repo directly under `DIR`, then exit. An existing `pre-push` is kept as `pre-push.dnw-chained` and still runs. Exit 1 when a repo was skipped (hooks in a tracked directory, or the chained name is taken), 2 when `DIR` holds no repo |
+| `--guard-repos DIR` | Put the `pre-push` guard shim in `DIR`'s git hooks, or in each repo directly under `DIR`, then exit. An existing `pre-push` is kept as `pre-push.dnw-chained` and still runs. Exit 1 when a repo was skipped (hooks under `core.hooksPath`, or the chained name is taken), 2 when `DIR` holds no repo |
 | `--unguard-repos DIR` | Remove that shim and put the chained hook back, then exit |
 | `--remove-action-guard` | Remove the `gh` wrapper, the `pre-push` guard and the `PATH` line, and create `~/.config/do-no-work/no-action-guard` so later installs skip them, then exit |
 | `GIT_NAME`, `GIT_EMAIL` | Needed for non-interactive installs |

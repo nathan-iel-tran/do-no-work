@@ -159,7 +159,7 @@ merge_flags() {
           admin) refuse "--admin is never allowed" ;;
           auto) refuse "--auto merges later, on a head nobody pinned; merge when the checks are green" ;;
           help) HELP=$((1 - has)) ;;
-          disable-auto) DISABLE=1 ;;
+          disable-auto) DISABLE=$((1 - has)) ;;
           delete-branch | merge | rebase | squash) ;;
           author-email | body | body-file | subject) flag_value "--$name" ;;
           repo) flag_value --repo; REPO=$val ;;
@@ -213,9 +213,9 @@ check_merge() {
     refuse "cannot read pull request ${POS[0]}: $view"
   verdict=$(printf '%s' "$view" | jq -r --arg pin "$PIN" '
     (.headRefOid // "") as $head
-    | ([.statusCheckRollup[]? | {n: (.name // .context // ""), t: (.startedAt // .createdAt // ""), u: (.detailsUrl // ""),
+    | ([.statusCheckRollup[]? | {n: (.name // .context // ""), w: (.workflowName // ""), t: (.startedAt // .createdAt // ""), u: (.detailsUrl // ""),
         s: ((.status // "COMPLETED") | ascii_upcase), c: ((.conclusion // .state // "") | ascii_upcase)}]
-      | group_by(.n) | map(max_by(.t))) as $latest
+      | group_by([.w, .n]) | map(map(select(.s != "COMPLETED"))[0] // max_by(.t))) as $latest
     | [$latest[] | select(.s != "COMPLETED" or (.c | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not))] as $bad
     | if $head | test("^[0-9a-f]{40}$") | not then "the pull request has no usable head sha"
       elif $pin != $head then "--match-head-commit \($pin) is not the live head \($head)"
