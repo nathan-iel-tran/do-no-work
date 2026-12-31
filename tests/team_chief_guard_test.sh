@@ -98,13 +98,20 @@ judge() {
   if has "$(reason_of "$out")" "failed unexpectedly"; then has "$pin" "failed unexpectedly"; return; fi
   [ -z "$pin" ] || pinned "$(reason_of "$out")" "$pin"
 }
+HB="$(command -v bash)"
 hook() {
   local input="$1" hk="$2"
   shift 2
-  RC=0
-  OUT="$(printf '%s' "$input" | env "$@" bash "$hk" 2>"$TMP/err")" || RC=$?
+  RC=0 OUT=""
+  if [ -z "$input" ]; then
+    RC=97
+    fail=$((fail + 1))
+    echo "FAIL hook: the input was empty, so the guard never saw it"
+    return 0
+  fi
+  OUT="$(printf '%s' "$input" | env "$@" "$HB" "$hk" 2>"$TMP/err")" || RC=$?
 }
-silent() { [ "$RC" -eq 0 ] && [ -z "$OUT" ]; }
+silent() { [ "$RC" -eq 0 ] && [ -z "$OUT" ] && [ ! -s "$TMP/err" ]; }
 denies() { judge deny "$RC" "$OUT" "$1"; }
 
 G_NAME="" G_OK=0 G_BAD=0
@@ -218,15 +225,16 @@ while IFS= read -r span; do
       check "card placeholder is mapped in this test: $cmd" false
       continue
     fi
-    want=allow
+    want=allow pin=""
     case "$cmd" in
-      "gh api" | "gh label") want=deny ;;
+      "gh api") want=deny pin="gh api takes one" ;;
+      "gh label") want=deny pin="is not allowed: the chief may run gh" ;;
       "gh issue create" | "gh issue comment" | "gh issue edit" | "gh issue view" | "gh issue list" | "gh pr view" | "gh pr list" | "gh search issues" | "gh search code") cmd="$cmd -R o/app" ;;
       "team-knowledge search") cmd="$cmd widget" ;;
     esac
     CARD_SEEN="$CARD_SEEN|$(card_key "$cmd")|"
     CARD_N=$((CARD_N + 1))
-    queue "$(jb "$cmd")" "$want" "card" "" "$cmd"
+    queue "$(jb "$cmd")" "$want" "card" "$pin" "$cmd"
   done < <(card_variants "$span")
 done < <(grep -o '`[^`]*`' "$CARD")
 flush
@@ -262,6 +270,13 @@ gh issue create -R o/app --title a~b
 gh issue create -R o/app --title x~
 gh issue create -R o/app --title =~
 gh issue create -R o/app --title x --body-file ~/notes/inbox/c.md
+gh issue create -R o/app --title ''~root ~~ gh issue create -R o/app --title ~ -F @S@/b.md
+EOF
+qb allow "" "allowed: every other flag in the gh tables" <<'EOF'
+gh issue create -R o/app --title x --body text ~~ gh issue list -R o/app -s open -L 5 -a x -A y -m v1 -l ready --state open --limit 5 --assignee x --author y --milestone v1
+gh pr list -R o/app --base main --head x --draft ~~ gh pr list -R o/app -B main -H x -d ~~ gh issue view -cR o/app 12 ~~ gh pr list -dR o/app
+gh search issues -R o/app --assignee x --author y --closed 2020-01-01 --created 2020-01-01 --updated 2020-01-01 --include-prs --language go --match title --milestone v1 --order desc --sort created w
+gh search code -R o/app --extension go --filename x --limit 5 --match file w
 EOF
 qb allow "" "allowed: -R spellings" <<'EOF'
 gh issue create -R o/app --title x --body-file @S@/b.md
@@ -318,11 +333,21 @@ git diff ~~ git diff origin/main...HEAD --stat --name-only ~~ git diff --no-ext-
 git diff --check ~~ git rev-parse HEAD ~~ git rev-parse --show-toplevel ~~ git ls-files
 git ls-tree -r HEAD ~~ git describe --tags --always ~~ git shortlog -sn ~~ git log --
 EOF
+qb allow "" "allowed: every git flag in the table" <<'EOF'
+git log --oneline --stat --stat=80 --name-only --name-status --numstat --shortstat --patch --follow
+git diff --check --cached --staged --graph --decorate --reverse --merges --no-merges --first-parent
+git log --abbrev-commit --pretty --pretty=short --format=%h --grep=x --since=1.day --until=2.days --author=x
+git log --date=short --max-count=5 --all --no-ext-diff --no-textconv --output-indicator-new=+ --output-indicator-old=-
+git status --porcelain --porcelain=v1 --branch --short ~~ git status --short=x ~~ git ls-files --others --modified --exclude-standard
+git rev-parse --show-toplevel ~~ git rev-parse --abbrev-ref HEAD ~~ git rev-parse --is-inside-work-tree ~~ git rev-parse --verify HEAD
+git describe --tags --always ~~ git log -p -r -o -s -n -sn -ns -5 -n5
+EOF
 qb allow "" "allowed: team commands" <<'EOF'
 team-status --coverage --all --json
 team-status --json --json
 team-knowledge --help
 team-knowledge -h
+team-knowledge status
 team-knowledge search widget
 team-knowledge search 'widget runbook' 3
 team-knowledge search "widget runbook" 50
@@ -378,6 +403,7 @@ gh issue view "$"
 gh issue view "a$"
 gh issue view "'$x'"
 gh issue view "a"'b'"$x"
+gh issue view -R o/app 12 --json "title$x" ~~ gh issue view -R o/app 12 --json "title`x" ~~ gh issue view -R o/app 12 --json "title\\x"
 EOF
 qb deny "control characters" "deny: newline, CR, tab and other control characters" <<'EOF'
 \ngh issue list ~~ gh issue list\ntouch x ~~ gh issue list \ntouch x ~~ gh issue view 12\n\n touch x
@@ -435,8 +461,9 @@ done >"$TMP/gen"
 ip deny "deny: the last gh api method wins and the first never hides it" "read-only" <"$TMP/gen"
 before="$fail"
 ip allow "self-check" "" <<<'rm -rf x' >/dev/null
-check "ip counts a case that does not behave as wanted" test "$fail" -eq "$((before + 1))"
+counted=$((fail - before))
 fail="$before"
+check "ip counts a case that does not behave as wanted" test "$counted" -eq 1
 qb deny "gh api" "deny: gh api writes, fields, headers and other endpoints" <<'EOF'
 gh api --method GET --method POST repos/o/app/issues ~~ gh api --method POST --method GET repos/o/app/issues ~~ gh api -X GET -X POST repos/o/app/issues ~~ gh api -X POST -X GET repos/o/app/issues
 gh api -X GET --method=DELETE repos/o/app/issues ~~ gh api --method=GET -X DELETE repos/o/app/issues ~~ gh api repos/o/app/issues -X GET -X PATCH ~~ gh api -XPOST repos/o/app/issues
@@ -453,6 +480,17 @@ gh api -- repos/o/app/issues ~~ gh api --paginate ~~ gh api -v repos/o/app/issue
 gh api 'repos/o/app/issues?a=1?b=2' ~~ gh api 'repos/o/app/issues?a={b}' ~~ gh api repos/o/app/issues --template '{{.x}}' ~~ gh api repos/o/app/issues -t x
 gh api repos/o/app/issues --cache 1h ~~ gh api repos/o/app/issues --cache ~~ gh api repos/o/app/issues -t ~~ gh api repos/o/app/issues --template
 gh api repos/o/app/issues --verbose -i --include --silent ~~ gh api repos/someone/else/contents/a.md ~~ gh api repos/o/secrets/contents/a.md ~~ gh api repos/o/engine/contents/a.md
+EOF
+qb deny "gh api takes one" "deny: gh api endpoint characters and segments" <<'EOF'
+gh api repos/o/app/contents/a%2Fb ~~ gh api repos/o/app/%2e%2e/x ~~ gh api repos/o/app/issues:x ~~ gh api repos/:owner/:repo/issues
+gh api 'repos/o/app/issues#x' ~~ gh api 'repos/o/app/issues?a=b#c' ~~ gh api 'repos/o/app/issues?a=b%20c' ~~ gh api 'repos/o/app/issues?a=b c'
+gh api 'repos/{owner}/{repo}/issues' ~~ gh api 'repos/o/app/a{b' ~~ gh api 'repos/o/app/a}b' ~~ gh api 'repos/o/app/issues?a={b' ~~ gh api 'repos/o/app/issues?a=b}'
+gh api repos/o/app/./issues ~~ gh api repos/o/app/contents/. ~~ gh api repos/./app/issues ~~ gh api repos/o/./issues
+gh api repos/o/app//issues ~~ gh api repos//app/issues ~~ gh api repos/o/app/issues/ ~~ gh api repos/o/app/ ~~ gh api 'repos/o/app/issues?a=b?c'
+EOF
+qb deny "takes no URL" "deny: a URL in an issue comment or edit" <<'EOF'
+gh issue comment -R o/app 12 --body 'see https://github.com/o/app/pull/3' ~~ gh issue comment -R o/app 12 --body GITHUB.COM/o/engine
+gh issue edit -R o/app 12 --title 'see https://github.com/o/app' ~~ gh issue edit -R o/app 12 --body 'x://y' ~~ gh issue edit -R o/app 12 --body github.com/x/y
 EOF
 qb deny "is a switch" "deny: a gh api switch given a value" <<'EOF'
 gh api --paginate=true repos/o/app/issues
@@ -507,6 +545,9 @@ search code widget" "-R o/app/
 -R o
 -R app
 -R 12
+-R o/.
+-R o/..
+-R 'o/a;b'
 -R ~/x"
 matrix deny "deny: a write with no -R" "needs -R" "gh @V@@@" "$SCOPED" ""
 matrix deny "deny: -R with no value" "needs a value" "gh @V@ @@" "$SCOPED" "-R
@@ -561,7 +602,7 @@ gh issue edit -R o/app '' --title x
 EOF
 qb deny "OR or parentheses" "deny: a parenthesis in a list or search word, and OR in a search" <<'EOF'
 gh issue list -R o/app -l 'a(b)c' ~~ gh pr list -R o/app --label "(x)"
-gh search issues -R o/app '(x)' ~~ gh search code -R o/app 'f(x)'
+gh search issues -R o/app '(x)' ~~ gh search code -R o/app 'f(x)' ~~ gh search issues -R o/app 'a(b' ~~ gh search issues -R o/app 'a)b'
 gh search issues -R o/app a OR b ~~ gh search code -R o/app 'OR x' ~~ gh search issues -R o/app 'x OR y' ~~ gh search code -R o/app 'x OR'
 EOF
 qb deny "qualifier" "deny: a repo:, org: or user: qualifier in a search" <<'EOF'
@@ -720,6 +761,7 @@ git log -- ../x
 git ls-files ..
 git diff a/../../b
 git log -- -x
+git diff a/..
 EOF
 qb deny "environment" "deny: a jq program that reads the environment" <<'EOF'
 gh issue view -R o/app 12 --json title --jq env
@@ -735,6 +777,13 @@ git fetch ~~ git push ~~ git pull ~~ git clean -f
 git log --output=x ~~ git log --output x ~~ git diff --out=x ~~ git log --o
 git diff --te ~~ git diff --ext ~~ git show --ext-diff=x ~~ git log --textconv
 git show --open-files-in-pager=x ~~ git diff --open=x ~~ git log --oneline --output=x ~~ git log -- --output=x
+git log - ~~ git log --format= ~~ git log --grep= ~~ git log --oneline=x ~~ git diff --check=x
+EOF
+qb deny "takes no '--'" "deny: -- after a gh verb" <<'EOF'
+gh issue list -R o/app -- x ~~ gh search code -R o/app -- widget
+EOF
+qb deny "is a switch" "deny: a short gh switch given a value" <<'EOF'
+gh issue view -R o/app 12 -c=1 ~~ gh pr list -R o/app -d=1
 EOF
 qb deny " takes " "deny: team-* arguments the card does not list" <<'EOF'
 team-status --bogus
@@ -757,6 +806,7 @@ team-security o/app/x
 team-security --detach o
 team-security -d
 team-security x/y z
+team-mechanic repair --detach\x20
 team-mechanic repair --detach --recent --recent
 team-mechanic repair --detach --recent x
 team-mechanic repair --detach -x
@@ -792,6 +842,7 @@ WRITE_OK="@N@/new.md
 @N@/okfile
 @N@/chain-in1
 @N@/okdir/new.md
+@N@//sub/./new.md
 @H@/linked-notes/new.md
 @H@/real-notes/new.md
 @H@/.claude-notes/new.md
@@ -821,13 +872,20 @@ qr deny "deny: a path in the wrong place or of the wrong type" "team: knowledge:
 {"tool_name":"Write","agent_type":"chief","tool_input":{"path":"@N@/ok.md"}}
 {"tool_name":"Write","agent_type":"chief","tool_input":{"filePath":"@N@/ok.md"}}
 {"tool_name":"Write","agent_type":"chief","tool_input":{}}
+{"tool_name":"MultiEdit","agent_type":"chief","tool_input":{"edits":[{"file_path":"/etc/passwd"}]}}
+{"tool_name":null,"agent_type":"chief","tool_input":{"file_path":"@N@/ok.md"}}
+{"agent_type":"chief","tool_input":{"file_path":"@N@/ok.md"}}
+EOF
+qr deny "deny: a tool_input that is not an object" "no readable path" <<'EOF'
 {"tool_name":"Write","agent_type":"chief","tool_input":"@N@/ok.md"}
 {"tool_name":"Write","agent_type":"chief","tool_input":["@N@/ok.md"]}
 {"tool_name":"Write","agent_type":"chief","tool_input":null}
 {"tool_name":"Write","agent_type":"chief"}
-{"tool_name":"MultiEdit","agent_type":"chief","tool_input":{"edits":[{"file_path":"/etc/passwd"}]}}
-{"tool_name":null,"agent_type":"chief","tool_input":{"file_path":"@N@/ok.md"}}
-{"agent_type":"chief","tool_input":{"file_path":"@N@/ok.md"}}
+EOF
+qw deny "deny: a relative path" Write file_path "not absolute" <<<"notes/inbox/x.md"
+qw deny "deny: . and empty path components do not move the base" Write file_path "team: knowledge:" <<'EOF'
+@N@/./../x.md
+@N@//../x.md
 EOF
 section "fail closed and role gating"
 CRASH="$TMP/crash"
@@ -841,8 +899,7 @@ write_cfg '{'
 hook "$(jb 'gh issue list -R o/app')" "$GUARD"
 check "a config that does not load makes the guard deny" has "$(reason_of "$OUT")" "the team config does not load"
 good_cfg
-RC=0
-OUT="$(printf '%s' "$(jb 'gh issue list')" | env PATH=/nonexistent DNW_TEAM_ROLE=chief "$(command -v bash)" "$GUARD" 2>/dev/null)" || RC=$?
+hook "$(jb 'gh issue list')" "$GUARD" PATH=/nonexistent DNW_TEAM_ROLE=chief
 check "an empty PATH (no jq, no cat) is denied for the chief role" denies "guard failed"
 for junk in '[]|no tool_name' 'null|no tool_name' '"x"|no tool_name' '{"tool_name":"Bash"}|no command' '{"tool_name":"Bash","tool_input":{"command":3}}|command list' '{"tool_name":"Bash","tool_input":null}|no command'; do
   hook "${junk%|*}" "$GUARD" DNW_TEAM_ROLE=chief
@@ -859,15 +916,42 @@ check "judge refuses a denial without the pinned reason" eq "$(judge deny 0 "$OU
 check "judge refuses a guard crash nobody expected" eq "$(judge deny 0 "$(jq -nc '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:"x: the guard failed unexpectedly, so the edit is blocked"}}')" "" && echo yes || echo no)" no
 before="$fail"
 queue "" allow "self-check" "" "an empty input" >/dev/null
-check "queue counts an empty input as a failure" test "$fail" -eq "$((before + 1))"
+counted=$((fail - before))
 fail="$before"
+check "queue counts an empty input as a failure" test "$counted" -eq 1
 qb allow "" "self-check" </dev/null >/dev/null
-check "a group that queued no case is a failure" test "$fail" -eq "$((before + 1))"
+counted=$((fail - before))
 fail="$before"
-hook "$(jb 'touch /tmp/x' eng)" "$GUARD"
-check "another agent is not guarded" silent
-hook '{"tool_name":"Read","agent_type":"chief","tool_input":{"file_path":"/etc/passwd"}}' "$GUARD"
+check "a group that queued no case is a failure" test "$counted" -eq 1
+hook "" "$GUARD" DNW_TEAM_ROLE=chief >/dev/null
+counted=$((fail - before))
+fail="$before"
+check "hook counts an empty input as a failure" test "$counted" -eq 1
+check "hook leaves a failing status after an empty input" test "$RC" -ne 0
+UTF8=""
+for loc in C.UTF-8 en_US.UTF-8 C.utf8 en_US.utf8; do
+  if [ -z "$UTF8" ] && locale -a 2>/dev/null | grep -qx "$loc"; then UTF8="$loc"; fi
+done
+check "a UTF-8 locale is installed for the multibyte cases" test -n "$UTF8"
+JP="$(printf '\xe6\x97\xa5%.0s' $(seq 1 683))"
+hook "$(jb "gh issue create -R o/app --title x --body '$JP'")" "$GUARD" LC_ALL="$UTF8" DNW_TEAM_ROLE=chief
+check "the byte cap counts bytes, not characters, under a UTF-8 locale" denies "longer than 2048 bytes"
+hook "$(jb "gh issue create -R o/app --title 'a$(printf '\xc2\x85')b'")" "$GUARD" LC_ALL="$UTF8" DNW_TEAM_ROLE=chief
+check "a multibyte control character is denied under a UTF-8 locale" denies "control characters"
+OTHER="$(jb 'touch /tmp/x' eng)"
+hook "$OTHER" "$GUARD"
+check "another agent is not guarded" eq "$(jq -r '.agent_type + .tool_name' <<<"$OTHER")|$RC|$OUT|$(cat "$TMP/err")" "engBash|0||"
+hook '{"tool_name":"Read","agent_type":"chief","tool_input":{"file_path":"/etc/passwd"}}' "$GUARD" DNW_TEAM_ROLE=chief
 check "a tool the guard does not list passes for the chief" silent
+MB="$(printf '\xe6\x97\xa5')"
+for ((i = 0; i < 19; i++)); do MB="$MB$MB"; done
+hook "$(printf '{"tool_name":"Write","agent_type":"chief","tool_input":{"file_path":"%s"}}' "$MB")" "$GUARD" LC_ALL="$UTF8" DNW_TEAM_ROLE=chief
+check "the input cap counts bytes, not characters, under a UTF-8 locale" denies "larger than"
+RC=0
+OUT="$(DNW_TEAM_ROLE=chief "$HB" "$GUARD" <"$TMP" 2>/dev/null)" || RC=$?
+check "an unreadable stdin makes the guard deny" denies "cannot read the hook input"
+check "a Bash denial is written to the guard log" grep -q '"rule":"bash-denied"' "$TMP/guard.jsonl"
+check "a write-scope denial is written to the guard log" grep -q '"rule":"outside-scope"' "$TMP/guard.jsonl"
 
 echo
 echo "$pass passed, $fail failed in $(($(date +%s) - START)) s"
