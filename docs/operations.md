@@ -257,7 +257,7 @@ DNW_HOST_SLOTS=3 ./tests/run-all.sh # suites running at once across every run-al
 
 **What CI runs**
 
-- the tests, in three or four parts on Ubuntu and one or two on macOS, on GitHub-hosted Ubuntu and on macOS (the owner's Mac Mini runner for pushes, merge queue groups and same-repo PRs by a user, hosted `macos-latest` for fork and bot PRs), plus the skill test suites and gitleaks; on a pull request and in a merge group the macOS leg runs only the suites the change touches ([touched suites](#touched-suites-on-a-pull-request)); a push to `main` runs the full macOS set, and skips the tests only when its merge group already passed the full set on the same commit ([merge queue](#merge-queue))
+- the tests, in three or four parts on Ubuntu and one or two on macOS, on GitHub-hosted Ubuntu and on macOS (the owner's Mac Mini runner for pushes, merge queue groups and same-repo PRs by a user, hosted `macos-latest` for fork and bot PRs), plus the skill test suites and gitleaks; on a pull request and in a merge group the macOS leg runs only the suites the change touches ([touched suites](#touched-suites-on-a-pull-request-and-in-a-merge-group)); a push to `main` runs the full macOS set, and skips the tests only when its merge group already passed the full set on the same commit ([merge queue](#merge-queue))
 - `scripts/public-safety-check.sh`, also a pre-commit hook
 - a `windows` job: `install.ps1 -NoDeps` on `windows-latest` into a throwaway home, checking the hook and bin script landed
 
