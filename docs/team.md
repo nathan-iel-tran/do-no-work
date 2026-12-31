@@ -311,7 +311,20 @@ Anyone can open an issue or add text to one in a public repo, so label presence 
 
 ## Move to another host
 
-Copy the config directory, install this repo, run `claude setup-token` there and `team-schedule install`. Only `scheduler` in `config.json` needs to change (or stay `auto`). No script reads the OS for anything else. Do not run two hosts against the same GitHub account at once: claims are per host.
+Copy the config directory, install this repo, run `claude setup-token` there and `team-schedule install`. Only `scheduler` in `config.json` needs to change (or stay `auto`). No script reads the OS for anything else.
+
+### Run two hosts at once
+
+By default claims are per host, so two hosts that both see `ready` can both start an engineer. Set `"cross_host_claims": true` in `config.json` on **every** host to let them share the work:
+
+1. Update and install this repo on both hosts, and confirm both run the same version.
+2. Put `"cross_host_claims": true` in each host's `config.json`. Optionally set `claim_stale_minutes` (default 45, well above `dispatch_every_minutes`); it must be the same everywhere.
+3. Make sure each host's `gh` account is in `label_actors`: only claim comments by those logins count, and a host whose own claim does not count never starts anything (it logs why and exits the tick with an error).
+4. Run `team-dispatch --dry-run` on each, then let the timers run. Check `team-status`.
+
+How it works: before it takes a `ready` issue a host posts a hidden claim comment (a random host id and a nonce, never a host name or path), reads every comment back, and the lowest comment id among live claims wins. The loser deletes its comment and moves on. A live run renews its claim at each tick. A claim not renewed for `claim_stale_minutes`, by GitHub's own timestamps, lets another host take over. A host that wakes up after a takeover stops that engineer, marks the run `superseded` in `team-status`, keeps the worktree, and touches no label or PR; recover by hand if you want its work. Claims are deleted when a run ends, fails, asks a question or is closed. Any GitHub error or malformed claim means the issue is not started that tick. Costs: nothing when idle; per live run each tick one comment read and one edit.
+
+Limits: a laptop that sleeps past the stale limit and wakes while another host is taking over can briefly overlap for one tick, and an engineer process suspended with it can act before the next tick stops it. A question's answer is picked up by whichever host takes the issue next, which loses the first host's local handoff notes.
 
 ## Files
 

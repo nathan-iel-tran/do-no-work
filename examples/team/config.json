@@ -47,6 +47,8 @@
   "eng_git_identity": null,
   "chief_answers": true,
   "reap_on_exit": true,
+  "cross_host_claims": false,
+  "claim_stale_minutes": 45,
   "chief_answer_seconds": 300,
   "librarian_timeout_seconds": 1800,
   "roles": {

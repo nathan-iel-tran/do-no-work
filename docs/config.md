@@ -270,6 +270,8 @@ Settings for the [software team](team.md). Lives in your private config director
 | `memory_index`, `daily_log` | empty | Files the chief hook reads and the librarian appends to; `~/` is expanded |
 | `chief_answers` | `true` | The chief of staff answers engineer questions first and escalates only what it cannot or must not settle. `false` restores the old flow: every question goes to you; see [Questions](team.md#day-to-day) |
 | `reap_on_exit` | `false` | Run one `team-dispatch` tick as soon as an engineer run exits, so it is finalised in seconds instead of at the next timer tick; not used with `--once`. The example config sets it to `true` |
+| `cross_host_claims` | `false` | Let two or more hosts share one GitHub account without taking the same issue: claim by hidden comment, lowest comment id among live claims wins ([how](team.md#run-two-hosts-at-once)). Off adds no GitHub call and no state file. Set it on every host |
+| `claim_stale_minutes` | `45` | Minutes a claim may go unrenewed (by GitHub's timestamps) before another host may take over. Keep it well above `dispatch_every_minutes`; used only when `cross_host_claims` is true |
 | `chief_answer_seconds` | `300` | Wall-clock cap for one chief answer pass, separate from `max_run_minutes`; a pass that runs over is killed and the question is escalated |
 | `librarian_timeout_seconds` | `1800` | Wall-clock cap (1 to 86400) for the librarian agent run; a run that goes over is killed and the night fails, leaving the watermark for the next run |
 | `roles` | `{}` | Extra engineer roles chosen by an `role:<name>` issue label: `{agent, label, allowed_tools?, mcp_servers?, proof?}` per role; `eng` is implicit. See [Engineer roles](team.md#engineer-roles) |
