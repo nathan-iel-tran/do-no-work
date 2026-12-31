@@ -89,12 +89,143 @@ STUB_OUT='' plan pull_request bin/foo
 ok "ci-touched-suites printing nothing fails the plan" test "$PLAN_RC" != 0
 ok "that prints no matrix either" test ! -s "$WORKT/out"
 
-echo "-- merge group and push"
-for event in merge_group push; do
-  STUB_OUT=a_test.sh plan "$event" docs/x.md
-  ok "$event: two macOS parts, three Ubuntu parts, everything, whatever paths there are" plan_is "$MAC_FULL" full
-  ok "$event: ci-touched-suites is not asked" test "$(asked_touched && echo asked)" = ""
-done
+echo "-- push"
+STUB_OUT=a_test.sh plan push docs/x.md
+ok "push: two macOS parts, three Ubuntu parts, everything, whatever paths there are" plan_is "$MAC_FULL" full
+ok "push: ci-touched-suites is not asked" test "$(asked_touched && echo asked)" = ""
+STUB_OUT=a_test.sh plan push
+ok "push with no paths is the same full plan" plan_is "$MAC_FULL" full
+
+echo "-- merge group, the group's whole diff against its base"
+tgit() { git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
+MG="$WORKT/mg"
+mg_init() {
+  rm -rf "$MG"
+  mkdir -p "$MG/scripts" "$MG/tests" "$MG/bin" "$MG/docs"
+  cp scripts/ci-plan.sh scripts/ci-touched-suites.sh "$MG/scripts/"
+  echo smoke > "$MG/tests/portability_test.sh"
+  echo 'bash bin/foo' > "$MG/tests/foo_test.sh"
+  echo 'bash bin/bar' > "$MG/tests/bar_test.sh"
+  echo foo > "$MG/bin/foo"
+  echo bar > "$MG/bin/bar"
+  echo orphan > "$MG/bin/orphan"
+  echo doc > "$MG/docs/a.md"
+  (cd "$MG" && tgit init -q && tgit add -A && tgit commit -q -m base)
+  MG_BASE="$(git -C "$MG" rev-parse HEAD)"
+}
+mg_pr() {
+  (cd "$MG" && mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" > "$1" && tgit add -A && tgit commit -q -m "pr $1")
+}
+mg_plan() {
+  PLAN_RC=0
+  (cd "$MG" && bash scripts/ci-plan.sh merge_group "$@") > "$WORKT/out" 2> "$WORKT/err" || PLAN_RC=$?
+}
+mg_in_err() { grep -qF -- "$1" "$WORKT/err"; }
+
+mg_init
+mg_pr bin/foo 'foo changed'
+mg_plan "$MG_BASE"
+ok "one pull request: one macOS part running the suite that names its script and the smoke suite" plan_is "$MAC_ONE" 'foo_test.sh,portability_test.sh'
+
+mg_init
+mg_pr bin/foo 'foo changed'
+mg_pr bin/bar 'bar changed'
+mg_pr docs/a.md 'doc changed'
+mg_plan "$MG_BASE"
+ok "several pull requests: the suites of every one of them" plan_is "$MAC_ONE" 'bar_test.sh,foo_test.sh,portability_test.sh'
+
+mg_init
+mg_pr docs/a.md 'doc changed'
+mg_pr docs/b.md 'doc'
+mg_plan "$MG_BASE"
+ok "prose only: no macOS entry, four Ubuntu parts" plan_is "$MAC_NONE" ''
+
+mg_init
+mg_pr bin/orphan 'orphan changed'
+mg_plan "$MG_BASE"
+ok "a path no suite names: everything" plan_is "$MAC_FULL" full
+
+mg_init
+mg_pr bin/foo 'foo changed'
+mg_pr scripts/ci-touched-suites.sh 'changed'
+mg_plan "$MG_BASE"
+ok "a CI script among scoped paths: everything" plan_is "$MAC_FULL" full
+
+mg_init
+mg_pr bin/foo 'foo changed'
+mg_pr .github/workflows/ci.yml 'name: ci'
+mg_plan "$MG_BASE"
+ok "a workflow among scoped paths: everything" plan_is "$MAC_FULL" full
+
+mg_init
+mg_pr tests/foo_test.sh 'bash bin/foo again'
+mg_plan "$MG_BASE"
+ok "a changed suite runs itself and the smoke suite" plan_is "$MAC_ONE" 'foo_test.sh,portability_test.sh'
+
+mg_init
+(cd "$MG" && tgit mv docs/a.md docs/renamed.md && tgit commit -q -m rename-doc)
+mg_plan "$MG_BASE"
+ok "a renamed prose file counts as prose under both names: no macOS entry" plan_is "$MAC_NONE" ''
+
+mg_init
+(cd "$MG" && tgit mv bin/foo bin/foo-moved && tgit commit -q -m rename-code)
+mg_plan "$MG_BASE"
+ok "a renamed script is checked under both names, and the new one is named by no suite: everything" plan_is "$MAC_FULL" full
+
+mg_init
+(cd "$MG" && tgit rm -q bin/bar && tgit commit -q -m delete)
+mg_plan "$MG_BASE"
+ok "a deleted script still runs the suite that names it" plan_is "$MAC_ONE" 'bar_test.sh,portability_test.sh'
+
+mg_init
+mg_plan "$MG_BASE"
+ok "an empty diff: everything" plan_is "$MAC_FULL" full
+ok "an empty diff says why on stderr" mg_in_err "empty"
+
+mg_init
+mg_pr bin/foo 'foo changed'
+mg_plan
+ok "no base given: everything" plan_is "$MAC_FULL" full
+mg_plan ''
+ok "an empty base: everything" plan_is "$MAC_FULL" full
+mg_plan 'refs/heads/main'
+ok "a base that is not a full sha: everything" plan_is "$MAC_FULL" full
+mg_plan 0123456789012345678901234567890123456789
+ok "a base that is in no repository and cannot be fetched: everything" plan_is "$MAC_FULL" full
+ok "a missing base says why on stderr" mg_in_err "base"
+
+mg_init
+mg_pr bin/foo 'foo changed'
+mkdir -p "$WORKT/failing-mg-diff"
+printf 'if [ "$1" = diff ]; then exit 1; fi\nexec %s "$@"\n' "$(command -v git)" | stub_install "$WORKT/failing-mg-diff" git
+PLAN_RC=0
+(cd "$MG" && PATH="$WORKT/failing-mg-diff:$PATH" bash scripts/ci-plan.sh merge_group "$MG_BASE") > "$WORKT/out" 2> "$WORKT/err" || PLAN_RC=$?
+ok "a failed diff: everything, and the plan still succeeds" plan_is "$MAC_FULL" full
+
+mg_init
+mg_pr bin/foo 'foo changed'
+printf '%s\n' '#!/bin/bash' 'exit 3' > "$MG/scripts/ci-touched-suites.sh"
+mg_plan "$MG_BASE"
+ok "ci-touched-suites failing: everything, and the plan still succeeds" plan_is "$MAC_FULL" full
+printf '%s\n' '#!/bin/bash' 'exit 0' > "$MG/scripts/ci-touched-suites.sh"
+mg_plan "$MG_BASE"
+ok "ci-touched-suites printing nothing: everything" plan_is "$MAC_FULL" full
+
+mg_init
+mg_pr bin/foo 'foo changed'
+rm -rf "$WORKT/mg-origin" "$WORKT/mg-shallow"
+git clone -q --bare "$MG" "$WORKT/mg-origin"
+git clone -q --depth=1 "file://$WORKT/mg-origin" "$WORKT/mg-shallow"
+MG_FULL="$MG"
+MG="$WORKT/mg-shallow"
+mg_plan "$MG_BASE"
+ok "a shallow checkout without the base fetches it and scopes the group" plan_is "$MAC_ONE" 'foo_test.sh,portability_test.sh'
+MG="$MG_FULL"
+
+mg_init
+mg_pr bin/foo 'foo changed'
+mg_plan "$MG_BASE" extra
+ok "an extra argument is ignored" plan_is "$MAC_ONE" 'foo_test.sh,portability_test.sh'
 
 echo "-- arguments"
 plan workflow_dispatch docs/x.md
@@ -141,7 +272,6 @@ ok "the shard job name carries os, part and parts" has '^    name: shard \(\$\{\
 echo "-- the plan step against a real merge commit"
 run_block() { awk '/^        run: \|$/ { on = 1; next } on && /^          / { sub(/^          /, ""); print; next } on { exit }' <<< "$1"; }
 PLAN_RUN="$(run_block "$PLAN_JOB")"
-tgit() { git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@"; }
 STUB_PLAN='printf "%s\n" "$*" > "$STUB_ARGS"
 cat > "$STUB_STDIN"
 if [ -n "${STUB_RC:-}" ]; then exit "$STUB_RC"; fi
@@ -174,7 +304,7 @@ run_plan_step() {
   : > "$WORKT/step-args"
   : > "$WORKT/step-in"
   STEP_RC=0
-  (cd "$WORKT/pr" && PATH="${STEP_BIN:+$STEP_BIN:}$PATH" EVENT="$1" GITHUB_OUTPUT="$WORKT/gh-out" STUB_ARGS="$WORKT/step-args" STUB_STDIN="$WORKT/step-in" bash -e -c "$PLAN_RUN" > /dev/null 2>&1) || STEP_RC=$?
+  (cd "$WORKT/pr" && PATH="${STEP_BIN:+$STEP_BIN:}$PATH" EVENT="$1" BASE_SHA="${STEP_BASE-}" GITHUB_OUTPUT="$WORKT/gh-out" STUB_ARGS="$WORKT/step-args" STUB_STDIN="$WORKT/step-in" bash -e -c "$PLAN_RUN" > /dev/null 2>&1) || STEP_RC=$?
 }
 failed_empty() { [ "$STEP_RC" -ne 0 ] && [ ! -s "$WORKT/gh-out" ]; }
 ok "the plan step has a script to run" test -n "$PLAN_RUN"
@@ -200,7 +330,10 @@ ok "on a push ci-plan.sh gets the push event" test "$(cat "$WORKT/step-args")" =
 run_plan_step pull_request
 ok "on a pull request checkout that is not a merge commit the step fails and writes no output" failed_empty
 run_plan_step merge_group
-ok "on a merge group a plain commit is fine" test "$STEP_RC:$(cat "$WORKT/step-args")" = "0:merge_group"
+ok "on a merge group a plain commit is fine, and with no base sha ci-plan.sh gets none" test "$STEP_RC:$(cat "$WORKT/step-args")" = "0:merge_group"
+STEP_BASE=0123456789abcdef0123456789abcdef01234567 run_plan_step merge_group
+ok "on a merge group the step hands ci-plan.sh the group's base sha" test "$STEP_RC:$(cat "$WORKT/step-args")" = "0:merge_group 0123456789abcdef0123456789abcdef01234567"
+ok "the plan step reads the base sha from the merge group payload through an environment variable" has 'BASE_SHA: \$\{\{ github\.event\.merge_group\.base_sha \}\}' "$PLAN_JOB"
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures check(s) failed"

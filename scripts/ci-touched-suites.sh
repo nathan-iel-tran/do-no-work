@@ -84,6 +84,14 @@ is_prose() {
   return 1
 }
 
+is_unread_doc() {
+  case "$1" in
+    claude/skills/tighten/HOOK-INSTALL.md) return 0 ;;
+    claude/skills/land/evals/*/graders/*.md) return 0 ;;
+  esac
+  return 1
+}
+
 is_shared_path() {
   case "$1" in
     .github/workflows/ci.yml | install.sh | install.ps1 | scripts/install-manifest.sh | bin/team-authority.sh) return 0 ;;
@@ -151,7 +159,7 @@ classify() {
       return 0
       ;;
   esac
-  if is_prose "$p"; then touched_by_prose "$p"; return 0; fi
+  if is_prose "$p" || is_unread_doc "$p"; then touched_by_prose "$p"; return 0; fi
   if is_shared_path "$p"; then full "$p is shared code"; fi
   if is_sourced "$p"; then full "$p is sourced by other files"; fi
   touched_by_code "$p"

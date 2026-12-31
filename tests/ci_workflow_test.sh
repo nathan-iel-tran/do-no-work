@@ -258,7 +258,9 @@ ok "dedupe asks for the Linux cache and no other" test "$(grep -o -e '--cache-ke
 for os in $(job test | sed -n 's/^        os: \[\(.*\)\]$/\1/p' | tr -d ','); do
   ok "dedupe asks for the required check test ($os)" has "'test \\($os\\)'" "$DEDUPE_CALL"
 done
-ok "dedupe asks for exactly the required test checks and no other job" test "$(grep -o "'[^']*'" <<< "$DEDUPE_CALL" | tr '\n' '|')" = "'test (ubuntu-latest)'|'test (macos-latest)'|"
+ok "dedupe asks for exactly the required test checks and the two full macOS shards, which only a full plan creates, and no other job" test "$(grep -o "'[^']*'" <<< "$DEDUPE_CALL" | tr '\n' '|')" = "'test (ubuntu-latest)'|'test (macos-latest)'|'shard (macos-latest 1/2)'|'shard (macos-latest 2/2)'|"
+ok "the full macOS plan the dedupe waits for names its shards the way the call does" test "$(printf '%s\n' "$ROWS" | grep '^macos-latest' | sed 's/^macos-latest \([0-9]*\) \([0-9]*\)$/shard (macos-latest \1\/\2)/' | tr '\n' '|')" = "shard (macos-latest 1/2)|shard (macos-latest 2/2)|"
+ok "the shard job is named shard (os part/parts)" has_fixed 'name: shard (${{ matrix.os }} ${{ matrix.part }}/${{ matrix.parts }})' "$(job shard)"
 ok "the shard job needs dedupe and plan" has '^    needs: \[dedupe, plan\]$' "$(job shard)"
 ok "a push whose dedupe said skip=true skips the tests" test "$(test_runs push '{"skip":"true"}')" = False
 ok "a push whose dedupe said skip=false runs the tests" test "$(test_runs push '{"skip":"false"}')" = True

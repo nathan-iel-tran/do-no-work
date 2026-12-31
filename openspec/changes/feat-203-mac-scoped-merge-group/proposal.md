@@ -1,0 +1,21 @@
+## Why
+
+Merge groups waited a median 4.7 minutes for the Mac in the last 7 days, and a burst of groups queues behind each other on the two Mini runners, because every merge group runs the full macOS suite set (about 10 minutes) even when its pull requests touched one script. The pull request run of each queued PR already ran the suites it touches on macOS.
+
+- A merge group's macOS leg can run only the suites its whole diff against the base touches, the same decision a pull request gets. The estimate is 4 to 6 minutes instead of about 10.
+- The push to `main` straight after runs the full macOS set, so a Mac-only failure outside the affected suites still shows on `main` within minutes.
+- Doubt means full: anything the mapping cannot place, a missing base or an empty or failed diff, and any change to a CI script or workflow, keep the full macOS plan.
+
+## What Changes
+
+- `scripts/ci-plan.sh`: `merge_group` takes the base sha as its second argument, diffs it against `HEAD` (fetching it when the shallow checkout lacks it) and plans like a pull request over that diff. A missing or malformed base, a failed fetch, a failed or empty diff, and a failing or empty `scripts/ci-touched-suites.sh` give the full plan instead of failing. `push` stays full.
+- `scripts/ci-touched-suites.sh`: a `HOOK-INSTALL.md` of the tighten skill and a `graders/*.md` file of the land skill's evals no longer force `full`; no Mac suite reads them. `tests/suite-seconds.Linux.txt` still forces `full`, because `run_all_test.sh` and `run_all_parts_test.sh` read it.
+- `.github/workflows/ci.yml`: the `plan` step passes the merge group base sha; the push `dedupe` call also requires `shard (macos-latest 1/2)` and `shard (macos-latest 2/2)`, which only a full plan creates, so a scoped Mac pass in the merge group never lets the push skip its full run. The `if:` of every job and the names of the required checks are unchanged.
+- `tests/ci_plan_test.sh`, `tests/ci_touched_suites_test.sh`, `tests/ci_push_dedupe_test.sh`, `tests/ci_workflow_test.sh`: new cases.
+- `docs/config.md`, `docs/operations.md`, `docs/scripts.md`, `docs/REFERENCE.md`: describe the merge group plan.
+
+## Impact
+
+Required checks `test (ubuntu-latest)` and `test (macos-latest)` keep their names and meaning; no gate job `if:` changes. The Linux job runs the full suite as before. A Mac-only failure outside the suites a group touches now shows on `main` minutes after the merge instead of before it. There is no alert on a red run on `main` beyond the failed run in Actions; this change adds none. A merge group that a pull request run already tested on the same tree is still skipped, and the push after it now runs the full Mac set because the skipped shards leave no full-scope record.
+
+Rollback: make the `merge_group` case of `ci-plan.sh` print the full plan again (`gh pr revert <PR>` does it).

@@ -141,7 +141,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`comment-check.sh`](scripts.md#comment-checksh) | The CI comment rule, run on the pushed commit as a pre-push hook |
 | [`claude-review-jq-compile.sh`](scripts.md#claude-review-jq-compilesh) | Compile every claude-review jq file and fail on a compile error, so jq 1.7.1 on the runner images keeps working |
 | [`ci-push-dedupe.sh`](scripts.md#ci-push-dedupesh) | Let a push to `main` skip the tests its merge group already passed on the same commit |
-| [`ci-plan.sh`](scripts.md#ci-plansh) | Plan how many macOS shards a pull request needs: none, one scoped part or two full parts; the merge group and pushes use two |
+| [`ci-plan.sh`](scripts.md#ci-plansh) | Plan how many macOS shards a pull request or merge group needs: none, one scoped part or two full parts; a push uses two |
 | [`ci-tree-dedupe.sh`](scripts.md#ci-tree-dedupesh) | Let a merge group skip the tests when a pull request run already passed the same git tree with the full suite |
 | [`ci-touched-suites.sh`](scripts.md#ci-touched-suitessh) | Pick the test suites the macOS leg of a pull request runs; the merge group runs them all |
 | [`review-eval`](scripts.md#review-eval) | Replay and score `claude-review` on the fleet's reverted and fixed PRs, and attack its sandbox with synthetic fixtures |

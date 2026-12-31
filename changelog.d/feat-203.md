@@ -1,0 +1,1 @@
+A merge group's macOS leg now runs only the suites its whole diff against the base touches (full when anything is doubtful), the push to main runs the full macOS set, and `HOOK-INSTALL.md` and the land eval graders no longer force a full macOS plan.
