@@ -45,10 +45,12 @@ is_prose() {
 
 is_ci_file() {
   case "$1" in
-    .github/* | scripts/ci-*.sh | tests/suite-seconds*.txt) return 0 ;;
-    tests/*/*) return 0 ;;
+    .github/workflows/ci.yml) return 0 ;;
+    .github/workflows/*.yml) return 1 ;;
+    .github/* | scripts/ci-*.sh) return 0 ;;
+    tests/*/*) return 1 ;;
     tests/*_test.sh) return 1 ;;
-    tests/*) return 0 ;;
+    tests/run-all.sh | tests/isolation*.sh) return 0 ;;
   esac
   return 1
 }
