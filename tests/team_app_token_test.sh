@@ -279,14 +279,26 @@ mkjwt() {
   local now h p s
   now="$(date +%s)"
   h="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)"
-  p="$(printf '{"iss":"%s","iat":%s,"exp":%s}' "$1" $((now - 10)) $((now + 580)) | b64url)"
+  p="$(printf '{"iss":"%s","iat":%s,"exp":%s}' "$1" $((now - 10)) $((now + ${2:-580})) | b64url)"
   s="$(printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -sign "$FAKE_APP_KEY_FILE" -binary | b64url)"
   printf '%s.%s.%s' "$h" "$p" "$s"
 }
 fcurl() { printf 'header = "Authorization: Bearer %s"\n' "$1" | bash "$REPO/tests/fixtures/team-app/fake-curl" -sS -K - https://api.github.com/app 2>&1; }
 good="$(mkjwt "$FAKE_APP_ID")"
 check "a good JWT is accepted" has "$(fcurl "$good")" '"slug"'
-check "the same JWT is accepted again from the cache" has "$(fcurl "$good")" '"slug"'
+verifies() { grep -c -- '-verify' "$(app)/openssl-argv.log" || true; }
+fx_new_env
+mkdir -p "$(app)"
+good="$(mkjwt "$FAKE_APP_ID")"
+check "a good JWT is accepted with openssl in the path" has "$(PATH="$SHIM:$PATH" fcurl "$good")" '"slug"'
+check "the same JWT is accepted again from the cache" has "$(PATH="$SHIM:$PATH" fcurl "$good")" '"slug"'
+check "the cache hit ran no second signature verification" eq "$(verifies)" 1
+check "a cached JWT is rejected once it has expired" has "$(FAKE_APP_NOW=$(($(date +%s) + 1000)) fcurl "$good")" 'could not be decoded'
+check "an expired JWT that was never cached is rejected" has "$(fcurl "$(mkjwt "$FAKE_APP_ID" -5)")" 'could not be decoded'
+: >"$(app)/openssl-argv.log"
+PATH="$SHIM:$PATH" fcurl "$(mkjwt "$FAKE_APP_ID" 570)" >/dev/null
+PATH="$SHIM:$PATH" fcurl "$(mkjwt 1)" >/dev/null
+check "each call verifies against its own signature file" eq "$(grep -o -- '-signature [^ ]*' "$(app)/openssl-argv.log" | sort -u | wc -l | tr -d ' ')" 2
 sig="${good##*.}"
 flip=A
 [ "${sig:0:1}" != A ] || flip=B
@@ -301,7 +313,7 @@ check "a cache holding a half-written line never passes that prefix" has "$(fcur
 : >"$(app)/verified.log"
 fcurl "$good" >/dev/null
 fcurl "$good" >/dev/null
-check "the cache lists a verified JWT once however often it is used" eq "$(grep -cxF "$good" "$(app)/verified.log")" 1
+check "the cache lists a verified JWT once however often it is used" eq "$(grep -cF "$good " "$(app)/verified.log")" 1
 
 echo "-- the fake curl's leak scan finds a leaked key when asked to scan"
 fx_new_env

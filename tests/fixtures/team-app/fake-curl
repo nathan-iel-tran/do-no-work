@@ -60,19 +60,22 @@ signed="${jwt%.*}"
 payload="${signed#*.}"
 valid=false
 seen=false
+exp=""
 if [ -n "$jwt" ] && [ -f "$A/verified.log" ]; then
   while IFS= read -r line; do
-    [ "$line" = "$jwt" ] || continue
+    case "$line" in "$jwt "*) ;; *) continue ;; esac
+    exp="${line#"$jwt "}"
+    case "$exp" in '' | *[!0-9]*) continue ;; esac
     seen=true
     break
   done <"$A/verified.log"
 fi
 if [ "$seen" = true ]; then
-  valid=true
+  [ "$exp" -gt "${FAKE_APP_NOW:-$(date +%s)}" ] && valid=true
 elif printf '%s' "$signed" >"$A/signing-input.$$" && b64d "${jwt##*.}" >"$A/signature.bin.$$" && openssl dgst -sha256 -verify "$FAKE_APP_PUB" -signature "$A/signature.bin.$$" "$A/signing-input.$$" >/dev/null 2>&1 &&
-  b64d "$payload" | jq -e --arg id "$FAKE_APP_ID" '.iss == $id and (.exp - .iat) <= 600 and (.exp > (now | floor))' >/dev/null 2>&1; then
+  exp="$(b64d "$payload" | jq -er --arg id "$FAKE_APP_ID" 'select(.iss == $id and (.exp - .iat) <= 600 and (.exp > (now | floor))) | .exp | floor' 2>/dev/null)"; then
   valid=true
-  printf '%s\n' "$jwt" >>"$A/verified.log"
+  printf '%s %s\n' "$jwt" "$exp" >>"$A/verified.log"
 fi
 [ "$seen" = true ] || rm -f "$A/signing-input.$$" "$A/signature.bin.$$"
 echo "$valid" >>"$A/jwt-valid.log"
