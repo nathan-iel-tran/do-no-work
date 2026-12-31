@@ -1,0 +1,1 @@
+Bring the docs back in line with the code (counts, skills list, install side effects, second check, hook details) and redraw the install and session-start diagrams, with text fixes to the workflow, guardrails and autobuild ones.

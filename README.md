@@ -19,7 +19,7 @@ Every change goes the same way: plan, isolate, prove, review, merge. Each step l
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/workflow-dark.svg">
-  <img src="docs/diagrams/workflow.svg" alt="Workflow: session start, plan, worktree, build, push and PR, CI and Claude review, gate-self-merge, squash merge, release, log, with a fix loop on a blocked review">
+  <img src="docs/diagrams/workflow.svg" alt="Workflow: session start, plan, worktree, build, push and PR, CI and Claude review, gate-self-merge, pinned squash merge, release, log, with a fix loop on a blocked review">
 </picture>
 
 The rules live in [`claude/CLAUDE.md.example`](claude/CLAUDE.md.example):
@@ -78,7 +78,7 @@ The CI `claude-review` job runs a model on untrusted PR text with a few tools. [
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/autobuild-dark.svg">
-  <img src="docs/diagrams/autobuild.svg" alt="autobuild: preconditions, scout, pick up to three features, set up worktrees, build in parallel, outside reviewer, wait for CI review label, merge, verify live, log">
+  <img src="docs/diagrams/autobuild.svg" alt="autobuild: preconditions, scout, pick up to three features, set up worktrees, build in parallel, final-head reviewer, wait for CI review label, merge pinned to the reviewed head, verify live, log">
 </picture>
 
 ## Software team
@@ -107,7 +107,7 @@ Every guard deny or ask is logged to `~/.claude/guard-log.jsonl` (hashed command
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/install-dark.svg">
-  <img src="docs/diagrams/install.svg" alt="Install map: install.ps1 and install.sh place home config, bin scripts, Claude config, upstream skills and dependencies; settings merge and the diagram-design plugin are manual">
+  <img src="docs/diagrams/install.svg" alt="Install map: install.ps1 and install.sh place home config, bin scripts, Claude config, the drive engine, upstream skills and dependencies; settings merge and the diagram-design plugin are manual">
 </picture>
 
 ## Docs
@@ -117,13 +117,13 @@ Every guard deny or ask is logged to `~/.claude/guard-log.jsonl` (hashed command
 | [Catalogue](docs/REFERENCE.md) | Every hook, command, skill, script and config file, one line each |
 | [Hooks](docs/hooks.md) | Guard, gate and context hooks |
 | [Commands](docs/commands.md) | `/log`, `/prune`, `/test`, `/review-pr`, `/deploy`, `/hc`, `/rollback` |
-| [Skills and agents](docs/skills.md) | `autobuild`, `backlog`, `call`, `floor`, `hookify`, `research`, `tighten`, `wanderlog`, `reviewer`, `implementer`, `investigator`, `general-purpose` and `Explore` (replace the built-ins of those names), `ui-designer`, `design-reviewer`, `chief`, `chief-answer`, `designer`, `eng`, `librarian`, `miner`, `mechanic`, `security` |
+| [Skills and agents](docs/skills.md) | `autobuild`, `backlog`, `call`, `floor`, `hookify`, `land`, `research`, `tighten`, `wanderlog`, `reviewer`, `implementer`, `investigator`, `general-purpose` and `Explore` (replace the built-ins of those names), `ui-designer`, `design-reviewer`, `chief`, `chief-answer`, `designer`, `eng`, `librarian`, `miner`, `mechanic`, `security` |
 | [Scripts](docs/scripts.md) | `bin/` CLI scripts (including `pr-preflight`, the builder's pre-push checks), repo scripts and installers |
 | [Config and CI](docs/config.md) | Settings example, templates, CI workflows |
 | [Install](docs/install.md) | Install steps, what lands where, personal overlay |
 | [Software team](docs/team.md) | Chief, engineers, librarian, correction miner and security auditor: setup, labels, scheduler, security model |
 | [Operations](docs/operations.md) | PR format, changelog, new repos, CI review, secrets, tests |
-| [Diagrams](docs/diagrams.md) | Every diagram in one place: workflow, guardrails, session start, autobuild, install |
+| [Diagrams](docs/diagrams.md) | Every diagram in one place: workflow, guardrails, session start, autobuild, software team, install |
 | [Workflow research](docs/workflow-research.md) | What was adopted and what to try next |
 
 ## License

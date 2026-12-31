@@ -18,19 +18,19 @@ Hands-off feature loop for an OpenSpec repo: it scouts, builds up to three featu
 <details>
 <summary>Details and examples</summary>
 
-1. Scout the repo.
+1. Scout the repo from `PLAN.md`'s outcome and signals, with a background research agent.
 2. Pick up to three features.
 3. Cut worktrees from `origin/main` with pre-assigned IDs.
 4. Build in parallel [`implementer`](#implementer) agents.
-5. Review each PR itself, then wait for CI.
-6. Label, then merge, in separate calls. Rebase the next PR.
+5. Each `implementer` reviews and waits for CI. A fresh `reviewer` then reads each PR's final head.
+6. Merge once CI has applied `REVIEWED`, pinned to the reviewed head. Rebase the next PR.
 7. Verify live, then log.
 
 - In an OpenSpec repo, "autobuild, go" picks three features, opens three PRs and merges them one at a time.
 - Stops without `openspec/config.yaml`.
 - Builds only up to open PRs when the dial is `less`.
 - Stops at once if you reject a tool call.
-- Reads `REPOS.md`, `TODO.md`, `PLAN.md`. The model comes from `~/.claude/rules/pstack-models.md`.
+- Reads `REPOS.md`, `TODO.md`, `PLAN.md` and `.claude/HANDOFF.md`. The model comes from `~/.claude/rules/pstack-models.md`.
 - See the [diagram](../README.md#autobuild-hands-off-feature-loop).
 
 </details>
@@ -202,7 +202,7 @@ Cleanup that fixes what it reviews, for a PR or a single file.
 **File mode** tightens one prose or code file without losing facts.
 
 - `/tighten 42 --dry` reports what it would change without editing.
-- Refuses merged PRs, forks and unpushed commits.
+- Refuses merged or closed PRs, forks, PRs not based on the default branch and unpushed commits.
 - Wiring into the PR hook is manual: see [`HOOK-INSTALL.md`](../claude/skills/tighten/HOOK-INSTALL.md).
 - Tests under `claude/skills/tighten/tests/` run in CI on Linux.
 
@@ -246,7 +246,7 @@ Read-only review subagent that ends every report with `Review scope: full` or `R
 <summary>Details and examples</summary>
 
 - Tools: Read, Grep, Glob. Model: opus. It cannot run commands or edit.
-- Loads the repo CLAUDE.md and any matching `openspec/changes/<id>/`.
+- Starts without `CLAUDE.md`, so it reads the repo's own, and any matching `openspec/changes/<id>/`.
 - Reports real bugs, security issues, missing tests and clear rule violations, each with `file:line` and a failing scenario, tagged high, medium or low. It ends `VERDICT: BLOCK` only on a high or medium finding; low findings go under `Notes` and a Notes-only review passes.
 - "Use the reviewer agent on `git diff origin/main`" returns findings and a verdict line.
 - A full review works through the card's `## Checklist` (new branch has a failing-without-it test, spec deltas name what they replace, docs and fragment match the code, edge inputs, same bug class at every call site, no swallowed errors, no narration comments), reports every finding in one pass, nits included (nits are low and go under `Notes`; the verdict still follows the high/medium bar), and ends `Nothing else found.` before the three closing lines.
