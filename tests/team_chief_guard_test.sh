@@ -7,10 +7,7 @@ START="$(date +%s)"
 pass=0
 fail=0
 JOBS="${CHIEF_GUARD_JOBS:-6}"
-HOOK_EVERY="${CHIEF_GUARD_HOOK_EVERY:-8}"
-for knob in "$JOBS" "$HOOK_EVERY"; do
-  case "$knob" in '' | *[!0-9]* | 0) echo "CHIEF_GUARD_JOBS and CHIEF_GUARD_HOOK_EVERY must be positive integers" >&2; exit 2 ;; esac
-done
+case "$JOBS" in '' | *[!0-9]* | 0) echo "CHIEF_GUARD_JOBS must be a positive integer" >&2; exit 2 ;; esac
 
 check() {
   local name="$1"
@@ -120,19 +117,6 @@ gres() {
   fi
 }
 
-. "$REPO/bin/team-lib.sh"
-team_config_load
-judge_ip() {
-  local want="$1" cmd="$2" pin="$3" out
-  if out="$(team_knowledge_bash_ok "$cmd" 2>&1)"; then
-    [ "$want" = allow ]
-    return
-  fi
-  [ "$want" = deny ] || return 1
-  [ -z "$pin" ] || has "$out" "$pin"
-}
-
-PM=()
 PJ=()
 PW=()
 PG=()
@@ -140,12 +124,11 @@ PP=()
 PL=()
 queue() {
   local n="${#PJ[@]}"
-  PM[$n]="$1"
-  PJ[$n]="$2"
-  PW[$n]="$3"
-  PG[$n]="$4"
-  PP[$n]="$5"
-  PL[$n]="$6"
+  PJ[$n]="$1"
+  PW[$n]="$2"
+  PG[$n]="$3"
+  PP[$n]="$4"
+  PL[$n]="$5"
 }
 flush() {
   local i=0 n="${#PJ[@]}" running=0 st
@@ -153,16 +136,14 @@ flush() {
   rm -rf "$TMP/pb"
   mkdir -p "$TMP/pb"
   while [ "$i" -lt "$n" ]; do
-    if [ "${PM[$i]}" = hook ]; then
-      (
-        printf '%s' "${PJ[$i]}" | bash "$GUARD" >"$TMP/pb/$i.out" 2>/dev/null
-        echo $? >"$TMP/pb/$i.rc"
-      ) &
-      running=$((running + 1))
-      if [ "$running" -ge "$JOBS" ]; then
-        wait
-        running=0
-      fi
+    (
+      printf '%s' "${PJ[$i]}" | bash "$GUARD" >"$TMP/pb/$i.out" 2>/dev/null
+      echo $? >"$TMP/pb/$i.rc"
+    ) &
+    running=$((running + 1))
+    if [ "$running" -ge "$JOBS" ]; then
+      wait
+      running=0
     fi
     i=$((i + 1))
   done
@@ -170,47 +151,34 @@ flush() {
   i=0
   while [ "$i" -lt "$n" ]; do
     st=0
-    if [ "${PM[$i]}" = hook ]; then
-      judge "${PW[$i]}" "$(cat "$TMP/pb/$i.rc")" "$(cat "$TMP/pb/$i.out")" "${PP[$i]}" || st=1
-    else
-      judge_ip "${PW[$i]}" "${PJ[$i]}" "${PP[$i]}" || st=1
-    fi
+    judge "${PW[$i]}" "$(cat "$TMP/pb/$i.rc")" "$(cat "$TMP/pb/$i.out")" "${PP[$i]}" || st=1
     gres "${PG[$i]}" "${PL[$i]}" "$st"
     i=$((i + 1))
   done
   gend
-  PM=()
   PJ=()
   PW=()
   PG=()
   PP=()
   PL=()
 }
+section() {
+  flush
+  echo "-- $1"
+}
 qb() {
-  local want="$1" pin="$2" group="$3" line cmd QN=0
+  local want="$1" pin="$2" group="$3" line
   while IFS= read -r line; do
     [ -n "$line" ] || continue
-    cmd="$(decode "$line")"
-    if [ $((QN % HOOK_EVERY)) -eq 0 ]; then
-      queue hook "$(jb "$cmd")" "$want" "$group" "$pin" "$line"
-    else
-      queue ip "$cmd" "$want" "$group" "$pin" "$line"
-    fi
-    QN=$((QN + 1))
+    queue "$(jb "$(decode "$line")")" "$want" "$group" "$pin" "$line"
   done
 }
 ip() {
-  local want="$1" group="$2" pin="$3" line st
-  while IFS= read -r line; do
-    [ -n "$line" ] || continue
-    st=0
-    judge_ip "$want" "$(decode "$line")" "$pin" || st=1
-    gres "$group" "$line" "$st"
-  done
-  gend
+  qb "$1" "$3" "$2"
+  flush
 }
 
-echo "-- the card: every command form it prescribes is allowed as written"
+section "the card: every command form it prescribes is allowed as written"
 CARD_SEEN=""
 CARD_N=0
 card_fill() {
@@ -252,12 +220,12 @@ while IFS= read -r span; do
     want=allow
     case "$cmd" in
       "gh api" | "gh label") want=deny ;;
-      "gh issue create" | "gh issue comment" | "gh issue edit" | "gh search issues" | "gh search code") cmd="$cmd -R o/app" ;;
+      "gh issue create" | "gh issue comment" | "gh issue edit" | "gh issue view" | "gh issue list" | "gh pr view" | "gh pr list" | "gh search issues" | "gh search code") cmd="$cmd -R o/app" ;;
       "team-knowledge search") cmd="$cmd widget" ;;
     esac
     CARD_SEEN="$CARD_SEEN|$(card_key "$cmd")|"
     CARD_N=$((CARD_N + 1))
-    queue hook "$(jb "$cmd")" "$want" "card" "" "$cmd"
+    queue "$(jb "$cmd")" "$want" "card" "" "$cmd"
   done < <(card_variants "$span")
 done < <(grep -o '`[^`]*`' "$CARD")
 flush
@@ -268,31 +236,30 @@ done
 check "the card wires the guard on every guarded tool" grep -q 'matcher: "Edit|Write|MultiEdit|NotebookEdit|Bash"' "$CARD"
 check "the card runs the guard as the chief and blocks on failure" grep -q 'command: "DNW_TEAM_ROLE=chief bash ~/.claude/hooks/team-chief-write-guard.sh || exit 2"' "$CARD"
 check "the card runs the after-write hook as the chief" grep -q 'command: "DNW_TEAM_ROLE=chief bash ~/.claude/hooks/team-chief-after-write.sh"' "$CARD"
-
-echo "-- allowed spellings keep working"
+section "allowed spellings keep working"
 qb allow "" "allowed: quoting that the shell reads the same way" <<'EOF'
-'gh' issue list
-"gh" 'issue' "list"
-g''h issue list
-gh iss""ue list
-gh issue list ''
-gh issue list ""
-gh issue list ''""
-gh issue list 'a''b'
-gh issue list "a"'b'c
-gh issue view 12 --json 'number,title'
-  gh   issue    list  
-gh issue list --search 'a;b|c&d>e<f(g)h{i}j$k`l\\m*n?o[p]q#r!s~t'
-gh issue list --search "a;b|c&d>e<f(g)h{i}j*k?l[m]n#o"
-gh issue list --search 'say "hi" and $HOME'
-gh issue list --search "it's"
+'gh' issue list -R o/app
+"gh" 'issue' "list" -R o/app
+g''h issue list -R o/app
+gh iss""ue list -R o/app
+gh issue list -R o/app -l ''
+gh issue list -R o/app -l ""
+gh issue list -R o/app -l ''""
+gh issue list -R o/app -l 'a''b'
+gh issue list -R o/app -l "a"'b'c
+gh issue view -R o/app 12 --json 'number,title'
+  gh   issue    list   -R   o/app  
+gh issue list -R o/app -l 'a;b|c&d>e<fgh{i}j$k`l\\m*n?o[p]q#r!s~t'
+gh issue list -R o/app -l "a;b|c&d>e<fgh{i}j*k?l[m]n#o"
+gh issue list -R o/app -l 'say $HOME'
+gh issue list -R o/app -l "it's"
 EOF
 qb allow "" "allowed: tilde is HOME only at the start of a word" <<'EOF'
-gh issue list ~
-gh issue list ~/x
-gh issue list a~b
-gh issue list x~
-gh issue list =~
+gh issue create -R o/app --title ~
+gh issue create -R o/app --title ~/x
+gh issue create -R o/app --title a~b
+gh issue create -R o/app --title x~
+gh issue create -R o/app --title =~
 gh issue create -R o/app --title x --body-file ~/notes/inbox/c.md
 EOF
 qb allow "" "allowed: -R spellings" <<'EOF'
@@ -300,19 +267,24 @@ gh issue create -R o/app --title x --body-file @S@/b.md
 gh issue create --repo o/app --title x --body-file @S@/b.md
 gh issue create --repo=o/app --title x --body-file @S@/b.md
 gh issue create -R 'o/app' --title x
+gh issue create -Ro/app -tx -F@S@/b.md
+gh issue create -R=o/app --title x
+gh issue create -R o/app --title -l --body-file @S@/b.md
 gh issue create -R O/APP --title x
-gh issue create -R o/app -R o/app --title x
 gh issue create --title x --body-file @S@/b.md -R o/app
 gh issue comment -R o/app 12 -F @T@
 gh issue edit 12 -R o/app --add-label=ready --remove-label=question
 gh search code -R o/app --language go widget
 gh search issues -R o/app --limit 5 --state open widget
 gh pr view 5 -R o/app --json state
-gh issue view 12 --comments
+gh issue view -R o/app 12 --comments
 EOF
 qb allow "" "allowed: labels" <<'EOF'
-gh issue edit -R o/app 12 --add-label ready,bug
-gh issue edit -R o/app 12 --add-label NOTREVIEWED
+gh issue edit -R o/app 12 --add-label ready,needs-human
+gh issue edit -R o/app 12 --remove-label question,needs-human
+gh issue create -R o/app -l role:design --title x
+gh issue list -R o/app --label kind/bug
+gh issue list -R o/app --label NOTREVIEWED
 gh issue create -R o/app -l ready --title x
 gh issue create -R o/app --label=ready --title x
 EOF
@@ -336,10 +308,6 @@ gh api repos/o/app/issues --paginate --slurp
 gh api repos/o/app/issues --jq .x
 gh api repos/o/app/issues -q .x
 gh api repos/o/app/issues --jq=.x
-gh api repos/o/app/issues --template '{{.x}}'
-gh api repos/o/app/issues -t x
-gh api repos/o/app/issues --cache 1h
-gh api repos/o/app/issues --verbose -i --include --silent
 gh api repos/o/app/issues -X GET -X GET
 gh api repos/o/app/issues --method GET
 gh api repos/o/app/issues --method=get
@@ -348,7 +316,10 @@ gh api repos/o/app/contents/a.md -H 'accept: application/vnd.github.raw'
 gh api repos/o/app/contents/a.md --header 'Accept: application/vnd.github.raw'
 gh api 'repos/o/app/contents/a.md?ref=main'
 gh api "repos/o/app/git/trees/main?recursive=1" --jq '.tree[].path'
-gh api repos/someone/else/contents/a.md
+gh api -XGET repos/o/app/issues
+gh api -X=GET repos/o/app/issues
+gh api --header='Accept: x' repos/o/app/issues
+gh api -HAccept:x repos/o/app/issues
 EOF
 qb allow "" "allowed: read-only git" <<'EOF'
 git status --porcelain=v2 --branch
@@ -391,9 +362,7 @@ team-mechanic repair --detach --recent
 team-mechanic repair --detach run.1_a-b
 team-mechanic repair --detach nathan-iel-tran__repo__258
 EOF
-flush
-
-echo "-- forbidden: quoting, chaining, redirects, substitution, control characters"
+section "forbidden: quoting, chaining, redirects, substitution, control characters"
 qb deny "unterminated quote" "deny: unterminated quote" <<'EOF'
 gh issue list 'a
 gh issue list "a
@@ -420,11 +389,9 @@ for ((gi = 0; gi < 400; gi++)); do
     gp=$((RANDOM % (${#gb} + 1)))
     gb="${gb:0:gp}${MC[$((RANDOM % ${#MC[@]}))]}${gb:gp}"
   done
-  gst=0
-  judge_ip deny "$gb" "not allowed" || gst=1
-  gres "deny: seeded random injection of metacharacters (seed $SEED)" "$gb" "$gst"
+  queue "$(jb "$gb")" deny "deny: seeded random injection of metacharacters (seed $SEED)" "not allowed" "$gb"
 done
-gend
+flush
 qb deny "outside single quotes" "deny: shell metacharacter outside single quotes" <<'EOF'
 gh issue list;
 gh issue list ;ls
@@ -538,9 +505,7 @@ gh issue list ~root/x
 gh issue create -R o/app --body-file ~root/x
 gh issue create -R o/app --title ~x
 EOF
-flush
-
-echo "-- forbidden: gh verbs, api, scope, labels, body files"
+section "forbidden: gh verbs, api, scope, labels, body files"
 qb deny "is not allowed: the chief may run gh" "deny: gh verbs outside the list" <<'EOF'
 gh issue close -R o/app 1
 gh issue reopen -R o/app 1
@@ -597,9 +562,7 @@ gh api -X GET --method=DELETE repos/o/app/issues
 gh api --method=GET -X DELETE repos/o/app/issues
 gh api repos/o/app/issues -X GET -X PATCH
 gh api -XPOST repos/o/app/issues
-gh api -XGET repos/o/app/issues
 gh api -X=POST repos/o/app/issues
-gh api -X=GET repos/o/app/issues
 gh api -f a=b repos/o/app/issues
 gh api -fa=b repos/o/app/issues
 gh api -F a=b repos/o/app/issues
@@ -619,8 +582,6 @@ gh api -H 'Accept: x' -H 'X-HTTP-Method-Override: DELETE' repos/o/app/issues
 gh api -H 'Accept-Encoding: x' repos/o/app/issues
 gh api -H ' Accept: x' repos/o/app/issues
 gh api --header 'Authorization: x' repos/o/app/issues
-gh api --header='Accept: x' repos/o/app/issues
-gh api -HAccept:x repos/o/app/issues
 gh api https://api.github.com/repos/o/app/issues
 gh api /repos/o/app/issues
 gh api repos
@@ -640,20 +601,28 @@ gh api repos/o/app/issues -
 gh api -- repos/o/app/issues
 gh api --paginate
 gh api -v repos/o/app/issues
+gh api repos/o/app/issues --template '{{.x}}'
+gh api repos/o/app/issues -t x
+gh api repos/o/app/issues --cache 1h
+gh api repos/o/app/issues --cache
+gh api repos/o/app/issues -t
+gh api repos/o/app/issues --template
+gh api repos/o/app/issues --verbose -i --include --silent
+gh api repos/someone/else/contents/a.md
+gh api repos/o/secrets/contents/a.md
+gh api repos/o/engine/contents/a.md
+EOF
+qb deny "is a switch" "deny: a gh api switch given a value" <<'EOF'
 gh api --paginate=true repos/o/app/issues
+gh api --slurp=1 repos/o/app/issues
 EOF
 qb deny "needs a value" "deny: a gh api flag with no value" <<'EOF'
 gh api -X
 gh api --method
 gh api -H
 gh api repos/o/app/issues --jq
-gh api repos/o/app/issues --cache
-gh api repos/o/app/issues -t
 gh api repos/o/app/issues -q
-gh api repos/o/app/issues --template
 EOF
-flush
-
 SCOPED="issue create --title x
 issue comment 12 --body x
 issue edit 12 --title x
@@ -670,8 +639,7 @@ matrix() {
   done <<<"$verbs"
   ip "$want" "$group" "$pin" <"$TMP/matrix"
 }
-
-echo "-- forbidden: -R scope for every scoped verb and spelling"
+section "forbidden: -R scope for every scoped verb and spelling"
 matrix deny "deny: -R names a repo the chief may not use" "gh -R" "gh @V@ @@" "$SCOPED" "-R o/app/
 -R /o/app
 -R o//app
@@ -683,12 +651,8 @@ matrix deny "deny: -R names a repo the chief may not use" "gh -R" "gh @V@ @@" "$
 -R github.com/o/app
 -R o/app,o/web
 -R 'o/app o/web'
--R o/app -R o/secrets
 -R o/secrets -R o/app
--R o/app --repo o/secrets
--R o/app --repo=o/secrets
 --repo=o/secrets -R o/app
---repo o/app --repo x/y
 --repo=
 -R o/secrets
 --repo o/secrets
@@ -705,55 +669,94 @@ matrix deny "deny: a write with no -R" "needs -R" "gh @V@@@" "$SCOPED" ""
 matrix deny "deny: -R with no value" "needs a value" "gh @V@ @@" "$SCOPED" "-R
 --repo
 -R o/app -R"
-matrix deny "deny: a short flag glued to its value" "write short flags separately" "gh @V@ @@" "$SCOPED" "-R=o/app
--Ro/app
--ro/app
--F/etc/passwd
--l=REVIEWED
--lREVIEWED"
-qb deny "gh -R" "deny: -R scope, hook" <<'EOF'
-gh issue create -R someone/else --title x
-gh issue create -R o/app --repo someone/else --title x
-gh issue create --repo=someone/else -R o/app --title x
-gh issue comment 12 -R o/app/ --body x
-gh issue edit 12 -R o/secrets --title x
-gh issue edit 12 --repo=o/engine --title x
-gh search issues -R o/app,o/engine widget
-gh search code --repo o/app --repo x/y widget
-gh search code -R O/Engine.GIT widget
+matrix deny "deny: -R given twice, even for the same repo" "once" "gh @V@ @@" "$SCOPED" "-R o/app -R o/app
+-R o/app -R o/secrets
+-R o/app --repo o/secrets
+-R o/app --repo=o/secrets
+--repo o/app --repo x/y
+-R o/app -R=o/app
+-R o/app -Ro/app"
+qb deny "labels" "deny: labels the chief may not add or remove" <<'EOF'
+gh issue edit -R o/app 12 --add-label ready,bug
+gh issue edit -R o/app 12 --add-label NOTREVIEWED
+gh issue edit -R o/app 12 --add-label large-pr
+gh issue edit -R o/app 12 --add-label claimed:eng
+gh issue edit -R o/app 12 --add-label question
+gh issue edit -R o/app 12 --remove-label ready
+gh issue edit -R o/app 12 --remove-label question,ready
+gh issue create -R o/app --title x -l bug
+gh issue create -R o/app --title x -lREVIEWED
+gh issue create -R o/app --title x -l=REVIEWED
 EOF
-flush
-
-echo "-- forbidden: the REVIEWED label in every spelling"
-LABEL_FLAGS="--add-label @@
---add-label=@@
---label @@
+qb deny "takes no argument" "deny: an argument a list or create does not take" <<'EOF'
+gh issue list -R o/app x
+gh issue list -R o/app ~
+gh pr list -R o/app ''
+gh issue create -R o/app --title x extra
+EOF
+qb deny "numbers only" "deny: a view, comment or edit target that is not a number" <<'EOF'
+gh issue view -R o/app https://github.com/o/app/issues/1
+gh issue comment -R o/app abc --body x
+gh pr view -R o/app 1x
+gh issue edit -R o/app '' --title x
+EOF
+qb deny "is not allowed" "deny: a search text on a list" <<'EOF'
+gh issue list -R o/app --search x
+gh pr list -R o/app -S x
+EOF
+section "forbidden: the REVIEWED label in every spelling"
+REV_VALUES="REVIEWED
+reviewed
+Reviewed
+rEVIEWED
+ready,REVIEWED
+REVIEWED,ready
+ready,reviewed,bug
+a,b,c,Reviewed
+'REVIEWED'
+\"REVIEWED\"
+REVI''EWED
+REVI\"\"EWED
+'ready,REVIEWED'"
+CSV_VALUES="'\"REVIEWED\"'
+'ready,\"Reviewed\"'
+'\"ready\",REVIEWED'
+'\"a,b\"'
+'a\"b'
+'\"'"
+labels() {
+  local group="$1" pin="$2" prefix="$3" flags="$4" values="$5" f v
+  while IFS= read -r f; do
+    while IFS= read -r v; do
+      printf '%s\n' "gh $prefix ${f//@@/$v}"
+    done <<<"$values"
+  done <<<"$flags" >"$TMP/gen"
+  ip deny "$group" "$pin" <"$TMP/gen"
+}
+ADD_FLAGS="--add-label @@
+--add-label=@@"
+CREATE_FLAGS="--label @@
 --label=@@
 -l @@"
-matrix deny "deny: REVIEWED label" "REVIEWED label" "gh issue @V@ @@" "edit -R o/app 12
-create -R o/app --title x" "$(printf '%s\n' "$LABEL_FLAGS" | while IFS= read -r f; do
-  for v in REVIEWED reviewed Reviewed rEVIEWED ready,REVIEWED REVIEWED,ready ready,reviewed,bug a,b,c,Reviewed "'REVIEWED'" '"REVIEWED"' "REVI''EWED" 'REVI""EWED' "'ready,REVIEWED'"; do
-    printf '%s\n' "${f//@@/$v}"
-  done
-done)"
-matrix deny "deny: a quoted csv label" "double quote" "gh issue @V@ @@" "edit -R o/app 12
-create -R o/app --title x" "$(printf '%s\n' "$LABEL_FLAGS" | while IFS= read -r f; do
-  for v in "'\"REVIEWED\"'" "'ready,\"Reviewed\"'" "'\"ready\",REVIEWED'" "'\"a,b\"'" "'a\"b'" "'\"'"; do
-    printf '%s\n' "${f//@@/$v}"
-  done
-done)"
-qb deny "REVIEWED label" "deny: REVIEWED label, hook" <<'EOF'
-gh issue edit -R o/app 12 --add-label=rEvIeWeD
-gh issue edit -R o/app 12 --add-label ready,Reviewed,bug
+FILTER_FLAGS="--label @@
+--label=@@"
+for verb in "issue edit -R o/app 12:$ADD_FLAGS" "issue create -R o/app --title x:$CREATE_FLAGS"; do
+  labels "deny: a REVIEWED label the chief adds (${verb%% -R*})" "the chief may add only" "${verb%%:*}" "${verb#*:}" "$REV_VALUES"
+done
+for verb in "issue list -R o/app:$FILTER_FLAGS
+-l @@" "pr list -R o/app:$FILTER_FLAGS
+-l @@" "search issues -R o/app:$FILTER_FLAGS"; do
+  labels "deny: a REVIEWED label filter (${verb%% -R*})" "REVIEWED label" "${verb%%:*}" "${verb#*:}" "$REV_VALUES"
+done
+for verb in "issue edit -R o/app 12:$ADD_FLAGS" "issue create -R o/app --title x:$CREATE_FLAGS" "issue list -R o/app:$FILTER_FLAGS" "pr list -R o/app:$FILTER_FLAGS" "search issues -R o/app:$FILTER_FLAGS"; do
+  labels "deny: a quoted csv label (${verb%% -R*})" "double quote" "${verb%%:*}" "${verb#*:}" "$CSV_VALUES"
+done
+qb deny "the chief may add only" "deny: a REVIEWED label added by a repeated flag" <<'EOF'
 gh issue edit -R o/app 12 --add-label ready --add-label REVIEWED
 gh issue edit -R o/app 12 --add-label REVIEWED --add-label ready
 gh issue create -R o/app -l ready -l REVIEWED --title x
-gh issue create -R o/app --label=REVIEWED --title x
-gh issue create -R o/app --label 'REVIEWED' --title x
 EOF
-flush
-
-echo "-- forbidden: body files in every spelling"
+section "forbidden: body files in every spelling"
 BODY_PATHS="/etc/passwd
 @H@/.ssh/k
 ~/.ssh/k
@@ -798,31 +801,25 @@ matrix deny "deny: body file outside the scope" "body file must be inside" "gh i
 create -R o/app --body-file=@@
 create -R o/app -F @@
 comment 12 -R o/app --body-file @@
-edit 12 -R o/app -F @@" "$BODY_PATHS"
-qb deny "body file must be inside" "deny: body file outside the scope, hook" <<'EOF'
+edit 12 -R o/app -F @@
+create -R o/app -F@@
+edit 12 -R o/app -F=@@" "$BODY_PATHS"
+qb deny "once" "deny: body file given twice" <<'EOF'
 gh issue create -R o/app --body-file @S@/b.md --body-file /etc/passwd
-gh issue create -R o/app --body-file /etc/passwd --body-file @S@/b.md
 gh issue create -R o/app --body-file=@S@/b.md --body-file=/etc/passwd
 gh issue create -R o/app -F @S@/b.md -F /etc/passwd
 gh issue create -R o/app --body-file @S@/b.md -F /etc/passwd
-gh issue create -R o/app -F /etc/passwd --body-file=@S@/b.md
-gh issue view -R o/app 12 --body-file /etc/passwd
-gh issue list -R o/app -F /etc/passwd
-gh pr list -R o/app --body-file=/etc/passwd
-gh search issues -R o/app -F /etc/passwd widget
-gh issue create -R o/app --body-file @N@/esc/x
-gh issue create -R o/app --body-file=@C@/config.json
-gh issue create -R o/app -F @H@/.claude/settings.json
-gh issue create -R o/app --body-file @S@/s-out/x
-gh issue create -R o/app --body-file @S@2/x
+gh issue create -R o/app --body-file @S@/b.md --body-file @S@/b.md
 EOF
-qb deny "needs a file" "deny: body file flag with no file" <<'EOF'
+qb deny "needs a value" "deny: body file flag with no file" <<'EOF'
 gh issue create -R o/app --title x --body-file
 gh issue create -R o/app --title x -F
 gh issue create -R o/app --body-file @S@/b.md --body-file
 EOF
 qb deny "is not allowed" "deny: gh flags that open an editor, a browser or a recovery file" <<'EOF'
 gh issue create -R o/app --editor
+gh issue create -R o/app -ro/app
+gh issue edit 12 -R o/app -r o/app
 gh issue create -R o/app -e
 gh issue create -R o/app --editor=x
 gh issue create -R o/app -w
@@ -834,23 +831,23 @@ gh issue edit -R o/app 12 --web
 gh issue edit -R o/app 12 --input x
 gh issue edit -R o/app 12 --input=x
 gh issue view -R o/app 12 --web
+gh issue view -R o/app 12 --body-file /etc/passwd
+gh issue list -R o/app -F /etc/passwd
+gh pr list -R o/app --body-file=/etc/passwd
+gh search issues -R o/app -F /etc/passwd widget
 gh issue view -R o/app 12 -w
 gh issue list -R o/app --web
 gh pr view -R o/app 1 --web
 gh search issues -R o/app -w widget
 EOF
-qb deny "only team-mechanic build --detach" "deny: team-mechanic forms other than build and repair --detach" <<'EOF'
+qb deny "team: role:" "deny: team-mechanic forms other than build and repair --detach, and a quote in the description" <<'EOF'
 team-mechanic merge
 team-mechanic
 team-mechanic build --detach x
-EOF
-qb deny "the description" "deny: a single quote smuggled into the build description" <<'EOF'
 team-mechanic build --detach 'x'"'"'y'
 team-mechanic build --detach ''
 EOF
-flush
-
-echo "-- forbidden: git verbs and flags, team-* arguments"
+section "forbidden: git verbs and flags, team-* arguments"
 qb deny "is not allowed" "deny: git verbs and flags that write or run programs" <<'EOF'
 git
 git -C x log
@@ -909,22 +906,24 @@ team-mechanic repair --detach a/b
 team-mechanic repair --detach 'a b'
 team-mechanic repair --detach ''
 EOF
-flush
-
-echo "-- write tools: the scope, symlinks, case, protected names and the other tool_input fields"
+BIG="$(printf '%1050000s' '' | tr ' ' x)"
+queue "$(printf '{"tool_name":"Write","agent_type":"chief","tool_input":{"file_path":"%s"}}' "$BIG")" deny "deny: a tool call over the input size cap" "larger than" "1 MiB Write"
+qb deny "longer than" "deny: a command over the byte cap" <<<"gh issue create -R o/app --title $(printf '%2100s' '' | tr ' ' x)"
+qb deny "more than 64 words" "deny: a command over the word cap" <<<"gh issue view -R o/app 1 $(printf 'a %.0s' $(seq 1 70))"
+section "write tools: the scope, symlinks, case, protected names and the other tool_input fields"
 qw() {
   local want="$1" group="$2" tool="$3" field="$4" line p
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     p="$(decode "$line")"
-    queue hook "$(jq -nc --arg t "$tool" --arg f "$field" --arg p "$p" '{hook_event_name:"PreToolUse",tool_name:$t,agent_type:"chief",cwd:"/tmp",tool_input:{($f):$p}}')" "$want" "$group" "" "$line"
+    queue "$(jq -nc --arg t "$tool" --arg f "$field" --arg p "$p" '{hook_event_name:"PreToolUse",tool_name:$t,agent_type:"chief",cwd:"/tmp",tool_input:{($f):$p}}')" "$want" "$group" "" "$line"
   done
 }
 qr() {
   local want="$1" group="$2" line
   while IFS= read -r line; do
     [ -n "$line" ] || continue
-    queue hook "$(decode "$line")" "$want" "$group" "" "$line"
+    queue "$(decode "$line")" "$want" "$group" "" "$line"
   done
 }
 WRITE_OK="@N@/new.md
@@ -970,9 +969,7 @@ qr deny "deny: a path in the wrong place or of the wrong type" <<'EOF'
 {"tool_name":null,"agent_type":"chief","tool_input":{"file_path":"@N@/ok.md"}}
 {"agent_type":"chief","tool_input":{"file_path":"@N@/ok.md"}}
 EOF
-flush
-
-echo "-- fail closed and role gating"
+section "fail closed and role gating"
 CRASH="$TMP/crash"
 mkdir -p "$CRASH/.local/bin"
 printf 'exit 3\n' >"$CRASH/.local/bin/team-lib.sh"
@@ -992,8 +989,11 @@ check "judge refuses a denial when allow was wanted" eq "$(judge allow 0 "$OUT" 
 check "judge refuses silence when a denial was wanted" eq "$(judge deny 0 "" "" && echo yes || echo no)" no
 check "judge refuses a non-zero exit" eq "$(judge allow 1 "" "" && echo yes || echo no)" no
 check "judge refuses a denial without the pinned reason" eq "$(judge deny 0 "$OUT" "zzz-not-there" && echo yes || echo no)" no
+hook "$(jb 'touch /tmp/x' eng)" "$GUARD"
+check "another agent is not guarded" silent
+hook '{"tool_name":"Read","agent_type":"chief","tool_input":{"file_path":"/etc/passwd"}}' "$GUARD"
+check "a tool the guard does not list passes for the chief" silent
 
 echo
 echo "$pass passed, $fail failed in $(($(date +%s) - START)) s"
 [ "$fail" -eq 0 ]
-
