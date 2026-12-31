@@ -11,4 +11,4 @@ team-watch shows "Stuck, process gone" for an engineer that has finished normall
 
 ## Impact
 - Specs: `software-team` gains "Engineer exit in status".
-- Code: `bin/team-status`, `tests/team_status_test.sh`, `docs/scripts.md`, `changelog.d/fix-147.md`.
+- Code: `bin/team-status`, `tests/team_status_exit_test.sh`, `docs/scripts.md`, `changelog.d/fix-147.md`.
