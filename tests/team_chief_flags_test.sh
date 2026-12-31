@@ -18,6 +18,8 @@ ln -s "$REPO/bin/team-lib.sh" "$HOME/.local/bin/team-lib.sh"
 : >"$HOME/other/f.md"
 ln -s "$HOME/other/f.md" "$S/link.md"
 printf '%s\n' '{"owners":["o"],"allow_repos":["o/*"],"deny_repos":["o/secrets"],"label_actors":["o"],"engine_repo":"o/engine","knowledge":{"write_paths":["~/notes/inbox"],"staging_file":"~/staging/staged.md"}}' >"$TEAM_CONFIG_DIR/config.json"
+git init -q "$TEAM_CONFIG_DIR"
+git -C "$TEAM_CONFIG_DIR" remote add origin https://github.com/o/private-cfg.git
 
 UTF8=""
 for loc in C.UTF-8 en_US.UTF-8 C.utf8 en_US.utf8; do
@@ -99,20 +101,20 @@ gh api 'repos/o/app/git/trees/main?recursive=1' --jq '.tree[].path'
 gh api 'repos/o/app/contents/docs/a.md?ref=main' -H 'Accept: application/vnd.github.raw'
 gh api repos/o/app/pulls --paginate --slurp
 gh api repos/o/app/commits/HEAD -X GET -q .sha
-gh api --method get repos/someone/else/contents/README.md
+gh api --method get repos/O/App/contents/README.md
 gh search code -R o/app widget
 gh search code -R o/app widget handler --language go --json path,repository --limit 20
 gh search issues -R o/app --state open --label question --json number,title --limit 100
 gh search issues --repo o/app widget
-gh pr list
+gh pr list -R o/app
 gh pr list -R o/app --state open --json number,title
-gh pr view 5
+gh pr view -R o/app
 gh pr view -R o/app 5 --json state,mergedAt --jq .state
-gh issue list
+gh issue list -R o/app
 gh issue list -R o/app --label ready --state open --json number,title -L 50
-gh issue view 12
 gh issue view -R o/app 12 --comments
-gh issue view -R o/secrets 12 --json body
+gh issue view -R o/app 12 --json body
+gh issue create -R o/app --title 'An epic' --body-file @S@/body.md --label epic
 gh issue create -R o/app --title 'Fix the widget' --body-file @S@/body.md
 gh issue create -R o/app --title "Fix (parens) and 'quotes'" --body-file @N@/c.md --label ready
 gh issue create -R o/app -t x -F @T@ -l ready,role:design
@@ -124,7 +126,7 @@ gh issue edit -R o/app 12 --add-label ready --remove-label question
 gh issue edit -R o/app 12 --add-label needs-human --remove-label question
 gh issue edit -R o/app 12 --remove-label needs-human --add-label ready
 gh issue edit -R o/app 12 --add-label ready,role:design
-gh issue edit -R o/app 12 13 --add-label 'good first issue'
+gh issue edit -R o/app 12 13 --add-label ready,needs-human,role:design,epic --remove-label question,needs-human
 gh issue edit -R o/app 12 --title 'New title' --body-file @S@/body.md
 git status
 git status --porcelain=v2 --branch --short
@@ -151,11 +153,11 @@ EOF
 
 echo "-- every flag in each table"
 cases allow "table flag" "" <<'EOF'
-gh issue list -R o/app -l ready -s open -L 5 -S widget -a x -A y -m v1 --json number -q .x
-gh issue list --label ready --state open --limit 5 --search widget --assignee x --author y --milestone v1 --jq .x
-gh pr list -R o/app -l ready -s open -L 5 -S widget -a x -A y -B main -H topic -d --json number -q .x
-gh pr list --label ready --state open --limit 5 --search widget --assignee x --author y --base main --head topic --draft
-gh pr view 5 -c --json state -q .state
+gh issue list -R o/app -l ready -s open -L 5 -a x -A y -m v1 --json number -q .x
+gh issue list --repo o/app --label ready --state open --limit 5 --assignee x --author y --milestone v1 --jq .x
+gh pr list -R o/app -l ready -s open -L 5 -a x -A y -B main -H topic -d --json number -q .x
+gh pr list --repo o/app --label ready --state open --limit 5 --assignee x --author y --base main --head topic --draft
+gh pr view -R o/app 5 -c --json state -q .state
 gh search issues -R o/app --label ready --state open -L 5 --sort created --order asc --assignee x --author y --created 2026-01-01 --updated 2026-01-01 --closed 2026-01-01 --match title --language go --milestone v1 --include-prs --json number -q .x widget
 gh search code -R o/app --language go --filename a.md --extension md --match path -L 5 --json path -q .x widget
 gh issue create --repo o/app --title x --body y --label ready
@@ -175,15 +177,14 @@ gh issue create -R o/app -t -F -F @S@/b.md
 gh issue create -R o/app --title= --body x
 gh issue create -R o/app --title x -bF
 gh issue comment -R o/app 12 --body --edit-last
-gh issue view 12 -cq .title
-gh issue view 12 -cq.title
-gh issue view 12 -c
+gh issue view -R o/app 12 -cq .title
+gh issue view -R o/app 12 -cq.title
+gh issue view -R o/app 12 -c
 gh pr list -d -R o/app
 gh issue view -cRo/app 12
 gh pr list -dRo/app -L5
 gh api repos/o/app/issues -XGET -HAccept:application/json
 gh api -X=GET --header='Accept: x' repos/o/app/issues
-gh issue list -
 EOF
 
 echo "-- a value that looks like a flag does not hide the next word"
@@ -196,22 +197,27 @@ gh issue comment -R o/app 1 --body -l --body-file /etc/hosts
 gh issue comment -R o/app 1 -b -F -F /etc/hosts
 gh issue edit -R o/app 1 --title --add-label --body-file /etc/hosts
 EOF
-cases deny "value then repo" "may be given once" <<'EOF'
+cases deny "value then repo" "once: gh would use the last one" <<'EOF'
 gh issue create -R o/app --title -l -R o/secrets --body x
 gh issue create -R o/app --title --label --repo o/secrets
 gh issue edit -R o/app 1 --body -l -Ro/engine
 EOF
-cases deny "value then label" "REVIEWED label" <<'EOF'
+cases deny "value then label" "the chief may add only" <<'EOF'
 gh issue edit -R o/app 1 --title -l --add-label REVIEWED
 gh issue edit -R o/app 1 --body --remove-label --add-label reviewed
 gh issue create -R o/app --title --add-label -l REVIEWED
 EOF
 
 echo "-- every occurrence is checked"
-cases deny "second body file" "body file must be inside" <<'EOF'
+cases deny "body file given twice" "once: gh would use the last one" <<'EOF'
 gh issue create -R o/app --body-file @S@/b.md --body-file /etc/hosts
-gh issue create -R o/app --body-file /etc/hosts --body-file @S@/b.md
+gh issue create -R o/app --body-file @S@/b.md --body-file @S@/c.md
 gh issue create -R o/app -F@S@/b.md -F/etc/hosts
+gh issue comment -R o/app 1 -F @S@/b.md --body-file=@S@/b.md
+gh issue edit -R o/app 1 --body-file=@S@/b.md -F=@S@/b.md
+EOF
+cases deny "body file outside the scope" "body file must be inside" <<'EOF'
+gh issue create -R o/app --body-file /etc/hosts --body-file @S@/b.md
 gh issue create -R o/app -F=/etc/hosts
 gh issue create -R o/app --body-file=@S@/link.md
 gh issue create -R o/app --body-file -
@@ -219,7 +225,7 @@ gh issue create -R o/app --body-file b.md
 gh issue create -R o/app --body-file=
 gh issue comment -R o/app 1 -F=@H@/other/f.md
 EOF
-cases deny "repo given twice" "may be given once" <<'EOF'
+cases deny "repo given twice" "once: gh would use the last one" <<'EOF'
 gh issue create -R o/app -R o/app --title x
 gh issue create --repo o/app -R o/app --title x
 gh issue create --repo=o/app --repo=o/app --title x
@@ -240,6 +246,8 @@ gh issue create -R someone/else --title x
 gh issue create -R 'o/app ' --title x
 gh issue create -R o/app/ --title x
 gh issue create -R /app --title x
+gh issue create -R o/.. --title x
+gh issue list -R o/.
 gh issue create -R o/app.GIT --title x
 gh issue create -R o/app.git --title x
 gh issue create -R github.com/o/app --title x
@@ -251,7 +259,49 @@ gh issue list -R https://github.com/o/app
 gh pr view -R app 5
 gh search code -R=o/secrets widget
 EOF
+cases deny "read of a repo outside the scope" "is not a repo the chief may" <<'EOF'
+gh issue view -R o/secrets 12
+gh issue list -R o/secrets
+gh issue list -R O/Private-Cfg
+gh issue view -R o/private-cfg 12 --comments
+gh pr view -R o/engine 5
+gh pr list -R someone/else
+gh pr list -R o/secrets --state open
+gh search code -R o/private-cfg widget
+gh api repos/o/secrets/contents/a.md
+gh api repos/O/SECRETS/issues
+gh api 'repos/o/secrets/issues?per_page=1'
+gh api repos/o/secrets
+gh api repos/o/engine/pulls
+gh api repos/o/private-cfg/contents/config.json
+gh api repos/someone/else/contents/README.md
+gh api --jq .x -H 'Accept: x' repos/someone/else/issues
+gh api repos/o/app.git/issues
+EOF
+cases deny "read with a filter that names another repo" "" <<'EOF'
+gh issue list -R o/app --author 'x repo:o/secrets'
+gh issue list -R o/app -a 'x" user:someone "y'
+gh pr list -R o/app -A 'a OR b'
+gh pr list -R o/app --head 'org:someone'
+EOF
+cases deny "view or list argument" "" <<'EOF'
+gh issue view -R o/app https://github.com/o/secrets/issues/1
+gh pr view -R o/app https://github.com/o/secrets/pull/1
+gh pr view -R o/app someone:topic
+gh pr view -R o/app topic
+gh issue view -R o/app o/secrets#1
+gh issue list -R o/app extra
+gh issue list -R o/app 5
+gh pr list -R o/app 5
+gh issue list -R o/app -
+EOF
 cases deny "repo missing" "needs -R" <<'EOF'
+gh pr list
+gh pr view 5
+gh issue list
+gh issue list --state open
+gh issue view 12
+gh issue view 12 --json body
 gh issue create --title -R --body o/app
 gh issue comment 12 --body -Ro/app
 gh issue edit 12 --title --repo=o/app
@@ -314,6 +364,9 @@ gh issue list --web
 gh issue list --template x
 gh issue list --app x
 gh issue list --mention x
+gh issue list -R o/app --search widget
+gh issue list -R o/app -S widget
+gh pr list -R o/app -Swidget
 gh pr view 5 --web
 gh pr list --web
 gh pr list -dw
@@ -378,60 +431,82 @@ gh api repos/o/app/issues -- -f a=b
 EOF
 
 echo "-- labels"
-cases deny "REVIEWED label" "REVIEWED label" <<'EOF'
-gh issue edit -R o/app 12 --remove-label REVIEWED
-gh issue edit -R o/app 12 --remove-label=reviewed
-gh issue edit -R o/app 12 --remove-label ready,Reviewed
-gh issue edit -R o/app 12 --add-label ready --remove-label rEVIEWED
-gh issue edit -R o/app 12 --add-label ready --add-label REVIEWED
+cases allow "label the card has the chief set or remove" "" <<'EOF'
+gh issue create -R o/app --title x -l ready -l role:design
+gh issue create -R o/app --title x --label=needs-human,epic
+gh issue edit -R o/app 12 --add-label=epic --remove-label=needs-human
+gh issue edit -R o/app 12 --remove-label question --remove-label needs-human
+EOF
+cases deny "label the chief may not add" "the chief may add only" <<'EOF'
+gh issue edit -R o/app 12 --add-label REVIEWED
+gh issue edit -R o/app 12 --add-label ready --add-label reviewed
 gh issue edit -R o/app 12 --add-label REVIEWED --add-label ready
-gh issue edit -R o/app 12 --add-label bug,REVIEWED,ready
-gh issue create -R o/app --title x -lREVIEWED
-gh issue create -R o/app --title x -l=REVIEWED
-gh issue create -R o/app --title x -l ready -l Reviewed
-gh issue create -R o/app --title x --label=ready,REVIEWED
-gh issue list --label REVIEWED
-gh pr list -lreviewed
-gh search issues -R o/app --label REVIEWED widget
-EOF
-cases deny "label with a double quote" "double quote" <<'EOF'
-gh issue edit -R o/app 12 --add-label '"REVIEWED"'
-gh issue edit -R o/app 12 --remove-label 'ready,"Reviewed"'
-gh issue create -R o/app --title x -l '"a,b"'
-gh issue list --label '"REVIEWED"'
-gh pr list -l 'ready,"Reviewed"'
-gh search issues -R o/app --label '"REVIEWED"' widget
-EOF
-cases allow "label names repos use" "" <<'EOF'
-gh issue edit -R o/app 12 --add-label kind/bug --remove-label 'help wanted'
-gh issue edit -R o/app 12 --add-label 'good  first,C++,P1: urgent'
-gh issue create -R o/app --title x -l area/ui
-gh issue list -R o/app --label kind/bug
-gh pr list -l priority/high
-gh search issues -R o/app --label area/ui widget
-gh issue list --label '\xf0\x9f\x90\x9b bug'
-gh issue list --label r\xc3\xa9ady
-gh pr list -l ' ready'
-EOF
-cases deny "label that is not a plain name" "plain names" <<'EOF'
-gh issue edit -R o/app 12 --add-label ' REVIEWED'
-gh issue edit -R o/app 12 --add-label 'REVIEWED '
-gh issue edit -R o/app 12 --add-label 'ready, REVIEWED'
-gh issue edit -R o/app 12 --add-label 'ready ,bug'
+gh issue edit -R o/app 12 --add-label ready,REVIEWED
+gh issue edit -R o/app 12 --add-label large-pr
+gh issue edit -R o/app 12 --add-label claimed:eng
+gh issue edit -R o/app 12 --add-label claimed:designer
+gh issue edit -R o/app 12 --add-label bug
+gh issue edit -R o/app 12 --add-label question
+gh issue edit -R o/app 12 --add-label Ready
+gh issue edit -R o/app 12 --add-label READY
+gh issue edit -R o/app 12 --add-label role:eng
+gh issue edit -R o/app 12 --add-label role
+gh issue edit -R o/app 12 --add-label 'ready needs-human'
+gh issue edit -R o/app 12 --add-label ' ready'
+gh issue edit -R o/app 12 --add-label 'ready '
+gh issue edit -R o/app 12 --add-label 'ready, epic'
 gh issue edit -R o/app 12 --add-label ''
 gh issue edit -R o/app 12 --add-label=
 gh issue edit -R o/app 12 --add-label ready,
 gh issue edit -R o/app 12 --add-label ,ready
-gh issue edit -R o/app 12 --add-label ready,,bug
-gh issue edit -R o/app 12 --add-label REVIEWED\xe2\x80\x8b
-gh issue edit -R o/app 12 --add-label \xe2\x80\x8bREVIEWED
-gh issue edit -R o/app 12 --add-label \xef\xbc\xb2EVIEWED
-gh issue edit -R o/app 12 --add-label 'REVIEWED\xc2\xa0'
-gh issue edit -R o/app 12 --add-label REV\xc4\xb0EWED
-gh issue edit -R o/app 12 --add-label rev\xc4\xb1ewed
-gh issue edit -R o/app 12 --add-label r\xc3\xa9ady
-gh issue edit -R o/app 12 --remove-label ' REVIEWED'
-gh issue create -R o/app --title x -l' REVIEWED'
+gh issue edit -R o/app 12 --add-label ready,,epic
+gh issue edit -R o/app 12 --add-label ready\xe2\x80\x8b
+gh issue edit -R o/app 12 --add-label \xef\xbd\x92eady
+gh issue edit -R o/app 12 --add-label 'ready\xc2\xa0'
+gh issue edit -R o/app 12 --add-label "'ready'"
+gh issue edit -R o/app 12 --add-label read
+gh issue edit -R o/app 12 --add-label readyy
+gh issue create -R o/app --title x -lREVIEWED
+gh issue create -R o/app --title x -l=large-pr
+gh issue create -R o/app --title x -l ready -l bug
+gh issue create -R o/app --title x --label=ready,claimed:eng
+gh issue create -R o/app --title x --label question
+EOF
+cases deny "label the chief may not remove" "the chief may add only" <<'EOF'
+gh issue edit -R o/app 12 --remove-label REVIEWED
+gh issue edit -R o/app 12 --remove-label=reviewed
+gh issue edit -R o/app 12 --remove-label question,Reviewed
+gh issue edit -R o/app 12 --add-label ready --remove-label large-pr
+gh issue edit -R o/app 12 --remove-label claimed:eng
+gh issue edit -R o/app 12 --remove-label bug
+gh issue edit -R o/app 12 --remove-label ready
+gh issue edit -R o/app 12 --remove-label epic
+gh issue edit -R o/app 12 --remove-label role:design
+gh issue edit -R o/app 12 --remove-label Question
+gh issue edit -R o/app 12 --remove-label ' question'
+gh issue edit -R o/app 12 --remove-label question,
+EOF
+cases deny "label with a double quote" "double quote" <<'EOF'
+gh issue edit -R o/app 12 --add-label '"ready"'
+gh issue edit -R o/app 12 --remove-label 'question,"Reviewed"'
+gh issue create -R o/app --title x -l '"ready,epic"'
+gh issue list -R o/app --label '"REVIEWED"'
+gh pr list -R o/app -l 'ready,"Reviewed"'
+gh search issues -R o/app --label '"REVIEWED"' widget
+EOF
+cases deny "REVIEWED as a filter" "REVIEWED label" <<'EOF'
+gh issue list -R o/app --label REVIEWED
+gh issue list -R o/app --label ready,Reviewed
+gh pr list -R o/app -lreviewed
+gh search issues -R o/app --label REVIEWED widget
+EOF
+cases allow "label filters on reads" "" <<'EOF'
+gh issue list -R o/app --label kind/bug
+gh pr list -R o/app -l priority/high,large-pr
+gh search issues -R o/app --label claimed:eng widget
+gh issue list -R o/app --label '\xf0\x9f\x90\x9b bug'
+gh issue list -R o/app --label r\xc3\xa9ady
+gh pr list -R o/app -l ' ready'
 EOF
 
 echo "-- arguments"
@@ -441,7 +516,7 @@ gh issue create -R o/app --title x ''
 gh issue create -R o/app --title x -
 gh issue create -R o/app 12
 EOF
-cases deny "issue number" "takes issue numbers only" <<'EOF'
+cases deny "issue number" "numbers only" <<'EOF'
 gh issue comment -R o/app x --body y
 gh issue comment -R o/app 12x --body y
 gh issue comment -R o/app '' --body y
@@ -467,6 +542,68 @@ gh search issues -R o/app 'org:someone widget'
 gh search code -R o/app --filename 'user:x'
 gh search issues -R o/app --author 'x OR y' widget
 EOF
+
+echo "-- jq programs"
+cases deny "jq program that reads the environment" "may not read the environment" <<'EOF'
+gh api repos/o/app/issues --jq env
+gh api repos/o/app/issues -q '$ENV.HOME'
+gh api repos/o/app/issues -q=env.GH_TOKEN
+gh api repos/o/app/issues --jq='[env|keys]'
+gh api repos/o/app/issues -qenv
+gh issue view -R o/app 12 --json body --jq '$ENV'
+gh issue list -R o/app --json number -q 'env'
+gh pr view -R o/app 5 --json state -q '.x|$ENV.PATH'
+gh pr list -R o/app --json number --jq '$__loc__|env'
+gh search issues -R o/app --json number -q env widget
+gh search code -R o/app --json path --jq '$ENV' widget
+gh api repos/o/app/issues --jq .environment
+EOF
+
+echo "-- size"
+pad() { printf "%${1}s" "" | tr ' ' "$2"; }
+head_cmd="gh issue create -R o/app --title x --body "
+printf '%s\n' "$head_cmd$(pad $((2048 - ${#head_cmd})) a)" >"$TMP/gen"
+cases allow "command at the size cap" "" <"$TMP/gen"
+printf '%s\n' "$head_cmd$(pad $((2049 - ${#head_cmd})) a)" "git log --grep=$(pad 5000 a)" "team-knowledge search $(pad 5000 a)" "$(pad 5000 a)" >"$TMP/gen"
+cases deny "command over the size cap" "longer than 2048 bytes" <"$TMP/gen"
+printf '%s\n' "$head_cmd'$(pad 683 a | sed 's/a/\\xe6\\x97\\xa5/g')'" >"$TMP/gen"
+cases deny "command over the size cap in bytes, under it in characters" "longer than 2048 bytes" "${UTF8:-C}" <"$TMP/gen"
+big_input() { jq -c --rawfile p "$TMP/pad" '.tool_input.content = $p' <<<"$1"; }
+write_in() { jq -nc --arg p "$1" '{hook_event_name:"PreToolUse",tool_name:"Write",agent_type:"chief",cwd:"/tmp",tool_input:{file_path:$p}}'; }
+hook_in() {
+  RC=0
+  OUT="$(bash "$GUARD" <"$1" 2>/dev/null)" || RC=$?
+}
+pad 1048000 a >"$TMP/pad"
+big_input "$(write_in "$N/a.md")" >"$TMP/in"
+hook_in "$TMP/in"
+report "tool call under the input cap" "a write inside the scope is allowed" "$(judge allow "" "$RC" "$OUT" && echo 0 || echo 1)"
+pad 1048576 a >"$TMP/pad"
+big_input "$(write_in "$N/a.md")" >"$TMP/in"
+hook_in "$TMP/in"
+report "tool call over the input cap" "a write inside the scope is denied" "$(judge deny "larger than 1048576 bytes" "$RC" "$OUT" && echo 0 || echo 1)"
+jq -nc --rawfile c "$TMP/pad" '{hook_event_name:"PreToolUse",tool_name:"Bash",agent_type:"chief",cwd:"/tmp",tool_input:{command:("gh issue list -R o/app " + $c)}}' >"$TMP/in"
+hook_in "$TMP/in"
+report "tool call over the input cap" "a Bash command is denied" "$(judge deny "larger than 1048576 bytes" "$RC" "$OUT" && echo 0 || echo 1)"
+jq -c '.agent_type = "eng"' "$TMP/in" >"$TMP/in.eng"
+hook_in "$TMP/in.eng"
+report "tool call over the input cap" "another role is left alone" "$(judge allow "" "$RC" "$OUT" && echo 0 || echo 1)"
+words() {
+  local n="$1" out="$2"
+  while [ "$n" -gt 0 ]; do
+    out="$out 1"
+    n=$((n - 1))
+  done
+  printf '%s\n' "$out"
+}
+words 57 "gh issue edit -R o/app --add-label ready" >"$TMP/gen"
+cases allow "command at the word cap" "" <"$TMP/gen"
+{
+  words 58 "gh issue edit -R o/app --add-label ready"
+  words 63 "git log"
+  words 64 "team-knowledge"
+} >"$TMP/gen"
+cases deny "command over the word cap" "more than 64 words" <"$TMP/gen"
 
 echo "-- gh api"
 cases allow "api path of a real file" "" <<'EOF'
@@ -653,9 +790,13 @@ gh issue edit -R o/app \xd9\xa1\xd9\xa2 --title t
 gh issue create -R o/\xc3\xa4pp --title x
 git log --stat\xc2\xa0x
 EOF
+  cases deny "multibyte control character under a UTF-8 locale" "control characters" "$UTF8" <<'EOF'
+gh issue create -R o/app --title 'a\xc2\x85b'
+git log --grep=a\xc2\x9bb
+EOF
   cases allow "card command under a UTF-8 locale" "" "$UTF8" <<'EOF'
 gh api repos/o/app/contents/docs/caf\xc3\xa9.md
-gh issue list --label r\xc3\xa9ady
+gh issue list -R o/app --label r\xc3\xa9ady
 gh issue create -R o/app --title 'Caf\xc3\xa9 widget' --body-file @S@/body.md
 gh issue edit -R o/app 12 --add-label ready --remove-label question
 EOF
