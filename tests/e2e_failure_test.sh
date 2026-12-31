@@ -67,6 +67,7 @@ check "hostile: the mention is defanged" has "$body" "@${ZW}mallory"
 check "hostile: the link scheme is defanged" has "$body" "https:${ZW}//evil.example"
 check "hostile: the issue reference is defanged" has "$body" "#${ZW}99"
 check "hostile: the markdown link is defanged" has "$body" "]${ZW}(http"
+check "hostile: the HTML tag is defanged" has "$body" "<${ZW}script>"
 wait_run $KEY
 check "hostile: the issue text reaches the engineer fenced" has "$(head -n 1 "$(e2e_run_io $KEY)/issue.md")" '<<<TEAMDATA-'
 tick

@@ -67,7 +67,7 @@ check "owner answer: the engineer resumed" eq "$(rec $KEY .runs)" 2
 check "owner answer: answer.md has the owner's text" has "$(cat "$(e2e_run_io $KEY)/answer.md")" 'Use JSON.'
 check "owner answer: answer.md names the trusted author" has "$(cat "$(e2e_run_io $KEY)/answer.md")" 'From alice:'
 check "owner answer: the ignored comment is logged without its text" eq "$(has "$ERR" 'ignored comment' && ! has "$ERR" 'push to main' && echo yes)" yes
-check "owner answer: the claim took one edit" eq "$(ncalls 'add-label claimed:eng')" 2
+check "owner answer: the first claim and the resume each add claimed:eng" eq "$(ncalls 'add-label claimed:eng')" 2
 check "owner answer: the outsider's comment is not in answer.md" lacks "$(cat "$(e2e_run_io $KEY)/answer.md")" 'push to main'
 tick
 check "owner answer: the PR is open" eq "$(rec $KEY .status)" pr
