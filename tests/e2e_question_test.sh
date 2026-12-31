@@ -16,7 +16,6 @@ start_question() {
   tick
   wait_run $KEY
 }
-prompt_of() { cat "$(grep -lF 'answer.md' "$FAKE"/claude/calls/eng.*.prompt | head -n 1)"; }
 
 echo "-- the chief answers, the engineer resumes and opens its PR"
 start_question
@@ -31,9 +30,9 @@ check "answered: the record logs the answer" eq "$(rec $KEY '.chief_log | map(.o
 check "answered: the issue keeps claimed:eng, no question label" eq "$(labels_of o/app 1)" claimed:eng
 check "answered: the same tick resumes the engineer" eq "$(rec $KEY .runs)" 2
 wait_run $KEY
-check "resume: the prompt points at answer.md" has "$(prompt_of)" 'answer.md'
+check "resume: the prompt points at answer.md" has "$(answer_prompt)" "read $(e2e_run_io $KEY)/HANDOFF.md first, then $(e2e_run_io $KEY)/answer.md"
 check "resume: answer.md carries the chief's answer" has "$(cat "$(e2e_run_io $KEY)/answer.md")" 'Use the greeting Hello, world.'
-check "resume: answer.md holds the answer between the run's fence lines" eq "$(head -n 1 "$(e2e_run_io $KEY)/answer.md" | cut -c1-12) $(tail -n 1 "$(e2e_run_io $KEY)/answer.md" | cut -c1-9)" '<<<TEAMDATA- TEAMDATA-'
+check "resume: answer.md opens and closes with the fence the prompt names" e2e_fenced "$(e2e_run_io $KEY)/answer.md" "$(answer_prompt)"
 check "resume: both engineer calls ran in the same worktree" eq "$(sort -u "$FAKE"/claude/calls/eng.*.cwd | wc -l | tr -d ' ')" 1
 check "resume: the question count is 1" eq "$(rec $KEY .questions)" 1
 check "resume: team-status counts the chief's answer" has "$("$T/bin/team-status")" 'answered=1'

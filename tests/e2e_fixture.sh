@@ -11,8 +11,9 @@ e2e_hold_wait() {
   local i=0 max="${FAKE_E2E_HOLD_SECONDS:-120}"
   printf '%s\n' "${2:-}" >"$FAKE/e2e/entered/$1"
   while [ ! -e "$FAKE/e2e/release/$1" ]; do
+    [ -d "$FAKE/e2e/release" ] || exit 96
     if [ "$i" -ge $((max * 10)) ]; then
-      echo "hold $1 timed out" | tee -a "$FAKE/e2e/timeouts.log" >&2
+      echo "hold $1 timed out: ${2:-}" | tee -a "$FAKE/e2e/timeouts.log" >&2
       exit 98
     fi
     i=$((i + 1))
@@ -67,7 +68,7 @@ pass() {
   local rc=0 err="$E/err.$$"
   "$BASEGH" "$@" 2>"$err" || rc=$?
   [ ! -s "$err" ] || cat "$err" >&2
-  [ "$rc" -ne 99 ] || cat "$err" >>"$E/unhandled.log"
+  [ "$rc" -ne 99 ] || printf 'gh %s: %s\n' "$*" "$(cat "$err")" >>"$E/unhandled.log"
   rm -f "$err"
   return "$rc"
 }
@@ -104,6 +105,13 @@ prfile() {
   printf '%s/prs/%s__%s.json' "$G" "$(fkey "$r")" "$p"
 }
 update() { jq -c "$2" "$1" >"$1.tmp" && mv "$1.tmp" "$1"; }
+sync_head() {
+  local k="${1##*/}" ref oid
+  ref="$(jq -r 'select(.state == "OPEN") | .headRefName' "$1")"
+  [ -n "$ref" ] || return 0
+  oid="$(git --git-dir="$FAKE/remotes/${k%__*}.git" rev-parse --verify -q "refs/heads/$ref")" || return 0
+  update "$1" ".headRefOid = \"$oid\""
+}
 
 args=() jqf=""
 while [ $# -gt 0 ]; do
@@ -124,14 +132,15 @@ done
 
 if [ -f "$E/down" ]; then
   read -r mode pat <"$E/down"
+  if [ "${1:-} ${2:-}" = "api rate_limit" ] && [ "$mode" != http502 ]; then
+    log "$@"
+    reset=$(($(date +%s) + 3600))
+    jq -nc --argjson r "$reset" '{rate: {limit: 5000, remaining: 4992, reset: $r, used: 8}, resources: {core: {limit: 5000, remaining: 4992, reset: $r, used: 8}}}'
+    exit 0
+  fi
   case "$*" in
     *"$pat"*)
       log "$@"
-      if [ "${1:-} ${2:-}" = "api rate_limit" ] && [ "$mode" != http502 ]; then
-        reset=$(($(date +%s) + 3600))
-        jq -nc --argjson r "$reset" '{rate: {limit: 5000, remaining: 4992, reset: $r, used: 8}, resources: {core: {limit: 5000, remaining: 4992, reset: $r, used: 8}}}'
-        exit 0
-      fi
       case "$mode" in
         primary) die "gh: API rate limit exceeded for user ID 1. If you reach out to GitHub Support for help, please include the request ID E2E (HTTP 403)" ;;
         secondary) die "gh: You have exceeded a secondary rate limit. Please wait a few minutes before you try again. (HTTP 403)" ;;
@@ -169,6 +178,7 @@ case "${1:-} ${2:-}" in
     log "$@"
     f="$(prfile "$@")"
     [ -f "$f" ] || die "gh: Could not resolve to a PullRequest"
+    sync_head "$f"
     want="$(opt --match-head-commit "$@")"
     oid="$(jq -r .headRefOid "$f")"
     [ -z "$want" ] || [ "$want" = "$oid" ] || die "gh: Head branch was modified. Review and try the merge again."
@@ -178,6 +188,10 @@ case "${1:-} ${2:-}" in
     update "$f" ".state = \"MERGED\" | .mergedAt = \"$(cat "$E/merged_at")\""
     n="$(jq -r '.body' "$f" | sed -n 's/.*Closes #\([0-9][0-9]*\).*/\1/p' | head -n 1)"
     [ -z "$n" ] || update "$G/issues/${k}__$n.json" '.state = "CLOSED"'
+    ;;
+  "pr view")
+    sync_head "$(prfile "$@")"
+    pass "$@"
     ;;
   "pr edit")
     log "$@"
@@ -347,15 +361,19 @@ e2e_run_io() { printf '%s/runs/%s.io' "$TEAM_STATE_DIR" "$1"; }
 e2e_merge_pr() { gh pr merge "$2" -R "$1" --squash; }
 e2e_notifications() { cat "$E2E/notify.log" 2>/dev/null || true; }
 
+E2E_DENY=""
 e2e_guard() {
   local out
+  E2E_DENY="the guard hook exited non-zero"
   out="$(printf '%s' "$1" | DNW_TEAM_ROLE=chief bash "$(e2e_repo_hook team-chief-write-guard.sh)")" || return 1
-  ! has "$out" '"permissionDecision":"deny"'
+  E2E_DENY="$(jq -r '.hookSpecificOutput | select(.permissionDecision == "deny") | .permissionDecisionReason' <<<"${out:-null}" 2>&1)" || return 1
+  [ -z "$E2E_DENY" ]
 }
 e2e_chief() {
   e2e_guard "$(jq -nc --arg c "$1" '{hook_event_name: "PreToolUse", tool_name: "Bash", agent_type: "chief", tool_input: {command: $c}}')" || return 1
   bash -c "$1"
 }
+e2e_denied() { ! e2e_chief "$2" >/dev/null 2>&1 && has "$E2E_DENY" "$1"; }
 e2e_chief_write() {
   e2e_guard "$(jq -nc --arg p "$1" '{hook_event_name: "PreToolUse", tool_name: "Write", agent_type: "chief", tool_input: {file_path: $p}}')" || return 1
   printf '%s\n' "$2" >"$1"
@@ -367,17 +385,27 @@ file_issue() {
   e2e_chief "gh issue create -R o/app --title '$2' --body-file $HOME/notes/inbox/issue-$1.md" >/dev/null
 }
 nrecords() { find "$TEAM_STATE_DIR/runs" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l | tr -d ' '; }
+e2e_nstarts() { cat "$TEAM_STATE_DIR"/runs/*.log 2>/dev/null | grep -c '^== [^ ]* start' || true; }
+e2e_fenced() {
+  local re='<<<(TEAMDATA-[0-9a-f]{16})'
+  [[ "$2" =~ $re ]] && [ "$(head -n 1 "$1")" = "<<<${BASH_REMATCH[1]}" ] && [ "$(tail -n 1 "$1")" = "${BASH_REMATCH[1]}>>>" ]
+}
 known_fault() {
   local name="$1"
   shift
   check "KNOWN FAULT, fixed when this fails: flip it to assert the opposite: $name" "$@"
 }
-denied() { ! "$@" >/dev/null 2>&1; }
 jqt() { jq -e "$@" >/dev/null; }
 
 e2e_offline() {
-  [ ! -s "$E2E/unhandled.log" ] && [ ! -s "$E2E/net.log" ] && [ ! -e "$E2E/timeouts.log" ] &&
-    ! grep -qF 'fake gh: unhandled' "$T/err" 2>/dev/null &&
-    ! { grep -hoE 'https?://[^ ]+' "$FAKE/app/argv.log" 2>/dev/null | grep -v '^https://api\.github\.com/'; } &&
-    ! { { grep -rhE '^[[:space:]]*url[[:space:]]*=' --include=config "$TEAM_STATE_DIR/repos" "$TEAM_CONFIG_DIR/.git" 2>/dev/null || true; } | grep -v '= /'; }
+  local bad
+  bad="$(
+    [ ! -f "$E2E/unhandled.log" ] || sed 's/^/unhandled gh call: /' "$E2E/unhandled.log"
+    { grep -F 'fake gh: unhandled' "$T/err" 2>/dev/null || true; } | sed 's/^/unhandled gh call in the last tick: /'
+    [ ! -f "$E2E/net.log" ] || sed 's/^/network call: /' "$E2E/net.log"
+    [ ! -f "$E2E/timeouts.log" ] || sed 's/^/hold never released: /' "$E2E/timeouts.log"
+    { grep -hoE 'https?://[^ ]+' "$FAKE/app/argv.log" 2>/dev/null || true; } | { grep -v '^https://api\.github\.com/' || true; } | sed 's/^/curl to another host: /'
+    { grep -rE '^[[:space:]]*url[[:space:]]*=' --include=config "$TEAM_STATE_DIR/repos" "$TEAM_CONFIG_DIR/.git" 2>/dev/null || true; } | { grep -v '= /' || true; } | sed 's/^/remote that is not a local path: /'
+  )"
+  [ -z "$bad" ] || { printf 'e2e_offline: %s\n' "$bad" >&2; return 1; }
 }

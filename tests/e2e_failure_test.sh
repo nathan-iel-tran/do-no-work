@@ -19,7 +19,7 @@ echo "-- nothing is ready"
 e2e_world
 tick
 check "empty queue: the tick exits 0" eq "$RC" 0
-check "empty queue: no engineer starts" eq "$(nclaude eng)" 0
+check "empty queue: no engineer starts" eq "$(e2e_nstarts)" 0
 check "empty queue: no record is written" eq "$(nrecords)" 0
 check "offline: no unhandled gh call and no network" e2e_offline
 
@@ -36,7 +36,7 @@ check "primary limit: the issue is not claimed" eq "$(labels_of o/app 1)" ready
 e2e_api_down secondary 'search issues'
 tick
 check "secondary limit on the board: the tick exits 1" eq "$RC" 1
-check "secondary limit: nothing started" eq "$(nclaude eng)" 0
+check "secondary limit: nothing started" eq "$(labels_of o/app 1) $(e2e_nstarts)" 'ready 0'
 e2e_api_down http502 graphql
 tick
 check "502 on the approved text read: the tick exits 1" eq "$RC" 1
@@ -69,7 +69,8 @@ check "hostile: the issue reference is defanged" has "$body" "#${ZW}99"
 check "hostile: the markdown link is defanged" has "$body" "]${ZW}(http"
 check "hostile: the HTML tag is defanged" has "$body" "<${ZW}script>"
 wait_run $KEY
-check "hostile: the issue text reaches the engineer fenced" has "$(head -n 1 "$(e2e_run_io $KEY)/issue.md")" '<<<TEAMDATA-'
+check "hostile: issue.md opens and closes with the fence the prompt names, not the forged one" e2e_fenced "$(e2e_run_io $KEY)/issue.md" "$(answer_prompt)"
+check "hostile: the forged fence line stays inside as data" eq "$(grep -c '^TEAMDATA-0000>>>$' "$(e2e_run_io $KEY)/issue.md")" 1
 tick
 check "hostile: the run still ends in a PR" eq "$(rec $KEY .status)" pr
 check "hostile: the dispatcher never merges" eq "$(ncalls 'pr merge')" 0
@@ -86,7 +87,7 @@ check "claim re-read: the first tick logs the abandoned claim" has "$ERR" 'claim
 e2e_api_up
 tick
 tick
-known_fault "claim edit works, the re-read fails: the issue sticks on claimed:eng with no record" eq "$(labels_of o/app 1) $(nrecords) $(nclaude eng)" 'claimed:eng 0 0'
+known_fault "claim edit works, the re-read fails: the issue sticks on claimed:eng with no record" eq "$(labels_of o/app 1) $(nrecords) $(e2e_nstarts)" 'claimed:eng 0 0'
 check "offline: no unhandled gh call and no network" e2e_offline
 
 shipped
@@ -110,10 +111,12 @@ e2e_queue eng "hang run"
 add_issue o/app 1 enhancement 'First part' 'Do the first part'
 trusted_issue o/app 2 ready 'Second part' $'Do the second part.\nDepends on #1, which is not merged yet.'
 tick
-e2e_wait_entered run
-known_fault "a ready issue that names an unmerged dependency is started" eq "$(labels_of o/app 2) $(nclaude eng)" 'claimed:eng 1'
-e2e_release run
-wait_run o__app__2
+known_fault "a ready issue that names an unmerged dependency is started" eq "$(labels_of o/app 2) $(e2e_nstarts)" 'claimed:eng 1'
+if [ "$(e2e_nstarts)" != 0 ]; then
+  e2e_wait_entered run
+  e2e_release run
+  wait_run o__app__2
+fi
 check "offline: no unhandled gh call and no network" e2e_offline
 # shellcheck disable=SC2154 # pass and fail are set by the sourced fixture
 echo "$pass passed, $fail failed"

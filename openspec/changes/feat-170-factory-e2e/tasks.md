@@ -14,7 +14,8 @@ A scenario is named by its spec requirement and scenario title.
   - the step queue pops `001` then `002` per role and falls through to `claude.base` when empty;
   - `--mcp-config <file>` does not exit 64;
   - the envelope's key set equals research.md R1's;
-  - `e2e_offline` fails on a `curl` call and on an `unhandled` line;
+  - `e2e_offline` fails on an unhandled `gh` call, a `curl` call to another host, a `wget` call, a hold past its bound and a remote that is not a local path, and its output names each one;
+  - an open PR's head follows a later push, and a held call exits 96 when its world is removed;
   - `e2e_work_dir` and `e2e_run_io` return the fixture's paths;
   - a queued `eng` step runs inside an engineer started by a real `spawn_run`, under `env -i` (spec: "Queued step runs inside a real engineer start");
   - a hold writes `entered`, returns on `release`, and fails `e2e_offline` after its bound, with `FAKE_E2E_HOLD_SECONDS=1` (spec: "Hold and release");
