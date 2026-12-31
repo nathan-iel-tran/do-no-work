@@ -63,19 +63,36 @@ deleting data|drop (the )?(table|database)|delete [a-z ]{0,20}(data|records?|row
 a guard or review rule|guard hook|autonomy|deny rule|settings\.json|branch protection|claude-review|review workflow|force[ -]push
 money|billing|invoices?|payments?|pricing'
 LESSON_AWK='
-BEGIN { want = tolower(want) }
+function flat(t) { sub(/\r$/, "", t); gsub(/^[ \t]+|[ \t]+$/, "", t); gsub(q, "", t); gsub(/"/, "", t); return t }
+function add(t) {
+  t = flat(t)
+  if (t == "") return
+  if (cur == "repos") { nrepo++; if (tolower(t) != want) badrepo = 1 }
+  else {
+    nsrc++
+    t = tolower(t)
+    if (substr(t, 1, length(pre)) != pre || substr(t, length(pre) + 1) !~ /^[0-9]+$/) badsrc = 1
+  }
+}
+BEGIN { q = sprintf("%c", 39); want = tolower(want); pre = "https://github.com/" want "/pull/" }
 NR == 1 { if ($0 != "---") exit; next }
 $0 == "---" { done = 1; exit }
+/^[^ \t-]/ { cur = "" }
 /^stale:[ \t]*true/ { stale = 1 }
-/^last_verified:/ { v = $2 }
-/^repos:/ {
-  line = tolower($0)
-  sub(/^repos:[ \t]*/, "", line)
-  gsub(/[][" \t]/, "", line)
+/^last_verified:/ { v = flat(substr($0, 15)) }
+/^(repos|sources):/ {
+  cur = substr($0, 1, index($0, ":") - 1)
+  line = substr($0, index($0, ":") + 1)
+  gsub(/^[ \t]+|[ \t]+$/, "", line)
+  if (line == "") next
+  gsub(/^\[|\]$/, "", line)
   n = split(line, a, ",")
-  for (i = 1; i <= n; i++) if (a[i] == want) hit = 1
+  for (i = 1; i <= n; i++) add(a[i])
+  cur = ""
+  next
 }
-END { if (done && hit && !stale) printf "%s\t%s\n", v, FILENAME }
+cur != "" && /^[ \t]*-/ { line = $0; sub(/^[ \t]*-/, "", line); add(line) }
+END { if (done && !stale && nrepo > 0 && !badrepo && nsrc > 0 && !badsrc) printf "%d\t%s\t%s\n", nsrc, v, FILENAME }
 '
 LEAK_AWK='
 function norm(t) { t = tolower(t); gsub(/[ \t\r]+/, " ", t); sub(/^ /, "", t); sub(/ $/, "", t); return t }
@@ -1020,17 +1037,24 @@ chief_src_rules() {
   return 1
 }
 
-chief_src_lessons() {
-  local repo="$1" f
-  : >"$CHIEF_DIR/lessons.list"
-  for f in "$TEAM_CONFIG_DIR"/lessons/*.md; do
+lessons_for_repo() {
+  local repo="$1" dir="$2" max="$3" f row rows=""
+  for f in "$dir"/*.md; do
     [ -f "$f" ] || continue
-    awk -v want="$repo" "$LESSON_AWK" "$f" >>"$CHIEF_DIR/lessons.list" || return 1
+    row="$(awk -v want="$repo" "$LESSON_AWK" "$f")" || return 1
+    [ -z "$row" ] || rows="$rows$row"$'\n'
   done
+  [ -n "$rows" ] || return 0
+  printf '%s' "$rows" | LC_ALL=C sort -t $'\t' -k1,1nr -k2,2r -k3,3 | awk -F '\t' -v n="$max" 'NR <= n { print $3 }'
+}
+
+chief_src_lessons() {
+  local repo="$1" f picked
+  picked="$(lessons_for_repo "$repo" "$TEAM_CONFIG_DIR/lessons" "$CHIEF_LESSON_MAX")" || return 1
   : >"$CHIEF_DIR/lessons.full"
-  while IFS=$'\t' read -r _ f; do
+  while IFS= read -r f; do
     [ -z "$f" ] || { cat "$f"; printf '\n'; } >>"$CHIEF_DIR/lessons.full" || return 1
-  done <<<"$(LC_ALL=C sort -r "$CHIEF_DIR/lessons.list" | awk -v n="$CHIEF_LESSON_MAX" 'NR <= n')"
+  done <<<"$picked"
   [ -s "$CHIEF_DIR/lessons.full" ] || echo "(no lessons for this repo)" >"$CHIEF_DIR/lessons.full"
   clip_file "$CHIEF_DIR/lessons.full" "$CHIEF_DIR/lessons.txt" "$CHIEF_CLIP_LESSONS"
 }
