@@ -209,5 +209,70 @@ seq_reset; put 1 "$(wrap "$run")"; put 2 "$(wrap "$ok")"
 rc=0; CI_WAIT_TIMEOUT=08 CI_WAIT_INTERVAL=00 "$CW" 5 > "$TMP/out" 2> "$TMP/err" || rc=$?
 check "a leading zero is read as decimal" "[ $rc -eq 0 ] && [ ! -s '$TMP/err' ]"
 
+mkdir "$TMP/clockbin"
+cat > "$TMP/clockbin/date" <<'FAKE'
+#!/bin/bash
+if [ "$1" = "+%s" ]; then
+  t=$(( $(cat "$FAKE_SEQ/clock" 2>/dev/null || echo 1000000) + 100 ))
+  echo "$t" > "$FAKE_SEQ/clock"
+  echo "$t"
+  exit 0
+fi
+exec /bin/date "$@"
+FAKE
+cat > "$TMP/clockbin/sleep" <<'FAKE'
+#!/bin/bash
+exit 0
+FAKE
+chmod +x "$TMP/clockbin/date" "$TMP/clockbin/sleep"
+CAPMSG='ci-wait: capped CI_WAIT_TIMEOUT at 270s for a foreground call; run it with run_in_background and CI_WAIT_BACKGROUND=1 to wait longer'
+CLK() { PATH="$TMP/clockbin:$PATH" "$CW" 5 > "$TMP/out" 2> "$TMP/err"; }
+
+echo "-- the default timeout is capped for a foreground call"
+seq_reset; put 1 "$(wrap "$run")"
+rc=0; env -u CI_WAIT_TIMEOUT -u CI_WAIT_BACKGROUND PATH="$TMP/clockbin:$PATH" "$CW" 5 > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "exit 1, never 0" "[ $rc -eq 1 ]"
+check "prints the cap line naming the background form" "grep -qxF '$CAPMSG' '$TMP/err'"
+check "times out after 270s" "grep -q '^ci-wait: timed out after 270s\$' '$TMP/err'"
+check "still prints the pending check" "grep -q '^test: pending' '$TMP/out'"
+
+echo "-- an explicit large timeout is capped"
+seq_reset; put 1 "$(wrap "$run")"
+rc=0; CI_WAIT_TIMEOUT=900 CLK || rc=$?
+check "exit 1 at 270s with the cap line" "[ $rc -eq 1 ] && grep -qxF '$CAPMSG' '$TMP/err' && grep -q 'timed out after 270s' '$TMP/err'"
+
+echo "-- CI_WAIT_BACKGROUND=1 keeps the long timeout"
+seq_reset; put 1 "$(wrap "$run")"
+rc=0; CI_WAIT_BACKGROUND=1 CI_WAIT_TIMEOUT=900 CLK || rc=$?
+check "exit 1 at 900s, no cap line" "[ $rc -eq 1 ] && ! grep -q 'capped' '$TMP/err' && grep -q 'timed out after 900s' '$TMP/err'"
+seq_reset; put 1 "$(wrap "$run")"
+rc=0; CI_WAIT_BACKGROUND=1 CLK || rc=$?
+check "the default 1200s is kept too" "[ $rc -eq 1 ] && grep -q 'timed out after 1200s' '$TMP/err'"
+
+echo "-- CI_WAIT_BACKGROUND=0 is the foreground default"
+seq_reset; put 1 "$(wrap "$run")"
+rc=0; CI_WAIT_BACKGROUND=0 CI_WAIT_TIMEOUT=900 CLK || rc=$?
+check "capped at 270s" "[ $rc -eq 1 ] && grep -q 'timed out after 270s' '$TMP/err'"
+
+echo "-- a timeout at or below the cap is untouched"
+seq_reset; put 1 "$(wrap "$run")"
+rc=0; CI_WAIT_TIMEOUT=270 CLK || rc=$?
+check "270 prints no cap line" "[ $rc -eq 1 ] && ! grep -q 'capped' '$TMP/err' && grep -q 'timed out after 270s' '$TMP/err'"
+seq_reset; put 1 "$(wrap "$run")"
+rc=0; CI_WAIT_TIMEOUT=100 CLK || rc=$?
+check "100 stays 100" "[ $rc -eq 1 ] && ! grep -q 'capped' '$TMP/err' && grep -q 'timed out after 100s' '$TMP/err'"
+
+echo "-- a capped run that finishes in time still passes"
+seq_reset; put 1 "$(wrap "$run")"; put 2 "$(wrap "$ok")"
+rc=0; CI_WAIT_TIMEOUT=900 CLK || rc=$?
+check "exit 0 and the cap line" "[ $rc -eq 0 ] && grep -qxF '$CAPMSG' '$TMP/err'"
+
+echo "-- an invalid CI_WAIT_BACKGROUND"
+for value in yes 2 true; do
+  seq_reset; put 1 "$(wrap "$ok")"
+  rc=0; env "CI_WAIT_BACKGROUND=$value" "$CW" 5 > "$TMP/out" 2> "$TMP/err" || rc=$?
+  check "CI_WAIT_BACKGROUND='$value' exits 2 naming it" "[ $rc -eq 2 ] && grep -qF 'ci-wait: CI_WAIT_BACKGROUND must be 1 or 0, got: $value' '$TMP/err' && [ ! -s '$TMP/out' ]"
+done
+
 mv "$TMP" "$HOME/.trash/ci_wait_test.$$" 2>/dev/null || true
 exit $fail
