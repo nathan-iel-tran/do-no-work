@@ -210,6 +210,13 @@ routing_only() {
       and all($m[]; . == "Process completed with exit code 1." or test("^not auto-approved, labelled needs-human: (" + $codes + ")(, (" + $codes + "))*$"))' <<<"$ann" >/dev/null
 }
 
+only_review_check_not_green() {
+  jq -e '[.statusCheckRollup[]?
+      | select(((.status // "COMPLETED") | ascii_upcase) != "COMPLETED" or ((.conclusion // .state // "") | ascii_upcase | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not))
+      | (.name // .context)] as $bad
+    | ($bad | length) > 0 and all($bad[]; . == "claude-review / review")' <<<"$1" >/dev/null
+}
+
 check_reasons() {
   local line text job rows
   rows=$(check_rows "$1") || return 1
@@ -231,10 +238,119 @@ ci_reviewed() {
     | .event == "labeled" and .actor.login == "github-actions[bot]"' <<<"$events" >/dev/null
 }
 
+CHAIN_MAX=5
+CHAIN_FILES_CAP=300
+CHAIN_HEADER='Review chain:'
+DELTA_RE='^Review scope: delta since ([0-9a-f]{40})$'
+OPUS_RE='^Reviewer model: (claude-)?opus[-0-9a-z._]*$'
+VERDICTS=()
+
+expand_verdicts() {
+  local f dir line
+  VERDICTS=()
+  for f in "$@"; do
+    if [ -r "$f" ] && [ "$(head -n 1 "$f")" = "$CHAIN_HEADER" ]; then
+      dir=$(dirname "$f")
+      while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        case "$line" in /*) VERDICTS+=("$line") ;; *) VERDICTS+=("$dir/$line") ;; esac
+      done < <(tail -n +2 "$f")
+    else
+      VERDICTS+=("$f")
+    fi
+  done
+  [ "${#VERDICTS[@]}" -gt 0 ] || die "the chain file lists no verdict files"
+}
+
+verdict_head() { grep -E '^[[:space:]]*Reviewed head:' "$1" | tail -n 1 | sed -E 's/^[[:space:]]*Reviewed head:[[:space:]]*//; s/[[:space:]]+$//'; }
+verdict_line() { grep -E "$2" "$1" | tail -n 1; }
+
+compare_pair() {
+  local out
+  out=$(gh api --paginate "repos/$REPO/compare/$1...$2?per_page=100" 2>/dev/null) || return 1
+  CMP_STATUS=$(jq -s -r '.[0].status // ""' <<<"$out") || return 1
+  CMP_COUNT=$(jq -s '[.[].files[]?] | length' <<<"$out") || return 1
+  CMP_FILES=$(jq -s -r '.[].files[]? | .filename, (.previous_filename // empty)' <<<"$out") || return 1
+}
+
+chain_delta_reason() {
+  local i=$1 prev=$2 head=$3 p t
+  compare_pair "$prev" "$head" || { echo "cannot compare $prev...$head on GitHub for chain link $i"; return; }
+  [ "$CMP_STATUS" = ahead ] || { echo "chain link $i head $head is not ahead of its base $prev (compare says '${CMP_STATUS:-none}')"; return; }
+  [ "$CMP_COUNT" -lt "$CHAIN_FILES_CAP" ] || { echo "chain link $i delta has $CHAIN_FILES_CAP or more files ($CMP_COUNT listed), so a guard or hold path cannot be ruled out"; return; }
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    if is_workflow "$(lower "$p")"; then t=workflow; else t=$(tier_of "$p"); fi
+    [ "$t" = auto ] || { echo "chain link $i touches $p (tier $t): a guard, hold or workflow path keeps a fresh full review"; return; }
+  done <<<"$CMP_FILES"
+}
+
+chain_ledger_reason() {
+  local dir=$HOME/.claude/verdicts name=${REPO#*/} f h
+  [ -d "$dir" ] || return 0
+  for f in "$dir"/"$name"-"$PR"-*.md; do
+    [ -f "$f" ] || continue
+    [ "$(verdict_line "$f" '^[[:space:]]*VERDICT([: ]|$)')" = "VERDICT: BLOCK" ] || continue
+    h=$(verdict_head "$f")
+    [[ "$h" =~ ^[0-9a-f]{40}$ ]] || { h=${f##*/}; h=${h%.md}; h=${h##*-}; }
+    compare_pair "$h" "$1" || { echo "cannot compare the earlier BLOCK ${f##*/} ($h) with chain link 1"; return; }
+    case "$CMP_STATUS" in
+      ahead | identical) ;;
+      *) echo "earlier BLOCK ${f##*/} is not before the chain's full review $1 (compare says '${CMP_STATUS:-none}'): a BLOCK restarts the chain, run a new full review of the head"; return ;;
+    esac
+  done
+}
+
+chain_reason() {
+  local sha=$1 i=0 prev="" f head v scope m b r
+  shift
+  [ "$#" -le "$CHAIN_MAX" ] || { echo "the review chain has $# links, over the limit of $CHAIN_MAX: run a new full review of the head"; return; }
+  for f in "$@"; do
+    i=$((i + 1))
+    [ -r "$f" ] || { echo "cannot read verdict file $f"; return; }
+    head=$(verdict_head "$f")
+    v=$(verdict_line "$f" '^[[:space:]]*VERDICT([: ]|$)')
+    scope=$(verdict_line "$f" '^[[:space:]]*Review scope([: ]|$)')
+    [ "$v" != "VERDICT: BLOCK" ] || [ "$i" -eq 1 ] || { echo "chain link $i is VERDICT: BLOCK: a BLOCK restarts the chain, run a new full review of the head"; return; }
+    [ "$v" = "VERDICT: PASS" ] || { echo "chain link $i is '${v:-missing}', not VERDICT: PASS"; return; }
+    [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "chain link $i has no full 'Reviewed head:' line"; return; }
+    if [ "$i" -eq 1 ]; then
+      [ "$scope" = "Review scope: full" ] || { echo "chain link 1 scope is '${scope:-missing}': a chain starts with a Review scope: full PASS"; return; }
+      r=$(chain_ledger_reason "$head")
+      [ -z "$r" ] || { echo "$r"; return; }
+    else
+      [[ "$scope" =~ $DELTA_RE ]] || { echo "chain link $i scope is '${scope:-missing}', not Review scope: delta since <sha>"; return; }
+      b=${BASH_REMATCH[1]}
+      [ "$b" = "$prev" ] || { echo "chain link $i is a delta since $b but link $((i - 1)) reviewed $prev: gap or wrong base"; return; }
+      [ "$head" != "$prev" ] || { echo "chain link $i reviewed $head, which is not newer than link $((i - 1))"; return; }
+      m=$(verdict_line "$f" '^Reviewer model:')
+      [[ "$m" =~ $OPUS_RE ]] || { echo "chain link $i has no 'Reviewer model: opus' line (found '${m:-none}'): only Opus delta reviews count"; return; }
+      r=$(chain_delta_reason "$i" "$prev" "$head")
+      [ -z "$r" ] || { echo "$r"; return; }
+    fi
+    if [ "$head" != "$sha" ]; then
+      compare_pair "$head" "$sha" || { echo "cannot compare $head...$sha on GitHub for chain link $i"; return; }
+      case "$CMP_STATUS" in
+        ahead | identical) ;;
+        *) echo "chain link $i head $head is not an ancestor of the PR head $sha (compare says '${CMP_STATUS:-none}')"; return ;;
+      esac
+    fi
+    prev=$head
+  done
+  [ "$prev" = "$sha" ] || echo "the last link reviewed $prev, the PR head is $sha: review the head"
+}
+
+verdicts_reason() {
+  local sha=$1
+  shift
+  [ "$#" -gt 1 ] || { verdict_reason "$1" "$sha"; return; }
+  chain_reason "$sha" "$@"
+}
+
 verdict_reason() {
   local file=$1 sha=$2 head v scope
   [ -r "$file" ] || { echo "cannot read verdict file $file"; return; }
-  head=$(grep -E '^[[:space:]]*Reviewed head:' "$file" | tail -n 1 | sed -E 's/^[[:space:]]*Reviewed head:[[:space:]]*//; s/[[:space:]]+$//')
+  head=$(verdict_head "$file")
   v=$(grep -E '^[[:space:]]*VERDICT([: ]|$)' "$file" | tail -n 1)
   [ "$v" = "VERDICT: PASS" ] || { echo "reviewer verdict is '${v:-missing}', not VERDICT: PASS"; return; }
   scope=$(grep -E '^[[:space:]]*Review scope([: ]|$)' "$file" | tail -n 1)
@@ -266,13 +382,15 @@ same_change() {
 }
 
 block_ledger() {
-  local dir=$HOME/.claude/verdicts name=${REPO#*/} f base rest n v seen=" " verdict=$1
+  local dir=$HOME/.claude/verdicts name=${REPO#*/} f base rest n v vf skip seen=" "
   LEDGER_FILES=""
   LEDGER_COUNT=0
   [ -d "$dir" ] || { echo "ledger: no verdict directory at $dir, no earlier BLOCKs counted"; return 0; }
   for f in "$dir"/"$name"-*.md; do
     [ -f "$f" ] || continue
-    [ -z "$verdict" ] || [ ! "$f" -ef "$verdict" ] || continue
+    skip=0
+    for vf in ${VERDICTS[@]+"${VERDICTS[@]}"}; do [ ! "$f" -ef "$vf" ] || skip=1; done
+    [ "$skip" = 0 ] || continue
     base=${f##*/}
     rest=${base#"$name"-}
     [[ "$rest" =~ ^[0-9] ]] || continue
@@ -303,7 +421,7 @@ review_ledger() {
   CUR_BID=$(printf '%s\n' "$CUR_BRANCH" | sed -nE 's/^([a-z]+-[0-9]+).*/\1/p' | head -n 1)
   CUR_CREATED=$4
   CUR_FILES=$(printf '%s\n' "$5" | jq -R . | jq -s .) || die "cannot read the files of $REPO#$PR"
-  block_ledger "$verdict"
+  block_ledger
   [ "$LEDGER_COUNT" -gt 0 ] || return 0
   if [ "$LEDGER_COUNT" -ge "$REVIEW_CAP" ]; then
     local o=${LAND_CAP_OVERRIDE:-}
@@ -381,16 +499,20 @@ require_reviewer() {
 cmd_check() {
   parse_target "$@"
   shift 2
-  local verdict="" reviewer="" view sha url state draft branch base ms labels files reasons
+  local verdict="" reviewer="" view sha url state draft branch base ms labels files reasons vargs="" vraw=()
   while [ $# -gt 0 ]; do
-    [ $# -ge 2 ] || die "usage: land.sh check <owner/repo> <pr> [--verdict <file>] [--reviewer <agent-id>]"
+    [ $# -ge 2 ] || die "usage: land.sh check <owner/repo> <pr> [--verdict <file>]... [--reviewer <agent-id>]"
     case "$1" in
-      --verdict) verdict=$2 ;;
+      --verdict) vraw+=("$2"); vargs="$vargs${vargs:+ }$(printf '%q' "$2")" ;;
       --reviewer) reviewer=$2 ;;
-      *) die "usage: land.sh check <owner/repo> <pr> [--verdict <file>] [--reviewer <agent-id>]" ;;
+      *) die "usage: land.sh check <owner/repo> <pr> [--verdict <file>]... [--reviewer <agent-id>]" ;;
     esac
     shift 2
   done
+  if [ "${#vraw[@]}" -gt 0 ]; then
+    expand_verdicts "${vraw[@]}"
+    verdict=${VERDICTS[0]}
+  fi
   local now
   now=$(date +%s)
   [[ "$now" =~ ^[0-9]+$ ]] || die "cannot read the clock: $now"
@@ -443,20 +565,21 @@ hold	$listed files listed of $expected changed, so owner-only paths cannot be ru
   if [ "$tier" != auto ]; then
     pass=$(pass_time "$sha") || die "cannot read the statuses of $REPO@$sha"
   fi
-  [ -z "$verdict" ] || [ -n "$(verdict_reason "$verdict" "$sha")" ] || vok=1
+  [ -z "$verdict" ] || [ -n "$(verdicts_reason "$sha" "${VERDICTS[@]}")" ] || vok=1
 
   reasons=""
   [ "$state" = OPEN ] || reasons="PR is $state"
   [ "$draft" = false ] || reasons="$reasons${reasons:+; }PR is a draft"
-  case "$ms" in
-    CLEAN | HAS_HOOKS | BEHIND) ;;
-    UNKNOWN) reasons="$reasons${reasons:+; }GitHub has not computed the merge state yet: run the check again" ;;
-    *) reasons="$reasons${reasons:+; }merge state is $ms" ;;
-  esac
   local c covered=0
   { [ "$vok" = 1 ] || [ -n "$pass" ]; } && covered=1
   c=$(check_reasons "$view" "$covered") || die "cannot parse the checks of $REPO#$PR"
   c=$(join_lines "$c")
+  case "$ms" in
+    CLEAN | HAS_HOOKS | BEHIND) ;;
+    UNSTABLE) { [ -z "$c" ] && only_review_check_not_green "$view"; } || reasons="$reasons${reasons:+; }merge state is $ms" ;;
+    UNKNOWN) reasons="$reasons${reasons:+; }GitHub has not computed the merge state yet: run the check again" ;;
+    *) reasons="$reasons${reasons:+; }merge state is $ms" ;;
+  esac
   [ -z "$c" ] || reasons="$reasons${reasons:+; }$c"
   [ -z "$reasons" ] || { echo "REFUSED: $reasons"; exit 1; }
   review_ledger "$verdict" "$(jq -r '.title // ""' <<<"$view")" "$branch" "$(jq -r '.createdAt // ""' <<<"$view")" "$files"
@@ -505,12 +628,12 @@ hold	$listed files listed of $expected changed, so owner-only paths cannot be ru
       echo "review: CI applied REVIEWED"
     else
       [ -n "$verdict" ] || { echo "review: needs-human, a workflow edit or no CI REVIEWED; spawn a fresh reviewer on $sha and pass --verdict <file>"; echo "NEEDS-REVIEW $sha"; exit 3; }
-      vr=$(verdict_reason "$verdict" "$sha")
+      vr=$(verdicts_reason "$sha" "${VERDICTS[@]}")
       [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }
       echo "review: verdict PASS on $sha"
       if [ "$(lower "$REPO")" = "$DNW_REPO" ] && [ "$nh" = 1 ]; then
         require_reviewer "$reviewer"
-        cmds="review-pass $REPO $PR $sha $(printf '%q' "$verdict") $reviewer"
+        cmds="review-pass $REPO $PR $sha $vargs $reviewer"
       fi
       printf '%s\n' "$labels" | grep -qx reviewed || cmds="$cmds${cmds:+
 }gh pr edit $PR -R $REPO --add-label REVIEWED"
@@ -518,17 +641,17 @@ hold	$listed files listed of $expected changed, so owner-only paths cannot be ru
   else
     if [ -n "$pass" ]; then
       if [ -n "$verdict" ]; then
-        vr=$(verdict_reason "$verdict" "$sha")
+        vr=$(verdicts_reason "$sha" "${VERDICTS[@]}")
         [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }
       fi
       echo "review: independent-review PASS on $sha at $pass"
     else
       [ -n "$verdict" ] || { echo "review: a $tier PR needs a fresh reviewer PASS on $sha (CI REVIEWED does not count); pass --verdict <file>"; echo "NEEDS-REVIEW $sha"; exit 3; }
-      vr=$(verdict_reason "$verdict" "$sha")
+      vr=$(verdicts_reason "$sha" "${VERDICTS[@]}")
       [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }
       echo "review: verdict PASS on $sha"
       require_reviewer "$reviewer"
-      rp="review-pass $REPO $PR $sha $(printf '%q' "$verdict") $reviewer"
+      rp="review-pass $REPO $PR $sha $vargs $reviewer"
     fi
     printf '%s\n' "$labels" | grep -qx reviewed || cmds="gh pr edit $PR -R $REPO --add-label REVIEWED"
     if [ "$tier" = veto ]; then
@@ -569,6 +692,24 @@ cmd_classify() {
   for f in "$@"; do printf '%s %s\n' "$(tier_of "$f")" "$f"; done
 }
 
+cmd_chain() {
+  [ $# -ge 4 ] || die "usage: land.sh chain <owner/repo> <pr> <sha> <verdict-file>..."
+  parse_target "$1" "$2"
+  local sha=$3 view head base r f
+  shift 3
+  [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "sha must be the full 40 hex characters"
+  view=$(gh_q pr view "$PR" -R "$REPO" --json headRefOid,baseRefName) || die "cannot read $REPO#$PR"
+  head=$(jq -r .headRefOid <<<"$view")
+  base=$(jq -r .baseRefName <<<"$view")
+  [ "$head" = "$sha" ] || { echo "REFUSED: $sha is not the head of $REPO#$PR (head is $head)"; exit 1; }
+  read_policy "$base" || { echo "REFUSED: cannot read .github/review-policy.json on $base"; exit 1; }
+  expand_verdicts "$@"
+  r=$(verdicts_reason "$sha" "${VERDICTS[@]}")
+  [ -z "$r" ] || { echo "REFUSED: $r"; exit 1; }
+  echo "chain ok: ${#VERDICTS[@]} links, last reviewed head $sha"
+  for f in "${VERDICTS[@]}"; do echo "file: $f"; done
+}
+
 cmd_after() {
   parse_target "$@"
   [ $# -eq 2 ] || die "usage: land.sh after <owner/repo> <pr>"
@@ -589,5 +730,6 @@ case "${1:-}" in
   check) shift; cmd_check "$@" ;;
   after) shift; cmd_after "$@" ;;
   classify) shift; cmd_classify "$@" ;;
-  *) die "usage: land.sh check <owner/repo> <pr> [--verdict <file>] [--reviewer <agent-id>] | land.sh after <owner/repo> <pr> | land.sh classify <policy-file> <path>..." ;;
+  chain) shift; cmd_chain "$@" ;;
+  *) die "usage: land.sh check <owner/repo> <pr> [--verdict <file>]... [--reviewer <agent-id>] | land.sh chain <owner/repo> <pr> <sha> <verdict-file>... | land.sh after <owner/repo> <pr> | land.sh classify <policy-file> <path>..." ;;
 esac

@@ -102,6 +102,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`ci-wait`](scripts.md#ci-wait) | Block until a PR's checks finish |
 | [`pr-wait-merged`](scripts.md#pr-wait-merged) | Wait until a queued PR is merged, or report it dequeued |
 | [`pr-size`](scripts.md#pr-size) | Count a PR's changed lines against the 500-line code and 1000-line test limits |
+| [`pr-preflight`](scripts.md#pr-preflight) | Run the builder's pre-push checks: OpenSpec change, strict validation, changelog fragment, exec bits and README entry |
 | [`pr-proof`](scripts.md#pr-proof) | Run a test command and print the PR Proof block from its real counts and the head SHA |
 | [`pr-push`](scripts.md#pr-push) | Restamp the PR body's Proof block with the local head, then push |
 | [`token-ledger`](scripts.md#token-ledger) | Read-only $ per role, cache hit rate, expired-cache rebuild cost and $ per merged PR from local transcripts |
