@@ -322,11 +322,11 @@ slot_reclaim() {
   local k="$1" dead="$2" guard="$SLOTS_DIR/reclaim" cur
   if ! ln -s "$$" "$guard" 2>/dev/null; then
     cur="$(readlink "$guard" 2>/dev/null || true)"
-    if ! pid_alive "$cur"; then rm -f "$guard"; fi
+    if [ -n "$cur" ] && ! pid_alive "$cur"; then rm -f "$guard"; fi
     return 0
   fi
   cur="$(readlink "$SLOTS_DIR/slot.$k" 2>/dev/null || true)"
-  if [ "$cur" = "$dead" ]; then rm -f "$SLOTS_DIR/slot.$k"; fi
+  if [ -n "$dead" ] && [ "$cur" = "$dead" ]; then rm -f "$SLOTS_DIR/slot.$k"; fi
   rm -f "$guard"
 }
 
@@ -334,7 +334,7 @@ slot_try() {
   local k="$1" owner
   if ln -s "$$" "$SLOTS_DIR/slot.$k" 2>/dev/null; then return 0; fi
   owner="$(readlink "$SLOTS_DIR/slot.$k" 2>/dev/null || true)"
-  if ! pid_alive "$owner"; then slot_reclaim "$k" "$owner"; fi
+  if [ -n "$owner" ] && ! pid_alive "$owner"; then slot_reclaim "$k" "$owner"; fi
   return 1
 }
 
