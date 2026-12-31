@@ -642,9 +642,9 @@ run --repos o/a
 check "suffixes compare as numbers: -10 is above -9" "grep -qE 'pr-open +https://github.com/o/a/pull/10,stale-pr=https://github.com/o/a/pull/9\$' '$TMP/out' && [ \$(mutations) = 0 ]"
 reset
 frag_repo
-prs "$(pr_json 4 "$HEAD1-2x" bin/x)" "$(pr_json 5 "x$HEAD1" bin/x)"
+prs "$(pr_json 4 "$HEAD1-2x" bin/x)" "$(pr_json 5 "x$HEAD1" bin/x)" "$(pr_json 6 "$HEAD1-1" bin/x)" "$(pr_json 8 "$HEAD1-02" bin/x)"
 run --repos o/a
-check "heads that only resemble the series are not pin branches: never read, bump opens on the first name" "! grep -q '/compare/' '$GH_LOG' && grep -q 'pr create -R o/a --base main --head $HEAD1 --title' '$GH_LOG' && grep -qE 'pr-opened +https://github.com/o/a/pull/7,stale-pr=https://github.com/o/a/pull/4\$' '$TMP/out'"
+check "heads that only resemble the series (-2x, a prefix, -1, -02) are not pin branches: never read, bump opens on the first name" "! grep -q '/compare/' '$GH_LOG' && grep -q 'pr create -R o/a --base main --head $HEAD1 --title' '$GH_LOG' && grep -qE 'pr-opened +https://github.com/o/a/pull/7,stale-pr=https://github.com/o/a/pull/4,https://github.com/o/a/pull/6,https://github.com/o/a/pull/8\$' '$TMP/out'"
 reset
 frag_repo
 prs "$(pr_json 9 "$HEAD1-2" changelog.d/chore-8.md)"
@@ -656,14 +656,14 @@ pin_branch "" "$NEW" CHANGELOG.md
 pin_branch -2 "$NEW" changelog.d/chore-8.md
 printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"%s","files":"x"},%s]' "$HEAD1" "$(pr_json 9 "$HEAD1-2" changelog.d/chore-8.md)" > "$TMP/fx/prs.json"
 run --repos o/a
-check "open -2 PR, the other pin PR's files unreadable: fails the repo, no write" "grep -q 'FAILED(fragment)' '$TMP/out' && [ \$(mutations) = 0 ] && [ $RC = 1 ]"
+check "open -2 PR, the other pin PR's files unreadable: fails the repo before any branch is read, no write" "grep -q 'FAILED(fragment)' '$TMP/out' && ! grep -q '/compare/' '$GH_LOG' && [ \$(mutations) = 0 ] && [ $RC = 1 ]"
 reset
 frag_repo
 pin_branch "" "$NEW" CHANGELOG.md
 pin_branch -2 "$NEW" changelog.d/chore-8.md
 printf '[{"url":"https://github.com/o/a/pull/3","headRefName":"%s","files":"x"}]' "$HEAD1" > "$TMP/fx/prs.json"
 run --repos o/a
-check "-2 branch without a PR, the superseded PR's files unreadable: fails the repo, no write" "grep -q 'FAILED(fragment)' '$TMP/out' && [ \$(mutations) = 0 ] && [ $RC = 1 ]"
+check "-2 branch without a PR, the superseded PR's files unreadable: fails the repo before -2 is read, no write" "grep -q 'FAILED(fragment)' '$TMP/out' && ! grep -q '/compare/main...$HEAD1-2 ' '$GH_LOG' && [ \$(mutations) = 0 ] && [ $RC = 1 ]"
 
 echo "-- changelog.d: pin branch with several chore fragments, zero-padded IDs"
 reset

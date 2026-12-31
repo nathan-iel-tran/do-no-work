@@ -1,5 +1,5 @@
 ## Context
-In a `changelog.d/` repo a pin branch can become unusable (it edits `CHANGELOG.md`, or its fragment number was taken), and the tool then moves the bump to the next name of the series `NO-TICKET-review-pin-<short>`, `-2`, `-3`, .... The first version found the branch by walking the series and stopping at the first name with no branch. After a supersede the owner closes the old PR and usually deletes its branch, so the walk stopped at the deleted first name, created it again and opened a second PR for the same bump while the good `-2` PR was listed as stale.
+In a `changelog.d/` repo a pin branch can become unusable (it edits `CHANGELOG.md`, it adds more than one `chore-N` fragment, or its fragment number was taken), and the tool then moves the bump to the next name of the series `NO-TICKET-review-pin-<short>`, `-2`, `-3`, .... The first version found the branch by walking the series and stopping at the first name with no branch. After a supersede the owner closes the old PR and usually deletes its branch, so the walk stopped at the deleted first name, created it again and opened a second PR for the same bump while the good `-2` PR was listed as stale.
 
 ## Decision
 Choose the pin branch from the open PRs, which are the state the owner sees and acts on, not from which branch names exist.

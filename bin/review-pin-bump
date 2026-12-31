@@ -9,13 +9,16 @@
 # Changelog: when the repo's default branch has changelog.d/, adds the fragment changelog.d/chore-N.md
 # (one line, no ID) and never writes CHANGELOG.md on any branch; N is one above the highest chore-N in
 # CHANGELOG.md, the default branch's fragments and the fragments other open PRs add, and a refresh keeps
-# the fragment the pin branch adds while its number is still free in all three. A pin branch there that
-# changes CHANGELOG.md (opened by an older version) or whose fragment number has been taken is
-# superseded: nothing is written to it or its PR and it is printed as superseded=<PR URL or branch> (<reason>).
+# the fragment the pin branch adds while its number is still free in all three. IDs are read as decimal
+# numbers (chore-09 is 9), here and in CHANGELOG.md repos. A pin branch there that changes CHANGELOG.md
+# (opened by an older version), adds more than one chore-N fragment, or whose fragment number has been
+# taken is superseded: nothing is written to it or its PR and it is printed as
+# superseded=<PR URL, or the branch name when it has no open PR> (<reason>).
 # The bump goes to the open PR of the series NO-TICKET-review-pin-<short>, -2, -3, ... with the highest
 # suffix that is not superseded; with none, to the first name of the series that has no open PR and whose
 # branch is absent or not superseded.
-# A repo fails with no write when a pin-branch lookup fails with anything but a 404, or when it has
+# A repo fails with no write when a pin-branch lookup fails with anything but a 404, when the changes of
+# an existing pin branch cannot be read, or when it has
 # 100 open PRs, an open PR with 100 files, 1000 changelog.d entries or a pin branch changing 300 files
 # (the API returns no more, so the IDs in use could not all be read).
 # Without changelog.d/ it adds one `chore-N` line to CHANGELOG.md when the repo has one.
@@ -545,7 +548,7 @@ branch_state() {
 }
 
 series_heads() {
-  jq -r --arg b "${BRANCH_PREFIX}${SHORT}" '[.[].headRefName | select(test("^" + $b + "(-[0-9]+)?$"))]
+  jq -r --arg b "${BRANCH_PREFIX}${SHORT}" '[.[].headRefName | select(test("^" + $b + "(-([2-9]|[1-9][0-9]+))?$"))]
     | sort_by(ltrimstr($b) | ltrimstr("-") | if . == "" then 1 else tonumber end) | reverse | .[]' <<<"$PR_LIST"
 }
 
