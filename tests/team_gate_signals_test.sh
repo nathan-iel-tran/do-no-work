@@ -30,7 +30,7 @@ write_probe_scripts() {
 }
 engineer_commits() { export FAKE_COMMIT_FILE="$1"; }
 engineer_probe() {
-  export FAKE_ENGINEER_CMD="r=''; for s in INT:2 QUIT:3 PIPE:13; do if perl -e '$PROBE' \${s%%:*} \${s##*:}; then r=\"\$r \${s%%:*}=dies\"; else r=\"\$r \${s%%:*}=survives\"; fi; done; echo \"\$r\" >\"\$FAKE/engineer.signals\""
+  export FAKE_ENGINEER_CMD="r=''; for s in INT:2 QUIT:3 PIPE:13; do if perl -e '$PROBE' \${s%%:*} \${s##*:}; then r=\"\$r \${s%%:*}=dies\"; else r=\"\$r \${s%%:*}=survives\"; fi; done; echo \"\$r\" >\"\$FAKE/engineer.signals\"; pf=\"\${DNW_TEAM_IO%.io}.pid\"; until [ -s \"\$pf\" ]; do sleep 0.1; done; cat \"\$pf\" >\"\$FAKE/engineer.pidfile\"; echo \$PPID >\"\$FAKE/engineer.ppid\""
 }
 gate_world() {
   fx_new_env
@@ -62,7 +62,9 @@ gate_world
 engineer_probe
 fx_run
 check "engineer: INT, QUIT and PIPE all kill the engineer's own children" eq "$(cat "$FAKE/engineer.signals")" ' INT=dies QUIT=dies PIPE=dies'
-check "engineer: the run still ends pr with its pid file cleaned" eq "$(rec $KEY .status)" pr
+check "engineer: the run still ends pr" eq "$(rec $KEY .status)" pr
+check "engineer: the pid file is cleaned" test ! -e "$TEAM_STATE_DIR/runs/$KEY.pid"
+check "engineer: the pid file held the team-run process that started claude" eq "$(cat "$FAKE/engineer.pidfile")" "$(cat "$FAKE/engineer.ppid")"
 gate_world
 engineer_probe
 (
@@ -78,7 +80,7 @@ check "times out with 124" has "$(helper 1 "$T/o" sleep 30)" 'rc=124'
 check "returns the command's own status" has "$(helper 20 "$T/o" sh -c 'exit 4')" 'rc=4'
 MARK="gate-signals-$$-$RANDOM"
 no_marked_proc() { ! pgrep -f "$MARK" >/dev/null; }
-helper 1 "$T/o" sh -c 'sleep 60 & wait' "$MARK" >/dev/null
+helper 1 "$T/o" sh -c 'perl -e "sleep 60" "$0" & wait' "$MARK" >/dev/null
 check "a timed-out command leaves no process behind" wait_for no_marked_proc
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
