@@ -143,7 +143,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`ci-push-dedupe.sh`](scripts.md#ci-push-dedupesh) | Let a push to `main` skip the tests its merge group already passed on the same commit |
 | [`ci-plan.sh`](scripts.md#ci-plansh) | Plan how many macOS shards a pull request or merge group needs: none, one scoped part or two full parts; a push uses two |
 | [`ci-tree-dedupe.sh`](scripts.md#ci-tree-dedupesh) | Let a merge group skip the tests when a pull request run already passed the same git tree with the full suite |
-| [`ci-touched-suites.sh`](scripts.md#ci-touched-suitessh) | Pick the test suites the macOS leg of a pull request runs; the merge group runs them all |
+| [`ci-touched-suites.sh`](scripts.md#ci-touched-suitessh) | Pick the test suites the macOS leg of a pull request or merge group runs; a push runs them all |
 | [`review-eval`](scripts.md#review-eval) | Replay and score `claude-review` on the fleet's reverted and fixed PRs, and attack its sandbox with synthetic fixtures |
 | [`install.sh`](scripts.md#installsh) | macOS, Linux, WSL installer |
 | [`install.ps1`](scripts.md#installps1) | Windows installer |

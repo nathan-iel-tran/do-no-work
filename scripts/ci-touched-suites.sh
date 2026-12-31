@@ -12,7 +12,7 @@ WORK=""
 usage() {
   cat <<'USAGE'
 Usage: scripts/ci-touched-suites.sh < changed-paths
-Reads the changed file paths of a pull request, one per line, on stdin, from inside a git checkout of the
+Reads the changed file paths of a pull request or merge group, one per line, on stdin, from inside a git checkout of the
 change, and prints one line for tests/run-all.sh --only: the comma-separated suites the change touches, or
 "full" when it touches shared code or a file no suite is known to exercise. The reason goes to stderr.
 USAGE

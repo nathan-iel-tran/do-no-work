@@ -1290,7 +1290,7 @@ Tells a push to `main` whether its merge group already passed the tests on the s
 - Anything else prints `skip=false` and a `reason=` line: no merge group run (a direct push, the queue off), a named job red, cancelled, skipped, still running or missing, a run for another SHA or event, or an API or JSON failure. An empty answer, a missing `jq` or a temp directory that cannot be made is a failure too, and a failure also writes a `::warning::`. It exits 0 once it has decided and 2 only for wrong arguments, so a check that cannot be made runs the tests instead of failing the run. A request that hangs ends at the job's 5 minute timeout: `dedupe` fails and the tests still run.
 - `--cache-ref` with `--cache-key` also gives `skip=false` unless the Actions cache list of that ref holds an entry named exactly each key (a missing entry, or an unreadable answer, runs the tests). `ci.yml` passes `refs/heads/main` and the Linux drive runtime cache key a push run saves, because only a run on `main` saves a cache every branch can restore: a push run that was cancelled or failed before saving it, or an evicted entry, leaves the key missing and the next push run tests and saves it. `tests/ci_workflow_test.sh` fails when those keys or the hashed file drift from the `shard` job's cache key.
 - Both lines go to stdout and to `$GITHUB_OUTPUT` when that is set. `ci.yml` passes `test (ubuntu-latest)` and `test (macos-latest)`, the required checks, and `shard (macos-latest 1/2)` and `shard (macos-latest 2/2)`, which only the full macOS plan creates: a merge group that ran only the affected suites (`shard (macos-latest 1/1)`, or no macOS shard) never lets the push skip its full run.
-- Try it: `scripts/ci-push-dedupe.sh owner/repo "$(git rev-parse origin/main)" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'` (needs `gh` and `jq`).
+- Try it: `scripts/ci-push-dedupe.sh owner/repo "$(git rev-parse origin/main)" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)' 'shard (macos-latest 1/2)' 'shard (macos-latest 2/2)'` (needs `gh` and `jq`).
 - Test: `tests/ci_push_dedupe_test.sh` (a fake `gh`); `tests/ci_workflow_test.sh` evaluates the `dedupe` and `test` `if` expressions for each event.
 
 </details>
@@ -1339,7 +1339,7 @@ Records the tree a pull request run tested with the full suite, and lets a merge
 
 ### `ci-touched-suites.sh`
 
-Picks which test suites the macOS leg of a pull request runs, from the files the pull request changes.
+Picks which test suites the macOS leg of a pull request or merge group runs, from the files it changes.
 
 | When it runs | CI, called by [`ci-plan.sh`](#ci-plansh) in the `plan` job of `ci.yml`, on a pull request or merge group that is not prose-only and touches no CI file |
 |---|---|
