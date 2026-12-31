@@ -1,11 +1,11 @@
 ## ADDED Requirements
 
 ### Requirement: Post PR create guidance
-`post-pr-create` (PostToolUse on Bash, wired with `if: Bash(gh pr create:*)`) SHALL read the hook JSON, find the git top level of `cwd`, and print `additionalContext` built with `jq`; it SHALL always exit 0. When a file under that repo's `.github/workflows` mentions `claude-review`, the context SHALL say that CI `claude-review` reviews the PR and applies `REVIEWED`, to wait with `gh pr checks <N> --watch --interval 20`, to merge with one literal PR number via `gh pr merge <N> --squash --delete-branch` only when `REVIEWED` is on and every check is green, never to add `REVIEWED` itself, and that a `claude-review` block is a red check to fix and push. Otherwise the context SHALL say the repo has no CI review, to spawn one `reviewer` agent with the diff and report its findings, and that `REVIEWED` and the merge are left to the user. The context SHALL use the PR number when the tool response contains a `/pull/<N>` URL, else `<N>`. In neither case SHALL it tell the session to apply `REVIEWED`.
+`post-pr-create` (PostToolUse on Bash, wired with `if: Bash(gh pr create:*)`) SHALL read the hook JSON, find the git top level of `cwd`, and print `additionalContext` built with `jq`; it SHALL always exit 0. When a file under that repo's `.github/workflows` mentions `claude-review`, the context SHALL say that CI `claude-review` reviews the PR and applies `REVIEWED`, to wait with `CI_WAIT_TIMEOUT=270 ci-wait <N> -R <owner/repo>` and call it again on `timed out`, to merge with one literal PR number via `gh pr merge <N> --squash --delete-branch` only when `REVIEWED` is on and every check is green, never to add `REVIEWED` itself, and that a `claude-review` block is a red check to fix and push. Otherwise the context SHALL say the repo has no CI review, to spawn one `reviewer` agent with the diff and report its findings, and that `REVIEWED` and the merge are left to the user. The context SHALL use the PR number when the tool response contains a `/pull/<N>` URL, else `<N>`. In neither case SHALL it tell the session to apply `REVIEWED`.
 
 #### Scenario: Repo with CI review
 - **WHEN** the repo has a workflow file that mentions `claude-review`
-- **THEN** the context mentions `claude-review`, `gh pr checks`, `--watch --interval 20` and `gh pr merge`, and the only mention of adding `REVIEWED` is a prohibition
+- **THEN** the context mentions `claude-review`, `CI_WAIT_TIMEOUT=270 ci-wait` and `gh pr merge`, does not mention `--watch`, and the only mention of adding `REVIEWED` is a prohibition
 
 #### Scenario: Repo without CI review
 - **WHEN** the repo has no workflow that mentions `claude-review`, or no workflows

@@ -1,0 +1,1 @@
+The fake GitHub App curl fixture starts far fewer processes: builtins instead of cat, sed and mkdir, each distinct JWT verified once, and the leaked-key scan runs only in the suite that reads its log.

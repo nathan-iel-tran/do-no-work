@@ -8,7 +8,7 @@ Usage: ci-tree-dedupe.sh record
 Lets a merge group skip the tests when a pull request run already passed the same git tree with the full suite.
 record: run in the checkout of a pull request merge commit. Prints record=true and tree=<sha of HEAD's tree> only when
 HEAD is a merge commit and ci-touched-suites.sh prints "full" for the HEAD^1..HEAD diff (a scoped macOS pass must not
-let the merge group skip its full macOS run). Otherwise prints record=false and reason=<one line>.
+let the merge group skip its macOS run on the strength of a pull request run that was scoped). Otherwise prints record=false and reason=<one line>.
 lookup: prints skip=true only when the artifacts list holds an unexpired artifact named tested-tree-<tree> of a
 pull_request run of <workflow-file> for pull request <pr-number> (the one in the merge group) whose head repository is <owner/repo>,
 whose head_sha is the pull request's current head sha (read from repos/<owner/repo>/pulls/<pr-number>), and in whose latest attempt every <job-name>

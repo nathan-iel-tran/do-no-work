@@ -245,26 +245,30 @@ check "relabelled: the work is still there" test -f "$(wt1)/work.txt"
 check "relabelled: the worktree was not removed" test ! -s "$FAKE/swr.calls"
 check "relabelled: the prompt says the worktree is kept" has "$(cat "$FAKE"/claude/calls/eng.*.prompt)" 'left its commits'
 
+answered_then_limited() {
+  new_env
+  export FAKE_CLAUDE_MODE=question FAKE_QUESTION='Keep the order?'
+  trusted_issue o/app 1 ready
+  asked
+  add_comment o/app 1 alice 'Keep it.'
+  answered
+  FAKE_STDOUT="$(limit_json "resets 3pm (UTC)")"
+  export FAKE_CLAUDE_MODE=rawout FAKE_CLAUDE_EXIT=1 FAKE_STDOUT
+  tick
+  wait_run o__app__1
+  set_mtime "$(iso_epoch 2026-12-30T13:00:00Z)" "$TEAM_STATE_DIR/runs/o__app__1.exit"
+  live_run o/app 9
+  tick
+}
+
 echo "-- a limit during an answered resume keeps the answer for the next resume"
-new_env
-export FAKE_CLAUDE_MODE=question FAKE_QUESTION='Keep the order?'
-trusted_issue o/app 1 ready
-asked
-add_comment o/app 1 alice 'Keep it.'
-answered
-printf 'ORIGINAL\n' >"$T/canary"
-ln -s "$T/canary" "$(io1)/answer.saved"
-FAKE_STDOUT="$(limit_json "resets 3pm (UTC)")"
-export FAKE_CLAUDE_MODE=rawout FAKE_CLAUDE_EXIT=1 FAKE_STDOUT
-tick
-wait_run o__app__1
-set_mtime "$(iso_epoch 2026-12-30T13:00:00Z)" "$TEAM_STATE_DIR/runs/o__app__1.exit"
-live_run o/app 9
-tick
+answered_then_limited
 check "answered then limited: waiting" eq "$(rec o__app__1 .status)" waiting
 release_slot
 due ""
 unset FAKE_CLAUDE_MODE FAKE_STDOUT FAKE_CLAUDE_EXIT
+printf 'ORIGINAL\n' >"$T/canary"
+ln -sf "$T/canary" "$(io1)/answer.md"
 tick
 check "answered then limited: the engineer started again" wait_for nclaude_is eng 3
 resumed="$(grep -lF 'Then read' "$FAKE"/claude/calls/eng.*.prompt | head -1)"
@@ -273,8 +277,36 @@ check "answered then limited: the prompt names HANDOFF.md and answer.md" has "$(
 check "answered then limited: answer.md carries the answer" grep -qF 'Keep it.' "$(io1)/answer.md"
 check "answered then limited: answer.md opens with the new prompt's fence" eq "$(head -1 "$(io1)/answer.md")" "<<<$afence"
 check "answered then limited: the question count is unchanged" eq "$(rec o__app__1 .questions)" 1
-check "answered then limited: a planted symlink in the run directory is not written through" eq "$(cat "$T/canary")" ORIGINAL
+check "answered then limited: a symlink planted at answer.md is replaced, not written through" eq "$(cat "$T/canary")" ORIGINAL
 check "answered then limited: the kept answer is in the state directory" test -f "$TEAM_STATE_DIR/runs/o__app__1.answer"
+
+echo "-- a fresh run after a kept answer does not reuse it"
+answered_then_limited
+kept="$TEAM_STATE_DIR/runs/o__app__1.answer"
+check "fresh run setup: the answer is kept while waiting" test -f "$kept"
+printf 'half done\n' >"$(wt1)/work.txt"
+release_slot
+unset FAKE_CLAUDE_MODE FAKE_STDOUT FAKE_CLAUDE_EXIT
+set_labels o/app 1 ready
+add_events o/app 1 alice
+tick
+check "fresh run: the engineer started" wait_for nclaude_is eng 3
+check "fresh run: the kept answer is gone" test ! -e "$kept"
+kept_prompt() { grep -lF 'left its commits' "$FAKE"/claude/calls/eng.*.prompt || true; }
+has_kept_prompt() { [ -n "$(kept_prompt)" ]; }
+wait_for has_kept_prompt
+fresh="$(kept_prompt)"
+check "fresh run: one prompt says the worktree is kept" eq "$(printf '%s\n' "$fresh" | wc -l | tr -d ' ')" 1
+check "fresh run: the prompt does not point at an answer" lacks "$(cat "$fresh")" 'Then read'
+check "fresh run: answer.md is absent" test ! -e "$(io1)/answer.md"
+
+echo "-- gc drops a kept answer"
+answered_then_limited
+check "gc setup: the answer is kept while waiting" test -f "$TEAM_STATE_DIR/runs/o__app__1.answer"
+set_issue_state o/app 1 CLOSED
+tick --gc
+check "gc: the record is dropped" test ! -e "$TEAM_STATE_DIR/runs/o__app__1.json"
+check "gc: the kept answer is dropped" test ! -e "$TEAM_STATE_DIR/runs/o__app__1.answer"
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "-- an answer that cannot be kept fails the run"
@@ -312,6 +344,28 @@ live_run o/app 9
 tick
 rm -f "$FAKEBIN/perl"
 check "a reset time that is not a number: safe wait" eq "$(rec o__app__1 .resume_after)" 2026-12-30T14:00:00Z
+
+start_limited "$(limit_json "resets 3pm (UTC)")"
+set_mtime "$(iso_epoch 2026-12-30T13:00:00Z)" "$TEAM_STATE_DIR/runs/o__app__1.exit"
+fake_perl tzset 'exit 1'
+live_run o/app 9
+tick
+rm -f "$FAKEBIN/perl"
+check "a reset computation that fails: safe wait" eq "$(rec o__app__1 .resume_after)" 2026-12-30T14:00:00Z
+
+start_limited "$(limit_json "resets 3pm (UTC)")"
+set_mtime "$(iso_epoch 2026-12-30T13:00:00Z)" "$TEAM_STATE_DIR/runs/o__app__1.exit"
+fake_perl stat 'echo notanumber; exit 0'
+tick
+rm -f "$FAKEBIN/perl"
+check "an exit time that is not a number: failed as before" eq "$(rec o__app__1 .status)" failed
+
+start_limited "$(limit_json "resets 3pm (UTC)")"
+set_mtime "$(iso_epoch 2026-12-30T13:00:00Z)" "$TEAM_STATE_DIR/runs/o__app__1.exit"
+: >"$TEAM_STATE_DIR/runs/o__app__1.log"
+tick
+check "an empty run log: failed as before" eq "$(rec o__app__1 .status)" failed
+check "an empty run log: reason is the exit code" eq "$(rec o__app__1 .reason)" "claude exit 1"
 
 start_limited "$(limit_json "resets 3pm (UTC)")"
 set_mtime "$(iso_epoch 2026-12-30T13:00:00Z)" "$TEAM_STATE_DIR/runs/o__app__1.exit"

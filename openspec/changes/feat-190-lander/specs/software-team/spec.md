@@ -8,7 +8,7 @@
 - **THEN** the lander runs `gh pr merge` once with `--match-head-commit` set to that head and no other flag but the printed squash flag
 
 #### Scenario: Not ready
-- **WHEN** `land.sh check` prints NEEDS-REVIEW with no valid status, NEEDS-OWNER, NEEDS-CARD, VETO-WAIT, HOLD-WAIT, or REFUSED for a red or pending check
+- **WHEN** `land.sh check` prints NEEDS-REVIEW with no valid status, NEEDS-OWNER, NEEDS-CARD, HOLD-WAIT, or REFUSED for a red or pending check
 - **THEN** no `gh pr edit` and no `gh pr merge` runs and the line `land.sh` printed is logged
 
 #### Scenario: Head moved after the check

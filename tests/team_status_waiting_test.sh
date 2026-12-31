@@ -46,6 +46,15 @@ JSON="$(bash "$STATUS" --json)"
 check "--json carries resume_after" eq "$(jq -r '.[] | select(.issue == 2) | .resume_after' <<<"$JSON")" 2026-12-30T13:31:00Z
 check "--json carries limit_waits" eq "$(jq -r '.[] | select(.issue == 2) | .limit_waits' <<<"$JSON")" 2
 
+printf '1\n' >"$TEAM_STATE_DIR/runs/o__r__2.exit"
+perl -e 'utime 1798636980, 1798636980, $ARGV[0] or die "utime: $!"' "$TEAM_STATE_DIR/runs/o__r__2.exit"
+JSON="$(bash "$STATUS" --json)"
+check "--json of a waiting run carries exit_code" eq "$(jq -r '.[] | select(.issue == 2) | .exit_code' <<<"$JSON")" 1
+check "--json of a waiting run carries exited" eq "$(jq -r '.[] | select(.issue == 2) | .exited' <<<"$JSON")" 2026-12-30T13:23:00Z
+check "--json of a waiting run still carries resume_after" eq "$(jq -r '.[] | select(.issue == 2) | .resume_after' <<<"$JSON")" 2026-12-30T13:31:00Z
+check "--json of a waiting run without an exit file has null exit_code" eq "$(jq -r '.[] | select(.issue == 5 or .issue == 3) | .exit_code' <<<"$JSON" | sort -u)" null
+check "--json of a waiting run is alive false" eq "$(jq -r '.[] | select(.issue == 2) | .alive' <<<"$JSON")" false
+
 rec o__r__5 "$(jq -nc --arg s "$(ago 3000)" '{repo:"o/r",issue:5,status:"waiting",runs:1,started:$s,ended:$s,pr:"",reason:"",worktree:"/w/5"}')"
 line="$(bash "$STATUS" | grep -F 'o/r#5')"
 check "a waiting record with no times says so" has "$line" 'waiting until ?'

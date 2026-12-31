@@ -35,7 +35,7 @@ Written by the dispatcher into one file, in this order:
 | issue | `runs/<key>.approved` (the approved title and body kept at the first claim) | fenced | 12000 |
 | handoff | `<worktree>/.claude/HANDOFF.md` | fenced | 8000 |
 | repo rules | `CLAUDE.md` on `origin/HEAD` in the clone cache (a note when there is none) | fenced | 12000 |
-| lessons | `$TEAM_CONFIG_DIR/lessons/*.md` whose frontmatter `repos` names the repo and that are not `stale: true`, newest `last_verified` first, at most 8 | fenced | 6000 |
+| lessons | `$TEAM_CONFIG_DIR/lessons/*.md` whose strict front matter names exactly the repo in `repos`, has only pull requests of the repo in `sources` and is not `stale: true`, most sources first, then newest `last_verified`, then file name, at most 8 | fenced | 6000 |
 | memory index | `memory_index` from config when set and readable, first 80 lines | fenced | 6000 |
 
 A clipped section ends with a line `[clipped]`. Each fenced section goes through `team_fenced_file` with the pass's one `team_fence` token; a fence collision in any section is an escalation. The repo's `CLAUDE.md` is read from the clone cache at the default branch, not from the worktree, because the engineer can edit the worktree. The owner's daily log is not included. REPOS-style context is not a config key today; the memory index and `chief.md` carry it, and a dedicated key is a follow-up.

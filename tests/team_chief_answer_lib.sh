@@ -309,8 +309,9 @@ new_env() {
   printf 'OWNER-RULES-MARKER\nWhen to apply ready: small changes only.\n' >"$T/cfg/chief.md"
   printf 'MEMORY-MARKER the owner prefers stable exports\n' >"$T/cfg/memory.md"
   lesson app-lesson '[o/app]' 2026-02-01 '' 'LESSON-APP-MARKER run make test first'
-  lesson older-app-lesson '[o/other, O/App]' 2026-01-05 '' 'LESSON-OLDER-MARKER the case of the repo name does not matter'
+  lesson older-app-lesson '[O/App]' 2026-01-05 '' 'LESSON-OLDER-MARKER the case of the repo name does not matter'
   lesson other-lesson '[o/other]' 2026-03-01 '' 'LESSON-OTHER-MARKER belongs to another repo'
+  lesson shared-lesson '[o/app, o/other]' 2026-03-01 '' 'LESSON-SHARED-MARKER covers two repos'
   lesson prefix-lesson '[o/app-api]' 2026-03-01 '' 'LESSON-PREFIX-MARKER a repo whose name starts like this one'
   lesson stale-lesson '[o/app]' 2026-03-01 $'stale: true\nstale_reason: superseded\n' 'LESSON-STALE-MARKER'
 }
