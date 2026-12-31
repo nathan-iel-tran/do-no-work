@@ -146,6 +146,18 @@ out=$(bash "$FD" daily --repos o/a)
 check "needs-owner PR listed under cards" "grep -qxF 'o/a#31 owner pr  needs veto owner approvers: no approvers' <<<\"\$out\""
 check "refused policy PR listed as an error" "grep -q 'o/a#32 refused pr  REFUSED: policy approver' <<<\"\$out\""
 
+echo "-- unrecognised land answer"
+reset
+merged o_a ""
+open o_a "$(opr 41 'old answer' o/a),$(opr 42 'ready pr' o/a),$(opr 43 'review pr' o/a),$(opr 44 'red pr' o/a)"
+land o/a 41 5 'VETO-WAIT 5h https://github.com/o/a/pull/41'
+land o/a 42 0 'READY abc'
+land o/a 43 3 'NEEDS-REVIEW abc'
+land o/a 44 1 'REFUSED: red: build (failure)'
+out=$(bash "$FD" daily --repos o/a)
+check "unrecognised land answer listed under Errors" "grep -q '^Errors:' <<<\"\$out\" && grep -q 'o/a#41 old answer  land.sh check exit 5: VETO-WAIT' <<<\"\$out\""
+check "ready, review and refused answers stay out of the digest" "! grep -q 'o/a#4[234]' <<<\"\$out\""
+
 echo "-- empty"
 reset
 merged o_a ""

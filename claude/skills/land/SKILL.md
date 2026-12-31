@@ -58,7 +58,7 @@ checks; veto and hold both ask the owner and are answered the same way, the labe
 The PR's tier is the strictest of its paths (hold over veto over auto), and a single path that matches both a veto and a hold pattern
 is hold (`sandbox/credentials.json`, `deploy/prod.env`). A recognised test file (`*_test.sh`, `*_test.py`,
 `*_test.go`, `test_*.py`, `*.test.<js|ts>`, `*.spec.<js|ts>`) under a `tests/`, `test/` or `__tests__/`
-directory is not hold for a word like `auth` or `token` in its name; it still is when a directory of its path is hold-named, or it
+directory is not hold for a word like `auth` or `token` in its name; it still is when a directory of its path adds a hold match, or it
 is a hook, workflow, fixture, review, land, guard, gate, policy, sandbox or team test (the `land-skill` spec lists them all); a guard (veto) name, `owner_only` or `human_floor` path asks too. Tier hold is credentials, secrets,
 tokens, keys, auth, runner and launchd host config, data-deleting schema paths (`migrations/`,
 `alembic/versions/`, `db/migrate/`, `*.sql`), the policy's `owner_only`, a `!` policy entry, an

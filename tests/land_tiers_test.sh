@@ -568,8 +568,11 @@ tiers auto tests/auth_test.sh tests/token_test.sh src/__tests__/token.test.ts we
 tiers hold tests/test_support/credentials.py tests/test_x/token_store.py pkg/tests/test_helpers/secrets.py tests/prod.env/secret_test.sh tests/auth/login_test.sh tests/token_helper.sh bin/auth_test.sh src/auth/login.test.ts tests/fixtures/credentials_test.py tests/testdata/token_test.sh pkg/auth/__tests__/x.test.ts tests/token.pem tests/secret.json tests/credentials.json src/vault/__tests__/x.test.ts tests/.env tests/auth_test.sh.key
 tiers veto tests/push_guard_test.sh tests/team_gate_sandbox_test.sh deploy/tests/x_test.sh
 tiers hold tests/block_secrets_test.sh tests/team_app_token_test.sh tests/review_token_test.sh tests/gate_secret_test.sh tests/hook_auth_test.sh tests/land_token_test.sh claude/hooks/tests/token_test.sh .github/workflows/token_test.sh tests/autonomy_secret_test.sh
+tiers hold tests/snapshot_token_test.sh tests/workflow_token_test.sh tests/policy_token_test.sh tests/merge_token_test.sh tests/approver_token_test.sh tests/deny_token_test.sh tests/pr_size_token_test.sh tests/pr-size_token_test.sh tests/block-secrets_test.sh tests/team_token_test.sh tests/my_app_token_test.sh tests/sandbox_token_test.sh tests/guard_token_test.sh tests/gate_token_test.sh tests/review_token_test.sh tests/fixture_token_test.sh tests/husky/token_test.sh tests/github/token_test.sh tests/claude/token_test.sh tests/hooks/token_test.sh tests/githooks/token_test.sh
 tiers hold tests/AUTH_TEST.SH_x tests/auth_test.sh/x
 tiers auto Tests/Auth_Test.sh
+tiers hold tests/runner/setup_test.sh tests/compose/runner_test.sh docker/runner/tests/compose_test.sh tests/setup/runner_test.sh tests/Runner/Setup_test.sh
+tiers auto tests/runner/ok_test.sh tests/setup/ok_test.sh
 
 reset
 jq -n '[{filename:"tests/x_test.py",previous_filename:"claude/hooks/push-guard.py",status:"renamed"}]' > "$FAKE_DIR/files.json"; view '[]'

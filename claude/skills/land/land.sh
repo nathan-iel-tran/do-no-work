@@ -24,7 +24,7 @@ CONTEXT_HOOKS=$(words 'claude/hooks/team-chief-context.sh claude/hooks/team-cont
 LAND_SELF='skills/land/*'
 TEST_DIRS=$(words '*/tests/* */test/* */__tests__/*')
 TEST_FILES=$(words '*_test.sh *_test.py *_test.go test_*.py *.test.ts *.test.tsx *.test.js *.test.jsx *.test.mjs *.test.cjs *.spec.ts *.spec.tsx *.spec.js *.spec.jsx')
-TEST_ASK=$(words '*github/* *hooks/* *githooks/* *husky/* */claude/* *fixture* *testdata* *snapshot* *workflow*
+TEST_ASK=$(words '*github/* *husky/* */claude/* *fixture* *testdata* *snapshot* *workflow*
   *land* *review* *guard* *gate* *hook* *autonomy* *policy* *merge* *sandbox* *block_secrets* *block-secrets* *approver* *pr_size* *pr-size* *team_* *app_token* *deny*')
 LAND_EVALS='claude/skills/land/evals/*'
 HOLD=$(words 'auth/* *auth.* *auth_* *auth-* *-auth* *_auth* *oauth* *login* *secret* *credential*
@@ -98,11 +98,23 @@ read_policy() {
 
 is_workflow() { [[ "$1" =~ $WORKFLOW_RE ]]; }
 
+hold_only_by_name() {
+  local g
+  while IFS= read -r g; do
+    [ -n "$g" ] || continue
+    # shellcheck disable=SC2254 # $g is a glob pattern on purpose
+    case "/$1" in $g) ;; *) continue ;; esac
+    # shellcheck disable=SC2254
+    case "/${1##*/}" in $g) ;; *) return 1 ;; esac
+  done <<<"$HOLD_DEEP"
+  return 0
+}
+
 is_test_file() {
   hit "/$1" "$TEST_ASK" && return 1
   hit "/$1" "$TEST_DIRS" || return 1
   hit "${1##*/}" "$TEST_FILES" || return 1
-  ! hit "/${1%/*}" "$HOLD_DEEP" && ! hit "/${1%/*}/" "$HOLD_DEEP"
+  ! hit "/${1%/*}" "$HOLD_DEEP" && ! hit "/${1%/*}/" "$HOLD_DEEP" && hold_only_by_name "$1"
 }
 
 tier_of() {

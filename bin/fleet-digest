@@ -152,6 +152,8 @@ land_state() {
       LAND_DETAIL="${last#NEEDS-OWNER }"
       LAND_DETAIL="needs ${LAND_DETAIL%% *} owner approvers: ${LAND_DETAIL#*: }" ;;
     "REFUSED: policy approver "*) LAND_KIND=ERROR; LAND_DETAIL="$last" ;;
+    "READY "* | "NEEDS-REVIEW "* | "REFUSED"*) ;;
+    *) LAND_KIND=ERROR; LAND_DETAIL="land.sh check exit $rc: $last" ;;
   esac
   return 0
 }
