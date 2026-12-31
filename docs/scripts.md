@@ -1422,6 +1422,7 @@ Installer for macOS, Linux and WSL.
 
 - Places `home/` config, `bin/` scripts and `claude/` hooks, commands, agents and skills. Symlinks by default.
 - Places `drive/` (the [`dnw-drive`](#dnw-drive) engine) in `~/.local/share/do-no-work/drive`: linked whole, or copied file by file without any `node_modules`. An overlay never replaces a file there.
+- Places the [action guard](hooks.md#action-guard) in `~/.local/share/do-no-work/guard/` and appends one line to the shell rc that puts its `bin/` first on `PATH`. Skipped while `~/.config/do-no-work/no-action-guard` exists.
 - Creates `~/.claude/autonomy-level` as `full` if missing.
 - Copies `CLAUDE.md.example` to `~/CLAUDE.md` if you have none.
 - Installs packages, then runs `dnw-drive setup` (needs node 22.12 or later and `npm`; a failure is logged as `dnw-drive setup failed (continuing)`; exit 2, an environment problem such as a missing or old node, no `npm` or no engine, is logged as skipped after the shim's own message), then upstream skills. With `--no-deps` it prints `drive: run dnw-drive setup to drive a browser` instead.
@@ -1434,10 +1435,13 @@ Installer for macOS, Linux and WSL.
 | `--copy` | Copy instead of symlink |
 | `--no-deps` | Skip packages and `dnw-drive setup` |
 | `--seed-overlay`, `--seed-overlay-from DIR`, `--record-overlay` | See [Personal overlay](install.md#personal-overlay) |
+| `--guard-repos DIR` | Put the `pre-push` guard shim in `DIR`'s git hooks, or in each repo directly under `DIR`, then exit. An existing `pre-push` is kept as `pre-push.dnw-chained` and still runs. Exit 1 when a repo was skipped (hooks under `core.hooksPath`, or the chained name is taken), 2 when `DIR` holds no repo |
+| `--unguard-repos DIR` | Remove that shim and put the chained hook back, then exit |
+| `--remove-action-guard` | Remove the `gh` wrapper, the `pre-push` guard and the `PATH` line, and create `~/.config/do-no-work/no-action-guard` so later installs skip them, then exit. Exits 1 when an rc file cannot be rewritten: the file is put back from a copy, or, if that fails too, the copy is kept and named |
 | `GIT_NAME`, `GIT_EMAIL` | Needed for non-interactive installs |
 | `DOTFILES_SKIP_UPSTREAM=1` | Skip upstream skill installs |
 
-Tests: `tests/install_test.sh`, `tests/drive_install_test.sh`. Walkthrough: [install.md](install.md).
+Tests: `tests/install_test.sh`, `tests/drive_install_test.sh`, `tests/action_guard_install_test.sh`. Walkthrough: [install.md](install.md).
 
 </details>
 

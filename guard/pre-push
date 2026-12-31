@@ -1,0 +1,63 @@
+#!/bin/bash
+
+CHAINED=""
+if [ "${1:-}" = --chained ]; then
+  CHAINED=${2:-}
+  shift 2
+fi
+URL=${2:-}
+REFS=$(cat)
+ZERO_RE='^0+$'
+SHA_RE='^([0-9a-f]{40}|[0-9a-f]{64})$'
+
+refuse() { echo "pre-push guard: refused: $*" >&2; exit 1; }
+
+normal_url() {
+  local u=$1 host
+  u=${u%/}
+  u=${u%.git}
+  case "$u" in *://*) u=${u#*://} ;; *:*) u=${u/://} ;; esac
+  host=${u%%/*}
+  printf '%s' "${host##*@}${u#"$host"}"
+}
+
+listed_remote() {
+  local list="${HOME:-}/.claude/hooks/direct-main-repos" line want
+  [ -r "$list" ] || return 1
+  want=$(normal_url "$URL")
+  while IFS= read -r line || [ -n "$line" ]; do
+    [ "$(normal_url "$line")" = "$want" ] && return 0
+  done <"$list"
+  return 1
+}
+
+fast_forward() {
+  [[ "$2" =~ $ZERO_RE ]] && return 0
+  git merge-base --is-ancestor "$2" "$1" 2>/dev/null
+}
+
+check_refs() {
+  local level="" f="${HOME:-}/.claude/autonomy-level" line rest lsha rref rsha where
+  where=$(normal_url "$URL")
+  if [ -e "$f" ]; then
+    [ -r "$f" ] || refuse "cannot read $f"
+    IFS= read -r level <"$f"
+    [ "${level//[[:space:]]/}" != less ] || refuse "the autonomy level is less: pushes are blocked until the owner says go full"
+  fi
+  [ -n "$REFS" ] || return 0
+  while IFS= read -r line; do
+    rsha=${line##* } rest=${line% *}
+    rref=${rest##* } rest=${rest% *}
+    lsha=${rest##* }
+    [[ "$line" == *" "*" "*" "* && "$lsha" =~ $SHA_RE && "$rsha" =~ $SHA_RE && "$rref" == refs/* ]] ||
+      refuse "cannot read a ref line git sent, so the push is not checked"
+    case "$rref" in refs/heads/main | refs/heads/master) ;; *) continue ;; esac
+    listed_remote || refuse "$rref on $where is a default branch: push a feature branch and open a pull request"
+    fast_forward "$lsha" "$rsha" || refuse "$rref on $where may only be fast-forwarded, never deleted or rewritten"
+  done < <(printf '%s\n' "$REFS")
+}
+
+[ -z "${CLAUDECODE:-}" ] || check_refs
+[ -x "$CHAINED" ] || exit 0
+if [ -n "$REFS" ]; then printf '%s\n' "$REFS"; fi | "$CHAINED" "$@"
+exit "${PIPESTATUS[1]}"

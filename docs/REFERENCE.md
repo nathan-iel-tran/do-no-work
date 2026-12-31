@@ -23,6 +23,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 |---|---|
 | [`autonomy-gate`](hooks.md#autonomy-gate) | Deny push/merge to `main`, merges by GraphQL or REST, git hook bypasses and dial writes; ask before hook writes |
 | [`gate-self-merge`](hooks.md#gate-self-merge) | Allow a merge only with green checks and a `REVIEWED` that CI applied for this head or an independent review backs |
+| [action guard](hooks.md#action-guard) | `guard/gh` and `guard/pre-push`: refuse an unreviewed merge and a push to `main` from the real arguments and refs, not the command text |
 | [`block-secrets`](hooks.md#block-secrets) | Deny a literal credential in any tool input |
 | [`openspec-autonomy`](hooks.md#openspec-autonomy) | Skip prompts for reversible commands in OpenSpec repos |
 | [`protect-lint-config`](hooks.md#protect-lint-config) | Ask before lint, format or type-check config changes |

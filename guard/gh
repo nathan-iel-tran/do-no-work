@@ -1,0 +1,179 @@
+#!/bin/bash
+DNW_GH_GUARD=action-guard-wrapper
+
+ROUTING_CODES='t2|review_config|human_floor|unseen|size'
+USE='gh pr merge <number> -R <owner/repo> --squash --delete-branch --match-head-commit <head sha>'
+SAFE='|pr checkout|pr checks|pr close|pr comment|pr create|pr diff|pr edit|pr list|pr ready|pr reopen|pr review|pr status|pr view|issue close|issue comment|issue create|issue edit|issue list|issue reopen|issue status|issue view|repo clone|repo create|repo fork|repo list|repo view|run list|run rerun|run view|run watch|workflow list|workflow run|workflow view|release create|release download|release list|release upload|release view|label create|label edit|label list|search code|search issues|search prs|search repos|secret list|secret set|auth git-credential|auth status|auth token|'
+PAIR_RE='^[a-z-]+ [a-z-]+$'
+NAME_RE='^[A-Za-z0-9_.-]+( [A-Za-z0-9_.-]+)?$'
+NUMBER_RE='^[1-9][0-9]*$'
+API_USE='gh api [-X <method>] <endpoint> [-f|-F <key=value>]... [--input <file>] [-H <header>] [-q <filter>] [--paginate]'
+ENDPOINT_RE='^/?[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$'
+MERGE_ROUTE_RE='^/?(repos/[^/]+/[^/]+|repositories/[^/]+)/(merges|pulls/[^/]+/merge)$'
+QUERY_RE='^[[:space:]]*(query[^A-Za-z0-9_]|\{)'
+REAL=""
+
+refuse() { echo "gh guard: refused: $*" >&2; exit 1; }
+
+find_real() {
+  local dir cand magic first second IFS=:
+  set -f
+  for dir in ${PATH:-}; do
+    cand="${dir:-.}/gh"
+    [ -f "$cand" ] && [ -x "$cand" ] || continue
+    magic="" second=""
+    IFS= read -r -n 2 magic <"$cand" 2>/dev/null
+    [ "$magic" = "#!" ] && { read -r first; read -r second; } <"$cand" 2>/dev/null
+    [ "$second" = "DNW_GH_GUARD=action-guard-wrapper" ] && continue
+    REAL=$cand
+    break
+  done
+  set +f
+  [ -n "$REAL" ]
+}
+
+safe_pair() { [[ "$1" =~ $PAIR_RE && "$SAFE" == *"|$1|"* ]]; }
+
+aliases_safe() {
+  local list line name exp words
+  list=$("$REAL" alias list 2>/dev/null) || refuse "cannot read the gh aliases to see what 'gh $1' runs"
+  while IFS= read -r line; do
+    case "$line" in '' | [[:space:]]*) continue ;; esac
+    line=${line//[\"\']/}
+    name=${line%%: *} exp=${line#*: }
+    [[ "$line" == *": "* && "$name" =~ $NAME_RE ]] || refuse "a gh alias has a name that cannot be read safely; remove it with gh alias delete"
+    case "$name" in "$1" | "$1 "*) ;; *) continue ;; esac
+    set -f; words=($exp); set +f
+    [[ "$exp" != *'$'* ]] && safe_pair "${words[0]} ${words[1]}" ||
+      refuse "the gh alias '$name' cannot be shown not to merge; run the gh command it stands for, and merge only as: $USE"
+  done < <(printf '%s\n' "$list")
+}
+
+dial() {
+  local f="${HOME:-}/.claude/autonomy-level" level=""
+  [ -e "$f" ] || return 0
+  [ -r "$f" ] || refuse "cannot read $f"
+  IFS= read -r level <"$f"
+  [ "${level//[[:space:]]/}" != less ] || refuse "the autonomy level is less: merges are blocked until the owner says go full"
+}
+
+api_writes() {
+  local s
+  for s in "$@"; do
+    case "$s" in
+      -X* | -f* | -F* | --method* | --field* | --raw-field* | --input* | -[!-]*[XfF]*) return 0 ;;
+    esac
+  done
+  return 1
+}
+
+refuse_api() { refuse "$1; a gh api call that writes is only accepted as: $API_USE; merge only as: $USE"; }
+
+check_api_write() {
+  local ep="" eps=0 doc="" docs=0 unread=0 flag
+  while [ $# -gt 0 ]; do
+    flag=$1
+    case "$flag" in
+      --paginate | -i | --include | --silent) ;;
+      -X | --method | -H | --header | -q | --jq | --input | -f | --raw-field | -F | --field)
+        [ $# -ge 2 ] || refuse_api "$flag needs a value"
+        case "$flag ${2%%=*}" in
+          "--input "*) unread=1 ;;
+          "-f query" | "--raw-field query") doc=${2#*=} docs=$((docs + 1)) ;;
+          -[fF]" query" | --*field" query" | -[fF]" query["* | --*field" query["*) unread=1 ;;
+        esac
+        shift ;;
+      -*) refuse_api "'$flag' is not a flag the guard can place in a call that writes" ;;
+      *) ep=$flag eps=$((eps + 1)) ;;
+    esac
+    shift
+  done
+  [ "$eps" -eq 1 ] || refuse_api "the call must name one endpoint"
+  [[ "$ep" =~ $ENDPOINT_RE && "/$ep/" != */./* && "/$ep/" != */../* ]] ||
+    refuse_api "the endpoint must be a plain path of letters, digits, '.', '_', '-' and '/', with no query, encoding, placeholder or dot segment"
+  shopt -s nocasematch
+  [[ ! "$ep" =~ $MERGE_ROUTE_RE ]] || refuse_api "this endpoint merges"
+  if [[ "${ep#/}" == graphql ]]; then
+    [ "$unread" = 0 ] && [ "$docs" -eq 1 ] && [[ "$doc" =~ $QUERY_RE && ! "$doc" =~ mutation|subscription ]] ||
+      refuse_api "a GraphQL call must give its document once, as -f query=..., and the document must be a query with no mutation or subscription in it"
+  fi
+  shopt -u nocasematch
+}
+
+routing_only() {
+  local slug=$1 job=$2 pin=$3 ann st
+  ann=$("$REAL" api --paginate "repos/$slug/check-runs/$job/annotations" 2>/dev/null) || refuse "cannot read the annotations of the failed claude-review / review"
+  if ! jq -s -e --arg codes "$ROUTING_CODES" '
+    [.[][] | select(.annotation_level == "failure") | .message] as $m
+    | any($m[]; test("^not auto-approved, labelled needs-human: (" + $codes + ")(, (" + $codes + "))*$"))
+      and all($m[]; . == "Process completed with exit code 1." or test("^not auto-approved, labelled needs-human: (" + $codes + ")(, (" + $codes + "))*$"))' <<<"$ann" >/dev/null
+  then
+    refuse "checks not green: claude-review / review (failure) is more than a needs-human routing"
+  fi
+  st=$("$REAL" api --paginate "repos/$slug/commits/$pin/statuses" 2>/dev/null) || refuse "cannot read the statuses of $pin"
+  printf '%s' "$st" | jq -s -e 'any(.[][]; .context == "independent-review" and .state == "success" and .creator.type == "User")' >/dev/null ||
+    refuse "claude-review / review only routed this PR to needs-human, but the head has no independent-review success from a user (review-pass)"
+}
+
+check_merge() {
+  local n="" repo="" pin="" pins=0 view verdict
+  dial
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --squash | --merge | --rebase | --delete-branch) ;;
+      -R | --repo | --match-head-commit)
+        case "${2-}" in '' | -*) refuse "$1 needs a value; a merge is only accepted as: $USE" ;; esac
+        if [ "$1" = --match-head-commit ]; then pin=$2 pins=$((pins + 1)); else repo=$2; fi
+        shift ;;
+      *)
+        [[ "$1" =~ $NUMBER_RE ]] && [ -z "$n" ] || refuse "'$1' is not accepted; a merge is only accepted as: $USE"
+        n=$1 ;;
+    esac
+    shift
+  done
+  [ -n "$n" ] && [ "$pins" -eq 1 ] || refuse "name one pull request by number and give --match-head-commit once: $USE"
+  command -v jq >/dev/null 2>&1 || refuse "jq is missing, so the pull request cannot be checked"
+  view=$("$REAL" pr view "$n" ${repo:+-R "$repo"} --json number,url,headRefOid,labels,statusCheckRollup) || refuse "cannot read pull request $n"
+  verdict=$(printf '%s' "$view" | jq -r --arg pin "$pin" '
+    (.headRefOid // "") as $head
+    | [.statusCheckRollup[]? | {n: (.name // .context // ""), w: (.workflowName // ""), u: (.detailsUrl // ""),
+        r: ((.detailsUrl // "" | capture("/actions/runs/(?<r>[0-9]+)(/|$)").r | tonumber)? // null),
+        s: ((.status // "COMPLETED") | ascii_upcase), c: ((.conclusion // .state // "") | ascii_upcase)}] as $all
+    | [$all[] | . as $x
+        | select(.s != "COMPLETED" or (.c | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not))
+        | select(.s != "COMPLETED" or .r == null
+            or (any($all[]; .n == $x.n and .w == $x.w and .s == "COMPLETED" and .c == "SUCCESS" and .r > $x.r) | not))] as $bad
+    | if $head | test("^[0-9a-f]{40}$") | not then "the pull request has no usable head sha"
+      elif $pin != $head then "--match-head-commit \($pin) is not the live head \($head)"
+      elif [.labels[]?.name | ascii_downcase] | index("reviewed") == null then "PR #\(.number) lacks the REVIEWED label"
+      elif $all | length == 0 then "PR #\(.number) has no checks"
+      elif $bad | length == 0 then "ok"
+      elif ($bad | length) == 1 and $bad[0].n == "claude-review / review" and $bad[0].c == "FAILURE" and ($bad[0].u | test("/job/[0-9]+$"))
+        then "routing \(.url | sub("^https?://[^/]+/"; "") | sub("/pull/.*$"; "")) \($bad[0].u | sub("^.*/job/"; ""))"
+      else "checks not green: \([$bad[] | "\(.n) (\(if .s != "COMPLETED" or .c == "" then "pending" else .c | ascii_downcase end))"] | join(", "))" end') ||
+    refuse "cannot parse pull request $n"
+  case "$verdict" in
+    ok) ;;
+    "routing "*) routing_only ${verdict#routing } "$pin" ;;
+    *) refuse "$verdict" ;;
+  esac
+}
+
+find_real || { echo "gh guard: no real gh on PATH" >&2; exit 127; }
+[ -n "${CLAUDECODE:-}" ] && [ $# -gt 0 ] || exec "$REAL" "$@"
+case "$1" in
+  '' | -*) [ $# -eq 1 ] || refuse "put the gh command first, with no flag or empty argument before it; a merge is only accepted as: $USE" ;;
+  api)
+    shopt -s nocasematch
+    [[ "$*" != *x-http-method* ]] || refuse_api "an argument names a method-override header"
+    shopt -u nocasematch
+    ! api_writes "${@:2}" || check_api_write "${@:2}" ;;
+  pr)
+    case "${2-}" in
+      merge) check_merge "${@:3}" ;;
+      '' | -*) [ $# -eq 1 ] || refuse "put the pr subcommand right after pr; a merge is only accepted as: $USE" ;;
+      *) safe_pair "pr $2" || aliases_safe pr ;;
+    esac ;;
+  *) safe_pair "$1 ${2-}" || aliases_safe "$1" ;;
+esac
+exec "$REAL" "$@"
