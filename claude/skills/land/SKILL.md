@@ -106,7 +106,13 @@ needs an independent reviewer PASS on this exact head.
   `Re-review` section then is scope-locked to the earlier findings and the delta, still blocks on a high finding, or a medium unmet
   acceptance or spec requirement, outside it, blocks on new code in the delta that adds an error path or new behaviour with no test, and ends with
   `Review scope: delta since <last>`.
-- A re-review PASS clears that round only and is never passed to `land.sh check --verdict`. Before
+- Review chain (alternative to the next bullet): a full Opus review, then Opus delta re-reviews (no
+  `model` override, so the card's Opus; the report carries `Reviewer model:`) up to the head. Save
+  every link verbatim and pass them in order, `--verdict full.md --verdict d1.md ...`, or as one file whose first
+  line is `Review chain:` and then one path per line. `land.sh` refuses a gap or wrong base, a link head that is not an ancestor
+  of the PR head, a BLOCK after the full link (a BLOCK restarts the chain: run a new full review), a delta that touches a veto, hold
+  or workflow path, a non-Opus delta, and more than 5 links. `land.sh chain <repo> <pr> <sha> <files>...` runs the same check.
+- Without a chain, a re-review PASS clears that round only and is never passed to `land.sh check --verdict`. Before
   the merge, spawn one more fresh reviewer, with no `model` so it runs on the card's Opus, for a full-diff review of the final head, with no
   Re-review inputs (no delta file, so no delta scope). Always give it a `Prior findings` field: every finding of every earlier round of this PR,
   the content of the file the hand-back's `Prior findings` line names or your own verdicts, or `none`, and always, next to it, `Last reviewed head: <full sha>`: the head the last earlier review read (the SHA on the hand-back's `Review` line), whether or not the findings are `none`. Also give it `git diff <Last reviewed head>..HEAD` in a file as context: it marks the new code and is not a delta scope, so the verdict still ends `Review scope: full`.

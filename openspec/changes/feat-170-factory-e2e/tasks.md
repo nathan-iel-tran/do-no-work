@@ -7,42 +7,48 @@ Eight PRs, in this order. Each is one task group and is reviewable alone. Each a
 A scenario is named by its spec requirement and scenario title.
 
 ## 1. Harness (PR 1)
-- [ ] 1.1 Write `tests/e2e_harness_test.sh`, failing because `tests/e2e_fixture.sh` does not exist. It checks:
+- [x] 1.1 Write `tests/e2e_harness_test.sh`, failing because `tests/e2e_fixture.sh` does not exist. It checks:
   - `pr create` from a pushed branch writes the PR file with the bare ref's sha, and refuses a branch that was never pushed;
   - an unknown `gh` verb reaches the base fake's exit 99;
   - `--jq` is applied, and the base fake's knob files still work through the front `gh`;
   - the step queue pops `001` then `002` per role and falls through to `claude.base` when empty;
   - `--mcp-config <file>` does not exit 64;
   - the envelope's key set equals research.md R1's;
-  - `e2e_offline` fails on a `curl` call and on an `unhandled` line;
+  - `e2e_offline` fails on an unhandled `gh` call, a `curl` call to another host, a `wget` call, a hold past its bound and a remote that is not a local path, and its output names each one;
+  - an open PR's head follows a later push, and a held call exits 96 when its world is removed;
   - `e2e_work_dir` and `e2e_run_io` return the fixture's paths;
   - a queued `eng` step runs inside an engineer started by a real `spawn_run`, under `env -i` (spec: "Queued step runs inside a real engineer start");
   - a hold writes `entered`, returns on `release`, and fails `e2e_offline` after its bound, with `FAKE_E2E_HOLD_SECONDS=1` (spec: "Hold and release");
   - one `pr create` gives `ncalls 'pr create'` 1, and one passed-through `issue view` gives one line (spec: "Front-handled calls are logged once").
-- [ ] 1.2 Add `tests/e2e_fixture.sh`: source `tests/team_dispatch_fixture.sh`, then add the e2e layer. All harness state goes under `$FAKE/e2e/` (bin, script queues, `steps.sh`, holds, logs), because `$FAKE` is the only harness variable the engineer's `env -i` start keeps (design D2, D3).
-  - The front `gh` (design D2): `pr create`, `pr diff` from the remote, `--jq`, `repo view --json visibility`. Put the bare-repo helpers in `tests/team_fake_gh_repo.sh`.
+- [x] 1.2 Add `tests/e2e_fixture.sh`: source `tests/team_dispatch_fixture.sh`, then add the e2e layer. All harness state goes under `$FAKE/e2e/` (bin, script queues, `steps.sh`, holds, logs), because `$FAKE` is the only harness variable the engineer's `env -i` start keeps (design D2, D3).
+  - The front `gh` (design D2): `pr create`, `pr diff` from the remote, `--jq`, `repo view --json visibility`. Put the bare-repo helpers in `tests/team_fake_gh_repo.sh` (not done: that file is held by open PRs, so the helpers are in the front `gh` itself).
   - The `claude` wrapper with the step queue (design D3), and the `eng` steps `edit`, `branch`, `commit`, `push`, `pr`, `ship`, `result`, `exit` and `hang <name>`.
-  - The holds (design D3): `e2e_hold <verb pattern> <name> [--after <calls.log line>]` in the front `gh`, `hang <name>`, and `e2e_wait_entered <name>`. Each has a 120 s default bound, overridden by `FAKE_E2E_HOLD_SECONDS`.
+  - The holds (design D3): `e2e_hold <verb pattern> <name>` in the front `gh` (the `--after` form is not built), `hang <name>`, and `e2e_wait_entered <name>`. Each has a 120 s default bound, overridden by `FAKE_E2E_HOLD_SECONDS`.
   - The front `gh` call log (design D2): one base-format `calls.log` line for each call it answers itself, and none for a call it passes through.
-  - `e2e_merge_pr`, `e2e_backdate`, `e2e_offline`, `e2e_work_dir`, `e2e_run_io`, and `e2e_hook_path` with the notify stub.
-  - A world helper `e2e_world` that wraps `new_env` and copies the other `bin/team-*` scripts into the world.
-- [ ] 1.3 Add `e2e_harness` to `SLOWEST_FIRST` in `tests/run-all.sh`, after the `team_*` entries and away from #125's lines. Check that `tests/ci_discovery_test.sh` and `tests/run_all_test.sh` pass unchanged.
-- [ ] 1.4 `docs/operations.md`, in the tests section: what the e2e suites are, `./tests/run-all.sh --only 'e2e_*'`, and the 180 s budget.
+  - `e2e_merge_pr`, `e2e_backdate`, `e2e_offline`, `e2e_work_dir`, `e2e_run_io` and the notify stub (`e2e_notifications` reads it; the `e2e_hook_path` helper was not built).
+  - A world helper `e2e_world` that wraps `new_env` and copies the other `bin/team-*` scripts into the world (so far `team-librarian` and `team-status`).
+  - Also built here: the outage switch `e2e_api_down` and `e2e_api_up`, the chief guard helpers `e2e_chief` and `e2e_chief_write`, and `e2e_cfg`.
+- [x] 1.3 No `SLOWEST_FIRST` entry: `tests/run-all.sh` no longer has the list (suites order from `tests/suite-seconds*.txt`, default 5 s, held by other PRs). Checked that `tests/ci_discovery_test.sh`, `tests/run_all_test.sh` and `tests/run_all_parts_test.sh` pass unchanged.
+- [x] 1.4 `docs/operations.md`, in the tests section: what the e2e suites are, `./tests/run-all.sh --only 'e2e_*'`, and the 180 s budget.
 
 ## 2. Lifecycle suite (PR 2)
-- [ ] 2.1 Write `tests/e2e_lifecycle_test.sh` with the scenarios below, failing on the missing librarian steps and config remote.
+- [x] 2.1 Write `tests/e2e_lifecycle_test.sh` with the scenarios below, failing on the missing librarian steps and config remote (done in PR 1, with `team-status --json` at the running, question and pr stages added).
   - Issue to lesson: "Ready to lesson", "Status and cleanup after the loop", "Config dir not repo root".
-  - Reviewer pass only without CI review: "Repo with CI review", "Reviewer fails".
   - Proof gate failure and a fresh run: "Narration comment, then a clean rerun".
+- [ ] 2.1b Add the remaining lifecycle scenarios to the suite.
+  - Reviewer pass only without CI review: "Repo with CI review", "Reviewer fails".
   - Designer run with screenshot proof: "Screenshot present", "Text-only proof".
-- [ ] 2.2 Harness additions:
+- [x] 2.2 Harness additions done in PR 1:
   - the config repo with a bare remote `o/team-config` in `e2e_world`;
   - `search prs --merged-at` in the front `gh`;
+  - the `librarian` steps `lesson` and `counts` (the design's `result`).
+- [ ] 2.2b Harness additions still to do:
   - `api markdown`, replayed from `tests/fixtures/proof-render/` (with no new captures unless `PROOF_REGEN=1` was run by hand);
-  - the `librarian` steps `lesson` and `result`, the `reviewer` step `review`, and the `designer` steps (`ship` with a Proof image).
-- [ ] 2.3 Add the mutation control for two scenarios, and the `SLOWEST_FIRST` line.
+  - the `reviewer` step `review`, and the `designer` steps (`ship` with a Proof image).
+- [ ] 2.3 Add the mutation control for two scenarios (PR 1 holds the mutation table for its own scenarios).
 
 ## 3. Question suite (PR 3)
+- [x] 3.0 Done in the first PR with the failure suite: `tests/e2e_question_test.sh` (chief answers and the engineer resumes, chief escalates and the owner answers with an outsider ignored, chief off, question post fails once, with one known engine fault pinned by `known_fault`) and `tests/e2e_failure_test.sh` (empty queue, rate limits and a 502 then recovery, hostile text, four known engine faults pinned by `known_fault`). Every injected fault is checked for evidence that it fired (the fake's `faults.log` through `e2e_nfaults`, or the engine's own reason text), beside its outcome, and each pin's own comparison holds that evidence, so a pin passes only when its named fault is what happened. Still open below: handoff, cap, edits while parked, bad chief replies, timeout, and the "Question label left on" scenario.
 - [ ] 3.1 Write `tests/e2e_question_test.sh`, failing on the missing chief-answer steps.
   - Question answered by the chief: "Chief answers, engineer resumes and ships".
   - Question escalated and answered by the owner: "Owner answer, outsider ignored", "Question label left on".
@@ -53,7 +59,7 @@ A scenario is named by its spec requirement and scenario title.
   - the `eng` steps `question`, `handoff` and `blocked`;
   - the `chief-answer` steps `answer`, `escalate`, `reply` and `hang`, with `structured_output` in the envelope;
   - `repo view --json visibility` answering `PUBLIC` or `PRIVATE` per world.
-- [ ] 3.3 Add the mutation control and the `SLOWEST_FIRST` line.
+- [ ] 3.3 Add the mutation control.
 
 ## 4. Failure suite (PR 4)
 - [ ] 4.1 Write `tests/e2e_failure_test.sh`, failing on the missing `deny` step.
@@ -63,7 +69,7 @@ A scenario is named by its spec requirement and scenario title.
   - Engineer timeout: "Hanging engineer".
   - Untrusted approval starts nothing: "Outsider and late edit".
 - [ ] 4.2 Harness addition: the `eng` step `deny <tool> <input>`, which puts a `permission_denials` entry with `tool_name`, `tool_use_id` and `tool_input` into the envelope (research.md R1).
-- [ ] 4.3 Add the mutation control and the `SLOWEST_FIRST` line.
+- [ ] 4.3 Add the mutation control.
 
 ## 5. Recovery suite (PR 5)
 - [ ] 5.1 Write `tests/e2e_recovery_test.sh`, failing on the missing `e2e_kill_wrapper` and `e2e_kill_tick`. Every scenario orders its processes with holds and `e2e_wait_entered`, never with a sleep.
@@ -71,10 +77,11 @@ A scenario is named by its spec requirement and scenario title.
   - Concurrency cap: "Three issues, two slots".
   - Crash mid-run and an idempotent re-tick: "Engineer wrapper killed" (asserts the orphaned `claude` child is still alive, then kills it), "Tick killed between claim and record", "Re-read fails after the claim edit", "Dispatcher killed while the engineer works", "Record without a pid file". The stuck-claim and orphan checks pin today's behaviour, and each check names the research.md finding it pins. The fix for either finding must flip its check.
 - [ ] 5.2 Harness additions:
+  - the `--after <line>` form of `e2e_hold`, not built yet: the two spec scenarios that set a hold with `--after` ("Tick killed between claim and record", "Dispatcher killed while the engineer works") stay open until it is;
   - `e2e_kill_wrapper <key>`, which sends SIGKILL to the pid in `runs/<key>.pid` (the `team-run` wrapper) and not to `claude`;
   - `e2e_kill_tick <pid>`, which sends SIGKILL to a backgrounded tick and its held `gh`;
   - `e2e_reap_world`, which at world exit releases every hold and kills any process whose command line names the world's dir.
-- [ ] 5.3 Add the mutation control and the `SLOWEST_FIRST` line. Confirm with `JOBS=1` and the default `JOBS` that no world leaves a live process behind (`pgrep -f` on the world's dir is empty at exit).
+- [ ] 5.3 Add the mutation control. Confirm with `JOBS=1` and the default `JOBS` that no world leaves a live process behind (`pgrep -f` on the world's dir is empty at exit).
 
 ## 6. Bots suite (PR 6)
 - [ ] 6.1 Write `tests/e2e_bots_test.sh`, failing on the missing mechanic and miner steps.
@@ -86,7 +93,7 @@ A scenario is named by its spec requirement and scenario title.
   - `issue create`, `issue list`, `label list` and `repo list` in the front `gh`;
   - the `miner` and `security` step `reply`, and the `mechanic` step `repair`;
   - the engine checkout builder (design D7). If the builder passes 20 lines, extract it from `tests/team_mechanic_test.sh` into `tests/team_engine_fixture.sh` in this PR, with the `ok` count of `team_mechanic_test` unchanged (sorted `ok` diff against `main` in the Proof).
-- [ ] 6.3 Add the mutation control and the `SLOWEST_FIRST` line. If the group passes 500 lines, split it into 6a (epic, status, schedule) and 6b (mechanic, miner, security) as two PRs.
+- [ ] 6.3 Add the mutation control. If the group passes 500 lines, split it into 6a (epic, status, schedule) and 6b (mechanic, miner, security) as two PRs.
 
 ## 7. Trust suite and placeholders (PR 7)
 - [ ] 7.1 Write `tests/e2e_trust_test.sh`, failing on the missing `plant` step and `e2e_pending`. Also add the wrapper canary check to `tests/e2e_harness_test.sh` (spec: "Setting-sources canary in the wrapper").
@@ -99,7 +106,7 @@ A scenario is named by its spec requirement and scenario title.
   - the `eng` step `plant <file> <content>`;
   - in the `claude` wrapper, firing a planted `Stop` hook or `.mcp.json` command only when `--setting-sources` is not `""`. This is used only by the harness self-test;
   - `e2e_pending <group> <cases> <marker>`, with the marker table in design D10.
-- [ ] 7.3 Add the mutation control for the reviewer stdin scenario: a world copy of `team-dispatch` that passes `--add-dir` must fail "Diff on stdin". Add the `SLOWEST_FIRST` line.
+- [ ] 7.3 Add the mutation control for the reviewer stdin scenario: a world copy of `team-dispatch` that passes `--add-dir` must fail "Diff on stdin".
 
 ## 8. Live smoke and docs (PR 8)
 - [ ] 8.1 Write a check in `tests/e2e_harness_test.sh`, failing until 8.2 lands. It covers:

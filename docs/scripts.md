@@ -136,11 +136,15 @@ Bumps the `claude-review` pin in each fleet repo's `review.yml` by PR, touching 
 
 - `review-pin-bump [--ref <ref>] [--dry-run] [--repos owner/a,owner/b | owner/repo...]`; no repos reads `FLEET_FILE` or `~/.config/do-no-work/fleet.txt`.
 - Rewrites the SHA on the `uses:` line (dropping any trailing comment; it never writes one), `tools-ref`, and the owner of a renamed repo. Everything else in `review.yml` stays byte-identical.
-- Adds one `chore-N` line to the repo's `CHANGELOG.md` (under `Unreleased`, else the first `## ` heading, else at the end; N is the highest `chore-N` + 1), read raw and written as JSON on stdin. No CHANGELOG: `[NO-TICKET]` and no write. Commit and PR title: `[chore-N] ci: bump claude-review to do-no-work <short>`.
+- Repo with a `changelog.d/` directory on its default branch: adds the fragment `changelog.d/chore-N.md` (one line, no ID) and never writes `CHANGELOG.md` on any branch; N is one above the highest `chore-N` in `CHANGELOG.md`, the default branch's fragments and the fragments other open PRs add (IDs are read as decimal numbers, so `chore-09` is 9 and the next is `chore-10`; this holds for the CHANGELOG path too). Otherwise adds one `chore-N` line to the repo's `CHANGELOG.md` (under `Unreleased`, else the first `## ` heading, else at the end; N is the highest `chore-N` + 1), read raw and written as JSON on stdin; no CHANGELOG: `[NO-TICKET]` and no write. Commit and PR title: `[chore-N] ci: bump claude-review to do-no-work <short>`.
 - PR body passes the fleet `pr-template` check: `## Why` starts with the ID, `## Proof` is the source commit subject plus SHA grep counts in a `<details>` block.
 - Reads file bodies with the raw media type only (the plain contents API returns an empty `content` over 1 MB). Refuses to write on an empty body, a CRLF file, a changed line count, a change outside the pin lines, or when `uses:` and `tools-ref` do not both end up at the target (`lockstep-after`).
 - Fails a repo whose `uses:` and `tools-ref` SHAs differ (`lockstep`); skips repos with no caller, a local `uses: ./`, or that are archived (`skip(archived)`).
-- Opens `NO-TICKET-review-pin-<short>`, refreshes it if open (files, title and body; the CHANGELOG line is added once), reports other open pin PRs as `stale-pr=<url>`. Prints a repo / from / to / result / pr table; exit 1 if any repo failed.
+- Opens `NO-TICKET-review-pin-<short>`, refreshes it if open (files, title and body; the changelog line or fragment is added once and keeps its number), reports other open pin PRs as `stale-pr=<url>`.
+- In a `changelog.d/` repo an existing pin branch is superseded when its changes since it forked include `CHANGELOG.md` (a PR from an older version of this tool), when it adds more than one `chore-N` fragment, or when the `chore-N` fragment it adds has the number of a default-branch fragment, an ID in the default branch's `CHANGELOG.md` or a fragment of another open PR. The tool writes nothing to that branch, never edits or closes its PR and prints `superseded=<PR URL, or the branch when it has no open PR> (<reason>)`; the old PR also shows as `stale-pr=<url>` for the owner to close.
+- In a `changelog.d/` repo the pin branch is chosen from the open PRs of the series `NO-TICKET-review-pin-<short>`, `-2`, `-3`, ...: the one with the highest suffix that is not superseded is refreshed in place, even when lower names were deleted. With no usable open PR the bump goes to the first name of the series that has no open PR and whose branch is absent (created) or present and not superseded (reused, PR opened from it), with a newly allocated fragment when the branch adds none. A failed read of an existing pin branch's changes fails the repo (`fragment`) with no write.
+- A pin-branch lookup that fails with anything but a 404 fails the repo with no write (`fragment` in a `changelog.d/` repo, else `branch`); the branch is never taken as absent. A `changelog.d/` repo also fails, with the reason on stderr, at the most the API returns: 100 open PRs or 100 files in one open PR (`pr-list`), 1000 `changelog.d/` entries (`read-fragments`), 300 changed files on a pin branch (`fragment`).
+- Prints a repo / from / to / result / pr table; exit 1 if any repo failed.
 - `--dry-run` prints the planned calls and the diff and writes nothing.
 
 Tests: `tests/review_pin_bump_test.sh`.
@@ -262,8 +266,9 @@ Records an independent reviewer PASS on a PR's head commit so `gate-self-merge` 
 <details>
 <summary>Details and examples</summary>
 
-- `review-pass <owner/repo> <pr> <sha> <verdict-file> <reviewer-agent-id>`; `<sha>` is the full 40-character head and the id is the one the Agent tool returned for the reviewer (6 to 64 letters, digits, `_` or `-`).
+- `review-pass <owner/repo> <pr> <sha> <verdict-file>... <reviewer-agent-id>`; `<sha>` is the full 40-character head and the id is the one the Agent tool returned for the reviewer (6 to 64 letters, digits, `_` or `-`).
 - Refuses (exit 1, posts nothing) unless the file's last line starting `VERDICT` is exactly `VERDICT: PASS`, the file's last line starting `Review scope` is exactly `Review scope: full` (a delta re-review or a missing line is refused), the file's last line starting `Reviewed head` is exactly `Reviewed head: <sha>` (the `reviewer` card writes it from the sha in its prompt), and `<sha>` is the PR's current head. That stops an unedited verdict file from being reused on a later head by accident; a session can still edit the line. Bad usage, a bad id or a failed `gh` call exits 2.
+- Review chain: several verdict files, or one chain file (first line `Review chain:`, then one path per line), replace the single file: `land.sh chain` (from `~/.claude/skills/land/`) must pass them (see [land](skills.md#land)), and the comment holds every link. A single full verdict is judged as above.
 - Posts the verdict file as a PR comment whose first line names the head and the id, then a `success` commit status `independent-review` on `<sha>` with the description `independent reviewer PASS on <first 12 of sha> by <id>`. It never posts a failure; a missing status means unreviewed.
 - What it cannot prove: that a reviewer ran. The id is a label the caller types (only its shape is checked), the head line is text a session can edit, and the status is created by the login the gate trusts, which is the session's own. What they add is a record to check afterwards (the id against the session's subagent transcripts) and a refusal of an unedited verdict file on the wrong head.
 - Merge afterwards: add `REVIEWED`, then `gh pr merge <pr> -R <repo> --squash --match-head-commit <sha>`; the gate asks without `--match-head-commit`. The status is accepted only when your own `gh` login created it and its description has the id, and `autonomy-gate` asks on a hand-posted `gh api .../statuses/` write (a tripwire, not a boundary). See [Operations](operations.md).
@@ -286,6 +291,8 @@ Blocks until a PR's checks finish, and exits 1 on any failure.
 
 - Polls and prints each result: `ci-wait 42 -R owner/repo` prints `test (ubuntu-latest): success` and so on.
 - Exit 0 only if all passed (success, skipped, neutral). Exit 1 on failure, timeout or no checks. Exit 2 on bad usage.
+- A GitHub rate limit does not end the wait: it prints `ci-wait: rate limited, waiting until <UTC time>`, sleeps until the graphql reset from `gh api rate_limit` (60 s after a secondary limit) and polls again. The reported reset is a hint, not a promise, so under a primary limit it polls again at least every `CI_WAIT_LIMIT_RECHECK` seconds, and it never sleeps past `CI_WAIT_TIMEOUT`: at the timeout it prints the last check results it read and exits 1 with `timed out after <N>s (rate limited until <time>)`, or `(still rate limited after the reported reset <time>)` when that reset has passed; call it again then.
+- An env value that is not a whole number of seconds exits 2 and names the variable.
 - A foreground Bash call is capped at 10 minutes, below the 1200 s default: run `ci-wait <PR>` with `run_in_background`, or `CI_WAIT_TIMEOUT=270 ci-wait <PR>` in the foreground with a Bash timeout of 300000 (a subagent's prompt cache expires after 5 minutes), calling it again on `timed out`.
 
 | Env | Default |
@@ -293,6 +300,8 @@ Blocks until a PR's checks finish, and exits 1 on any failure.
 | `CI_WAIT_TIMEOUT` | 1200 s |
 | `CI_WAIT_INTERVAL` | 15 s |
 | `CI_WAIT_EMPTY_GRACE` | 60 s of waiting for checks to appear |
+| `CI_WAIT_SECONDARY_WAIT` | 60 s of waiting after a secondary rate limit (GitHub asks for at least a minute; lower it only in tests) |
+| `CI_WAIT_LIMIT_RECHECK` | 60 s at most between polls under a primary rate limit |
 
 Test: `tests/ci_wait_test.sh`.
 
@@ -360,6 +369,28 @@ Reruns `pr-proof` on the local head, rewrites the PR body's `## Proof` block in 
 - Refuses with a non-zero exit, before any edit or push, when the tree is dirty, the proof run fails or counts nothing, or the body has no `## Proof` section with a closing `</details>`. If `git push` fails after the body edit, it says so.
 
 Test: `tests/pr_push_test.sh`.
+
+</details>
+
+### `pr-preflight`
+
+Runs the builder's pre-push checks on a branch against its base and prints one `ok`, `FAIL` or `skip` line per finding, so a missing OpenSpec change, changelog fragment or exec bit is found before a review round, not in one.
+
+| When it runs | By hand, before the first review of a branch; no agent card or hook calls it yet |
+|---|---|
+| **Disable** | Stop calling it; nothing else depends on it |
+| **Source** | [`bin/pr-preflight`](../bin/pr-preflight) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `pr-preflight -C <worktree> --base origin/main` reads `git diff <base>...HEAD` and ends with `pr-preflight: N FAIL` (plus `, K skipped`). Exit 0 when nothing failed, 1 when a check failed, 2 for bad arguments, a directory outside a git repo, or a base that does not resolve or shares no merge base with HEAD.
+- `openspec` (only in a repo with `openspec/config.yaml`): fails when `pr-size`'s code-line count is over 50, or when the diff changes any file under `claude/hooks/`, `claude/agents/`, `claude/skills/`, `claude/rules.d/`, `.github/workflows/` or `claude/settings.example.json` at any size, and the diff has no OpenSpec change. So a one-line edit to an agent card or a skill asks for a change folder. An OpenSpec change is a file the diff adds or changes in `openspec/changes/<id>/`, or a file it adds under `openspec/changes/archive/` (an archive move). Deleting a change folder, or editing a change that is already archived, does not count.
+- `openspec-validate`: runs `openspec validate <id> --strict` for each such change folder; when `openspec` is not installed it prints a `skip` line naming the folders, never `ok`.
+- `changelog`: `scripts/changelog.sh check` passes and the diff adds a `changelog.d/<type-N>.md` fragment.
+- `exec`: each added file under `bin/` or `scripts/` that starts with `#!` is mode 100755 in the index, and each added `bin/` command (not `*.sh`, not in a subfolder) is named in `README.md` as a whole word.
+
+Test: `tests/pr_preflight_test.sh`.
 
 </details>
 
@@ -874,7 +905,7 @@ Renders, installs and removes the timers for the dispatcher, the librarian and t
 | `auto` (default) | `launchd` on Darwin, else `systemd` when `systemctl --user` answers, else `cron` |
 
 - `print` writes to stdout and changes nothing. `status` lists the timers. `install` is idempotent: on a host that already has the dispatch, librarian and miner timers it writes only the gc timer's and enables all four. It refuses before writing anything when `team-dispatch`, `team-librarian` or `team-miner` is missing next to it.
-- `next` is read-only and prints one object: `{"scheduler":"systemd","dispatch":"2026-12-23T03:40:00Z","librarian":"2026-12-23T15:30:00Z","miner":"2026-12-26T16:30:00Z","gc":"2026-12-23T04:30:00Z","unknown":{}}`. Times are ISO-8601 UTC. Every null time has its reason under `unknown`, for example `miner` on a host installed before the miner timer existed, or `gc` ("dnw-team-gc.timer has no next run; run team-schedule install") on a host installed before the gc timer existed. The gc timer counts as a team timer: `next` exits 1 only when none of dispatch, librarian, miner or gc has a known time. systemd reads `list-timers --output=json` (systemd 250+); cron reads the uncommented team lines of `crontab -l` and computes the next aligned time from their fields (a single day-of-week, 0 to 7, is read for the miner; ranges and lists are not); launchd reads the librarian, miner and gc plists' `Hour`, `Minute` and, for the miner, `Weekday`, and gives no `dispatch` time (it is null). The miner time is the next local time on the installed weekday. It reads the installed schedule, not `config.json`. With no team timer installed it prints nothing, says so on stderr and exits 1. Read by [team-watch](https://github.com/nathan-iel-tran/team-watch).
+- `next` is read-only and prints one object: `{"scheduler":"systemd","dispatch":"2026-12-23T03:40:00Z","librarian":"2026-12-23T15:30:00Z","miner":"2026-12-26T16:30:00Z","gc":"2026-12-23T04:30:00Z","unknown":{}}`. Times are ISO-8601 UTC. Every null time has its reason under `unknown`, for example `miner` on a host installed before the miner timer existed, or `gc` ("dnw-team-gc.timer has no next run; run team-schedule install") on a host installed before the gc timer existed. On systemd the dispatch timer has no next time while a tick is running (it is `OnUnitActiveSec`), so `dispatch` is null with the reason "a dispatcher tick is running now; the timer is rescheduled when it exits" when `dnw-team-dispatch.service` is active; a failing `systemctl --user show` is appended to the reason. The gc timer counts as a team timer: `next` exits 1 only when none of dispatch, librarian, miner or gc has a known time. systemd reads `list-timers --output=json` (systemd 250+); cron reads the uncommented team lines of `crontab -l` and computes the next aligned time from their fields (a single day-of-week, 0 to 7, is read for the miner; ranges and lists are not); launchd reads the librarian, miner and gc plists' `Hour`, `Minute` and, for the miner, `Weekday`, and gives no `dispatch` time (it is null). The miner time is the next local time on the installed weekday. It reads the installed schedule, not `config.json`. With no team timer installed it prints nothing, says so on stderr and exits 1. Read by [team-watch](https://github.com/nathan-iel-tran/team-watch).
 - Units run `bash -lc` with `TEAM_CONFIG_DIR` set, so `gh`, `claude` and `jq` resolve as in your shell.
 - On systemd it prints the `loginctl enable-linger` hint when linger is off. It never runs privileged commands.
 - Templates are heredocs in the script, so copy-mode installs need no checkout.

@@ -11,14 +11,21 @@
 #   CI_WAIT_TIMEOUT      overall timeout in seconds (default 1200; use 270 in a foreground call)
 #   CI_WAIT_INTERVAL     poll interval in seconds (default 15)
 #   CI_WAIT_EMPTY_GRACE  seconds to keep retrying while no checks exist yet (default 60)
+#   CI_WAIT_SECONDARY_WAIT  seconds to wait after a secondary rate limit (default 60; GitHub asks for at least
+#                        one minute, so lower it only in tests)
+#   CI_WAIT_LIMIT_RECHECK  longest sleep in seconds before polling again under a primary rate limit (default 60)
+# A rate-limited poll waits (until the graphql reset, or the secondary wait) inside CI_WAIT_TIMEOUT.
 # Passing conclusions: success, skipped, neutral.
 set -euo pipefail
 
 TIMEOUT="${CI_WAIT_TIMEOUT:-1200}"
 INTERVAL="${CI_WAIT_INTERVAL:-15}"
 EMPTY_GRACE="${CI_WAIT_EMPTY_GRACE:-60}"
+SECONDARY_WAIT="${CI_WAIT_SECONDARY_WAIT:-60}"
+LIMIT_RECHECK="${CI_WAIT_LIMIT_RECHECK:-60}"
 PR=""
 REPO_ARGS=()
+LAST_CHECKS=""
 
 die() { echo "ci-wait: $*" >&2; exit 2; }
 
@@ -33,9 +40,80 @@ parse_args() {
   [[ "$PR" =~ ^[0-9]+$ ]] || die "usage: ci-wait <pr-number> [-R owner/repo]"
 }
 
+utc() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; }
+
+seconds() {
+  [[ "$2" =~ ^[0-9]+$ ]] || die "$1 must be a whole number of seconds, got: $2"
+  echo $((10#$2))
+}
+
+read_env() {
+  TIMEOUT=$(seconds CI_WAIT_TIMEOUT "$TIMEOUT") || exit 2
+  INTERVAL=$(seconds CI_WAIT_INTERVAL "$INTERVAL") || exit 2
+  EMPTY_GRACE=$(seconds CI_WAIT_EMPTY_GRACE "$EMPTY_GRACE") || exit 2
+  SECONDARY_WAIT=$(seconds CI_WAIT_SECONDARY_WAIT "$SECONDARY_WAIT") || exit 2
+  LIMIT_RECHECK=$(seconds CI_WAIT_LIMIT_RECHECK "$LIMIT_RECHECK") || exit 2
+}
+
+graphql_reset() {
+  local reply reset
+  if ! reply=$(gh api rate_limit 2>"$RL_ERR"); then
+    cat "$GH_ERR" "$RL_ERR" >&2
+    die "failed to fetch checks for PR $PR and the rate limit reset"
+  fi
+  if ! reset=$(jq -er '.resources.graphql.reset' <<<"$reply" 2>"$RL_ERR"); then
+    cat "$GH_ERR" "$RL_ERR" >&2
+    die "no graphql reset time in the rate limit response"
+  fi
+  if ! [[ "$reset" =~ ^[0-9]+$ ]]; then
+    cat "$GH_ERR" >&2
+    die "the graphql reset time in the rate limit response is not a whole number: $reset"
+  fi
+  echo $((10#$reset))
+}
+
+rate_limit_timed_out() {
+  local now="$1" reset_at="$2"
+  [ -z "$LAST_CHECKS" ] || report "$LAST_CHECKS"
+  if [ "$reset_at" -gt "$now" ]; then
+    echo "ci-wait: timed out after ${TIMEOUT}s (rate limited until $(utc "$reset_at"))" >&2
+  else
+    echo "ci-wait: timed out after ${TIMEOUT}s (still rate limited after the reported reset $(utc "$reset_at"))" >&2
+  fi
+  exit 1
+}
+
+rate_limit_wait() {
+  local start="$1" now deadline reset reset_at pause
+  now=$(date +%s)
+  deadline=$((start + TIMEOUT))
+  if grep -qi 'secondary rate limit' "$GH_ERR"; then
+    reset_at=$((now + SECONDARY_WAIT))
+    pause="$SECONDARY_WAIT"
+  else
+    reset=$(graphql_reset) || exit 2
+    reset_at=$((reset + 1))
+    pause=$((reset_at - now))
+    [ "$pause" -le "$LIMIT_RECHECK" ] || pause="$LIMIT_RECHECK"
+  fi
+  [ "$pause" -ge "$INTERVAL" ] || pause="$INTERVAL"
+  if [ "$now" -ge "$deadline" ]; then
+    rate_limit_timed_out "$now" "$reset_at"
+  fi
+  if [ $((now + pause)) -gt "$deadline" ]; then
+    sleep $((deadline - now))
+    rate_limit_timed_out "$deadline" "$reset_at"
+  fi
+  echo "ci-wait: rate limited, waiting until $(utc $((now + pause)))" >&2
+  sleep "$pause"
+}
+
 fetch_checks() {
   local raw
   if ! raw=$(gh pr view "$PR" ${REPO_ARGS[@]+"${REPO_ARGS[@]}"} --json statusCheckRollup 2>"$GH_ERR"); then
+    if grep -qiE 'API rate limit (already )?exceeded|secondary rate limit' "$GH_ERR"; then
+      return 3
+    fi
     cat "$GH_ERR" >&2
     return 1
   fi
@@ -54,10 +132,17 @@ all_passed() {
 }
 
 wait_loop() {
-  local start now checks total pending
+  local start now checks total pending fetched
   start=$(date +%s)
   while :; do
-    checks=$(fetch_checks) || die "failed to fetch checks for PR $PR"
+    fetched=0
+    checks=$(fetch_checks) || fetched=$?
+    if [ "$fetched" -eq 3 ]; then
+      rate_limit_wait "$start"
+      continue
+    fi
+    [ "$fetched" -eq 0 ] || die "failed to fetch checks for PR $PR"
+    LAST_CHECKS="$checks"
     now=$(date +%s)
     total=$(jq 'length' <<<"$checks")
     pending=$(jq '[.[] | select(.done | not)] | length' <<<"$checks")
@@ -79,10 +164,12 @@ wait_loop() {
 
 main() {
   parse_args "$@"
+  read_env
   command -v gh >/dev/null || die "gh not found"
   command -v jq >/dev/null || die "jq not found"
   GH_ERR=$(mktemp)
-  trap 'rm -f "$GH_ERR"' EXIT
+  RL_ERR=$(mktemp)
+  trap 'rm -f "$GH_ERR" "$RL_ERR"' EXIT
   wait_loop
 }
 

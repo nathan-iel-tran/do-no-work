@@ -554,6 +554,8 @@ check "bash from another agent is untouched" silent_ok
 run_in "$(bin_in "touch /tmp/x" "")" "$GUARD"
 check "bash with no agent_type is untouched" silent_ok
 run_in "$(bin_in "gh issue list")" "$GUARD" DNW_TEAM_ROLE=chief
+check "bash denied with the chief role set: read with no -R" denied
+run_in "$(bin_in "gh issue list -R o/app")" "$GUARD" DNW_TEAM_ROLE=chief
 check "bash allowed with the chief role set" silent_ok
 write_cfg '{"owners":'
 run_in "$(bin_in "gh issue list")" "$GUARD"
@@ -594,7 +596,9 @@ check "repo guard: missing -R reason says -R" has "$OUT" "-R"
 run_in "$(bin_in "gh issue edit -R o/secrets 12")" "$GUARD"
 check "repo guard: denial names the repo" has "$OUT" "o/secrets"
 run_in "$(bin_in "gh issue view -R o/secrets 12")" "$GUARD"
-check "repo guard: reads of other verbs are unchanged" silent_ok
+check "repo guard: a read of a deny_repos entry is denied" denied
+run_in "$(bin_in "gh issue view -R o/app 12")" "$GUARD"
+check "repo guard: a read of an allowed repo passes" silent_ok
 rm -rf "$TEAM_CONFIG_DIR/.git"
 write_cfg "$BASE"
 

@@ -28,7 +28,7 @@ feat-170. The software team (the chief, `team-dispatch`, the `eng` and `designer
 - No archive of this change, and no edit to `openspec/specs/` outside it.
 
 ## Impact
-- Code: new `tests/e2e_fixture.sh`, seven `tests/e2e_*_test.sh` suites, `tests/live/factory_smoke.sh`, and a `SLOWEST_FIRST` entry per suite in `tests/run-all.sh`. If the mechanic world needs it, `tests/team_mechanic_test.sh`'s engine-repo builder is extracted to a shared fixture (design D7). No `bin/` file changes.
+- Code: new `tests/e2e_fixture.sh`, seven `tests/e2e_*_test.sh` suites, `tests/live/factory_smoke.sh`. If the mechanic world needs it, `tests/team_mechanic_test.sh`'s engine-repo builder is extracted to a shared fixture (design D7). No `bin/` file changes.
 - Specs: a new capability `factory-e2e` (ADDED requirements only), so it cannot conflict with the `software-team` or `pr-tooling` deltas of open changes (feat-56, fix-47).
 - Docs: `docs/operations.md` (how to run the e2e suites and the live smoke) and `docs/team.md` (a pointer under Files). `tests/live/factory_smoke.sh` is a test helper, not an installed CLI script, so `docs/REFERENCE.md` and both installers are untouched.
 - Guard hooks and deny rules: not touched. An unattended agent can do nothing afterwards that it could not do before. The suite only reads the hooks' and the dispatcher's behaviour.

@@ -1,0 +1,1 @@
+Add an end-to-end test harness and suites that drive the team from a `ready` issue to a librarian lesson, through chief-answered and owner-answered questions, API outages and hostile text, with a fake GitHub that can simulate an outage; five known engine faults are pinned as failing-when-fixed checks.

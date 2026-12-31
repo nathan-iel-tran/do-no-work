@@ -132,7 +132,9 @@ run_edited_check() {
 }
 
 baseline_path() {
-  printf '%s.base.%s' "$STATE" "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
+  local sum
+  sum=$(printf '%s' "$1" | cksum)
+  printf '%s.base.%s' "$STATE" "${sum%% *}"
 }
 
 baseline_dir() {
@@ -173,7 +175,10 @@ parse_full() {
 INPUT=$(cat)
 if [ "${1:-}" = --baseline ]; then
   if { IFS= read -r -d '' SESSION && IFS= read -r -d '' CWD && IFS= read -r -d '' FILE_PATH; } < <(baseline_fields); then
-    SESSION=$(printf '%s\n' "$SESSION" | tr -c 'A-Za-z0-9_-' '_')
+    case $SESSION in
+      *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-]*) SESSION=$(printf '%s\n' "$SESSION" | tr -c 'A-Za-z0-9_-' '_') ;;
+      *) SESSION="${SESSION}_" ;;
+    esac
     CWD=${CWD%"${CWD##*[!$'\n']}"}
     FILE_PATH=${FILE_PATH%"${FILE_PATH##*[!$'\n']}"}
   else
@@ -185,8 +190,8 @@ else
 fi
 
 STATE="${TMPDIR:-/tmp}/claude-stop-gate-$SESSION"
-ACC="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}/claude-$(id -u)}/claude-edited-$SESSION"
 [ "${1:-}" = --baseline ] && record_baseline
+ACC="${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}/claude-$(id -u)}/claude-edited-$SESSION"
 
 [ -n "$CWD" ] && { cd "$CWD" || exit 0; }
 ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
