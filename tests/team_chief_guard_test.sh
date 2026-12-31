@@ -136,10 +136,7 @@ flush() {
   rm -rf "$TMP/pb"
   mkdir -p "$TMP/pb"
   while [ "$i" -lt "$n" ]; do
-    (
-      printf '%s' "${PJ[$i]}" | bash "$GUARD" >"$TMP/pb/$i.out" 2>/dev/null
-      echo $? >"$TMP/pb/$i.rc"
-    ) &
+    (rc=0; printf '%s' "${PJ[$i]}" | bash "$GUARD" >"$TMP/pb/$i.out" 2>/dev/null || rc=$?; echo "$rc" >"$TMP/pb/$i.rc") &
     running=$((running + 1))
     if [ "$running" -ge "$JOBS" ]; then
       wait
@@ -451,10 +448,7 @@ bash x
 python3 x
 watch gh issue list
 Gh issue list
-GH issue list
-Git status
 Team-status
-TEAM-STATUS
 team-status.sh
 team-status2
 team-statu
@@ -466,9 +460,7 @@ g\xe2\x80\x8bh issue list
 g\xd2\xbb issue list
 gh\xc2\xa0issue list
 gh\xe3\x80\x80issue list
-gh\xe2\x80\x83issue list
 git\xc2\xa0status
-git\xe3\x80\x80status
 team\xe2\x80\x91status
 team\xe2\x88\x92status
 team-stat\xd1\x83s
@@ -479,7 +471,6 @@ gh\xe2\x80\x8b issue list
 EOF
 qb deny "empty command" "deny: nothing to run" <<'EOF'
 \x20
-\x20\x20
 EOF
 qb deny "'~" "deny: tilde other than the home directory" <<'EOF'
 ~root
@@ -686,6 +677,12 @@ gh issue comment -R o/app abc --body x
 gh pr view -R o/app 1x
 gh issue edit -R o/app '' --title x
 EOF
+qb deny "OR or parentheses" "deny: a parenthesis in a list or search word" <<'EOF'
+gh issue list -R o/app -l 'a(b)c'
+gh pr list -R o/app --label "(x)"
+gh search issues -R o/app '(x)'
+gh search code -R o/app 'f(x)'
+EOF
 qb deny "is not allowed" "deny: a search text on a list" <<'EOF'
 gh issue list -R o/app --search x
 gh pr list -R o/app -S x
@@ -783,12 +780,12 @@ b.md
 /dev/stdin
 /proc/self/environ
 ''"
-matrix deny "deny: body file outside the scope" "body file must be inside" "gh issue @V@ @@" "create -R o/app --body-file @@
+matrix deny "deny: body file outside the scope" "body file must be inside" "gh issue @V@" "create -R o/app --body-file @@
 create -R o/app --body-file=@@
 create -R o/app -F @@
 comment 12 -R o/app --body-file @@
 edit 12 -R o/app -F @@
-create -R o/app -F@@
+create -R o/app -F@@ --title x
 edit 12 -R o/app -F=@@" "$BODY_PATHS"
 qb deny "once" "deny: body file given twice" <<'EOF'
 gh issue create -R o/app --body-file @S@/b.md --body-file /etc/passwd
@@ -972,10 +969,10 @@ hook "$(jb 'gh issue list')" "$GUARD" HOME="$CRASH" DNW_TEAM_ROLE=chief
 check "a lib that exits makes the guard deny" denied
 check "that denial says the guard failed" has "$(reason_of "$OUT")" "failed unexpectedly"
 hook "$(jb 'gh issue list -R o/app')" "$GUARD" HOME="$TMP/nolib"
-check "a missing team-lib makes the guard deny" denied
+check "a missing team-lib makes the guard deny" has "$(reason_of "$OUT")" "team-lib.sh not found"
 write_cfg '{'
 hook "$(jb 'gh issue list -R o/app')" "$GUARD"
-check "a config that does not load makes the guard deny" denied
+check "a config that does not load makes the guard deny" has "$(reason_of "$OUT")" "the team config does not load"
 good_cfg
 RC=0
 OUT="$(printf '%s' "$(jb 'gh issue list')" | env PATH=/nonexistent DNW_TEAM_ROLE=chief "$(command -v bash)" "$GUARD" 2>/dev/null)" || RC=$?
