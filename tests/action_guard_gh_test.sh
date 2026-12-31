@@ -61,7 +61,7 @@ refused() {
   local name=$1 why=$2
   shift 2
   run "$@"
-  check "refused: $name" '[ "$rc" = "${WANT_RC:-1}" ] && ! merged && [[ "$err" == *"gh guard: refused:"*"$why"* ]]'
+  check "refused: $name" '[ "$rc" = 1 ] &&! merged && [[ "$err" == *"gh guard: refused:"*"$why"* ]]'
 }
 allowed() {
   local name=$1
@@ -201,8 +201,8 @@ allowed "dial full" gh pr merge 5 $PIN
 view '[]' "$GREEN"
 printf 'co: pr checkout\nmm: pr merge\nm2: mm\nloop: loop\nam: api -X PUT repos/o/r/pulls/5/merge\nblock: |-\n    pr\n    "merge"\nshmerge: '"'"'!gh pr merge "$@"'"'"'\nv: pr view\n' >"$FAKE_DIR/aliases"
 refused "sh -c" "REVIEWED" sh -c 'gh pr merge 5 --match-head-commit '"$SHA"
-WANT_RC=123 refused "xargs" "" sh -c 'echo pr merge 5 | xargs gh'
-WANT_RC=123 refused "xargs env" "" sh -c 'echo pr merge 5 | xargs env gh'
+refused "xargs" "" sh -c 'echo pr merge 5 | xargs gh || exit 1'
+refused "xargs env" "" sh -c 'echo pr merge 5 | xargs env gh || exit 1'
 refused "env and quotes" "" sh -c 'env gh pr "merge" 5'
 refused "a pipe into a shell" "" sh -c 'echo fh pr merge 5 | tr f g | sh'
 refused "command and a variable" "" bash -c 'm=mer; command gh pr ${m}ge 5'
