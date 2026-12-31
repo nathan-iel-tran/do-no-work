@@ -826,6 +826,7 @@ gate_find_gitdir() {
   common="$(git_common_dir "$REPOS/$repo")" || { FAIL_REASON="cannot find the git directory of $REPOS/$repo"; return 1; }
   for d in "$common"/worktrees/*; do
     [ -e "$d/gitdir" ] || [ -L "$d/gitdir" ] || continue
+    team_dir_plain "$d" "$common" || continue
     team_read_file "$d/gitdir" "$SCRATCH/gitdir.copy" 4096 || continue
     back="$(cd "$(dirname "$(cat "$SCRATCH/gitdir.copy")")" 2>/dev/null && pwd -P)" || continue
     [ "$back" = "$want" ] || continue
@@ -1868,8 +1869,19 @@ fetch_default() {
   fi
 }
 
+clone_exclude() {
+  local info="$1/.git/info" exclude="$1/.git/info/exclude" new="$SCRATCH/exclude.new"
+  { [ -d "$info" ] && [ ! -L "$info" ]; } || team_clear_path "$info" || { FAIL_REASON="cannot replace $info"; return 1; }
+  mkdir -p "$info" && team_dir_plain "$info" "$1" || { FAIL_REASON="cannot use $info"; return 1; }
+  team_read_file "$exclude" "$new" "$RUN_FILE_MAX" 2>/dev/null || : >"$new"
+  if ! grep -qxF '.claude/team/' "$new"; then
+    printf '.claude/team/\n' >>"$new" || { FAIL_REASON="cannot write $exclude"; return 1; }
+    team_place_file "$new" "$exclude" || { FAIL_REASON="cannot write $exclude"; return 1; }
+  fi
+}
+
 prepare_clone() {
-  local repo="$1" clone="$REPOS/$1" exclude
+  local repo="$1" clone="$REPOS/$1"
   if [ ! -d "$clone/.git" ]; then
     mkdir -p "$(dirname "$clone")" || { FAIL_REASON="cannot create the clone cache"; return 1; }
     if ! gh_run repo clone "$repo" "$clone"; then
@@ -1878,12 +1890,7 @@ prepare_clone() {
     fi
   fi
   fetch_default "$repo" "$clone" || return 1
-  exclude="$clone/.git/info/exclude"
-  mkdir -p "$clone/.git/info"
-  grep -qxF '.claude/team/' "$exclude" 2>/dev/null || printf '.claude/team/\n' >>"$exclude" || {
-    FAIL_REASON="cannot write $exclude"
-    return 1
-  }
+  clone_exclude "$clone" || return 1
   check_default_branch_protected "$repo"
 }
 
@@ -2226,7 +2233,7 @@ RUNNER='cd "$1" || exit 66; ex="$2"; shift 2; rc=0; "$@" || rc=$?; echo "$rc" >"
 REAP_KICK_TRIES=60
 REAP_KICK_WAIT=5
 REAP_HANDOFF_DELAY=60
-REAP_WATCHER='ex="$1"; pid="$2"; self="$3"; tries="$4"; wait_s="$5"; res="$6"; runlog="$7"; delay="$8"; lib="${9:-}"
+REAP_WATCHER='ex="$1"; pid="$2"; self="$3"; tries="$4"; wait_s="$5"; res="$6"; runlog="$7"; delay="$8"; lib="${9:-}"; max="${10:-}"
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 fail() { echo "== $(stamp) $1" | tee -a "$runlog" >&2; exit 1; }
 while [ ! -e "$ex" ]; do
@@ -2235,7 +2242,7 @@ while [ ! -e "$ex" ]; do
 done
 st=""
 if [ -n "$lib" ] && . "$lib"; then
-  rcopy="$(mktemp "${TMPDIR:-/tmp}/team-reap.XXXXXX")" && team_read_file "$res" "$rcopy" 262144 2>>"$runlog" && st="$(jq -r .status "$rcopy" 2>/dev/null)"
+  rcopy="$(mktemp "${TMPDIR:-/tmp}/team-reap.XXXXXX")" && team_read_file "$res" "$rcopy" "$max" 2>>"$runlog" && st="$(jq -r .status "$rcopy" 2>/dev/null)"
   rm -f -- "$rcopy"
 fi
 if [ "$(cat "$ex" 2>/dev/null)" != 0 ] || [ "$st" != pr ]; then sleep "$delay"; fi
@@ -2257,7 +2264,7 @@ watch_exit() {
   [ "$(team_cfg .reap_on_exit)" = true ] || return 0
   bash -c "$REAP_WATCHER" team-reap "$RUNS/$key.exit" "$pid" "$SELF_DIR/$(basename "${BASH_SOURCE[0]}")" \
     "${TEAM_REAP_KICK_TRIES:-$REAP_KICK_TRIES}" "${TEAM_REAP_KICK_WAIT:-$REAP_KICK_WAIT}" \
-    "$(io_dir "$key")/result.json" "$RUNS/$key.log" "${TEAM_REAP_HANDOFF_DELAY:-$REAP_HANDOFF_DELAY}" "$SELF_DIR/team-lib.sh" \
+    "$(io_dir "$key")/result.json" "$RUNS/$key.log" "${TEAM_REAP_HANDOFF_DELAY:-$REAP_HANDOFF_DELAY}" "$SELF_DIR/team-lib.sh" "$RUN_FILE_MAX" \
     >>"$STATE/reap-kick.log" 2>&1 </dev/null &
 }
 

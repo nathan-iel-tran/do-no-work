@@ -302,17 +302,26 @@ ln -s "$OUTSIDE/file" "$COMMON/worktrees/one/gitdir"
 gate_find_gitdir "$WT" o/app 2>/dev/null
 check "entry: a linked gitdir file is not matched" eq "$?" 1
 rm -f "$COMMON/worktrees/one/gitdir"
+printf '%s/.git' "$WT" >"$OUTSIDE/dir/gitdir"
+mv "$COMMON/worktrees" "$COMMON/worktrees.real"
+ln -s "$OUTSIDE/dir" "$COMMON/worktrees"
+mkdir "$OUTSIDE/dir/one"
+printf '%s/.git' "$WT" >"$OUTSIDE/dir/one/gitdir"
+gate_find_gitdir "$WT" o/app 2>/dev/null
+check "entry: a worktrees directory that is a link is not used" eq "$?" 1
+rm -rf "$COMMON/worktrees" "$OUTSIDE/dir/one" "$OUTSIDE/dir/gitdir"
+mv "$COMMON/worktrees.real" "$COMMON/worktrees"
 mkfifo "$COMMON/worktrees/one/gitdir"
 check "entry: a pipe does not hang" finishes 5 gate_find_gitdir "$WT" o/app
 
 echo "-- the reap watcher"
 reap() {
-  local res="$1" delay="$2" self="$TMP/self.sh"
+  local res="$1" delay="$2" lib="${3:-$REPO/bin/team-lib.sh}" self="$TMP/self.sh"
   rm -f "$TMP/self.called"
   printf '#!/bin/bash\ntouch "%s"\nexit 0\n' "$TMP/self.called" >"$self"
   chmod +x "$self"
   printf '0\n' >"$TMP/ex"
-  bash -c "$REAP_WATCHER" team-reap "$TMP/ex" 1 "$self" 3 1 "$res" "$TMP/reap.log" "$delay" "$REPO/bin/team-lib.sh" >/dev/null 2>&1 &
+  bash -c "$REAP_WATCHER" team-reap "$TMP/ex" 1 "$self" 3 1 "$res" "$TMP/reap.log" "$delay" "$lib" "$RUN_FILE_MAX" >/dev/null 2>&1 &
   REAP_PID=$!
 }
 reap_stop() { kill "$REAP_PID" 2>/dev/null; wait "$REAP_PID" 2>/dev/null; pkill -P "$REAP_PID" 2>/dev/null; return 0; }
@@ -339,6 +348,76 @@ sleep 4
 check "watcher: a pipe does not hang the watcher" test -e "$TMP/self.called"
 reap_stop
 
+fresh_io
+printf '{"status":"pr"}' >"$IO/result.json"
+reap "$IO/result.json" 4 "$TMP/no-such-lib.sh"
+sleep 1.5
+check "watcher: a missing library means the status is unread and the delay applies" test ! -e "$TMP/self.called"
+reap_stop
+
+echo "-- the clone exclude file"
+CL="$TMP/clone"
+excl() { rm -rf "$CL"; mkdir -p "$CL/.git"; }
+excl
+clone_exclude "$CL" 2>/dev/null
+check "exclude: a missing file gets the line" eq "$(cat "$CL/.git/info/exclude")" ".claude/team/"
+printf 'build/\n' >"$CL/.git/info/exclude"
+clone_exclude "$CL" 2>/dev/null
+check "exclude: an existing file keeps its lines and gains one" eq "$(tr '\n' ' ' <"$CL/.git/info/exclude")" "build/ .claude/team/ "
+clone_exclude "$CL" 2>/dev/null
+check "exclude: a second pass adds nothing" eq "$(grep -c 'claude/team' "$CL/.git/info/exclude")" 1
+excl
+mkdir -p "$CL/.git/info"
+fresh_io
+ln -s "$OUTSIDE/file" "$CL/.git/info/exclude"
+clone_exclude "$CL" 2>/dev/null
+check "exclude: a link to a file is replaced and its target is left alone" outside_untouched
+check "exclude: a link to a file still ends with the line" regular_with "$CL/.git/info/exclude" ".claude/team/"
+excl
+fresh_io
+ln -s "$OUTSIDE/dir" "$CL/.git/info"
+clone_exclude "$CL" 2>/dev/null
+check "exclude: a link to a directory is replaced and the directory stays empty" outside_untouched
+check "exclude: a link to a directory ends with a real directory and the line" regular_with "$CL/.git/info/exclude" ".claude/team/"
+excl
+mkdir -p "$CL/.git/info"
+mkfifo "$CL/.git/info/exclude"
+check "exclude: a pipe does not hang" finishes 5 clone_exclude "$CL"
+clone_exclude "$CL" 2>/dev/null
+check "exclude: a pipe is replaced by a file with the line" regular_with "$CL/.git/info/exclude" ".claude/team/"
+
+echo "-- clearing fails"
+if [ "$(id -u)" = 0 ]; then
+  echo "ok   clearing: skipped as root"
+else
+  fresh_io
+  printf 'old' >"$IO/result.json"
+  chmod 0500 "$IO"
+  check "team_clear_path: a path that cannot be removed fails" refused team_clear_path "$IO/result.json"
+  check "team_place_file: a destination that cannot be cleared fails" refused team_place_file "$TMP/psrc" "$IO/result.json"
+  check "run_clear: a path that cannot be removed fails" refused run_clear "$KEY" result.json
+  check "the old content is still there" eq "$(cat "$IO/result.json")" old
+  rec_get() { printf eng; }
+  role_setup() { :; }
+  compose_tools() { :; }
+  team_record() { :; }
+  eng_env_names() { :; }
+  team_env_collect() { :; }
+  eng_gh_env() { :; }
+  ENG_SANDBOXED=false
+  FAIL_REASON=""
+  quiet spawn_run "$KEY" o/app 1 "$TMP/wt" keep
+  check "spawn_run: a result file that cannot be cleared fails the launch" eq "$FAIL_REASON" "cannot clear the previous run files"
+  chmod 0700 "$IO"
+  rm -f "$IO/result.json"
+  printf 'old' >"$IO/answer.md"
+  chmod 0500 "$IO"
+  FAIL_REASON=""
+  quiet spawn_run "$KEY" o/app 1 "$TMP/wt" keep
+  check "spawn_run: an answer file that cannot be cleared fails the launch" eq "$FAIL_REASON" "cannot clear the previous answer"
+  chmod 0700 "$IO"
+fi
+
 echo "-- no direct access bypasses the helpers"
 DISPATCH="$REPO/bin/team-dispatch"
 io_lines() {
@@ -349,6 +428,7 @@ io_lines() {
 }
 check "team-dispatch: no read or write of a run directory path outside the helpers" eq "$(io_lines)" ""
 check "team-dispatch: result.json is read through the copy only" eq "$(grep -cE 'jq [^|]*"\$\(io_dir "\$key"\)/' "$DISPATCH")" 0
+check "team-dispatch: no variable holds a path inside a run directory" eq "$(grep -cE '[a-z_]+="\$\(io_dir "\$[a-z0-9_]+"\)/|[a-z_]+="\$io/' "$DISPATCH")" 0
 check "team-lib: team_fenced_file does not write the destination or a temporary name beside it" bash -c \
   '! sed -n "/^team_fenced_file()/,/^}/p" "$1" | grep -qE "\.tmp\.|mv |>\"\\\$dst\""' _ "$REPO/bin/team-lib.sh"
 check "team-lib: team_fenced_file places through team_place_file" bash -c \
