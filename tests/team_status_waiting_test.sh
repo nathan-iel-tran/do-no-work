@@ -19,6 +19,7 @@ check() {
 
 eq() { [ "$1" = "$2" ]; }
 has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
+lacks() { ! has "$1" "$2"; }
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -48,7 +49,7 @@ check "--json carries limit_waits" eq "$(jq -r '.[] | select(.issue == 2) | .lim
 rec o__r__5 "$(jq -nc --arg s "$(ago 3000)" '{repo:"o/r",issue:5,status:"waiting",runs:1,started:$s,ended:$s,pr:"",reason:"",worktree:"/w/5"}')"
 line="$(bash "$STATUS" | grep -F 'o/r#5')"
 check "a waiting record with no times says so" has "$line" 'waiting until ?'
-check "a waiting record with no count has no wait part" eq "$(case "$line" in *'(wait'*) echo yes ;; *) echo no ;; esac)" no
+check "a waiting record with no count has no wait part" lacks "$line" '(wait'
 
 echo
 echo "$pass ok, $fail FAIL"
