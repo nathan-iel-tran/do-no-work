@@ -1329,7 +1329,7 @@ Records the tree a pull request run tested with the full suite, and lets a merge
 <details>
 <summary>Details and examples</summary>
 
-- `scripts/ci-tree-dedupe.sh record` prints `record=true` and `tree=<sha>` only when `HEAD` is a merge commit and `ci-touched-suites.sh` prints `full` for the `HEAD^1..HEAD` diff, because a scoped macOS pass must not let the merge group skip its full macOS run. `ci.yml` then uploads the artifact `tested-tree-<sha>` (7 days) from the ubuntu `test` entry of an own-repository pull request, after `static` and every shard passed.
+- `scripts/ci-tree-dedupe.sh record` prints `record=true` and `tree=<sha>` only when `HEAD` is a merge commit and `ci-touched-suites.sh` prints `full` for the `HEAD^1..HEAD` diff, because a scoped macOS pass must not let the merge group skip its macOS run on the strength of a pull request run that was scoped. `ci.yml` then uploads the artifact `tested-tree-<sha>` (7 days) from the ubuntu `test` entry of an own-repository pull request, after `static` and every shard passed.
 - `scripts/ci-tree-dedupe.sh lookup <owner/repo> <tree> <workflow-file> <pr-number> <job-name>...` prints `skip=true` only when an unexpired artifact `tested-tree-<tree>` belongs to a `pull_request` run of the workflow for pull request `<pr-number>` (the one in the merge group, read from its head ref, so a branch cannot vouch for another pull request's tree) whose head repository is `<owner/repo>` (a fork run runs fork-controlled workflow code and never counts) and whose `head_sha` equals the current head sha of the pull request, read from `repos/<owner/repo>/pulls/<pr-number>` (a run of an earlier commit never counts, so a commit that was replaced cannot vouch for the tree), and whose latest attempt has every named job at `success`. A miss, a red or running job or a failed request prints `skip=false` with a `reason=` line; a failed or unreadable request also writes a `::warning::`. Exit 2 for wrong arguments.
 - A merge group that matches still reports `test (ubuntu-latest)` and `test (macos-latest)` as success, because `test` runs when `dedupe` said `skip=true` on a `merge_group` and passes when `static` and the shards were skipped. The later push to `main` still finds those two green jobs in the merge group run.
 - Try it: `scripts/ci-tree-dedupe.sh lookup owner/repo "$(git rev-parse 'origin/main^{tree}')" ci.yml 123 'test (ubuntu-latest)' 'test (macos-latest)'` (needs `gh` and `jq`).
@@ -1343,7 +1343,7 @@ Picks which test suites the macOS leg of a pull request or merge group runs, fro
 
 | When it runs | CI, called by [`ci-plan.sh`](#ci-plansh) in the `plan` job of `ci.yml`, on a pull request or merge group that is not prose-only and touches no CI file |
 |---|---|
-| **Disable** | Make `ci-plan.sh` print `full` for a pull request (or drop the `plan` job's `SUITES` output); the `Tests` step then runs everything |
+| **Disable** | Make `ci-plan.sh` print `full` for a pull request and a merge group (or drop the `plan` job's `SUITES` output); the `Tests` step then runs everything |
 | **Source** | [`scripts/ci-touched-suites.sh`](../scripts/ci-touched-suites.sh) |
 
 <details>

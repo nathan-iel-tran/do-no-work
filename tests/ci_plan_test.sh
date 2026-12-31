@@ -147,15 +147,17 @@ ok "a path no suite names: everything" plan_is "$MAC_FULL" full
 
 mg_init
 mg_pr bin/foo 'foo changed'
-mg_pr scripts/ci-touched-suites.sh 'changed'
+mg_pr scripts/ci-extra.sh 'echo extra'
 mg_plan "$MG_BASE"
 ok "a CI script among scoped paths: everything" plan_is "$MAC_FULL" full
+ok "and the reason is the CI file rule, not a failing mapping" mg_in_err "is a CI file"
 
 mg_init
 mg_pr bin/foo 'foo changed'
 mg_pr .github/workflows/ci.yml 'name: ci'
 mg_plan "$MG_BASE"
 ok "a workflow among scoped paths: everything" plan_is "$MAC_FULL" full
+ok "and the reason is the CI file rule, not a failing mapping" mg_in_err "is a CI file"
 
 mg_init
 mg_pr tests/foo_test.sh 'bash bin/foo again'
@@ -192,7 +194,9 @@ mg_plan 'refs/heads/main'
 ok "a base that is not a full sha: everything" plan_is "$MAC_FULL" full
 mg_plan 0123456789012345678901234567890123456789
 ok "a base that is in no repository and cannot be fetched: everything" plan_is "$MAC_FULL" full
-ok "a missing base says why on stderr" mg_in_err "base"
+ok "and the reason is the failed fetch" mg_in_err "cannot be fetched"
+mg_plan
+ok "no base given says no usable base" mg_in_err "no usable base sha"
 
 mg_init
 mg_pr bin/foo 'foo changed'
@@ -201,12 +205,14 @@ printf 'if [ "$1" = diff ]; then exit 1; fi\nexec %s "$@"\n' "$(command -v git)"
 PLAN_RC=0
 (cd "$MG" && PATH="$WORKT/failing-mg-diff:$PATH" bash scripts/ci-plan.sh merge_group "$MG_BASE") > "$WORKT/out" 2> "$WORKT/err" || PLAN_RC=$?
 ok "a failed diff: everything, and the plan still succeeds" plan_is "$MAC_FULL" full
+ok "and the reason is the failed diff, not an empty one" mg_in_err "the diff against the base failed"
 
 mg_init
 mg_pr bin/foo 'foo changed'
 printf '%s\n' '#!/bin/bash' 'exit 3' > "$MG/scripts/ci-touched-suites.sh"
 mg_plan "$MG_BASE"
 ok "ci-touched-suites failing: everything, and the plan still succeeds" plan_is "$MAC_FULL" full
+ok "and the reason is the failed mapping" mg_in_err "could not be planned"
 printf '%s\n' '#!/bin/bash' 'exit 0' > "$MG/scripts/ci-touched-suites.sh"
 mg_plan "$MG_BASE"
 ok "ci-touched-suites printing nothing: everything" plan_is "$MAC_FULL" full

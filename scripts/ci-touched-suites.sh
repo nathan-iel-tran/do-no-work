@@ -85,9 +85,13 @@ is_prose() {
 }
 
 is_unread_doc() {
+  local rel
   case "$1" in
     claude/skills/tighten/HOOK-INSTALL.md) return 0 ;;
-    claude/skills/land/evals/*/graders/*.md) return 0 ;;
+    claude/skills/land/evals/*/graders/*.md)
+      rel="${1#claude/skills/land/evals/}"
+      [ "$rel" = "${rel%%/*}/graders/${rel##*/}" ] && return 0
+      ;;
   esac
   return 1
 }
