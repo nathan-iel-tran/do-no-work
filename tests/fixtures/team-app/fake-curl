@@ -1,14 +1,14 @@
 #!/bin/bash
 set -uo pipefail
 A="$FAKE/app"
-mkdir -p "$A"
+[ -d "$A" ] || mkdir -p "$A"
 printf '%s\n' "$*" >>"$A/argv.log"
 out="" fmt="" url="" body="" cfg=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -o) out="$2"; shift 2 ;;
     -w) fmt="$2"; shift 2 ;;
-    -K) cfg="$(cat)"; shift 2 ;;
+    -K) IFS= read -r -d "" cfg || true; shift 2 ;;
     -H | -m | --max-time | -X) shift 2 ;;
     --data | --data-binary | -d) body="$2"; shift 2 ;;
     http*) url="$1"; shift ;;
@@ -16,8 +16,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if [ -n "${FAKE_APP_SCAN:-}" ]; then
 ls -A "$TMPDIR"/team-dispatch.*/ >>"$A/scratch.log" 2>/dev/null
 grep -rlF "$(sed -n 2p "$FAKE_APP_KEY_FILE")" "$TMPDIR"/team-dispatch.* >>"$A/scratch-key-files.log" 2>/dev/null
+fi
 
 reply() {
   local code='%{http_code}'
@@ -38,7 +40,10 @@ method=GET
 printf '%s %s\n' "$method" "$url" >>"$A/requests.log"
 [ -z "$body" ] || printf '%s\n' "$body" >>"$A/bodies.log"
 
-jwt="$(printf '%s\n' "$cfg" | sed -n 's/^header = "Authorization: Bearer \(.*\)"$/\1/p')"
+jwt=""
+while IFS= read -r line; do
+  case "$line" in 'header = "Authorization: Bearer '*'"') line="${line#'header = "Authorization: Bearer '}"; jwt="${line%\"}" ;; esac
+done <<<"$cfg"
 case "$url" in
   https://api.github.com/users/*)
     printf '%s\n' "$jwt" >>"$A/users-auth.log"
@@ -46,35 +51,46 @@ case "$url" in
       ghs_FakeToken*) ;;
       *) reply 401 '{"message":"Bad credentials"}' ;;
     esac
-    [ ! -f "$A/bot_status" ] || reply "$(cat "$A/bot_status")" '{"message":"Not Found"}'
+    [ ! -f "$A/bot_status" ] || reply "$(<"$A/bot_status")" '{"message":"Not Found"}'
     reply 200 '{"id":777,"login":"fake-eng-app[bot]","type":"Bot"}'
     ;;
 esac
 printf '%s\n' "$jwt" >>"$A/jwts.log"
 signed="${jwt%.*}"
 payload="${signed#*.}"
-printf '%s' "$signed" >"$A/signing-input"
-b64d "${jwt##*.}" >"$A/signature.bin"
 valid=false
-if openssl dgst -sha256 -verify "$FAKE_APP_PUB" -signature "$A/signature.bin" "$A/signing-input" >/dev/null 2>&1 &&
+seen=false
+if [ -n "$jwt" ] && [ -f "$A/verified.log" ]; then
+  while IFS= read -r line; do
+    [ "$line" = "$jwt" ] && seen=true
+  done <"$A/verified.log"
+fi
+if [ "$seen" = true ]; then
+  valid=true
+elif printf '%s' "$signed" >"$A/signing-input" && b64d "${jwt##*.}" >"$A/signature.bin" && openssl dgst -sha256 -verify "$FAKE_APP_PUB" -signature "$A/signature.bin" "$A/signing-input" >/dev/null 2>&1 &&
   b64d "$payload" | jq -e --arg id "$FAKE_APP_ID" '.iss == $id and (.exp - .iat) <= 600 and (.exp > (now | floor))' >/dev/null 2>&1; then
   valid=true
+  printf '%s\n' "$jwt" >>"$A/verified.log"
 fi
 echo "$valid" >>"$A/jwt-valid.log"
 [ "$valid" = true ] || reply 401 '{"message":"A JSON web token could not be decoded"}'
 
 case "$url" in
   https://api.github.com/app)
-    [ ! -f "$A/app_status" ] || reply "$(cat "$A/app_status")" '{"message":"Not Found"}'
-    reply 200 "$(jq -nc --arg s "$(cat "$A/slug" 2>/dev/null || echo fake-eng-app)" '{id: 99, slug: $s}')"
+    [ ! -f "$A/app_status" ] || reply "$(<"$A/app_status")" '{"message":"Not Found"}'
+    slug=fake-eng-app
+    [ ! -f "$A/slug" ] || slug="$(<"$A/slug")"
+    reply 200 "$(jq -nc --arg s "$slug" '{id: 99, slug: $s}')"
     ;;
   https://api.github.com/repos/*/installation)
-    [ ! -f "$A/installation_status" ] || reply "$(cat "$A/installation_status")" '{"message":"Not Found"}'
+    [ ! -f "$A/installation_status" ] || reply "$(<"$A/installation_status")" '{"message":"Not Found"}'
     reply 200 '{"id":4242,"account":{"login":"o"}}'
     ;;
   https://api.github.com/app/installations/4242/access_tokens)
-    [ ! -f "$A/token_status" ] || reply "$(cat "$A/token_status")" '{"message":"Resource not accessible by integration BODYMARKER7"}'
-    n=$(($(cat "$A/count" 2>/dev/null || echo 0) + 1))
+    [ ! -f "$A/token_status" ] || reply "$(<"$A/token_status")" '{"message":"Resource not accessible by integration BODYMARKER7"}'
+    n=0
+    [ ! -f "$A/count" ] || n="$(<"$A/count")"
+    n=$((n + 1))
     echo "$n" >"$A/count"
     repos="$(jq -c '.repositories' <<<"$body")"
     perms="$(jq -c '.permissions' <<<"$body")"

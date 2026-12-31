@@ -26,6 +26,7 @@ blocked() {
   check "$name: the issue comment says why" has "$(comments)" "$why"
   check "$name: the issue comment names no command" lacks "$(comments)" fake-app
 }
+export FAKE_APP_SCAN=1
 REAL_OPENSSL="$(command -v openssl)"
 SHIM="$TMP/shim"
 mkdir -p "$SHIM"
@@ -270,6 +271,49 @@ mkdir -p "$(app)"
 fx_run
 blocked "no repository list" 'token that is not scoped to o/app'
 check "no repository list: the token went nowhere" eq "$(where ghs_FakeToken1)" ""
+
+echo "-- the fake curl verifies each JWT once and still rejects every bad one"
+fx_new_env
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+mkjwt() {
+  local now h p s
+  now="$(date +%s)"
+  h="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)"
+  p="$(printf '{"iss":"%s","iat":%s,"exp":%s}' "$1" $((now - 10)) $((now + 580)) | b64url)"
+  s="$(printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -sign "$FAKE_APP_KEY_FILE" -binary | b64url)"
+  printf '%s.%s.%s' "$h" "$p" "$s"
+}
+fcurl() { printf 'header = "Authorization: Bearer %s"\n' "$1" | bash "$REPO/tests/fixtures/team-app/fake-curl" -sS -K - https://api.github.com/app 2>&1; }
+good="$(mkjwt "$FAKE_APP_ID")"
+check "a good JWT is accepted" has "$(fcurl "$good")" '"slug"'
+check "the same JWT is accepted again from the cache" has "$(fcurl "$good")" '"slug"'
+sig="${good##*.}"
+flip=A
+[ "${sig:0:1}" != A ] || flip=B
+check "a JWT with a changed signature is rejected after a good one was cached" has "$(fcurl "${good%.*}.$flip${sig:1}")" 'could not be decoded'
+check "a JWT with a changed payload is rejected after a good one was cached" has "$(fcurl "${good%%.*}.e30.${good##*.}")" 'could not be decoded'
+check "a prefix of a cached JWT is rejected" has "$(fcurl "${good%.*}")" 'could not be decoded'
+check "a malformed JWT is rejected" has "$(fcurl "not-a-jwt")" 'could not be decoded'
+check "an empty JWT is rejected" has "$(fcurl "")" 'could not be decoded'
+check "a JWT for another App id is rejected" has "$(fcurl "$(mkjwt 1)")" 'could not be decoded'
+printf '%s' "${good%?}" >"$(app)/verified.log"
+check "a cache holding a half-written line never passes that prefix" has "$(fcurl "${good%?}")" 'could not be decoded'
+: >"$(app)/verified.log"
+fcurl "$good" >/dev/null
+fcurl "$good" >/dev/null
+check "the cache lists a verified JWT once however often it is used" eq "$(grep -cxF "$good" "$(app)/verified.log")" 1
+
+echo "-- the fake curl's leak scan finds a leaked key when asked to scan"
+fx_new_env
+mkdir -p "$TMPDIR/team-dispatch.leak"
+sed -n 2p "$FAKE_APP_KEY_FILE" >"$TMPDIR/team-dispatch.leak/key-copy"
+FAKE_APP_SCAN=1 fcurl "$(mkjwt "$FAKE_APP_ID")" >/dev/null
+check "the scan names the file holding the key" has "$(cat "$(app)/scratch-key-files.log")" key-copy
+fx_new_env
+mkdir -p "$TMPDIR/team-dispatch.leak"
+sed -n 2p "$FAKE_APP_KEY_FILE" >"$TMPDIR/team-dispatch.leak/key-copy"
+FAKE_APP_SCAN= fcurl "$(mkjwt "$FAKE_APP_ID")" >/dev/null
+check "with the scan off nothing is scanned" eq "$(cat "$(app)/scratch-key-files.log" 2>/dev/null || true)" ""
 
 echo
 echo "$pass passed, $fail failed"
