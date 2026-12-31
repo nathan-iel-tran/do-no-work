@@ -108,6 +108,32 @@ for target in issue:place_issue:'The issue body' answer:place_answer:'The answer
   check "$name.md: the file is fenced" has "$(head -n 1 "$file")" "<<<$FENCE"
 done
 
+echo "-- the helpers"
+fresh_io
+check "team_dir_plain: a real directory below the root is accepted" quiet team_dir_plain "$IO" "$STATE"
+check "team_dir_plain: a path outside the root is refused" refused team_dir_plain "$OUTSIDE/dir" "$STATE"
+ln -s "$OUTSIDE/dir" "$IO/sub"
+check "team_dir_plain: a link inside the chain is refused" refused team_dir_plain "$IO/sub" "$STATE"
+check "team_dir_plain: a missing directory is refused" refused team_dir_plain "$IO/none" "$STATE"
+printf 'x' >"$TMP/psrc"
+check "team_place_file: a destination below a link is refused" refused team_place_file "$TMP/psrc" "$IO/sub/f"
+check "team_place_file: a missing source is refused" refused team_place_file "$TMP/none" "$IO/f"
+ln -s "$OUTSIDE/file" "$TMP/psrc.link"
+check "team_place_file: a linked source is refused" refused team_place_file "$TMP/psrc.link" "$IO/f"
+check "team_place_file: leaves the outside alone" outside_untouched
+check "team_read_file: a source below a link is refused" refused team_read_file "$IO/sub/file" "$TMP/rcopy" 100
+check "team_read_file: a missing source is refused" refused team_read_file "$IO/none" "$TMP/rcopy" 100
+check "team_read_file: a bad limit is refused" refused team_read_file "$IO/f" "$TMP/rcopy" lots
+fresh_io
+mkdir -p "$IO/result.json/inner"
+check "run_clear: a directory is removed" run_clear "$KEY" result.json budget-warned
+check "run_clear: the directory is gone" test ! -e "$IO/result.json"
+rm -rf "$IO"
+ln -s "$OUTSIDE/dir" "$IO"
+printf 'keep' >"$OUTSIDE/dir/result.json"
+check "run_clear: a run directory that is a link is refused" refused run_clear "$KEY" result.json
+check "run_clear: a run directory that is a link keeps the target" eq "$(cat "$OUTSIDE/dir/result.json")" keep
+
 echo "-- the run directory itself"
 fresh_io
 rm -rf "$IO"
