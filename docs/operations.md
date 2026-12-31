@@ -113,7 +113,7 @@ review-pin-bump --dry-run          # fleet.txt, plan and diff only
 review-pin-bump --repos owner/a,owner/b
 ```
 
-It opens one `NO-TICKET-review-pin-<short>` PR per repo, refreshes an open one (title and body too), adds the `chore-N` changelog line the fleet requires (a `changelog.d/chore-N.md` fragment where the repo has `changelog.d/`, else a CHANGELOG line), and lists older pin PRs as `stale-pr=<url>` without closing them. In a `changelog.d/` repo a pin PR that edits `CHANGELOG.md` or whose fragment number has been taken is left alone and printed as `superseded=<url> (<reason>)`; the bump goes to a fresh `NO-TICKET-review-pin-<short>-2` PR, and you close the old one.
+It opens one `NO-TICKET-review-pin-<short>` PR per repo, refreshes an open one (title and body too), adds the `chore-N` changelog line the fleet requires (a `changelog.d/chore-N.md` fragment where the repo has `changelog.d/`, else a CHANGELOG line), and lists older pin PRs as `stale-pr=<url>` without closing them. In a `changelog.d/` repo a pin PR that edits `CHANGELOG.md` or whose fragment number has been taken is left alone and printed as `superseded=<url> (<reason>)`; the bump goes to a fresh `NO-TICKET-review-pin-<short>-2` PR, and you close the old one (deleting its branch is fine: later runs go by the open pin PRs, highest suffix first, and keep using the `-2` PR).
 
 ## Claude review
 

@@ -11,8 +11,10 @@
 # CHANGELOG.md, the default branch's fragments and the fragments other open PRs add, and a refresh keeps
 # the fragment the pin branch adds while its number is still free in all three. A pin branch there that
 # changes CHANGELOG.md (opened by an older version) or whose fragment number has been taken is
-# superseded: nothing is written to it or its PR, it is printed as superseded=<PR URL or branch> (<reason>),
-# and the bump goes to NO-TICKET-review-pin-<short>-2 (then -3, ...) with a newly allocated fragment.
+# superseded: nothing is written to it or its PR and it is printed as superseded=<PR URL or branch> (<reason>).
+# The bump goes to the open PR of the series NO-TICKET-review-pin-<short>, -2, -3, ... with the highest
+# suffix that is not superseded; with none, to the first name of the series that has no open PR and whose
+# branch is absent or not superseded.
 # A repo fails with no write when a pin-branch lookup fails with anything but a 404, or when it has
 # 100 open PRs, an open PR with 100 files, 1000 changelog.d entries or a pin branch changing 300 files
 # (the API returns no more, so the IDs in use could not all be read).
@@ -55,6 +57,8 @@ DIR_NAMES=""
 OTHER_IDS=""
 PR_LIST=""
 PIN_BRANCH=""
+SERIES_HEADS=""
+BRANCH_N=""
 BRANCH_PRESENT=0
 PR_LIMIT=100
 DIR_LIMIT=1000
@@ -441,7 +445,7 @@ publish() {
   pr_list "$repo" || { fail_row "$repo" "pr-list" "${OLD_USES_SHA:0:7}"; return 1; }
   pr_lookup "$br" || { fail_row "$repo" "pr-list" "${OLD_USES_SHA:0:7}"; return 1; }
   if [ "$FRAG" = 1 ]; then
-    frag_build "$repo" "$br" || { fail_row "$repo" "fragment" "${OLD_USES_SHA:0:7}"; return 1; }
+    frag_build "$repo" || { fail_row "$repo" "fragment" "${OLD_USES_SHA:0:7}"; return 1; }
     br="$PIN_BRANCH"
   else
     branch_lookup "$repo" "$br" || { fail_row "$repo" "branch" "${OLD_USES_SHA:0:7}"; return 1; }
@@ -514,12 +518,13 @@ prepare_fragments() {
 }
 
 id_taken() {
-  printf '%s\n' "$FRAG_BASE_NAMES" "$FRAG_CL" "$OTHER_IDS" | grep -oE 'chore-[0-9]+' | grep -qxF -- "$1"
+  printf '%s\n' "$FRAG_BASE_NAMES" "$FRAG_CL" "$OTHER_IDS" | grep -oE 'chore-[0-9]+' \
+    | awk -v n="${1#chore-}" '{ sub(/^chore-/, "") } $0 + 0 == n + 0 { hit = 1 } END { exit !hit }'
 }
 
 branch_state() {
-  local repo="$1" br="$2" files own id
-  SUPERSEDE=""
+  local repo="$1" br="$2" files own
+  SUPERSEDE="" BRANCH_N=""
   files=$(gh api "repos/$repo/compare/$BASE...$br" --jq '.files[].filename') \
     || { echo "read of the changes on $br failed" >&2; return 1; }
   if [ "$(grep -c . <<<"$files")" -ge "$COMPARE_LIMIT" ]; then
@@ -529,29 +534,52 @@ branch_state() {
   if grep -qxF -- "$CL_FILE" <<<"$files"; then SUPERSEDE="edits $CL_FILE"; return 0; fi
   own=$(grep -E '^changelog\.d/chore-[0-9]+\.md$' <<<"$files" | sed -e 's#^changelog\.d/##' -e 's/\.md$//')
   [ -n "$own" ] || return 0
-  for id in $own; do
-    if id_taken "$id"; then SUPERSEDE="$id is taken"; return 0; fi
+  if [ "$(grep -c . <<<"$own")" -gt 1 ]; then SUPERSEDE="adds more than one chore fragment"; return 0; fi
+  if id_taken "$own"; then SUPERSEDE="$own is taken"; return 0; fi
+  BRANCH_N=${own#chore-}
+}
+
+series_heads() {
+  jq -r --arg b "${BRANCH_PREFIX}${SHORT}" '[.[].headRefName | select(test("^" + $b + "(-[0-9]+)?$"))]
+    | sort_by(ltrimstr($b) | ltrimstr("-") | if . == "" then 1 else tonumber end) | reverse | .[]' <<<"$PR_LIST"
+}
+
+pick_open_pr() {
+  local repo="$1" br
+  for br in $SERIES_HEADS; do
+    pr_lookup "$br" || return 1
+    branch_state "$repo" "$br" || return 1
+    if [ -n "$SUPERSEDE" ]; then echo "superseded=$OPEN_PR ($SUPERSEDE)"; continue; fi
+    [ -z "$PIN_BRANCH" ] || continue
+    PIN_BRANCH="$br" CL_N="$BRANCH_N" BRANCH_PRESENT=1
   done
-  CL_N=$(sed -n 1p <<<"$own")
-  CL_N=${CL_N#chore-}
-  FRAG_HAVE=1
+}
+
+pick_free_name() {
+  local repo="$1" br="${BRANCH_PREFIX}${SHORT}" i=1
+  while :; do
+    if ! grep -qxF -- "$br" <<<"$SERIES_HEADS"; then
+      branch_lookup "$repo" "$br" || return 1
+      [ "$BRANCH_PRESENT" = 1 ] || { BRANCH_N=""; break; }
+      pr_lookup "$br" || return 1
+      branch_state "$repo" "$br" || return 1
+      [ -n "$SUPERSEDE" ] || break
+      echo "superseded=$br ($SUPERSEDE)"
+    fi
+    i=$((i + 1))
+    br="${BRANCH_PREFIX}${SHORT}-$i"
+  done
+  PIN_BRANCH="$br" CL_N="$BRANCH_N"
 }
 
 frag_build() {
-  local repo="$1" br="$2" i=1
-  CL_N="" FRAG_HAVE=0
-  while :; do
-    branch_lookup "$repo" "$br" || return 1
-    [ "$BRANCH_PRESENT" = 1 ] || break
-    branch_state "$repo" "$br" || return 1
-    [ -n "$SUPERSEDE" ] || break
-    echo "superseded=${OPEN_PR:-$br} ($SUPERSEDE)"
-    i=$((i + 1))
-    br="${BRANCH_PREFIX}${SHORT}-$i"
-    pr_lookup "$br" || return 1
-  done
-  PIN_BRANCH="$br"
-  [ -n "$CL_N" ] || CL_N=$(cl_next_n "$FRAG_BASE_NAMES $FRAG_CL $OTHER_IDS")
+  local repo="$1"
+  PIN_BRANCH=""
+  SERIES_HEADS=$(series_heads) || return 1
+  pick_open_pr "$repo" || return 1
+  [ -n "$PIN_BRANCH" ] || pick_free_name "$repo" || return 1
+  pr_lookup "$PIN_BRANCH" || return 1
+  if [ -n "$CL_N" ]; then FRAG_HAVE=1; else CL_N=$(cl_next_n "$FRAG_BASE_NAMES $FRAG_CL $OTHER_IDS"); fi
   FRAG_PATH="changelog.d/chore-$CL_N.md"
   CL_TARGET="$FRAG_PATH"
 }
