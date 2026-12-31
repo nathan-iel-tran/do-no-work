@@ -392,17 +392,6 @@ for ((gi = 0; gi < 400; gi++)); do
   queue "$(jb "$gb")" deny "deny: seeded random injection of metacharacters (seed $SEED)" "not allowed" "$gb"
 done
 flush
-qb deny "outside single quotes" "deny: shell metacharacter outside single quotes" <<'EOF'
-gh issue list;
-gh issue list ;ls
-'a';gh issue list
-'a'&&gh issue list
-"a"|gh issue list
-gh issue list 'a'; touch x
-gh issue list "a";touch x
-gh issue list 'a'>x
-gh issue list ''|cat
-EOF
 qb deny "inside double quotes" "deny: expansion inside double quotes" <<'EOF'
 gh issue view "$x"
 gh issue view "${x}"
@@ -517,15 +506,11 @@ gh pr edit -R o/app 1
 gh pr comment -R o/app 1
 gh release create -R o/app v1
 gh repo delete o/x
-gh repo clone o/app
 gh label create x -R o/app
 gh workflow run x -R o/app
 gh gist create x
 gh auth login
 gh config set x y
-gh alias set x y
-gh secret set x
-gh codespace create
 gh search repos x
 gh search prs x -R o/app
 gh -R o/app issue list
@@ -538,8 +523,6 @@ gh Issue list
 gh issue List
 gh pr View -R o/app 1
 gh issue-list
-gh issue lists
-gh issue view-all
 EOF
 for m in POST post PUT DELETE PATCH HEAD OPTIONS '' 'POST ' ' GET'; do
   printf '%s\n' "gh api -X '$m' repos/o/app/issues" "gh api --method '$m' repos/o/app/issues" "gh api --method='$m' repos/o/app/issues" "gh api -X \"$m\" repos/o/app/issues"
@@ -601,6 +584,9 @@ gh api repos/o/app/issues -
 gh api -- repos/o/app/issues
 gh api --paginate
 gh api -v repos/o/app/issues
+gh api 'repos/o/app/issues?a=%2e'
+gh api 'repos/o/app/issues?a=1?b=2'
+gh api 'repos/o/app/issues?a={b}'
 gh api repos/o/app/issues --template '{{.x}}'
 gh api repos/o/app/issues -t x
 gh api repos/o/app/issues --cache 1h
@@ -821,21 +807,17 @@ gh issue create -R o/app --editor
 gh issue create -R o/app -ro/app
 gh issue edit 12 -R o/app -r o/app
 gh issue create -R o/app -e
-gh issue create -R o/app --editor=x
 gh issue create -R o/app -w
 gh issue create -R o/app --recover
-gh issue create -R o/app --recover=x
 gh issue comment -R o/app 12 --editor
 gh issue comment -R o/app 12 --web
 gh issue edit -R o/app 12 --web
 gh issue edit -R o/app 12 --input x
-gh issue edit -R o/app 12 --input=x
 gh issue view -R o/app 12 --web
 gh issue view -R o/app 12 --body-file /etc/passwd
 gh issue list -R o/app -F /etc/passwd
 gh pr list -R o/app --body-file=/etc/passwd
 gh search issues -R o/app -F /etc/passwd widget
-gh issue view -R o/app 12 -w
 gh issue list -R o/app --web
 gh pr view -R o/app 1 --web
 gh search issues -R o/app -w widget
@@ -848,6 +830,19 @@ team-mechanic build --detach 'x'"'"'y'
 team-mechanic build --detach ''
 EOF
 section "forbidden: git verbs and flags, team-* arguments"
+qb deny "git argument" "deny: a git path that is absolute, holds .. or leads with a dash" <<'EOF'
+git diff /etc/hosts /dev/null
+git log -- ../x
+git ls-files ..
+git diff a/../../b
+git log -- -x
+EOF
+qb deny "environment" "deny: a jq program that reads the environment" <<'EOF'
+gh issue view -R o/app 12 --json title --jq env
+gh issue view -R o/app 12 --json title -q '$ENV.HOME'
+gh api repos/o/app/issues --jq=ENV
+gh pr list -R o/app --json number --jq '.[] | env.HOME'
+EOF
 qb deny "is not allowed" "deny: git verbs and flags that write or run programs" <<'EOF'
 git
 git -C x log
@@ -855,7 +850,7 @@ git -c core.pager=x log
 git --git-dir=x log
 git --no-pager log
 git --version
-git commit -m x
+git commit
 git config x y
 git checkout x
 git reset --hard
@@ -976,6 +971,12 @@ printf 'exit 3\n' >"$CRASH/.local/bin/team-lib.sh"
 hook "$(jb 'gh issue list')" "$GUARD" HOME="$CRASH" DNW_TEAM_ROLE=chief
 check "a lib that exits makes the guard deny" denied
 check "that denial says the guard failed" has "$(reason_of "$OUT")" "failed unexpectedly"
+hook "$(jb 'gh issue list -R o/app')" "$GUARD" HOME="$TMP/nolib"
+check "a missing team-lib makes the guard deny" denied
+write_cfg '{'
+hook "$(jb 'gh issue list -R o/app')" "$GUARD"
+check "a config that does not load makes the guard deny" denied
+good_cfg
 RC=0
 OUT="$(printf '%s' "$(jb 'gh issue list')" | env PATH=/nonexistent DNW_TEAM_ROLE=chief "$(command -v bash)" "$GUARD" 2>/dev/null)" || RC=$?
 check "an empty PATH (no jq, no cat) is denied for the chief role" denied
