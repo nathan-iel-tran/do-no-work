@@ -361,6 +361,20 @@ e2e_chief_write() {
   printf '%s\n' "$2" >"$1"
 }
 
+ready() { e2e_chief "gh issue edit -R o/app $1 --add-label ready"; }
+file_issue() {
+  e2e_chief_write "$HOME/notes/inbox/issue-$1.md" $'## Goal\nGreet the user\n\n## Acceptance\n- WHEN run THEN prints hello'
+  e2e_chief "gh issue create -R o/app --title '$2' --body-file $HOME/notes/inbox/issue-$1.md" >/dev/null
+}
+nrecords() { find "$TEAM_STATE_DIR/runs" -maxdepth 1 -name '*.json' 2>/dev/null | wc -l | tr -d ' '; }
+known_fault() {
+  local name="$1"
+  shift
+  check "KNOWN FAULT, fixed when this fails: flip it to assert the opposite: $name" "$@"
+}
+denied() { ! "$@" >/dev/null 2>&1; }
+jqt() { jq -e "$@" >/dev/null; }
+
 e2e_offline() {
   [ ! -s "$E2E/unhandled.log" ] && [ ! -s "$E2E/net.log" ] && [ ! -e "$E2E/timeouts.log" ] &&
     ! grep -qF 'fake gh: unhandled' "$T/err" 2>/dev/null &&

@@ -3,8 +3,6 @@ set -euo pipefail
 # shellcheck source=tests/e2e_fixture.sh
 . "$(dirname "${BASH_SOURCE[0]}")/e2e_fixture.sh"
 
-jqt() { jq -e "$@" >/dev/null; }
-denied() { ! "$@" >/dev/null 2>&1; }
 gh_rc() { RC=0; OUT="$(gh "$@" 2>"$T/gh.err")" || RC=$?; ERR="$(cat "$T/gh.err")"; }
 pushed_branch() {
   local w="$T/w$1"

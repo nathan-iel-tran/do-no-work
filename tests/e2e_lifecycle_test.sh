@@ -9,13 +9,6 @@ DAY=2026-12-16
 librarian() { TEAM_TODAY=$DAY TEAM_NOW=${DAY}T15:30:00Z "$T/bin/team-librarian" 2>"$T/lib.err"; }
 status_json() { RC=0; OUT="$("$T/bin/team-status" --json 2>"$T/status.err")" || RC=$?; }
 remote_main() { git --git-dir="$FAKE/remotes/$1.git" rev-parse main; }
-ready() { e2e_chief "gh issue edit -R o/app $1 --add-label ready"; }
-file_issue() {
-  e2e_chief_write "$HOME/notes/inbox/issue-$1.md" $'## Goal\nGreet the user\n\n## Acceptance\n- WHEN run THEN prints hello'
-  e2e_chief "gh issue create -R o/app --title '$2' --body-file $HOME/notes/inbox/issue-$1.md" >/dev/null
-}
-denied() { ! "$@" >/dev/null 2>&1; }
-jqt() { jq -e "$@" >/dev/null; }
 pr_comments() { comments | grep -c "^PR .*: $1" || true; }
 
 echo "-- owner request to lesson"
@@ -158,5 +151,6 @@ check "rerun: the record is pr after two runs" eq "$(rec $KEY '"\(.status) \(.ru
 check "rerun: the new PR is the second one opened" eq "$(rec $KEY .pr)" https://github.com/o/app/pull/3
 check "rerun: claimed:eng is back" eq "$(labels_of o/app 1)" claimed:eng
 check "offline: no unhandled gh call and no network" e2e_offline
+# shellcheck disable=SC2154 # pass and fail are set by the sourced fixture
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
