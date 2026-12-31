@@ -134,6 +134,8 @@ put "$FX" scripts/review-eval/lib/report.sh '. "$(dirname "$0")/deep.sh"'
 put "$FX" scripts/review-eval/other/data.jq '.x'
 put "$FX" scripts/review-eval/other/orphan.sh 'echo nobody'
 put "$FX" scripts/review-eval/lib/globbed.sh 'echo globbed'
+put "$FX" scripts/review-eval/other/cfg.sh 'echo cfg'
+put "$FX" claude/tree-config.json '{"cmd": "scripts/review-eval/other/cfg.sh"}'
 put "$FX" scripts/review-eval/other/outer.sh 'echo outer'
 put "$FX" scripts/review-eval/other/leak.sh 'echo leak'
 put "$FX" bin/leaks-in.sh '. "$HOME/scripts/review-eval/other/leak.sh"'
@@ -194,6 +196,7 @@ expect "a data file of the tree that a suite names selects that suite" "$SMOKE,r
 expect "a tree file only a script outside the tree names selects the suites of that script" "$SMOKE,revalouter_test.sh" scripts/review-eval/other/outer.sh
 expect "a tree file a script outside the tree sources runs everything" full scripts/review-eval/other/leak.sh
 expect "a library only the entry point loads through a lib/*.sh glob selects the suites that name the entry point" "$SMOKE,reval_test.sh" scripts/review-eval/lib/globbed.sh
+expect "a tree file only a data file outside the tree names runs everything" full scripts/review-eval/other/cfg.sh
 expect "a tree file nothing names runs everything" full scripts/review-eval/other/orphan.sh
 expect "one shared file in a list of touched suites runs everything" full tests/foo_test.sh bin/team-lib.sh docs/guide.md
 
