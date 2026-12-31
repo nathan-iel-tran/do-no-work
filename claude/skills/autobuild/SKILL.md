@@ -158,7 +158,7 @@ touch the same files at once. For each finished PR, in merge order (smallest bla
 5. The `claude-review` CI check applies `REVIEWED` when it passes; never add the label yourself
    (a repo with a standing self-label grant in `~/CLAUDE.md` is the only exception). Once the
    label is on and every check is green, merge with one literal PR number:
-   `gh pr merge <N> -R <repo> --squash --delete-branch`, then run `dnw-apply` where the repo's grant says so.
+   `gh pr merge <N> -R <repo> --squash --delete-branch --match-head-commit <reviewed head sha>`, then run `dnw-apply` where the repo's grant says so.
    A repo with a merge queue only enqueues the PR: run `pr-wait-merged <repo> <N>` before step 6 or `dnw-apply`.
    Exit 0 is merged; exit 1 (closed, or dequeued and still OPEN) or 2 (timeout, error) goes in the report with the
    PR link, never counted as merged.
