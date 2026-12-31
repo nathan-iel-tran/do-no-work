@@ -264,6 +264,18 @@ race_slot="$(
 )"
 if [ -n "$race_slot" ]; then ok "a slot claimed while a reclaim looks at it is not removed"; else bad "reclaim removed a freshly claimed slot"; fi
 
+race_try="$(
+  dir="$T/race-try"
+  mkdir -p "$dir"
+  . "$RUNNER"
+  SLOTS_DIR="$dir"
+  ln -s "$$" "$dir/slot.1"
+  readlink() { return 1; }
+  slot_reclaim() { echo reclaimed; }
+  slot_try 1 || true
+)"
+if [ -z "$race_try" ]; then ok "a slot whose owner reads as empty is retried, not reclaimed"; else bad "slot_try reclaimed a slot with an empty owner"; fi
+
 race_guard="$(
   dir="$T/race-guard"
   mkdir -p "$dir"
