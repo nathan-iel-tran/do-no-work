@@ -8,6 +8,7 @@
 - The PR number, `-R`/`--repo`, `--match-head-commit` and `--auto` come from those words, so the later checks see the argv `gh` gets. `cd` and `pushd` are read from words in order, behind `if`, `{`, `!`, `time` and the other lead words.
 - A raw-text match that no word-level merge explains keeps the old text parse, and a command with a word-level merge plus any further raw match asks `one gh pr merge per command`.
 - Behaviour change (card approved by the owner 31 Dec): a shell that reads a heredoc, such as `bash <<EOF` or `cat <<EOF | sh`, holding a valid pinned `gh pr merge` was allowed before and now asks, because the gate cannot tell the heredoc from other stdin.
+- The same read also catches two forms the old text match missed: a global flag before `pr` (`gh -R o/r pr merge 5`) and a merge word directly followed by `;`, `&` or `|` (`gh pr merge;`).
 - `claude/settings.example.json` drops the `if` from the `gate-self-merge` entry so the hook sees every Bash command. `dnw-doctor` warns when an installed hook carries a different `if` than the example, so a stale live settings file is reported.
 - The hook starts with a plain-bash quick exit for input that cannot hold a gh call (no `gh`, no backslash escape other than `\n`, `\t`, `\r`, no quote, `$`, backtick, glob, brace, `eval` or shell word). Anything else takes the full path.
 - The checks after the merge is found are unchanged, except that the repo, PR number, pin and `--auto` are read from words instead of raw text.

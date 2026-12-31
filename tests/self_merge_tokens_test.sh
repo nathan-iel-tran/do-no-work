@@ -208,6 +208,73 @@ quick_pair $'git status\tls'
 quick_pair $'echo a\\nb'
 quick_pair $'x=1\nflock /tmp/l g\\h pr merge 5'
 
+mkdir -p "$tmp/old"
+cp "$REPO/claude/hooks/push-guard.py" "$REPO/claude/hooks/guard-log.sh" "$REPO/claude/hooks/guard_log.py" "$tmp/old/"
+cp "$REPO/tests/fixtures/gate-self-merge-before-fix-136.sh" "$tmp/old/gate-self-merge.sh"
+decide_gh() { jq -nc --arg c "$3" --arg d "$tmp/repo" '{tool_input:{command:$c},cwd:$d}' | PATH="$2:$PATH" bash "$1" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecision // "none"'; }
+table_same=0 table_bypass=0 table_stdin=0 table_bad=0
+table_row() {
+  local kind=$1 cmd=$2 ghdir=$tmp/bare old new slow
+  case "$cmd" in *"$HEAD40"*) ghdir=$tmp/good ;; esac
+  old=$(decide_gh "$tmp/old/gate-self-merge.sh" "$ghdir" "$cmd")
+  old=${old:-none}
+  new=$(decide_gh "$HOOK" "$ghdir" "$cmd")
+  new=${new:-none}
+  slow=$new
+  [ "$kind" = same ] || slow=$(decide_gh "$tmp/slow/g.sh" "$ghdir" "$cmd")
+  if [ "$new" != "$slow" ]; then echo "FAIL [table: quick exit $new, full path $slow] $cmd"; fail=1; table_bad=$((table_bad + 1)); return; fi
+  case $kind in
+    same)
+      if [ "$old" = "$new" ]; then table_same=$((table_same + 1)); else echo "FAIL [table: main $old, now $new, no difference allowed] $cmd"; fail=1; table_bad=$((table_bad + 1)); fi ;;
+    bypass)
+      if [ "$old" = none ] && [ "$new" != none ]; then table_bypass=$((table_bypass + 1)); else echo "FAIL [table: bypass variant main $old, now $new, want main no decision and now one] $cmd"; fail=1; table_bad=$((table_bad + 1)); fi ;;
+    stdin)
+      if [ "$new" = ask ]; then table_stdin=$((table_stdin + 1)); else echo "FAIL [table: merge fed to a shell on stdin now $new, want ask] $cmd"; fail=1; table_bad=$((table_bad + 1)); fi ;;
+  esac
+}
+pin="--match-head-commit $HEAD40"
+cores=(
+  'git status' 'ls -la' 'go test ./...' 'git push origin HEAD' 'gh pr view 5' 'gh pr list' 'gh issue list'
+  'gh pr comment 5 -b hi' 'gh pr view 5 --json mergeable' 'gh api repos/o/r' 'echo gh pr merge 5' 'grep -rn merge src'
+  'gh pr merge 5' 'gh pr merge 5 --squash' 'gh pr merge 5 6' 'gh pr merge feature-branch -R o/r'
+  "gh pr merge 5 -R o/r --squash $pin" "gh pr merge 5 --repo o/r $pin" "gh pr merge 5 -R o/r --auto $pin"
+  "gh pr merge 5 -R o/r --match-head-commit dddddddddddddddddddddddddddddddddddddddd"
+  "gh pr merge 5 -R o/r $pin $pin" "gh pr --repo o/r merge 5 $pin"
+  "gh pr merge 5 -R o/r $pin; gh pr merge 6 -R o/r" "gh pr merge 5 -R o/r $pin && gh pr view 5"
+)
+prefixes=('' "cd $tmp/other && " 'FOO=1 ' 'if true; then ')
+suffixes=('' ' | cat' ' ; ls' ' && echo done' ' 2>&1' ' > /dev/null' ' || true')
+for core in "${cores[@]}"; do
+  for pre in "${prefixes[@]}"; do
+    cmd="$pre$core"
+    [ "$pre" != 'if true; then ' ] || cmd="$cmd; fi"
+    table_row same "$cmd"
+  done
+done
+for core in 'gh pr merge 5' "gh pr merge 5 -R o/r $pin" 'gh pr view 5'; do
+  for suf in "${suffixes[@]}"; do table_row same "$core$suf"; done
+done
+for pre in "${prefixes[@]}"; do
+  for v in 'gh pr "merge" 5' "gh pr 'merge' 5" "gh pr m''erge 5" 'gh pr mer\ge 5' '"gh" pr merge 5' "g''h pr merge 5" "'gh' pr merge 5" \
+    'gh "pr" merge 5' 'gh pr merge;' "gh -R o/r pr merge 5 $pin" 'm=merge; gh pr $m 5' 'gh pr $(echo merge) 5' 'g=gh; $g pr merge 5' 'gh pr mer* 5' "gh pr \$'merge' 5"; do
+    cmd="$pre$v"
+    [ "$pre" != 'if true; then ' ] || cmd="$cmd; fi"
+    table_row bypass "$cmd"
+  done
+done
+for v in "gh pr \"merge\" 5 -R o/r $pin" "gh pr m''erge 5 -R o/r $pin" "g''h pr merge 5 -R o/r $pin" "gh pr 'merge' 5 -R o/r --auto $pin"; do
+  table_row bypass "$v"
+done
+for merge in 'gh pr merge 5' "gh pr merge 5 -R o/r $pin"; do
+  table_row stdin "bash <<EOF"$'\n'"$merge"$'\nEOF'
+  table_row stdin "cat <<EOF | sh"$'\n'"$merge"$'\nEOF'
+  table_row stdin "echo '$merge' | sh"
+  table_row stdin "echo '$merge' | bash"
+  table_row stdin "printf '%s' '$merge' | zsh"
+  table_row stdin "bash <<< '$merge'"
+done
+if [ "$table_bad" -eq 0 ]; then echo "ok   [table vs main: $table_same unchanged, $table_bypass bypass variants now ask, $table_stdin stdin shells ask]"; fi
+
 check not-a-merge "$tmp/bare" "$tmp/repo" none "" 'gh pr view 5 --json mergeable'
 check not-a-merge-comment "$tmp/bare" "$tmp/repo" none "" 'gh pr comment 5 -b "ready to merge"'
 check not-a-merge-expansion-in-list "$tmp/bare" "$tmp/repo" none "" 'gh pr list --author $USER'
