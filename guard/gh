@@ -9,7 +9,7 @@ NAME_RE='^[A-Za-z0-9_.-]+( [A-Za-z0-9_.-]+)?$'
 NUMBER_RE='^[1-9][0-9]*$'
 MUTATION_RE='mergePullRequest|enqueuePullRequest|enablePullRequestAutoMerge|mergeBranch'
 PR_MERGE_RE='pulls/[^[:space:]?#]*merge'
-BRANCH_MERGE_RE='repos/+[^/[:space:]]+/+[^/[:space:]]+/+merges/*([?#[:space:]]|$)'
+BRANCH_MERGE_RE='(repos/+[^/[:space:]]+|repositories)/+[^/[:space:]]+/+merges/*([?#[:space:]]|$)'
 DOT_SEGMENT_RE='/\.\.?([/?#[:space:]]|$)'
 REAL="" STDIN_COPY=""
 

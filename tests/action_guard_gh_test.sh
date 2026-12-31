@@ -284,6 +284,7 @@ for flag in "-F a=b" "--field a=b" "--raw-field a=b" "--input $TMP/empty.json" "
 done
 refused "REST branch merge" "" gh api repos/o/r/merges -f base=main -f head=x
 refused "REST branch merge, trailing slash and full URL" "" gh api -X POST https://api.github.com/repos/o/r/merges/ -f base=main
+refused "REST branch merge, the repository named by id" "" gh api -X POST repositories/123/merges -f base=main
 refused "REST branch merge, a dot segment" "" gh api -X POST repos/o/r/./merges -f base=main
 refused "a write whose path has a parent segment" "" gh api -X POST repos/o/r/x/../merges
 refused "GraphQL merge" "" gh api graphql -f "query=$Q"
