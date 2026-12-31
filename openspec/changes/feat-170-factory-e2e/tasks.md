@@ -33,7 +33,7 @@ A scenario is named by its spec requirement and scenario title.
 
 ## 2. Lifecycle suite (PR 2)
 - [x] 2.1 Write `tests/e2e_lifecycle_test.sh` with the scenarios below, failing on the missing librarian steps and config remote (done in PR 1, with `team-status --json` at the running, question and pr stages added).
-  - Issue to lesson: "Ready to lesson", "Status and cleanup after the loop", "Config dir not repo root".
+  - Issue to lesson: "Ready to lesson". Lesson, status and cleanup after the merge: "Status and cleanup after the loop". Librarian refuses a config dir that is not its repo root: "Config dir not repo root".
   - Proof gate failure and a fresh run: "Narration comment, then a clean rerun".
 - [ ] 2.1b Add the remaining lifecycle scenarios to the suite.
   - Reviewer pass only without CI review: "Repo with CI review", "Reviewer fails".
@@ -75,7 +75,7 @@ A scenario is named by its spec requirement and scenario title.
 - [ ] 5.1 Write `tests/e2e_recovery_test.sh`, failing on the missing `e2e_kill_wrapper` and `e2e_kill_tick`. Every scenario orders its processes with holds and `e2e_wait_entered`, never with a sleep.
   - Concurrent ticks and the lock: "Two ticks at once".
   - Concurrency cap: "Three issues, two slots".
-  - Crash mid-run and an idempotent re-tick: "Engineer wrapper killed" (asserts the orphaned `claude` child is still alive, then kills it), "Tick killed between claim and record", "Re-read fails after the claim edit", "Dispatcher killed while the engineer works", "Record without a pid file". The stuck-claim and orphan checks pin today's behaviour, and each check names the research.md finding it pins. The fix for either finding must flip its check.
+  - Crash mid-run and an idempotent re-tick: "Engineer wrapper killed" (asserts the orphaned `claude` child is still alive, then kills it), "Record without a pid file". Killed tick and an idempotent re-tick: "Tick killed between claim and record", "Re-read fails after the claim edit", "Dispatcher killed while the engineer works". The stuck-claim and orphan checks pin today's behaviour, and each check names the research.md finding it pins. The fix for either finding must flip its check.
 - [ ] 5.2 Harness additions:
   - `e2e_kill_wrapper <key>`, which sends SIGKILL to the pid in `runs/<key>.pid` (the `team-run` wrapper) and not to `claude`;
   - `e2e_kill_tick <pid>`, which sends SIGKILL to a backgrounded tick and its held `gh`;
