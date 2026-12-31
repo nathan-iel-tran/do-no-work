@@ -66,7 +66,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`call`](skills.md#call) | Call recording to local transcript and notes |
 | [`floor`](skills.md#floor) | Measures a lane (time, big-O, CPU, memory, disk, network, tokens, money), writes a floor ledger and hands the ranked fixes to sonnet builders |
 | [`hookify`](skills.md#hookify) | Turn a correction into a `rules.d` rule file plus a test case |
-| [`land`](skills.md#land) | Land one PR: final-head green and review check, merge tiers (auto, veto, hold), separate label and pinned merge, wait, `dnw-apply` |
+| [`land`](skills.md#land) | Land one PR: final-head green and review check, merge tiers (auto, or ask the owner), separate label and pinned merge, wait, `dnw-apply` |
 | [`research`](skills.md#research) | Port, migration or feature research that ends in a validated OpenSpec change |
 | [`tighten`](skills.md#tighten) | Post-PR or single-file cleanup that fixes what it reviews |
 | [`wanderlog`](skills.md#wanderlog) | Wanderlog trip API CLI |

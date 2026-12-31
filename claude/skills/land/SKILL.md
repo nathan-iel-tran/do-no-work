@@ -2,12 +2,12 @@
 name: land
 description: >
   Land one PR under the fleet merge rule: check the final head is green, mergeable and tiered
-  auto, veto or hold, get a fresh independent reviewer PASS on that exact head when CI did not apply
+  auto or ask, get a fresh independent reviewer PASS on that exact head when CI did not apply
   REVIEWED, add REVIEWED as its own command, merge pinned with --match-head-commit (squash only
   without a merge queue), wait for MERGED and run dnw-apply for do-no-work. Use it for every merge
   a session does: when a hand-back reports CI green and Review PASS, or the user says "land #N",
   "merge it", "get it in", "merge the ready ones". Refuses red, pending and BLOCKED, and answers
-  NEEDS-CARD, VETO-WAIT or HOLD-WAIT with the link while a veto or hold PR waits on the owner.
+  NEEDS-CARD or HOLD-WAIT with the link while an ask PR (tier veto or hold) waits on the owner.
 argument-hint: "<owner/repo> <pr>"
 ---
 
@@ -36,8 +36,8 @@ The last line decides:
 - `NEEDS-CARD <tier> <url>: <reasons>` (exit 4): stop. The PR needs an intent card, a PR comment
   that starts with `<!-- intent-card -->` and has the lines `What:`, `Why:`, `Risk:`, `Files:` (comma
   separated globs, `*` also matches `/`) and `Tier:`, and an owner reply `Decision: go` naming the
-  card's comment id. A card is needed when the tier is veto or hold, or the PR changes more than 3
-  files. The reasons say what is missing: no card, no go (an edited card or reply voids it), or
+  card's comment id. A card is needed when the tier is veto or hold, never for an auto PR, whatever
+  its number of files. The reasons say what is missing: no card, no go (an edited card or reply voids it), or
   files outside the card's `Files`. Post the card if you are the author, report the link and the
   reasons, and do not review, label or merge. Write an owner reply only from the owner's own words, never a go of your own.
 - `NEEDS-OWNER <tier> <url>: ...` (exit 4): stop. The base branch's `.github/review-policy.json` has no
@@ -46,18 +46,20 @@ The last line decides:
   the login the agents and `gh` use.
 - `REFUSED: policy approver <login> is the gh user` (exit 1): the policy names the login that agents
   post as, so any reply by it proves nothing. Report it; the owner changes the policy.
-- `VETO-WAIT <h>h <url>` (exit 5, the line before it is `veto: ready at <time>`): stop. The PR is
-  go'd and passed review; the owner has 12 hours from the review PASS to veto. Report the ready
-  time and run the check again then.
-- `HOLD-WAIT <url>` (exit 6): stop. The PR is go'd and passed review and waits for an owner reply
-  `Decision: yes` naming the current head, created after the review PASS. Report the link.
+- `HOLD-WAIT <url>` (exit 6): stop. A veto or hold PR is go'd and passed review and waits for an owner reply
+  `Decision: yes` naming the current head, created after the review PASS. Nothing merges because
+  time passed. Report the link and ask the owner in one plain sentence naming the PR and what it changes.
 - `NEEDS-REVIEW <sha>` (exit 3): go to step 2.
 - `READY <sha>` (exit 0): go to step 3.
 - Exit 2 is a usage or `gh` error: report it.
 
-The line `tier: auto|veto|hold (<reasons>)` after `head:` says why. The PR's tier is the strictest of
-its paths (hold over veto over auto), and a single path that matches both a veto and a hold pattern
-is hold (`sandbox/credentials.json`, `deploy/prod.env`). Tier hold is credentials, secrets,
+The line `tier: auto|veto|hold (<reasons>)` after `head:` says why. Auto merges on the PASS and green
+checks; veto and hold both ask the owner and are answered the same way, the label only says why.
+The PR's tier is the strictest of its paths (hold over veto over auto), and a single path that matches both a veto and a hold pattern
+is hold (`sandbox/credentials.json`, `deploy/prod.env`). A recognised test file (`*_test.sh`, `*_test.py`,
+`*_test.go`, `test_*.py`, `*.test.<js|ts>`, `*.spec.<js|ts>`) under a `tests/`, `test/` or `__tests__/`
+directory is not hold for a word like `auth` or `token` in its name; it still is when a directory of its path is hold-named, or it
+is a hook, workflow, fixture, review, land, guard or gate test, or any guard (veto) name, `owner_only` or `human_floor` path. Tier hold is credentials, secrets,
 tokens, keys, auth, runner and launchd host config, data-deleting schema paths (`migrations/`,
 `alembic/versions/`, `db/migrate/`, `*.sql`), the policy's `owner_only`, a `!` policy entry, an
 incomplete file list, and a workflow or local action whose parsed tree changes `permissions`, `secrets`,
@@ -137,9 +139,9 @@ no `independent-review` status yet); without it the check refuses instead of pri
 `review-pass` would reject.
 
 For a veto or hold PR with no `independent-review` status yet, the check prints
-`run: review-pass <repo> <pr> <sha> <file> <agent-id>` (the id you passed with `--reviewer`) and then `VETO-WAIT` or `HOLD-WAIT`.
-Run that line as printed; the status it posts starts the 12 hour veto clock and is what later
-checks accept as the review.
+`run: review-pass <repo> <pr> <sha> <file> <agent-id>` (the id you passed with `--reviewer`) and then `HOLD-WAIT`.
+Run that line as printed; the status it posts is what later checks accept as the review, and the
+owner's `yes` must be newer than it.
 
 ## 3. Run the printed commands
 

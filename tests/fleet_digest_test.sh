@@ -98,9 +98,9 @@ echo "-- daily"
 reset
 merged o_a "$(mpr 7 'fix the thing' o/a "$NOW1"),$(mpr 3 'too old' o/a "$OLD")"
 merged o_b ""
-open o_a "$(opr 11 'veto pr' o/a),$(opr 12 'hold pr' o/a),$(opr 13 'card pr' o/a),$(opr 14 'ready pr' o/a),$(opr 15 'draft pr' o/a true)"
+open o_a "$(opr 11 'guard pr' o/a),$(opr 12 'hold pr' o/a),$(opr 13 'card pr' o/a),$(opr 14 'ready pr' o/a),$(opr 15 'draft pr' o/a true)"
 open o_b ""
-land o/a 11 5 'tier: veto (x)' 'veto: ready at 2026-12-28T10:00:00Z' 'VETO-WAIT 5h https://github.com/o/a/pull/11'
+land o/a 11 6 'tier: veto (x)' 'HOLD-WAIT https://github.com/o/a/pull/11'
 land o/a 12 6 'HOLD-WAIT https://github.com/o/a/pull/12'
 land o/a 13 4 'NEEDS-CARD hold https://github.com/o/a/pull/13: no intent card'
 land o/a 14 0 'READY abc'
@@ -108,14 +108,14 @@ out=$(bash "$FD" daily --repos o/a,o/b)
 check "merged line has revert" "grep -qxF 'o/a#7 fix the thing  revert: gh pr revert 7 -R o/a' <<<\"\$out\""
 check "merged header" "grep -q '^Merged since ' <<<\"\$out\""
 check "old merge excluded" "! grep -q 'too old' <<<\"\$out\""
-check "veto line with ready time" "grep -qxF 'o/a#11 veto pr  5h left (ready 2026-12-28T10:00:00Z)' <<<\"\$out\""
+check "guard path waits on the yes, no clock" "grep -qxF 'o/a#11 guard pr  waiting on your yes' <<<\"\$out\" && ! grep -qi 'veto window\\|left' <<<\"\$out\""
 check "hold line" "grep -qxF 'o/a#12 hold pr  waiting on your yes' <<<\"\$out\""
 check "card line" "grep -qxF 'o/a#13 card pr  needs hold card: no intent card' <<<\"\$out\""
 check "READY pr not listed" "! grep -q 'ready pr' <<<\"\$out\""
 check "draft not checked" "! grep -q 'draft pr' <<<\"\$out\" && ! grep -q ' 15\$' \"\$TMP/data/land.calls\""
 check "land called with LAND_UNKNOWN_TRIES=1" "grep -q '^1 o/a 11\$' \"\$TMP/data/land.calls\""
 check "no Errors section" "! grep -q '^Errors:' <<<\"\$out\""
-check "sections in order" "[ \"\$(grep -oE '^(Merged since|Veto window:|Holds:|Cards waiting:)' <<<\"\$out\" | tr '\n' ' ')\" = 'Merged since Veto window: Holds: Cards waiting: ' ]"
+check "sections in order" "[ \"\$(grep -oE '^(Merged since|Holds:|Cards waiting:)' <<<\"\$out\" | tr '\n' ' ')\" = 'Merged since Holds: Cards waiting: ' ]"
 
 echo "-- --since"
 out=$(bash "$FD" daily --repos o/a,o/b --since "$(iso_ago 100)")
@@ -129,12 +129,12 @@ check "bad --since exits 2" "[ \$rc -eq 2 ]"
 echo "-- land exit 2"
 reset
 merged o_a ""
-open o_a "$(opr 21 'broken pr' o/a),$(opr 22 'veto pr' o/a)"
-land o/a 22 5 'veto: ready at 2026-12-28T10:00:00Z' 'VETO-WAIT 2h https://github.com/o/a/pull/22'
+open o_a "$(opr 21 'broken pr' o/a),$(opr 22 'guard pr' o/a)"
+land o/a 22 6 'HOLD-WAIT https://github.com/o/a/pull/22'
 rc=0; out=$(bash "$FD" daily --repos o/a) || rc=$?
 check "land error exit stays 0" "[ \$rc -eq 0 ]"
 check "land error listed" "grep -q '^Errors:' <<<\"\$out\" && grep -q 'o/a#21 broken pr  land.sh check exit 2' <<<\"\$out\""
-check "other PR still reported" "grep -q 'o/a#22 veto pr  2h left' <<<\"\$out\""
+check "other PR still reported" "grep -q 'o/a#22 guard pr  waiting on your yes' <<<\"\$out\""
 
 echo "-- no approvers"
 reset
@@ -151,7 +151,7 @@ reset
 merged o_a ""
 open o_a ""
 out=$(bash "$FD" daily --repos o/a --since 2026-12-01)
-check "empty message" "[ \"\$out\" = 'Nothing merged, in a veto window or on hold since 2026-12-01T00:00:00Z.' ]"
+check "empty message" "[ \"\$out\" = 'Nothing merged or on hold since 2026-12-01T00:00:00Z.' ]"
 
 echo "-- gh failure"
 reset

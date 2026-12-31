@@ -485,10 +485,10 @@ Prints the owner's daily merge digest and weekly spot-check across many repos; r
 
 | Subcommand | Does |
 |---|---|
-| `daily [--since <ISO-8601>]` | `Merged since` (default 24 h ago): one line per merged PR with `revert: gh pr revert N -R owner/repo`; `Veto window:` PRs with the hours left and ready time; `Holds:` PRs waiting on your yes; `Cards waiting:` PRs missing an intent card; `Errors:`. Empty sections are omitted; with nothing at all it prints `Nothing merged, in a veto window or on hold since <since>.` |
+| `daily [--since <ISO-8601>]` | `Merged since` (default 24 h ago): one line per merged PR with `revert: gh pr revert N -R owner/repo`; `Holds:` PRs waiting on your yes; `Cards waiting:` PRs missing an intent card; `Errors:`. Empty sections are omitted; with nothing at all it prints `Nothing merged or on hold since <since>.` |
 | `spotcheck [--days 7] [--seed N]` | One random merged PR from the last N days with its revert line, skipping PRs whose current intent card says Tier veto or hold. `--seed` makes the pick repeatable. With none: `No auto-merged PRs in the last N days.` |
 
-- Reads each open non-draft PR through `land.sh check` (`LAND_SH`, default `~/.claude/skills/land/land.sh`, with `LAND_UNKNOWN_TRIES=1`) and uses only its last line and the `veto: ready at` line.
+- Reads each open non-draft PR through `land.sh check` (`LAND_SH`, default `~/.claude/skills/land/land.sh`, with `LAND_UNKNOWN_TRIES=1`) and uses only its last line.
 - A `land.sh` exit of 2 for one PR goes under `Errors:` and the run continues. A failing `gh pr list` also goes under `Errors:` and the exit code is 2.
 - Repo list: `--repos owner/a,owner/b`, else `FLEET_FILE` (default `~/.config/do-no-work/fleet.txt`), as for `fleet`.
 - Test: `tests/fleet_digest_test.sh`.
@@ -815,7 +815,7 @@ Merge the team repos' PRs that `land.sh check` prints READY for, under its own t
 
 - Scope: the non-archived repos of `owners` that carry the `topic` (default `claude-team`), plus `repos`, never the engine repo. A failed topic search drops that owner for the run and exits 1.
 - Per PR it runs `land.sh check` and merges only on READY. Review evidence is fetched by the lander for the exact head: the `REVIEWED` label applied by `github-actions[bot]` after the head's first check started, or the `independent-review` status `review-pass` posts, created by a login in `review_status_creators`. A verdict in a PR body, a comment or a file is never read.
-- It runs only the label and the `--match-head-commit` merge that `land.sh` printed, as two separate `gh` calls. A PR by the lander's own login, a veto or hold PR waiting for its card, timer or owner yes (`NEEDS-OWNER`, `NEEDS-CARD`, `VETO-WAIT`, `HOLD-WAIT`), a draft, and a red, pending or BLOCKED PR are skipped.
+- It runs only the label and the `--match-head-commit` merge that `land.sh` printed, as two separate `gh` calls. A PR by the lander's own login, a veto or hold PR waiting for its card or owner yes (`NEEDS-OWNER`, `NEEDS-CARD`, `HOLD-WAIT`), a draft, and a red, pending or BLOCKED PR are skipped.
 - Any `gh` error, unreadable state, rate limit or unexpected `land.sh` output leaves that PR unmerged, logs `team-lander: <repo>#<n>: <reason>` on stderr and makes the run exit 1.
 - `--dry-run` runs every check and prints `would merge`; no `gh` write.
 - `--covers` exits 0 when `lander.json` is valid and enabled, the token file is private and the repo is in scope; [`team-dispatch`](#team-dispatch) asks it where GitHub cannot show branch protection.
