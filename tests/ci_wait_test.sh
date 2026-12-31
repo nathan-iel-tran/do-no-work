@@ -82,5 +82,132 @@ rc=0; PATH="$TMP/hintbin:$PATH" "$CW" 5 > "$TMP/out" 2> "$TMP/err" || rc=$?
 check "exit 2 on a failed fetch" "[ $rc -eq 2 ]"
 check "the failed fetch shows gh's error" "grep -q 'HTTP 502' '$TMP/err'"
 
+mkdir "$TMP/rlbin"
+cat > "$TMP/rlbin/gh" <<'FAKE'
+#!/bin/bash
+if [ "$1" = api ]; then
+  [ -f "$FAKE_SEQ/rl_fail" ] && { echo "gh: rate_limit lookup failed" >&2; exit 1; }
+  echo "{\"resources\":{\"graphql\":{\"reset\":$(cat "$FAKE_SEQ/reset")}}}"
+  exit 0
+fi
+n=$(( $(cat "$FAKE_SEQ/count" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "$FAKE_SEQ/count"
+[ -f "$FAKE_SEQ/$n.err" ] && { cat "$FAKE_SEQ/$n.err" >&2; exit 1; }
+f="$FAKE_SEQ/$n.json"
+[ -f "$f" ] || f=$(ls "$FAKE_SEQ"/*.json | sort -V | tail -1)
+cat "$f"
+FAKE
+chmod +x "$TMP/rlbin/gh"
+
+primary='gh: API rate limit exceeded for user ID 1. (HTTP 403)'
+secondary='gh: You have exceeded a secondary rate limit. (HTTP 403)'
+put_err() { echo "$2" > "$TMP/seq/$1.err"; }
+set_reset() { echo "$(( $(date +%s) + $1 ))" > "$TMP/seq/reset"; }
+RL() { PATH="$TMP/rlbin:$PATH" "$CW" 5 > "$TMP/out" 2> "$TMP/err"; }
+
+echo "-- primary rate limit resets inside the timeout"
+seq_reset; put_err 1 "$primary"; put 2 "$(wrap "$ok")"; set_reset 2
+rc=0; CI_WAIT_TIMEOUT=30 RL || rc=$?
+check "exit 0 after the reset" "[ $rc -eq 0 ]"
+check "says it is waiting" "grep -q '^ci-wait: rate limited, waiting until 20[0-9-]*T[0-9:]*Z\$' '$TMP/err'"
+check "the rate limit text is not echoed" "! grep -q 'API rate limit' '$TMP/err'"
+check "prints the checks" "grep -q '^test: success' '$TMP/out'"
+
+echo "-- primary rate limit resets after the timeout"
+seq_reset; put_err 1 "$primary"; put 2 "$(wrap "$ok")"; set_reset 100
+rc=0; start=$(date +%s); CI_WAIT_TIMEOUT=2 RL || rc=$?; took=$(( $(date +%s) - start ))
+check "exit 1" "[ $rc -eq 1 ]"
+check "timed out line names the reset" "grep -q '^ci-wait: timed out after 2s (rate limited until 20[0-9-]*T[0-9:]*Z)\$' '$TMP/err'"
+check "returns inside the timeout window" "[ $took -ge 2 ] && [ $took -lt 10 ]"
+
+echo "-- secondary rate limit waits then polls again"
+seq_reset; put_err 1 "$secondary"; put 2 "$(wrap "$ok")"
+rc=0; CI_WAIT_TIMEOUT=30 CI_WAIT_SECONDARY_WAIT=1 RL || rc=$?
+check "exit 0" "[ $rc -eq 0 ]"
+check "says it is waiting" "grep -q '^ci-wait: rate limited, waiting until' '$TMP/err'"
+
+echo "-- secondary rate limit past the timeout"
+seq_reset; put_err 1 "$secondary"; put 2 "$(wrap "$ok")"
+rc=0; CI_WAIT_TIMEOUT=2 RL || rc=$?
+check "exit 1 with the timed out line" "[ $rc -eq 1 ] && grep -q 'timed out after 2s (rate limited until' '$TMP/err'"
+
+echo "-- rate limit lookup fails"
+seq_reset; put_err 1 "$primary"; : > "$TMP/seq/rl_fail"; set_reset 2
+rc=0; CI_WAIT_TIMEOUT=30 RL || rc=$?
+check "exit 2" "[ $rc -eq 2 ]"
+check "both errors shown" "grep -q 'API rate limit exceeded' '$TMP/err' && grep -q 'rate_limit lookup failed' '$TMP/err'"
+
+echo "-- rate limit response has no graphql reset"
+seq_reset; put_err 1 "$primary"; echo null > "$TMP/seq/reset"
+rc=0; CI_WAIT_TIMEOUT=30 RL || rc=$?
+check "exit 2 naming the missing reset" "[ $rc -eq 2 ] && grep -q 'no graphql reset time' '$TMP/err' && grep -q 'API rate limit exceeded' '$TMP/err'"
+
+echo "-- reset already passed"
+seq_reset; put_err 1 "$primary"; put 2 "$(wrap "$ok")"; set_reset -5
+rc=0; start=$(date +%s); CI_WAIT_TIMEOUT=30 RL || rc=$?; took=$(( $(date +%s) - start ))
+check "polls again at once and exits 0" "[ $rc -eq 0 ] && [ $took -lt 3 ]"
+
+echo "-- already exceeded wording"
+seq_reset; put_err 1 'gh: GraphQL: API rate limit already exceeded for user ID 1.'; put 2 "$(wrap "$ok")"; set_reset -5
+rc=0; CI_WAIT_TIMEOUT=30 RL || rc=$?
+check "treated as a rate limit, exit 0" "[ $rc -eq 0 ] && grep -q '^ci-wait: rate limited, waiting until' '$TMP/err'"
+
+echo "-- still limited after the reset time"
+seq_reset; put_err 1 "$primary"; put_err 2 "$primary"; put_err 3 "$primary"; put 4 "$(wrap "$ok")"; set_reset -5
+rc=0; start=$(date +%s); CI_WAIT_INTERVAL=1 CI_WAIT_TIMEOUT=30 RL || rc=$?; took=$(( $(date +%s) - start ))
+check "pauses at least the poll interval between limited polls" "[ $rc -eq 0 ] && [ $took -ge 3 ] && [ \$(cat '$TMP/seq/count') -eq 4 ]"
+
+echo "-- rate limited with the timeout already spent"
+seq_reset; put_err 1 "$primary"; put 2 "$(wrap "$ok")"; set_reset 100
+rc=0; CI_WAIT_TIMEOUT=0 RL || rc=$?
+check "exit 1 without waiting" "[ $rc -eq 1 ] && grep -q 'timed out after 0s (rate limited until' '$TMP/err'"
+
+echo "-- other gh error is unchanged"
+seq_reset; put_err 1 "gh: HTTP 502 from api"
+rc=0; CI_WAIT_TIMEOUT=30 RL || rc=$?
+check "exit 2" "[ $rc -eq 2 ]"
+check "stderr is gh's error then the failure line" "[ \"\$(cat '$TMP/err')\" = \"\$(printf 'gh: HTTP 502 from api\nci-wait: failed to fetch checks for PR 5')\" ]"
+
+echo "-- limit persists after a past reset, to the timeout"
+seq_reset; for i in 1 2 3 4 5 6 7 8; do put_err $i "$primary"; done; put 9 "$(wrap "$ok")"; set_reset -5
+rc=0; start=$(date +%s); CI_WAIT_INTERVAL=1 CI_WAIT_TIMEOUT=2 RL || rc=$?; took=$(( $(date +%s) - start ))
+check "exit 1 at the timeout, not at the first good poll" "[ $rc -eq 1 ] && [ $took -ge 2 ] && [ $took -lt 5 ]"
+check "timed out line says the reported reset has passed" "grep -q '^ci-wait: timed out after 2s (still rate limited after the reported reset 20[0-9-]*T[0-9:]*Z)\$' '$TMP/err'"
+
+echo "-- poll interval longer than the time left"
+seq_reset; for i in 1 2 3; do put_err $i "$primary"; done; put 4 "$(wrap "$ok")"; set_reset -5
+rc=0; start=$(date +%s); CI_WAIT_INTERVAL=6 CI_WAIT_TIMEOUT=2 RL || rc=$?; took=$(( $(date +%s) - start ))
+check "sleeps only to the timeout, exit 1" "[ $rc -eq 1 ] && [ $took -ge 2 ] && [ $took -lt 5 ] && [ \$(cat '$TMP/seq/count') -eq 1 ]"
+
+echo "-- limit clears before the reported reset"
+seq_reset; put_err 1 "$primary"; put 2 "$(wrap "$ok")"; set_reset 100
+rc=0; start=$(date +%s); CI_WAIT_LIMIT_RECHECK=1 CI_WAIT_TIMEOUT=30 RL || rc=$?; took=$(( $(date +%s) - start ))
+check "polls again after the recheck wait, exit 0" "[ $rc -eq 0 ] && [ $took -lt 10 ] && grep -q '^test: success' '$TMP/out'"
+
+echo "-- rate limited timeout keeps the last check results"
+seq_reset; put 1 "$(wrap "$run")"; for i in 2 3 4 5 6; do put_err $i "$primary"; done; set_reset -5
+rc=0; CI_WAIT_INTERVAL=1 CI_WAIT_TIMEOUT=2 RL || rc=$?
+check "exit 1 with the timed out line" "[ $rc -eq 1 ] && grep -q 'timed out after 2s (still rate limited' '$TMP/err'"
+check "prints the last results it read" "grep -q '^test: pending' '$TMP/out'"
+
+echo "-- reset time is not a whole number"
+for bad_reset in '"a[0]"' 1.5 -3; do
+  seq_reset; put_err 1 "$primary"; echo "$bad_reset" > "$TMP/seq/reset"
+  rc=0; CI_WAIT_TIMEOUT=30 RL || rc=$?
+  check "reset $bad_reset exits 2 naming it" "[ $rc -eq 2 ] && grep -q 'reset time in the rate limit response is not a whole number' '$TMP/err' && grep -q 'API rate limit exceeded' '$TMP/err'"
+done
+
+echo "-- env values must be whole numbers"
+for name in CI_WAIT_TIMEOUT CI_WAIT_INTERVAL CI_WAIT_EMPTY_GRACE CI_WAIT_SECONDARY_WAIT CI_WAIT_LIMIT_RECHECK; do
+  for value in 1m -1 1.5 'a[0]'; do
+    seq_reset; put 1 "$(wrap "$ok")"
+    rc=0; env "$name=$value" "$CW" 5 > "$TMP/out" 2> "$TMP/err" || rc=$?
+    check "$name=$value exits 2 naming it" "[ $rc -eq 2 ] && grep -qF 'ci-wait: $name must be a whole number of seconds, got: $value' '$TMP/err' && [ ! -s '$TMP/out' ]"
+  done
+done
+seq_reset; put 1 "$(wrap "$run")"; put 2 "$(wrap "$ok")"
+rc=0; CI_WAIT_TIMEOUT=08 CI_WAIT_INTERVAL=00 "$CW" 5 > "$TMP/out" 2> "$TMP/err" || rc=$?
+check "a leading zero is read as decimal" "[ $rc -eq 0 ] && [ ! -s '$TMP/err' ]"
+
 mv "$TMP" "$HOME/.trash/ci_wait_test.$$" 2>/dev/null || true
 exit $fail
