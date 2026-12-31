@@ -60,6 +60,7 @@ case "$method" in
   POST)
     k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/issues/([0-9]+)/comments$#\1__\2__\3#')"
     rival rival_before
+    [ ! -f "$G/post_bad" ] || { echo '{}'; exit 0; }
     append "$G/comments/$k.json" "$login" "$body"
     jq -c --argjson id "$LAST_ID" 'map(select(.id == $id)) | .[0]' "$G/comments/$k.json"
     rival rival_after
@@ -298,6 +299,48 @@ tick
 : >"$HA/fake/gh/comments_fail_o__app__1"
 tick
 check "renew read fails: error, run kept" eq "$RC$(rec "$(ckey)" .status)" 1running
+
+echo "-- state and resume paths"
+world
+: >"$(G)/post_bad"
+tick
+check "post answer without an id: error, no start" eq "$RC$(claude_started eng && echo y || echo n)" 1n
+world
+mkdir -p "$HA/state"
+echo 'not-a-host-id' >"$HA/state/host-id"
+tick
+check "damaged host id: error, no start, no comment call" eq "$RC$(claude_started eng && echo y || echo n)$(verb_calls 'comments')" 1n0
+world
+tick
+echo 'garbage' >"$HA/state/claims/$(ckey)"
+tick
+check "unreadable claim file: error, run left alone" eq "$RC$(rec "$(ckey)" .status)" 1running
+world
+tick
+rm -f "$HA/state/claims/$(ckey)"
+tick
+check "running run with no claim takes one" test -f "$HA/state/claims/$(ckey)"
+check "running run with no claim: the old comment is replaced" eq "$(claims_in)" 1
+world
+export FAKE_CLAUDE_MODE=handoff
+tick
+wait_run "$(ckey)"
+set_labels o/app 1 ""
+tick
+check "handoff whose issue lost claimed:eng: claim released" none_exist "$HA/state/claims/$(ckey)"
+check "handoff whose issue lost claimed:eng: comment deleted" eq "$(claims_in)" 0
+world
+mkdir -p "$HA/state/runs"
+jq -nc '{repo: "o/app", issue: 1, status: "handoff", runs: 1, started: "2026-01-01T00:00:00Z", ended: "2026-01-01T00:01:00Z", pr: "", reason: "", worktree: "none"}' >"$HA/state/runs/$(ckey).json"
+jq -nc '{title: "Issue 1", body: "Do the thing"}' >"$HA/state/runs/$(ckey).approved"
+set_labels o/app 1 claimed:eng
+rival_claim rival_before
+tick
+check "resume without a claim loses to a live one" eq "$(rec "$(ckey)" .status)" handoff
+check "resume without a claim leaves one claim" eq "$(claims_in)" 1
+advance 1900
+tick
+check "resume takes the claim once the other is stale" has "$(jq -r '[.[] | select(.body | startswith("<!-- dnw-claim"))] | .[-1].body' "$(cfile)")" "host=$(host_id "$HA")"
 
 echo "-- trust and shape"
 world
