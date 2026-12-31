@@ -3,8 +3,7 @@
 <title id="install-title">Install map</title>
 <desc id="install-desc">How install.ps1 and install.sh place home config, bin scripts, Claude Code config, the drive engine, upstream skills and dependencies.</desc>
 <defs>
-      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
-      #install-root { --color-paper: #F7F5F2; --color-ink: #2C2C2A; --color-muted: #5C5650; }
+      <style>#install-root { --color-paper: #F7F5F2; --color-ink: #2C2C2A; --color-muted: #5C5650; }
       #install-root { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; color: var(--color-ink); }
       #install-root .diagram-container { width: 100%; overflow-x: auto; }
       @media print {

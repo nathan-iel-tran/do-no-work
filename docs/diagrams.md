@@ -1,6 +1,6 @@
 # Diagrams
 
-Every diagram is a light/dark SVG pair in `docs/diagrams/`, drawn with the [diagram-design](https://github.com/cathrynlavery/diagram-design) plugin using the `do-no-work` profile (`.diagram-design`). The `.html` next to each SVG is the editable source; re-export with the plugin's `scripts/export_svg.py`.
+Every diagram is a light/dark SVG pair in `docs/diagrams/`, drawn with the [diagram-design](https://github.com/cathrynlavery/diagram-design) plugin using the `do-no-work` profile (`.diagram-design`). The `.html` next to each SVG is the editable source; re-export with the plugin's `scripts/export_svg.py --system-fonts`, since the profile uses the system font stack and the SVG must make no network request.
 
 ## The workflow
 

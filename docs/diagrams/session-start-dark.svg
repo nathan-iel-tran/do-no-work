@@ -3,8 +3,7 @@
 <title id="session-start-dark-title">Session start: which hooks feed Claude's context</title>
 <desc id="session-start-dark-desc">SessionStart fans out to auto-ff-pull, precommit-install, session-context, team-chief-context and compact-reinject; each reports into the session context and none can block.</desc>
 <defs>
-      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
-      #session-start-dark-root { --color-paper: #1C1B19; --color-ink: #E8E5E1; --color-muted: #C4BFB8; }
+      <style>#session-start-dark-root { --color-paper: #1C1B19; --color-ink: #E8E5E1; --color-muted: #C4BFB8; }
       #session-start-dark-root { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif; color: var(--color-ink); }
       #session-start-dark-root .diagram-container { width: 100%; overflow-x: auto; }
       @media print {
