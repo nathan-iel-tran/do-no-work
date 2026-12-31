@@ -5,6 +5,7 @@ export LC_ALL=C
 SMOKE=portability_test.sh
 WORKFLOW_SUITE=ci_workflow_test.sh
 SAFE_PATH='^[A-Za-z0-9_./@+-]+$'
+GLOB_TAIL='["'"'"']?[*]'
 REVIEW_EVAL_TREE=scripts/review-eval/
 NOT_CODE=(':(exclude)tests' ':(exclude)docs' ':(exclude)changelog.d' ':(exclude)openspec' ':(exclude).github' ':(exclude)*.md' ':(exclude)package-lock.json')
 SOURCE_LINE='(^|[^[:alnum:]_.-])(\.|source)[[:space:]]+["$]'
@@ -125,7 +126,7 @@ suites_of() {
   local f="$1" dir
   suites_matching "$(word_re "$(basename "$f")")" >>"$WORK/found"
   dir="$(dirname "$f")"
-  if [ "$dir" != . ]; then suites_matching "$(escape_re "$dir")/[*]" >>"$WORK/found"; fi
+  if [ "$dir" != . ]; then suites_matching "$(escape_re "$dir")/$GLOB_TAIL" >>"$WORK/found"; fi
 }
 
 record_found() {
@@ -140,7 +141,7 @@ touched_by_helper() {
   : >"$WORK/found"
   suites_matching "$(word_re "$(basename "$f")")" >>"$WORK/found"
   dir="$(dirname "$f")"
-  if [ "$dir" != tests ]; then suites_matching "$(escape_re "$dir")/[*]" >>"$WORK/found"; fi
+  if [ "$dir" != tests ]; then suites_matching "$(escape_re "$dir")/$GLOB_TAIL" >>"$WORK/found"; fi
   if [ ! -s "$WORK/found" ]; then full "$f is named by no suite, so nothing says what uses it"; fi
   record_found "$f"
 }
@@ -173,7 +174,7 @@ touched_by_tree() {
           ;;
       esac
     done < <(naming "$x")
-    tracked_grep -lIE -e "$(basename "$(dirname "$x")")/[*]" -- "${REVIEW_EVAL_TREE%/}" >>"$queue"
+    tracked_grep -lIE -e "$(basename "$(dirname "$x")")/$GLOB_TAIL" -- "${REVIEW_EVAL_TREE%/}" >>"$queue"
   done
   if [ ! -s "$WORK/found" ]; then full "$1 is named by no suite, so nothing says what exercises it"; fi
   record_found "$1"
