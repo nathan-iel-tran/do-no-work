@@ -575,7 +575,7 @@ The repo comes from the PR URL, not the hook cwd. Local workflows are used when 
 **Repo has a workflow mentioning `claude-review`:**
 
 - CI reviews and applies `REVIEWED`.
-- Wait with `gh pr checks <N> --watch --interval 20`.
+- Wait with `CI_WAIT_TIMEOUT=270 ci-wait <N> -R <owner/repo>` in the foreground (Bash timeout 300000), and call it again on `timed out`.
 - Merge with `gh pr merge <N> --squash --delete-branch --match-head-commit <head>` (the full sha from `gh pr view <N> --json headRefOid -q .headRefOid`) only when labelled and green. `gate-self-merge` asks for an unpinned merge.
 - Never add `REVIEWED` itself to a PR without the `needs-human` label. A review block is a red check to fix. A `needs-human` PR takes the independent-review path below.
 
