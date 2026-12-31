@@ -23,6 +23,6 @@ A path SHALL be exempt from the built-in hold names only when all of these hold:
 - **THEN** each prints auto
 
 #### Scenario: Dodge attempts
-- **WHEN** `classify` runs on `tests/token_helper.sh`, `bin/auth_test.sh`, `tests/fixtures/credentials_test.py`, `tests/auth/login_test.sh`, `tests/push_guard_test.sh`, `tests/block_secrets_test.sh` and `tests/team_app_token_test.sh`, `tests/github_token_test.sh`, `tests/claude_auth_test.sh`, `tests/husky_token_test.sh`, `tests/github-app/token_test.sh`, `.claude-plugin/tests/token_test.sh`, `tests/team-token_test.sh`, `tests/app-token_test.sh` and `tests/prod.env/sub/secret_test.sh`
+- **WHEN** `classify` runs on `tests/token_helper.sh`, `bin/auth_test.sh`, `tests/fixtures/credentials_test.py`, `tests/auth/login_test.sh`, `tests/push_guard_test.sh`, `tests/block_secrets_test.sh`, `tests/team_app_token_test.sh`, `tests/github_token_test.sh`, `tests/claude_auth_test.sh`, `tests/husky_token_test.sh`, `tests/github-app/token_test.sh`, `.claude-plugin/tests/token_test.sh`, `tests/team-token_test.sh`, `tests/app-token_test.sh` and `tests/prod.env/sub/secret_test.sh`
 - **THEN** none prints auto
 - **AND** a PR that renames `claude/hooks/push-guard.py` or `src/auth/login.py` to `tests/x_test.py` asks, because the previous path counts
