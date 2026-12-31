@@ -565,7 +565,7 @@ grep -q 'VETO_HOURS\|veto: ready\|VETO-WAIT' "$LAND" && bad "no veto clock in la
 
 echo '{"human_floor":["deploy/**"],"owner_only":["src/vault/**"]}' > "$tmp/pol.json"
 tiers auto tests/auth_test.sh tests/token_test.sh src/__tests__/token.test.ts web/tests/login.spec.js tests/secret_test.py tests/test_password.py tests/session_test.go
-tiers hold tests/auth/login_test.sh tests/token_helper.sh bin/auth_test.sh src/auth/login.test.ts tests/fixtures/credentials_test.py tests/testdata/token_test.sh pkg/auth/__tests__/x.test.ts tests/token.pem tests/secret.json tests/credentials.json src/vault/__tests__/x.test.ts tests/.env tests/auth_test.sh.key
+tiers hold tests/test_support/credentials.py tests/test_x/token_store.py pkg/tests/test_helpers/secrets.py tests/prod.env/secret_test.sh tests/auth/login_test.sh tests/token_helper.sh bin/auth_test.sh src/auth/login.test.ts tests/fixtures/credentials_test.py tests/testdata/token_test.sh pkg/auth/__tests__/x.test.ts tests/token.pem tests/secret.json tests/credentials.json src/vault/__tests__/x.test.ts tests/.env tests/auth_test.sh.key
 tiers veto tests/push_guard_test.sh tests/team_gate_sandbox_test.sh deploy/tests/x_test.sh
 tiers hold tests/block_secrets_test.sh tests/team_app_token_test.sh tests/review_token_test.sh tests/gate_secret_test.sh tests/hook_auth_test.sh tests/land_token_test.sh claude/hooks/tests/token_test.sh .github/workflows/token_test.sh tests/autonomy_secret_test.sh
 tiers hold tests/AUTH_TEST.SH_x tests/auth_test.sh/x

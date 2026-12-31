@@ -59,7 +59,7 @@ The PR's tier is the strictest of its paths (hold over veto over auto), and a si
 is hold (`sandbox/credentials.json`, `deploy/prod.env`). A recognised test file (`*_test.sh`, `*_test.py`,
 `*_test.go`, `test_*.py`, `*.test.<js|ts>`, `*.spec.<js|ts>`) under a `tests/`, `test/` or `__tests__/`
 directory is not hold for a word like `auth` or `token` in its name; it still is when a directory of its path is hold-named, or it
-is a hook, workflow, fixture, review, land, guard or gate test, or any guard (veto) name, `owner_only` or `human_floor` path. Tier hold is credentials, secrets,
+is a hook, workflow, fixture, review, land, guard, gate, policy, sandbox or team test (the `land-skill` spec lists them all); a guard (veto) name, `owner_only` or `human_floor` path asks too. Tier hold is credentials, secrets,
 tokens, keys, auth, runner and launchd host config, data-deleting schema paths (`migrations/`,
 `alembic/versions/`, `db/migrate/`, `*.sql`), the policy's `owner_only`, a `!` policy entry, an
 incomplete file list, and a workflow or local action whose parsed tree changes `permissions`, `secrets`,

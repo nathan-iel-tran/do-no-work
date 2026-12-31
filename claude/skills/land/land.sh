@@ -23,8 +23,8 @@ GUARD_DIRS=$(words 'claude/hooks/* claude/rules.d/* githooks/* git-hooks/* husky
 CONTEXT_HOOKS=$(words 'claude/hooks/team-chief-context.sh claude/hooks/team-context-budget.sh claude/hooks/compact-reinject.sh')
 LAND_SELF='skills/land/*'
 TEST_DIRS=$(words '*/tests/* */test/* */__tests__/*')
-TEST_FILES=$(words '*_test.sh *_test.py *_test.go */test_*.py *.test.ts *.test.tsx *.test.js *.test.jsx *.test.mjs *.test.cjs *.spec.ts *.spec.tsx *.spec.js *.spec.jsx')
-TEST_ASK=$(words '*github/* *hooks/* *githooks/* *husky/* claude/* */claude/* *fixture* *testdata* *snapshot* *workflow*
+TEST_FILES=$(words '*_test.sh *_test.py *_test.go test_*.py *.test.ts *.test.tsx *.test.js *.test.jsx *.test.mjs *.test.cjs *.spec.ts *.spec.tsx *.spec.js *.spec.jsx')
+TEST_ASK=$(words '*github/* *hooks/* *githooks/* *husky/* */claude/* *fixture* *testdata* *snapshot* *workflow*
   *land* *review* *guard* *gate* *hook* *autonomy* *policy* *merge* *sandbox* *block_secrets* *block-secrets* *approver* *pr_size* *pr-size* *team_* *app_token* *deny*')
 LAND_EVALS='claude/skills/land/evals/*'
 HOLD=$(words 'auth/* *auth.* *auth_* *auth-* *-auth* *_auth* *oauth* *login* *secret* *credential*
@@ -101,8 +101,8 @@ is_workflow() { [[ "$1" =~ $WORKFLOW_RE ]]; }
 is_test_file() {
   hit "/$1" "$TEST_ASK" && return 1
   hit "/$1" "$TEST_DIRS" || return 1
-  hit "/$1" "$TEST_FILES" || return 1
-  ! hit "/${1%/*}/" "$HOLD_DEEP"
+  hit "${1##*/}" "$TEST_FILES" || return 1
+  ! hit "/${1%/*}" "$HOLD_DEEP" && ! hit "/${1%/*}/" "$HOLD_DEEP"
 }
 
 tier_of() {

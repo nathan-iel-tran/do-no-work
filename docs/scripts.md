@@ -486,7 +486,7 @@ Prints the owner's daily merge digest and weekly spot-check across many repos; r
 | Subcommand | Does |
 |---|---|
 | `daily [--since <ISO-8601>]` | `Merged since` (default 24 h ago): one line per merged PR with `revert: gh pr revert N -R owner/repo`; `Holds:` PRs waiting on your yes; `Cards waiting:` PRs missing an intent card; `Errors:`. Empty sections are omitted; with nothing at all it prints `Nothing merged or on hold since <since>.` |
-| `spotcheck [--days 7] [--seed N]` | One random merged PR from the last N days with its revert line, skipping PRs whose current intent card says Tier veto or hold. `--seed` makes the pick repeatable. With none: `No auto-merged PRs in the last N days.` |
+| `spotcheck [--days 7] [--seed N]` | One random merged PR from the last N days with its revert line, skipping PRs whose current intent card says Tier veto, hold or ask. `--seed` makes the pick repeatable. With none: `No auto-merged PRs in the last N days.` |
 
 - Reads each open non-draft PR through `land.sh check` (`LAND_SH`, default `~/.claude/skills/land/land.sh`, with `LAND_UNKNOWN_TRIES=1`) and uses only its last line.
 - A `land.sh` exit of 2 for one PR goes under `Errors:` and the run continues. A failing `gh pr list` also goes under `Errors:` and the exit code is 2.
