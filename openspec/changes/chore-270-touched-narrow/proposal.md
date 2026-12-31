@@ -2,7 +2,7 @@
 
 A pull request that changes a file only a few suites use still gets the full macOS set. In a replay of 162 pull request and merge group runs since the Mini booted (29 Dec 2026), 67 of them were planned full and a full macOS set is about 1,727 core-seconds on the Mini. The files that forced it include `tests/suite-seconds*.txt`, test helpers and fixtures under `tests/`, workflows other than `ci.yml`, and `scripts/review-eval/lib`. Each of them is used by a few suites, and the suites that use it can be found by searching who names it.
 
-- Files that stay `full`: the runner (`tests/run-all.sh`), the isolation shards (`tests/isolation*.sh`), `scripts/ci-*.sh`, `ci.yml` and the rest of `.github/`, the installers and every shared library outside `tests/` and `scripts/review-eval/`. Any doubt stays `full`.
+- Files that stay `full`: the runner (`tests/run-all.sh`), the isolation shards (`tests/isolation*.sh`), the stub shim the runner builds (`tests/stub_lib.sh`, `tests/stub_shim.c`), `scripts/ci-*.sh`, `ci.yml` and the rest of `.github/`, the installers and every shared library outside `tests/` and `scripts/review-eval/`. Any doubt stays `full`.
 - The replay in the PR body gives the full plans before and after and checks that the three Mac-only failures of that period are still selected.
 
 ## What Changes

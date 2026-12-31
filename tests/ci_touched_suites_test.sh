@@ -354,6 +354,24 @@ scope "$REPO" tests/run-all.sh
 if [ "$OUT" = full ]; then ok "the real test runner is shared code"; else bad "real runner: $OUT"; fi
 scope "$REPO" .github/workflows/ci.yml
 if [ "$OUT" = full ]; then ok "the real ci.yml is shared code"; else bad "real ci.yml: $OUT"; fi
+scope "$REPO" tests/stub_lib.sh
+if [ "$OUT" = full ]; then ok "the real tests/stub_lib.sh, which the runner sources, gives the full plan"; else bad "real stub_lib.sh: $OUT"; fi
+scope "$REPO" tests/stub_shim.c
+if [ "$OUT" = full ]; then ok "the real tests/stub_shim.c, which stub_lib.sh compiles, gives the full plan"; else bad "real stub_shim.c: $OUT"; fi
+scope "$REPO" tests/fixtures/review-eval/build-repo.sh
+case ",$OUT," in
+  *",review_eval_run_test.sh,review_eval_test.sh,"*) ok "the real review-eval fixture builder selects the suites that name it" ;;
+  *) bad "real build-repo.sh: $OUT" ;;
+esac
+
+runner_sourced="$(grep -oE '\. "\$REPO/tests/[A-Za-z0-9_.-]+"' "$REPO/tests/run-all.sh" | sed 's#.*tests/##; s#"$##')"
+sourced_ok=1
+[ -n "$runner_sourced" ] || sourced_ok=0
+for f in $runner_sourced; do
+  scope "$REPO" "tests/$f"
+  if [ "$OUT" != full ]; then echo "FAIL run-all.sh sources tests/$f but it does not give full: $OUT" >&2; sourced_ok=0; fi
+done
+if [ "$sourced_ok" -eq 1 ]; then ok "every tests/ file run-all.sh sources gives the full plan"; else bad "runner-sourced files"; fi
 
 extra_skills="$(grep -E '^  "[a-z-]+\|' "$REPO/tests/run-all.sh" | grep -oE 'claude/skills/[a-z-]+' | sort -u)"
 skills_ok=1

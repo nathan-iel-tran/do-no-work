@@ -209,7 +209,7 @@ classify() {
       case "$rel" in
         */*) touched_by_helper "$p" ;;
         *_test.sh) printf '%s\n' "$rel" >>"$WORK/suites"; note "$p -> $rel" ;;
-        run-all.sh | isolation*.sh) full "$p is the test runner or its isolation shards" ;;
+        run-all.sh | isolation*.sh | stub_lib.sh | stub_shim.c) full "$p is the test runner, its isolation shards or the stub shim it builds" ;;
         *) touched_by_helper "$p" ;;
       esac
       return 0
