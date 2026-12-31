@@ -57,7 +57,7 @@ A scenario is named by its spec requirement and scenario title.
   - the `eng` steps `question`, `handoff` and `blocked`;
   - the `chief-answer` steps `answer`, `escalate`, `reply` and `hang`, with `structured_output` in the envelope;
   - `repo view --json visibility` answering `PUBLIC` or `PRIVATE` per world.
-- [ ] 3.3 Add the mutation control and the `SLOWEST_FIRST` line.
+- [ ] 3.3 Add the mutation control.
 
 ## 4. Failure suite (PR 4)
 - [ ] 4.1 Write `tests/e2e_failure_test.sh`, failing on the missing `deny` step.
@@ -67,7 +67,7 @@ A scenario is named by its spec requirement and scenario title.
   - Engineer timeout: "Hanging engineer".
   - Untrusted approval starts nothing: "Outsider and late edit".
 - [ ] 4.2 Harness addition: the `eng` step `deny <tool> <input>`, which puts a `permission_denials` entry with `tool_name`, `tool_use_id` and `tool_input` into the envelope (research.md R1).
-- [ ] 4.3 Add the mutation control and the `SLOWEST_FIRST` line.
+- [ ] 4.3 Add the mutation control.
 
 ## 5. Recovery suite (PR 5)
 - [ ] 5.1 Write `tests/e2e_recovery_test.sh`, failing on the missing `e2e_kill_wrapper` and `e2e_kill_tick`. Every scenario orders its processes with holds and `e2e_wait_entered`, never with a sleep.
@@ -78,7 +78,7 @@ A scenario is named by its spec requirement and scenario title.
   - `e2e_kill_wrapper <key>`, which sends SIGKILL to the pid in `runs/<key>.pid` (the `team-run` wrapper) and not to `claude`;
   - `e2e_kill_tick <pid>`, which sends SIGKILL to a backgrounded tick and its held `gh`;
   - `e2e_reap_world`, which at world exit releases every hold and kills any process whose command line names the world's dir.
-- [ ] 5.3 Add the mutation control and the `SLOWEST_FIRST` line. Confirm with `JOBS=1` and the default `JOBS` that no world leaves a live process behind (`pgrep -f` on the world's dir is empty at exit).
+- [ ] 5.3 Add the mutation control. Confirm with `JOBS=1` and the default `JOBS` that no world leaves a live process behind (`pgrep -f` on the world's dir is empty at exit).
 
 ## 6. Bots suite (PR 6)
 - [ ] 6.1 Write `tests/e2e_bots_test.sh`, failing on the missing mechanic and miner steps.
@@ -90,7 +90,7 @@ A scenario is named by its spec requirement and scenario title.
   - `issue create`, `issue list`, `label list` and `repo list` in the front `gh`;
   - the `miner` and `security` step `reply`, and the `mechanic` step `repair`;
   - the engine checkout builder (design D7). If the builder passes 20 lines, extract it from `tests/team_mechanic_test.sh` into `tests/team_engine_fixture.sh` in this PR, with the `ok` count of `team_mechanic_test` unchanged (sorted `ok` diff against `main` in the Proof).
-- [ ] 6.3 Add the mutation control and the `SLOWEST_FIRST` line. If the group passes 500 lines, split it into 6a (epic, status, schedule) and 6b (mechanic, miner, security) as two PRs.
+- [ ] 6.3 Add the mutation control. If the group passes 500 lines, split it into 6a (epic, status, schedule) and 6b (mechanic, miner, security) as two PRs.
 
 ## 7. Trust suite and placeholders (PR 7)
 - [ ] 7.1 Write `tests/e2e_trust_test.sh`, failing on the missing `plant` step and `e2e_pending`. Also add the wrapper canary check to `tests/e2e_harness_test.sh` (spec: "Setting-sources canary in the wrapper").
@@ -103,7 +103,7 @@ A scenario is named by its spec requirement and scenario title.
   - the `eng` step `plant <file> <content>`;
   - in the `claude` wrapper, firing a planted `Stop` hook or `.mcp.json` command only when `--setting-sources` is not `""`. This is used only by the harness self-test;
   - `e2e_pending <group> <cases> <marker>`, with the marker table in design D10.
-- [ ] 7.3 Add the mutation control for the reviewer stdin scenario: a world copy of `team-dispatch` that passes `--add-dir` must fail "Diff on stdin". Add the `SLOWEST_FIRST` line.
+- [ ] 7.3 Add the mutation control for the reviewer stdin scenario: a world copy of `team-dispatch` that passes `--add-dir` must fail "Diff on stdin".
 
 ## 8. Live smoke and docs (PR 8)
 - [ ] 8.1 Write a check in `tests/e2e_harness_test.sh`, failing until 8.2 lands. It covers:

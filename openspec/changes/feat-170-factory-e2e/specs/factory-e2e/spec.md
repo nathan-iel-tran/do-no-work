@@ -82,7 +82,7 @@ The harness SHALL control time only through `TEAM_TODAY` for day-keyed outputs, 
 - **THEN** the librarian asks for a `--merged-at <from>..<to>` window that holds the merge and writes `librarian/2026-12-16.json` (mined: bin/team-librarian:158-185; `TEAM_NOW` was added after this change was mined)
 
 ### Requirement: No network in the e2e suite
-Every e2e world SHALL run with no network. `curl` and `wget` SHALL be fakes that log and fail, `GIT_ALLOW_PROTOCOL` SHALL be `file`, `GH_TOKEN` and `GITHUB_TOKEN` SHALL be unset, and no real `claude` SHALL run. `e2e_offline` SHALL run at the end of every world. It SHALL fail when any `gh` call reached `fake gh: unhandled`, any `curl` or `wget` call was made, or any remote URL is not a local path.
+Every e2e world SHALL run with no network. `wget` SHALL be a fake that logs and fails and `curl` SHALL be the dispatch fixture's GitHub App fake, which logs every URL, `GIT_ALLOW_PROTOCOL` SHALL be `file`, `GH_TOKEN` and `GITHUB_TOKEN` SHALL be unset, and no real `claude` SHALL run. `e2e_offline` SHALL run at the end of every world. It SHALL fail when any `gh` call reached `fake gh: unhandled`, any `wget` call was made, any `curl` call named a URL other than `https://api.github.com/`, or any remote URL is not a local path.
 
 #### Scenario: Unhandled call is a failure
 - **WHEN** a script under test calls a `gh` verb that neither fake handles
@@ -90,10 +90,10 @@ Every e2e world SHALL run with no network. `curl` and `wget` SHALL be fakes that
 
 #### Scenario: Planted fetch
 - **WHEN** a fake engineer step runs `curl https://example.invalid`
-- **THEN** the curl log holds the call and `e2e_offline` fails
+- **THEN** the curl argv log holds the URL and `e2e_offline` fails
 
 ### Requirement: Speed budget and runner integration
-The e2e suites SHALL be `tests/e2e_*_test.sh` files, discovered by `tests/run-all.sh` with no change to `.github/workflows/ci.yml`, each listed in `SLOWEST_FIRST`. On `ubuntu-latest` their seconds in the run-all table SHALL add up to 180 or less, with no suite over 45 s. On `macos-latest` each suite SHALL finish inside `TEST_TIMEOUT`. They SHALL run on bash 3.2 with BSD tools. No suite file SHALL hold the literal `/claude/hooks`; the harness builds hook paths. `./tests/run-all.sh --only 'e2e_*'` SHALL run exactly the e2e suites.
+The e2e suites SHALL be `tests/e2e_*_test.sh` files, discovered by `tests/run-all.sh` with no change to `.github/workflows/ci.yml`. On `ubuntu-latest` their seconds in the run-all table SHALL add up to 180 or less, with no suite over 45 s. On `macos-latest` each suite SHALL finish inside `TEST_TIMEOUT`. They SHALL run on bash 3.2 with BSD tools. No suite file SHALL hold the literal `/claude/hooks`; the harness builds hook paths. `./tests/run-all.sh --only 'e2e_*'` SHALL run exactly the e2e suites.
 
 #### Scenario: Discovered without CI edits
 - **WHEN** `tests/run-all.sh --list` runs after the suites are added

@@ -69,9 +69,9 @@ The engineer steps hide how a PR comes to exist. Before feat-56 4c, `pr` pushes 
 - Real waiting is limited to the existing short polls (`wait_for`, 0.1 s steps, F:393-400), the hold polls (D3), the 3 s kill grace after a timeout (D:293-300), and one `chief_answer_seconds: 1` case (the minimum, L:76). No scenario orders two processes by sleeping.
 
 ### D5. No network, checked rather than assumed
-- `curl` and `wget` on the harness `PATH` are fakes that log and exit 97. `GIT_ALLOW_PROTOCOL=file` (F:3 sets `file:https:ssh`; the harness narrows it to `file`). `GH_TOKEN` and `GITHUB_TOKEN` are unset (F:37). The fake `claude` never execs a real one.
-- `e2e_offline` runs at the end of every world. It fails when `calls.log` or any stderr capture holds `fake gh: unhandled`, when the `curl` log is non-empty, or when any `$FAKE/remotes` URL is not a local path.
-- The notify hook (`$HOME/.claude/hooks/claude-notify.sh`, called by the librarian, miner, security auditor and mechanic) is a logging stub in the world's `HOME`, as each bot suite does today (`tests/team_librarian_test.sh:144`). The harness builds that path from parts (`e2e_hook_path`) so no suite file holds the literal `/claude/hooks`. After #125, a suite holding it is moved into the `test_isolation` shards (research.md, Concurrent PRs).
+- `wget` on the harness `PATH` is a fake that logs and exits 97, and `curl` is the GitHub App token fake (see Changes found). `GIT_ALLOW_PROTOCOL=file` (F:3 sets `file:https:ssh`; the harness narrows it to `file`). `GH_TOKEN` and `GITHUB_TOKEN` are unset (F:37). The fake `claude` never execs a real one.
+- `e2e_offline` runs at the end of every world. It fails when `calls.log` or any stderr capture holds `fake gh: unhandled`, when the `curl` argv log names a URL outside `https://api.github.com/`, when `wget` was called, or when any `$FAKE/remotes` URL is not a local path.
+- The notify hook (`$HOME/.claude/hooks/claude-notify.sh`, called by the librarian, miner, security auditor and mechanic) is a logging stub in the world's `HOME`, as each bot suite does today (`tests/team_librarian_test.sh:144`). The harness builds the guard's path from parts (`e2e_repo_hook`) so no suite file holds the literal `/claude/hooks`. After #125, a suite holding it is moved into the `test_isolation` shards (research.md, Concurrent PRs).
 
 ### D6. One world per scenario, many assertions per world
 A world is `new_env` plus the e2e additions:
@@ -98,7 +98,7 @@ Measured on `main` (research.md R3): an idle tick costs about 0.27 s, a claim ti
   - no `sleep 300` engineer except in the timeout world, where back-dating the pid file ends it on the next tick;
   - one `chief_answer_seconds: 1` case;
   - no unit-matrix rows: a variation already covered by a `team_*` suite is not repeated.
-- Wiring: `tests/run-all.sh` discovers `tests/e2e_*_test.sh` with no edit (its `*_test.sh` glob, `tests/run-all.sh:76-98`), and `ci.yml` needs no change (`tests/ci_discovery_test.sh` forbids naming suites in it). Each e2e suite gets a `SLOWEST_FIRST` line, placed after the `team_*` entries and away from the lines #125 edits. The harness itself is `tests/e2e_fixture.sh`, which does not end in `_test.sh`, so it is never run as a suite. `./tests/run-all.sh --only 'e2e_*'` runs just the e2e suites.
+- Wiring: `tests/run-all.sh` discovers `tests/e2e_*_test.sh` with no edit (its `*_test.sh` glob, `tests/run-all.sh:76-98`), and `ci.yml` needs no change (`tests/ci_discovery_test.sh` forbids naming suites in it). A new suite needs no ordering entry (see Changes found). The harness itself is `tests/e2e_fixture.sh`, which does not end in `_test.sh`, so it is never run as a suite. `./tests/run-all.sh --only 'e2e_*'` runs just the e2e suites.
 - Portability: bash 3.2 and BSD tools (`tests/portability_test.sh` scans every tracked file under `tests/`). No `mapfile`, `declare -A`, `${x,,}`, `date -d`, `timeout` or `grep -P`. Each PR's proof shows the Linux and macOS seconds from CI.
 
 ### D9. Fits after #125, and survives feat-56
