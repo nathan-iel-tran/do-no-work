@@ -39,7 +39,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DRIVE_LOCK_HASH: ${{ hashFiles('drive/package-lock.json') }}
-        run: scripts/ci-push-dedupe.sh --cache-ref "$GITHUB_REF" --cache-key "dnw-drive-Linux-X64-github-hosted-$DRIVE_LOCK_HASH" "$GITHUB_REPOSITORY" "$GITHUB_SHA" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'
+        run: scripts/ci-push-dedupe.sh --cache-ref "$GITHUB_REF" --cache-key "dnw-drive-Linux-X64-github-hosted-$DRIVE_LOCK_HASH" "$GITHUB_REPOSITORY" "$GITHUB_SHA" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)' 'shard (macos-latest 1/2)' 'shard (macos-latest 2/2)'
       - name: Look for a pull request run that already passed this tree
         id: tree
         if: github.event_name == 'merge_group'
@@ -100,6 +100,7 @@ jobs:
         id: plan
         env:
           EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
         run: |
           if [ "$EVENT" = pull_request ]; then
             git rev-parse --verify --quiet 'HEAD^2' > /dev/null || { echo "the checkout is not a merge commit, so there is no base to diff against" >&2; exit 1; }
@@ -107,7 +108,7 @@ jobs:
           else
             changed=""
           fi
-          plan="$(printf '%s\n' "$changed" | scripts/ci-plan.sh "$EVENT")"
+          plan="$(printf '%s\n' "$changed" | scripts/ci-plan.sh "$EVENT" ${BASE_SHA:+"$BASE_SHA"})"
           printf '%s\n' "$plan" >> "$GITHUB_OUTPUT"
 
   shard:

@@ -10,13 +10,17 @@ MACOS_ONE='{"os":"macos-latest","part":1,"parts":1}'
 
 usage() {
   cat <<'USAGE'
-Usage: scripts/ci-plan.sh <pull_request|merge_group|push> < changed-paths
+Usage: scripts/ci-plan.sh <pull_request|push> < changed-paths
+       scripts/ci-plan.sh merge_group <base-sha>
 Prints the shard plan of ci.yml as two lines for $GITHUB_OUTPUT: matrix=<json> and suites=<list>.
 Three Ubuntu parts run beside the two macOS parts and four otherwise. For a pull request the changed
 paths are read from stdin, one per line, from inside a git checkout of the change: no macOS part when every path is prose,
 two macOS parts running everything when a CI file changed or scripts/ci-touched-suites.sh prints
-"full", otherwise one macOS part running the suites it printed. A merge group or a push gets two
-macOS parts running everything and reads no paths. The reason goes to stderr.
+"full", otherwise one macOS part running the suites it printed. A merge group takes the paths from
+git diff <base-sha> HEAD (fetching the base when the checkout lacks it) and plans them the same way, so every
+pull request in the group counts; a missing or malformed base, a failed fetch, a failed or empty diff and a
+failing or empty scripts/ci-touched-suites.sh give the full plan. A push gets two macOS parts running
+everything and reads no paths. The reason goes to stderr.
 USAGE
 }
 
@@ -49,7 +53,7 @@ is_ci_file() {
   return 1
 }
 
-plan_pull_request() {
+plan_paths() {
   local changed p all_prose=1 suites
   changed="$(sed '/^$/d' | sort -u)"
   if [ -z "$changed" ]; then
@@ -84,13 +88,43 @@ plan_pull_request() {
   emit "$MACOS_ONE" "$suites"
 }
 
+plan_full() {
+  note "$1, so macOS runs everything"
+  emit "$MACOS_FULL" full
+}
+
+plan_merge_group() {
+  local base="${1:-}" changed plan
+  if ! [[ "$base" =~ ^[0-9a-f]{40}$ ]]; then
+    plan_full "no usable base sha was given"
+    return 0
+  fi
+  if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+    if ! git fetch --quiet --no-tags --depth=1 origin "$base" 2>/dev/null; then
+      plan_full "the base sha cannot be fetched"
+      return 0
+    fi
+  fi
+  if ! changed="$(git diff --no-renames --name-only "$base" HEAD 2>/dev/null)"; then
+    plan_full "the diff against the base failed"
+    return 0
+  fi
+  if [ -z "$changed" ]; then
+    plan_full "the diff against the base is empty"
+    return 0
+  fi
+  if ! plan="$(printf '%s\n' "$changed" | plan_paths)"; then
+    plan_full "the paths could not be planned"
+    return 0
+  fi
+  printf '%s\n' "$plan"
+}
+
 main() {
   case "${1:-}" in
-    pull_request) plan_pull_request ;;
-    merge_group | push)
-      note "$1 runs the full suite on both macOS parts"
-      emit "$MACOS_FULL" full
-      ;;
+    pull_request) plan_paths ;;
+    merge_group) plan_merge_group "${2:-}" ;;
+    push) plan_full "a push runs the full suite on both macOS parts" ;;
     -h | --help) usage ;;
     *) usage >&2; return 2 ;;
   esac

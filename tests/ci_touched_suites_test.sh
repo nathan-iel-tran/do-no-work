@@ -107,6 +107,15 @@ put "$FX" tests/ci_workflow_test.sh 'echo reads every workflow'
 put "$FX" .github/workflows/other.yml 'name: other'
 put "$FX" install.sh 'echo install'
 put "$FX" .github/workflows/ci.yml 'name: ci'
+put "$FX" claude/skills/tighten/HOOK-INSTALL.md 'wire the hook by hand'
+put "$FX" claude/skills/tighten/scripts/tier.sh 'echo tier'
+put "$FX" claude/skills/tighten/NOTES.md 'notes'
+put "$FX" claude/skills/land/evals/one/graders/01-pinned.md 'the answer pins the head'
+put "$FX" claude/skills/land/evals/one/graders/run.sh 'echo grade'
+put "$FX" claude/skills/land/evals/one/case.yaml 'prompt: x'
+put "$FX" claude/skills/land/evals/one/files/graders/seed.md 'seeded into the case repo'
+put "$FX" claude/skills/land/evals/one/graders/deeper/02-x.md 'nested'
+put "$FX" tests/suite-seconds.Linux.txt 'foo_test.sh 3'
 git -C "$FX" add -A
 
 RC=0
@@ -137,6 +146,16 @@ expect "install.sh is shared code" full install.sh
 expect "install.ps1 is shared code" full install.ps1
 expect "the install manifest is shared code" full scripts/install-manifest.sh
 expect "a file another file sources is shared code" full bin/sourced-helper
+expect "the tighten skill's HOOK-INSTALL.md is read by no suite, so it does not force full" "$SMOKE" claude/skills/tighten/HOOK-INSTALL.md
+expect "a grader .md of the land evals is read by no suite, so it does not force full" "$SMOKE" claude/skills/land/evals/one/graders/01-pinned.md
+expect "both together with a scoped script run that script's suite and the smoke suite" "foo_test.sh,$SMOKE" claude/skills/tighten/HOOK-INSTALL.md claude/skills/land/evals/one/graders/01-pinned.md bin/foo
+expect "another .md file of the tighten skill still forces full" full claude/skills/tighten/NOTES.md
+expect "a script of the tighten skill still forces full" full claude/skills/tighten/scripts/tier.sh
+expect "a .md under graders/ of a case files/ directory, which a suite copies, still forces full" full claude/skills/land/evals/one/files/graders/seed.md
+expect "a .md nested deeper under graders/ still forces full" full claude/skills/land/evals/one/graders/deeper/02-x.md
+expect "a grader that is not a .md file still forces full" full claude/skills/land/evals/one/graders/run.sh
+expect "a land eval file that is not a grader still forces full" full claude/skills/land/evals/one/case.yaml
+expect "tests/suite-seconds.Linux.txt, which run_all_test.sh and run_all_parts_test.sh read, still forces full" full tests/suite-seconds.Linux.txt
 expect "one shared file in a list of touched suites runs everything" full tests/foo_test.sh bin/team-lib.sh docs/guide.md
 
 expect "a suite's own file selects that suite" "foo_test.sh,$SMOKE" tests/foo_test.sh

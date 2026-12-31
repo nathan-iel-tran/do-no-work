@@ -258,7 +258,9 @@ ok "dedupe asks for the Linux cache and no other" test "$(grep -o -e '--cache-ke
 for os in $(job test | sed -n 's/^        os: \[\(.*\)\]$/\1/p' | tr -d ','); do
   ok "dedupe asks for the required check test ($os)" has "'test \\($os\\)'" "$DEDUPE_CALL"
 done
-ok "dedupe asks for exactly the required test checks and no other job" test "$(grep -o "'[^']*'" <<< "$DEDUPE_CALL" | tr '\n' '|')" = "'test (ubuntu-latest)'|'test (macos-latest)'|"
+ok "dedupe asks for exactly the required test checks and the two full macOS shards, which only a full plan creates, and no other job" test "$(grep -o "'[^']*'" <<< "$DEDUPE_CALL" | tr '\n' '|')" = "'test (ubuntu-latest)'|'test (macos-latest)'|'shard (macos-latest 1/2)'|'shard (macos-latest 2/2)'|"
+ok "the full macOS plan the dedupe waits for names its shards the way the call does" test "$(printf '%s\n' "$ROWS" | grep '^macos-latest' | sed 's/^macos-latest \([0-9]*\) \([0-9]*\)$/shard (macos-latest \1\/\2)/' | tr '\n' '|')" = "shard (macos-latest 1/2)|shard (macos-latest 2/2)|"
+ok "the shard job is named shard (os part/parts)" has_fixed 'name: shard (${{ matrix.os }} ${{ matrix.part }}/${{ matrix.parts }})' "$(job shard)"
 ok "the shard job needs dedupe and plan" has '^    needs: \[dedupe, plan\]$' "$(job shard)"
 ok "a push whose dedupe said skip=true skips the tests" test "$(test_runs push '{"skip":"true"}')" = False
 ok "a push whose dedupe said skip=false runs the tests" test "$(test_runs push '{"skip":"false"}')" = True
@@ -414,6 +416,15 @@ ok "Ubuntu leaves JOBS to the core count" test "$(jobs_value ubuntu-latest githu
 ok "hosted macOS runs 4 suites at once (3 cores)" test "$(jobs_value macos-latest github-hosted)" = "4"
 ok "the Mini runs 5 suites at once per part" test "$(jobs_value macos-latest self-hosted)" = "5"
 ok "the macOS parts that run at once together use the Mini's 10 cores once" test "$(( $(jobs_value macos-latest self-hosted) * $(parts_of macos-latest) ))" -le 10
+
+echo "-- a newer push to main cancels the older run, whole run, and nothing else is cancelled across events"
+TOP_CONCURRENCY="$(awk '/^concurrency:$/ { on = 1; next } on && /^[a-z]/ { exit } on' "$WF")"
+ok "the workflow has a top-level concurrency group" test -n "$TOP_CONCURRENCY"
+ok "the group is the ref, so every push to main shares one group and a pull request or merge group has its own" has_fixed 'group: ci-${{ github.ref }}' "$TOP_CONCURRENCY"
+ok "the group names no sha and no run id, so a newer push run lands in the older run's group" lacks 'sha|run_id|run_number' "$TOP_CONCURRENCY"
+ok "a newer run cancels the older one that is running or waiting" has '^  cancel-in-progress: true$' "$TOP_CONCURRENCY"
+ok "no job sets its own concurrency, so the shards of one run never cancel each other and no other job outlives the cancelled run" test "$(grep -c '^    concurrency:' "$WF")" = 0
+ok "nothing in the workflow cancels on a condition that depends on the event" lacks 'cancel-in-progress: \$\{\{' "$(cat "$WF")"
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures check(s) failed"

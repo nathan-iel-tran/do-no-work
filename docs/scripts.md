@@ -1291,15 +1291,15 @@ Tells a push to `main` whether its merge group already passed the tests on the s
 - `scripts/ci-push-dedupe.sh [--cache-ref <ref> --cache-key <key>...] <owner/repo> <sha> <workflow-file> <job-name>...` lists the runs of the workflow with `event=merge_group` and `head_sha=<sha>`, reads the jobs of each, and prints `skip=true` only when one run has every named job at `success`. The run may still be going (an unnamed job such as `windows` does not matter).
 - Anything else prints `skip=false` and a `reason=` line: no merge group run (a direct push, the queue off), a named job red, cancelled, skipped, still running or missing, a run for another SHA or event, or an API or JSON failure. An empty answer, a missing `jq` or a temp directory that cannot be made is a failure too, and a failure also writes a `::warning::`. It exits 0 once it has decided and 2 only for wrong arguments, so a check that cannot be made runs the tests instead of failing the run. A request that hangs ends at the job's 5 minute timeout: `dedupe` fails and the tests still run.
 - `--cache-ref` with `--cache-key` also gives `skip=false` unless the Actions cache list of that ref holds an entry named exactly each key (a missing entry, or an unreadable answer, runs the tests). `ci.yml` passes `refs/heads/main` and the Linux drive runtime cache key a push run saves, because only a run on `main` saves a cache every branch can restore: a push run that was cancelled or failed before saving it, or an evicted entry, leaves the key missing and the next push run tests and saves it. `tests/ci_workflow_test.sh` fails when those keys or the hashed file drift from the `shard` job's cache key.
-- Both lines go to stdout and to `$GITHUB_OUTPUT` when that is set. `ci.yml` passes `test (ubuntu-latest)` and `test (macos-latest)`, the required checks.
-- Try it: `scripts/ci-push-dedupe.sh owner/repo "$(git rev-parse origin/main)" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)'` (needs `gh` and `jq`).
+- Both lines go to stdout and to `$GITHUB_OUTPUT` when that is set. `ci.yml` passes `test (ubuntu-latest)` and `test (macos-latest)`, the required checks, and `shard (macos-latest 1/2)` and `shard (macos-latest 2/2)`, which only the full macOS plan creates: a merge group that ran only the affected suites (`shard (macos-latest 1/1)`, or no macOS shard) never lets the push skip its full run.
+- Try it: `scripts/ci-push-dedupe.sh owner/repo "$(git rev-parse origin/main)" ci.yml 'test (ubuntu-latest)' 'test (macos-latest)' 'shard (macos-latest 1/2)' 'shard (macos-latest 2/2)'` (needs `gh` and `jq`).
 - Test: `tests/ci_push_dedupe_test.sh` (a fake `gh`); `tests/ci_workflow_test.sh` evaluates the `dedupe` and `test` `if` expressions for each event.
 
 </details>
 
 ### `ci-plan.sh`
 
-Decides the shard matrix of `ci.yml`, so a pull request holds only the Mac Mini runners it needs.
+Decides the shard matrix of `ci.yml`, so a pull request or merge group holds only the Mac Mini runners it needs.
 
 | When it runs | CI, in the `plan` job of `ci.yml`, on every event |
 |---|---|
@@ -1309,10 +1309,11 @@ Decides the shard matrix of `ci.yml`, so a pull request holds only the Mac Mini 
 <details>
 <summary>Details and examples</summary>
 
-- `scripts/ci-plan.sh <pull_request|merge_group|push> < changed-paths` prints `matrix=<json>` and `suites=<list>`, the two lines the `plan` job appends to `$GITHUB_OUTPUT`. The matrix has three Ubuntu parts beside the two macOS parts (a merge group, a push, or a pull request that goes full) and four Ubuntu parts when macOS gets one part or none. The reason goes to stderr (`plan: ...`).
+- `scripts/ci-plan.sh <pull_request|push> < changed-paths` and `scripts/ci-plan.sh merge_group <base-sha>` print `matrix=<json>` and `suites=<list>`, the two lines the `plan` job appends to `$GITHUB_OUTPUT`. The matrix has three Ubuntu parts beside the two macOS parts (a push, or a pull request or merge group that goes full) and four Ubuntu parts when macOS gets one part or none. The reason goes to stderr (`plan: ...`).
 - **Pull request**, from the changed paths of the merge commit against its first parent: no macOS entry when every path is prose (`docs/`, `changelog.d/`, `openspec/changes/`, a top-level `*.md`, `LICENSE`); macOS parts 1/2 and 2/2 running everything (`suites=full`) when a path is under `.github/`, is `scripts/ci-*.sh`, `tests/suite-seconds*.txt`, or any `tests/` file that is not a top-level `tests/<name>_test.sh` (the runner, helpers, fixtures), or when [`ci-touched-suites.sh`](#ci-touched-suitessh) prints `full`; otherwise one macOS part `1/1` running the suites it printed.
-- **Merge group and push**: macOS parts 1/2 and 2/2, everything.
-- A `ci-touched-suites.sh` that fails or prints nothing fails the script, so the `plan` job fails, `shard` is skipped and both required checks fail; nothing falls back to another plan. Any other event exits 2.
+- **Merge group**: the paths come from `git diff --no-renames --name-only <base-sha> HEAD` (the base is `github.event.merge_group.base_sha`; a checkout without it fetches it at depth 1), so every pull request in the group counts, and the same rules as a pull request apply. A missing or malformed base, a failed fetch, a failed or empty diff, and a failing or empty `ci-touched-suites.sh` give macOS parts 1/2 and 2/2, everything: doubt means full, and the plan does not fail.
+- **Push**: macOS parts 1/2 and 2/2, everything, whatever changed.
+- For a pull request, a `ci-touched-suites.sh` that fails or prints nothing fails the script, so the `plan` job fails, `shard` is skipped and both required checks fail; nothing falls back to another plan. Any other event exits 2.
 - Try it: `git diff --no-renames --name-only origin/main...HEAD | scripts/ci-plan.sh pull_request` shows the matrix your branch would get.
 - Test: `tests/ci_plan_test.sh` (each rule against a stubbed `ci-touched-suites.sh`, the real one for three paths, the `plan` job's wiring, and its step against a real merge commit).
 
@@ -1330,7 +1331,7 @@ Records the tree a pull request run tested with the full suite, and lets a merge
 <details>
 <summary>Details and examples</summary>
 
-- `scripts/ci-tree-dedupe.sh record` prints `record=true` and `tree=<sha>` only when `HEAD` is a merge commit and `ci-touched-suites.sh` prints `full` for the `HEAD^1..HEAD` diff, because a scoped macOS pass must not let the merge group skip its full macOS run. `ci.yml` then uploads the artifact `tested-tree-<sha>` (7 days) from the ubuntu `test` entry of an own-repository pull request, after `static` and every shard passed.
+- `scripts/ci-tree-dedupe.sh record` prints `record=true` and `tree=<sha>` only when `HEAD` is a merge commit and `ci-touched-suites.sh` prints `full` for the `HEAD^1..HEAD` diff, because a scoped macOS pass must not let the merge group skip its macOS run on the strength of a pull request run that was scoped. `ci.yml` then uploads the artifact `tested-tree-<sha>` (7 days) from the ubuntu `test` entry of an own-repository pull request, after `static` and every shard passed.
 - `scripts/ci-tree-dedupe.sh lookup <owner/repo> <tree> <workflow-file> <pr-number> <job-name>...` prints `skip=true` only when an unexpired artifact `tested-tree-<tree>` belongs to a `pull_request` run of the workflow for pull request `<pr-number>` (the one in the merge group, read from its head ref, so a branch cannot vouch for another pull request's tree) whose head repository is `<owner/repo>` (a fork run runs fork-controlled workflow code and never counts) and whose `head_sha` equals the current head sha of the pull request, read from `repos/<owner/repo>/pulls/<pr-number>` (a run of an earlier commit never counts, so a commit that was replaced cannot vouch for the tree), and whose latest attempt has every named job at `success`. A miss, a red or running job or a failed request prints `skip=false` with a `reason=` line; a failed or unreadable request also writes a `::warning::`. Exit 2 for wrong arguments.
 - A merge group that matches still reports `test (ubuntu-latest)` and `test (macos-latest)` as success, because `test` runs when `dedupe` said `skip=true` on a `merge_group` and passes when `static` and the shards were skipped. The later push to `main` still finds those two green jobs in the merge group run.
 - Try it: `scripts/ci-tree-dedupe.sh lookup owner/repo "$(git rev-parse 'origin/main^{tree}')" ci.yml 123 'test (ubuntu-latest)' 'test (macos-latest)'` (needs `gh` and `jq`).
@@ -1340,23 +1341,23 @@ Records the tree a pull request run tested with the full suite, and lets a merge
 
 ### `ci-touched-suites.sh`
 
-Picks which test suites the macOS leg of a pull request runs, from the files the pull request changes.
+Picks which test suites the macOS leg of a pull request or merge group runs, from the files it changes.
 
-| When it runs | CI, called by [`ci-plan.sh`](#ci-plansh) in the `plan` job of `ci.yml`, on a pull request that is not prose-only and touches no CI file |
+| When it runs | CI, called by [`ci-plan.sh`](#ci-plansh) in the `plan` job of `ci.yml`, on a pull request or merge group that is not prose-only and touches no CI file |
 |---|---|
-| **Disable** | Make `ci-plan.sh` print `full` for a pull request (or drop the `plan` job's `SUITES` output); the `Tests` step then runs everything |
+| **Disable** | Make `ci-plan.sh` print `full` for a pull request and a merge group (or drop the `plan` job's `SUITES` output); the `Tests` step then runs everything |
 | **Source** | [`scripts/ci-touched-suites.sh`](../scripts/ci-touched-suites.sh) |
 
 <details>
 <summary>Details and examples</summary>
 
 - `git diff --no-renames --name-only <base> <head> | scripts/ci-touched-suites.sh`, from the root of a checkout, prints one line for `tests/run-all.sh --only`: `full`, or a comma-separated list of suite files such as `ci_workflow_test.sh,portability_test.sh`. The reason goes to stderr (`scope: ...`): a line for each path it classifies (the suites it selects, or that no suite names a prose path) and a last line with the answer; when a path makes the answer `full`, the last line says why and the paths after it (it reads them sorted) get no line, so a run's log says why. A `git grep` that errors fails the script with no answer; it never reads as "no suite names it".
-- **Everything runs** (`full`) when the list is empty or a path has a character outside letters, digits and `_ . / @ + -`; when a path is shared code (a file under `tests/` that is not a top-level `tests/<name>_test.sh`: helpers, fixtures, the runner; `.github/workflows/ci.yml`; `install.sh`, `install.ps1`, `scripts/install-manifest.sh`; a Python module in `claude/hooks/`, which the hooks load by module name; anything under the `wanderlog`, `backlog` and `tighten` skills, which `run-all.sh` runs their own unit tests for; a non-prose path with `lib` in it, such as `bin/team-lib.sh`; any file that another file sources); and when a code file is named by no suite and by no script a suite names, because then nothing says what exercises it.
+- **Everything runs** (`full`) when the list is empty or a path has a character outside letters, digits and `_ . / @ + -`; when a path is shared code (a file under `tests/` that is not a top-level `tests/<name>_test.sh`: helpers, fixtures, the runner; `.github/workflows/ci.yml`; `install.sh`, `install.ps1`, `scripts/install-manifest.sh`; a Python module in `claude/hooks/`, which the hooks load by module name; anything under the `wanderlog`, `backlog` and `tighten` skills, which `run-all.sh` runs their own unit tests for, except `claude/skills/tighten/HOOK-INSTALL.md` and a `.md` file under `claude/skills/land/evals/*/graders/`, which no suite reads and which are treated like a prose path; a non-prose path with `lib` in it, such as `bin/team-lib.sh`; any file that another file sources); and when a code file is named by no suite and by no script a suite names, because then nothing says what exercises it.
 - **Otherwise** it takes `tests/<name>_test.sh` as itself; for a prose path (`docs/`, a top-level `*.md` or `LICENSE`, `changelog.d/`, `openspec/changes/`) the suites that name that path; for any other file the suites that name its file name or glob its directory (`bin/*`), and the same for each script that names it, one script away, so a Python helper that a script runs selects the suites of that script. A file under `tests/` other than `*_test.sh` and `run-all.sh` (any type, including `tests/fixtures`) that names the file counts like a suite: the suites that name that helper's file name are selected, and so on through helpers that name helpers. A workflow other than `ci.yml` also selects `ci_workflow_test.sh`, which reads every workflow.
 - A suite that `tests/isolation-suites.sh` lists is replaced by the `test_isolation` shard that runs it, so it runs under the empty `HOME` as in a full run. `portability_test.sh`, the bash 3.2 and BSD scan of every script, is always in the list: a docs-only change runs it and nothing else, and the list is never empty.
 - The list holds only files that exist in `tests/`, sorted. A path is never echoed unless it passed the character check, so a file name cannot write a workflow command into the log.
 - Try it: `git diff --no-renames --name-only origin/main...HEAD | scripts/ci-touched-suites.sh` shows what the macOS leg of your branch would run.
-- Test: `tests/ci_touched_suites_test.sh` (throwaway repositories for each rule, and the real tree for the shared files, the skills and the isolation shards); `tests/ci_plan_test.sh` for the `plan` step run against a real merge commit (and a plain commit and a failing script), and `tests/ci_workflow_test.sh` for how `Tests` takes the list.
+- Test: `tests/ci_touched_suites_test.sh` (throwaway repositories for each rule, and the real tree for the shared files, the skills and the isolation shards); `tests/ci_plan_test.sh` for the merge group plan (real fixture repositories: one and several pull requests, renames, deletions, an empty or failed diff, a missing base) and the `plan` step run against a real merge commit (and a plain commit and a failing script), and `tests/ci_workflow_test.sh` for how `Tests` takes the list.
 
 </details>
 

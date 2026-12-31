@@ -12,7 +12,7 @@ WORK=""
 usage() {
   cat <<'USAGE'
 Usage: scripts/ci-touched-suites.sh < changed-paths
-Reads the changed file paths of a pull request, one per line, on stdin, from inside a git checkout of the
+Reads the changed file paths of a pull request or merge group, one per line, on stdin, from inside a git checkout of the
 change, and prints one line for tests/run-all.sh --only: the comma-separated suites the change touches, or
 "full" when it touches shared code or a file no suite is known to exercise. The reason goes to stderr.
 USAGE
@@ -84,6 +84,18 @@ is_prose() {
   return 1
 }
 
+is_unread_doc() {
+  local rel
+  case "$1" in
+    claude/skills/tighten/HOOK-INSTALL.md) return 0 ;;
+    claude/skills/land/evals/*/graders/*.md)
+      rel="${1#claude/skills/land/evals/}"
+      [ "$rel" = "${rel%%/*}/graders/${rel##*/}" ] && return 0
+      ;;
+  esac
+  return 1
+}
+
 is_shared_path() {
   case "$1" in
     .github/workflows/ci.yml | install.sh | install.ps1 | scripts/install-manifest.sh | bin/team-authority.sh) return 0 ;;
@@ -151,7 +163,7 @@ classify() {
       return 0
       ;;
   esac
-  if is_prose "$p"; then touched_by_prose "$p"; return 0; fi
+  if is_prose "$p" || is_unread_doc "$p"; then touched_by_prose "$p"; return 0; fi
   if is_shared_path "$p"; then full "$p is shared code"; fi
   if is_sourced "$p"; then full "$p is sourced by other files"; fi
   touched_by_code "$p"
