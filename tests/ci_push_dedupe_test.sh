@@ -372,6 +372,29 @@ jobs_put 101 "$UBU=success" "$MAC=success" "$FULL1=skipped" "$FULL2=skipped"
 run_wf
 check "a group the tree dedupe skipped (shards skipped): skip=false, the push runs the full set" '[ "$(skip)" = false ] && decided'
 
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=cancelled" "$FULL1=cancelled" "$FULL2=cancelled"
+run_wf
+check "a merge group run whose macOS shards were cancelled: skip=false" '[ "$(skip)" = false ] && decided'
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success" "$FULL1=success" "$FULL2=cancelled"
+run_wf
+check "a merge group run with one cancelled full shard: skip=false" '[ "$(skip)" = false ] && decided'
+reset
+runs_put "100 push $SHA completed" "101 push $SHA completed"
+jobs_put 100 "$UBU=success" "$MAC=success" "$FULL1=success" "$FULL2=success"
+jobs_put 101 "$UBU=success" "$MAC=cancelled" "$FULL1=cancelled" "$FULL2=cancelled"
+run_wf
+check "an earlier push run on the same sha, green or cancelled, is never a merge group pass: skip=false" '[ "$(skip)" = false ] && decided'
+reset
+runs_put "101 merge_group $SHA completed" "102 merge_group $OTHER completed"
+jobs_put 101 "$UBU=success" "$MAC=cancelled" "$FULL1=cancelled" "$FULL2=cancelled"
+jobs_put 102 "$UBU=success" "$MAC=success" "$FULL1=success" "$FULL2=success"
+run_wf
+check "a green full run on another sha never vouches for this one: skip=false" '[ "$(skip)" = false ] && decided'
+
 echo "-- arguments"
 reset
 rc=0; "$DD" > "$TMP/out" 2> "$TMP/err" || rc=$?

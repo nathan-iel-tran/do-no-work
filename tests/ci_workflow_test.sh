@@ -417,6 +417,15 @@ ok "hosted macOS runs 4 suites at once (3 cores)" test "$(jobs_value macos-lates
 ok "the Mini runs 5 suites at once per part" test "$(jobs_value macos-latest self-hosted)" = "5"
 ok "the macOS parts that run at once together use the Mini's 10 cores once" test "$(( $(jobs_value macos-latest self-hosted) * $(parts_of macos-latest) ))" -le 10
 
+echo "-- a newer push to main cancels the older run, whole run, and nothing else is cancelled across events"
+TOP_CONCURRENCY="$(awk '/^concurrency:$/ { on = 1; next } on && /^[a-z]/ { exit } on' "$WF")"
+ok "the workflow has a top-level concurrency group" test -n "$TOP_CONCURRENCY"
+ok "the group is the ref, so every push to main shares one group and a pull request or merge group has its own" has_fixed 'group: ci-${{ github.ref }}' "$TOP_CONCURRENCY"
+ok "the group names no sha and no run id, so a newer push run lands in the older run's group" lacks 'sha|run_id|run_number' "$TOP_CONCURRENCY"
+ok "a newer run cancels the older one that is running or waiting" has '^  cancel-in-progress: true$' "$TOP_CONCURRENCY"
+ok "no job sets its own concurrency, so the shards of one run never cancel each other and no other job outlives the cancelled run" test "$(grep -c '^    concurrency:' "$WF")" = 0
+ok "nothing in the workflow cancels on a condition that depends on the event" lacks 'cancel-in-progress: \$\{\{' "$(cat "$WF")"
+
 if [ "$failures" -ne 0 ]; then
   echo "$failures check(s) failed"
   exit 1

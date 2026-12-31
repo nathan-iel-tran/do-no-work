@@ -30,6 +30,17 @@ For a `merge_group`, `scripts/ci-plan.sh` SHALL plan the macOS shards from the p
 - **WHEN** the merge group run has both `/2` shards and both required checks green
 - **THEN** the dedupe prints `skip=true`
 
+### Requirement: A newer push to main replaces an older unfinished run
+`.github/workflows/ci.yml` SHALL keep the workflow-level concurrency group `ci-${{ github.ref }}` with `cancel-in-progress: true` and SHALL set no job-level `concurrency`, so a push to `main` cancels an older push run of the same ref that has not finished (all its jobs, as before), the newest push run always runs to the end, and the shards of one run never cancel each other. A pull request or merge group run SHALL NOT be cancelled by a push run, because their refs differ. `ci-push-dedupe.sh` SHALL count only `merge_group` runs on the pushed sha with every named job at `success`, so a cancelled run of any event never counts as a pass and never makes the newest push skip.
+
+#### Scenario: Burst of merges
+- **WHEN** a second push to `main` arrives while the first push run is still running
+- **THEN** the first run is cancelled and the second runs the full macOS set to the end unless a third replaces it
+
+#### Scenario: Cancelled run on the pushed sha
+- **WHEN** the only runs on the pushed sha are a cancelled merge group run and a green push run
+- **THEN** the dedupe prints `skip=false`
+
 ### Requirement: Docs-only skill files do not force the full macOS plan
 `scripts/ci-touched-suites.sh` SHALL NOT print `full` because of `claude/skills/tighten/HOOK-INSTALL.md` or a `.md` file under `claude/skills/land/evals/*/graders/`; it SHALL treat them like prose a suite names or no suite names. This replaces, for the pending change `fix-65-macos-touched-suites`, its rule that anything under `claude/skills/tighten` prints `full`, for those two files only. Other files under those skills, and `tests/suite-seconds.Linux.txt` (read by `run_all_test.sh` and `run_all_parts_test.sh`), keep their existing treatment.
 
