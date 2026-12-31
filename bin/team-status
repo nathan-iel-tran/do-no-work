@@ -10,7 +10,7 @@
 #   verify skill, from read-only gh lookups; not with --json
 #   one line per run: status  owner/repo#n  [role=name] runs=N [questions=M]  age  pr-or-reason
 #   a question run shows its question; questions=M appears once a run has asked
-#   order: running, question, answered, handoff, blocked, failed, other, then the last 10 pr
+#   order: running, question, answered, waiting, handoff, blocked, failed, other, then the last 10 pr
 #   runs (all with --all), newest first within each group; a run whose chief_log has entries
 #   shows answered=N escalated=M; then a questions line (open and asked) when any run asked,
 #   a chief line (answered and escalated in the last 7 days) when any run has chief_log
@@ -165,7 +165,7 @@ collect_records() {
 
 # shellcheck disable=SC2016 # jq program: the dollar variables belong to jq
 SELECT_PROGRAM='
-def rank: {"running":0,"question":1,"answered":2,"handoff":3,"blocked":4,"failed":5,"pr":7}[(.status // "") | tostring] // 6;
+def rank: {"running":0,"question":1,"answered":2,"waiting":2.5,"handoff":3,"blocked":4,"failed":5,"pr":7}[(.status // "") | tostring] // 6;
 def stamp: ((.ended // .started // "") | try fromdateiso8601 catch 0);
 sort_by([rank, -stamp, ._key]) as $all
 | ($all | map(select(rank != 7))) + ($all | map(select(rank == 7)) | if $showall then . else .[0:10] end)
@@ -196,7 +196,8 @@ def role_tag: if (.role // "eng") == "eng" then "" else "role=\(.role | tostring
 def gate: (.checks // null) | if type == "object" and ((.status // "") | type) == "string" and .status != "" then .status | clean else "" end;
 def counts: role_tag + "runs=\(.runs // 0)" + (if asked > 0 then " questions=\(asked)" else "" end) + (if denied > 0 then " denied=\(denied)" else "" end) + (if gate != "" then " checks=\(gate)" else "" end) + chief_counts;
 def detail:
-  (if .status == "failed" or .status == "blocked" then [.reason, .pr]
+  (if .status == "waiting" then ["waiting until \(.resume_after // "?")" + (if .limit_waits != null then " (wait \(.limit_waits)" + (if .limit_wait_max != null then " of \(.limit_wait_max)" else "" end) + ")" else "" end)]
+    elif .status == "failed" or .status == "blocked" then [.reason, .pr]
     elif .status == "question" or .status == "answered" then [.question, .reason]
     else [.pr, .reason] end
     | map(select(. != null and . != "") | clean) | join(" ")) as $main

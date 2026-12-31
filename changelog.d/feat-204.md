@@ -1,0 +1,1 @@
+An engineer run that ends on a usage limit now waits for the reset the CLI reports (or an hour when it reports none) and resumes in its kept worktree by itself, up to 6 times per issue run, and `team-status` shows when it resumes.
