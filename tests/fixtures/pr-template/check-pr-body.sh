@@ -1,15 +1,10 @@
 #!/bin/bash
-# Fail if a PR body is missing a required template section or leaves it empty.
-# Usage: check-pr-body.sh <body-file>   (or body on stdin)
-# HTML comments (the template's hints) and the template's empty skeleton lines
-# (<details>/<summary> tags, bare code fences, bare **Label:**) don't count as content.
 set -euo pipefail
 
 REQUIRED=("What" "Why" "Proof" "Risk + rollback")
 
 body=$(cat "${1:-/dev/stdin}")
 
-# Strip HTML comments, including multi-line ones.
 stripped=$(printf '%s\n' "$body" | awk '
   {
     line = $0
@@ -31,7 +26,6 @@ stripped=$(printf '%s\n' "$body" | awk '
     print out
   }')
 
-# Print the non-blank content under "## <heading>" up to the next "## ".
 section_content() {
   printf '%s\n' "$stripped" | awk -v want="$1" '
     /^##[[:space:]]/ {
