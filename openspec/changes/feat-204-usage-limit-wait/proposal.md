@@ -21,4 +21,4 @@ feat-204: an engineer run that stops on a usage limit is recorded `failed` and h
 
 - Touches no guard hook and no deny rule.
 - Specs: `software-team` (new requirement; it replaces the "non-zero exit becomes `failed`" clause of Run outcome for this one case, and adds `waiting` to the zero-token status listing).
-- Code: `bin/team-dispatch`, `bin/team-status`, `tests/team_dispatch_usage_wait_test.sh`, `tests/team_status_waiting_test.sh`, `docs/team.md`, `changelog.d/feat-204.md`.
+- Code: `bin/team-dispatch`, `bin/team-status`, `tests/team_dispatch_usage_wait_test.sh`, `tests/team_status_waiting_test.sh`, `tests/team_dispatch_fixture.sh` (a `rawout` fake engineer), `tests/fixtures/team-usage-limit.json`, `docs/team.md`, `docs/scripts.md`, `changelog.d/feat-204.md`.

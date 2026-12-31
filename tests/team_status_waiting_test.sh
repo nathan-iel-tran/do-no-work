@@ -46,7 +46,9 @@ check "--json carries resume_after" eq "$(jq -r '.[] | select(.issue == 2) | .re
 check "--json carries limit_waits" eq "$(jq -r '.[] | select(.issue == 2) | .limit_waits' <<<"$JSON")" 2
 
 rec o__r__5 "$(jq -nc --arg s "$(ago 3000)" '{repo:"o/r",issue:5,status:"waiting",runs:1,started:$s,ended:$s,pr:"",reason:"",worktree:"/w/5"}')"
-check "a waiting record with no times still lists" has "$(bash "$STATUS" | grep -F 'o/r#5')" 'waiting'
+line="$(bash "$STATUS" | grep -F 'o/r#5')"
+check "a waiting record with no times says so" has "$line" 'waiting until ?'
+check "a waiting record with no count has no wait part" eq "$(case "$line" in *'(wait'*) echo yes ;; *) echo no ;; esac)" no
 
 echo
 echo "$pass ok, $fail FAIL"

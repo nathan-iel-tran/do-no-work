@@ -3,13 +3,13 @@
 ### Requirement: Wait out a usage limit
 When an engineer process has exited without a result file and the last JSON object of its run's log segment is the CLI's own result (`type` `result`) with `is_error` true, `api_error` `usage_limit_reached` and `api_error_status` 429, the next tick SHALL record the run `waiting` instead of `failed`, whatever the exit code. Nothing else SHALL trigger it: not text the engineer wrote, not issue or comment text, not an earlier line of the log, and not a result file. A `waiting` run SHALL keep `claimed:eng`, SHALL get no `needs-human` label and no comment, and SHALL leave its worktree untouched. The record SHALL carry `resume_after` (UTC, ISO 8601) and `limit_waits`, the number of waits so far for this issue; a run started from `ready` SHALL reset `limit_waits` to 0.
 
-The reset time SHALL come only from the `result` field of that object, in the form `resets <h>[:<mm>]am|pm (<Zone>)` with `<Zone>` a name known to the host's zone database, read as the first such local clock time after the modification time of the run's exit file. It SHALL be unusable when the text does not have that form, the zone is unknown, the hour or minute is out of range, the exit file cannot be read, or the time falls more than 6 hours after the exit (a clock time already past rolls to the next day and so counts as too far). With a usable reset time, `resume_after` SHALL be that time plus 60 seconds. Otherwise `resume_after` SHALL be 60 minutes after the exit (after now when the exit file cannot be read).
+The reset time SHALL come only from the `result` field of that object, in the form `resets <h>[:<mm>]am|pm (<Zone>)` with `<Zone>` a name known to the host's zone database, read as the first such local clock time after the modification time of the run's exit file. It SHALL be unusable when the text does not have that form, the zone is unknown, the hour or minute is out of range, or the time falls more than 6 hours after the exit (a clock time already past rolls to the next day and so counts as too far). With a usable reset time, `resume_after` SHALL be that time plus 60 seconds. Otherwise `resume_after` SHALL be 60 minutes after the exit. When the exit file's modification time cannot be read, the run SHALL be handled as before (`failed`, no wait).
 
-A tick SHALL resume a `waiting` record in its kept worktree, in the `keep` resume mode, once `resume_after` is not in the future, under the same checks as any resume (the issue open with `claimed:eng` and no `needs-human`, the repo allowed, the issue text unchanged since approval), and never earlier. A host that was off past the reset time SHALL resume on its first tick. The tick lock and the `running` record written when a run starts SHALL ensure two ticks never start the same run. In a dry run the tick SHALL print what it would resume.
+A tick SHALL resume a `waiting` record in its kept worktree, in the `keep` resume mode, once `resume_after` is not in the future, under the same checks as any resume (the issue open with `claimed:eng` and no `needs-human`, the repo allowed, the issue text unchanged since approval), and never earlier. A host that was off past the reset time SHALL resume on its first tick. A `waiting` record whose `resume_after` is missing or unreadable (never written by this requirement) SHALL count as due. The resume SHALL give the engineer what the limited run had: the `keep` prompt, plus a pointer to `HANDOFF.md` and the answer file (re-fenced) when the run directory holds them. Relabelling a `waiting` issue `ready` SHALL keep its worktree, as for a `failed` run. The tick lock and the `running` record written when a run starts SHALL ensure two ticks never start the same run. In a dry run the tick SHALL print what it would resume.
 
 At most 6 waits SHALL be allowed per issue run. When the run that ended on the limit would be the 7th wait, the run SHALL be recorded `failed` with a reason naming the limit and handed to `needs-human` as any failed run is. A wait SHALL NOT be counted as a failed attempt.
 
-This requirement SHALL replace the "non-zero exit becomes `failed`" clause of the Run outcome requirement for the usage limit case only. `bin/team-status` SHALL list a `waiting` run after any `running`, `question` and `answered` run and before `handoff`, with `waiting until <resume_after>` and `wait <limit_waits> of 6` in place of the reason.
+This requirement SHALL replace the "non-zero exit becomes `failed`" clause of the Run outcome requirement for the usage limit case only, and SHALL replace the ordering sentence of the Zero-token status requirement with: running, `question`, `answered`, `waiting`, handoff, blocked and failed. `bin/team-status` SHALL list a `waiting` run after any `running`, `question` and `answered` run and before `handoff`, with `waiting until <resume_after>` and `wait <limit_waits> of 6` in place of the reason.
 
 #### Scenario: Usage limit with a reset time
 - **WHEN** the engineer exits 1 with no result file and the CLI result says the limit resets at a clock time 7 minutes after the exit, in a zone the host knows
@@ -37,7 +37,15 @@ This requirement SHALL replace the "non-zero exit becomes `failed`" clause of th
 
 #### Scenario: Two ticks at once
 - **WHEN** two ticks run at the same moment over a record that is due
-- **THEN** exactly one engineer starts and the other tick exits 3
+- **THEN** exactly one engineer starts, and the other tick starts nothing (it exits 3 when it met the lock)
+
+#### Scenario: Limit during an answered resume
+- **WHEN** a run resumed with an answer ends on the usage limit and the wait is over
+- **THEN** the resume prompt points at `HANDOFF.md` and at an answer file carrying the same answer under the new fence, and the question count is unchanged
+
+#### Scenario: Relabelled while waiting
+- **WHEN** a person puts `ready` on a `waiting` issue
+- **THEN** the next run starts in the kept worktree with its files
 
 #### Scenario: Wait bound
 - **WHEN** a run that already waited 6 times ends on a usage limit

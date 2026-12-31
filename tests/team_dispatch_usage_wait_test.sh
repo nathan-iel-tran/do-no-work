@@ -227,6 +227,93 @@ tick
 check "ready again: engineer started" wait_for nclaude_is eng 2
 check "ready again: the count starts over" eq "$(rec o__app__1 '.limit_waits // "none"')" none
 
+echo "-- relabelling a waiting issue ready keeps the work"
+limited "resets 3pm (UTC)" 2026-12-30T13:00:00Z
+release_slot
+unset FAKE_CLAUDE_MODE FAKE_STDOUT FAKE_CLAUDE_EXIT
+set_labels o/app 1 ready
+add_events o/app 1 alice
+tick
+check "relabelled: engineer started" wait_for nclaude_is eng 2
+check "relabelled: the work is still there" test -f "$(wt1)/work.txt"
+check "relabelled: the worktree was not removed" test ! -s "$FAKE/swr.calls"
+check "relabelled: the prompt says the worktree is kept" has "$(cat "$FAKE"/claude/calls/eng.*.prompt)" 'left its commits'
+
+echo "-- a limit during an answered resume keeps the answer for the next resume"
+new_env
+export FAKE_CLAUDE_MODE=question FAKE_QUESTION='Keep the order?'
+trusted_issue o/app 1 ready
+asked
+add_comment o/app 1 alice 'Keep it.'
+answered
+FAKE_STDOUT="$(limit_json "resets 3pm (UTC)")"
+export FAKE_CLAUDE_MODE=rawout FAKE_CLAUDE_EXIT=1 FAKE_STDOUT
+tick
+wait_run o__app__1
+set_mtime "$(iso_epoch 2026-12-30T13:00:00Z)" "$TEAM_STATE_DIR/runs/o__app__1.exit"
+live_run o/app 9
+tick
+check "answered then limited: waiting" eq "$(rec o__app__1 .status)" waiting
+release_slot
+due ""
+unset FAKE_CLAUDE_MODE FAKE_STDOUT FAKE_CLAUDE_EXIT
+tick
+check "answered then limited: the engineer started again" wait_for nclaude_is eng 3
+resumed="$(grep -lF 'Then read' "$FAKE"/claude/calls/eng.*.prompt | head -1)"
+afence="$(sed -n 's/.*between the line <<<\(TEAMDATA-[0-9a-f]*\) and.*/\1/p' "$resumed" | head -1)"
+check "answered then limited: the prompt names HANDOFF.md and answer.md" has "$(cat "$resumed")" "Read $(io1)/HANDOFF.md first"
+check "answered then limited: answer.md carries the answer" grep -qF 'Keep it.' "$(io1)/answer.md"
+check "answered then limited: answer.md opens with the new prompt's fence" eq "$(head -1 "$(io1)/answer.md")" "<<<$afence"
+check "answered then limited: the question count is unchanged" eq "$(rec o__app__1 .questions)" 1
+
+echo "-- branches that fall back to today's behaviour or the safe wait"
+start_limited "$(limit_json "resets 3pm (UTC)")"
+set_mtime "$(iso_epoch 2026-12-30T13:00:00Z)" "$TEAM_STATE_DIR/runs/o__app__1.exit"
+rm -f "$TEAM_STATE_DIR/runs/o__app__1.log"
+tick
+check "no run log: failed as before" eq "$(rec o__app__1 .status)" failed
+check "no run log: reason is the exit code" eq "$(rec o__app__1 .reason)" "claude exit 1"
+
+REAL_PERL="$(command -v perl)"
+fake_perl() {
+  printf '#!/bin/bash\ncase "$*" in *%s*) %s ;; esac\nexec "%s" "$@"\n' "$1" "$2" "$REAL_PERL" >"$FAKEBIN/perl"
+  chmod +x "$FAKEBIN/perl"
+}
+start_limited "$(limit_json "resets 3pm (UTC)")"
+set_mtime "$(iso_epoch 2026-12-30T13:00:00Z)" "$TEAM_STATE_DIR/runs/o__app__1.exit"
+fake_perl tzset 'echo oops; exit 0'
+live_run o/app 9
+tick
+rm -f "$FAKEBIN/perl"
+check "a reset time that is not a number: safe wait" eq "$(rec o__app__1 .resume_after)" 2026-12-30T14:00:00Z
+
+start_limited "$(limit_json "resets 3pm (UTC)")"
+set_mtime "$(iso_epoch 2026-12-30T13:00:00Z)" "$TEAM_STATE_DIR/runs/o__app__1.exit"
+fake_perl stat 'exit 1'
+tick
+rm -f "$FAKEBIN/perl"
+check "an exit time that cannot be read: failed as before" eq "$(rec o__app__1 .status)" failed
+check "an exit time that cannot be read: reason is the exit code" eq "$(rec o__app__1 .reason)" "claude exit 1"
+
+if [ "$(id -u)" -ne 0 ]; then
+  start_limited "$(limit_json "resets 3pm (UTC)")"
+  set_mtime "$(iso_epoch 2026-12-30T13:00:00Z)" "$TEAM_STATE_DIR/runs/o__app__1.exit"
+  chmod 555 "$TEAM_STATE_DIR/runs"
+  tick
+  chmod 755 "$TEAM_STATE_DIR/runs"
+  check "a record that cannot be written: the wait is not recorded" eq "$(rec o__app__1 .status)" running
+  check "a record that cannot be written: the error is logged" has "$ERR" 'cannot record the usage limit wait'
+fi
+
+echo "-- a waiting record with no readable resume time is due at once"
+limited "resets 3pm (UTC)" 2026-12-30T13:00:00Z
+release_slot
+unset FAKE_CLAUDE_MODE FAKE_STDOUT FAKE_CLAUDE_EXIT
+jq -c 'del(.resume_after)' "$TEAM_STATE_DIR/runs/o__app__1.json" >"$T/rec.json"
+mv "$T/rec.json" "$TEAM_STATE_DIR/runs/o__app__1.json"
+tick
+check "no resume time: resumed" wait_for nclaude_is eng 2
+
 echo
 # shellcheck disable=SC2154 # pass and fail are set by the sourced fixture
 echo "$pass passed, $fail failed"
