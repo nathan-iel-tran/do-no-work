@@ -647,7 +647,7 @@ team_fence() {
 }
 
 team_fenced_file() {
-  local src="${1:-}" dst="${2:-}" fence="${3:-}" rc=0 tmp
+  local src="${1:-}" dst="${2:-}" fence="${3:-}" rc=0 stage
   if [ -z "$src" ] || [ -z "$dst" ] || [ -z "$fence" ]; then
     echo "team: fenced_file: usage: team_fenced_file <src> <dst> <fence>" >&2
     return 1
@@ -668,18 +668,131 @@ team_fenced_file() {
       return 1
       ;;
   esac
-  tmp="$dst.tmp.$$"
+  stage="$(mktemp -d "${TMPDIR:-/tmp}/team-fence.XXXXXX")" || {
+    echo "team: fenced_file: cannot create a scratch directory" >&2
+    return 1
+  }
   {
     printf '<<<%s\n' "$fence"
     cat -- "$src"
     [ -z "$(tail -c 1 "$src")" ] || printf '\n'
     printf '%s>>>\n' "$fence"
-  } >"$tmp" || {
-    rm -f "$tmp"
+  } >"$stage/fenced" || {
+    rm -rf "$stage"
     echo "team: fenced_file: cannot write $dst" >&2
     return 1
   }
-  mv "$tmp" "$dst"
+  rc=0
+  team_place_file "$stage/fenced" "$dst" || rc=$?
+  rm -rf "$stage"
+  return "$rc"
+}
+
+team_dir_plain() {
+  local dir="${1:-}" root="${2:-}"
+  dir="${dir%/}"
+  root="${root%/}"
+  if [ -z "$dir" ] || [ -z "$root" ]; then
+    echo "team: dir: usage: team_dir_plain <dir> <root>" >&2
+    return 2
+  fi
+  case "$dir" in
+    "$root"/*) ;;
+    *)
+      echo "team: dir: $dir is not below $root" >&2
+      return 1
+      ;;
+  esac
+  while [ "$dir" != "$root" ]; do
+    if [ -L "$dir" ] || [ ! -d "$dir" ]; then
+      echo "team: dir: $dir is not a real directory" >&2
+      return 1
+    fi
+    dir="${dir%/*}"
+  done
+}
+
+team_clear_path() {
+  rm -rf -- "${1:?}" 2>/dev/null
+  [ ! -e "$1" ] && [ ! -L "$1" ]
+}
+
+_TEAM_PLACE_PL='use Fcntl; my ($s, $d) = @ARGV;
+open(my $i, "<", $s) or die "cannot read $s: $!\n";
+sysopen(my $o, $d, O_WRONLY | O_CREAT | O_EXCL, 0666) or die "cannot create $d: $!\n";
+my $b;
+while (1) {
+  my $n = sysread($i, $b, 65536);
+  defined $n or do { unlink $d; die "cannot read $s: $!\n" };
+  last unless $n;
+  for (my $off = 0; $off < $n;) {
+    my $w = syswrite($o, $b, $n - $off, $off);
+    defined $w or do { unlink $d; die "cannot write $d: $!\n" };
+    $off += $w;
+  }
+}
+close($o) or do { unlink $d; die "cannot write $d: $!\n" };'
+
+team_place_file() {
+  local src="${1:-}" dst="${2:-}" parent
+  if [ -z "$src" ] || [ -z "$dst" ]; then
+    echo "team: place: usage: team_place_file <src> <dst>" >&2
+    return 2
+  fi
+  case "$dst" in */*) parent="${dst%/*}" ;; *) parent=. ;; esac
+  if [ -L "$parent" ] || [ ! -d "$parent" ]; then
+    echo "team: place: $parent is not a real directory" >&2
+    return 1
+  fi
+  if [ -L "$src" ] || [ ! -f "$src" ]; then
+    echo "team: place: cannot read $src" >&2
+    return 1
+  fi
+  team_clear_path "$dst" || {
+    echo "team: place: cannot clear $dst" >&2
+    return 1
+  }
+  perl -e "$_TEAM_PLACE_PL" -- "$src" "$dst" || {
+    echo "team: place: cannot place $dst" >&2
+    return 1
+  }
+}
+
+_TEAM_READ_PL='use Fcntl; my ($s, $d, $max) = @ARGV;
+sysopen(my $i, $s, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) or die "cannot open: $!\n";
+my @st = stat($i);
+-f _ or die "not a regular file\n";
+$st[3] == 1 or die "has more than one name\n";
+$st[7] <= $max or die "larger than $max bytes\n";
+sysopen(my $o, $d, O_WRONLY | O_CREAT | O_EXCL, 0600) or die "cannot create $d: $!\n";
+my ($b, $got) = ("", 0);
+while ($got <= $max) {
+  my $n = sysread($i, $b, 65536);
+  defined $n or do { unlink $d; die "cannot read: $!\n" };
+  last unless $n;
+  $got += $n;
+  $got <= $max or do { unlink $d; die "larger than $max bytes\n" };
+  syswrite($o, $b, $n) == $n or do { unlink $d; die "cannot write $d: $!\n" };
+}
+close($o) or do { unlink $d; die "cannot write $d: $!\n" };'
+
+team_read_file() {
+  local src="${1:-}" dst="${2:-}" max="${3:-}" parent reason
+  case "$max" in '' | 0* | *[!0-9]*) max="" ;; esac
+  if [ -z "$src" ] || [ -z "$dst" ] || [ -z "$max" ]; then
+    echo "team: read: usage: team_read_file <src> <dst> <max-bytes>" >&2
+    return 2
+  fi
+  case "$src" in */*) parent="${src%/*}" ;; *) parent=. ;; esac
+  if [ -L "$parent" ] || [ ! -d "$parent" ]; then
+    echo "team: read: $parent is not a real directory" >&2
+    return 1
+  fi
+  rm -f -- "$dst"
+  reason="$(perl -e "$_TEAM_READ_PL" -- "$src" "$dst" "$max" 2>&1)" || {
+    echo "team: read: refused $src: ${reason:-unreadable}" >&2
+    return 1
+  }
 }
 
 team_pass_agents() {

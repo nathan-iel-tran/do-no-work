@@ -628,7 +628,7 @@ role_proof_gate() {
 
 finalize_pr() {
   local key="$1" repo="$2" wt="$3" url rc=0
-  url="$(jq -r '(.pr // "") | tostring' "$(io_dir "$key")/result.json")"
+  url="$(jq -r '(.pr // "") | tostring' "$(result_copy)")"
   if ! pr_url_ok "$repo" "$url"; then
     conclude "$key" failed "pr url is not a pull request of $repo"
     return
@@ -825,8 +825,9 @@ gate_find_gitdir() {
   want="$(cd "$wt" && pwd -P)" || { FAIL_REASON="cannot enter the worktree $wt"; return 1; }
   common="$(git_common_dir "$REPOS/$repo")" || { FAIL_REASON="cannot find the git directory of $REPOS/$repo"; return 1; }
   for d in "$common"/worktrees/*; do
-    [ -f "$d/gitdir" ] || continue
-    back="$(cd "$(dirname "$(cat "$d/gitdir")")" 2>/dev/null && pwd -P)" || continue
+    [ -e "$d/gitdir" ] || [ -L "$d/gitdir" ] || continue
+    team_read_file "$d/gitdir" "$SCRATCH/gitdir.copy" 4096 || continue
+    back="$(cd "$(dirname "$(cat "$SCRATCH/gitdir.copy")")" 2>/dev/null && pwd -P)" || continue
     [ "$back" = "$want" ] || continue
     GATE_GITDIR="$(cd "$d" && pwd -P)"
     return 0
@@ -837,7 +838,7 @@ gate_find_gitdir() {
 
 gate_pointer_ok() {
   local wt="$1"
-  if [ -L "$wt/.git" ] || [ ! -f "$wt/.git" ] || [ "$(cat "$wt/.git")" != "gitdir: $GATE_GITDIR" ]; then
+  if ! team_read_file "$wt/.git" "$SCRATCH/pointer.copy" 4096 || [ "$(cat "$SCRATCH/pointer.copy")" != "gitdir: $GATE_GITDIR" ]; then
     FAIL_REASON="the worktree .git pointer was changed, it must stay a file holding gitdir: $GATE_GITDIR"
     return 1
   fi
@@ -1111,7 +1112,7 @@ chief_sources() {
   local key="$1" repo="$2" wt="$3"
   { cp "$SCRATCH/question.txt" "$CHIEF_DIR/question.txt" &&
     chief_src_issue "$key" &&
-    clip_file "$(io_dir "$key")/HANDOFF.md" "$CHIEF_DIR/handoff.txt" "$CHIEF_CLIP_HANDOFF" &&
+    clip_file "$(handoff_copy)" "$CHIEF_DIR/handoff.txt" "$CHIEF_CLIP_HANDOFF" &&
     chief_src_rules "$repo" &&
     chief_src_lessons "$repo" &&
     chief_src_memory; } || {
@@ -1401,11 +1402,11 @@ answer_question() {
 finalize_question() {
   local key="$1" repo="$2" wt="$3" asked
   FAIL_REASON=""
-  if [ ! -f "$(io_dir "$key")/HANDOFF.md" ]; then
+  if ! run_read "$key" HANDOFF.md "$(handoff_copy)"; then
     conclude "$key" failed "question without HANDOFF.md"
     return
   fi
-  if ! question_text "$(io_dir "$key")/result.json"; then
+  if ! question_text "$(result_copy)"; then
     conclude "$key" failed "$FAIL_REASON"
     return
   fi
@@ -1453,8 +1454,8 @@ no_result_reason() {
 
 finalize_result() {
   local key="$1" repo="$2" wt="$3" result status reason
-  result="$(io_dir "$key")/result.json"
-  if [ ! -f "$result" ]; then
+  result="$(result_copy)"
+  if ! run_read "$key" result.json "$result"; then
     conclude "$key" failed "$(no_result_reason "$key")"
     return
   fi
@@ -1466,7 +1467,7 @@ finalize_result() {
   case "$status" in
     pr) finalize_pr "$key" "$repo" "$wt" ;;
     handoff)
-      if [ -f "$(io_dir "$key")/HANDOFF.md" ]; then
+      if run_read "$key" HANDOFF.md "$(handoff_copy)"; then
         conclude "$key" handoff ""
       else
         conclude "$key" failed "handoff without HANDOFF.md"
@@ -1795,6 +1796,29 @@ protection_preflight() {
 
 io_dir() { printf '%s/%s.io\n' "$RUNS" "$1"; }
 
+RUN_FILE_MAX=262144
+
+result_copy() { printf '%s/result.json' "$SCRATCH"; }
+handoff_copy() { printf '%s/HANDOFF.md' "$SCRATCH"; }
+
+run_dir_ok() { team_dir_plain "$1" "$STATE"; }
+
+run_read() {
+  local key="$1" name="$2" dst="$3" io
+  io="$(io_dir "$key")"
+  run_dir_ok "$io" && team_read_file "$io/$name" "$dst" "$RUN_FILE_MAX"
+}
+
+run_clear() {
+  local key="$1" name io
+  shift
+  io="$(io_dir "$key")"
+  run_dir_ok "$io" || return 1
+  for name in "$@"; do
+    team_clear_path "$io/$name" || { team_log "$key: cannot clear $name in the run directory"; return 1; }
+  done
+}
+
 default_branch_of() {
   local repo="$1"
   DEFAULT_BRANCH=""
@@ -1909,6 +1933,7 @@ fence_into() {
 write_issue_file() {
   local dir="$1" src="$SCRATCH/issue.txt"
   mkdir -p "$dir" || { FAIL_REASON="cannot create $dir"; return 1; }
+  run_dir_ok "$dir" || { FAIL_REASON="$dir is not a real directory"; return 1; }
   {
     printf 'Title: '
     jq -j '.title' <<<"$ISSUE_JSON"
@@ -1923,6 +1948,7 @@ write_issue_file() {
 write_answers() {
   local io="$1" mode="$2"
   [ "$mode" = answer ] || return 0
+  run_dir_ok "$io" || { FAIL_REASON="$io is not a real directory"; return 1; }
   fence_into "$SCRATCH/answer.txt" "$io/answer.md" answer
 }
 
@@ -2200,14 +2226,19 @@ RUNNER='cd "$1" || exit 66; ex="$2"; shift 2; rc=0; "$@" || rc=$?; echo "$rc" >"
 REAP_KICK_TRIES=60
 REAP_KICK_WAIT=5
 REAP_HANDOFF_DELAY=60
-REAP_WATCHER='ex="$1"; pid="$2"; self="$3"; tries="$4"; wait_s="$5"; res="$6"; runlog="$7"; delay="$8"
+REAP_WATCHER='ex="$1"; pid="$2"; self="$3"; tries="$4"; wait_s="$5"; res="$6"; runlog="$7"; delay="$8"; lib="${9:-}"
 stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 fail() { echo "== $(stamp) $1" | tee -a "$runlog" >&2; exit 1; }
 while [ ! -e "$ex" ]; do
   kill -0 "$pid" 2>/dev/null || [ -e "$ex" ] || exit 0
   sleep 1
 done
-if [ "$(cat "$ex" 2>/dev/null)" != 0 ] || [ "$(jq -r .status "$res" 2>/dev/null)" != pr ]; then sleep "$delay"; fi
+st=""
+if [ -n "$lib" ] && . "$lib"; then
+  rcopy="$(mktemp "${TMPDIR:-/tmp}/team-reap.XXXXXX")" && team_read_file "$res" "$rcopy" 262144 2>>"$runlog" && st="$(jq -r .status "$rcopy" 2>/dev/null)"
+  rm -f -- "$rcopy"
+fi
+if [ "$(cat "$ex" 2>/dev/null)" != 0 ] || [ "$st" != pr ]; then sleep "$delay"; fi
 i=0
 while [ "$i" -lt "$tries" ]; do
   rc=0
@@ -2226,7 +2257,7 @@ watch_exit() {
   [ "$(team_cfg .reap_on_exit)" = true ] || return 0
   bash -c "$REAP_WATCHER" team-reap "$RUNS/$key.exit" "$pid" "$SELF_DIR/$(basename "${BASH_SOURCE[0]}")" \
     "${TEAM_REAP_KICK_TRIES:-$REAP_KICK_TRIES}" "${TEAM_REAP_KICK_WAIT:-$REAP_KICK_WAIT}" \
-    "$(io_dir "$key")/result.json" "$RUNS/$key.log" "${TEAM_REAP_HANDOFF_DELAY:-$REAP_HANDOFF_DELAY}" \
+    "$(io_dir "$key")/result.json" "$RUNS/$key.log" "${TEAM_REAP_HANDOFF_DELAY:-$REAP_HANDOFF_DELAY}" "$SELF_DIR/team-lib.sh" \
     >>"$STATE/reap-kick.log" 2>&1 </dev/null &
 }
 
@@ -2313,8 +2344,9 @@ spawn_run() {
   team_env_collect "${HOME:?HOME is not set}" "$names"
   if [ "$ENG_SANDBOXED" = true ]; then cache_env_add "$key" || { FAIL_REASON="cannot create the cache directory"; return 1; }; fi
   eng_gh_env "$key" || { FAIL_REASON="cannot create the gh config directory"; return 1; }
-  rm -f "$RUNS/$key.exit" "$io/result.json" "$io/budget-warned"
-  [ "$mode" = answer ] || rm -f "$io/answer.md"
+  rm -f "$RUNS/$key.exit"
+  run_clear "$key" result.json budget-warned || { FAIL_REASON="cannot clear the previous run files"; return 1; }
+  [ "$mode" = answer ] || run_clear "$key" answer.md || { FAIL_REASON="cannot clear the previous answer"; return 1; }
   printf '== %s start%s\n' "$(now)" "$([ "$mode" = new ] || echo " ($mode resume)")" >>"$RUNS/$key.log"
   with_default_signals env -i "${TEAM_ENV[@]}" DNW_TEAM_ROLE=eng TEAM_KEY="$key" DNW_TEAM_IO="$io" bash -c "$RUNNER" team-run "$wt" "$RUNS/$key.exit" \
     claude -p --agent "$ROLE_AGENT" --permission-mode dontAsk --allowedTools "$tools" \
