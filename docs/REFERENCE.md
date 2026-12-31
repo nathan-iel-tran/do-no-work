@@ -45,7 +45,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`team-chief-after-write`](hooks.md#team-chief-after-write) | Run `knowledge.after_write` after a chief edit and surface a failure |
 | [`team-context-budget`](hooks.md#team-context-budget) | Tell an unattended engineer to hand off at the context budget |
 
-Helpers with no card of their own: [`push-guard`](hooks.md#autonomy-gate) parses commands for `autonomy-gate`, [`guard-log`](hooks.md#decision-log) writes the decision log and `stop-typecheck` runs the edited-file check for [`stop-gate`](hooks.md#stop-gate).
+Helpers with no card of their own: [`push-guard`](hooks.md#autonomy-gate) is the command parser the guard hooks share, [`guard-log`](hooks.md#decision-log) writes the decision log and `stop-typecheck`, called by `stop-gate`, runs the edited-file check for [`stop-gate`](hooks.md#stop-gate).
 
 ## Slash commands
 

@@ -31,7 +31,7 @@ cd $HOME\Github\do-no-work; powershell -ExecutionPolicy Bypass -File .\install.p
 |---|---|
 | Windows | Runs `install.sh --copy` through Git Bash. Claude Code on Windows runs hooks through Git Bash too, so the bash hooks work unchanged. Unless `-NoDeps`, it then runs `dnw-drive setup` through Git Bash and only warns if that fails |
 | macOS | Shell config goes in both `~/.zshrc` and `~/.bash_profile` |
-| Created if missing | `~/.claude/autonomy-level` (`full`; the "go less" and "go full" dial), `~/CLAUDE.md` from the template and `~/.gitconfig.local` from `GIT_NAME` and `GIT_EMAIL`. The shell rc line goes in `~/.bashrc` |
+| Created if missing | `~/.claude/autonomy-level` (`full`; the "go less" and "go full" dial), `~/CLAUDE.md` from the template and `~/.gitconfig.local` from `GIT_NAME` and `GIT_EMAIL`. The shell rc line goes in `~/.bashrc` on Linux and WSL |
 | Reruns | Identical files are left alone. Anything that differs is moved to `~/.dotfiles-backup/<timestamp>/` before it is replaced |
 | Non-interactive | Set `GIT_NAME` and `GIT_EMAIL` |
 | PyYAML | The [`land`](skills.md#land) workflow detector parses workflows with `python3` and PyYAML, which the installers do not add. Without it every workflow change is tier hold; `dnw-doctor` warns. Install with `pip3 install pyyaml`, or `python3 -m pip install --break-system-packages --no-user pyyaml` for Homebrew Python |

@@ -1227,7 +1227,7 @@ Decides the second check in code, after the batches have reviewed the plan's chu
 <summary>Details and examples</summary>
 
 - Verifies the plan digest, merges every batch's findings and execution facts, builds a ledger over the plan's targets and computes the outcome.
-- `SECOND_MODE` `shadow` posts a "would decide" comment and changes no label. `enforce` applies `REVIEWED` (after the owner DM, when `DISCORD_BOT_TOKEN` and `DISCORD_OWNER_ID` are both set) or `needs-human`. Any other value touches no label.
+- `SECOND_MODE` `shadow` posts a "would decide" comment and changes no label. `enforce` applies `REVIEWED` and then sends the owner DM, or applies `needs-human`. If the DM cannot be sent (`DISCORD_BOT_TOKEN` and `DISCORD_OWNER_ID` both set are required), the label is rolled back to `needs-human`. Shadow mode sends the DM when it would approve. Any other value touches no label.
 - Exit 0 when the shadow comment was posted or `REVIEWED` was applied; exit 1 otherwise. It fails closed: a missing plan or batch artifact is `needs-human`.
 - Env: `SECOND_MODE`, `REPO`, `PR`, `EXPECTED_SHA`, `BASE_REV`, `POLICY_REV`, `EXPECTED_BASE_REF`, `PLAN_FILE`, `PLAN_DIGEST`, `BATCH_DIR`, `SECOND_JOB_RESULT`, `LEDGER_OUT`, `AUDIT_OUT`, `RUN_URL`, `GH_TOKEN`, `POLICY_PATH`; `GH` overrides the gh binary for tests.
 - Tests: `tests/claude_review_second_check_test.sh`, `tests/claude_review_second_plan_test.sh`.
