@@ -252,6 +252,8 @@ trusted_issue o/app 1 ready
 asked
 add_comment o/app 1 alice 'Keep it.'
 answered
+printf 'ORIGINAL\n' >"$T/canary"
+ln -s "$T/canary" "$(io1)/answer.saved"
 FAKE_STDOUT="$(limit_json "resets 3pm (UTC)")"
 export FAKE_CLAUDE_MODE=rawout FAKE_CLAUDE_EXIT=1 FAKE_STDOUT
 tick
@@ -271,6 +273,24 @@ check "answered then limited: the prompt names HANDOFF.md and answer.md" has "$(
 check "answered then limited: answer.md carries the answer" grep -qF 'Keep it.' "$(io1)/answer.md"
 check "answered then limited: answer.md opens with the new prompt's fence" eq "$(head -1 "$(io1)/answer.md")" "<<<$afence"
 check "answered then limited: the question count is unchanged" eq "$(rec o__app__1 .questions)" 1
+check "answered then limited: a planted symlink in the run directory is not written through" eq "$(cat "$T/canary")" ORIGINAL
+check "answered then limited: the kept answer is in the state directory" test -f "$TEAM_STATE_DIR/runs/o__app__1.answer"
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "-- an answer that cannot be kept fails the run"
+  new_env
+  export FAKE_CLAUDE_MODE=question FAKE_QUESTION='Keep the order?'
+  trusted_issue o/app 1 ready
+  asked
+  add_comment o/app 1 alice 'Keep it.'
+  answered
+  printf 'old\n' >"$TEAM_STATE_DIR/runs/o__app__1.answer"
+  chmod 444 "$TEAM_STATE_DIR/runs/o__app__1.answer"
+  tick
+  check "unkept answer: failed" eq "$(rec o__app__1 .status)" failed
+  check "unkept answer: the reason says so" has "$(rec o__app__1 .reason)" 'cannot keep the answer text'
+  check "unkept answer: needs-human" has "$(labels_of o/app 1)" needs-human
+fi
 
 echo "-- branches that fall back to today's behaviour or the safe wait"
 start_limited "$(limit_json "resets 3pm (UTC)")"

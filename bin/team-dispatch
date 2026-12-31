@@ -1930,14 +1930,14 @@ write_issue_file() {
 }
 
 write_answers() {
-  local io="$1" mode="$2"
+  local io="$1" mode="$2" kept="$RUNS/$3.answer"
   if [ "$mode" = answer ]; then
-    cp "$SCRATCH/answer.txt" "$io/answer.saved" || { FAIL_REASON="cannot keep the answer text"; return 1; }
+    cp "$SCRATCH/answer.txt" "$kept" || { FAIL_REASON="cannot keep the answer text"; return 1; }
     fence_into "$SCRATCH/answer.txt" "$io/answer.md" answer
     return
   fi
-  { [ "$mode" = keep ] && [ -f "$io/answer.saved" ]; } || return 0
-  fence_into "$io/answer.saved" "$io/answer.md" answer
+  { [ "$mode" = keep ] && [ -f "$kept" ]; } || return 0
+  fence_into "$kept" "$io/answer.md" answer
 }
 
 repo_has_file() {
@@ -2332,7 +2332,7 @@ spawn_run() {
   if [ "$ENG_SANDBOXED" = true ]; then cache_env_add "$key" || { FAIL_REASON="cannot create the cache directory"; return 1; }; fi
   eng_gh_env "$key" || { FAIL_REASON="cannot create the gh config directory"; return 1; }
   rm -f "$RUNS/$key.exit" "$io/result.json" "$io/budget-warned"
-  { [ "$mode" = answer ] || { [ "$mode" = keep ] && [ -f "$io/answer.saved" ]; }; } || rm -f "$io/answer.md"
+  { [ "$mode" = answer ] || { [ "$mode" = keep ] && [ -f "$RUNS/$key.answer" ]; }; } || rm -f "$io/answer.md"
   printf '== %s start%s\n' "$(now)" "$([ "$mode" = new ] || echo " ($mode resume)")" >>"$RUNS/$key.log"
   with_default_signals env -i "${TEAM_ENV[@]}" DNW_TEAM_ROLE=eng TEAM_KEY="$key" DNW_TEAM_IO="$io" bash -c "$RUNNER" team-run "$wt" "$RUNS/$key.exit" \
     claude -p --agent "$ROLE_AGENT" --permission-mode dontAsk --allowedTools "$tools" \
@@ -2366,13 +2366,13 @@ launch_run() {
   if [ "$mode" = new ]; then
     prepare_worktree "$repo" "$wt" || { conclude "$key" failed "$FAIL_REASON"; return 1; }
     if [ "$KEEP_WT" = 1 ]; then mode=keep; fi
-    rm -rf "$io" || { conclude "$key" failed "cannot clear the run directory"; return 1; }
+    rm -rf "$io" "$RUNS/$key.answer" || { conclude "$key" failed "cannot clear the run directory"; return 1; }
   elif [ ! -d "$wt" ]; then
     conclude "$key" failed "$mode worktree is missing"
     return 1
   fi
   if ! { load_team_checks "$key" "$repo" "$mode" && { [ "$mode" = new ] || git_cfg_check "$wt" "$repo"; } && { [ "$mode" != new ] || install_git_hooks "$key" "$wt"; } &&
-    write_issue_file "$io" && write_settings "$key" "$wt" && write_answers "$io" "$mode" && spawn_run "$key" "$repo" "$n" "$wt" "$mode"; }; then
+    write_issue_file "$io" && write_settings "$key" "$wt" && write_answers "$io" "$mode" "$key" && spawn_run "$key" "$repo" "$n" "$wt" "$mode"; }; then
     conclude "$key" failed "$FAIL_REASON"
     return 1
   fi
@@ -2615,7 +2615,7 @@ gc_one() {
     return 0
   fi
   gate_cache_remove "$key"
-  rm -f "$RUNS/$key.json" "$RUNS/$key.pid" "$RUNS/$key.exit" "$RUNS/$key.approved" "$RUNS/$key.settings" "$RUNS/$key.declared" "$RUNS/$key.mcp.json"
+  rm -f "$RUNS/$key.json" "$RUNS/$key.pid" "$RUNS/$key.exit" "$RUNS/$key.approved" "$RUNS/$key.settings" "$RUNS/$key.declared" "$RUNS/$key.mcp.json" "$RUNS/$key.answer"
   rm -rf "$(io_dir "$key")"
   team_log "$key: worktree removed and record dropped"
 }

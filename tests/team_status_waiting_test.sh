@@ -50,6 +50,8 @@ rec o__r__5 "$(jq -nc --arg s "$(ago 3000)" '{repo:"o/r",issue:5,status:"waiting
 line="$(bash "$STATUS" | grep -F 'o/r#5')"
 check "a waiting record with no times says so" has "$line" 'waiting until ?'
 check "a waiting record with no count has no wait part" lacks "$line" '(wait'
+rec o__r__6 "$(jq -nc --arg s "$(ago 3000)" '{repo:"o/r",issue:6,status:"waiting",runs:1,started:$s,ended:$s,pr:"",reason:"",worktree:"/w/6",resume_after:"2026-12-30T13:31:00Z",limit_waits:3}')"
+check "a count without a maximum shows the count alone" has "$(bash "$STATUS" | grep -F 'o/r#6')" 'waiting until 2026-12-30T13:31:00Z (wait 3)'
 
 echo
 echo "$pass ok, $fail FAIL"
