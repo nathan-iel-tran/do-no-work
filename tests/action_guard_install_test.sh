@@ -1,0 +1,128 @@
+#!/bin/bash
+# shellcheck disable=SC2016,SC2034 # the check strings are eval'd later and read $rc and $out
+set -uo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fail=0
+check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
+
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+export GIT_CONFIG_NOSYSTEM=1 DOTFILES_SKIP_UPSTREAM=1 GIT_NAME=t GIT_EMAIL=t@example.com
+unset XDG_CONFIG_HOME GIT_DIR GIT_WORK_TREE
+RC_LINE='export PATH="$HOME/.local/share/do-no-work/guard/bin:$PATH"'
+rcs() { if [ "$(uname)" = Darwin ]; then echo "$HOME/.bash_profile $HOME/.zshrc"; else echo "$HOME/.bashrc"; fi; }
+rc_lines() {
+  local f
+  for f in $(rcs); do [ "$(grep -cxF "$RC_LINE" "$f")" = "$1" ] || return 1; done
+}
+install() {
+  rc=0
+  out=$("$REPO/install.sh" "$@" 2>&1 </dev/null) || rc=$?
+}
+
+export HOME="$TMP/link"
+G="$HOME/.local/share/do-no-work/guard"
+mkdir -p "$HOME"
+install --no-deps
+install --no-deps
+check "link mode: both files are links into the checkout and executable" '[ "$rc" = 0 ] && [ "$(readlink "$G/bin/gh")" = "$REPO/guard/gh" ] && [ "$(readlink "$G/pre-push")" = "$REPO/guard/pre-push" ] && [ -x "$G/bin/gh" ] && [ -x "$G/pre-push" ]'
+check "the PATH line is in each rc file once, after the dotfiles line" 'rc_lines 1 && [ "$(tail -n 1 "$(rcs | cut -d" " -f1)")" = "$RC_LINE" ]'
+check "a second run makes no backup" '[ ! -d "$HOME/.dotfiles-backup" ]'
+check "the installed wrapper runs as gh from the PATH line" '[ "$(PATH="/usr/bin:/bin" bash -c "$RC_LINE; command -v gh")" = "$HOME/.local/share/do-no-work/guard/bin/gh" ]'
+
+echo "# mine" >>"$(rcs | cut -d" " -f1)"
+install --remove-action-guard
+check "remove: files and the PATH line are gone, other rc lines stay" '[ "$rc" = 0 ] && [ ! -e "$G/bin/gh" ] && [ ! -L "$G/bin/gh" ] && [ ! -e "$G/pre-push" ] && rc_lines 0 && grep -qx "# mine" "$(rcs | cut -d" " -f1)" && grep -q dotfiles.sh "$(rcs | cut -d" " -f1)"'
+install --no-deps
+check "after remove an install skips the action guard and says so" '[ "$rc" = 0 ] && [ ! -e "$G/bin/gh" ] && rc_lines 0 && [[ "$out" == *"action guard: skipped"* ]]'
+rm -f "$HOME/.config/do-no-work/no-action-guard"
+install --no-deps
+check "without the opt-out file it is installed again" '[ -x "$G/bin/gh" ] && rc_lines 1'
+
+export HOME="$TMP/copy"
+G="$HOME/.local/share/do-no-work/guard"
+mkdir -p "$HOME"
+install --no-deps --copy
+install --no-deps --copy
+check "copy mode: regular executable files, no backup on a rerun" '[ "$rc" = 0 ] && [ ! -L "$G/bin/gh" ] && [ -x "$G/bin/gh" ] && [ ! -L "$G/pre-push" ] && [ -x "$G/pre-push" ] && [ ! -d "$HOME/.dotfiles-backup" ]'
+
+export HOME="$TMP/home"
+G="$HOME/.local/share/do-no-work/guard"
+mkdir -p "$HOME" "$TMP/many/plain"
+repo() { git init -q -b feature "$1" && git -C "$1" config user.email t@example.com && git -C "$1" config user.name t; }
+shim() { grep -qx 'DNW_SHIM=dnw-action-guard-shim' "$1" 2>/dev/null; }
+A="$TMP/many/a" B="$TMP/many/b"
+repo "$A"
+repo "$B"
+printf '#!/bin/bash\nexit 9\n' >"$B/.git/hooks/pre-push"
+chmod +x "$B/.git/hooks/pre-push"
+install --guard-repos "$TMP/many"
+check "every repo directly under DIR is enrolled" '[ "$rc" = 0 ] && shim "$A/.git/hooks/pre-push" && [ -x "$A/.git/hooks/pre-push" ] && shim "$B/.git/hooks/pre-push" && [ ! -e "$A/.git/hooks/pre-push.dnw-chained" ]'
+check "an existing hook is chained, not replaced" '[ "$(sed -n 2p "$B/.git/hooks/pre-push.dnw-chained")" = "exit 9" ] && [ -x "$B/.git/hooks/pre-push.dnw-chained" ]'
+install --guard-repos "$B"
+check "enrolling twice changes nothing" '[ "$rc" = 0 ] && [[ "$out" == *"already enrolled"* ]] && shim "$B/.git/hooks/pre-push" && [ "$(sed -n 2p "$B/.git/hooks/pre-push.dnw-chained")" = "exit 9" ]'
+rc=0
+"$B/.git/hooks/pre-push" origin url </dev/null || rc=$?
+check "with no guard installed the shim runs the chained hook" '[ "$rc" = 9 ]'
+rc=0
+"$A/.git/hooks/pre-push" origin url </dev/null || rc=$?
+check "with no guard and no chained hook the shim exits 0" '[ "$rc" = 0 ]'
+
+mv "$B/.git/hooks/pre-push" "$B/.git/hooks/pre-push.legacy"
+printf '#!/bin/bash\nexit 0\n' >"$B/.git/hooks/pre-push"
+install --guard-repos "$B"
+check "a shim moved to pre-push.legacy still counts as enrolled" '[ "$rc" = 0 ] && ! shim "$B/.git/hooks/pre-push" && shim "$B/.git/hooks/pre-push.legacy"'
+rc=0
+"$B/.git/hooks/pre-push.legacy" origin url </dev/null || rc=$?
+check "the moved shim still finds its chained hook" '[ "$rc" = 9 ]'
+install --unguard-repos "$TMP/many"
+check "un-enrol restores the chained hook under the shim's name" '[ "$rc" = 0 ] && [ ! -e "$A/.git/hooks/pre-push" ] && [ "$(sed -n 2p "$B/.git/hooks/pre-push.legacy")" = "exit 9" ] && [ ! -e "$B/.git/hooks/pre-push.dnw-chained" ] && [ "$(sed -n 2p "$B/.git/hooks/pre-push")" = "exit 0" ]'
+
+C="$TMP/tracked"
+repo "$C"
+mkdir "$C/.hooks"
+git -C "$C" config core.hooksPath .hooks
+install --guard-repos "$C"
+check "a hooks path inside the work tree is skipped" '[ "$rc" = 1 ] && [[ "$out" == *"skipped $C"*"inside the work tree"* ]] && [ -z "$(ls -A "$C/.hooks")" ]'
+D="$TMP/taken"
+repo "$D"
+echo mine >"$D/.git/hooks/pre-push"
+echo older >"$D/.git/hooks/pre-push.dnw-chained"
+install --guard-repos "$D"
+check "a taken chained name is never overwritten" '[ "$rc" = 1 ] && [[ "$out" == *"already exists"* ]] && [ "$(cat "$D/.git/hooks/pre-push")" = mine ] && [ "$(cat "$D/.git/hooks/pre-push.dnw-chained")" = older ]'
+F="$TMP/dangling"
+repo "$F"
+ln -s "$TMP/absent-hook" "$F/.git/hooks/pre-push"
+install --guard-repos "$F"
+check "a hook that is a dangling link is chained too" '[ "$rc" = 0 ] && shim "$F/.git/hooks/pre-push" && [ "$(readlink "$F/.git/hooks/pre-push.dnw-chained")" = "$TMP/absent-hook" ]'
+mkdir "$TMP/mixed"
+repo "$TMP/mixed/bad"
+mkdir "$TMP/mixed/bad/.hooks"
+git -C "$TMP/mixed/bad" config core.hooksPath .hooks
+repo "$TMP/mixed/good"
+install --guard-repos "$TMP/mixed"
+check "one skipped repo fails the run after the others are enrolled" '[ "$rc" = 1 ] && shim "$TMP/mixed/good/.git/hooks/pre-push"'
+for f in $(rcs); do printf '%s\n' "$RC_LINE" >"$f"; done
+install --remove-action-guard
+rcs_empty() { local f; for f in $(rcs); do [ -e "$f" ] && [ ! -s "$f" ] || return 1; done; }
+rcs_absent() { local f; for f in $(rcs); do [ ! -e "$f" ] || return 1; done; }
+check "remove empties an rc file that held only the PATH line" '[ "$rc" = 0 ] && rcs_empty'
+for f in $(rcs); do rm -f "$f"; done
+install --remove-action-guard
+check "remove with no rc file creates none" '[ "$rc" = 0 ] && rcs_absent'
+rm -rf "$HOME/.config"
+E="$TMP/wt"
+git -C "$A" commit -q --allow-empty -m one
+git -C "$A" worktree add -q "$E" -b side
+install --guard-repos "$E"
+check "a linked worktree enrols the shared hooks directory" '[ "$rc" = 0 ] && shim "$A/.git/hooks/pre-push"'
+install --guard-repos "$TMP/many/plain"
+check "a directory with no repo exits 2" '[ "$rc" = 2 ] && [[ "$out" == *"no git repository"* ]]'
+install --guard-repos "$TMP/absent"
+check "a missing directory exits 2" '[ "$rc" = 2 ] && [[ "$out" == *"not a directory"* ]]'
+install --unguard-repos
+check "a flag with no directory exits 2" '[ "$rc" = 2 ] && [[ "$out" == *"needs a directory"* ]]'
+check "none of the repo flags installed anything" '[ ! -e "$HOME/.claude" ] && [ ! -e "$HOME/.local" ]'
+
+[ "$fail" = 0 ] && echo "all action_guard_install tests passed"
+exit "$fail"

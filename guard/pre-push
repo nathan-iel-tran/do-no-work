@@ -1,0 +1,55 @@
+#!/bin/bash
+
+CHAINED=""
+if [ "${1:-}" = --chained ]; then
+  CHAINED=${2:-}
+  shift 2
+fi
+URL=${2:-}
+REFS=$(cat)
+ZERO_RE='^0+$'
+
+refuse() { echo "pre-push guard: refused: $*" >&2; exit 1; }
+
+normal_url() {
+  local u=$1
+  u=${u%/}
+  u=${u%.git}
+  case "$u" in *://*) u=${u#*://} ;; *:*) u=${u/://} ;; esac
+  case "$u" in *@*) u=${u#*@} ;; esac
+  printf '%s' "$u"
+}
+
+listed_remote() {
+  local list="${HOME:-}/.claude/hooks/direct-main-repos" line want
+  [ -r "$list" ] || return 1
+  want=$(normal_url "$URL")
+  while IFS= read -r line || [ -n "$line" ]; do
+    [ "$(normal_url "$line")" = "$want" ] && return 0
+  done <"$list"
+  return 1
+}
+
+fast_forward() {
+  [[ "$2" =~ $ZERO_RE ]] && return 0
+  git merge-base --is-ancestor "$2" "$1" 2>/dev/null
+}
+
+check_refs() {
+  local level="" f="${HOME:-}/.claude/autonomy-level" lref lsha rref rsha
+  if [ -e "$f" ]; then
+    [ -r "$f" ] || refuse "cannot read $f"
+    IFS= read -r level <"$f"
+    [ "${level//[[:space:]]/}" != less ] || refuse "the autonomy level is less: pushes are blocked until the owner says go full"
+  fi
+  while read -r lref lsha rref rsha; do
+    case "$rref" in refs/heads/main | refs/heads/master) ;; *) continue ;; esac
+    listed_remote || refuse "$rref on $URL is a default branch: push a feature branch and open a pull request"
+    fast_forward "$lsha" "$rsha" || refuse "$rref on $URL may only be fast-forwarded, never deleted or rewritten"
+  done < <(printf '%s\n' "$REFS")
+}
+
+[ -z "${CLAUDECODE:-}" ] || check_refs
+[ -x "$CHAINED" ] || exit 0
+if [ -n "$REFS" ]; then printf '%s\n' "$REFS"; fi | "$CHAINED" "$@"
+exit "${PIPESTATUS[1]}"

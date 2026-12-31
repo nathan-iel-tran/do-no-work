@@ -12,6 +12,7 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 |---|---|---|
 | [`autonomy-gate`](#autonomy-gate) | PreToolUse: `Bash` | Guard the dial, the hooks, `main` and git hook bypasses (deny, ask) |
 | [`gate-self-merge`](#gate-self-merge) | PreToolUse: `Bash`, `if: Bash(gh pr:*)` | Merge only with `REVIEWED` and green checks (allow, ask) |
+| [action guard](#action-guard) | Not a Claude Code hook: every `gh` call, and every `git push` in an enrolled repo, inside a session | Check the merge or push that is really about to run (refuse) |
 | [`block-secrets`](#block-secrets) | PreToolUse: `Bash\|Write\|Edit\|MultiEdit\|NotebookEdit\|mcp__.*` | Deny a literal credential in any tool input (deny) |
 | [`openspec-autonomy`](#openspec-autonomy) | PreToolUse: `Bash` | Skip prompts for reversible commands in OpenSpec repos (allow, else no opinion) |
 | [`protect-lint-config`](#protect-lint-config) | PreToolUse: `Edit\|Write\|MultiEdit` | Ask before lint, format or type-check config changes (ask) |
@@ -158,6 +159,62 @@ Lets `gh pr merge` through only when the PR has `REVIEWED`, every check is green
 | `cd ~/Github/x && gh pr merge 12 --squash --match-head-commit <head>` (no `-R`), reviewed and green | allow; repo read from `x`'s GitHub `origin` |
 | Two `cd`s or a `pushd` before the merge without `-R`, or a directory with no GitHub `origin` | ask |
 | A shell variable instead of a literal PR number | ask |
+
+</details>
+
+### Action guard
+
+A `gh` wrapper and a git `pre-push` hook that check the action itself, after the shell has finished with the command. The text guards above stay the first line; this is the second.
+
+| When it runs | `guard/gh`: every `gh` call, once the installer's `PATH` line puts it ahead of the real `gh`. `guard/pre-push`: every `git push` in a repo enrolled with `./install.sh --guard-repos DIR`. Both act only when `CLAUDECODE` is set, which Claude Code does in its shells; your own terminal runs the real `gh` and only the hook the repo already had |
+|---|---|
+| **Disable** | `./install.sh --remove-action-guard` (and `--unguard-repos DIR` to take the shims out of repos) |
+| **Source** | [`guard/gh`](../guard/gh), [`guard/pre-push`](../guard/pre-push); installs to `~/.local/share/do-no-work/guard/` |
+
+<details>
+<summary>Details and examples</summary>
+
+**`gh` wrapper**
+
+- It receives the final argument list, so `sh -c`, `xargs`, `env`, `command`, a variable, a pipe into a shell and a gh shell alias all arrive as the same `gh pr merge`.
+- Anything that is not a merge is handed to the real `gh` with `exec`: same arguments, stdin, stdout, stderr, terminal, signals and exit code. The cost is one bash start per call: about 7 ms where it was measured (median of 25 runs; `tests/action_guard_gh_test.sh` prints the figure for the machine it runs on).
+- `gh pr merge` runs only when all of this holds, and is otherwise refused with exit 1 and the reason:
+  - exactly one pull request is named, and `--match-head-commit` is given once and equals the live head;
+  - no `--admin` and no `--auto`, in any form, and no flag `gh pr merge` does not have;
+  - the PR has `REVIEWED`, has at least one check, and the latest run of every check name is `success`, `neutral` or `skipped`;
+  - the dial is not `less`.
+- One red check is tolerated: a failed `claude-review / review` whose annotations only route the PR to `needs-human`, on a head with a successful `independent-review` status from a user. The rule is the one [`land`](skills.md#land) uses; a test fails if the two copies of it differ.
+- `gh api` calls that merge, queue or auto-merge are refused with the `gh pr merge` command to use: the REST routes `pulls/<n>/merge` (with a method, field or input flag) and `merges`, and the GraphQL mutations `mergePullRequest`, `enqueuePullRequest` and `enablePullRequestAutoMerge`, whether the query is an argument, a file or stdin.
+- A gh alias that expands to any of those is refused. A gh shell alias (`!...`) passes, because the `gh` it starts comes back through the wrapper.
+- It does not check who applied `REVIEWED`; `gate-self-merge` does.
+- Needs `jq` for a merge and for an API body; without it those are refused.
+
+**`pre-push` hook**
+
+- git gives the hook the refs it is about to update and the URL it is pushing to, so a refspec, an upstream setting or a configured push target cannot hide the destination.
+- Refuses an update or delete of `refs/heads/main` or `refs/heads/master` on any remote, and every push when the dial is `less`. Other branches pass, force pushes included.
+- `~/.claude/hooks/direct-main-repos` lists remote URLs, one per line, that may take a fast-forward of `main` directly (a notes repo, say). The URL is compared without its scheme, user and trailing `.git`; a delete or a rewrite is refused there too. The file is yours and is not installed.
+- The hook a repo already had is moved to `pre-push.dnw-chained` and still runs after the guard, with the same arguments and input. `pre-commit install` later moves the shim to `pre-push.legacy` and keeps running it.
+- A repo that keeps its hooks in a tracked directory is skipped with a message.
+
+**Limits**
+
+- Both parts trust their environment: they run only where the session's own lookup of `gh` and git's own hook run lead to them, and only while the process can tell it is in a session. An agent that sets out to go around either one is not stopped here; the text guards catch the plain spellings of that.
+- The hook covers enrolled repos only. Run `--guard-repos` again after cloning.
+- A program that calls the GitHub API without `gh` is not seen.
+- Only a GitHub ruleset or branch protection on the default branch closes these, because the server enforces it.
+
+| Command, in a session | Result |
+|---|---|
+| `gh pr merge 12 -R owner/repo --squash --match-head-commit <head>`, `REVIEWED` and green | runs |
+| The same through `sh -c`, `xargs` or `env`, on a PR without `REVIEWED` | refused |
+| `gh pr merge 12 --admin`, or `--auto`, or without the pin | refused |
+| `gh api -X PUT repos/owner/repo/pulls/12/merge` | refused, names `gh pr merge` |
+| `gh pr view 12`, `gh issue list`, `gh api repos/owner/repo/pulls/12` | passed to `gh` untouched |
+| `git push origin HEAD:main`, `git push origin :main` | refused |
+| `git push --force origin feature` | allowed |
+
+Tests: `tests/action_guard_gh_test.sh`, `tests/action_guard_push_test.sh`, `tests/action_guard_install_test.sh`.
 
 </details>
 

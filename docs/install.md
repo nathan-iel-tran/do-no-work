@@ -51,6 +51,7 @@ Flags and env for each installer: [`install.sh`](scripts.md#installsh), [`instal
 | `claude/CLAUDE.md.example` | `~/CLAUDE.md` if you have none | Global instructions template | [config.md](config.md#claudemdexample) |
 | `bin/` | `~/.local/bin/` | CLI scripts, plus the sourced libraries `team-lib.sh` and `team-authority.sh` (mode 644, never executed) | [scripts.md](scripts.md) |
 | `drive/` | `~/.local/share/do-no-work/drive/` | The `dnw-drive` engine's source, `package.json` and lockfile; linked whole, or copied without `node_modules`. Its packages are built into a runtime outside the repo by `dnw-drive setup`. Never overlaid | [scripts.md](scripts.md#dnw-drive) |
+| `guard/` | `~/.local/share/do-no-work/guard/` | The `gh` wrapper (`bin/gh`, put first on `PATH` by a line in the shell rc) and the `pre-push` guard. `./install.sh --guard-repos DIR` adds the hook shim to a repo, or to every repo directly under `DIR`; it is not done by default | [hooks.md](hooks.md#action-guard) |
 | `home/` | home config | `gitconfig` (identity in `~/.gitconfig.local`), `gitignore_global`, oh-my-posh theme, `bashrc.d/dotfiles.sh` (brew, PATH, prompt, `pass`-backed secrets) | [config.md](config.md#other-files) |
 | `skills-upstream.txt` | `npx skills add -g` | Third-party skills from their own repos, plus a commented list of recommended plugins | [config.md](config.md#skills-upstreamtxt) |
 

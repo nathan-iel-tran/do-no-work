@@ -9,6 +9,11 @@ DEPS=1
 SEED=""
 RECORD=0
 SEEDED_LIST=()
+GUARD=""
+GUARD_DIR=""
+GUARD_HOME="$HOME/.local/share/do-no-work/guard"
+GUARD_OPT_OUT="$HOME/.config/do-no-work/no-action-guard"
+GUARD_RC_LINE='export PATH="$HOME/.local/share/do-no-work/guard/bin:$PATH"'
 
 usage() {
   cat <<'USAGE'
@@ -19,6 +24,9 @@ Usage: ./install.sh [--copy] [--no-deps] [--seed-overlay | --seed-overlay-from D
   --seed-overlay             copy installed files that differ from the repo into the overlay, then exit
   --seed-overlay-from DIR    same, reading from a backup dir such as ~/.dotfiles-backup/<timestamp>
   --record-overlay           write .provenance rows for existing overlay files against the repo HEAD, copy nothing, then exit
+  --guard-repos DIR          put the pre-push guard shim in DIR's git hooks, or in each repo directly under DIR, then exit
+  --unguard-repos DIR        remove that shim and restore the hook it chained, then exit
+  --remove-action-guard      remove the gh wrapper, the pre-push guard and their PATH line, and skip them on later installs, then exit
 Seeding never copies hooks, tests, settings/CLAUDE.md templates, install.sh, scripts/ or .github/.
 Overlay root: $DOTFILES_OVERLAY, default ~/.config/do-no-work/overlay (mirrors repo paths; wins over the repo).
 USAGE
@@ -35,6 +43,11 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || { echo "--seed-overlay-from needs a directory" >&2; exit 2; }
       [ -d "$2" ] || { echo "not a directory: $2" >&2; exit 2; }
       SEED="$(cd "$2" && pwd)"; shift ;;
+    --guard-repos | --unguard-repos)
+      [ $# -ge 2 ] || { echo "$1 needs a directory" >&2; exit 2; }
+      [ -d "$2" ] || { echo "not a directory: $2" >&2; exit 2; }
+      GUARD="${1#--}"; GUARD_DIR="$(cd "$2" && pwd)"; shift ;;
+    --remove-action-guard) GUARD=remove ;;
     *) echo "unknown flag: $1" >&2; exit 2 ;;
   esac
   shift
@@ -190,14 +203,126 @@ install_identity() {
   printf '[user]\n\tname = %s\n\temail = %s\n' "$n" "$e" > "$HOME/.gitconfig.local"
 }
 
+rc_files() {
+  if [ "$(uname)" = Darwin ]; then printf '%s\n' "$HOME/.bash_profile" "$HOME/.zshrc"; else printf '%s\n' "$HOME/.bashrc"; fi
+}
+
 install_rc() {
-  local rcs=("$HOME/.bashrc")
-  [ "$(uname)" = Darwin ] && rcs=("$HOME/.bash_profile" "$HOME/.zshrc")
   local line='[ -f "$HOME/.config/dotfiles/dotfiles.sh" ] && . "$HOME/.config/dotfiles/dotfiles.sh"'
   local rc
-  for rc in "${rcs[@]}"; do
+  while IFS= read -r rc; do
     grep -qF "$line" "$rc" 2>/dev/null || printf '\n%s\n' "$line" >> "$rc"
+  done < <(rc_files)
+}
+
+install_action_guard() {
+  local rc
+  if [ -e "$GUARD_OPT_OUT" ]; then
+    log "action guard: skipped ($GUARD_OPT_OUT exists; delete it to install)"
+    return 0
+  fi
+  place "$REPO/guard/gh" "$GUARD_HOME/bin/gh"
+  place "$REPO/guard/pre-push" "$GUARD_HOME/pre-push"
+  while IFS= read -r rc; do
+    grep -qxF "$GUARD_RC_LINE" "$rc" 2>/dev/null || printf '%s\n' "$GUARD_RC_LINE" >> "$rc"
+  done < <(rc_files)
+  log "action guard: gh wrapper and pre-push guard placed; enrol repos with ./install.sh --guard-repos DIR"
+}
+
+remove_action_guard() {
+  local rc tmp
+  rm -f "$GUARD_HOME/bin/gh" "$GUARD_HOME/pre-push"
+  while IFS= read -r rc; do
+    grep -qxF "$GUARD_RC_LINE" "$rc" 2>/dev/null || continue
+    tmp="$(mktemp "${TMPDIR:-/tmp}/dnw-rc.XXXXXX")"
+    grep -vxF "$GUARD_RC_LINE" "$rc" > "$tmp" || [ $? -eq 1 ]
+    cat "$tmp" > "$rc"
+    rm -f "$tmp"
+  done < <(rc_files)
+  mkdir -p "$(dirname "$GUARD_OPT_OUT")"
+  : > "$GUARD_OPT_OUT"
+  log "action guard removed; repo shims now run only their chained hook (delete $GUARD_OPT_OUT to install it again)"
+}
+
+guard_repo_list() {
+  local d
+  if git -C "$1" rev-parse --git-dir >/dev/null 2>&1; then
+    printf '%s\n' "$1"
+    return 0
+  fi
+  for d in "$1"/*/; do
+    git -C "$d" rev-parse --git-dir >/dev/null 2>&1 && printf '%s\n' "${d%/}"
   done
+  return 0
+}
+
+guard_hooks_dir() {
+  local repo="$1" hooks common top
+  hooks="$(git -C "$repo" rev-parse --path-format=absolute --git-path hooks)" || return 1
+  common="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)" || return 1
+  top="$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null)" || top=""
+  case "$hooks/" in
+    "$common"/*) ;;
+    "${top:-/nonexistent/dnw-no-work-tree}"/*)
+      echo "action guard: skipped $repo: its hooks path $hooks is inside the work tree" >&2
+      return 1 ;;
+  esac
+  printf '%s\n' "$hooks"
+}
+
+guard_is_shim() { grep -qx 'DNW_SHIM=dnw-action-guard-shim' "$1" 2>/dev/null; }
+
+guard_write_shim() {
+  printf '%s\n' '#!/bin/bash' 'DNW_SHIM=dnw-action-guard-shim' \
+    'guard="$HOME/.local/share/do-no-work/guard/pre-push"' \
+    'chained="${BASH_SOURCE[0]%/*}/pre-push.dnw-chained"' \
+    '[ ! -x "$guard" ] || exec "$guard" --chained "$chained" "$@"' \
+    '[ ! -x "$chained" ] || exec "$chained" "$@"' > "$1" || return 1
+  chmod +x "$1"
+}
+
+guard_repo() {
+  local repo="$1" hooks shim f
+  hooks="$(guard_hooks_dir "$repo")" || return 1
+  shim="$hooks/pre-push"
+  mkdir -p "$hooks" || return 1
+  for f in "$shim" "$shim.legacy"; do
+    guard_is_shim "$f" || continue
+    guard_write_shim "$f" || return 1
+    log "action guard: $repo was already enrolled"
+    return 0
+  done
+  if [ -e "$shim" ] || [ -L "$shim" ]; then
+    if [ -e "$shim.dnw-chained" ] || [ -L "$shim.dnw-chained" ]; then
+      echo "action guard: skipped $repo: $shim.dnw-chained already exists" >&2
+      return 1
+    fi
+    mv "$shim" "$shim.dnw-chained" || return 1
+  fi
+  guard_write_shim "$shim" || return 1
+  log "action guard: enrolled $repo"
+}
+
+unguard_repo() {
+  local repo="$1" hooks f
+  hooks="$(guard_hooks_dir "$repo")" || return 1
+  for f in "$hooks/pre-push" "$hooks/pre-push.legacy"; do
+    guard_is_shim "$f" || continue
+    rm -f "$f" || return 1
+    if [ -e "$hooks/pre-push.dnw-chained" ]; then mv "$hooks/pre-push.dnw-chained" "$f" || return 1; fi
+    log "action guard: removed from $repo"
+  done
+  return 0
+}
+
+guard_each_repo() {
+  local fn="$1" repo n=0 rc=0
+  while IFS= read -r repo; do
+    n=$((n + 1))
+    "$fn" "$repo" || rc=1
+  done < <(guard_repo_list "$GUARD_DIR")
+  [ "$n" -gt 0 ] || { echo "no git repository at or directly under $GUARD_DIR" >&2; exit 2; }
+  return "$rc"
 }
 
 install_drive() {
@@ -225,6 +350,11 @@ install_upstream_skills() {
 
 if [ "$RECORD" = 1 ]; then record_overlay; exit 0; fi
 if [ -n "$SEED" ]; then seed_overlay "$SEED"; seed_report; exit 0; fi
+case "$GUARD" in
+  guard-repos) guard_each_repo guard_repo; exit 0 ;;
+  unguard-repos) guard_each_repo unguard_repo; exit 0 ;;
+  remove) remove_action_guard; exit 0 ;;
+esac
 if [ "$DEPS" = 1 ]; then install_deps; install_cli_tools; fi
 make_executable() {
   local f
@@ -238,6 +368,7 @@ make_executable
 place_manifest
 install_identity
 install_rc
+install_action_guard
 install_claude
 install_drive
 install_upstream_skills
