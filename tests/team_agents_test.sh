@@ -99,6 +99,11 @@ for name in eng designer; do
   sed 's/^issue-12: .*/The signal handler dropped the exit code, so the gate failed./' "$good" >"$bad"
   check "$name: a body whose Why starts with prose (team-watch #99's shape) fails the checker" "! pr_passes '$bad' && pr_error '$bad' '' \"'## Why' must start with an ID\""
 
+  bad="$PRTMP/$name-closes.md"
+  awk '/^issue-12: / { next } { print }' "$good" >"$bad"
+  check "$name: a body whose Why opens with the Closes line (team-watch #105's shape) fails the checker" "grep -q '^Closes #12' '$bad' && ! pr_passes '$bad' && pr_error '$bad' '' \"'## Why' must start with an ID\""
+  check "$name: the card says the template is not in the worktree" "mentions_re '$f' 'lives in the organisation, not in your worktree'"
+
   bad="$PRTMP/$name-risk.md"
   sed -e 's/^\*\*Risk:\*\* .*/**Risk:**/' -e 's/^\*\*Rollback:\*\* .*/**Rollback:**/' "$good" >"$bad"
   check "$name: bare Risk and Rollback labels fail as an empty section" "! pr_passes '$bad' && pr_error '$bad' '' \"'## Risk + rollback' is empty\""
