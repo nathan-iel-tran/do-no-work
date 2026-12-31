@@ -115,8 +115,8 @@ check_attribution() {
 
 WHY_ID_RE='^[-+*>[:space:]]*[[`*(\[]*([A-Za-z][A-Za-z0-9]*-[0-9]+|NO-TICKET|[a-z][a-z0-9]*(-[a-z0-9]+)+)($|[^A-Za-z0-9_-])'
 check_why_id() {
-  local first
-  first="${1%%$'\n'*}"
+  local first nl=$'\n'
+  first="${1%%"$nl"*}"
   [[ "$first" =~ $WHY_ID_RE ]] && return 0
   fail "'## Why' must start with an ID: a ticket (ABC-123), NO-TICKET or a kebab-case OpenSpec change id"
 }

@@ -2,4 +2,4 @@
 
 It differs from the source in two ways:
 - its comments are removed;
-- `check_why_id` takes the first line of the section with `${1%%$'\n'*}`. The source pipes the section into `head -n 1`, which under `pipefail` exits 141 about once in 600 runs on a loaded host (`head` closes the pipe before `printf` has written). Keep this line when refreshing, until the source is fixed.
+- `check_why_id` takes the first line of the section with a parameter expansion. The source pipes the section into `head -n 1`, which under `pipefail` exits 141 about once in 600 runs on a loaded host (`head` closes the pipe before `printf` has written). Keep this line when refreshing, until the source is fixed.
