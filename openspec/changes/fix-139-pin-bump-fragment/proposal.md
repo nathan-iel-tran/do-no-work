@@ -9,6 +9,7 @@ fix-139 (issue 314). `review-pin-bump` writes its changelog line into `CHANGELOG
 - The pin branch is chosen from the open PRs whose head is in the series `NO-TICKET-review-pin-<short>`, `-2`, `-3`, ...: the usable one with the highest suffix is refreshed. With none, the bump goes to the first name with no open PR whose branch is absent or usable, with a newly allocated fragment when the branch adds none. Closing a superseded PR and deleting its branch therefore does not make the next run open a second PR (see design.md).
 - A pin-branch lookup that fails with anything but a 404 fails the repo with no write, in every repo; before, any failure counted as "no such branch".
 - In a `changelog.d/` repo the tool fails the repo when a listing is at the most the API returns (100 open PRs, 100 files in an open PR, 1000 `changelog.d/` entries, 300 changed files on a pin branch), because the IDs in use could not all be read.
+- IDs are read as decimal numbers in every repo: a zero-padded `chore-09` used to be read as octal by the shell, which failed or gave a number already in use.
 - Repos without `changelog.d/` otherwise behave exactly as before (CHANGELOG.md entry, or `[NO-TICKET]` when there is no CHANGELOG).
 
 ## Non-goals

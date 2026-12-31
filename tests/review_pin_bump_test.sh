@@ -682,6 +682,22 @@ prs "$(pr_json 3 "$HEAD1" changelog.d/chore-8.md)"
 run --repos o/a
 superseded_checks chore-9 "taken by a zero-padded base fragment"
 check "IDs compare as numbers" "grep -qxF 'superseded=https://github.com/o/a/pull/3 (chore-8 is taken)' '$TMP/out'"
+reset
+frag_repo
+printf 'README.md\nchore-7.md\nchore-09.md\n' > "$TMP/fx/o_a.frags"
+run --repos o/a
+check "highest ID zero-padded (chore-09): next is chore-10, never read as octal" "grep -q -- '-X PUT repos/o/a/contents/changelog.d/chore-10.md' '$GH_LOG' && grep 'pr create' '$GH_LOG' | grep -q -- '--title \\[chore-10\\] ci: bump' && [ \$(frag_puts) = 1 ] && [ $RC = 0 ]"
+reset
+frag_repo
+printf 'README.md\nchore-9.md\nchore-010.md\n' > "$TMP/fx/o_a.frags"
+run --repos o/a
+check "chore-010 next to chore-9: next is chore-11" "grep -q -- '-X PUT repos/o/a/contents/changelog.d/chore-11.md' '$GH_LOG' && grep 'pr create' '$GH_LOG' | grep -q -- '--title \\[chore-11\\] ci: bump' && [ $RC = 0 ]"
+reset
+caller nathan-iel-tran "$OLD" "" > "$TMP/fx/o_a.yml"
+printf '# Changelog\n\n## [Unreleased]\n\n- chore-09: padded.\n- chore-3: older.\n' > "$TMP/fx/o_a.cl"
+run --repos o/a
+cl_content > "$TMP/got.cl"
+check "CHANGELOG repo with a zero-padded highest ID: the new line is chore-10" "grep -q -- '^- chore-10: .claude-review. caller pinned' '$TMP/got.cl' && grep 'pr create' '$GH_LOG' | grep -q -- '--title \\[chore-10\\] ci: bump' && [ $RC = 0 ]"
 
 echo "-- changelog.d: nothing carries over from one repo to the next"
 reset

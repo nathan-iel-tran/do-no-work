@@ -226,9 +226,14 @@ commit_title() { printf '%s ci: bump claude-review to do-no-work %s' "$(commit_p
 sha_count() { printf '%s' "$NEW" | grep -c "$1" || true; }
 
 cl_next_n() {
-  local max
-  max=$(printf '%s' "$1" | grep -oE 'chore-[0-9]+' | sed 's/chore-//' | sort -n | tail -1)
-  echo $(( ${max:-0} + 1 ))
+  printf '%s\n' "$1" | awk '{
+    s = $0
+    while (match(s, /chore-[0-9]+/)) {
+      n = substr(s, RSTART + 6, RLENGTH - 6) + 0
+      if (n > max) max = n
+      s = substr(s, RSTART + RLENGTH)
+    }
+  } END { print max + 1 }'
 }
 
 cl_text() { printf '`claude-review` caller pinned to do-no-work %s.' "$SHORT"; }
@@ -579,7 +584,7 @@ frag_build() {
   pick_open_pr "$repo" || return 1
   [ -n "$PIN_BRANCH" ] || pick_free_name "$repo" || return 1
   pr_lookup "$PIN_BRANCH" || return 1
-  if [ -n "$CL_N" ]; then FRAG_HAVE=1; else CL_N=$(cl_next_n "$FRAG_BASE_NAMES $FRAG_CL $OTHER_IDS"); fi
+  if [ -n "$CL_N" ]; then FRAG_HAVE=1; else CL_N=$(cl_next_n "$FRAG_BASE_NAMES $FRAG_CL $OTHER_IDS") || return 1; fi
   FRAG_PATH="changelog.d/chore-$CL_N.md"
   CL_TARGET="$FRAG_PATH"
 }

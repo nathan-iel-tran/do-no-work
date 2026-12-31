@@ -8,6 +8,7 @@
 - [x] 2.2 `bin/review-pin-bump`: supersede path
 - [x] 2.3 `bin/review-pin-bump`: one branch lookup that tells 404 from other errors; fail at the API listing limits
 - [x] 2.4 `bin/review-pin-bump`: choose the pin branch from the open PRs of the series, then the first free or usable name; supersede a branch with two chore fragments; compare IDs as numbers
+- [x] 2.5 `bin/review-pin-bump` and its test: the next N reads zero-padded IDs as decimal (`chore-09` then `chore-10`, `chore-010` next to `chore-9` then `chore-11`), in fragment and CHANGELOG repos
 ## 3. Docs
 - [x] 3.1 `docs/scripts.md` review-pin-bump lines, `docs/operations.md` line
 - [x] 3.2 `changelog.d/fix-139.md`
