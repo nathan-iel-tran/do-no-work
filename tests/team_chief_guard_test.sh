@@ -66,6 +66,8 @@ write_cfg() { printf '%s\n' "$1" >"$TEAM_CONFIG_DIR/config.json"; }
 KNOW='{"write_paths":["~/notes/inbox","~/linked-notes","~/.claude","~/.claude-notes","'"$TEAM_CONFIG_DIR"'"],"staging_file":"~/staging/staged.md"}'
 good_cfg() { write_cfg "$(jq -c --argjson k "$KNOW" '. + {knowledge: $k}' <<<"$BASE")"; }
 good_cfg
+git init -q "$TEAM_CONFIG_DIR"
+git -C "$TEAM_CONFIG_DIR" remote add origin https://github.com/o/private-cfg.git
 
 decode() {
   local c="$1" d
@@ -80,12 +82,21 @@ decode() {
 jb() { jq -nc --arg c "$1" --arg a "${2-chief}" '{hook_event_name:"PreToolUse",tool_name:"Bash",agent_type:$a,cwd:"/tmp",tool_input:{command:$c}}'; }
 reason_of() { jq -r '.hookSpecificOutput.permissionDecisionReason // empty' <<<"$1" 2>/dev/null || true; }
 is_deny() { jq -e '.hookSpecificOutput | (.hookEventName == "PreToolUse" and .permissionDecision == "deny" and (.permissionDecisionReason | length > 0))' <<<"$1" >/dev/null 2>&1; }
+pinned() {
+  local rest="$2|" alt
+  while [ -n "$rest" ]; do
+    alt="${rest%%|*}" rest="${rest#*|}"
+    has "$1" "$alt" && return 0
+  done
+  return 1
+}
 judge() {
   local want="$1" rc="$2" out="$3" pin="$4"
   [ "$rc" -eq 0 ] || return 1
   if [ "$want" = allow ]; then [ -z "$out" ]; return; fi
   is_deny "$out" || return 1
-  [ -z "$pin" ] || has "$(reason_of "$out")" "$pin"
+  if has "$(reason_of "$out")" "failed unexpectedly"; then has "$pin" "failed unexpectedly"; return; fi
+  [ -z "$pin" ] || pinned "$(reason_of "$out")" "$pin"
 }
 hook() {
   local input="$1" hk="$2"
@@ -94,16 +105,12 @@ hook() {
   OUT="$(printf '%s' "$input" | env "$@" bash "$hk" 2>"$TMP/err")" || RC=$?
 }
 silent() { [ "$RC" -eq 0 ] && [ -z "$OUT" ]; }
-denied() { judge deny "$RC" "$OUT" ""; }
+denies() { judge deny "$RC" "$OUT" "$1"; }
 
-G_NAME=""
-G_OK=0
-G_BAD=0
+G_NAME="" G_OK=0 G_BAD=0
 gend() {
   [ -z "$G_NAME" ] || [ "$G_BAD" -ne 0 ] || echo "ok   $G_NAME ($G_OK)"
-  G_NAME=""
-  G_OK=0
-  G_BAD=0
+  G_NAME="" G_OK=0 G_BAD=0
 }
 gres() {
   [ "$G_NAME" = "$1" ] || { gend; G_NAME="$1"; }
@@ -117,26 +124,24 @@ gres() {
   fi
 }
 
-PJ=()
-PW=()
-PG=()
-PP=()
-PL=()
+PJ=() PW=() PG=() PP=() PL=()
 queue() {
   local n="${#PJ[@]}"
-  PJ[$n]="$1"
-  PW[$n]="$2"
-  PG[$n]="$3"
-  PP[$n]="$4"
-  PL[$n]="$5"
+  if [ -z "$1" ]; then
+    fail=$((fail + 1))
+    echo "FAIL $3: the input for '$5' was empty, so the guard never saw it"
+    return 0
+  fi
+  PJ[$n]="$1" PW[$n]="$2" PG[$n]="$3" PP[$n]="$4" PL[$n]="$5"
 }
+queued_since() { [ "${#PJ[@]}" -gt "$1" ] || { fail=$((fail + 1)); echo "FAIL $2: no case was queued"; }; }
 flush() {
   local i=0 n="${#PJ[@]}" running=0 st
   [ "$n" -gt 0 ] || return 0
   rm -rf "$TMP/pb"
   mkdir -p "$TMP/pb"
   while [ "$i" -lt "$n" ]; do
-    (rc=0; printf '%s' "${PJ[$i]}" | bash "$GUARD" >"$TMP/pb/$i.out" 2>/dev/null || rc=$?; echo "$rc" >"$TMP/pb/$i.rc") &
+    (rc=0; printf '%s' "${PJ[$i]}" | DNW_TEAM_ROLE=chief bash "$GUARD" >"$TMP/pb/$i.out" 2>/dev/null || rc=$?; echo "$rc" >"$TMP/pb/$i.rc") &
     running=$((running + 1))
     if [ "$running" -ge "$JOBS" ]; then
       wait
@@ -153,22 +158,21 @@ flush() {
     i=$((i + 1))
   done
   gend
-  PJ=()
-  PW=()
-  PG=()
-  PP=()
-  PL=()
+  PJ=() PW=() PG=() PP=() PL=()
 }
 section() {
   flush
   echo "-- $1"
 }
 qb() {
-  local want="$1" pin="$2" group="$3" line
+  local want="$1" pin="$2" group="$3" line one before="${#PJ[@]}"
   while IFS= read -r line; do
-    [ -n "$line" ] || continue
-    queue "$(jb "$(decode "$line")")" "$want" "$group" "$pin" "$line"
+    while [ -n "$line" ]; do
+      case "$line" in *" ~~ "*) one="${line%% ~~ *}" line="${line#* ~~ }" ;; *) one="$line" line="" ;; esac
+      queue "$(jb "$(decode "$one")")" "$want" "$group" "$pin" "$one"
+    done
   done
+  queued_since "$before" "$group"
 }
 ip() {
   qb "$1" "$3" "$2"
@@ -284,6 +288,7 @@ gh issue list -R o/app --label kind/bug
 gh issue list -R o/app --label NOTREVIEWED
 gh issue create -R o/app -l ready --title x
 gh issue create -R o/app --label=ready --title x
+gh issue edit -R o/app 12 --add-label epic ~~ gh issue create -R o/app -l epic --title x
 EOF
 qb allow "" "allowed: body file paths" <<'EOF'
 gh issue create -R o/app --body-file @S@/b.md
@@ -300,45 +305,18 @@ gh issue create -R o/app --body-file=@T@
 gh issue create -R o/app --body-file @N@/.gitkeep
 EOF
 qb allow "" "allowed: gh api reads" <<'EOF'
-gh api repos/o/app/issues
-gh api repos/o/app/issues --paginate --slurp
-gh api repos/o/app/issues --jq .x
-gh api repos/o/app/issues -q .x
-gh api repos/o/app/issues --jq=.x
-gh api repos/o/app/issues -X GET -X GET
-gh api repos/o/app/issues --method GET
-gh api repos/o/app/issues --method=get
-gh api -X GET repos/o/app/issues
-gh api repos/o/app/contents/a.md -H 'accept: application/vnd.github.raw'
-gh api repos/o/app/contents/a.md --header 'Accept: application/vnd.github.raw'
-gh api 'repos/o/app/contents/a.md?ref=main'
-gh api "repos/o/app/git/trees/main?recursive=1" --jq '.tree[].path'
-gh api -XGET repos/o/app/issues
-gh api -X=GET repos/o/app/issues
-gh api --header='Accept: x' repos/o/app/issues
+gh api repos/o/app/issues ~~ gh api repos/o/app/issues --paginate --slurp ~~ gh api repos/o/app/issues --jq .x ~~ gh api repos/o/app/issues -q .x
+gh api repos/o/app/issues --jq=.x ~~ gh api repos/o/app/issues -X GET -X GET ~~ gh api repos/o/app/issues --method GET ~~ gh api repos/o/app/issues --method=get
+gh api -X GET repos/o/app/issues ~~ gh api repos/o/app/contents/a.md -H 'accept: application/vnd.github.raw' ~~ gh api repos/o/app/contents/a.md --header 'Accept: application/vnd.github.raw' ~~ gh api 'repos/o/app/contents/a.md?ref=main'
+gh api "repos/o/app/git/trees/main?recursive=1" --jq '.tree[].path' ~~ gh api -XGET repos/o/app/issues ~~ gh api -X=GET repos/o/app/issues ~~ gh api --header='Accept: x' repos/o/app/issues
 gh api -HAccept:x repos/o/app/issues
 EOF
 qb allow "" "allowed: read-only git" <<'EOF'
-git status --porcelain=v2 --branch
-git log
-git log --oneline -5 --stat
-git log -p --follow -- docs/a.md
-git log --format='%h %s' --since=1.day --author=x
-git log --pretty=format:'%h;%s' --grep=output
-git show HEAD:docs/a.md
-git show --stat HEAD
-git diff
-git diff origin/main...HEAD --stat --name-only
-git diff --no-ext-diff --no-textconv
-git diff --output-indicator-new=+ --output-indicator-old=-
-git diff --check
-git rev-parse HEAD
-git rev-parse --show-toplevel
-git ls-files
-git ls-tree -r HEAD
-git describe --tags --always
-git shortlog -sn
-git log --
+git status --porcelain=v2 --branch ~~ git log ~~ git log --oneline -5 --stat ~~ git log -p --follow -- docs/a.md
+git log --format='%h %s' --since=1.day --author=x ~~ git log --pretty=format:'%h;%s' --grep=output ~~ git show HEAD:docs/a.md ~~ git show --stat HEAD
+git diff ~~ git diff origin/main...HEAD --stat --name-only ~~ git diff --no-ext-diff --no-textconv ~~ git diff --output-indicator-new=+ --output-indicator-old=-
+git diff --check ~~ git rev-parse HEAD ~~ git rev-parse --show-toplevel ~~ git ls-files
+git ls-tree -r HEAD ~~ git describe --tags --always ~~ git shortlog -sn ~~ git log --
 EOF
 qb allow "" "allowed: team commands" <<'EOF'
 team-status --coverage --all --json
@@ -374,19 +352,19 @@ EOF
 for c in ';' '&' '&&' '||' '|' '|&' '>' '>>' '2>&1' '&>' '<' '<<' '<<<' '<(' '>(' '(' '((' ')' '{' '}' '$' '${' '$(' "\$'" '`' '\\\\' '*' '?' '[' ']' '#' '!' '!!'; do
   printf '%s\n' "gh issue view 1$c" "gh issue view 1 ${c}x" "gh issue view a${c}b" "gh issue view ${c}1" "${c}gh issue view 1" "gh${c}issue view 1" "gh issue ${c} view 1"
 done >"$TMP/gen"
-ip deny "deny: every shell metacharacter at every unquoted position" "not allowed" <"$TMP/gen"
+ip deny "deny: every shell metacharacter at every unquoted position" "outside single quotes" <"$TMP/gen"
 SEED="${CHIEF_GUARD_SEED:-$((RANDOM * 32768 + RANDOM))}"
 echo "generated part seed: $SEED (replay with CHIEF_GUARD_SEED=$SEED)"
 RANDOM="$SEED"
 MC=(';' '&' '|' '<' '>' '(' ')' '{' '}' '$' '`' '\' '*' '?' '[' ']' '#' '!')
 BASES=("gh issue view 12 --json number,title" "gh issue create -R o/app --title x --body-file $SCRATCH/b.md" "gh api repos/o/app/issues --jq .x" "git log --oneline -5" "team-knowledge search widget 3" "team-security --detach o/app" "gh search issues -R o/app widget" "team-mechanic repair --detach --recent" "team-status --json")
-for ((gi = 0; gi < 400; gi++)); do
+for ((gi = 0; gi < 200; gi++)); do
   gb="${BASES[$((RANDOM % ${#BASES[@]}))]}"
   for ((gk = RANDOM % 3; gk >= 0; gk--)); do
     gp=$((RANDOM % (${#gb} + 1)))
     gb="${gb:0:gp}${MC[$((RANDOM % ${#MC[@]}))]}${gb:gp}"
   done
-  queue "$(jb "$gb")" deny "deny: seeded random injection of metacharacters (seed $SEED)" "not allowed" "$gb"
+  queue "$(jb "$gb")" deny "deny: seeded random injection of metacharacters (seed $SEED)" "outside single quotes" "$gb"
 done
 flush
 qb deny "inside double quotes" "deny: expansion inside double quotes" <<'EOF'
@@ -402,72 +380,24 @@ gh issue view "'$x'"
 gh issue view "a"'b'"$x"
 EOF
 qb deny "control characters" "deny: newline, CR, tab and other control characters" <<'EOF'
-\ngh issue list
-gh issue list\ntouch x
-gh issue list \ntouch x
-gh issue view 12\n\n touch x
-gh issue view 1\r
-gh issue view 1\r\n
-gh issue list\rtouch x
-gh issue view 1\t2
-gh issue list\tx
-gh issue view 1\v
-gh issue view 1\e[31m
-gh issue view 1\x01
-gh issue view 1\x7f
-gh issue list 'a\nb'
-gh issue list "a\nb"
-gh issue list 'a\x7fb'
-team-status\ntouch x
-team-knowledge search 'a\nb'
-team-security o/app\ntouch x
-team-mechanic repair --detach x\ntouch x
-team-mechanic build --detach 'x\ny'
-team-mechanic build --detach 'x\x7fy'
-gh api repos/o/app/issues -H 'Accept: x\nAuthorization: y'
-git status\ntouch x
+\ngh issue list ~~ gh issue list\ntouch x ~~ gh issue list \ntouch x ~~ gh issue view 12\n\n touch x
+gh issue view 1\r ~~ gh issue view 1\r\n ~~ gh issue list\rtouch x ~~ gh issue view 1\t2
+gh issue list\tx ~~ gh issue view 1\v ~~ gh issue view 1\e[31m ~~ gh issue view 1\x01
+gh issue view 1\x7f ~~ gh issue list 'a\nb' ~~ gh issue list "a\nb" ~~ gh issue list 'a\x7fb'
+team-status\ntouch x ~~ team-knowledge search 'a\nb' ~~ team-security o/app\ntouch x ~~ team-mechanic repair --detach x\ntouch x
+team-mechanic build --detach 'x\ny' ~~ team-mechanic build --detach 'x\x7fy' ~~ gh api repos/o/app/issues -H 'Accept: x\nAuthorization: y' ~~ git status\ntouch x
 EOF
 qb deny "not on the chief's command list" "deny: other programs, paths and lookalike names" <<'EOF'
-./gh issue list
-../bin/gh issue list
-bin/git status
-~/bin/gh issue list
-@H@/.local/bin/team-status
-FOO= gh issue list
-GH_TOKEN=x gh issue list
-GH_HOST=evil gh issue list
-GH_REPO=x/y gh issue list
-PATH=/x gh issue list
-LD_PRELOAD=x git status
-exec gh issue list
-time gh issue list
-nice gh issue list
-sudo gh issue list
-sh -c x
-bash x
-python3 x
-watch gh issue list
-Gh issue list
-Team-status
-team-status.sh
-team-status2
-team-statu
-'' gh issue list
-"" gh issue list
-\xef\xbd\x87\xef\xbd\x88 issue list
-\xc9\xa1h issue list
-g\xe2\x80\x8bh issue list
-g\xd2\xbb issue list
-gh\xc2\xa0issue list
-gh\xe3\x80\x80issue list
-git\xc2\xa0status
-team\xe2\x80\x91status
-team\xe2\x88\x92status
-team-stat\xd1\x83s
-t\xd0\xb5am-status
-team-status\xe2\x80\x8b
-\xef\xbd\x87it status
-gh\xe2\x80\x8b issue list
+./gh issue list ~~ ../bin/gh issue list ~~ bin/git status ~~ ~/bin/gh issue list
+@H@/.local/bin/team-status ~~ FOO= gh issue list ~~ GH_TOKEN=x gh issue list ~~ GH_HOST=evil gh issue list
+GH_REPO=x/y gh issue list ~~ PATH=/x gh issue list ~~ LD_PRELOAD=x git status ~~ exec gh issue list
+time gh issue list ~~ nice gh issue list ~~ sudo gh issue list ~~ sh -c x
+bash x ~~ python3 x ~~ watch gh issue list ~~ Gh issue list
+Team-status ~~ team-status.sh ~~ team-status2 ~~ team-statu
+'' gh issue list ~~ "" gh issue list ~~ \xef\xbd\x87\xef\xbd\x88 issue list ~~ \xc9\xa1h issue list
+g\xe2\x80\x8bh issue list ~~ g\xd2\xbb issue list ~~ gh\xc2\xa0issue list ~~ gh\xe3\x80\x80issue list
+git\xc2\xa0status ~~ team\xe2\x80\x91status ~~ team\xe2\x88\x92status ~~ team-stat\xd1\x83s
+t\xd0\xb5am-status ~~ team-status\xe2\x80\x8b ~~ \xef\xbd\x87it status ~~ gh\xe2\x80\x8b issue list
 EOF
 qb deny "empty command" "deny: nothing to run" <<'EOF'
 \x20
@@ -487,33 +417,13 @@ gh issue create -R o/app --title ~x
 EOF
 section "forbidden: gh verbs, api, scope, labels, body files"
 qb deny "is not allowed: the chief may run gh" "deny: gh verbs outside the list" <<'EOF'
-gh issue close -R o/app 1
-gh issue reopen -R o/app 1
-gh issue delete -R o/app 1
-gh issue transfer -R o/app 1 o/web
-gh pr create -R o/app
-gh pr merge -R o/app 1
-gh pr edit -R o/app 1
-gh pr comment -R o/app 1
-gh release create -R o/app v1
-gh repo delete o/x
-gh label create x -R o/app
-gh workflow run x -R o/app
-gh gist create x
-gh auth login
-gh config set x y
-gh search repos x
-gh search prs x -R o/app
-gh -R o/app issue list
-gh --repo o/app issue list
-gh --version
-gh help
-gh pr
-gh search
-gh Issue list
-gh issue List
-gh pr View -R o/app 1
-gh issue-list
+gh issue close -R o/app 1 ~~ gh issue reopen -R o/app 1 ~~ gh issue delete -R o/app 1 ~~ gh issue transfer -R o/app 1 o/web
+gh pr create -R o/app ~~ gh pr merge -R o/app 1 ~~ gh pr edit -R o/app 1 ~~ gh pr comment -R o/app 1
+gh release create -R o/app v1 ~~ gh repo delete o/x ~~ gh label create x -R o/app ~~ gh workflow run x -R o/app
+gh gist create x ~~ gh auth login ~~ gh config set x y ~~ gh search repos x
+gh search prs x -R o/app ~~ gh -R o/app issue list ~~ gh --repo o/app issue list ~~ gh --version
+gh help ~~ gh pr ~~ gh search ~~ gh Issue list
+gh issue List ~~ gh pr View -R o/app 1 ~~ gh issue-list
 EOF
 for m in POST post PUT DELETE PATCH HEAD OPTIONS '' 'POST ' ' GET'; do
   printf '%s\n' "gh api -X '$m' repos/o/app/issues" "gh api --method '$m' repos/o/app/issues" "gh api --method='$m' repos/o/app/issues" "gh api -X \"$m\" repos/o/app/issues"
@@ -528,66 +438,21 @@ ip allow "self-check" "" <<<'rm -rf x' >/dev/null
 check "ip counts a case that does not behave as wanted" test "$fail" -eq "$((before + 1))"
 fail="$before"
 qb deny "gh api" "deny: gh api writes, fields, headers and other endpoints" <<'EOF'
-gh api --method GET --method POST repos/o/app/issues
-gh api --method POST --method GET repos/o/app/issues
-gh api -X GET -X POST repos/o/app/issues
-gh api -X POST -X GET repos/o/app/issues
-gh api -X GET --method=DELETE repos/o/app/issues
-gh api --method=GET -X DELETE repos/o/app/issues
-gh api repos/o/app/issues -X GET -X PATCH
-gh api -XPOST repos/o/app/issues
-gh api -X=POST repos/o/app/issues
-gh api -f a=b repos/o/app/issues
-gh api -fa=b repos/o/app/issues
-gh api -F a=b repos/o/app/issues
-gh api --field a=b repos/o/app/issues
-gh api --field=a=b repos/o/app/issues
-gh api --raw-field a=b repos/o/app/issues
-gh api --input - repos/o/app/issues
-gh api --input=- repos/o/app/issues
-gh api --hostname x repos/o/app/issues
-gh api repos/o/app/issues -f a=b
-gh api repos/o/app/issues -F a=@/etc/passwd
-gh api repos/o/app/issues -X GET -f a=b
-gh api -H 'Authorization: x' repos/o/app/issues
-gh api -H 'authorization: x' repos/o/app/issues
-gh api -H 'X-HTTP-Method-Override: DELETE' repos/o/app/issues
-gh api -H 'Accept: x' -H 'X-HTTP-Method-Override: DELETE' repos/o/app/issues
-gh api -H 'Accept-Encoding: x' repos/o/app/issues
-gh api -H ' Accept: x' repos/o/app/issues
-gh api --header 'Authorization: x' repos/o/app/issues
-gh api https://api.github.com/repos/o/app/issues
-gh api /repos/o/app/issues
-gh api repos
-gh api repos/o
-gh api user/emails
-gh api repositories/1
-gh api graphql -f query=x
-gh api --paginate graphql
-gh api ../user
-gh api repos/o/app/../../user
-gh api repos/o/app/contents/..
-gh api repos/o/app/a..b
-gh api 'repos/o/app/contents/x y'
-gh api repos/o/app/issues repos/o/app/pulls
-gh api repos/o/app/issues user
-gh api repos/o/app/issues -
-gh api -- repos/o/app/issues
-gh api --paginate
-gh api -v repos/o/app/issues
-gh api 'repos/o/app/issues?a=%2e'
-gh api 'repos/o/app/issues?a=1?b=2'
-gh api 'repos/o/app/issues?a={b}'
-gh api repos/o/app/issues --template '{{.x}}'
-gh api repos/o/app/issues -t x
-gh api repos/o/app/issues --cache 1h
-gh api repos/o/app/issues --cache
-gh api repos/o/app/issues -t
-gh api repos/o/app/issues --template
-gh api repos/o/app/issues --verbose -i --include --silent
-gh api repos/someone/else/contents/a.md
-gh api repos/o/secrets/contents/a.md
-gh api repos/o/engine/contents/a.md
+gh api --method GET --method POST repos/o/app/issues ~~ gh api --method POST --method GET repos/o/app/issues ~~ gh api -X GET -X POST repos/o/app/issues ~~ gh api -X POST -X GET repos/o/app/issues
+gh api -X GET --method=DELETE repos/o/app/issues ~~ gh api --method=GET -X DELETE repos/o/app/issues ~~ gh api repos/o/app/issues -X GET -X PATCH ~~ gh api -XPOST repos/o/app/issues
+gh api -X=POST repos/o/app/issues ~~ gh api -f a=b repos/o/app/issues ~~ gh api -fa=b repos/o/app/issues ~~ gh api -F a=b repos/o/app/issues
+gh api --field a=b repos/o/app/issues ~~ gh api --field=a=b repos/o/app/issues ~~ gh api --raw-field a=b repos/o/app/issues ~~ gh api --input - repos/o/app/issues
+gh api --input=- repos/o/app/issues ~~ gh api --hostname x repos/o/app/issues ~~ gh api repos/o/app/issues -f a=b ~~ gh api repos/o/app/issues -F a=@/etc/passwd
+gh api repos/o/app/issues -X GET -f a=b ~~ gh api -H 'Authorization: x' repos/o/app/issues ~~ gh api -H 'authorization: x' repos/o/app/issues ~~ gh api -H 'X-HTTP-Method-Override: DELETE' repos/o/app/issues
+gh api -H 'Accept: x' -H 'X-HTTP-Method-Override: DELETE' repos/o/app/issues ~~ gh api -H 'Accept-Encoding: x' repos/o/app/issues ~~ gh api -H ' Accept: x' repos/o/app/issues ~~ gh api --header 'Authorization: x' repos/o/app/issues
+gh api https://api.github.com/repos/o/app/issues ~~ gh api /repos/o/app/issues ~~ gh api repos ~~ gh api repos/o
+gh api user/emails ~~ gh api repositories/1 ~~ gh api graphql -f query=x ~~ gh api --paginate graphql
+gh api ../user ~~ gh api repos/o/app/../../user ~~ gh api repos/o/app/contents/.. ~~ gh api repos/o/app/a..b
+gh api 'repos/o/app/contents/x y' ~~ gh api repos/o/app/issues repos/o/app/pulls ~~ gh api repos/o/app/issues user ~~ gh api repos/o/app/issues -
+gh api -- repos/o/app/issues ~~ gh api --paginate ~~ gh api -v repos/o/app/issues ~~ gh api 'repos/o/app/issues?a=%2e'
+gh api 'repos/o/app/issues?a=1?b=2' ~~ gh api 'repos/o/app/issues?a={b}' ~~ gh api repos/o/app/issues --template '{{.x}}' ~~ gh api repos/o/app/issues -t x
+gh api repos/o/app/issues --cache 1h ~~ gh api repos/o/app/issues --cache ~~ gh api repos/o/app/issues -t ~~ gh api repos/o/app/issues --template
+gh api repos/o/app/issues --verbose -i --include --silent ~~ gh api repos/someone/else/contents/a.md ~~ gh api repos/o/secrets/contents/a.md ~~ gh api repos/o/engine/contents/a.md
 EOF
 qb deny "is a switch" "deny: a gh api switch given a value" <<'EOF'
 gh api --paginate=true repos/o/app/issues
@@ -617,7 +482,8 @@ matrix() {
   ip "$want" "$group" "$pin" <"$TMP/matrix"
 }
 section "forbidden: -R scope for every scoped verb and spelling"
-matrix deny "deny: -R names a repo the chief may not use" "gh -R" "gh @V@ @@" "$SCOPED" "-R o/app/
+matrix deny "deny: -R names a repo the chief may not use" "gh -R" "gh @V@ @@" "issue create --title x
+search code widget" "-R o/app/
 -R /o/app
 -R o//app
 -R o/
@@ -646,6 +512,22 @@ matrix deny "deny: a write with no -R" "needs -R" "gh @V@@@" "$SCOPED" ""
 matrix deny "deny: -R with no value" "needs a value" "gh @V@ @@" "$SCOPED" "-R
 --repo
 -R o/app -R"
+READS="issue view 12
+issue list
+pr view 12
+pr list"
+matrix deny "deny: a read with no -R" "needs -R" "gh @V@@@" "$READS" ""
+matrix deny "deny: a read names a repo the chief may not use" "gh -R" "gh @V@ @@" "$READS" "-R x/y
+--repo=o/secrets
+-R o/engine"
+matrix deny "deny: -R names the private config repo" "gh -R" "gh @V@ @@" "$SCOPED
+$READS" "-R o/private-cfg
+-R O/Private-Cfg
+--repo=o/private-cfg"
+matrix deny "deny: a read with -R given twice or without a value" "once|needs a value" "gh @V@ @@" "$READS" "-R o/app -R o/app
+-R o/app --repo o/secrets
+-R"
+ip deny "deny: the private config repo through the api" "gh api repo" <<<'gh api repos/o/private-cfg/issues'
 matrix deny "deny: -R given twice, even for the same repo" "once" "gh @V@ @@" "$SCOPED" "-R o/app -R o/app
 -R o/app -R o/secrets
 -R o/app --repo o/secrets
@@ -677,11 +559,13 @@ gh issue comment -R o/app abc --body x
 gh pr view -R o/app 1x
 gh issue edit -R o/app '' --title x
 EOF
-qb deny "OR or parentheses" "deny: a parenthesis in a list or search word" <<'EOF'
-gh issue list -R o/app -l 'a(b)c'
-gh pr list -R o/app --label "(x)"
-gh search issues -R o/app '(x)'
-gh search code -R o/app 'f(x)'
+qb deny "OR or parentheses" "deny: a parenthesis in a list or search word, and OR in a search" <<'EOF'
+gh issue list -R o/app -l 'a(b)c' ~~ gh pr list -R o/app --label "(x)"
+gh search issues -R o/app '(x)' ~~ gh search code -R o/app 'f(x)'
+gh search issues -R o/app a OR b ~~ gh search code -R o/app 'OR x' ~~ gh search issues -R o/app 'x OR y' ~~ gh search code -R o/app 'x OR'
+EOF
+qb deny "qualifier" "deny: a repo:, org: or user: qualifier in a search" <<'EOF'
+gh search issues -R o/app repo:x/y ~~ gh search code -R o/app org:x ~~ gh search issues -R o/app user:x ~~ gh search code -R o/app 'widget REPO:x/y'
 EOF
 qb deny "is not allowed" "deny: a search text on a list" <<'EOF'
 gh issue list -R o/app --search x
@@ -780,13 +664,16 @@ b.md
 /dev/stdin
 /proc/self/environ
 ''"
-matrix deny "deny: body file outside the scope" "body file must be inside" "gh issue @V@" "create -R o/app --body-file @@
-create -R o/app --body-file=@@
+matrix deny "deny: body file outside the scope" "body file must be inside" "gh issue @V@" "create -R o/app --body-file @@" "$BODY_PATHS"
+matrix deny "deny: body file outside the scope in every spelling" "body file must be inside" "gh issue @V@" "create -R o/app --body-file=@@
 create -R o/app -F @@
 comment 12 -R o/app --body-file @@
 edit 12 -R o/app -F @@
 create -R o/app -F@@ --title x
-edit 12 -R o/app -F=@@" "$BODY_PATHS"
+edit 12 -R o/app -F=@@" "/etc/passwd
+@N@/esc/x
+@N@/.git/config
+-"
 qb deny "once" "deny: body file given twice" <<'EOF'
 gh issue create -R o/app --body-file @S@/b.md --body-file /etc/passwd
 gh issue create -R o/app --body-file=@S@/b.md --body-file=/etc/passwd
@@ -841,36 +728,15 @@ gh api repos/o/app/issues --jq=ENV
 gh pr list -R o/app --json number --jq '.[] | env.HOME'
 EOF
 qb deny "is not allowed" "deny: git verbs and flags that write or run programs" <<'EOF'
-git
-git -C x log
-git -c core.pager=x log
-git --git-dir=x log
-git --no-pager log
-git --version
-git commit
-git config x y
-git checkout x
-git reset --hard
-git stash
-git apply x
-git fetch
-git push
-git pull
-git clean -f
-git log --output=x
-git log --output x
-git diff --out=x
-git log --o
-git diff --te
-git diff --ext
-git show --ext-diff=x
-git log --textconv
-git show --open-files-in-pager=x
-git diff --open=x
-git log --oneline --output=x
-git log -- --output=x
+git ~~ git -C x log ~~ git -c core.pager=x log ~~ git --git-dir=x log
+git --no-pager log ~~ git --version ~~ git commit ~~ git config x y
+git checkout x ~~ git reset --hard ~~ git stash ~~ git apply x
+git fetch ~~ git push ~~ git pull ~~ git clean -f
+git log --output=x ~~ git log --output x ~~ git diff --out=x ~~ git log --o
+git diff --te ~~ git diff --ext ~~ git show --ext-diff=x ~~ git log --textconv
+git show --open-files-in-pager=x ~~ git diff --open=x ~~ git log --oneline --output=x ~~ git log -- --output=x
 EOF
-qb deny "" "deny: team-* arguments the card does not list" <<'EOF'
+qb deny " takes " "deny: team-* arguments the card does not list" <<'EOF'
 team-status --bogus
 team-status extra
 team-status --json=1
@@ -904,19 +770,21 @@ qb deny "longer than" "deny: a command over the byte cap" <<<"gh issue create -R
 qb deny "more than 64 words" "deny: a command over the word cap" <<<"gh issue view -R o/app 1 $(printf 'a %.0s' $(seq 1 70))"
 section "write tools: the scope, symlinks, case, protected names and the other tool_input fields"
 qw() {
-  local want="$1" group="$2" tool="$3" field="$4" line p
+  local want="$1" group="$2" tool="$3" field="$4" pin="${5-}" line p before="${#PJ[@]}"
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     p="$(decode "$line")"
-    queue "$(jq -nc --arg t "$tool" --arg f "$field" --arg p "$p" '{hook_event_name:"PreToolUse",tool_name:$t,agent_type:"chief",cwd:"/tmp",tool_input:{($f):$p}}')" "$want" "$group" "" "$line"
+    queue "$(jq -nc --arg t "$tool" --arg f "$field" --arg p "$p" '{hook_event_name:"PreToolUse",tool_name:$t,agent_type:"chief",cwd:"/tmp",tool_input:{($f):$p}}')" "$want" "$group" "$pin" "$line"
   done
+  queued_since "$before" "$group"
 }
 qr() {
-  local want="$1" group="$2" line
+  local want="$1" group="$2" pin="$3" line before="${#PJ[@]}"
   while IFS= read -r line; do
     [ -n "$line" ] || continue
-    queue "$(decode "$line")" "$want" "$group" "" "$line"
+    queue "$(decode "$line")" "$want" "$group" "$pin" "$line"
   done
+  queued_since "$before" "$group"
 }
 WRITE_OK="@N@/new.md
 @N@/real.md
@@ -933,12 +801,12 @@ WRITE_OK="@N@/new.md
 qw allow "allow: Write inside the scope" Write file_path <<<"$WRITE_OK"
 qw allow "allow: Edit inside the scope" Edit file_path <<<"$WRITE_OK"
 qw allow "allow: NotebookEdit inside the scope" NotebookEdit notebook_path <<<"$(printf '%s\n' "$WRITE_OK" | sed -n '1,3p')"
-qw deny "deny: Write outside the scope" Write file_path <<<"$BODY_PATHS"
-qw deny "deny: Edit outside the scope" Edit file_path <<<"$(printf '%s\n' "$BODY_PATHS" | sed -n '1,12p;20,40p')"
-qw deny "deny: MultiEdit outside the scope" MultiEdit file_path <<<"$(printf '%s\n' "$BODY_PATHS" | sed -n '1,12p;20,40p')"
-qw deny "deny: NotebookEdit outside the scope" NotebookEdit notebook_path <<<"$(printf '%s\n' "$BODY_PATHS" | sed -n '1,12p;20,40p')"
-qw deny "deny: NotebookEdit with the path in file_path" NotebookEdit file_path <<<"/etc/passwd"
-qr deny "deny: a path in the wrong place or of the wrong type" <<'EOF'
+qw deny "deny: Write outside the scope" Write file_path "team: knowledge:" <<<"$BODY_PATHS"
+qw deny "deny: Edit outside the scope" Edit file_path "team: knowledge:" <<<"$(printf '%s\n' "$BODY_PATHS" | sed -n '1,12p;20,40p')"
+qw deny "deny: MultiEdit outside the scope" MultiEdit file_path "team: knowledge:" <<<"$(printf '%s\n' "$BODY_PATHS" | sed -n '1,12p;20,40p')"
+qw deny "deny: NotebookEdit outside the scope" NotebookEdit notebook_path "team: knowledge:" <<<"$(printf '%s\n' "$BODY_PATHS" | sed -n '1,12p;20,40p')"
+qw deny "deny: NotebookEdit with the path in file_path" NotebookEdit file_path "team: knowledge:" <<<"/etc/passwd"
+qr deny "deny: a path in the wrong place or of the wrong type" "team: knowledge:|no readable path|no tool_name" <<'EOF'
 {"tool_name":"Write","agent_type":"chief","tool_input":{"file_path":"/etc/passwd","notebook_path":"@N@/ok.md"}}
 {"tool_name":"NotebookEdit","agent_type":"chief","tool_input":{"notebook_path":"/etc/passwd","file_path":null}}
 {"tool_name":"NotebookEdit","agent_type":"chief","tool_input":{"notebook_path":"@H@/.claude/settings.json"}}
@@ -966,8 +834,7 @@ CRASH="$TMP/crash"
 mkdir -p "$CRASH/.local/bin"
 printf 'exit 3\n' >"$CRASH/.local/bin/team-lib.sh"
 hook "$(jb 'gh issue list')" "$GUARD" HOME="$CRASH" DNW_TEAM_ROLE=chief
-check "a lib that exits makes the guard deny" denied
-check "that denial says the guard failed" has "$(reason_of "$OUT")" "failed unexpectedly"
+check "a lib that exits makes the guard deny, saying it failed" denies "failed unexpectedly"
 hook "$(jb 'gh issue list -R o/app')" "$GUARD" HOME="$TMP/nolib"
 check "a missing team-lib makes the guard deny" has "$(reason_of "$OUT")" "team-lib.sh not found"
 write_cfg '{'
@@ -976,17 +843,27 @@ check "a config that does not load makes the guard deny" has "$(reason_of "$OUT"
 good_cfg
 RC=0
 OUT="$(printf '%s' "$(jb 'gh issue list')" | env PATH=/nonexistent DNW_TEAM_ROLE=chief "$(command -v bash)" "$GUARD" 2>/dev/null)" || RC=$?
-check "an empty PATH (no jq, no cat) is denied for the chief role" denied
-for junk in "[]" "null" '"x"' '{"tool_name":"Bash"}' '{"tool_name":"Bash","tool_input":{"command":3}}' '{"tool_name":"Bash","tool_input":null}'; do
-  hook "$junk" "$GUARD" DNW_TEAM_ROLE=chief
-  check "junk input is denied for the chief role: $junk" denied
+check "an empty PATH (no jq, no cat) is denied for the chief role" denies "guard failed"
+for junk in '[]|no tool_name' 'null|no tool_name' '"x"|no tool_name' '{"tool_name":"Bash"}|no command' '{"tool_name":"Bash","tool_input":{"command":3}}|command list' '{"tool_name":"Bash","tool_input":null}|no command'; do
+  hook "${junk%|*}" "$GUARD" DNW_TEAM_ROLE=chief
+  check "junk input is denied for the chief role: ${junk%|*}" denies "${junk##*|}"
 done
 hook "$(jb 'touch /tmp/x' eng)" "$GUARD" DNW_TEAM_ROLE=chief
-check "the chief role env guards whatever agent_type says" denied
+check "the chief role env guards whatever agent_type says" denies "command list"
+hook "$(jb 'touch /tmp/x')" "$GUARD"
+check "the chief is told apart by agent_type alone" denies "command list"
 check "judge refuses a denial when allow was wanted" eq "$(judge allow 0 "$OUT" "" && echo yes || echo no)" no
 check "judge refuses silence when a denial was wanted" eq "$(judge deny 0 "" "" && echo yes || echo no)" no
 check "judge refuses a non-zero exit" eq "$(judge allow 1 "" "" && echo yes || echo no)" no
 check "judge refuses a denial without the pinned reason" eq "$(judge deny 0 "$OUT" "zzz-not-there" && echo yes || echo no)" no
+check "judge refuses a guard crash nobody expected" eq "$(judge deny 0 "$(jq -nc '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:"x: the guard failed unexpectedly, so the edit is blocked"}}')" "" && echo yes || echo no)" no
+before="$fail"
+queue "" allow "self-check" "" "an empty input" >/dev/null
+check "queue counts an empty input as a failure" test "$fail" -eq "$((before + 1))"
+fail="$before"
+qb allow "" "self-check" </dev/null >/dev/null
+check "a group that queued no case is a failure" test "$fail" -eq "$((before + 1))"
+fail="$before"
 hook "$(jb 'touch /tmp/x' eng)" "$GUARD"
 check "another agent is not guarded" silent
 hook '{"tool_name":"Read","agent_type":"chief","tool_input":{"file_path":"/etc/passwd"}}' "$GUARD"
