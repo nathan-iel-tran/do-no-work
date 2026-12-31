@@ -5,9 +5,9 @@
 
 The tables SHALL be: `issue create` `-R`/`--repo`, `-t`/`--title`, `-b`/`--body`, `-F`/`--body-file`, `-l`/`--label`; `issue comment` `-R`, `-b`, `-F`; `issue edit` `-R`, `-t`, `-b`, `-F`, `--add-label`, `--remove-label`; `issue view` and `pr view` `-R`, `-c`/`--comments`, `--json`, `-q`/`--jq`; `issue list` and `pr list` `-R`, `-l`/`--label`, `-s`/`--state`, `-L`/`--limit`, `-S`/`--search`, `-a`/`--assignee`, `-A`/`--author`, `--json`, `-q`/`--jq`, and for `issue list` `-m`/`--milestone`, for `pr list` `-B`/`--base`, `-H`/`--head`, `-d`/`--draft`; `search issues` `-R`, `--label`, `--state`, `-L`/`--limit`, `--sort`, `--order`, `--assignee`, `--author`, `--created`, `--updated`, `--closed`, `--match`, `--language`, `--milestone`, `--include-prs`, `--json`, `-q`/`--jq`; `search code` `-R`, `--language`, `--filename`, `--extension`, `--match`, `-L`/`--limit`, `--json`, `-q`/`--jq`.
 
-Every occurrence of a checked value SHALL be checked, not only the last. `-R`/`--repo` SHALL appear at most once and be one plain `owner/repo`. A label SHALL be a comma list of names made of ASCII letters, digits, `:`, `.`, `_`, `-` and single inner spaces, and `REVIEWED` in any case SHALL be denied in `--label`, `--add-label` and `--remove-label`. A body file SHALL resolve inside `knowledge.write_paths`, the staging file or the chief scratch directory. `issue create` SHALL take no argument and `issue comment|edit` only issue numbers.
+Every occurrence of a checked value SHALL be checked, not only the last. `-R`/`--repo` SHALL appear at most once and be one plain `owner/repo`. A label value SHALL hold no double quote, and `REVIEWED` in any case SHALL be denied as an item of `--label`, `--add-label` and `--remove-label`. A label the chief sets (`issue create --label`, `issue edit --add-label|--remove-label`) SHALL be a comma list of non-empty names of printable ASCII with no space at either end; a label used as a filter by `issue list`, `pr list` and `search issues` has no further limit. A body file SHALL resolve inside `knowledge.write_paths`, the staging file or the chief scratch directory. `issue create` SHALL take no argument and `issue comment|edit` only issue numbers.
 
-`gh api` SHALL take exactly one endpoint `repos/<owner>/<repo>[/<segment>...][?<query>]` whose path holds only ASCII letters, digits and `_ . - @ + ~`, with no empty, `.` or `..` segment and no `..` anywhere, and whose query holds no `%`; a header SHALL be `Accept` and a method `GET`.
+`gh api` SHALL take exactly one endpoint `repos/<owner>/<repo>[/<segment>...][?<query>]` with no empty, `.` or `..` segment, no `..` anywhere, and no `%`, `{`, `}`, `#` or space; the path SHALL hold no `:` and the query no second `?`. Other characters of a real file path (`[`, `(`, `+`, `,`, non-ASCII names) SHALL be allowed. A header SHALL be `Accept` and a method `GET`.
 
 A chief `git` command SHALL be one of `status`, `log`, `show`, `diff`, `rev-parse`, `ls-files`, `ls-tree`, `describe`, `shortlog` with only the read flags in the guard's table, spelled in full, and SHALL be denied when an argument is an absolute path or holds a `..` path segment.
 
@@ -34,6 +34,14 @@ A chief `git` command SHALL be one of `status`, `log`, `show`, `diff`, `rev-pars
 #### Scenario: Encoded endpoint
 - **WHEN** the chief runs `gh api repos/o/app/%2e%2e/%2e%2e/user`
 - **THEN** the guard denies the call
+
+#### Scenario: Endpoint of a real file path
+- **WHEN** the chief runs `gh api 'repos/o/app/contents/src/routes/[slug]/+page.svelte'`
+- **THEN** the guard allows the call
+
+#### Scenario: Label filter with a slash
+- **WHEN** the chief runs `gh issue list -R o/app --label kind/bug`
+- **THEN** the guard allows the call
 
 #### Scenario: git path outside the checkout
 - **WHEN** the chief runs `git diff /etc/hosts /dev/null`

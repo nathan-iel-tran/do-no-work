@@ -6,8 +6,8 @@
 - `claude/hooks/team-chief-write-guard.sh` now holds the chief's `gh` and `git` checks. Each permitted `gh` subcommand has a table of the exact flags the chief needs, each marked as a switch or as taking a value, and the words are read the way `gh`'s parser (Go pflag) reads them: `--flag value`, `--flag=value`, `-Fvalue`, `-F=value` and grouped short flags. A flag that is not in the table is denied.
 - `-R`/`--repo` may appear once. Every label value, body file, API method and API header is checked wherever it appears. `--` is refused for `gh`.
 - `gh issue comment|edit` take issue numbers only; `gh issue create` takes no argument.
-- Labels are plain ASCII names; `REVIEWED` is refused in `--remove-label` too.
-- `gh api` takes `--jq`, `--paginate`, `--slurp`, an `Accept` header and a GET method, and one endpoint made of plain path segments: no `%`, no `.` or `..` segment, no empty segment, no placeholder.
+- A label the chief sets is a printable ASCII name with no space at either end; `REVIEWED` is refused in `--remove-label` too. Label filters on reads keep the earlier rule.
+- `gh api` takes `--jq`, `--paginate`, `--slurp`, an `Accept` header and a GET method, and one endpoint with no `%`, no `.` or `..` segment, no empty segment, no placeholder, space or `#`.
 - `git` takes a fixed set of read flags; a path argument may not be absolute or hold a `..` segment.
 - The guard touches a guard hook. Afterwards the only commands newly allowed are other spellings of a command that was already allowed, which `gh` reads the same way (a glued short flag such as `-Ro/app`, a title or body whose text looks like a flag); many commands it allowed are now denied.
 - An installed machine needs only `dnw-apply`.

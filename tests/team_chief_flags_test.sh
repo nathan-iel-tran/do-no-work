@@ -241,6 +241,7 @@ gh issue create -R 'o/app ' --title x
 gh issue create -R o/app/ --title x
 gh issue create -R /app --title x
 gh issue create -R o/app.GIT --title x
+gh issue create -R o/app.git --title x
 gh issue create -R github.com/o/app --title x
 gh issue create -R o/app,o/web --title x
 gh issue create -R o/\xc3\xa4pp --title x
@@ -393,16 +394,30 @@ gh issue list --label REVIEWED
 gh pr list -lreviewed
 gh search issues -R o/app --label REVIEWED widget
 EOF
+cases deny "label with a double quote" "double quote" <<'EOF'
+gh issue edit -R o/app 12 --add-label '"REVIEWED"'
+gh issue edit -R o/app 12 --remove-label 'ready,"Reviewed"'
+gh issue create -R o/app --title x -l '"a,b"'
+gh issue list --label '"REVIEWED"'
+gh pr list -l 'ready,"Reviewed"'
+gh search issues -R o/app --label '"REVIEWED"' widget
+EOF
+cases allow "label names repos use" "" <<'EOF'
+gh issue edit -R o/app 12 --add-label kind/bug --remove-label 'help wanted'
+gh issue edit -R o/app 12 --add-label 'good  first,C++,P1: urgent'
+gh issue create -R o/app --title x -l area/ui
+gh issue list -R o/app --label kind/bug
+gh pr list -l priority/high
+gh search issues -R o/app --label area/ui widget
+gh issue list --label '\xf0\x9f\x90\x9b bug'
+gh issue list --label r\xc3\xa9ady
+gh pr list -l ' ready'
+EOF
 cases deny "label that is not a plain name" "plain names" <<'EOF'
 gh issue edit -R o/app 12 --add-label ' REVIEWED'
 gh issue edit -R o/app 12 --add-label 'REVIEWED '
 gh issue edit -R o/app 12 --add-label 'ready, REVIEWED'
 gh issue edit -R o/app 12 --add-label 'ready ,bug'
-gh issue edit -R o/app 12 --add-label 'good  first'
-gh issue edit -R o/app 12 --add-label '"REVIEWED"'
-gh issue edit -R o/app 12 --add-label 'ready,"Reviewed"'
-gh issue edit -R o/app 12 --add-label "'REVIEWED'"
-gh issue edit -R o/app 12 --add-label 'REVIEWED;x'
 gh issue edit -R o/app 12 --add-label ''
 gh issue edit -R o/app 12 --add-label=
 gh issue edit -R o/app 12 --add-label ready,
@@ -454,7 +469,20 @@ gh search issues -R o/app --author 'x OR y' widget
 EOF
 
 echo "-- gh api"
+cases allow "api path of a real file" "" <<'EOF'
+gh api 'repos/o/app/contents/src/routes/[slug]/+page.svelte' -H 'Accept: application/vnd.github.raw'
+gh api 'repos/o/app/contents/app/(auth)/page.tsx'
+gh api 'repos/o/app/contents/pages/[id].tsx?ref=main'
+gh api 'repos/o/app/contents/a,b=c;d!e&f$g*h@i~j'
+gh api repos/o/app/contents/docs/caf\xc3\xa9.md
+gh api repos/o/app/contents/\xef\xbc\x8e\xef\xbc\x8e/a.md
+gh api 'repos/o/app/issues?since=2026-01-01T00:00:00Z&labels=a,b&per_page=5'
+gh api repos/o/app/issues -H 'accept: application/json'
+EOF
 cases deny "api endpoint" "gh api takes one" <<'EOF'
+gh api 'repos/o/app/contents/a b'
+gh api 'repos/o/app/issues?a={owner}'
+gh api 'repos/o/app/issues?a=b#c'
 gh api repos/o/app/%2e%2e/%2e%2e/user
 gh api repos/o/app/contents/%2E%2E/x
 gh api repos/o/app/contents/a%2Fb
@@ -483,9 +511,6 @@ gh api 'repos/o/app/issues#x'
 gh api 'repos/o/app/a?b?c'
 gh api 'repos/o/app/contents/x y'
 gh api 'repos/o/app/issues?a=b c'
-gh api repos/o/app/\xe2\x80\xa5/user
-gh api repos/o/app/\xef\xbc\x8e\xef\xbc\x8e/user
-gh api repos/o/app/contents/caf\xc3\xa9.md
 gh api https://api.github.com/repos/o/app/issues
 gh api repos/o/app/issues repos/o/app/pulls
 gh api repos/o/app/issues -
@@ -626,11 +651,11 @@ gh issue edit -R o/app 12 --add-label r\xc3\xa9ady
 gh issue edit -R o/app 12 --add-label \xef\xbc\xb2EVIEWED
 gh issue edit -R o/app \xd9\xa1\xd9\xa2 --title t
 gh issue create -R o/\xc3\xa4pp --title x
-gh api repos/o/app/contents/caf\xc3\xa9.md
-gh api repos/o/app/\xef\xbc\x8e\xef\xbc\x8e/user
 git log --stat\xc2\xa0x
 EOF
   cases allow "card command under a UTF-8 locale" "" "$UTF8" <<'EOF'
+gh api repos/o/app/contents/docs/caf\xc3\xa9.md
+gh issue list --label r\xc3\xa9ady
 gh issue create -R o/app --title 'Caf\xc3\xa9 widget' --body-file @S@/body.md
 gh issue edit -R o/app 12 --add-label ready --remove-label question
 EOF

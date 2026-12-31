@@ -40,7 +40,7 @@ check_file() {
 }
 
 CG_OUTPUT="json::v jq:q:v"
-CG_LIST="label:l:label state:s:v limit:L:v search:S:v assignee:a:v author:A:v"
+CG_LIST="label:l:filter state:s:v limit:L:v search:S:v assignee:a:v author:A:v"
 CG_GIT_LONG="oneline stat: name-only name-status numstat shortstat patch follow check cached staged all graph decorate reverse merges no-merges first-parent no-ext-diff no-textconv abbrev-commit pretty: format= grep= since= until= author= date= max-count= output-indicator-new= output-indicator-old= porcelain: branch short: others modified exclude-standard show-toplevel abbrev-ref is-inside-work-tree verify tags always"
 CG_GIT_SHORT="-p -r -o -s -n -sn -ns"
 
@@ -67,7 +67,7 @@ cg_table() {
     "issue list") CG_SPEC="$CG_LIST milestone:m:v $CG_OUTPUT" ;;
     "pr list") CG_SPEC="$CG_LIST base:B:v head:H:v draft:d:b $CG_OUTPUT" ;;
     "search issues")
-      CG_SPEC="label::label state::v limit:L:v sort::v order::v assignee::v author::v created::v updated::v closed::v match::v language::v milestone::v include-prs::b $CG_OUTPUT"
+      CG_SPEC="label::filter state::v limit:L:v sort::v order::v assignee::v author::v created::v updated::v closed::v match::v language::v milestone::v include-prs::b $CG_OUTPUT"
       CG_SCOPED=1
       ;;
     "search code")
@@ -116,14 +116,22 @@ cg_repo() {
 
 cg_label() {
   local rest="$1," name
+  case "$1" in
+    *'"'*)
+      _team_bash_fail "a label value with a double quote is not allowed: gh reads it as CSV, so a quote can hide a label name"
+      return
+      ;;
+  esac
   while [ -n "$rest" ]; do
     name="${rest%%,*}"
     rest="${rest#*,}"
-    case "$name" in
-      "" | " "* | *" " | *"  "* | *[!A-Za-z0-9:._\ -]*)
-        _team_bash_fail "a label value is a comma list of plain names (ASCII letters, digits, ':', '.', '_', '-' and single inner spaces; no double quote), not '$1'"
+    [ "$CG_KIND" = filter ] || case "$name" in
+      "" | " "* | *" " | *[!\ -~]*)
+        _team_bash_fail "a label the chief sets is a comma list of plain names (printable ASCII, no space at either end), not '$1'"
         return
         ;;
+    esac
+    case "$name" in
       [Rr][Ee][Vv][Ii][Ee][Ww][Ee][Dd])
         _team_bash_fail "the REVIEWED label is applied by the review check or the owner, never by the chief"
         return
@@ -135,7 +143,7 @@ cg_label() {
 cg_value() {
   case "$CG_KIND" in
     repo) cg_repo "$1" ;;
-    label) cg_label "$1" ;;
+    label | filter) cg_label "$1" ;;
     file) _team_bash_scope_path "$1" ;;
     header)
       case "$1" in [Aa]ccept:*) return 0 ;; esac
@@ -202,17 +210,17 @@ cg_endpoint() {
   local path="${1%%\?*}" query=""
   case "$1" in *\?*) query="${1#*\?}" ;; esac
   case "/$path/" in
-    */./* | *//* | *[!A-Za-z0-9_./@+~-]*) ;;
+    */./* | *//* | *[%{}:#\ ]*) ;;
     /repos/?*/?*/*)
       case "$1" in
         *..*) ;;
         *)
-          case "$query" in *[!A-Za-z0-9_.=\&,:+/@~-]*) ;; *) return 0 ;; esac
+          case "$query" in *[%{}#?\ ]*) ;; *) return 0 ;; esac
           ;;
       esac
       ;;
   esac
-  _team_bash_fail "gh api takes one repos/<owner>/<repo>/... endpoint of plain path segments (no '%', '..', '.' or empty segment, no placeholder), got '$1'"
+  _team_bash_fail "gh api takes one repos/<owner>/<repo>/... endpoint (no '%', '..', '.' or empty segment, no placeholder, space or '#'), got '$1'"
 }
 
 cg_args() {
