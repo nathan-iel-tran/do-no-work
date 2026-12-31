@@ -113,6 +113,7 @@ check "input: the engineer's edit of CLAUDE.md is not read" lacks "$(chief_stdin
 check "input: a lesson for the repo is fenced" fenced_has 'LESSON-APP-MARKER'
 check "input: a lesson whose repos list differs in case is fenced" fenced_has 'LESSON-OLDER-MARKER'
 check "input: a lesson for another repo is left out" lacks "$(chief_stdin)" 'LESSON-OTHER-MARKER'
+check "input: a lesson that covers two repos is left out" lacks "$(chief_stdin)" 'LESSON-SHARED-MARKER'
 check "input: a lesson for a repo with the same prefix is left out" lacks "$(chief_stdin)" 'LESSON-PREFIX-MARKER'
 check "input: a stale lesson is left out" lacks "$(chief_stdin)" 'LESSON-STALE-MARKER'
 check "input: the newer lesson comes first" test "$(grep -n 'LESSON-APP-MARKER' "$(claude_file chief-answer stdin)" | cut -d: -f1)" -lt "$(grep -n 'LESSON-OLDER-MARKER' "$(claude_file chief-answer stdin)" | cut -d: -f1)"

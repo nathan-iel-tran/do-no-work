@@ -1,0 +1,1 @@
+`land.sh check` merges an auto PR of any size on a full-diff PASS and green checks and asks the owner for every guard and sensitive path: the 12 hour veto window is gone and a veto path now waits for the owner's yes like a hold path; a recognised test file is no longer sensitive only because its name says auth or token.

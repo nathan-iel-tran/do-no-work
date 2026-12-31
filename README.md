@@ -50,6 +50,7 @@ Every Bash call passes through the hooks before it runs. The strictest decision 
 | Any push or merge after "go less" | Missing `jq` or `python3` | |
 
 - Denials hold through wrappers: `bash -c`, `eval`, `$(...)`, aliases, `git -C`.
+- Behind the hooks, the [action guard](docs/hooks.md#action-guard) checks the `gh` arguments and the refs `git push` really sends, so a `gh` merge or a `git push` to `main` the hooks could not read is still refused. It is a second line, not a boundary (other API writes to a branch are not checked): protect the default branch on GitHub too.
 - A prompt on a harmless command is a guard bug to fix, not to approve.
 - Say **"go less"** to block all push and merge, **"go full"** to restore them.
 

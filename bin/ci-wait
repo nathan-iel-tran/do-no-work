@@ -3,12 +3,13 @@
 #
 # Usage: ci-wait <pr-number> [-R owner/repo]
 #
-# A foreground Bash call is capped at 10 minutes, below the 1200 s default timeout. Run it with
-# run_in_background (the exit code arrives when it finishes), or in the foreground with CI_WAIT_TIMEOUT=270
-# and a Bash timeout of 300000, so a subagent's 5-minute prompt cache survives; call it again on timed out.
+# A foreground call never waits past 270 s, so a subagent's 5-minute prompt cache survives: a longer
+# CI_WAIT_TIMEOUT (the 1200 s default too) is lowered to 270 with a line on stderr, and a pending run exits 1
+# with timed out; call it again (CI_WAIT_TIMEOUT=270 ci-wait <PR> in the foreground). For a longer wait run it with run_in_background and CI_WAIT_BACKGROUND=1.
 #
 # Env:
-#   CI_WAIT_TIMEOUT      overall timeout in seconds (default 1200; use 270 in a foreground call)
+#   CI_WAIT_TIMEOUT      overall timeout in seconds (default 1200, capped at 270 unless CI_WAIT_BACKGROUND=1)
+#   CI_WAIT_BACKGROUND   1 keeps a timeout above 270; 0 or unset is a foreground call; anything else exits 2
 #   CI_WAIT_INTERVAL     poll interval in seconds (default 15)
 #   CI_WAIT_EMPTY_GRACE  seconds to keep retrying while no checks exist yet (default 60)
 #   CI_WAIT_SECONDARY_WAIT  seconds to wait after a secondary rate limit (default 60; GitHub asks for at least
@@ -23,6 +24,7 @@ INTERVAL="${CI_WAIT_INTERVAL:-15}"
 EMPTY_GRACE="${CI_WAIT_EMPTY_GRACE:-60}"
 SECONDARY_WAIT="${CI_WAIT_SECONDARY_WAIT:-60}"
 LIMIT_RECHECK="${CI_WAIT_LIMIT_RECHECK:-60}"
+FOREGROUND_CAP=270
 PR=""
 REPO_ARGS=()
 LAST_CHECKS=""
@@ -53,6 +55,14 @@ read_env() {
   EMPTY_GRACE=$(seconds CI_WAIT_EMPTY_GRACE "$EMPTY_GRACE") || exit 2
   SECONDARY_WAIT=$(seconds CI_WAIT_SECONDARY_WAIT "$SECONDARY_WAIT") || exit 2
   LIMIT_RECHECK=$(seconds CI_WAIT_LIMIT_RECHECK "$LIMIT_RECHECK") || exit 2
+  case "${CI_WAIT_BACKGROUND:-0}" in
+    0|1) ;;
+    *) die "CI_WAIT_BACKGROUND must be 1 or 0, got: $CI_WAIT_BACKGROUND" ;;
+  esac
+  if [ "${CI_WAIT_BACKGROUND:-0}" = 0 ] && [ "$TIMEOUT" -gt "$FOREGROUND_CAP" ]; then
+    echo "ci-wait: capped CI_WAIT_TIMEOUT at ${FOREGROUND_CAP}s for a foreground call; run it with run_in_background and CI_WAIT_BACKGROUND=1 to wait longer" >&2
+    TIMEOUT="$FOREGROUND_CAP"
+  fi
 }
 
 graphql_reset() {
@@ -132,7 +142,7 @@ all_passed() {
 }
 
 wait_loop() {
-  local start now checks total pending fetched
+  local start now checks total pending fetched left
   start=$(date +%s)
   while :; do
     fetched=0
@@ -156,7 +166,8 @@ wait_loop() {
       echo "ci-wait: timed out after ${TIMEOUT}s" >&2
       exit 1
     fi
-    sleep "$INTERVAL"
+    left=$((start + TIMEOUT - now))
+    if [ "$left" -lt "$INTERVAL" ]; then sleep "$left"; else sleep "$INTERVAL"; fi
   done
   report "$checks"
   all_passed "$checks"

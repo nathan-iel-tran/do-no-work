@@ -16,7 +16,7 @@ fake_app_init() {
   FAKE_APP_ID="$id"
   export FAKE_APP_PUB FAKE_APP_ID FAKE_APP_KEY_FILE
   printf '#!/bin/bash\nprintf "%%s\\n" %s\n' "$id" | stub_install "$bin" fake-app-id
-  printf '#!/bin/bash\nmkdir -p "$FAKE/app"\nls -A "$TMPDIR"/team-dispatch.*/ >>"$FAKE/app/scratch.log" 2>/dev/null\ncat %q\n' "$dir/key.pem" | stub_install "$bin" fake-app-key
+  printf '#!/bin/bash\nif [ -n "${FAKE_APP_SCAN:-}" ]; then\n  mkdir -p "$FAKE/app"\n  ls -A "$TMPDIR"/team-dispatch.*/ >>"$FAKE/app/scratch.log" 2>/dev/null\nfi\ncat %q\n' "$dir/key.pem" | stub_install "$bin" fake-app-key
   stub_install "$bin" curl <"$(dirname "${BASH_SOURCE[0]}")/fake-curl"
   FAKE_APP_CFG='{"eng_app_id_command":"fake-app-id","eng_app_key_command":"fake-app-key"}'
 }

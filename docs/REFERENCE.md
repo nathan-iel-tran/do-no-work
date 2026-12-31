@@ -23,6 +23,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 |---|---|
 | [`autonomy-gate`](hooks.md#autonomy-gate) | Deny push/merge to `main`, merges by GraphQL or REST, git hook bypasses and dial writes; ask before hook writes |
 | [`gate-self-merge`](hooks.md#gate-self-merge) | Allow a merge only with green checks and a `REVIEWED` that CI applied for this head or an independent review backs |
+| [action guard](hooks.md#action-guard) | `guard/gh` and `guard/pre-push`: refuse an unreviewed merge and a push to `main` from the real arguments and refs, not the command text |
 | [`block-secrets`](hooks.md#block-secrets) | Deny a literal credential in any tool input |
 | [`openspec-autonomy`](hooks.md#openspec-autonomy) | Skip prompts for reversible commands in OpenSpec repos |
 | [`protect-lint-config`](hooks.md#protect-lint-config) | Ask before lint, format or type-check config changes |
@@ -68,7 +69,7 @@ Helpers with no card of their own: [`push-guard`](hooks.md#autonomy-gate) is the
 | [`call`](skills.md#call) | Call recording to local transcript and notes |
 | [`floor`](skills.md#floor) | Measures a lane (time, big-O, CPU, memory, disk, network, tokens, money), writes a floor ledger and hands the ranked fixes to sonnet builders |
 | [`hookify`](skills.md#hookify) | Turn a correction into a `rules.d` rule file plus a test case |
-| [`land`](skills.md#land) | Land one PR: final-head green and review check, merge tiers (auto, veto, hold), separate label and pinned merge, wait, `dnw-apply` |
+| [`land`](skills.md#land) | Land one PR: final-head green and review check, merge tiers (auto, or ask the owner), separate label and pinned merge, wait, `dnw-apply` |
 | [`research`](skills.md#research) | Port, migration or feature research that ends in a validated OpenSpec change |
 | [`tighten`](skills.md#tighten) | Post-PR or single-file cleanup that fixes what it reviews |
 | [`wanderlog`](skills.md#wanderlog) | Wanderlog trip API CLI |
@@ -109,7 +110,7 @@ Helpers with no card of their own: [`push-guard`](hooks.md#autonomy-gate) is the
 | [`pr-push`](scripts.md#pr-push) | Restamp the PR body's Proof block with the local head, then push |
 | [`token-ledger`](scripts.md#token-ledger) | Read-only $ per role, cache hit rate, expired-cache rebuild cost and $ per merged PR from local transcripts |
 | [`fleet`](scripts.md#fleet) | Open PRs across many repos |
-| [`fleet-digest`](scripts.md#fleet-digest) | Daily digest of merges with reverts, veto hours left and holds, plus a weekly random spot-check |
+| [`fleet-digest`](scripts.md#fleet-digest) | Daily digest of merges with reverts and holds, plus a weekly random spot-check |
 | [`callrec`](scripts.md#callrec) | OBS call recording from WSL |
 | [`transcribe`](scripts.md#transcribe) | Local Parakeet transcription |
 | [`pasteimg`](scripts.md#pasteimg) | Windows clipboard image to a WSL path |
@@ -145,9 +146,9 @@ Helpers with no card of their own: [`push-guard`](hooks.md#autonomy-gate) is the
 | [`comment-check.sh`](scripts.md#comment-checksh) | The CI comment rule, run on the pushed commit as a pre-push hook |
 | [`claude-review-jq-compile.sh`](scripts.md#claude-review-jq-compilesh) | Compile every claude-review jq file and fail on a compile error, so jq 1.7.1 on the runner images keeps working |
 | [`ci-push-dedupe.sh`](scripts.md#ci-push-dedupesh) | Let a push to `main` skip the tests its merge group already passed on the same commit |
-| [`ci-plan.sh`](scripts.md#ci-plansh) | Plan how many macOS shards a pull request needs: none, one scoped part or two full parts; the merge group and pushes use two |
+| [`ci-plan.sh`](scripts.md#ci-plansh) | Plan how many macOS shards a pull request or merge group needs: none, one scoped part or two full parts; a push uses two |
 | [`ci-tree-dedupe.sh`](scripts.md#ci-tree-dedupesh) | Let a merge group skip the tests when a pull request run already passed the same git tree with the full suite |
-| [`ci-touched-suites.sh`](scripts.md#ci-touched-suitessh) | Pick the test suites the macOS leg of a pull request runs; the merge group runs them all |
+| [`ci-touched-suites.sh`](scripts.md#ci-touched-suitessh) | Pick the test suites the macOS leg of a pull request or merge group runs; a push runs them all |
 | [`review-eval`](scripts.md#review-eval) | Replay and score `claude-review` on the fleet's reverted and fixed PRs, and attack its sandbox with synthetic fixtures |
 | [`install.sh`](scripts.md#installsh) | macOS, Linux, WSL installer |
 | [`install.ps1`](scripts.md#installps1) | Windows installer |

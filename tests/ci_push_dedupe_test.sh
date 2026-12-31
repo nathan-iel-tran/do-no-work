@@ -333,6 +333,68 @@ caches_both
 run_cache
 check "a red merge group: skip=false and no cache list was fetched" '[ "$(skip)" = false ] && ! grep -q "actions/caches" "$FAKE/calls.log"'
 
+echo "-- a scoped macOS pass in the merge group never skips the push (job names as ci.yml passes them)"
+WF_NAMES=()
+while IFS= read -r name; do
+  WF_NAMES+=("$name")
+done < <(grep 'scripts/ci-push-dedupe.sh ' "$REPO/.github/workflows/ci.yml" | grep -o "'[^']*'" | tr -d "'")
+FULL1='shard (macos-latest 1/2)'
+FULL2='shard (macos-latest 2/2)'
+run_wf() {
+  rc=0
+  GITHUB_OUTPUT="$TMP/gho" "$DD" o/r "$SHA" ci.yml "${WF_NAMES[@]}" > "$TMP/out" 2> "$TMP/err" || rc=$?
+}
+check "ci.yml's call names the two required checks and the two full macOS shards" '[ "${#WF_NAMES[@]}" -eq 4 ] && [ "${WF_NAMES[0]}" = "$UBU" ] && [ "${WF_NAMES[1]}" = "$MAC" ] && [ "${WF_NAMES[2]}" = "$FULL1" ] && [ "${WF_NAMES[3]}" = "$FULL2" ]'
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success" "$FULL1=success" "$FULL2=success"
+run_wf
+check "a full macOS merge group run (both /2 shards green): skip=true" '[ "$(skip)" = true ] && decided'
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success" "shard (macos-latest 1/1)=success" "shard (ubuntu-latest 1/4)=success"
+run_wf
+check "a scoped macOS pass (shard 1/1) with both checks green: skip=false" '[ "$(skip)" = false ] && decided'
+check "the reason names the missing full shard" 'grep -qF "$FULL1 missing" "$TMP/out"'
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success" "shard (ubuntu-latest 1/4)=success"
+run_wf
+check "a prose-only group (no macOS shard at all) with both checks green: skip=false" '[ "$(skip)" = false ] && decided'
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success" "$FULL1=success" "$FULL2=failure"
+run_wf
+check "a full group whose second macOS shard is red: skip=false" '[ "$(skip)" = false ] && decided'
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success" "$FULL1=skipped" "$FULL2=skipped"
+run_wf
+check "a group the tree dedupe skipped (shards skipped): skip=false, the push runs the full set" '[ "$(skip)" = false ] && decided'
+
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=cancelled" "$FULL1=cancelled" "$FULL2=cancelled"
+run_wf
+check "a merge group run whose macOS shards were cancelled: skip=false" '[ "$(skip)" = false ] && decided'
+reset
+runs_put "101 merge_group $SHA completed"
+jobs_put 101 "$UBU=success" "$MAC=success" "$FULL1=success" "$FULL2=cancelled"
+run_wf
+check "a merge group run with one cancelled full shard: skip=false" '[ "$(skip)" = false ] && decided'
+reset
+runs_put "100 push $SHA completed" "101 push $SHA completed"
+jobs_put 100 "$UBU=success" "$MAC=success" "$FULL1=success" "$FULL2=success"
+jobs_put 101 "$UBU=success" "$MAC=cancelled" "$FULL1=cancelled" "$FULL2=cancelled"
+run_wf
+check "an earlier push run on the same sha, green or cancelled, is never a merge group pass: skip=false" '[ "$(skip)" = false ] && decided'
+reset
+runs_put "101 merge_group $SHA completed" "102 merge_group $OTHER completed"
+jobs_put 101 "$UBU=success" "$MAC=cancelled" "$FULL1=cancelled" "$FULL2=cancelled"
+jobs_put 102 "$UBU=success" "$MAC=success" "$FULL1=success" "$FULL2=success"
+run_wf
+check "a green full run on another sha never vouches for this one: skip=false" '[ "$(skip)" = false ] && decided'
+
 echo "-- arguments"
 reset
 rc=0; "$DD" > "$TMP/out" 2> "$TMP/err" || rc=$?

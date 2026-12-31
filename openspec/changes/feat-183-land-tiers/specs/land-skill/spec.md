@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Land check
-`land.sh check <owner/repo> <pr> [--verdict <file>]` SHALL read the PR's head sha, state, draft flag, labels, status check rollup, merge state, head and base branch, the PR's comments and commit statuses, and every changed file with its renamed-from path, and SHALL NOT label, comment, post a status or merge. After the `head:` line it SHALL print `tier: auto|veto|hold (<reasons>)`. Its last output line SHALL be one of `READY <sha>` (exit 0), `REFUSED: <reasons>` (exit 1), `NEEDS-REVIEW <sha>` (exit 3), `NEEDS-CARD <tier> <url>: <reasons>` (exit 4), `NEEDS-OWNER <tier> <url>: <reason>` (exit 4), `VETO-WAIT <h>h <url>` (exit 5, preceded by the line `veto: ready at <ISO-8601 UTC>`) or `HOLD-WAIT <url>` (exit 6); a usage or `gh` error SHALL exit 2, and a `gh` or `jq` failure in any read the verdict depends on (files, patches, statuses, comments, the `gh` user, the clock) SHALL end the run with exit 2 and no `READY`, `VETO-WAIT` or `HOLD-WAIT` line.
+`land.sh check <owner/repo> <pr> [--verdict <file>]` SHALL read the PR's head sha, state, draft flag, labels, status check rollup, merge state, head and base branch, the PR's comments and commit statuses, and every changed file with its renamed-from path, and SHALL NOT label, comment, post a status or merge. After the `head:` line it SHALL print `tier: auto|veto|hold (<reasons>)`. Its last output line SHALL be one of `READY <sha>` (exit 0), `REFUSED: <reasons>` (exit 1), `NEEDS-REVIEW <sha>` (exit 3), `NEEDS-CARD <tier> <url>: <reasons>` (exit 4), `NEEDS-OWNER <tier> <url>: <reason>` (exit 4) or `HOLD-WAIT <url>` (exit 6); a usage or `gh` error SHALL exit 2, and a `gh` or `jq` failure in any read the verdict depends on (files, patches, statuses, comments, the `gh` user) SHALL end the run with exit 2 and no `READY` or `HOLD-WAIT` line.
 
 It SHALL refuse when the PR is not open, is a draft, has no checks on its head, has any check that is not completed, or has any check whose conclusion is not success, neutral or skipped. A cancelled check SHALL NOT count when a check with the same name and workflow succeeded. It SHALL refuse when the merge state is anything but `CLEAN`, `HAS_HOOKS` or `BEHIND`. These refusals SHALL be answered before any intent-card answer, so a closed PR answers `REFUSED: PR is CLOSED` and never `NEEDS-CARD`.
 
@@ -12,7 +12,7 @@ The repo lists SHALL be read from `.github/review-policy.json` on the PR's base 
 - **THEN** the last line is `REFUSED:` and names the check, and the exit status is 1
 
 #### Scenario: Auto PR with CI REVIEWED
-- **WHEN** every check is green, the merge state is clean, every path is tier auto, the PR changes at most 3 files, no workflow file is changed and the newest `REVIEWED` label or unlabel event is a label by `github-actions[bot]`
+- **WHEN** every check is green, the merge state is clean, every path is tier auto, no workflow file is changed and the newest `REVIEWED` label or unlabel event is a label by `github-actions[bot]`
 - **THEN** the output lists `gh pr merge <pr> -R <owner/repo> --match-head-commit <sha>` and `land.sh after`, and the last line is `READY <sha>`
 
 #### Scenario: land_allow is ignored
