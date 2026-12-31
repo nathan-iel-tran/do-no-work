@@ -1452,7 +1452,6 @@ run_expired() {
 
 reap_one() {
   local key="$1" pid
-  case "$CLAIM_UNSURE" in *"|$key|"*) return 0 ;; esac
   pid="$(cat "$RUNS/$key.pid" 2>/dev/null || true)"
   if alive "$pid"; then
     if run_expired "$RUNS/$key.pid"; then
@@ -1463,6 +1462,7 @@ reap_one() {
     fi
     return 0
   fi
+  case "$CLAIM_UNSURE" in *"|$key|"*) return 0 ;; esac
   finalize_run "$key"
 }
 
@@ -1661,12 +1661,15 @@ def stamp: ((.updated_at // .created_at) | fromdateiso8601);
 | map(select(first_line | startswith("<!-- dnw-claim")))
 | map(. as $m | first_line
     | if test("^<!-- dnw-claim:v1 host=[0-9a-f]{16} nonce=[0-9a-f]{16} -->$")
-      then capture("host=(?<host>[0-9a-f]{16}) nonce=(?<nonce>[0-9a-f]{16})") + {id: $m.id, at: ($m | stamp)}
+      then capture("host=(?<host>[0-9a-f]{16}) nonce=(?<nonce>[0-9a-f]{16})") + {id: $m.id, at: ($m | stamp), kind: "claim"}
+      elif test("^<!-- dnw-claim-released:v1 host=[0-9a-f]{16} -->$")
+      then capture("host=(?<host>[0-9a-f]{16})") + {id: $m.id, at: ($m | stamp), kind: "released"}
       else error("malformed claim comment \($m.id)") end) as $all
-| ($all | map(select(.host != $host or .id == $id))) as $v
+| ($all | map(select(.kind == "claim" and (.host != $host or .id == $id)))) as $v
 | ($v | map(.at) | max) as $ref
 | {winner: ($v | map(select($ref - .at <= $stale)) | sort_by(.id) | .[0]),
    mine: ($v | any(.id == $id)),
+   deposed: ($all | any(.kind == "released" and .host != $host and .id > $id)),
    orphans: [$all[] | select(.host == $host and .id != $id) | .id]}
 '
 
@@ -1688,7 +1691,11 @@ claims_init() {
   return 1
 }
 
-claim_body() { printf '<!-- dnw-claim:v1 host=%s nonce=%s -->\nTeam dispatcher claim. It is renewed while a run is live and deleted when the run ends.\n' "$HOST_ID" "$1"; }
+claim_rand() { od -An -N8 -tx1 /dev/urandom | tr -d ' \n'; }
+
+claim_body() { printf '<!-- dnw-claim:v1 host=%s nonce=%s -->\nTeam dispatcher claim%s. It is renewed while a run is live and ends when the run ends.\n' "$HOST_ID" "$1" "${2:+ (renewal $2)}"; }
+
+claim_released_body() { printf '<!-- dnw-claim-released:v1 host=%s -->\nTeam dispatcher claim released: the run ended.\n' "$HOST_ID"; }
 
 claim_delete() {
   local repo="$1" id="$2"
@@ -1700,27 +1707,37 @@ claim_delete() {
 
 claim_load() {
   local key="$1"
-  CLAIM_ID="" CLAIM_NONCE="" CLAIM_REPO="" CLAIM_N=""
+  CLAIM_ID="" CLAIM_NONCE="" CLAIM_REPO="" CLAIM_N="" CLAIM_WON=""
   [ -f "$CLAIMS/$key" ] || return 1
-  read -r CLAIM_ID CLAIM_NONCE CLAIM_REPO CLAIM_N <"$CLAIMS/$key" || true
+  read -r CLAIM_ID CLAIM_NONCE CLAIM_REPO CLAIM_N CLAIM_WON <"$CLAIMS/$key" || true
   case "$CLAIM_ID$CLAIM_N" in '' | *[!0-9]*) ;; *) team_key "$CLAIM_REPO" "$CLAIM_N" >/dev/null 2>&1 && return 0 ;; esac
   err "$key: unreadable claim file $CLAIMS/$key"
   return 2
 }
 
 claim_release() {
-  local key="$1" rc=0
+  local key="$1" how="${2:-delete}" rc=0
   claim_load "$key" || rc=$?
   [ "$rc" -ne 1 ] || return 0
   [ "$rc" -eq 0 ] || return 1
-  claim_delete "$CLAIM_REPO" "$CLAIM_ID" || return 1
+  if [ "$how" = tombstone ] && [ "$CLAIM_WON" = won ]; then
+    if ! gh_run api -X PATCH "repos/$CLAIM_REPO/issues/comments/$CLAIM_ID" -f body="$(claim_released_body)"; then
+      case "$GH_ERR" in *"Not Found"* | *404*) ;; *)
+        err "$key: cannot mark the claim released: $GH_ERR"
+        return 1
+        ;;
+      esac
+    fi
+  else
+    claim_delete "$CLAIM_REPO" "$CLAIM_ID" || return 1
+  fi
   rm -f "$CLAIMS/$key"
 }
 
 claims_read() {
   local repo="$1" n="$2" id="$3" actors
   CLAIM_VIEW=""
-  if ! gh_run api "repos/$repo/issues/$n/comments" -F per_page=100 --paginate; then
+  if ! gh_run api "repos/$repo/issues/$n/comments?per_page=100" --paginate; then
     err "$repo#$n: cannot read the comments for the claim: $GH_ERR"
     return 1
   fi
@@ -1732,13 +1749,14 @@ claims_read() {
 }
 
 claim_wins() {
-  jq -e --arg nonce "$CLAIM_NONCE" --arg host "$HOST_ID" --argjson id "$CLAIM_ID" '.winner | . != null and .id == $id and .host == $host and .nonce == $nonce' <<<"$CLAIM_VIEW" >/dev/null
+  jq -e --arg nonce "$CLAIM_NONCE" --arg host "$HOST_ID" --argjson id "$CLAIM_ID" '(.deposed | not) and (.winner | . != null and .id == $id and .host == $host and .nonce == $nonce)' <<<"$CLAIM_VIEW" >/dev/null
 }
 
 claim_take() {
   local repo="$1" n="$2" key="$3" orphan rc=0
   claim_release "$key" || return 2
-  CLAIM_NONCE="$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+  CLAIM_NONCE="$(claim_rand)"
+  case "$CLAIM_NONCE" in *[!0-9a-f]* | '') err "$repo#$n: cannot make a claim nonce"; return 2 ;; ????????????????) ;; *) err "$repo#$n: cannot make a claim nonce"; return 2 ;; esac
   if ! gh_run api -X POST "repos/$repo/issues/$n/comments" -f body="$(claim_body "$CLAIM_NONCE")"; then
     err "$repo#$n: cannot post the claim: $GH_ERR"
     return 2
@@ -1758,7 +1776,10 @@ claim_take() {
     while IFS= read -r orphan; do
       [ -z "$orphan" ] || claim_delete "$repo" "$orphan" || true
     done <<<"$(jq -r '.orphans[]' <<<"$CLAIM_VIEW")"
-    claim_wins && return 0
+    if claim_wins; then
+      printf '%s %s %s %s won\n' "$CLAIM_ID" "$CLAIM_NONCE" "$repo" "$n" >"$CLAIMS/$key" || err "$key: cannot keep the claim as won"
+      return 0
+    fi
     rc=1
     skip "$repo#$n: another host holds the claim"
   fi
@@ -1772,7 +1793,7 @@ claim_renew() {
   claims_read "$CLAIM_REPO" "$CLAIM_N" "$CLAIM_ID" || return 2
   jq -e '.mine' <<<"$CLAIM_VIEW" >/dev/null || return 1
   claim_wins || return 1
-  if ! gh_run api -X PATCH "repos/$CLAIM_REPO/issues/comments/$CLAIM_ID" -f body="$(claim_body "$CLAIM_NONCE")"; then
+  if ! gh_run api -X PATCH "repos/$CLAIM_REPO/issues/comments/$CLAIM_ID" -f body="$(claim_body "$CLAIM_NONCE" "$(claim_rand)")"; then
     err "$key: cannot renew the claim: $GH_ERR"
     return 2
   fi
@@ -1826,7 +1847,7 @@ claims_release_ended() {
       status="$(jq -r '.status // ""' "$RUNS/$key.json")" || { err "$key: unreadable record, claim kept"; continue; }
     fi
     case "$status" in running | handoff | answered) continue ;; esac
-    claim_release "$key" || true
+    claim_release "$key" tombstone || true
   done
 }
 
@@ -2530,7 +2551,7 @@ launch_new() {
   STORED_REASON=""
   key="$(team_key "$repo" "$n")" || return 1
   RESUME_WT=0
-  case "$([ -f "$RUNS/$key.json" ] && rec_get "$key" '.status // ""')" in failed | blocked) RESUME_WT=1 ;; esac
+  case "$([ -f "$RUNS/$key.json" ] && rec_get "$key" '.status // ""')" in failed | blocked | superseded) RESUME_WT=1 ;; esac
   wt="$WORKTREES/$key"
   if has_question "$key"; then
     mode=answer
@@ -2617,11 +2638,12 @@ try_resume() {
   ISSUE_JSON="$GH_OUT"
   if ! jq -e '.state == "OPEN" and ([.labels[].name] | index("claimed:eng") != null) and ([.labels[].name] | index("needs-human") == null)' <<<"$ISSUE_JSON" >/dev/null; then
     skip "$repo#$n: $mode not resumed, the issue is closed or no longer claimed:eng"
-    if [ "$CLAIM_ON" -eq 1 ] && [ "$DRY" -eq 0 ]; then claim_release "$(team_key "$repo" "$n")" || true; fi
+    if [ "$CLAIM_ON" -eq 1 ] && [ "$DRY" -eq 0 ]; then claim_release "$(team_key "$repo" "$n")" tombstone || true; fi
     return 0
   fi
   repo_gate "$repo" || return 0
   key="$(team_key "$repo" "$n")" || return 0
+  case "$CLAIM_UNSURE" in *"|$key|"*) skip "$repo#$n: $mode not resumed, the claim could not be checked"; return 0 ;; esac
   resume_text "$repo" "$n" "$key" "$mode" || return 0
   bind_approved_text || {
     err "$repo#$n: cannot bind the approved text to the resume"
@@ -2788,6 +2810,7 @@ main() {
       reap_all
       claims_release_ended
       schedule
+      claims_release_ended
     fi
   fi
   [ "$ERRORS" -eq 0 ] || exit 1

@@ -9,7 +9,6 @@ CBIN="$TMP/claimbin"
 mkdir -p "$CBIN"
 cp "$REPO/tests/team_claims_fake_gh.sh" "$CBIN/gh"
 chmod +x "$CBIN/gh"
-chmod +x "$CBIN/gh"
 export FAKE_BASE_GH="$FAKEBIN/gh"
 
 HA="" HB=""
@@ -38,7 +37,8 @@ G() { printf '%s' "$HA/fake/gh"; }
 advance() { echo $(($(cat "$(G)/clock" 2>/dev/null || echo 1767225600) + $1)) >"$(G)/clock"; }
 ckey() { printf 'o__app__1'; }
 cfile() { printf '%s/comments/o__app__1.json' "$(G)"; }
-claims_in() { jq -r '[.[] | select(.body | startswith("<!-- dnw-claim"))] | length' "$(cfile)"; }
+claims_in() { jq -r '[.[] | select(.body | startswith("<!-- dnw-claim:v1"))] | length' "$(cfile)"; }
+tombs_in() { jq -r '[.[] | select(.body | startswith("<!-- dnw-claim-released"))] | length' "$(cfile)"; }
 host_id() { cat "$1/state/host-id"; }
 claim_line() { printf '<!-- dnw-claim:v1 host=%s nonce=%s -->\nTeam dispatcher claim.' "$1" "$2"; }
 rival() { jq -nc --arg l "$2" --arg b "$3" '{login: $l, body: $b}' >"$(G)/$1"; }
@@ -61,7 +61,7 @@ cfg '. + {cross_host_claims: false}'
 trusted_issue o/app 1 ready
 tick
 check "off: key false makes the same calls as no key" eq "$(sed "s#$T#T#g" "$FAKE/gh/calls.log")" "$base_calls"
-check "off: no claim comment call" test "$(grep -c 'issue' "$FAKE/gh/calls.log" || true)" -gt 0
+check "off: no comment write call" eq "$(grep -c 'api -X' "$FAKE/gh/calls.log" || true)" 0
 check "off: no host id file" none_exist "$T/state/host-id" "$T/state/claims"
 check "off: no comments API call" eq "$(grep -c 'comments' "$FAKE/gh/calls.log" || true)" 0
 
@@ -266,6 +266,69 @@ check "resume without a claim leaves one claim" eq "$(claims_in)" 1
 advance 1900
 tick
 check "resume takes the claim once the other is stale" has "$(jq -r '[.[] | select(.body | startswith("<!-- dnw-claim"))] | .[-1].body' "$(cfile)")" "host=$(host_id "$HA")"
+
+echo "-- takeover then release, then the old host wakes"
+world
+tick
+pidA="$(cat "$HA/state/runs/$(ckey).pid")"
+set_labels o/app 1 ready
+advance 1900
+use_dir "$HB"
+tick
+pidB="$(cat "$HB/state/runs/$(ckey).pid")"
+kill "$pidB"
+wait_for gone "$pidB"
+tick
+check "wake after release: the taker's run ended and left a release marker" eq "$(tombs_in)" 1
+check "wake after release: its claim is no longer live" eq "$(claims_in)" 1
+use_dir "$HA"
+edits="$(wake_calls)"
+tick
+check "wake after release: the old host is deposed, not revived" eq "$(rec "$(ckey)" .status)" superseded
+check "wake after release: no label, comment or PR call" eq "$(wake_calls)" "$edits"
+check "wake after release: its engineer is stopped" wait_for gone "$pidA"
+
+echo "-- claim comment gone, finished engineer"
+world
+tick
+printf '[]\n' >"$(cfile)"
+tick
+check "own claim deleted by someone: the run is superseded" eq "$(rec "$(ckey)" .status)" superseded
+check "own claim deleted by someone: nothing left to release, no error" eq "$RC" 0
+world
+export FAKE_CLAUDE_MODE=blocked FAKE_REASON=nope
+tick
+wait_run "$(ckey)"
+add_comment o/app 1 alice $'<!-- dnw-claim-released:v1 host=bbbbbbbbbbbbbbbb -->\nreleased'
+edits="$(wake_calls)"
+tick
+check "finished engineer, deposed: not finalised" eq "$(rec "$(ckey)" .status)" superseded
+check "finished engineer, deposed: no needs-human or PR call" eq "$(wake_calls)" "$edits"
+world
+: >"$(G)/page_object"
+tick
+check "a page that is not a list: error, no start" eq "$RC$(claude_started eng && echo y || echo n)" 1n
+
+echo "-- same-tick release and unsure resume"
+world
+: >"$(G)/edit_fail_o__app__1"
+tick
+check "label edit fails after winning: error, no start" eq "$RC$(claude_started eng && echo y || echo n)" 1n
+check "label edit fails after winning: claim released in the same tick" eq "$(claims_in)$(tombs_in)" 01
+check "label edit fails after winning: no claim file" none_exist "$HA/state/claims/$(ckey)"
+world
+mkdir -p "$HA/state/runs" "$HA/state/claims"
+jq -nc '{repo: "o/app", issue: 1, status: "handoff", runs: 1, started: "2026-01-01T00:00:00Z", ended: "2026-01-01T00:01:00Z", pr: "", reason: "", worktree: "none"}' >"$HA/state/runs/$(ckey).json"
+jq -nc '{title: "Issue 1", body: "Do the thing"}' >"$HA/state/runs/$(ckey).approved"
+set_labels o/app 1 claimed:eng
+: >"$(G)/fail_POST"
+tick
+check "resume: a failed claim post leaves the handoff alone" eq "$RC$(rec "$(ckey)" .status)" 1handoff
+rm -f "$(G)/fail_POST"
+echo "1001 1111111111111111 o/app 1 won" >"$HA/state/claims/$(ckey)"
+: >"$HA/fake/gh/comments_fail_o__app__1"
+tick
+check "resume: a claim that cannot be checked is not resumed" eq "$RC$(rec "$(ckey)" .status)" 1handoff
 
 echo "-- trust and shape"
 world

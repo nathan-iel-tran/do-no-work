@@ -4,22 +4,24 @@ G="$FAKE/gh"
 [ "${1:-}" = api ] || exec "$FAKE_BASE_GH" "$@"
 shift
 args=("$@")
-method=GET path="" body=""
+method=GET path="" body="" fields=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -X) method="$2"; shift 2 ;;
-    -f) case "$2" in body=*) body="${2#body=}" ;; esac; shift 2 ;;
-    -F) shift 2 ;;
+    -f) fields=1; case "$2" in body=*) body="${2#body=}" ;; esac; shift 2 ;;
+    -F) fields=1; shift 2 ;;
     -*) shift ;;
     *) [ -n "$path" ] || path="$1"; shift ;;
   esac
 done
+path="${path%%\?*}"
 case "$method $path" in
   "POST repos/"*"/issues/"*"/comments" | "PATCH repos/"*"/issues/comments/"* | "DELETE repos/"*"/issues/comments/"* | "GET repos/"*"/issues/"*"/comments") ;;
   *) exec "$FAKE_BASE_GH" api "${args[@]}" ;;
 esac
 { printf 'gh api'; for a in "${args[@]}"; do printf ' %s' "${a//$'\n'/\\n}"; done; printf '\n'; } >>"$G/calls.log"
 die() { echo "$1" >&2; exit 1; }
+[ "$method" != GET ] || [ "$fields" -eq 0 ] || die "gh: HTTP 422 (a field without -X GET makes gh send a POST)"
 [ "$method" = GET ] || [ ! -f "$G/fail_$method" ] || die "gh: HTTP 500"
 iso() { jq -rn --argjson t "$(cat "$G/clock" 2>/dev/null || echo 1767225600)" '$t | todate'; }
 append() {
@@ -68,6 +70,7 @@ case "$method" in
     k="$(printf '%s' "$path" | sed -E 's#^repos/([^/]+)/([^/]+)/issues/([0-9]+)/comments$#\1__\2__\3#')"
     [ ! -f "$G/comments_fail_$k" ] || die "gh: HTTP 502"
     f="$G/comments/$k.json"
+    [ ! -f "$G/page_object" ] || { echo '{"message":"x"}'; exit 0; }
     [ -f "$f" ] || { echo '[]'; exit 0; }
     size="$(cat "$G/page_size" 2>/dev/null || echo 100)"
     pages=$((($(jq length "$f") + size - 1) / size))

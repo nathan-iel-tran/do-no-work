@@ -8,7 +8,7 @@
 - **Claim protocol.** To take a `ready` issue the host posts a comment whose first line is a hidden marker with its host id and a per-claim nonce, reads every comment back (all pages), and counts only claims by `label_actors`. The lowest comment id among live claims wins. Only the winner edits labels and starts an engineer; a loser deletes its comment and moves on in the same tick.
 - **Renewal and staleness.** Each tick the host renews the claim of every live, handed-off or answered run by editing its comment. Ages come from GitHub's `updated_at` stamps, never the local clock: a claim is stale when it trails the newest claim stamp on the issue by more than `claim_stale_minutes`.
 - **Waking host.** Before renewing, resuming or finalising a run, the host re-reads and checks it still holds the claim. If not, it kills the engineer if alive, marks the record `superseded`, keeps the worktree, and touches no label or PR. `team-status` shows the record as it shows any status.
-- **Release.** A run that ends as `pr`, `failed`, `blocked`, `question` or `superseded`, or a handoff that is closed or no longer `claimed:eng`, has its claim comment deleted.
+- **Release.** A run that ends as `pr`, `failed`, `blocked`, `question` or `superseded`, or a handoff that is closed or no longer `claimed:eng`, releases its claim: the comment is rewritten to a release marker, which stops an older host that wakes from winning the issue back.
 - **Fail closed.** Any `gh` error, unreadable page or malformed claim by a trusted author means the issue is not started this tick and the error is counted.
 - **Docs.** `docs/team.md` replaces the "do not run two hosts" warning with the steps to turn this on; `docs/config.md` and the reference page list the keys.
 
@@ -21,5 +21,5 @@
 - `bin/team-dispatch`: claim functions and four call sites (`launch_new`, `try_resume`, `reap_one`, `main`).
 - `bin/team-lib.sh` (a guard path): two config keys in the defaults and checks only. The config validator rejects unknown keys, so a key cannot be added anywhere else.
 - Tests: `tests/team_claims_test.sh` (two fake hosts, one shared fake `gh`).
-- Docs: `docs/team.md`, `docs/config.md`, `docs/REFERENCE.md`, `examples/team/config.json`, `changelog.d/feat-202.md`.
+- Docs: `docs/team.md`, `docs/config.md`, `docs/scripts.md`, `examples/team/config.json`, `changelog.d/feat-202.md`.
 - Likely conflicts: PR #323 (end-to-end suites) adds `tests/e2e_*` and shares `tests/team_dispatch_fixture.sh`, which this change does not edit; PR #270 edits `bin/team-dispatch` near the same call sites (`launch_new`, `try_resume`, `main`) and will need a hand merge.
