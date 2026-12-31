@@ -17,8 +17,8 @@ while [ $# -gt 0 ]; do
 done
 
 if [ -n "${FAKE_APP_SCAN:-}" ]; then
-ls -A "$TMPDIR"/team-dispatch.*/ >>"$A/scratch.log" 2>/dev/null
-grep -rlF "$(sed -n 2p "$FAKE_APP_KEY_FILE")" "$TMPDIR"/team-dispatch.* >>"$A/scratch-key-files.log" 2>/dev/null
+  ls -A "$TMPDIR"/team-dispatch.*/ >>"$A/scratch.log" 2>/dev/null
+  grep -rlF "$(sed -n 2p "$FAKE_APP_KEY_FILE")" "$TMPDIR"/team-dispatch.* >>"$A/scratch-key-files.log" 2>/dev/null
 fi
 
 reply() {
@@ -62,16 +62,19 @@ valid=false
 seen=false
 if [ -n "$jwt" ] && [ -f "$A/verified.log" ]; then
   while IFS= read -r line; do
-    [ "$line" = "$jwt" ] && seen=true
+    [ "$line" = "$jwt" ] || continue
+    seen=true
+    break
   done <"$A/verified.log"
 fi
 if [ "$seen" = true ]; then
   valid=true
-elif printf '%s' "$signed" >"$A/signing-input" && b64d "${jwt##*.}" >"$A/signature.bin" && openssl dgst -sha256 -verify "$FAKE_APP_PUB" -signature "$A/signature.bin" "$A/signing-input" >/dev/null 2>&1 &&
+elif printf '%s' "$signed" >"$A/signing-input.$$" && b64d "${jwt##*.}" >"$A/signature.bin.$$" && openssl dgst -sha256 -verify "$FAKE_APP_PUB" -signature "$A/signature.bin.$$" "$A/signing-input.$$" >/dev/null 2>&1 &&
   b64d "$payload" | jq -e --arg id "$FAKE_APP_ID" '.iss == $id and (.exp - .iat) <= 600 and (.exp > (now | floor))' >/dev/null 2>&1; then
   valid=true
   printf '%s\n' "$jwt" >>"$A/verified.log"
 fi
+[ "$seen" = true ] || rm -f "$A/signing-input.$$" "$A/signature.bin.$$"
 echo "$valid" >>"$A/jwt-valid.log"
 [ "$valid" = true ] || reply 401 '{"message":"A JSON web token could not be decoded"}'
 

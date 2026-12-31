@@ -313,7 +313,8 @@ fx_new_env
 mkdir -p "$TMPDIR/team-dispatch.leak"
 sed -n 2p "$FAKE_APP_KEY_FILE" >"$TMPDIR/team-dispatch.leak/key-copy"
 FAKE_APP_SCAN= fcurl "$(mkjwt "$FAKE_APP_ID")" >/dev/null
-check "with the scan off nothing is scanned" eq "$(cat "$(app)/scratch-key-files.log" 2>/dev/null || true)" ""
+check "with the scan off no key scan log is written" test ! -e "$(app)/scratch-key-files.log"
+check "with the scan off no scratch listing is written" test ! -e "$(app)/scratch.log"
 
 echo
 echo "$pass passed, $fail failed"
