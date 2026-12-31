@@ -15,6 +15,7 @@
 - [x] 2.7 Mutate again, in an environment with a throwaway `HOME` and stand-ins for every package manager
 - [x] 2.8 After the second full review: every `gh api` argument with a `/` is checked on a write; `--remove-action-guard` exits 1 and cleans up when an rc file cannot be rewritten
 - [x] 2.9 After the third full review: the `gh api` search is replaced by one accepted write form built from this repository's own calls (no decoding, no body read, GraphQL queries only); `--remove-action-guard` keeps a copy of the rc file and puts it back when the write fails
+- [x] 2.10 After the fourth full review: the pre-push hook reads each ref line from its end and refuses a line it cannot read; a method-override header is refused on any `gh api` call; the rc rewrite's temporary files are private
 
 ## 3. Docs
 

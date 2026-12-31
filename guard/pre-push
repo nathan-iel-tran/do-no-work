@@ -8,6 +8,7 @@ fi
 URL=${2:-}
 REFS=$(cat)
 ZERO_RE='^0+$'
+SHA_RE='^([0-9a-f]{40}|[0-9a-f]{64})$'
 
 refuse() { echo "pre-push guard: refused: $*" >&2; exit 1; }
 
@@ -36,14 +37,20 @@ fast_forward() {
 }
 
 check_refs() {
-  local level="" f="${HOME:-}/.claude/autonomy-level" lref lsha rref rsha where
+  local level="" f="${HOME:-}/.claude/autonomy-level" line rest lsha rref rsha where
   where=$(normal_url "$URL")
   if [ -e "$f" ]; then
     [ -r "$f" ] || refuse "cannot read $f"
     IFS= read -r level <"$f"
     [ "${level//[[:space:]]/}" != less ] || refuse "the autonomy level is less: pushes are blocked until the owner says go full"
   fi
-  while read -r lref lsha rref rsha; do
+  [ -n "$REFS" ] || return 0
+  while IFS= read -r line; do
+    rsha=${line##* } rest=${line% *}
+    rref=${rest##* } rest=${rest% *}
+    lsha=${rest##* }
+    [[ "$line" == *" "*" "*" "* && "$lsha" =~ $SHA_RE && "$rsha" =~ $SHA_RE && "$rref" == refs/* ]] ||
+      refuse "cannot read a ref line git sent, so the push is not checked"
     case "$rref" in refs/heads/main | refs/heads/master) ;; *) continue ;; esac
     listed_remote || refuse "$rref on $where is a default branch: push a feature branch and open a pull request"
     fast_forward "$lsha" "$rsha" || refuse "$rref on $where may only be fast-forwarded, never deleted or rewritten"

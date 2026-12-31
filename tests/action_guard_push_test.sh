@@ -85,7 +85,14 @@ check "a listed repo: main is created" '[ "$rc" = 0 ] && [ "$(remote_sha kb main
 commit three
 push kb feature:main
 check "a listed repo: main is fast-forwarded" '[ "$rc" = 0 ] && [ "$(remote_sha kb main)" = "$(head_sha)" ]'
-git -C "$W" commit -q --amend --allow-empty -m rewritten-again
+commit "two words"
+refused "main from a source written with spaces" "refs/heads/main" origin main origin 'HEAD^{/two words}:refs/heads/main'
+refused "master from such a source" "refs/heads/master" origin master origin 'HEAD^{/two words}:master'
+refused "main from such a source, forced" "refs/heads/main" origin main --force origin 'HEAD^{/two words}:refs/heads/main'
+push kb 'HEAD^{/two words}:main'
+check "a listed repo: main is fast-forwarded from a source written with spaces" '[ "$rc" = 0 ] && [ "$(remote_sha kb main)" = "$(head_sha)" ]'
+git -C "$W" commit -q --amend --allow-empty -m "rewritten again"
+refused "a listed repo: main rewritten from a source written with spaces" "only be fast-forwarded" kb main --force kb 'HEAD^{/rewritten again}:main'
 refused "a listed repo: main rewritten" "only be fast-forwarded" kb main --force kb feature:main
 refused "a listed repo: main deleted" "only be fast-forwarded" kb main kb :main
 refused "an unlisted repo stays refused" "default branch" origin main origin feature:refs/heads/main
@@ -108,6 +115,20 @@ check "a refusal names the remote without the user part of its URL" '[ "$rc" = 1
 direct kb https://github.com/o/kb 1111111111111111111111111111111111111111
 check "a remote commit this repo does not have cannot be a fast-forward" '[ "$rc" = 1 ] && [[ "$err" == *"only be fast-forwarded"* ]]'
 rm -f "$HOME/.claude/hooks/direct-main-repos"
+raw() {
+  rc=0
+  err=$(cd "$W" && printf '%s\n' "$1" | CLAUDECODE=1 "$HOOK" origin "$TMP/origin.git" 2>&1) || rc=$?
+}
+S=$(head_sha)
+raw "refs/heads/feature $S refs/heads/x $ZERO"
+check "a well-formed line for another branch passes" '[ "$rc" = 0 ]'
+raw "refs/heads/feature $S${S:0:24} refs/heads/x $ZERO${ZERO:0:24}"
+check "a well-formed line with longer object names passes" '[ "$rc" = 0 ]'
+for line in "refs/heads/main" "$S refs/heads/main $ZERO" "refs/heads/feature nothex refs/heads/x $ZERO" "refs/heads/feature $S refs/heads/x short" "refs/heads/feature ${S}a refs/heads/x $ZERO" \
+  "refs/heads/feature $S x $ZERO" "refs/heads/feature $S  $ZERO" "refs/heads/feature	$S	refs/heads/main	$ZERO"; do
+  raw "$line"
+  check "refused: a ref line the hook cannot read: '$line'" '[ "$rc" = 1 ] && [[ "$err" == *"pre-push guard: refused:"*"cannot read"* ]]'
+done
 rc=0
 (cd "$W" && CLAUDECODE=1 "$HOOK" origin "$TMP/origin.git" </dev/null) || rc=$?
 check "no refs and no chained hook: exit 0" '[ "$rc" = 0 ]'
@@ -137,6 +158,10 @@ echo 0 >"$TMP/chained.rc"
 commit c1
 push origin feature:c1
 check "the chained hook gets git's arguments and ref lines" '[ "$rc" = 0 ] && grep -qxF "args=origin $TMP/origin.git" "$TMP/chained.log" && grep -qxF "refs/heads/feature $(head_sha) refs/heads/c1 $ZERO" "$TMP/chained.log"'
+commit "c one more"
+: >"$TMP/chained.log"
+push origin 'HEAD^{/c one more}:refs/heads/c4'
+check "the chained hook gets a line whose source has spaces unchanged" '[ "$rc" = 0 ] && grep -qxF "HEAD^{/c one more} $(head_sha) refs/heads/c4 $ZERO" "$TMP/chained.log"'
 : >"$TMP/chained.log"
 refused "main in a repo with a chained hook" "refs/heads/main" origin main --force origin feature:refs/heads/main
 check "a refused push never reaches the chained hook" '[ ! -s "$TMP/chained.log" ]'

@@ -177,12 +177,14 @@ if [ "$(id -u)" != 0 ]; then
 fi
 REAL_CAT="$(command -v cat)"
 mkdir "$TMP/cutcat" "$TMP/deadcat"
-printf '#!/bin/bash\ncase "${1:-}" in *.new) printf "# mi"; exit 1 ;; esac\nexec "%s" "$@"\n' "$REAL_CAT" >"$TMP/cutcat/cat"
+printf '#!/bin/bash\ncase "${1:-}" in *.new) ls -l "$1" "${1%%.new}" >"%s"; printf "# mi"; exit 1 ;; esac\nexec "%s" "$@"\n' "$TMP/copy-modes" "$REAL_CAT" >"$TMP/cutcat/cat"
 printf '#!/bin/bash\ncase "${1:-}" in *.new) printf "# mi"; exit 1 ;; */dnw-rc.*) exit 1 ;; esac\nexec "%s" "$@"\n' "$REAL_CAT" >"$TMP/deadcat/cat"
 chmod +x "$TMP/cutcat/cat" "$TMP/deadcat/cat"
 seed_rc
+umask 022
 PATH="$TMP/cutcat:$PATH" TMPDIR="$TMP/rc-tmp" install --remove-action-guard
 check "remove whose write of the rc file stops partway puts the rc file back" 'kept_line "cannot rewrite"'
+check "the temporary copies of the rc file are readable by the user only" '[ "$(cut -c1-10 "$TMP/copy-modes" | sort -u)" = "-rw-------" ] && [ "$(grep -c "" "$TMP/copy-modes")" = 2 ]'
 seed_rc
 PATH="$TMP/deadcat:$PATH" TMPDIR="$TMP/rc-tmp" install --remove-action-guard
 kept_copy() { local c; c="$(ls "$TMP/rc-tmp")" && [[ "$out" == *"cannot put it back"*"$TMP/rc-tmp/$c"* ]] && [ "$(cat "$TMP/rc-tmp/$c")" = "# mine"$'\n'"$RC_LINE" ]; }

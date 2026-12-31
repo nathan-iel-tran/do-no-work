@@ -163,7 +163,11 @@ find_real || { echo "gh guard: no real gh on PATH" >&2; exit 127; }
 [ -n "${CLAUDECODE:-}" ] && [ $# -gt 0 ] || exec "$REAL" "$@"
 case "$1" in
   '' | -*) [ $# -eq 1 ] || refuse "put the gh command first, with no flag or empty argument before it; a merge is only accepted as: $USE" ;;
-  api) ! api_writes "${@:2}" || check_api_write "${@:2}" ;;
+  api)
+    shopt -s nocasematch
+    [[ "$*" != *x-http-method* ]] || refuse_api "an argument names a method-override header"
+    shopt -u nocasematch
+    ! api_writes "${@:2}" || check_api_write "${@:2}" ;;
   pr)
     case "${2-}" in
       merge) check_merge "${@:3}" ;;

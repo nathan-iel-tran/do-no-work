@@ -278,6 +278,10 @@ refused "REST merge, even as an explicit GET" "merges" gh api -X GET repos/o/r/p
 refused "REST merge, the path after a flag that takes a flag-shaped value" "merges" gh api -H --input repos/o/r/pulls/5/merge -X PUT
 refused "REST branch merge" "merges" gh api repos/o/r/merges -f base=main -f head=x
 refused "REST branch merge, the repository named by id" "merges" gh api -X POST repositories/123/merges -f base=main
+refused "REST merge, the repository named by id" "merges" gh api -X PUT repositories/123/pulls/5/merge
+refused "a read with a method-override header" "method-override header" gh api repos/o/r/pulls/5/merge -H 'X-HTTP-Method-Override: PUT'
+refused "a read with that header in another letter case and form" "method-override header" gh api repos/o/r/pulls/5/merge '--header=x-http-method-override:PUT'
+refused "a write with a method-override header" "method-override header" gh api -X POST repos/o/r/issues -H 'X-Http-Method: PUT'
 for ep in 'repos/o/r/pulls/5/%6Derge' 'https://api.github.com/repos/o/r/issues' 'repos/o/r/pulls/5?note=x' 'repos/o/r/issues#x' \
   'repos/o/r/pulls/5/./merge' 'repos/o/r/x/../merges' 'repos/o/r//merges' 'repos/o/r/merges/' 'repos/o/r\issues' \
   'repos/{owner}/{repo}/issues' 'repos/:owner/:repo/issues' 'repos/o/r/issues 5' '' '.' '..'; do

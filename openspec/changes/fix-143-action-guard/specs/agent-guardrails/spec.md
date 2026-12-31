@@ -55,12 +55,12 @@ For any other command the wrapper SHALL read `gh alias list` and exit 1 when it 
 ### Requirement: API merges refused
 A `gh api` call with no argument that is or begins a method, field or input flag (`-X`, `--method`, `-f`, `--raw-field`, `-F`, `--field`, `--input`, alone, with a value attached or inside a group of short flags) is a read and SHALL pass unchanged. Every other `gh api` call is a write and SHALL pass only in the one form the wrapper reads in full; anything else SHALL exit 1, naming that form and the accepted `gh pr merge` form. The wrapper SHALL decode nothing and SHALL open no request body.
 
-The accepted write form is `gh api` followed, in any order, by whole arguments from this list only: `-X` or `--method` with a value; `-f`, `--raw-field`, `-F` or `--field` with a value; `--input` with a value; `-H` or `--header` with a value; `-q` or `--jq` with a value; `--paginate`, `-i`, `--include`, `--silent`; and exactly one endpoint. A flag that takes a value takes the next argument whatever it looks like. The endpoint SHALL be segments of letters, digits, `.`, `_` and `-` joined by single `/`, with an optional leading `/`, no segment `.` or `..`, and so no query, fragment, host, percent-encoding, backslash or placeholder. An endpoint that is, in any letter case, `repos/<owner>/<repo>/pulls/<n>/merge`, `repos/<owner>/<repo>/merges` or `repositories/<id>/merges` SHALL be refused. Field values and the request body are data and are not inspected.
+The accepted write form is `gh api` followed, in any order, by whole arguments from this list only: `-X` or `--method` with a value; `-f`, `--raw-field`, `-F` or `--field` with a value; `--input` with a value; `-H` or `--header` with a value; `-q` or `--jq` with a value; `--paginate`, `-i`, `--include`, `--silent`; and exactly one endpoint. A flag that takes a value takes the next argument whatever it looks like. The endpoint SHALL be segments of letters, digits, `.`, `_` and `-` joined by single `/`, with an optional leading `/`, no segment `.` or `..`, and so no query, fragment, host, percent-encoding, backslash or placeholder. An endpoint that is, in any letter case, `repos/<owner>/<repo>/pulls/<n>/merge`, `repos/<owner>/<repo>/merges`, `repositories/<id>/pulls/<n>/merge` or `repositories/<id>/merges` SHALL be refused. Field values and the request body are data and are not inspected. Any `gh api` call, read or write, with an argument that holds `x-http-method` in any letter case SHALL be refused, so a header cannot change the method the wrapper read.
 
 When the endpoint is `graphql` in any letter case, the call SHALL also carry its document exactly once, as `-f query=<document>` or `--raw-field query=<document>`, with no `--input`, no typed `query` field and no field whose key begins `query[`. The document SHALL begin, after optional white space, with `query` or `{`, and SHALL hold neither `mutation` nor `subscription` in any letter case. No mutation is on the list: this repository's own commands send none.
 
 #### Scenario: API merges
-- **WHEN** the command is `gh api -X PUT repos/o/r/pulls/5/merge`, `gh api repos/o/r/merges -f base=main -f head=x`, `gh api -X POST repositories/123/merges`, or `gh api graphql -f query='mutation{...}'` for any mutation
+- **WHEN** the command is `gh api -X PUT repos/o/r/pulls/5/merge`, `gh api repos/o/r/merges -f base=main -f head=x`, `gh api -X POST repositories/123/merges`, `gh api -X PUT repositories/123/pulls/5/merge`, a read with an `X-HTTP-Method-Override` header, or `gh api graphql -f query='mutation{...}'` for any mutation
 - **THEN** each exits 1 and the message names `gh pr merge`
 
 #### Scenario: Write the wrapper cannot read in full
@@ -125,7 +125,15 @@ One blocking check SHALL be tolerated: a failed `claude-review / review` that is
 - **AND** with an annotation naming `important`, with no such status, or with a second red check, it is refused
 
 ### Requirement: Push action guard
-`guard/pre-push` SHALL run as the `pre-push` hook of an enrolled repository and read the ref lines git writes to its stdin. When `CLAUDECODE` is set and not empty it SHALL exit 1 with `pre-push guard: refused:` and the reason when any line's remote ref is `refs/heads/main` or `refs/heads/master`, update or delete, on any remote not listed. Every other ref, force pushes included, SHALL pass. When `CLAUDECODE` is unset or empty it SHALL refuse nothing. A refusal SHALL name the remote without the user part of its URL.
+`guard/pre-push` SHALL run as the `pre-push` hook of an enrolled repository and read the ref lines git writes to its stdin. When `CLAUDECODE` is set and not empty it SHALL exit 1 with `pre-push guard: refused:` and the reason when any line's remote ref is `refs/heads/main` or `refs/heads/master`, update or delete, on any remote not listed. Every other ref, force pushes included, SHALL pass. When `CLAUDECODE` is unset or empty it SHALL refuse nothing. A refusal SHALL name the remote without the user part of its URL. The local object name, the remote ref and the remote object name SHALL be read as the last three space-separated fields of a line, because the local name before them is the source as it was written and may hold spaces. In a session, a line whose last three fields are not an object name, a ref beginning `refs/` and an object name SHALL be refused, not skipped.
+
+#### Scenario: Source written with spaces
+- **WHEN** an agent session pushes to `main` from a source whose written form holds a space
+- **THEN** the push is refused on an unlisted remote, and on a listed remote a fast-forward passes and a rewrite is refused
+
+#### Scenario: Ref line the hook cannot read
+- **WHEN** a ref line has fewer than four fields, a field that is not an object name where one belongs, or a remote ref that does not begin `refs/`
+- **THEN** the hook exits 1 with `pre-push guard: refused:`
 
 #### Scenario: Default branch refused
 - **WHEN** an agent session runs `git push origin HEAD:main`, `git push origin feature:master`, `git push origin :main` or a push whose configured refspec or upstream sends the branch to `main`

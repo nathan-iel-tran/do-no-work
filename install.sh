@@ -233,7 +233,7 @@ remove_rc_line() {
   [ -w "$rc" ] || { echo "action guard: cannot write $rc, so it still has the PATH line" >&2; return 1; }
   bak="$(mktemp "${TMPDIR:-/tmp}/dnw-rc.XXXXXX")" || { echo "action guard: cannot make a temporary file, so $rc still has the PATH line" >&2; return 1; }
   new="$bak.new"
-  if cat "$rc" > "$bak" && { grep -vxF "$GUARD_RC_LINE" "$bak" > "$new" || [ $? -eq 1 ]; }; then
+  if (umask 077 && : > "$new") && cat "$rc" > "$bak" && { grep -vxF "$GUARD_RC_LINE" "$bak" > "$new" || [ $? -eq 1 ]; }; then
     if cat "$new" > "$rc"; then rm -f "$bak" "$new"; return 0; fi
     if ! cat "$bak" > "$rc"; then
       rm -f "$new"
