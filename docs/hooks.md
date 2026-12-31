@@ -6,7 +6,7 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 - `permissions.deny` rules in settings beat every hook.
 - To disable a hook, delete its entry from `~/.claude/settings.json`. The installer never edits that file.
 - Editing hook files or settings from inside a Claude session is blocked on purpose. Use a `!` command or edit by hand.
-- Every deny or ask from `autonomy-gate`, `gate-self-merge`, `block-secrets`, `protect-lint-config` and `worktree-guard` is logged; see [Decision log](#decision-log).
+- Every deny or ask from `autonomy-gate`, `gate-self-merge`, `block-secrets`, `protect-lint-config`, `worktree-guard`, `team-chief-write-guard` and `team-mechanic-write-guard` is logged; see [Decision log](#decision-log).
 
 | Hook | Runs on | Does |
 |---|---|---|
@@ -41,7 +41,7 @@ Session-start hooks and what they feed into context:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/session-start-dark.svg">
-  <img alt="Session start: the SessionStart event fans out to auto-ff-pull, precommit-install, session-context and compact-reinject. Each reports into Claude's context and none of them can block the session." src="diagrams/session-start.svg">
+  <img alt="Session start: the SessionStart event fans out to auto-ff-pull, precommit-install, session-context, team-chief-context (chief sessions only) and compact-reinject. Each reports into Claude's context and none of them can block the session." src="diagrams/session-start.svg">
 </picture>
 
 ---
@@ -58,6 +58,7 @@ Each deny or ask appends one JSON line to `${CLAUDE_GUARD_LOG:-~/.claude/guard-l
   - `autonomy-gate`: the Bash command. `gate-self-merge`: the Bash command after heredoc bodies are stripped.
   - `block-secrets`: the whole hook input, so a secret in file content is hashed with the rest.
   - `protect-lint-config`: the edited file path. `worktree-guard`: the Bash command, or the file path for an edit.
+  - `team-chief-write-guard` and `team-mechanic-write-guard`: the whole hook input.
   - When a hook cannot parse its input (`deps-missing`, `parse-failed`), the raw hook input.
 - No log is written when neither `HOME` nor an absolute `CLAUDE_GUARD_LOG` is set; the hook warns once on stderr instead.
 - `rule` is a short id per exit path (`push-main`, `not-reviewed`, `secret-detected`, `tracked-edit` and so on).
@@ -274,7 +275,7 @@ Asks before an edit touches lint, format or type-check config, because agents di
 <details>
 <summary>Details and examples</summary>
 
-- Plain config files always ask: `.eslintrc.json`, `eslint.config.*`, `.golangci.*`, `ruff.toml`, `.prettierrc*`, `biome.json`, `.markdownlint*`, `.pre-commit-config.yaml`, any `*baseline*.json`.
+- Plain config files always ask: `.eslintrc.json`, `eslint.config.*`, `.golangci.*`, `ruff.toml`, `.ruff.toml`, `.prettierrc*`, `biome.json`, `.markdownlint*`, `.pre-commit-config.yaml`, any `*baseline*.json`.
 - `pyproject.toml` asks only when the change touches `[tool.ruff|mypy|pyright`.
 - `tsconfig*.json` asks only when the change mentions a strictness key.
 - Adding `"noImplicitAny": false` to `tsconfig.json` asks with "lint/type config change: fix the code instead, or confirm".
@@ -332,9 +333,9 @@ The format follows the official Anthropic hookify plugin, so rule files stay por
 ---
 name: block-pass-noninteractive
 event: bash
-pattern: (?:^|[;&|(]|\$\()\s*pass\s+(?:personal/|show\b)
+pattern: (?:^|[;&|(\n]|\$\()\s*(?:(?:sudo|env|time|nohup|exec|command|then|do|timeout\s+\S+)\s+|[A-Za-z_]\w*=\S*\s+)*pass\s+(?:personal/|show\b|insert\b|generate\b|edit\b|-c\b)
 action: block
-message: Ask the user to run it via the `!` prefix.
+message: pass hangs on pinentry in a non-interactive shell and a pipeline then feeds an empty value downstream. Ask the user to run it via the `!` prefix.
 ---
 ```
 
@@ -357,7 +358,7 @@ message: Ask the user to run it via the `!` prefix.
 - A rule is skipped with one `rules-gate: skipped <file>: <reason>` line on stderr and in `systemMessage` when its frontmatter is missing or malformed, a field is missing, a value is a YAML block scalar (`|` or `>`; write the message on one line), the regex does not compile or is too large or deeply nested, the pattern is over 512 characters, the file is over 64 KiB or not a regular file, or the event is `prompt` or `stop` (not supported yet). A leading BOM and CRLF line endings are accepted. The other rules still run, and the hook never exits non-zero.
 - A regex that takes longer than 25 ms is abandoned, reported once, and does not block. On a platform without `setitimer` (native Windows Python) the per-regex timeout is unavailable; the hook says so and still runs every rule under the total budget. The whole run has a 0.5 second budget and 100 rules at most. Input over 256 KiB is reported and matched as its first and last 128 KiB, so padding cannot hide a match.
 - Malformed payloads (a `tool_input` or command that is not the expected type, bad `edits` entries) are skipped with a message, never a crash.
-- Rule prefixes match a command at the start of any line or after `;`, `&`, `|`, `(`, a backtick or `$(`, and past `sudo`, `env`, `time`, `timeout N`, `then`, `do` and `VAR=x`. `warn-git-stash` fires on every stash form except `list`, `show` and `branch`.
+- Rule prefixes match a command at the start of any line or after `;`, `&`, `|`, `(`, a backtick or `$(`, and past `sudo`, `env`, `time`, `timeout N`, `nohup`, `exec`, `command`, `then`, `do` and `VAR=x`. `warn-git-stash` fires on every stash form except `list`, `show` and `branch`.
 - No `onFailure: block`: a crash lets the call through. Without `python3` it does nothing and says so.
 - Speed: about 45 ms per call with three rules, mostly Python start-up.
 - Seed rules: `block-pass-noninteractive` (pass hangs without a TTY), `warn-git-stash` (use a WIP commit), `warn-gnu-sed-in-place` (`sed -i` without a suffix breaks on macOS).
@@ -378,7 +379,7 @@ Flips the autonomy dial when your whole prompt is "go less" or "go full".
 <summary>Details and examples</summary>
 
 - Writes `less` or `full` to `~/.claude/autonomy-level`.
-- Also accepts "go into less mode" and "go into full mode". Case-insensitive; a trailing `.` or `!` is ignored.
+- Also accepts "go into less", "go into less mode" and the same for full. Case-insensitive; a trailing `.` or `!` is ignored.
 - `go less` blocks push and merge until you type `go full`.
 - "go less strict on X" does nothing.
 - Install writes `full` if the state file is missing.
@@ -653,10 +654,10 @@ Ticks the matching `TODO.md` line after a PR merges.
 
 - The example pipes the hook JSON to the script, which reads `gh pr merge <N>` and any `-R`/`--repo` from the command.
 - With no PR number it flips nothing; it never guesses "the latest merged PR". A `-R` naming another repo than the cwd repo's `origin` also flips nothing.
-- After `gh pr merge <N>`, flips an open `- [ ]` line in the repo's `TODO.md` to `- [x]` when the PR's change ID is the line's leading tag (the first token after the checkbox).
+- After `gh pr merge <N>`, flips an open `- [ ]` line in the repo's `TODO.md` to `- [x]` when a change ID from the PR title or head branch name is the line's leading tag (the first token after the checkbox). A PR with no ID in either flips nothing.
 - A leading-ID line followed by `follow-up`, `follow-ups` or `evidence` stays open, and so does a line that only mentions the ID later: those record work the PR did not do.
 - Lines the merged PR added to `TODO.md` (read from `gh pr diff <N>`) are left open, so a PR's own follow-ups are not ticked. If the diff cannot be read, nothing is flipped and the reason is logged.
-- `gh pr merge 154` ticks the TODO line that mentions PR 154.
+- A merge of PR 154 titled `[fix-12] ...` ticks the open TODO line that starts with `fix-12`.
 - Supports `--dry-run`.
 - Wiring notes: [`claude/skills/backlog/hook-install.md`](../claude/skills/backlog/hook-install.md).
 
@@ -709,7 +710,7 @@ Lets the chief use `Edit`, `Write`, `MultiEdit` and `NotebookEdit` only inside y
 - `gh` is an allowlist, not a deny list: `issue create|view|comment|edit|list`, `search issues|code`, `pr view|list` and `api`, each with a fixed table of flags, read the way `gh` reads them (`--flag value`, `--flag=value`, `-Fvalue`, grouped short flags). A flag that is not in the table for its subcommand, an abbreviation and `--` are denied. The tables are in the source and in the `fix-142-chief-guard-flags` spec.
 - Every `gh` subcommand, read or write, needs exactly one `-R <owner/repo>` (or `--repo`), and that repo must pass the local part of `team_repo_allowed` (matched by `allow_repos`, not in `deny_repos`, not the engine repo, not the private config repo; no network call, so a topic scope is not consulted). `gh api` is a GET of one `repos/<owner>/<repo>/...` endpoint whose repo passes the same check, with `--jq`, `--paginate`, `--slurp` and an `Accept` header (quote an endpoint holding `?`). `view`, `comment` and `edit` take numbers only; `create` and `list` take no argument; searches and lists take no `repo:`, `org:` or `user:` qualifier, `OR` or parentheses.
 - Labels on writes are an allowlist: the chief may add `ready`, `needs-human`, `role:design` and `epic` and remove `question` and `needs-human`. A label filter on a read may be any label but `REVIEWED`. `--body-file` may appear once and only for a file in the scratch dir, a write path or the staging file. A `--jq` program holding `env` is refused.
-- `git` only for `status`, `log`, `show`, `diff`, `rev-parse`, `ls-files`, `ls-tree`, `describe` and `shortlog` with a fixed table of read flags spelled in full, and no absolute path or `..` segment as an argument. `team-status` takes `--json`, `--all`, `--coverage`; `team-knowledge` takes `status` or `search <query> [k]`; `team-mechanic` takes exactly `build '<text>'` (one single-quoted argument) or `repair` with `--recent` or a run key of `[A-Za-z0-9_.-]`, nothing else (no flag, pipe, `$` or double quotes). An agent's `tools` field cannot scope Bash (`Bash(gh:*)` is not supported there), and permission rules live in `settings.json`, so this hook is the only layer.
+- `git` only for `status`, `log`, `show`, `diff`, `rev-parse`, `ls-files`, `ls-tree`, `describe` and `shortlog` with a fixed table of read flags spelled in full, and no absolute path or `..` segment as an argument. `team-status` takes `--json`, `--all`, `--coverage`; `team-knowledge` takes `status` or `search <query> [k]`; `team-mechanic` takes exactly `build --detach '<text>'` (one single-quoted argument) or `repair --detach` with an optional `--recent` or run key of `[A-Za-z0-9_.-]`, nothing else (no other flag, pipe, `$` or double quotes). An agent's `tools` field cannot scope Bash (`Bash(gh:*)` is not supported there), and permission rules live in `settings.json`, so this hook is the only layer.
 - Denies, with a reason, on any failure: unreadable input, no `tool_name` or path, the lib missing, a config that does not load, a path it cannot resolve, an empty `write_paths`. A path inside prints nothing, so your permission mode still decides whether you are asked.
 - Not covered: the chief posting text it has read into an issue with `--body`. Keep `after_write` and any script it runs outside `write_paths`.
 - Logs each deny with the shared guard log. Tests: `tests/team_chief_flags_test.sh` (the `gh` and `git` tables) and `tests/team_knowledge_test.sh`.

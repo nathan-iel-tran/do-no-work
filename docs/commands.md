@@ -41,7 +41,7 @@ Shrinks the context loaded at startup.
 - 3-day rolling daily-log: older entries are archived.
 - Completed todos move to an archive.
 - One-line notes per project.
-- Done phases leave `PLAN.md`; stale references leave CLAUDE.md.
+- Done phases in `PLAN.md` shrink to one summary line; released entries leave `## Unreleased` in `CHANGELOG.md`; dead file references and fixed gotchas leave CLAUDE.md.
 - Sweeps dead worktrees in every `~/Github` repo with `safe-worktree-remove --sweep`: only merged-PR worktrees go, the rest are kept with a reason.
 - It commits personal-kb straight to main. Another repo gets a `<repo>-prune-<stamp>` worktree, a branch and a PR only when it has something to prune; a worktree that ends up with no change is removed with `safe-worktree-remove <worktree> --branch`. Edit the rules in the file.
 - To run without permission prompts, allow `safe-worktree-remove` in your own `settings.json`; `claude/settings.example.json` does not.
@@ -103,7 +103,7 @@ Tags a release, watches the release workflow and checks the service is healthy.
 2. Checks `main` is current and tests pass.
 3. Tags and creates a GitHub release.
 4. Watches the release workflow.
-5. Checks the container and health endpoint over SSH.
+5. Checks the container's image tag over SSH, hits the health endpoint, and purges the Cloudflare cache when the service has a frontend.
 
 - `/deploy myservice` tags the next patch version and watches `release.yml`.
 - Needs `HOMESERVER=user@host`.

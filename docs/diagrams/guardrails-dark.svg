@@ -50,7 +50,7 @@
 <rect x="404" y="164" width="148" height="76" rx="6" fill="#242320" stroke="#E8E5E1" stroke-width="1"/>
 <text x="478" y="194" fill="#E8E5E1" font-size="12" font-weight="600" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif" text-anchor="middle">gate-self-merge</text>
 <text x="478" y="210" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">gh pr merge only</text>
-<text x="478" y="222" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">one PR, no cd or -C</text>
+<text x="478" y="222" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">literal PR, pinned head</text>
 <rect x="596" y="164" width="148" height="76" rx="6" fill="#1C1B19"/>
 <rect x="596" y="164" width="148" height="76" rx="6" fill="#242320" stroke="#E8E5E1" stroke-width="1"/>
 <text x="670" y="194" fill="#E8E5E1" font-size="12" font-weight="600" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif" text-anchor="middle">openspec-autonomy</text>
@@ -75,7 +75,7 @@
 <rect x="404" y="304" width="148" height="76" rx="6" fill="#242320" stroke="#E8E5E1" stroke-width="1"/>
 <text x="478" y="334" fill="#E8E5E1" font-size="12" font-weight="600" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif" text-anchor="middle">ASK</text>
 <text x="478" y="350" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">no or unbacked REVIEWED</text>
-<text x="478" y="362" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">red or pending CI</text>
+<text x="478" y="362" fill="#C4BFB8" font-size="9" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" text-anchor="middle">red/pending CI, no pin</text>
 <text x="596" y="324" fill="#C4BFB8" font-size="14" font-style="italic" font-family="ui-serif, Georgia, 'Times New Roman', serif" text-anchor="start">Deny rules always win. Heredoc data</text>
 <text x="596" y="342" fill="#C4BFB8" font-size="14" font-style="italic" font-family="ui-serif, Georgia, 'Times New Roman', serif" text-anchor="start">is skipped; hook edits ask; lint config</text>
 <text x="596" y="360" fill="#C4BFB8" font-size="14" font-style="italic" font-family="ui-serif, Georgia, 'Times New Roman', serif" text-anchor="start">asks; stop-gate tests at turn end,</text>

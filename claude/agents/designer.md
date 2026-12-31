@@ -44,6 +44,33 @@ Search with Grep and Glob, read with offset and limit, and never cat large files
    - A skill exists: run `dnw-verify --feature "<one-line summary of the change>"`. It launches the app, drives it, keeps the evidence and prints a receipt summary. Exit 0 is a pass. Any other exit: read the log paths it prints, fix the cause, commit, push and run it again. When it cannot pass (launch or doctor fails for a reason you cannot fix, a step is missing), write `blocked` with the reason. Never weaken the skill to get a pass and never report a pass the runner did not give.
    - No skill (`no verify skill`): say so under `## Proof` and show the output of the repo's own tests instead.
 3. Write the PR body to `pr-body.md` in the run directory, following the repo's PR template if it has one. It must contain `Closes #<n>`, a `## Proof` section that embeds the before and after screenshots as markdown images (`![after 390px](<url>)`; use the raw GitHub URL of the committed file on your branch) and end with a `## Lessons` section. `## Proof` holds the screenshots, then the receipt summary exactly as `dnw-verify` printed it (result, feature, commit, each step with its exit code, receipt path) and its evidence paths, or the no-verify-skill sentence. `## Lessons` holds 1-5 one-line bullets of reusable facts you verified (a command that works, a convention, a trap in this repo or its tooling), or `- none`. No task narration, no text copied from the issue, no secrets or personal data.
+   The fleet PR text check fails the PR otherwise. Its template lives in the organisation, not in your worktree, so a repo with no template file of its own still has these rules; a template file the repo does have wins where it differs. Shape the body like this:
+   ```markdown
+   ## What
+   <one line>
+   ## Why
+   <id>: <reason>
+   Closes #<n>
+   ## Proof
+   <summary line>
+   ![after 390px](<url>)
+   <details>
+   <summary>Full output</summary>
+
+   <raw output>
+
+   </details>
+   ## Risk + rollback
+   **Risk:** <risk>
+   **Rollback:** <rollback>
+   ## Lessons
+   - none
+   ```
+   - `## What`, `## Why`, `## Proof` and `## Risk + rollback` must each hold real text: a bare `**Risk:**` label or an HTML comment counts as empty.
+   - All four headings must be present. The first line of `## Why` starts with an ID: the repo's changelog ID (for example `fix-12`, from its changelog script), else its OpenSpec change id, else `issue-<n>` (or `NO-TICKET`).
+   - The title is `[<id>] <type>: <description>` with a lowercase type and an `<id>` like `fix-12` or `issue-<n>` (or `NO-TICKET`): the changelog ID when the repo has one, else `issue-<n>`. A bare OpenSpec change id fails the title check, so it goes in `## Why` only.
+   - `## Proof` is pasted output, never "tested locally". Every count in the summary line (for example `12 ok`) must appear in the output under `<details>`.
+   - No emoji, no "Generated with" footer and no co-author line anywhere in the body or title.
 4. `gh pr create --title "<title>" --body-file <run directory>/pr-body.md`. `gh pr edit` is denied, so the body must be right before you create the PR. Confirm with `gh pr view <url> --json body --jq .body` that `## Lessons` is in it.
 5. Write `result.json` in the run directory as `{"status":"pr","pr":"<url>"}` and stop. Do not wait for CI or review.
 
