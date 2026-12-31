@@ -13,11 +13,11 @@
 - `gh api` takes `--jq`, `--paginate`, `--slurp`, an `Accept` header and a GET method, and one endpoint with no `%`, no `.` or `..` segment, no empty segment, no placeholder, space or `#`.
 - `git` takes a fixed set of read flags; a path argument may not be absolute or hold a `..` segment.
 - The guard touches a guard hook. Afterwards the only commands newly allowed are other spellings of a command that was already allowed, which `gh` reads the same way (a glued short flag such as `-Ro/app`, a title or body whose text looks like a flag); many commands it allowed are now denied.
+- `claude/agents/chief.md` tells the chief that every `gh` call names its repo with `-R`, which labels it may add and remove and that text over 2 KB goes in `--body-file`; its `gh pr list` and `gh pr view` examples carry `-R`. `docs/hooks.md` describes the guard as it now is.
+- `tests/team_knowledge_test.sh`: the two cases that read with no `-R` or from a denied repo now expect a deny, each with the scoped allow beside it.
 - An installed machine needs only `dnw-apply`.
 
 ## Non-goals
 - No change to `bin/team-lib.sh`: `team_knowledge_bash_ok` still checks the `team-*` commands; only its `gh` and `git` branches are no longer reached from the guard, and they stay until a change that may edit that file removes them.
-- No change to `tests/team_knowledge_test.sh` (the owner limited the files): two of its cases read without an allowed `-R` and now fail; they are updated in the follow-up.
-- No change to the file-tool scope, the `team-*` command checks or the chief agent card.
-- No change to `docs/hooks.md` in this change (the owner limited the files); its guard card is updated in the follow-up that removes the old parser.
+- No change to the file-tool scope or the `team-*` command checks.
 - The chief's `Read` tool and the `--body` text it may post stay as they are.
