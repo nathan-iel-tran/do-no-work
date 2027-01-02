@@ -345,6 +345,26 @@ chmod 644 "$TOKEN_FILE"
 run
 check "a token open to others: exit 2, no gh call" "[ $RC -eq 2 ] && [ ! -f '$D/calls' ]"
 reset
+rm -f "$TOKEN_FILE"
+run
+check "a missing token file: exit 2, no gh call" "[ $RC -eq 2 ] && [ ! -f '$D/calls' ]"
+reset
+: >"$TOKEN_FILE"
+chmod 600 "$TOKEN_FILE"
+run
+check "an empty token file: exit 2, no gh call" "[ $RC -eq 2 ] && [ ! -f '$D/calls' ]"
+reset
+LANDER_LAND_SH="$TMP/nowhere.sh" run
+check "no land.sh: exit 2, no gh call" "[ $RC -eq 2 ] && [ ! -f '$D/calls' ]"
+reset
+echo '{"not":"a list"}' >"$D/search-o.json"
+run
+check "an unusable topic search answer: exit 1, nothing reviewed" "[ $RC -eq 1 ] && [ \"\$(claude_calls)\" = 0 ]"
+reset
+pr_list o__app "$BODY_PATCH" "$OLDDATE" not-a-sha
+run
+check "a head that is not a sha: exit 1, no claude" "[ $RC -eq 1 ] && [ \"\$(claude_calls)\" = 0 ] && has 'no head sha'"
+reset
 printf '{"enabled":false,"owners":["o"]}\n' >"$TEAM_CONFIG_DIR/lander.json"
 run
 check "disabled: exit 0, nothing runs" "[ $RC -eq 0 ] && [ ! -f '$D/calls' ]"
