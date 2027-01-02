@@ -118,7 +118,7 @@ Every guard deny or ask is logged to `~/.claude/guard-log.jsonl` (hashed command
 | [Hooks](docs/hooks.md) | Guard, gate and context hooks |
 | [Commands](docs/commands.md) | `/log`, `/prune`, `/test`, `/review-pr`, `/deploy`, `/hc`, `/rollback` |
 | [Skills and agents](docs/skills.md) | `autobuild`, `backlog`, `call`, `floor`, `hookify`, `land`, `research`, `tighten`, `wanderlog`, `reviewer`, `implementer`, `investigator`, `general-purpose` and `Explore` (replace the built-ins of those names), `ui-designer`, `design-reviewer`, `chief`, `chief-answer`, `designer`, `eng`, `librarian`, `miner`, `mechanic`, `security` |
-| [Scripts](docs/scripts.md) | `bin/` CLI scripts (including `pr-preflight`, the builder's pre-push checks), repo scripts and installers |
+| [Scripts](docs/scripts.md) | `bin/` CLI scripts (including `pr-preflight`, the builder's pre-push checks, and `review-save`, which copies reviewer reports from their transcripts), repo scripts and installers |
 | [Config and CI](docs/config.md) | Settings example, templates, CI workflows |
 | [Install](docs/install.md) | Install steps, what lands where, personal overlay |
 | [Software team](docs/team.md) | Chief, engineers, librarian, correction miner and security auditor: setup, labels, scheduler, security model |
