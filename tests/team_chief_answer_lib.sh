@@ -22,6 +22,7 @@ has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 lacks() { ! has "$1" "$2"; }
 
 . "$REPO/tests/exec_cache_lib.sh"
+. "$REPO/tests/stub_lib.sh"
 
 TMP="$(mktemp -d)"
 BGPIDS=()
@@ -47,8 +48,7 @@ export FAKE_GH_LIB="$REPO/tests/team_fake_gh_repo.sh"
 ORIG_PATH="$PATH"
 mkdir -p "$FAKEBIN"
 
-cat >"$FAKEBIN/gh" <<'EOF'
-#!/bin/bash
+stub_install "$FAKEBIN" gh <<'EOF'
 set -uo pipefail
 G="$FAKE/gh"
 . "$FAKE_GH_LIB"
@@ -152,8 +152,7 @@ case "${pos[0]:-}" in
 esac
 EOF
 
-cat >"$FAKEBIN/claude" <<'EOF'
-#!/bin/bash
+stub_install "$FAKEBIN" claude <<'EOF'
 set -uo pipefail
 C="$FAKE/claude"
 agent="" prev=""
@@ -245,8 +244,7 @@ echo "$1" >>"$FAKE/swr.calls"
 mkdir -p "$FAKE/removed"
 mv "$1" "$FAKE/removed/"
 EOF
-cat >"$FAKEBIN/addcomment" <<'EOF'
-#!/bin/bash
+stub_install "$FAKEBIN" addcomment <<'EOF'
 set -euo pipefail
 repo="$1" n="$2" login="$3" body="$4"
 G="$FAKE/gh"
@@ -260,7 +258,7 @@ jq -c --argjson id "$id" --arg l "$login" --arg b "$body" '. + [{id: $id, user: 
 mv "$f.tmp" "$f"
 echo "$id"
 EOF
-chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/addcomment"
+chmod +x "$FAKEBIN/swr"
 
 BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine","eng_env":["FAKE*"],"allow_unsandboxed_checks":true}'
 # shellcheck source=tests/fixtures/team-app/setup.sh

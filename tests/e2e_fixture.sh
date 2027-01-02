@@ -53,8 +53,7 @@ EOF
 }
 
 e2e_install_gh() {
-  fx_write "$E2E/bin/gh" <<'EOF'
-#!/bin/bash
+  stub_install "$E2E/bin" gh <<'EOF'
 set -uo pipefail
 E="$FAKE/e2e"
 G="$FAKE/gh"
@@ -118,7 +117,7 @@ while [ $# -gt 0 ]; do
   case "$1" in --jq | -q) jqf="$2"; shift 2 ;; *) args+=("$1"); shift ;; esac
 done
 if [ -n "$jqf" ]; then
-  out="$("$0" ${args[@]+"${args[@]}"})" || exit $?
+  out="$(/bin/bash "$0" ${args[@]+"${args[@]}"})" || exit $?
   printf '%s\n' "$out" | jq -r "$jqf"
   exit
 fi
@@ -242,8 +241,7 @@ EOF
 }
 
 e2e_install_claude() {
-  fx_write "$E2E/bin/claude" <<'EOF'
-#!/bin/bash
+  stub_install "$E2E/bin" claude <<'EOF'
 set -uo pipefail
 E="$FAKE/e2e"
 C="$FAKE/claude"
@@ -288,8 +286,7 @@ EOF
 }
 
 e2e_install_stubs() {
-  fx_write "$E2E/bin/wget" <<'EOF'
-#!/bin/bash
+  stub_install "$E2E/bin" wget <<'EOF'
 echo "wget $*" >>"$FAKE/e2e/net.log"
 exit 97
 EOF
