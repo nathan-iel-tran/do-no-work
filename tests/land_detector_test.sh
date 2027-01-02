@@ -119,6 +119,7 @@ veto "a step env key SKIP_TESTS changed" $'on: push\njobs:\n  a:\n    steps:\n  
 veto "a step env change on a gate action" $'on: push\njobs:\n  a:\n    steps:\n      - uses: acme/review-gate@v1\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: acme/review-gate@v1\n        env:\n          A: 1\n'
 veto "a step env change on a merge action" $'on: push\njobs:\n  a:\n    steps:\n      - uses: acme/automerge@v1\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: acme/automerge@v1\n        env:\n          A: 1\n'
 veto "a step env change on a local action" $'on: push\njobs:\n  a:\n    steps:\n      - uses: ./.github/actions/x\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: ./.github/actions/x\n        env:\n          A: 1\n'
+veto "a step env that is an expression, not a mapping" "$DK" "$DK"$'        env: ${{ fromJSON(needs.a.outputs.e) }}\n'
 hold "a step env with a secret" "$DK" "$DK"$'        env:\n          TOKEN: ${{ secrets.X }}\n'
 hold "a step env with GITHUB_TOKEN text" "$DK" "$DK"$'        env:\n          A: GITHUB_TOKEN\n'
 hold "a step env with a github context" "$DK" "$DK"$'        env:\n          A: ${{ github.event.pull_request.title }}\n'

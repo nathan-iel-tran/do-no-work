@@ -113,6 +113,11 @@ cmp3 "a timing key at the service level" "$INLINE" "${INLINE/    image: docker:d
 cmp3 "a timing-named key in a deep x- child" $'x-a:\n  environment:\n    timeout: 1s\nservices: {}\n' $'x-a:\n  environment:\n    timeout: 2s\nservices: {}\n' hold
 cmp3 "a healthcheck block added" "$INLINE" "$INLINE"$'  other:\n    image: a\n    healthcheck:\n      interval: 5s\n' hold
 cmp3 "an interval that is not a duration" "$BASE" "$(sub 'interval: 30s' 'interval: $(id)')" hold
+cmp3 "an interval set to zero" "$BASE" "$(sub 'interval: 30s' 'interval: 0')" auto
+cmp3 "an interval set to a bare number" "$BASE" "$(sub 'interval: 30s' 'interval: 30')" hold
+cmp3 "retries set to a boolean" "$BASE" "$(sub 'retries: 3' 'retries: true')" hold
+cmp3 "retries set to a negative number" "$BASE" "$(sub 'retries: 3' 'retries: -1')" hold
+cmp3 "retries set to a string" "$BASE" "$(sub 'retries: 3' 'retries: "3"')" hold
 cmp3 "an interval turned into a list" "$BASE" "$(sub 'interval: 30s' 'interval: [1s]')" hold
 
 DUP=$'services:\n  dind:\n    image: docker:dind\n    healthcheck:\n      interval: 30s\n'
