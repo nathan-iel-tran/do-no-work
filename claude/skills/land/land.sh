@@ -374,6 +374,96 @@ chain_reason() {
   [ "$prev" = "$sha" ] || echo "the last link reviewed $prev, the PR head is $sha: review the head"
 }
 
+CARRY_MAX=5
+CARRY_GIT_MIN=38
+CARRY_ATTR_RE='(^|[[:space:]])[-!]?merge([=[:space:]]|$)'
+CARRY_ENV=()
+
+carry_git() { "${CARRY_ENV[@]}" GIT_DIR="$CARRY_DIR/repo" git -c core.hooksPath=/dev/null -c "credential.helper=!gh auth git-credential" "$@"; }
+
+carry_setup() {
+  local v keep=() e
+  v=$(git version 2>/dev/null | sed -nE 's/^git version ([0-9]+)\.([0-9]+).*/\1 \2/p')
+  set -- $v
+  [ "$#" -eq 2 ] && { [ "$1" -gt 2 ] || { [ "$1" -eq 2 ] && [ "$2" -ge "$CARRY_GIT_MIN" ]; }; } || { echo "git is older than 2.38, so git merge-tree --write-tree is missing"; return 1; }
+  for e in GH_TOKEN GITHUB_TOKEN GH_HOST GH_ENTERPRISE_TOKEN HTTPS_PROXY https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy SSL_CERT_FILE SSL_CERT_DIR; do
+    [ -z "${!e:-}" ] || keep+=("$e=${!e}")
+  done
+  CARRY_ENV=(env -i "PATH=$PATH" "HOME=$CARRY_DIR" "XDG_CONFIG_HOME=$CARRY_DIR" "GH_CONFIG_DIR=${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}"
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_NO_REPLACE_OBJECTS=1 GIT_TERMINAL_PROMPT=0 ${keep[@]+"${keep[@]}"})
+  "${CARRY_ENV[@]}" git init -q --bare --template= "$CARRY_DIR/repo" >/dev/null 2>&1 || { echo "cannot create a scratch repository"; return 1; }
+}
+
+carry_merge_reason() {
+  local cur=$1 p1=$2 p2=$3 rc=0 out tree c
+  for c in "$p1" "$p2" "$cur"; do
+    rc=0
+    carry_git grep -a -q -E "$CARRY_ATTR_RE" "$c" -- ':(glob)**/.gitattributes' >/dev/null 2>&1 || rc=$?
+    [ "$rc" -eq 1 ] || { echo "a .gitattributes in $c sets a merge attribute (or cannot be read), which can settle conflicts silently"; return; }
+  done
+  rc=0
+  carry_git merge-base --is-ancestor "$p2" refs/carry/base 2>/dev/null || rc=$?
+  [ "$rc" -eq 0 ] || { echo "merge $cur takes $p2, which is not on the base branch as GitHub has it now (or cannot be read)"; return; }
+  rc=0
+  out=$(carry_git merge-tree --write-tree --no-messages "$p1" "$p2" 2>/dev/null) || rc=$?
+  [ "$rc" -ne 1 ] || { echo "merge $cur needs a conflict resolved by hand"; return; }
+  [ "$rc" -eq 0 ] || { echo "cannot redo merge $cur"; return; }
+  tree=${out%%$'\n'*}
+  [ "$tree" = "$(carry_git rev-parse --verify -q "$cur^{tree}" 2>/dev/null)" ] || { echo "merge $cur: its tree differs from the merge of its two parents redone here"; return; }
+}
+
+carry_inner() {
+  local a=$1 h=$2 view head base tip r url cur line n=0 p1 p2 rc
+  carry_setup || return
+  view=$(gh_q pr view "$PR" -R "$REPO" --json headRefOid,headRefName,baseRefName,changedFiles) || { echo "cannot read $REPO#$PR"; return; }
+  base=$(jq -r .baseRefName <<<"$view")
+  [[ "$base" =~ ^[A-Za-z0-9._/-]+$ ]] && [[ "$base" != -* ]] && [[ "$base" != *..* ]] || { echo "unusable base branch name"; return; }
+  tip=$(gh_q api "repos/$REPO/git/ref/heads/$base" --jq .object.sha) || { echo "cannot read the tip of $base on GitHub"; return; }
+  [[ "$tip" =~ ^[0-9a-f]{40}$ ]] || { echo "cannot read the tip of $base on GitHub"; return; }
+  r=$(chain_ledger_reason "$a")
+  [ -z "$r" ] || { echo "$r"; return; }
+  rc=0
+  load_tier "$(jq -r .headRefName <<<"$view")" "$base" "$h" "$(jq -r .changedFiles <<<"$view")" >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || { echo "cannot classify the files of the PR"; return; }
+  [ "$PR_TIER" = auto ] || { echo "the PR is tier $PR_TIER: a guard or hold path keeps a fresh full review of the head"; return; }
+  [ "$PR_WF" = 0 ] || { echo "the PR changes a workflow or local action: it keeps a fresh full review of the head"; return; }
+  url=${LAND_GIT_URL:-https://${GH_HOST:-github.com}/$REPO.git}
+  carry_git fetch -q --no-tags --no-write-fetch-head "$url" "+refs/pull/$PR/head:refs/carry/head" "+refs/heads/$base:refs/carry/base" >/dev/null 2>&1 || { echo "cannot fetch the PR head and $base from GitHub"; return; }
+  [ "$(carry_git rev-parse --verify -q refs/carry/head 2>/dev/null)" = "$h" ] || { echo "the PR head fetched from GitHub is not $h"; return; }
+  [ "$(carry_git rev-parse --verify -q refs/carry/base 2>/dev/null)" = "$tip" ] || { echo "the $base tip fetched is not the tip GitHub reports ($tip): run the check again"; return; }
+  cur=$h
+  while [ "$cur" != "$a" ]; do
+    n=$((n + 1))
+    [ "$n" -le "$CARRY_MAX" ] || { echo "more than $CARRY_MAX merges between $a and $h"; return; }
+    line=$(carry_git rev-list --parents -n 1 "$cur" 2>/dev/null) || { echo "cannot read commit $cur"; return; }
+    set -- $line
+    [ "$#" -eq 3 ] && [ "$1" = "$cur" ] || { echo "commit $cur is not a two-parent merge, so $h is not $a plus clean merges"; return; }
+    p1=$2 p2=$3
+    r=$(carry_merge_reason "$cur" "$p1" "$p2")
+    [ -z "$r" ] || { echo "$r"; return; }
+    cur=$p1
+  done
+  echo "CARRY-OK $n"
+}
+
+carry_reason() {
+  local out
+  CARRY_DIR=$(mktemp -d) || { echo "no temporary directory"; return; }
+  out=$(carry_inner "$1" "$2")
+  rm -rf "$CARRY_DIR"
+  printf '%s\n' "$out" | tail -n 1
+}
+
+verdict_pass_line() {
+  local a
+  a=$(verdict_head "${VERDICTS[0]}")
+  if [ "${#VERDICTS[@]}" -eq 1 ] && [ "$a" != "$1" ]; then
+    echo "review: verdict PASS was for $a, carried over clean merges of the base branch to $1"
+  else
+    echo "review: verdict PASS on $1"
+  fi
+}
+
 verdicts_reason() {
   local sha=$1
   shift
@@ -382,14 +472,20 @@ verdicts_reason() {
 }
 
 verdict_reason() {
-  local file=$1 sha=$2 head v scope
+  local file=$1 sha=$2 head v scope c
   [ -r "$file" ] || { echo "cannot read verdict file $file"; return; }
   head=$(verdict_head "$file")
   v=$(grep -E '^[[:space:]]*VERDICT([: ]|$)' "$file" | tail -n 1)
   [ "$v" = "VERDICT: PASS" ] || { echo "reviewer verdict is '${v:-missing}', not VERDICT: PASS"; return; }
   scope=$(grep -E '^[[:space:]]*Review scope([: ]|$)' "$file" | tail -n 1)
   [ "$scope" = "Review scope: full" ] || { echo "verdict scope is '${scope:-missing}', not Review scope: full: a delta re-review never clears the merge, run a full-diff review of the head"; return; }
-  [ "$head" = "$sha" ] || echo "verdict is for another head (${head:-none}), head is $sha: re-review"
+  [ "$head" = "$sha" ] && return
+  [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { echo "verdict is for another head (${head:-none}), head is $sha: re-review"; return; }
+  c=$(carry_reason "$head" "$sha")
+  case "$c" in
+    "CARRY-OK "*) ;;
+    *) echo "verdict is for another head ($head), head is $sha: re-review (carry over clean base merges refused: ${c:-no result})" ;;
+  esac
 }
 
 REVIEW_CAP=3
@@ -527,6 +623,32 @@ require_reviewer() {
   [[ "$1" =~ ^[A-Za-z0-9_-]{6,64}$ ]] || { echo "REFUSED: bad reviewer agent id '$1': use the id the Agent tool returned (6 to 64 letters, digits, _ or -)"; exit 1; }
 }
 
+load_tier() {
+  local branch=$1 base=$2 sha=$3 expected=$4 raw fjson listed lines f
+  raw=$(gh_q api --paginate "repos/$REPO/pulls/$PR/files") || { echo "land: cannot read the files of $REPO#$PR" >&2; return 2; }
+  fjson=$(jq -s '[.[][]]' <<<"$raw") || { echo "land: cannot parse the files of $REPO#$PR" >&2; return 2; }
+  f=$(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$fjson") || { echo "land: cannot parse the files of $REPO#$PR" >&2; return 2; }
+  listed=$(jq length <<<"$fjson") || { echo "land: cannot count the files of $REPO#$PR" >&2; return 2; }
+  read_policy "$base" || { echo "REFUSED: cannot read .github/review-policy.json on $base"; return 1; }
+
+  local tier=auto
+  lines=$(tier_scan "$branch" "$f" "$fjson" "$base" "$sha") || { echo "land: cannot classify the files of $REPO#$PR" >&2; return 2; }
+  if jq -e 'any(.[]; (.filename, (.previous_filename // "")) | test("[\u0001-\u001f\u007f]"))' <<<"$fjson" >/dev/null; then
+    lines="$lines
+hold	a file name contains a control character"
+  fi
+  if [ "$listed" != "$expected" ] || [ "$listed" -eq 0 ] || [ "$listed" -ge "$FILES_API_CAP" ]; then
+    lines="$lines
+hold	$listed files listed of $expected changed, so owner-only paths cannot be ruled out"
+  fi
+  grep -q "^veto$(printf '\t')" <<<"$lines" && tier=veto
+  grep -q "^hold$(printf '\t')" <<<"$lines" && tier=hold
+  PR_FILES=$f PR_TIER=$tier PR_WF=0
+  PR_WHY=$(join_lines "$(printf '%s\n' "$lines" | cut -s -f2-)")
+  jq -e --arg re "$WORKFLOW_RE" 'any(.[]; [.filename, (.previous_filename // "")] | any(test($re; "i")))' <<<"$fjson" >/dev/null && PR_WF=1
+  return 0
+}
+
 cmd_check() {
   parse_target "$@"
   shift 2
@@ -565,29 +687,13 @@ cmd_check() {
   [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || die "no head sha for $REPO#$PR"
   echo "head: $sha ($branch -> $base)"
 
-  local raw fjson listed expected
-  raw=$(gh_q api --paginate "repos/$REPO/pulls/$PR/files") || die "cannot read the files of $REPO#$PR"
-  fjson=$(jq -s '[.[][]]' <<<"$raw") || die "cannot parse the files of $REPO#$PR"
-  files=$(jq -r '.[] | .filename, (.previous_filename // empty)' <<<"$fjson") || die "cannot parse the files of $REPO#$PR"
-  listed=$(jq length <<<"$fjson") || die "cannot count the files of $REPO#$PR"
+  local tier why wf expected
   expected=$(jq -r '.changedFiles' <<<"$view")
-  read_policy "$base" || { echo "REFUSED: cannot read .github/review-policy.json on $base"; exit 1; }
-
-  local lines tier=auto why f wf=0
-  lines=$(tier_scan "$branch" "$files" "$fjson" "$base" "$sha") || die "cannot classify the files of $REPO#$PR"
-  if jq -e 'any(.[]; (.filename, (.previous_filename // "")) | test("[\u0001-\u001f\u007f]"))' <<<"$fjson" >/dev/null; then
-    lines="$lines
-hold	a file name contains a control character"
-  fi
-  if [ "$listed" != "$expected" ] || [ "$listed" -eq 0 ] || [ "$listed" -ge "$FILES_API_CAP" ]; then
-    lines="$lines
-hold	$listed files listed of $expected changed, so owner-only paths cannot be ruled out"
-  fi
-  grep -q "^veto$(printf '\t')" <<<"$lines" && tier=veto
-  grep -q "^hold$(printf '\t')" <<<"$lines" && tier=hold
-  why=$(join_lines "$(printf '%s\n' "$lines" | cut -s -f2-)")
+  local lrc=0
+  load_tier "$branch" "$base" "$sha" "$expected" || lrc=$?
+  [ "$lrc" -eq 0 ] || exit "$lrc"
+  files=$PR_FILES tier=$PR_TIER why=$PR_WHY wf=$PR_WF
   echo "tier: $tier (${why:-no veto or hold path})"
-  jq -e --arg re "$WORKFLOW_RE" 'any(.[]; [.filename, (.previous_filename // "")] | any(test($re; "i")))' <<<"$fjson" >/dev/null && wf=1
 
   local pass="" vok=0
   if [ "$tier" != auto ]; then
@@ -657,7 +763,7 @@ hold	$listed files listed of $expected changed, so owner-only paths cannot be ru
       [ -n "$verdict" ] || { echo "review: needs-human, a workflow edit or no CI REVIEWED; spawn a fresh reviewer on $sha and pass --verdict <file>"; echo "NEEDS-REVIEW $sha"; exit 3; }
       vr=$(verdicts_reason "$sha" "${VERDICTS[@]}")
       [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }
-      echo "review: verdict PASS on $sha"
+      verdict_pass_line "$sha"
       if [ "$(lower "$REPO")" = "$DNW_REPO" ] && [ "$nh" = 1 ]; then
         require_reviewer "$reviewer"
         cmds="review-pass $REPO $PR $sha $vargs $reviewer"
@@ -676,7 +782,7 @@ hold	$listed files listed of $expected changed, so owner-only paths cannot be ru
       [ -n "$verdict" ] || { echo "review: a $tier PR needs a fresh reviewer PASS on $sha (CI REVIEWED does not count); pass --verdict <file>"; echo "NEEDS-REVIEW $sha"; exit 3; }
       vr=$(verdicts_reason "$sha" "${VERDICTS[@]}")
       [ -z "$vr" ] || { echo "REFUSED: $vr"; exit 1; }
-      echo "review: verdict PASS on $sha"
+      verdict_pass_line "$sha"
       require_reviewer "$reviewer"
       rp="review-pass $REPO $PR $sha $vargs $reviewer"
     fi
@@ -721,6 +827,8 @@ cmd_chain() {
   r=$(verdicts_reason "$sha" "${VERDICTS[@]}")
   [ -z "$r" ] || { echo "REFUSED: $r"; exit 1; }
   echo "chain ok: ${#VERDICTS[@]} links, last reviewed head $sha"
+  r=$(verdict_head "${VERDICTS[0]}")
+  [ "${#VERDICTS[@]}" -gt 1 ] || [ "$r" = "$sha" ] || echo "carried: PASS was for $r, carried over clean merges of the base branch to $sha"
   for f in "${VERDICTS[@]}"; do echo "file: $f"; done
 }
 
