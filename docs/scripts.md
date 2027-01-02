@@ -576,7 +576,7 @@ Starts the real Chrome DevTools MCP only in your UI repos, and a no-tool stub el
 
 Runs a repo's verify skill and writes a receipt: the engineer's definition of done. See [Software team](team.md#verify-receipts).
 
-| When it runs | An engineer runs it before opening a PR (`dnw-verify` and `pr-size` are in its default allowlist); you can run it by hand in any repo |
+| When it runs | An engineer or the `implementer` runs it before opening a PR (`dnw-verify` and `pr-size` are in its default allowlist); you can run it by hand in any repo |
 |---|---|
 | **Disable** | Don't call it; set `eng_allowed_tools` to a non-empty list without `Bash(dnw-verify:*)` |
 | **Source** | [`bin/dnw-verify`](../bin/dnw-verify) |

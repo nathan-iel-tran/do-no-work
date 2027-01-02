@@ -106,8 +106,9 @@ if [ -f "$CARD" ]; then
   check "work: live check runs dnw-verify --check after the last commit, before the review" section_says "$CARD" Work 'after your last commit and before the review.*dnw-verify --check.*only way to run that skill'
   check "work: live check runs --feature under env -C when the diff changes the app, summary under Proof" section_says "$CARD" Work 'changes what the running app does.*env -C <worktree> dnw-verify --feature .*receipt summary.*## Proof'
   check "work: live check fixes a failure at its cause and never weakens the skill" section_says "$CARD" Work 'read the log paths it prints, fix the cause.*never weaken the skill'
-  check "work: live check stays in the foreground under 270 s" section_says "$CARD" Work 'dnw-verify.*270000.*never in the background'
-  check "work: live check that cannot finish in 270 s is reported under Proof and Open, not looped" section_says "$CARD" Work 'caps each script, not the run.*exit 143, no receipt.*do not retry in a loop or background it.*## Proof. and .Open. with the log paths'
+  check "work: live check installs dependencies first and stays in the foreground under 270 s" section_says "$CARD" Work 'install the dependencies first as an ordinary step.*dnw-verify --feature.*270000.*never in the background'
+  check "work: live check sets no --timeout below the runner default" not section_says "$CARD" Work 'dnw-verify --feature[^`]*--timeout'
+  check "work: live check that cannot finish in 270 s is reported under Proof and Open, not looped" section_says "$CARD" Work 'Bash timeout still fires.*exit 143, no receipt.*do not retry in a loop or background it.*## Proof. and .Open. with the log paths'
   check "work: no skill or no app change is one Proof line and does not block" section_says "$CARD" Work 'no skill.*docs, tests, CI.*one line under .## Proof.*does not block'
   check "work: the receipt is tied to a commit, so only an app-changing later fix reruns it" section_says "$CARD" Work 'receipt names its commit.*later fix that changes what the app does.*again.*other fixes keep the receipt'
 
@@ -186,7 +187,8 @@ if [ -f "$CARD" ]; then
   check "mutation: dropping the push gate is caught" caught 's/No `git push` until/A `git push` may precede/' 'Review before the first push' 'No .git push. until an independent reviewer has passed your local head'
   check "mutation: resuming a reviewer is caught" caught 's/Never resume a reviewer with `SendMessage`/Resume the reviewer with `SendMessage`/' 'Review before the first push' 'never resume a reviewer with .SendMessage.'
   check "mutation: a background CI wait is caught" caught 's/Never wait in the background/Wait in the background/' 'After the push' 'never wait in the background'
-  check "mutation: dropping the live check is caught" caught 's/dnw-verify --check/true/g' Work 'dnw-verify --check'
+  check "mutation: dropping the live check step is caught" caught '/^7\. Verify/,/^   - The receipt names its commit/d' Work 'after your last commit and before the review.*dnw-verify --check.*only way to run that skill'
+  check "mutation: the live check pattern matches the unmutated card" section_says "$CARD" Work 'after your last commit and before the review.*dnw-verify --check.*only way to run that skill'
   check "mutation: labelling is caught" caught 's/Never label or merge a PR/Label a PR/' Never 'never label or merge'
 fi
 
@@ -245,6 +247,7 @@ check "docs: the card lists the seven hand-back lines" doc_says 'PR.*Head.*CI.*R
 check "docs: the card says its PR body ends with Lessons" doc_says 'PR body ends with a .## Lessons. section'
 check "docs: the card says the hand-back names the Prior findings file for the final-head reviewer" doc_says 'Prior findings.*every finding of every round.*final-head reviewer'
 check "docs: the card says untested new error-path code blocks a re-review" doc_says 'new code in the delta with an error path or behaviour and no test blocks'
+check "docs: the card says it runs dnw-verify after its last commit and keeps the receipt unless a later fix changes the app" doc_says 'after its last commit.*dnw-verify --check.*dnw-verify --feature.*receipt summary.*only a later fix that changes the app is verified again'
 check "docs: the card says it never labels or merges" doc_says 'never labels or merges'
 check "docs: the card states the nesting fallback" doc_says 'needs review'
 check "docs: the autobuild card names the implementer" bash -c 'awk "\$0 == \"### \`autobuild\`\" { on = 1; next } /^### / { on = 0 } on { print }" "$1" | grep -qF "implementer"' _ "$SKILLS_DOC"
