@@ -1,7 +1,4 @@
 #!/bin/bash
-# PreToolUse hook on SubagentHandback, declared in the reviewer card frontmatter.
-# Refuses a malformed reviewer report up to twice per run (exit 2, the reason on stderr); the third goes through.
-# Any failure of its own lets the report through: review-save is the strict step.
 set -uo pipefail
 
 INPUT=$(cat)
