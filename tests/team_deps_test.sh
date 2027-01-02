@@ -49,10 +49,12 @@ case "$1 $2" in
   "pr list")
     boom list
     case ",$fields," in *,commits,*) echo "GraphQL: By the time this query traverses to the authors connection, it is requesting up to 1,000,000 possible nodes which exceeds the maximum limit of 500,000." >&2; exit 1 ;; esac
-    cat "$D/list-$k.json" 2>/dev/null || echo '[]'; exit 0 ;;
+    if [ -f "$D/list-$k.json" ]; then jq -c 'if type == "array" then map(del(.commits)) else . end' "$D/list-$k.json"; else echo '[]'; fi
+    exit 0 ;;
   "pr view")
     if [ "$fields" = commits ]; then
       boom viewcommits
+      [ ! -f "$D/viewcommits.garbage" ] || { echo "not json"; exit 0; }
       jq -c '{commits: .[0].commits}' "$D/list-$k.json"
       exit 0
     fi
@@ -285,6 +287,10 @@ reset
 touch "$D/fail.viewcommits"
 run
 check "the PR commits read failing: exit 1, no claude" "[ $RC -eq 1 ] && [ \"\$(claude_calls)\" = 0 ] && has 'cannot read the PR commits'"
+reset
+touch "$D/viewcommits.garbage"
+run
+check "the PR commits read as not JSON: exit 1, no claude" "[ $RC -eq 1 ] && [ \"\$(claude_calls)\" = 0 ] && has 'cannot read the PR commits'"
 reset
 run
 check "the PR list never asks for commits" "! grep -q 'pr list.*commits' '$D/calls' && grep -q 'pr view 7 -R o/app --json commits' '$D/calls'"
