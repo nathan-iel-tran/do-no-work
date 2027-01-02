@@ -107,6 +107,7 @@ if [ -f "$CARD" ]; then
   check "work: live check runs --feature under env -C when the diff changes the app, summary under Proof" section_says "$CARD" Work 'changes what the running app does.*env -C <worktree> dnw-verify --feature .*receipt summary.*## Proof'
   check "work: live check fixes a failure at its cause and never weakens the skill" section_says "$CARD" Work 'read the log paths it prints, fix the cause.*never weaken the skill'
   check "work: live check stays in the foreground under 270 s" section_says "$CARD" Work 'dnw-verify.*270000.*never in the background'
+  check "work: live check that cannot finish in 270 s is reported under Proof and Open, not looped" section_says "$CARD" Work 'caps each script, not the run.*exit 143, no receipt.*do not retry in a loop or background it.*## Proof. and .Open. with the log paths'
   check "work: no skill or no app change is one Proof line and does not block" section_says "$CARD" Work 'no skill.*docs, tests, CI.*one line under .## Proof.*does not block'
   check "work: the receipt is tied to a commit, so only an app-changing later fix reruns it" section_says "$CARD" Work 'receipt names its commit.*later fix that changes what the app does.*again.*other fixes keep the receipt'
 
