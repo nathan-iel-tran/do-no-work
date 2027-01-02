@@ -3,6 +3,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=tests/team_checks_fixture.sh
 . "$REPO/tests/team_checks_fixture.sh"
+. "$REPO/tests/stub_lib.sh"
 fx_init
 
 KEY=o__app__1
@@ -16,8 +17,7 @@ plan_classic() {
   printf '%s' "$PLAN_403" >"$FAKE/gh/protection/o__app.classic_fail"
 }
 fake_lander() {
-  fx_write "$T/bin/team-lander" <<EOF
-#!/bin/bash
+  stub_install "$T/bin" team-lander <<EOF
 printf '%s\n' "\$*" >>"$FAKE/lander.calls"
 [ "$1" = 0 ] || echo "$2" >&2
 exit $1

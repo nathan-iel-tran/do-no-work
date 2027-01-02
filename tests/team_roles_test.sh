@@ -2,6 +2,7 @@
 set -euo pipefail
 export GIT_ALLOW_PROTOCOL=file:https:ssh
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$REPO/tests/stub_lib.sh"
 pass=0
 fail=0
 
@@ -44,8 +45,10 @@ FAKEBIN="$TMP/fakebin"
 export FAKE_GH_LIB="$REPO/tests/team_fake_gh_repo.sh"
 ORIG_PATH="$PATH"
 mkdir -p "$FAKEBIN"
-printf '#!/bin/bash\necho "bwrap: not usable in this test" >&2\nexit 1\n' >"$FAKEBIN/bwrap"
-chmod +x "$FAKEBIN/bwrap"
+stub_install "$FAKEBIN" bwrap <<'EOF'
+echo "bwrap: not usable in this test" >&2
+exit 1
+EOF
 export PROOF_FIXTURES="$REPO/tests/fixtures/proof-render"
 if [ -n "${PROOF_REGEN:-}" ]; then
   REAL_GH="$(command -v gh)"
@@ -54,8 +57,7 @@ if [ -n "${PROOF_REGEN:-}" ]; then
 fi
 mkdir -p "$FAKEBIN"
 
-cat >"$FAKEBIN/gh" <<'EOF'
-#!/bin/bash
+stub_install "$FAKEBIN" gh <<'EOF'
 set -uo pipefail
 G="$FAKE/gh"
 . "$FAKE_GH_LIB"
@@ -203,8 +205,7 @@ case "${pos[0]:-}" in
 esac
 EOF
 
-cat >"$FAKEBIN/claude" <<'EOF'
-#!/bin/bash
+stub_install "$FAKEBIN" claude <<'EOF'
 set -uo pipefail
 C="$FAKE/claude"
 agent="" prompt="" mode="" nonflag=0
@@ -283,8 +284,7 @@ fi
 mkdir -p "$FAKE/removed"
 mv "$1" "$FAKE/removed/"
 EOF
-cat >"$FAKEBIN/addcomment" <<'EOF'
-#!/bin/bash
+stub_install "$FAKEBIN" addcomment <<'EOF'
 set -euo pipefail
 repo="$1" n="$2" login="$3" body="$4"
 G="$FAKE/gh"
@@ -298,7 +298,7 @@ jq -c --argjson id "$id" --arg l "$login" --arg b "$body" '. + [{id: $id, user: 
 mv "$f.tmp" "$f"
 echo "$id"
 EOF
-chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/addcomment"
+chmod +x "$FAKEBIN/swr"
 
 BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice","Bob"],"engine_repo":"o/engine","chief_answers":false,"eng_env":["FAKE*"],"allow_unsandboxed_checks":true}'
 # shellcheck source=tests/fixtures/team-app/setup.sh

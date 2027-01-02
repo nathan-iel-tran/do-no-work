@@ -2,6 +2,7 @@
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HOOKS="$REPO/claude/hooks"
+. "$REPO/tests/stub_lib.sh"
 fail=0
 tmp="$(mktemp -d)"
 export HOME="$tmp/home"
@@ -282,8 +283,7 @@ ctx_has "compound create uses PR number" "$out" 'ci-wait 7 -R o/r,'
 mkdir -p "$tmp/fakegh" "$tmp/remote/.github/workflows" "$tmp/remote-bare/.github/workflows"
 cp "$REPO/.github/workflows/review.yml" "$REPO/.github/workflows/claude-review.yml" "$tmp/remote/.github/workflows/"
 printf 'name: ci\non: [pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n' > "$tmp/remote-bare/.github/workflows/ci.yml"
-cat > "$tmp/fakegh/gh" <<'FAKE'
-#!/bin/bash
+stub_install "$tmp/fakegh" gh <<'FAKE'
 case "$1" in
   pr) [ "${FAKE_GH_FAIL:-}" = 1 ] && exit 1; echo deadbeef ;;
   api)
@@ -296,7 +296,6 @@ case "$1" in
     esac ;;
 esac
 FAKE
-chmod +x "$tmp/fakegh/gh"
 mkdir -p "$tmp/elsewhere"
 git init -q "$tmp/elsewhere/repo"
 prc_remote() {
@@ -390,15 +389,13 @@ has_rule "gmail send denied" deny 'mcp__claude_ai_Gmail__send_message'
 has_rule "gmail reply denied" deny 'mcp__claude_ai_Gmail__reply'
 has_rule "gmail forward denied" deny 'mcp__claude_ai_Gmail__forward'
 fakegh="$tmp/fakegh"; mkdir -p "$fakegh"
-cat > "$fakegh/gh" <<'GH'
-#!/bin/bash
+stub_install "$fakegh" gh <<'GH'
 printf '%s\n' "$*" >> "$GH_LOG"
 case "$1 $2" in
   "api repos/"*"/issues/"*) printf '%s' '[{"event":"labeled","label":{"name":"REVIEWED"},"actor":{"login":"github-actions[bot]","type":"Bot"},"created_at":"2026-12-25T00:00:09Z"}]' ;;
   *) printf '%s' '{"headRefOid":"cccccccccccccccccccccccccccccccccccccccc","labels":[{"name":"REVIEWED"}],"statusCheckRollup":[{"name":"t","conclusion":"SUCCESS","status":"COMPLETED","startedAt":"2026-12-25T00:00:01Z"}]}' ;;
 esac
 GH
-chmod +x "$fakegh/gh"
 PINC="--match-head-commit cccccccccccccccccccccccccccccccccccccccc"
 mkrepo() { git init -q "$1"; git -C "$1" remote add origin "$2"; }
 mkrepo "$tmp/mr-ssh" git@github.com:o/r.git
@@ -446,8 +443,7 @@ merge_case pushd ask "" "$tmp" "pushd $tmp/mr-ssh && gh pr merge 5"
 
 echo "-- gate-self-merge: needs-human review bound to the head on do-no-work"
 irgh="$tmp/irgh"; mkdir -p "$irgh" "$tmp/ir"
-cat > "$irgh/gh" <<'GH'
-#!/bin/bash
+stub_install "$irgh" gh <<'GH'
 printf '%s\n' "$*" >> "$GH_LOG"
 case "$1 $2" in
   "pr view") cat "$IR_DIR/pr.json" ;;
@@ -458,7 +454,6 @@ case "$1 $2" in
   *) exit 1 ;;
 esac
 GH
-chmod +x "$irgh/gh"
 HEADSHA=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 OLDSHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 IRREPO=nathan-iel-tran/do-no-work

@@ -3,6 +3,7 @@
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$REPO/bin/team-mechanic"
+. "$REPO/tests/stub_lib.sh"
 GUARD="$REPO/claude/hooks/team-mechanic-write-guard.sh"
 CHIEF_GUARD="$REPO/claude/hooks/team-chief-write-guard.sh"
 pass=0
@@ -240,8 +241,7 @@ git -C "$TMP/engine" branch -q -M "$TRUNK"
 git -C "$TMP/engine" push -q -u origin "$TRUNK"
 git -C "$TMP/engine" remote set-head origin "$TRUNK"
 
-cat >"$TMP/bin/claude" <<'EOF'
-#!/bin/bash
+stub_install "$TMP/bin" claude <<'EOF'
 printf '%s\n' "$*" >>"$FAKE_DIR/claude.args"
 printf 'root=%s io=%s role=%s mode=%s pwd=%s\n' "${DNW_MECHANIC_ROOT:-}" "${DNW_MECHANIC_IO:-}" "${DNW_TEAM_ROLE:-}" "${DNW_MECHANIC_MODE:-}" "$PWD" >>"$FAKE_DIR/claude.env"
 case "$*" in *"Mode: repair"*) . "$REPAIR_SCRIPT"; exit 0 ;; esac
@@ -343,8 +343,7 @@ case "$mode" in
     ;;
 esac
 EOF
-cat >"$TMP/bin/gh" <<'EOF'
-#!/bin/bash
+stub_install "$TMP/bin" gh <<'EOF'
 printf '%s\n' "$*" >>"$FAKE_DIR/gh.args"
 case "$1 $2" in
   "pr create")
@@ -366,8 +365,7 @@ case "$1 $2" in
     ;;
 esac
 EOF
-cat >"$TMP/bin/openspec" <<'EOF'
-#!/bin/bash
+stub_install "$TMP/bin" openspec <<'EOF'
 printf '%s\n' "$*" >>"$FAKE_DIR/openspec.args"
 [ "$(cat "$FAKE_DIR/openspec_rc" 2>/dev/null || echo 0)" = 0 ] || { echo "Change is invalid: missing scenario" >&2; exit 1; }
 EOF
@@ -385,14 +383,12 @@ esac
 echo "ok"
 EOF
 sed "s#@FAKE@#$FAKE_DIR#g" "$TMP/fake-suite.tpl" >"$TMP/fake-suite.sh"
-printf '#!/bin/bash\nprintf "%%s\\n" "$*" >>"%s/sandbox.log"\nexec "$@"\n' "$FAKE_DIR" >"$TMP/fake-sandbox"
-chmod +x "$TMP/fake-sandbox"
+printf 'printf "%%s\\n" "$*" >>"%s/sandbox.log"\nexec "$@"\n' "$FAKE_DIR" | stub_install "$TMP" fake-sandbox
 export TEAM_MECHANIC_SANDBOX="$TMP/fake-sandbox"
 export GH_TOKEN=secret-owner-token
 mkdir -p "$HOME/.claude/hooks"
 printf '#!/bin/bash\nprintf "%%s\\n" "$*" >>"$FAKE_DIR/notify.log"\n' >"$HOME/.claude/hooks/claude-notify.sh"
-printf '#!/bin/bash\nexit 1\n' >"$TMP/bin/journalctl"
-chmod +x "$TMP/bin/journalctl" "$TMP/bin/claude" "$TMP/bin/gh" "$TMP/bin/openspec"
+printf 'exit 1\n' | stub_install "$TMP/bin" journalctl
 
 reset() {
   rm -rf "$FAKE_DIR" "$TEAM_STATE_DIR"
