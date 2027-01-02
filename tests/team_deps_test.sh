@@ -335,6 +335,18 @@ printf '%s\n' "$OTHER" >"$D/head1"
 run
 check "head moved before the review: no claude, no write" "[ \"\$(claude_calls)\" = 0 ] && [ \"\$(nwrites)\" = 0 ] && has 'moved before the review'"
 
+echo "-- a saved verdict file that is not a full verdict for the head"
+malformed_verdict() {
+  reset
+  mkdir -p "$VERDICTS"
+  printf '%s' "$2" >"$VFILE"
+  run
+  check "$1: skipped, no claude, no write, no land.sh with a verdict" "[ $RC -eq 0 ] && [ \"\$(claude_calls)\" = 0 ] && [ \"\$(nwrites)\" = 0 ] && ! grep -q -- '--verdict' '$D/land.log' 2>/dev/null && has 'not a full verdict'"
+}
+malformed_verdict "a truncated file" $'Looks fine.\nVERDICT: PASS\n'
+malformed_verdict "a file for another head" $'Review scope: full\nReviewed head: '"$OTHER"$'\nVERDICT: PASS\n'
+malformed_verdict "an empty file" ""
+
 echo "-- landing: only what land.sh printed, only for READY, stop at the first failure"
 unlanded() {
   check "$1: exit 0, nothing labelled or merged, the reason logged" "[ $RC -eq 0 ] && [ \"\$(nwrites)\" = 0 ] && has 'not landed'"
