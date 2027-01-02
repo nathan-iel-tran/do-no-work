@@ -180,18 +180,24 @@ workflow_tier() {
   [ -z "$out" ] || printf '%s\n' "$out"
 }
 
+regular_file() {
+  local p
+  p=$(jq -rn --arg p "$1" '$p | split("/") | map(@uri) | join("/")') || return 1
+  [ "$(gh api "repos/$REPO/contents/$p?ref=$2" --jq .type 2>/dev/null)" = file ]
+}
+
 compose_timing_only() {
   local f=$1 fjson=$2 base=$3 sha=$4 st mb dir rc=0
   [[ "$(lower "$f")" =~ \.ya?ml$ ]] || return 1
   hit "/$(norm "$f")" "$COMPOSE_DEEP" || return 1
   st=$(jq -r --arg f "$f" '[.[] | select(.filename == $f)] | if length == 1 then (.[0].status // "") + (if .[0].previous_filename then "+prev" else "" end) else "" end' <<<"$fjson") || return 1
-  [ "$st" = modified ] || [ "$st" = changed ] || return 1
+  [ "$st" = modified ] || return 1
   [ "$(HOLD_DEEP=$HOLD_NO_COMPOSE_DEEP tier_of "$f")" = auto ] || return 1
   python3 -E "$COMPOSE_HELPER" --check 2>/dev/null || return 1
   mb=$(merge_base "$base" "$sha") || return 1
   [[ "$mb" =~ ^[0-9a-f]{40}$ ]] || return 1
   dir=$(mktemp -d) || return 1
-  if fetch_file "$f" "$mb" "$dir/base.yml" && fetch_file "$f" "$sha" "$dir/head.yml"; then
+  if regular_file "$f" "$mb" && regular_file "$f" "$sha" && fetch_file "$f" "$mb" "$dir/base.yml" && fetch_file "$f" "$sha" "$dir/head.yml"; then
     python3 -E "$COMPOSE_HELPER" "$dir/base.yml" "$dir/head.yml" >/dev/null 2>&1 || rc=$?
   else
     rc=1

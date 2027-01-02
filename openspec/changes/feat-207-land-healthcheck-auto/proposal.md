@@ -15,7 +15,7 @@
 - A timing key added or removed counts as a timing change; a `healthcheck` block added or removed does not.
 
 ## Non-goals
-- No change to the workflow detector, the review chain or the reviewer rules.
+- No change to the review chain or the reviewer rules. `cmd_chain` uses `tier_of`, so a delta link that touches openspec markdown with a guard or gate name no longer forces a fresh full review.
 
 ## Impact
 - Merge-gate code (`land.sh`, veto tier): the owner merges this PR.

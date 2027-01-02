@@ -37,6 +37,16 @@ case "$*" in
   *contents/.github/review-policy.json*) cat "$FAKE_DIR/policy.json" ;;
   *contents/*)
     [ -f "$FAKE_DIR/fetch.fail" ] && exit 1
+    case "$*" in
+      *"Accept: application/vnd.github.raw"*) ;;
+      *)
+        filter=.
+        for a in "$@"; do [ "$prev" = --jq ] && filter=$a; prev=$a; done
+        kind=file
+        [ -f "$FAKE_DIR/kind" ] && kind=$(cat "$FAKE_DIR/kind")
+        jq -n --arg t "$kind" '{type:$t}' | jq -r "$filter"
+        exit 0 ;;
+    esac
     ref=${2##*\?ref=}
     path=${2#repos/o/r/contents/}
     path=${path%%\?*}
@@ -62,7 +72,7 @@ GREEN='[{"__typename":"CheckRun","name":"test","workflowName":"CI","status":"COM
 PATH_OK=gha-runner/docker-compose.org.yml
 
 setup() {
-  rm -f "$FAKE_DIR"/*.fail "$FAKE_DIR"/compare.nobase "$FAKE_DIR/refs" "$FAKE_DIR/policy.json"
+  rm -f "$FAKE_DIR"/*.fail "$FAKE_DIR"/compare.nobase "$FAKE_DIR/kind" "$FAKE_DIR/refs" "$FAKE_DIR/policy.json"
   echo '{"approvers":["ori-bot[bot]"]}' > "$FAKE_DIR/policy.json"
   jq -n --arg f "${3:-$PATH_OK}" --arg s "${4:-modified}" --arg p "${5:-}" \
     '[{filename:$f,status:$s} + (if $p == "" then {} else {previous_filename:$p} end)]' > "$FAKE_DIR/files.json"
@@ -128,6 +138,19 @@ cmp3 "a merge key swapped to another anchor" "$MERGE" "${MERGE/<<: \*b/<<: *e}" 
 cmp3 "a merge key that overrides a service key" "$MERGE" "${MERGE/    <<: \*b/    <<: *b
     privileged: true}" hold
 cmp3 "a merge key swapped for an anchor that differs only in timing" $'x-h1: &h1\n  interval: 30s\nx-h2: &h2\n  interval: 5m\nservices:\n  dind:\n    healthcheck:\n      <<: *h1\n      test: [CMD, "true"]\n' $'x-h1: &h1\n  interval: 30s\nx-h2: &h2\n  interval: 5m\nservices:\n  dind:\n    healthcheck:\n      <<: *h2\n      test: [CMD, "true"]\n' auto
+cmp3 "two merge keys in one service" "$MERGE" "${MERGE/    <<: \*b/    <<: *b
+    <<: *e}" hold
+cmp3 "an x- healthcheck child interval" $'x-a:\n  healthcheck:\n    interval: 30s\nservices: {}\n' $'x-a:\n  healthcheck:\n    interval: 5m\nservices: {}\n' auto
+PORTS=$'services:\n  dind:\n    ports:\n      - 1342\n    healthcheck:\n      interval: 30s\n'
+cmp3 "a base-60 looking port rewritten next to an interval change" "$PORTS" "${PORTS/1342/22:22}" hold
+cmp3 "a base-60 port and an interval change" "$PORTS" "$(printf '%s' "${PORTS/1342/22:22}" | sed 's/30s/5m/')" hold
+FLAG=$'services:\n  dind:\n    privileged: true\n    healthcheck:\n      interval: 30s\n'
+cmp3 "on for true" "$FLAG" "${FLAG/true/on}" hold
+cmp3 "yes for true" "$FLAG" "${FLAG/true/yes}" hold
+cmp3 "one for true" "${FLAG/true/1}" "$FLAG" hold
+cmp3 "an octal-looking number" $'services:\n  a:\n    mem: 8\n' $'services:\n  a:\n    mem: 010\n' hold
+cmp3 "an integer and a float" $'services:\n  a:\n    mem: 1000\n' $'services:\n  a:\n    mem: 1.0e+3\n' hold
+cmp3 "a line separator U+2028 in the head" "$BASE" "$BASE"$'# \xe2\x80\xa8x: y\n' hold
 cmp3 "a parse error in the head" "$BASE" $'services: [unclosed\n  x: {\n' hold
 cmp3 "a parse error in the base" $'services: [unclosed\n' "$BASE" hold
 cmp3 "a head that is not a mapping" "$BASE" $'- a\n- b\n' hold
@@ -148,6 +171,11 @@ tier_is "a compare failure" hold
 setup "$BASE" "$(sub 'interval: 30s' 'interval: 5m')"
 : > "$FAKE_DIR/compare.nobase"
 tier_is "no merge base" hold
+setup "$BASE" "$(sub 'interval: 30s' 'interval: 5m')"
+echo symlink > "$FAKE_DIR/kind"
+tier_is "the file is a symlink" hold
+setup "$BASE" "$BASE" "$PATH_OK" changed
+tier_is "a status other than modified" hold
 
 setup "$BASE" "$(sub 'interval: 30s' 'interval: 5m')" runner-compose.json
 tier_is "a non-YAML runner compose path" hold

@@ -4,11 +4,13 @@ import sys
 
 import yaml
 
+import workflow_diff
+
 TIMING = {"interval", "start_period", "start_interval", "timeout", "retries"}
 DURATION = re.compile(r"^(?:\d+(?:\.\d+)?(?:ns|us|ms|s|m|h))+$")
 
 
-class Loader(yaml.SafeLoader):
+class Loader(workflow_diff.Loader):
     pass
 
 
@@ -22,21 +24,32 @@ def construct_mapping(loader, node, deep=False):
                 raise ValueError("duplicate merge key")
             continue
         key = loader.construct_object(key_node, deep=True)
-        if key in seen:
+        if (type(key), key) in seen:
             raise ValueError("duplicate key %r" % (key,))
-        seen.add(key)
+        seen.add((type(key), key))
     return yaml.SafeLoader.construct_mapping(loader, node, deep)
 
 
 Loader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, construct_mapping)
 
 
+def typed(value):
+    if isinstance(value, dict):
+        return {(type(k).__name__, str(k)): typed(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [typed(v) for v in value]
+    return (type(value).__name__, value)
+
+
 def load(path):
     with open(path, encoding="utf-8") as f:
-        tree = yaml.load(f.read(), Loader=Loader)
+        text = f.read()
+    if workflow_diff.LINE_BREAKS.search(text):
+        raise ValueError("YAML 1.1 line break")
+    tree = yaml.load(text, Loader=Loader)
     if not isinstance(tree, dict):
         raise ValueError("%s is not a mapping" % path)
-    return tree
+    return typed(tree)
 
 
 def timing_place(path):
@@ -49,14 +62,17 @@ def timing_place(path):
     return len(path) == 2 or (len(path) == 3 and path[1] == "healthcheck")
 
 
-def timing_value(key, value):
-    if isinstance(value, bool):
+def timing_value(key, leaf):
+    if not isinstance(leaf, tuple):
+        return False
+    kind, value = leaf
+    if kind != "int" and kind != "str":
         return False
     if key == "retries":
-        return isinstance(value, int) and value >= 0
-    if isinstance(value, int):
+        return kind == "int" and value >= 0
+    if kind == "int":
         return value == 0
-    return isinstance(value, str) and bool(DURATION.match(value))
+    return bool(DURATION.match(value))
 
 
 def other_changes(path, old, new):
@@ -64,17 +80,15 @@ def other_changes(path, old, new):
         return
     if isinstance(old, dict) and isinstance(new, dict):
         for k in list(old) + [k for k in new if k not in old]:
-            sub = path + [str(k)]
+            sub = path + [k[1]]
             if k in old and k in new:
                 yield from other_changes(sub, old[k], new[k])
-            elif timing_place(sub) and timing_value(sub[-1], old.get(k, new.get(k))):
+            elif k[0] == "str" and timing_place(sub) and timing_value(sub[-1], old.get(k, new.get(k))):
                 continue
             else:
                 yield "/".join(sub)
         return
-    if path and timing_place(path) and all(
-        timing_value(path[-1], v) for v in (old, new)
-    ):
+    if path and timing_place(path) and all(timing_value(path[-1], v) for v in (old, new)):
         return
     yield "/".join(path) or "(root)"
 

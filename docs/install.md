@@ -34,7 +34,7 @@ cd $HOME\Github\do-no-work; powershell -ExecutionPolicy Bypass -File .\install.p
 | Created if missing | `~/.claude/autonomy-level` (`full`; the "go less" and "go full" dial), `~/CLAUDE.md` from the template and `~/.gitconfig.local` from `GIT_NAME` and `GIT_EMAIL`. The shell rc line goes in `~/.bashrc` on Linux and WSL |
 | Reruns | Identical files are left alone. Anything that differs is moved to `~/.dotfiles-backup/<timestamp>/` before it is replaced |
 | Non-interactive | Set `GIT_NAME` and `GIT_EMAIL` |
-| PyYAML | The [`land`](skills.md#land) workflow detector parses workflows with `python3` and PyYAML, which the installers do not add. Without it every workflow change is tier hold; `dnw-doctor` warns. Install with `pip3 install pyyaml`, or `python3 -m pip install --break-system-packages --no-user pyyaml` for Homebrew Python |
+| PyYAML | The [`land`](skills.md#land) workflow detector parses workflows with `python3` and PyYAML, which the installers do not add. Without it every workflow change and every runner compose file change is tier hold; `dnw-doctor` warns. Install with `pip3 install pyyaml`, or `python3 -m pip install --break-system-packages --no-user pyyaml` for Homebrew Python |
 
 Flags and env for each installer: [`install.sh`](scripts.md#installsh), [`install.ps1`](scripts.md#installps1).
 

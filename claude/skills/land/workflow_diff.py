@@ -177,9 +177,10 @@ def judge(chain, old, new, structural, review_ctx, step=None):
                 hold.add("gate, review, merge or guard action, or a local action")
         if keys & TRIGGER_KEYS and DYNAMIC.search(value):
             hold.add("expression, matrix or env value in a gate key")
-    for k in chain:
-        if TOKEN_TEXT.search(k):
+    for k in chain + [n for path, _ in pairs for n in path[len(chain):]]:
+        if TOKEN_TEXT.search(str(k)):
             hold.add("token or secrets")
+    for k in chain:
         if GATE_WORDS.search(k):
             veto.add("review gate name")
     return veto, hold
