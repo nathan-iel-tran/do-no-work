@@ -14,19 +14,31 @@ class Loader(workflow_diff.Loader):
     pass
 
 
-def construct_mapping(loader, node, deep=False):
+def check_keys(loader, node):
     seen = set()
     merges = 0
-    for key_node, _ in node.value:
+    for key_node, value_node in node.value:
         if key_node.tag == "tag:yaml.org,2002:merge":
             merges += 1
             if merges > 1:
                 raise ValueError("duplicate merge key")
+            check_merged(loader, value_node)
             continue
         key = loader.construct_object(key_node, deep=True)
-        if (type(key), key) in seen:
+        if key in seen:
             raise ValueError("duplicate key %r" % (key,))
-        seen.add((type(key), key))
+        seen.add(key)
+
+
+def check_merged(loader, value_node):
+    items = value_node.value if isinstance(value_node, yaml.SequenceNode) else [value_node]
+    for item in items:
+        if isinstance(item, yaml.MappingNode):
+            check_keys(loader, item)
+
+
+def construct_mapping(loader, node, deep=False):
+    check_keys(loader, node)
     return yaml.SafeLoader.construct_mapping(loader, node, deep)
 
 
@@ -101,7 +113,7 @@ def main():
         return 2
     try:
         base, head = load(sys.argv[1]), load(sys.argv[2])
-    except (OSError, ValueError, yaml.YAMLError) as e:
+    except (OSError, TypeError, ValueError, yaml.YAMLError) as e:
         print("cannot parse: %s" % e, file=sys.stderr)
         return 2
     other = list(other_changes([], base, head))

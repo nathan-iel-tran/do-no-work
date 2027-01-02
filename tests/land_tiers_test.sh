@@ -101,7 +101,7 @@ RC=0; OUT="$(bash "$LAND" classify "$tmp/empty.json" bin/team-dispatch claude/ho
 [ "$(printf '%s\n' "$OUT" | cut -d' ' -f1 | tr '\n' ' ')" = "auto auto auto veto auto auto hold hold " ] && ok "classify: acceptance row" || bad "classify: acceptance row" "$OUT"
 [ ! -e "$FAKE_DIR/calls" ] && ok "classify makes no gh call" || bad "classify makes no gh call" "$(cat "$FAKE_DIR/calls")"
 
-echo '{"human_floor":["bin/pr-size","deploy/**"],"owner_only":["src/vault/**"],"land_allow":["src/**"]}' > "$tmp/pol.json"
+echo '{"human_floor":["bin/pr-size","deploy/**","openspec/specs/floor/**"],"owner_only":["src/vault/**","openspec/specs/owner/**"],"land_allow":["src/**"]}' > "$tmp/pol.json"
 tiers() {
   local want="$1" p
   shift
@@ -620,6 +620,6 @@ tiers auto openspec/specs/code-guardrails/spec.md openspec/changes/archive/2026-
   openspec/changes/x-gate/proposal.md openspec/changes/x/specs/review-policy/spec.md openspec/changes/x/specs/land-skill/spec.md openspec/specs/pr-checks-gate/spec.md
 tiers veto openspec/specs/code-guardrails/check-guard.py openspec/changes/x/guardrail.sh openspec/changes/x/review-pass.yml
 tiers hold openspec/specs/secrets/spec.md openspec/changes/x/token-auth.md openspec/changes/x/specs/credentials/spec.md
-tiers ask deploy/openspec/changes/x/spec.md src/vault/openspec/specs/x/spec.md
+tiers ask openspec/specs/floor/spec.md openspec/specs/owner/spec.md deploy/openspec/changes/x/spec.md src/vault/openspec/specs/x/spec.md
 
 exit $fail

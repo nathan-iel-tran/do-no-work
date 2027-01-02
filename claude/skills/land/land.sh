@@ -181,9 +181,21 @@ workflow_tier() {
 }
 
 regular_file() {
-  local p
-  p=$(jq -rn --arg p "$1" '$p | split("/") | map(@uri) | join("/")') || return 1
-  [ "$(gh api "repos/$REPO/contents/$p?ref=$2" --jq .type 2>/dev/null)" = file ]
+  local rest=$1 tsha seg entry mode kind sha
+  tsha=$(gh api "repos/$REPO/git/commits/$2" --jq .tree.sha 2>/dev/null) || return 1
+  [[ "$tsha" =~ ^[0-9a-zA-Z]+$ ]] || return 1
+  while :; do
+    seg=${rest%%/*}
+    entry=$(gh api "repos/$REPO/git/trees/$tsha" 2>/dev/null | jq -r --arg s "$seg" 'if .truncated then empty else [.tree[] | select(.path == $s)] | if length == 1 then .[0] | [.mode, .type, .sha] | join(" ") else empty end end') || return 1
+    read -r mode kind sha <<<"$entry"
+    if [ "$seg" = "$rest" ]; then
+      [ "$mode" = 100644 ] && [ "$kind" = blob ]
+      return
+    fi
+    [ "$kind" = tree ] || return 1
+    tsha=$sha
+    rest=${rest#*/}
+  done
 }
 
 compose_timing_only() {

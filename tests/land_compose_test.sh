@@ -35,18 +35,21 @@ case "$*" in
       echo '{"merge_base_commit":{"sha":"1111111111111111111111111111111111111111"},"files":[]}' | jq -r "$filter"
     fi ;;
   *contents/.github/review-policy.json*) cat "$FAKE_DIR/policy.json" ;;
+  *git/commits/*)
+    [ -f "$FAKE_DIR/fetch.fail" ] && exit 1
+    echo T0 ;;
+  *git/trees/T*)
+    level=${2##*/T}
+    IFS=/ read -r -a segs <<<"$(cat "$FAKE_DIR/head.path")"
+    mode=100644
+    [ -f "$FAKE_DIR/mode" ] && mode=$(cat "$FAKE_DIR/mode")
+    if [ "$((level + 1))" -eq "${#segs[@]}" ]; then
+      jq -n --arg p "${segs[$level]}" --arg m "$mode" '{truncated:false,tree:[{path:"other",mode:"100644",type:"blob",sha:"x"},{path:$p,mode:$m,type:"blob",sha:"x"}]}'
+    else
+      jq -n --arg p "${segs[$level]}" --arg s "T$((level + 1))" '{truncated:false,tree:[{path:$p,mode:"040000",type:"tree",sha:$s}]}'
+    fi ;;
   *contents/*)
     [ -f "$FAKE_DIR/fetch.fail" ] && exit 1
-    case "$*" in
-      *"Accept: application/vnd.github.raw"*) ;;
-      *)
-        filter=.
-        for a in "$@"; do [ "$prev" = --jq ] && filter=$a; prev=$a; done
-        kind=file
-        [ -f "$FAKE_DIR/kind" ] && kind=$(cat "$FAKE_DIR/kind")
-        jq -n --arg t "$kind" '{type:$t}' | jq -r "$filter"
-        exit 0 ;;
-    esac
     ref=${2##*\?ref=}
     path=${2#repos/o/r/contents/}
     path=${path%%\?*}
@@ -72,7 +75,7 @@ GREEN='[{"__typename":"CheckRun","name":"test","workflowName":"CI","status":"COM
 PATH_OK=gha-runner/docker-compose.org.yml
 
 setup() {
-  rm -f "$FAKE_DIR"/*.fail "$FAKE_DIR"/compare.nobase "$FAKE_DIR/kind" "$FAKE_DIR/refs" "$FAKE_DIR/policy.json"
+  rm -f "$FAKE_DIR"/*.fail "$FAKE_DIR"/compare.nobase "$FAKE_DIR/mode" "$FAKE_DIR/refs" "$FAKE_DIR/policy.json"
   echo '{"approvers":["ori-bot[bot]"]}' > "$FAKE_DIR/policy.json"
   jq -n --arg f "${3:-$PATH_OK}" --arg s "${4:-modified}" --arg p "${5:-}" \
     '[{filename:$f,status:$s} + (if $p == "" then {} else {previous_filename:$p} end)]' > "$FAKE_DIR/files.json"
@@ -140,6 +143,12 @@ cmp3 "a merge key that overrides a service key" "$MERGE" "${MERGE/    <<: \*b/  
 cmp3 "a merge key swapped for an anchor that differs only in timing" $'x-h1: &h1\n  interval: 30s\nx-h2: &h2\n  interval: 5m\nservices:\n  dind:\n    healthcheck:\n      <<: *h1\n      test: [CMD, "true"]\n' $'x-h1: &h1\n  interval: 30s\nx-h2: &h2\n  interval: 5m\nservices:\n  dind:\n    healthcheck:\n      <<: *h2\n      test: [CMD, "true"]\n' auto
 cmp3 "two merge keys in one service" "$MERGE" "${MERGE/    <<: \*b/    <<: *b
     <<: *e}" hold
+INLMERGE=$'services:\n  dind:\n    image: a\n    healthcheck:\n      interval: 30s\n'
+cmp3 "a duplicate key inside an inline merge value" "$INLMERGE" $'services:\n  dind:\n    <<: {image: evil, image: a}\n    healthcheck:\n      interval: 5m\n' hold
+cmp3 "a second merge key inside an inline merge value" "$INLMERGE" $'x-a: &a {image: a}\nx-b: &b {image: a}\nservices:\n  dind:\n    <<: {<<: *a, <<: *b}\n    healthcheck:\n      interval: 5m\n' hold
+cmp3 "a duplicate key inside an inline merge sequence item" "$INLMERGE" $'services:\n  dind:\n    <<: [{image: evil, image: a}]\n    healthcheck:\n      interval: 5m\n' hold
+cmp3 "a true key beside a 1 key" $'services:\n  a:\n    true: x\n' $'services:\n  a:\n    true: x\n    1: x\n' hold
+cmp3 "a duplicate of true and 1 keys in one mapping" "$INLMERGE" $'services:\n  dind:\n    image: a\n    1: x\n    true: y\n    healthcheck:\n      interval: 5m\n' hold
 cmp3 "an x- healthcheck child interval" $'x-a:\n  healthcheck:\n    interval: 30s\nservices: {}\n' $'x-a:\n  healthcheck:\n    interval: 5m\nservices: {}\n' auto
 PORTS=$'services:\n  dind:\n    ports:\n      - 1342\n    healthcheck:\n      interval: 30s\n'
 cmp3 "a base-60 looking port rewritten next to an interval change" "$PORTS" "${PORTS/1342/22:22}" hold
@@ -172,8 +181,11 @@ setup "$BASE" "$(sub 'interval: 30s' 'interval: 5m')"
 : > "$FAKE_DIR/compare.nobase"
 tier_is "no merge base" hold
 setup "$BASE" "$(sub 'interval: 30s' 'interval: 5m')"
-echo symlink > "$FAKE_DIR/kind"
-tier_is "the file is a symlink" hold
+echo 120000 > "$FAKE_DIR/mode"
+tier_is "the file is a symlink (tree mode 120000)" hold
+setup "$BASE" "$(sub 'interval: 30s' 'interval: 5m')"
+echo 100755 > "$FAKE_DIR/mode"
+tier_is "the file is executable" hold
 setup "$BASE" "$BASE" "$PATH_OK" changed
 tier_is "a status other than modified" hold
 
