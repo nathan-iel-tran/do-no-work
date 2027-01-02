@@ -7,8 +7,9 @@ Usage: pr-push [-C DIR] [-R OWNER/REPO] [--pr N] -- CMD [ARG...]
 Runs CMD in DIR through pr-proof with the local HEAD stamped (GOFLAGS gets -count=1, so Go tests never print
 "(cached)"), rewrites the PR body's `## Proof` block in place with `gh pr edit --body-file`, then runs
 `git push -u origin <head>:refs/heads/<branch>`. Text after the Proof block's closing </details> and every other section are kept.
+Only the summary line and `Full output` details block pr-proof wrote are replaced; other Proof content stays, and the block is inserted under the heading when there is none.
 Refuses, non-zero and before any edit or push, when the tree is dirty, the proof run fails, or the body has no
-`## Proof` section with a <details> block. Without --pr, the PR is the one for the current branch (gh needs a positional argument with -R).
+`## Proof` section. Without --pr, the PR is the one for the current branch (gh needs a positional argument with -R).
 USAGE
 }
 

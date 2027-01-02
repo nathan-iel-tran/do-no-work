@@ -108,6 +108,12 @@ check "per-test lines and a failing summary are not counted twice" '[ "$(printf 
 run -- bash -c 'printf "PASS: a\nFAIL: b\n\n2 passed, 0 failed\n"'
 check "a FAIL: line the summary missed still fails" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 1 FAIL, exit 0, head $SHA" ]'
 
+run -- bash -c 'printf "PASS:a\nPASS:b\n"'
+check "PASS: with no space counts as a pass" '[ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 0 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "PASS: a\nPASS: b\nPASS: 2\nFAIL: 0\n"'
+check "totals-style PASS: N and FAIL: N lines are not test lines" '[ "$rc" = 0 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 0 FAIL, exit 0, head $SHA" ]'
+
 run -- bash -c 'printf "pass: lowercase\nPASSED\n"'
 check "unrecognised pass wording is not a count" '[ "$rc" = 2 ] && [ -z "$out" ]'
 

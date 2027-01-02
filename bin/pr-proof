@@ -77,7 +77,8 @@ $1 ~ /^[A-Za-z0-9_.+-]+$/ && NF == 3 && $2 ~ /^(pass|FAIL|skip|covered)$/ && $3 
   if ($2 == "pass") no += $3; else nf += $3
 }
 /^(Results: )?[0-9]+ passed, [0-9]+ failed/ { res = 1; ro += grab($0, "passed"); rf += grab($0, "failed") }
-/^(ok|FAIL)[ \t]/ || /^(PASS|FAIL):/ { if ($1 == "ok" || $1 == "PASS:") lo++; else lf++; lines = 1 }
+/^(PASS|FAIL):[ \t]*[0-9]+[ \t]*$/ { next }
+/^(ok|FAIL)[ \t]/ || /^(PASS|FAIL):/ { if (/^(ok[ \t]|PASS:)/) lo++; else lf++; lines = 1 }
 END {
   if (table && to + tf > 0) print to + 0, tf + 0
   else if (sum) print so, sf

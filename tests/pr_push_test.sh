@@ -225,6 +225,10 @@ printf '## Proof\n\n<details>\n<summary>Full output</summary>\n\n```\nold\npr-pr
 run -- bash -c 'printf "ok   one\n"'
 check "unclosed details in Proof: a new block is inserted, the old text is kept" '[ "$rc" = 0 ] && grep -q aaaaaaaaaaaa "$FAKE_BODY" && grep -qxF "1 ok, 0 FAIL, exit 0, head $HEADSHA" "$FAKE_BODY"'
 
+printf '## Proof\n\n```\n<details>\n<summary>Full output</summary>\n\nx\npr-proof: 1 ok, 0 FAIL, exit 0, head aaaaaaaaaaaa\n\n</details>\n```\n\n## Risk\n\nlow\n' >"$FAKE_BODY"
+run -- bash -c 'printf "ok   one\n"'
+check "a Full output block inside a code fence is not replaced" '[ "$rc" = 0 ] && grep -q aaaaaaaaaaaa "$FAKE_BODY" && [ "$(grep -c "^pr-proof: " "$FAKE_BODY")" = 2 ]'
+
 write_body
 run -- bash -c 'printf "ok   one\n"'
 check "old-format body: block replaced, text after it kept" '[ "$rc" = 0 ] && grep -qxF "| Branch | File:line | Open: why |" "$FAKE_BODY" && ! grep -q "ok   old" "$FAKE_BODY"'
