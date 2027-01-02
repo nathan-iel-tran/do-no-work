@@ -263,6 +263,8 @@ review_pr() {
   n="$(jq -r '.number' <<<"$pr")"
   sha="$(jq -r '.headRefOid // ""' <<<"$pr")"
   title="$(jq -r '.title // ""' <<<"$pr")"
+  ghq pr view "$n" -R "$repo" --json commits || { err "$repo#$n: cannot read the PR commits: $GH_ERR"; return 1; }
+  pr="$(jq -c --argjson c "$GH_OUT" '. + {commits: ($c.commits // [])}' <<<"$pr")" || { err "$repo#$n: cannot read the PR commits"; return 1; }
   why="$(jq -r "$COMMITS_JQ" <<<"$pr")" || { err "$repo#$n: cannot read the commits"; return 1; }
   [ "$why" = ok ] || { say "$repo#$n: skip: $why"; return 0; }
   why="$(signed_commits "$repo" "$n")" || { err "$repo#$n: $why"; return 1; }
@@ -311,7 +313,7 @@ review_pr() {
 
 run_repo() {
   local repo="$1" pr
-  if ! ghq pr list -R "$repo" --state open --author app/dependabot --limit 100 --json number,title,body,author,headRefOid,commits; then
+  if ! ghq pr list -R "$repo" --state open --author app/dependabot --limit 100 --json number,title,body,author,headRefOid; then
     err "$repo: cannot list the open PRs: $GH_ERR"
     return 0
   fi

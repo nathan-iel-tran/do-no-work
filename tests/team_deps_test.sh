@@ -35,18 +35,27 @@ stub_install "$TMP/bin" gh <<'FAKE'
 D="$FAKE_DIR"
 echo "gh $*" >>"$D/calls"
 echo "${GH_TOKEN-unset}|${GITHUB_TOKEN-unset}" >>"$D/tokens"
-repo="" owner="" prev=""
+repo="" owner="" prev="" fields=""
 for a in "$@"; do
   [ "$prev" = -R ] && repo=$a
   [ "$prev" = --owner ] && owner=$a
+  [ "$prev" = --json ] && fields=$a
   prev=$a
 done
 k=${repo//\//__}
 boom() { [ ! -f "$D/fail.$1" ] || { echo "gh: boom $1 (HTTP 500)" >&2; exit 1; }; }
 case "$1 $2" in
   "search repos") boom "search-$owner"; cat "$D/search-$owner.json" 2>/dev/null || echo '[]'; exit 0 ;;
-  "pr list") boom list; cat "$D/list-$k.json" 2>/dev/null || echo '[]'; exit 0 ;;
+  "pr list")
+    boom list
+    case ",$fields," in *,commits,*) echo "GraphQL: By the time this query traverses to the authors connection, it is requesting up to 1,000,000 possible nodes which exceeds the maximum limit of 500,000." >&2; exit 1 ;; esac
+    cat "$D/list-$k.json" 2>/dev/null || echo '[]'; exit 0 ;;
   "pr view")
+    if [ "$fields" = commits ]; then
+      boom viewcommits
+      jq -c '{commits: .[0].commits}' "$D/list-$k.json"
+      exit 0
+    fi
     boom view
     n=$(($(cat "$D/view.reads" 2>/dev/null || echo 0) + 1))
     echo "$n" >"$D/view.reads"
@@ -271,6 +280,14 @@ reset
 touch "$D/fail.apicommits"
 run
 check "the commits API failing: exit 1, no claude" "[ $RC -eq 1 ] && [ \"\$(claude_calls)\" = 0 ] && has 'cannot read the commits'"
+
+reset
+touch "$D/fail.viewcommits"
+run
+check "the PR commits read failing: exit 1, no claude" "[ $RC -eq 1 ] && [ \"\$(claude_calls)\" = 0 ] && has 'cannot read the PR commits'"
+reset
+run
+check "the PR list never asks for commits" "! grep -q 'pr list.*commits' '$D/calls' && grep -q 'pr view 7 -R o/app --json commits' '$D/calls'"
 
 echo "-- an ungrouped Dependabot body"
 reset
