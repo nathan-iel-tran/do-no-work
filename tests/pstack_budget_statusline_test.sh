@@ -17,17 +17,17 @@ expected() {
   printf '%s\n' \
     '# pstack model configuration. Written by pstack-budget-statusline from plan usage; hand edits are overwritten.' \
     '# `inherit-parent` or `auto` as a value: the role runs on the parent chat model (omit Agent `model`). Alias entries in a panel list still count toward its fan-out.' \
-    '# defaults: 3' \
+    '# defaults: 2' \
     "# budget: $4" \
     "feature, refactoring: sonnet $1" \
     "bug-fix: sonnet $1" \
     "perf-issue: sonnet $1" \
     "hillclimb: sonnet $1" \
     "judgment and prose: opus $1" \
-    "arena runners: fable $2, opus $2, inherit-parent" \
+    "arena runners: opus $2, inherit-parent" \
     "arena cross-judge pool: opus $2, inherit-parent" \
     "swarm workers: sonnet $2" \
-    "interrogate reviewers: fable $2, opus $2, inherit-parent"
+    "interrogate reviewers: opus $2, inherit-parent"
 }
 
 render() { printf '%s' "$1" | "$SCRIPT"; }
@@ -82,6 +82,14 @@ check "no temp files left" "$(ls "$tmp/rules" | wc -l | tr -d ' ')" "1"
 
 render '{"rate_limits":{"five_hour":{"used_percentage":90}}}' > /dev/null
 rule_is "tier change rewrites rule" small medium low low "small (medium)"
+
+for pct in 0 49 50 79 80 100; do
+  reset
+  render "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":$pct}}}" > /dev/null
+  check "no fable seat at $pct%" "$(grep -ci fable "$PSTACK_RULE" || true)" "0"
+  widest=$(awk -F: '/^[a-z].*:/ { n = split($2, a, ","); if (n > m) m = n } END { print m }' "$PSTACK_RULE")
+  check "defaults header matches widest panel at $pct%" "$(sed -n 's/^# defaults: //p' "$PSTACK_RULE")" "$widest"
+done
 
 rc=0
 printf 'not json' | "$SCRIPT" > /dev/null 2>&1 || rc=$?

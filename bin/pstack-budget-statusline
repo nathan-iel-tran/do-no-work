@@ -27,17 +27,17 @@ rule_body() {
   IFS= read -r -d '' body <<EOF || true
 # pstack model configuration. Written by pstack-budget-statusline from plan usage; hand edits are overwritten.
 # \`inherit-parent\` or \`auto\` as a value: the role runs on the parent chat model (omit Agent \`model\`). Alias entries in a panel list still count toward its fan-out.
-# defaults: 3
+# defaults: 2
 # budget: $label
 feature, refactoring: sonnet $hi
 bug-fix: sonnet $hi
 perf-issue: sonnet $hi
 hillclimb: sonnet $hi
 judgment and prose: opus $hi
-arena runners: fable $mid, opus $mid, inherit-parent
+arena runners: opus $mid, inherit-parent
 arena cross-judge pool: opus $mid, inherit-parent
 swarm workers: sonnet $mid
-interrogate reviewers: fable $mid, opus $mid, inherit-parent
+interrogate reviewers: opus $mid, inherit-parent
 EOF
 }
 
