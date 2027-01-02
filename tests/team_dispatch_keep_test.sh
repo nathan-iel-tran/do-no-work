@@ -85,6 +85,33 @@ for status in failed blocked; do
   rm -rf "$T/other"
 done
 
+echo "-- a worktree whose pointer is missing is never inspected"
+new_env
+trusted_issue o/app 1 ready
+tick
+settle_failed failed
+commit_in_wt
+rm -f "$(wt1)/.git"
+tick
+check "missing pointer: no second engineer" nclaude_is eng 1
+check "missing pointer: safe-worktree-remove not called" test ! -s "$FAKE/swr.calls"
+check "missing pointer: the run fails" eq "$(rec o__app__1 .status)" failed
+check "missing pointer: the reason names the pointer" has "$(rec o__app__1 .reason)" pointer
+check "missing pointer: the worktree is left alone" test -f "$(wt1)/work.txt"
+
+echo "-- a worktree directory that is itself a link is never inspected"
+new_env
+trusted_issue o/app 1 ready
+tick
+settle_failed failed
+commit_in_wt
+mv "$(wt1)" "$T/moved-wt"
+ln -s "$T/moved-wt" "$(wt1)"
+tick
+check "linked worktree directory: no second engineer" nclaude_is eng 1
+check "linked worktree directory: safe-worktree-remove not called" test ! -s "$FAKE/swr.calls"
+check "linked worktree directory: the reason names the pointer" has "$(rec o__app__1 .reason)" pointer
+
 echo "-- a clean worktree still gets a fresh run"
 new_env
 trusted_issue o/app 1 ready

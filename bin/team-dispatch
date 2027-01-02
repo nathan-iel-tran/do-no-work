@@ -846,7 +846,12 @@ gate_pointer_ok() {
 }
 
 wt_pointer_verify() {
-  gate_find_gitdir "$1" "$2" && gate_pointer_ok "$1"
+  local wt="$1" why
+  FAIL_REASON=""
+  if team_dir_plain "$wt" "$WORKTREES" && gate_find_gitdir "$wt" "$2" && gate_pointer_ok "$wt"; then return 0; fi
+  why="${FAIL_REASON:-$wt is not a plain directory}"
+  FAIL_REASON="the worktree pointer of $wt does not match the clone ($why); nothing was run in it, inspect it and delete the directory by hand, the next tick creates a fresh worktree"
+  return 1
 }
 
 gate_ahead() {
@@ -1913,12 +1918,10 @@ prepare_worktree() {
   prepare_clone "$repo" || return 1
   if [ -e "$wt" ]; then
     git_cfg_check "$clone" || return 1
-    if [ -e "$wt/.git" ] || [ -L "$wt/.git" ]; then
-      wt_pointer_verify "$wt" "$repo" || return 1
-      if [ "$RESUME_WT" = 1 ] && worktree_has_work "$wt"; then
-        KEEP_WT=1
-        return 0
-      fi
+    wt_pointer_verify "$wt" "$repo" || return 1
+    if [ "$RESUME_WT" = 1 ] && worktree_has_work "$wt"; then
+      KEEP_WT=1
+      return 0
     fi
     if ! msg="$(env "${GIT_HARD_ENV[@]}" "$SWR" "$wt" 2>&1)"; then
       FAIL_REASON="stale worktree cannot be removed: $(clean "$msg" 300)"
