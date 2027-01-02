@@ -103,6 +103,12 @@ if [ -f "$CARD" ]; then
   check "work: commit format and no co-author or footer" section_says "$CARD" Work 'no co-author, no footer, never .--no-verify.'
   check "work: files with Write or Edit, no heredocs or redirects" section_says "$CARD" Work 'Write or Edit only: no heredocs, redirects or .tee.'
   check "work: one simple purpose per shell command" section_says "$CARD" Work 'one simple purpose per shell command: no .&&. or .;. chains and no .cd.'
+  check "work: live check runs dnw-verify --check after the last commit, before the review" section_says "$CARD" Work 'after your last commit and before the review.*dnw-verify --check.*only way to run that skill'
+  check "work: live check runs --feature under env -C when the diff changes the app, summary under Proof" section_says "$CARD" Work 'changes what the running app does.*env -C <worktree> dnw-verify --feature .*receipt summary.*## Proof'
+  check "work: live check fixes a failure at its cause and never weakens the skill" section_says "$CARD" Work 'read the log paths it prints, fix the cause.*never weaken the skill'
+  check "work: live check stays in the foreground under 270 s" section_says "$CARD" Work 'dnw-verify.*270000.*never in the background'
+  check "work: no skill or no app change is one Proof line and does not block" section_says "$CARD" Work 'no skill.*docs, tests, CI.*one line under .## Proof.*does not block'
+  check "work: the receipt is tied to a commit, so only an app-changing later fix reruns it" section_says "$CARD" Work 'receipt names its commit.*later fix that changes what the app does.*again.*other fixes keep the receipt'
 
   check "review: no push before a reviewer passes the local head" section_says "$CARD" 'Review before the first push' 'No .git push. until an independent reviewer has passed your local head'
   check "review: the diff goes in a file outside the worktree, no redirect" section_says "$CARD" 'Review before the first push' 'diff --output=.*mktemp -d.*outside the worktree'
@@ -179,6 +185,7 @@ if [ -f "$CARD" ]; then
   check "mutation: dropping the push gate is caught" caught 's/No `git push` until/A `git push` may precede/' 'Review before the first push' 'No .git push. until an independent reviewer has passed your local head'
   check "mutation: resuming a reviewer is caught" caught 's/Never resume a reviewer with `SendMessage`/Resume the reviewer with `SendMessage`/' 'Review before the first push' 'never resume a reviewer with .SendMessage.'
   check "mutation: a background CI wait is caught" caught 's/Never wait in the background/Wait in the background/' 'After the push' 'never wait in the background'
+  check "mutation: dropping the live check is caught" caught 's/dnw-verify --check/true/g' Work 'dnw-verify --check'
   check "mutation: labelling is caught" caught 's/Never label or merge a PR/Label a PR/' Never 'never label or merge'
 fi
 
