@@ -103,6 +103,17 @@ if [ -f "$CARD" ]; then
   check "work: commit format and no co-author or footer" section_says "$CARD" Work 'no co-author, no footer, never .--no-verify.'
   check "work: files with Write or Edit, no heredocs or redirects" section_says "$CARD" Work 'Write or Edit only: no heredocs, redirects or .tee.'
   check "work: one simple purpose per shell command" section_says "$CARD" Work 'one simple purpose per shell command: no .&&. or .;. chains and no .cd.'
+  check "work: live check runs dnw-verify --check after the last commit, before the review" section_says "$CARD" Work 'after your last commit and before the review.*dnw-verify --check.*only way to run that skill'
+  check "work: live check runs --feature under env -C when the diff changes the app, summary under Proof" section_says "$CARD" Work 'changes what the running app does.*env -C <worktree> dnw-verify --feature .*receipt summary.*## Proof'
+  check "work: live check fixes a failure at its cause and never weakens the skill" section_says "$CARD" Work 'read the log paths it prints, fix the cause.*never weaken the skill'
+  check "work: live check installs dependencies first and stays in the foreground under 270 s" section_says "$CARD" Work 'install the dependencies first as an ordinary step.*dnw-verify --feature.*270000.*never in the background'
+  check "work: live check sets no --timeout below the runner default" not section_says "$CARD" Work 'dnw-verify --feature[^`]*--timeout'
+  check "work: live check that cannot finish in 270 s is reported under Proof and Open, not looped" section_says "$CARD" Work 'failure you cannot fix \(no Docker or Chrome, missing local keys, the Bash timeout firing with exit 143 and no receipt, its logs in .\.claude/team/verify/<timestamp>/.\).*reproduces once on a worktree of the base, in code your diff does not touch, is not a pass.*## Proof. and .Open. with the log paths, and never loop or background it'
+  check "work: the receipt goes after the pr-proof closing details, beside the declared-untested list, and survives regeneration" section_says "$CARD" Work 'receipt, or the no-skill line, goes after the .pr-proof. block.s closing .</details>., beside the declared-untested list, and is kept when Proof is regenerated'
+  check "work: pr-push keeps only text after the Proof closing details, which is why the receipt goes there" grep -qF 'Text after the Proof block'"'"'s closing </details> and every other section are kept' "$REPO/bin/pr-push"
+  check "work: a receipt marked uncommitted does not count" section_says "$CARD" Work 'receipt marked .\(uncommitted changes\). does not count'
+  check "work: no skill or no app change is one Proof line and does not block" section_says "$CARD" Work 'no skill.*docs, tests, CI.*one line under .## Proof.*does not block'
+  check "work: the receipt is tied to a commit, so only an app-changing later fix reruns it" section_says "$CARD" Work 'receipt names its commit.*later fix that changes what the app does.*again.*other fixes keep the receipt'
 
   check "review: no push before a reviewer passes the local head" section_says "$CARD" 'Review before the first push' 'No .git push. until an independent reviewer has passed your local head'
   check "review: the diff goes in a file outside the worktree, no redirect" section_says "$CARD" 'Review before the first push' 'diff --output=.*mktemp -d.*outside the worktree'
@@ -179,6 +190,8 @@ if [ -f "$CARD" ]; then
   check "mutation: dropping the push gate is caught" caught 's/No `git push` until/A `git push` may precede/' 'Review before the first push' 'No .git push. until an independent reviewer has passed your local head'
   check "mutation: resuming a reviewer is caught" caught 's/Never resume a reviewer with `SendMessage`/Resume the reviewer with `SendMessage`/' 'Review before the first push' 'never resume a reviewer with .SendMessage.'
   check "mutation: a background CI wait is caught" caught 's/Never wait in the background/Wait in the background/' 'After the push' 'never wait in the background'
+  check "mutation: dropping the live check step is caught" caught '/^7\. Verify/,/^   - The receipt names its commit/d' Work 'after your last commit and before the review.*dnw-verify --check.*only way to run that skill'
+  check "mutation: the live check pattern matches the unmutated card" section_says "$CARD" Work 'after your last commit and before the review.*dnw-verify --check.*only way to run that skill'
   check "mutation: labelling is caught" caught 's/Never label or merge a PR/Label a PR/' Never 'never label or merge'
 fi
 
@@ -237,6 +250,7 @@ check "docs: the card lists the seven hand-back lines" doc_says 'PR.*Head.*CI.*R
 check "docs: the card says its PR body ends with Lessons" doc_says 'PR body ends with a .## Lessons. section'
 check "docs: the card says the hand-back names the Prior findings file for the final-head reviewer" doc_says 'Prior findings.*every finding of every round.*final-head reviewer'
 check "docs: the card says untested new error-path code blocks a re-review" doc_says 'new code in the delta with an error path or behaviour and no test blocks'
+check "docs: the card says it runs dnw-verify after its last commit and keeps the receipt unless a later fix changes the app" doc_says 'after its last commit.*dnw-verify --check.*dnw-verify --feature.*receipt summary.*only a later fix that changes the app is verified again'
 check "docs: the card says it never labels or merges" doc_says 'never labels or merges'
 check "docs: the card states the nesting fallback" doc_says 'needs review'
 check "docs: the autobuild card names the implementer" bash -c 'awk "\$0 == \"### \`autobuild\`\" { on = 1; next } /^### / { on = 0 } on { print }" "$1" | grep -qF "implementer"' _ "$SKILLS_DOC"
@@ -330,6 +344,8 @@ check "branch table: the reviewer card has the class sweep it refers to" grep -q
 
 SPEC="$REPO/openspec/changes/feat-65-implementer-agent/specs/implementer-agent/spec.md"
 spec_says() { tr '\n' ' ' <"$SPEC" | grep -qE "$1"; }
+LIVE_SPEC="$REPO/openspec/changes/feat-205-implementer-live-check/specs/implementer-agent/spec.md"
+check "live-check spec: a failure the implementer cannot fix is reported, not looped, and the receipt survives pr-push" bash -c 'tr "\n" " " <"$1" | grep -qE "cannot fix \(no Docker or Chrome, missing local keys.*reproduces once on a worktree of the base.*never as a pass and never looped.*after the .pr-proof. block.s closing"' _ "$LIVE_SPEC"
 check "spec: needs review is neither the hand-back nor an early one" spec_says 'needs review. is neither the hand-back nor an early one: it is a hand-back before any push'
 check "spec: the PR body ends with a Lessons section" spec_says 'followed by a last .## Lessons. section of one or two bullets on what surprised it, or .- none.'
 check "spec: ci-wait runs under the 10-minute Bash timeout" spec_says 'under the Bash tool.s 10-minute timeout \(600000\)'
