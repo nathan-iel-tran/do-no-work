@@ -211,6 +211,12 @@ check "bad pr number is a usage error" '[ "$rc" = 2 ]'
 go "bad repo" 7
 check "bad repo is a usage error" '[ "$rc" = 2 ]'
 
+go --verify
+check "--verify without arguments is a usage error" '[ "$rc" = 2 ]'
+go --verify bad
+check "--verify with a bad agent id is a usage error" '[ "$rc" = 2 ]'
+go --verify goodid0001
+check "--verify with no file is a usage error" '[ "$rc" = 2 ]'
 rc=0; out=$(printf 'Review scope: full\nReviewed head: %s\nVERDICT: PASS' "$A" | bash "$RS" --check-report 2>&1) || rc=$?
 check "--check-report accepts a good report" '[ "$rc" = 0 ]'
 rc=0; out=$(printf 'Review scope: full\nVERDICT: PASS' | bash "$RS" --check-report 2>&1) || rc=$?

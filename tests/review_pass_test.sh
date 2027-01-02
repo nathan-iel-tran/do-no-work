@@ -60,6 +60,12 @@ run o/r 5 $HEAD "$TMP/v.md" $AGENT
 run_raw o/r 5 $HEAD "$TMP/v.md" other-agent-0001
 check "a report delivered by another reviewer id is refused" "[ $rc -eq 1 ] && nothing_posted"
 
+mkdir "$TMP/lonely"; cp "$RP" "$TMP/lonely/review-pass"
+verdict "Looked fine.\n$HL\nVERDICT: PASS\n"
+run o/r 5 $HEAD "$TMP/v.md" $AGENT
+: > "$GH_LOG"; rc=0; "$TMP/lonely/review-pass" o/r 5 $HEAD "$TMP/v.md" $AGENT >"$TMP/out" 2>"$TMP/err" || rc=$?
+check "without review-save next to it: exit 2, nothing posted" "[ $rc -eq 2 ] && nothing_posted && grep -q 'review-save not found' '$TMP/err'"
+
 echo "-- BLOCK"
 verdict "Bug on line 3.\n$HL\nVERDICT: BLOCK\n"
 run o/r 5 $HEAD "$TMP/v.md" $AGENT

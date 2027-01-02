@@ -176,10 +176,10 @@ prepare() {
 }
 
 verify() {
+  [ "$#" -ge 2 ] || die "usage: review-save --verify <reviewer-agent-id> <verdict-file>..."
   local agent=$1 f n=0 c hit last
   shift
   [[ "$agent" =~ ^[A-Za-z0-9_-]{6,64}$ ]] || die "bad reviewer agent id: $agent"
-  [ "$#" -ge 1 ] || die "usage: review-save --verify <reviewer-agent-id> <verdict-file>..."
   prepare
   COLLECT="$TMPD/all"
   mkdir -p "$COLLECT"
