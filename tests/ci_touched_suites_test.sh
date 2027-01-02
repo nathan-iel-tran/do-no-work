@@ -116,6 +116,42 @@ put "$FX" claude/skills/land/evals/one/case.yaml 'prompt: x'
 put "$FX" claude/skills/land/evals/one/files/graders/seed.md 'seeded into the case repo'
 put "$FX" claude/skills/land/evals/one/graders/deeper/02-x.md 'nested'
 put "$FX" tests/suite-seconds.Linux.txt 'foo_test.sh 3'
+put "$FX" tests/suite-seconds.txt 'foo_test.sh 4'
+put "$FX" tests/parts_test.sh 'cat tests/suite-seconds.Linux.txt'
+put "$FX" tests/fixtures/named.json '{}'
+put "$FX" tests/fixtures/dirglob/a.json '{}'
+put "$FX" tests/named_fx_test.sh 'jq . tests/fixtures/named.json'
+put "$FX" tests/dirglob_test.sh 'for f in tests/fixtures/dirglob/*.json; do jq . "$f"; done'
+put "$FX" tests/isolation_lib.sh 'echo isolation lib'
+put "$FX" tests/iso_user_test.sh '. "$(dirname "$0")/isolation_lib.sh"'
+put "$FX" scripts/review-eval/reval-main '#!/bin/bash
+bash scripts/review-eval/lib/go.sh
+for l in "$D"/lib/*.sh; do . "$l"; done'
+put "$FX" scripts/review-eval/lib/go.sh '. "$(dirname "$0")/common.sh"'
+put "$FX" scripts/review-eval/lib/common.sh 'echo common'
+put "$FX" scripts/review-eval/lib/deep.sh '. "$(dirname "$0")/common.sh"'
+put "$FX" scripts/review-eval/lib/report.sh '. "$(dirname "$0")/deep.sh"'
+put "$FX" scripts/review-eval/other/data.jq '.x'
+put "$FX" scripts/review-eval/other/orphan.sh 'echo nobody'
+put "$FX" scripts/review-eval/lib/globbed.sh 'echo globbed'
+put "$FX" scripts/review-eval/other/cfg.sh 'echo cfg'
+put "$FX" tests/fixtures/qglob/q.json '{}'
+put "$FX" tests/qglob_test.sh 'cp "$REPO/tests/fixtures/qglob/"* "$T/"'
+put "$FX" tests/fixtures/qglob2/q.json '{}'
+put "$FX" tests/qglob2_test.sh "cp '\$REPO/tests/fixtures/qglob2/'* x"
+put "$FX" bin/sglob.sh 'echo s'
+put "$FX" scripts/review-eval/other/viasrc.sh 'echo v'
+put "$FX" bin/runs-viasrc.sh 'bash scripts/review-eval/other/viasrc.sh'
+put "$FX" bin/sources-runs.sh '. bin/runs-viasrc.sh'
+put "$FX" claude/tree-config.json '{"cmd": "scripts/review-eval/other/cfg.sh"}'
+put "$FX" scripts/review-eval/other/outer.sh 'echo outer'
+put "$FX" scripts/review-eval/other/leak.sh 'echo leak'
+put "$FX" bin/leaks-in.sh '. "$HOME/scripts/review-eval/other/leak.sh"'
+put "$FX" bin/review-eval-user '#!/bin/bash
+bash scripts/review-eval/other/outer.sh'
+put "$FX" tests/reval_test.sh 'bash scripts/review-eval/reval-main; bash scripts/review-eval/lib/report.sh'
+put "$FX" tests/revalouter_test.sh 'bash bin/review-eval-user'
+put "$FX" tests/revaldata_test.sh 'jq -f scripts/review-eval/other/data.jq x'
 git -C "$FX" add -A
 
 RC=0
@@ -138,9 +174,9 @@ expect() {
 
 expect "bin/team-lib.sh, a sourced library, is shared code" full bin/team-lib.sh
 expect "bin/team-authority.sh, sourced by team-lib.sh, is shared code" full bin/team-authority.sh
-expect "a test helper is shared code" full tests/shared_helper.sh
+expect "a test helper no suite names is unknown, so everything runs" full tests/shared_helper.sh
 expect "the test runner is shared code" full tests/run-all.sh
-expect "a test fixture is shared code" full tests/fixtures/data.json
+expect "a test fixture no suite names is unknown, so everything runs" full tests/fixtures/data.json
 expect "ci.yml is shared code" full .github/workflows/ci.yml
 expect "install.sh is shared code" full install.sh
 expect "install.ps1 is shared code" full install.ps1
@@ -155,7 +191,24 @@ expect "a .md under graders/ of a case files/ directory, which a suite copies, s
 expect "a .md nested deeper under graders/ still forces full" full claude/skills/land/evals/one/graders/deeper/02-x.md
 expect "a grader that is not a .md file still forces full" full claude/skills/land/evals/one/graders/run.sh
 expect "a land eval file that is not a grader still forces full" full claude/skills/land/evals/one/case.yaml
-expect "tests/suite-seconds.Linux.txt, which run_all_test.sh and run_all_parts_test.sh read, still forces full" full tests/suite-seconds.Linux.txt
+expect "tests/suite-seconds.Linux.txt selects the suite that reads it, not everything" "parts_test.sh,$SMOKE" tests/suite-seconds.Linux.txt
+expect "tests/suite-seconds.txt, named by no suite, is unknown, so everything runs" full tests/suite-seconds.txt
+expect "a fixture a suite names selects that suite" "named_fx_test.sh,$SMOKE" tests/fixtures/named.json
+expect "a fixture a suite reaches by its directory selects that suite" "dirglob_test.sh,$SMOKE" tests/fixtures/dirglob/a.json
+expect "the isolation library is the runner's, so everything runs, though suites name it" full tests/isolation_lib.sh
+expect "the isolation shard list is the runner's, so everything runs" full tests/isolation-suites.sh
+expect "a library under scripts/review-eval/lib that only the tree sources selects the suites that name the tree's entry points" "$SMOKE,reval_test.sh" scripts/review-eval/lib/common.sh
+expect "a library two sources away inside the tree selects the same suites" "$SMOKE,reval_test.sh" scripts/review-eval/lib/deep.sh
+expect "a script in the tree that a suite names selects that suite" "$SMOKE,reval_test.sh" scripts/review-eval/lib/go.sh
+expect "a data file of the tree that a suite names selects that suite" "$SMOKE,revaldata_test.sh" scripts/review-eval/other/data.jq
+expect "a tree file only a script outside the tree names selects the suites of that script" "$SMOKE,revalouter_test.sh" scripts/review-eval/other/outer.sh
+expect "a tree file a script outside the tree sources runs everything" full scripts/review-eval/other/leak.sh
+expect "a library only the entry point loads through a lib/*.sh glob selects the suites that name the entry point" "$SMOKE,reval_test.sh" scripts/review-eval/lib/globbed.sh
+expect "a fixture a suite copies with a quoted dir/\"* glob selects that suite" "$SMOKE,qglob_test.sh" tests/fixtures/qglob/q.json
+expect "a fixture a suite copies with a single-quoted dir/'* glob selects that suite" "$SMOKE,qglob2_test.sh" tests/fixtures/qglob2/q.json
+expect "a tree file only a script that other files source names runs everything" full scripts/review-eval/other/viasrc.sh
+expect "a tree file only a data file outside the tree names runs everything" full scripts/review-eval/other/cfg.sh
+expect "a tree file nothing names runs everything" full scripts/review-eval/other/orphan.sh
 expect "one shared file in a list of touched suites runs everything" full tests/foo_test.sh bin/team-lib.sh docs/guide.md
 
 expect "a suite's own file selects that suite" "foo_test.sh,$SMOKE" tests/foo_test.sh
@@ -190,7 +243,7 @@ expect "a file a suite helper names selects the suites that source the helper to
 expect "a file named only by a suite helper selects the suites that source it" "$SMOKE,x_2_test.sh,x_test.sh" bin/helperonly
 expect "a file in a directory a suite helper globs selects the suites that source it" "$SMOKE,x_2_test.sh,x_test.sh" hdir/a
 expect "a doc a suite helper names selects the suites that source it" "$SMOKE,x_2_test.sh,x_test.sh" docs/libdoc.md
-expect "a suite helper itself runs everything" full tests/x_lib.sh
+expect "a suite helper selects the suites that source it" "$SMOKE,x_2_test.sh,x_test.sh" tests/x_lib.sh
 expect "a helper not named _lib.sh selects the suites that source it" "$SMOKE,y_test.sh" bin/fixtool
 expect "a helper sourced by another helper selects the suites that source the outer one" "chain_test.sh,$SMOKE" bin/chainedtool
 expect "a helper under tests/fixtures selects the suites that name it" "$SMOKE,sub_test.sh" bin/subtool
@@ -199,8 +252,8 @@ expect "a file a non-shell helper names selects the suites that source its paren
 expect "a file a data file under tests names selects the suites that source its parent helper" "$SMOKE,z_test.sh" bin/timedtool
 expect "a helper that names itself does not loop the walk" "loop_self_test.sh,$SMOKE" bin/selftool
 expect "helpers that name each other do not loop the walk" "loop_pair_test.sh,$SMOKE" bin/pairtool
-expect "a non-shell test helper itself runs everything" full tests/z_shim.c
-expect "a test data file itself runs everything" full tests/z_times.txt
+expect "a non-shell test helper selects the suites that source its parent helper" "$SMOKE,z_test.sh" tests/z_shim.c
+expect "a test data file selects the suites that source its parent helper" "$SMOKE,z_test.sh" tests/z_times.txt
 
 expect "empty input runs everything" full ""
 expect "a path with a space runs everything" full "docs/a b.md"
@@ -301,6 +354,24 @@ scope "$REPO" tests/run-all.sh
 if [ "$OUT" = full ]; then ok "the real test runner is shared code"; else bad "real runner: $OUT"; fi
 scope "$REPO" .github/workflows/ci.yml
 if [ "$OUT" = full ]; then ok "the real ci.yml is shared code"; else bad "real ci.yml: $OUT"; fi
+scope "$REPO" tests/stub_lib.sh
+if [ "$OUT" = full ]; then ok "the real tests/stub_lib.sh, which the runner sources, gives the full plan"; else bad "real stub_lib.sh: $OUT"; fi
+scope "$REPO" tests/stub_shim.c
+if [ "$OUT" = full ]; then ok "the real tests/stub_shim.c, which stub_lib.sh compiles, gives the full plan"; else bad "real stub_shim.c: $OUT"; fi
+scope "$REPO" tests/fixtures/review-eval/build-repo.sh
+case ",$OUT," in
+  *",review_eval_run_test.sh,review_eval_test.sh,"*) ok "the real review-eval fixture builder selects the suites that name it" ;;
+  *) bad "real build-repo.sh: $OUT" ;;
+esac
+
+runner_sourced="$(grep -oE '\. "\$REPO/tests/[A-Za-z0-9_.-]+"' "$REPO/tests/run-all.sh" | sed 's#.*tests/##; s#"$##')"
+sourced_ok=1
+[ -n "$runner_sourced" ] || sourced_ok=0
+for f in $runner_sourced; do
+  scope "$REPO" "tests/$f"
+  if [ "$OUT" != full ]; then echo "FAIL run-all.sh sources tests/$f but it does not give full: $OUT" >&2; sourced_ok=0; fi
+done
+if [ "$sourced_ok" -eq 1 ]; then ok "every tests/ file run-all.sh sources gives the full plan"; else bad "runner-sourced files"; fi
 
 extra_skills="$(grep -E '^  "[a-z-]+\|' "$REPO/tests/run-all.sh" | grep -oE 'claude/skills/[a-z-]+' | sort -u)"
 skills_ok=1

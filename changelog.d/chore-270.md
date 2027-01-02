@@ -1,0 +1,1 @@
+A pull request that changes only a suite-seconds file, a test helper or fixture, a workflow other than ci.yml or scripts/review-eval/lib runs the suites that use it on macOS instead of the full set; the runner, CI scripts, ci.yml, installers and shared libraries still run everything.

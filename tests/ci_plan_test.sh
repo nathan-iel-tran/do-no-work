@@ -61,7 +61,7 @@ ok "several prose paths: no macOS entry" plan_is "$MAC_NONE" ''
 ok "the plan is one matrix object on stdout" has '^matrix=\{"include":\[.*\]\}$' "$(cat "$WORKT/out")"
 
 echo "-- pull request, a CI file changed"
-for p in .github/workflows/ci.yml .github/pr-size.conf scripts/ci-plan.sh scripts/ci-touched-suites.sh scripts/ci-push-dedupe.sh tests/run-all.sh tests/suite-seconds.txt tests/suite-seconds.Linux.txt tests/test-lib.sh tests/fixtures/a.txt tests/helpers/h.sh; do
+for p in .github/workflows/ci.yml .github/pr-size.conf .github/CODEOWNERS scripts/ci-plan.sh scripts/ci-touched-suites.sh scripts/ci-push-dedupe.sh tests/run-all.sh tests/isolation-suites.sh tests/isolation_lib.sh; do
   plan pull_request "$p"
   ok "$p: two macOS parts, three Ubuntu parts, everything" plan_is "$MAC_FULL" full
   ok "$p: ci-touched-suites is not asked" test "$(asked_touched && echo asked)" = ""
@@ -70,6 +70,18 @@ plan pull_request docs/x.md tests/run-all.sh
 ok "a CI file among prose paths: two macOS parts, three Ubuntu parts, everything" plan_is "$MAC_FULL" full
 plan pull_request bin/foo tests/run-all.sh
 ok "a CI file among code paths: two macOS parts, three Ubuntu parts, everything" plan_is "$MAC_FULL" full
+
+echo "-- pull request, files only some suites use go to ci-touched-suites"
+for p in tests/suite-seconds.txt tests/suite-seconds.Linux.txt tests/test-lib.sh tests/fixtures/a.txt tests/helpers/h.sh .github/workflows/claude-review.yml .github/workflows/pr-size.yml; do
+  STUB_OUT='a_test.sh,portability_test.sh' plan pull_request "$p"
+  ok "$p: one macOS part running the suites ci-touched-suites printed" plan_is "$MAC_ONE" 'a_test.sh,portability_test.sh'
+  ok "$p: ci-touched-suites is asked, with the path" test "$(cat "$WORKT/stub-in" 2>/dev/null)" = "$p"
+  STUB_OUT=full plan pull_request "$p"
+  ok "$p: ci-touched-suites saying full still gives the full plan" plan_is "$MAC_FULL" full
+done
+STUB_OUT='a_test.sh,portability_test.sh' plan pull_request .github/workflows/ci.yml tests/test-lib.sh
+ok "ci.yml among helpers still gives the full plan, without asking" plan_is "$MAC_FULL" full
+ok "ci.yml among helpers: ci-touched-suites is not asked" test "$(asked_touched && echo asked)" = ""
 
 echo "-- pull request, ci-touched-suites decides"
 STUB_OUT=full plan pull_request bin/shared
@@ -80,6 +92,8 @@ ok "a list: one macOS part running that list, four Ubuntu parts" plan_is "$MAC_O
 ok "ci-touched-suites got every changed path, prose included" test "$(sort "$WORKT/stub-in" | tr '\n' ' ')" = "bin/foo docs/x.md "
 STUB_OUT='b_test.sh,portability_test.sh' plan pull_request tests/b_test.sh
 ok "a top-level test file is not a CI file: one macOS part" plan_is "$MAC_ONE" 'b_test.sh,portability_test.sh'
+STUB_OUT='b_test.sh,portability_test.sh' plan pull_request tests/isolation_suites_eintr_test.sh
+ok "a suite whose name starts with isolation is a suite, not the isolation shards: one macOS part" plan_is "$MAC_ONE" 'b_test.sh,portability_test.sh'
 STUB_OUT=full plan pull_request
 ok "no changed paths: two macOS parts, three Ubuntu parts, everything, without asking ci-touched-suites" plan_is "$MAC_FULL" full
 STUB_RC=3 STUB_OUT=full plan pull_request bin/foo
@@ -249,6 +263,14 @@ ok "this suite alone plans one macOS part" test "$(grep -o '"os":"macos-latest"'
 ok "and runs this suite and the portability scan" has '^suites=.*ci_plan_test\.sh.*portability_test\.sh' "$(cat "$REAL_OUT")"
 real_plan pull_request tests/run-all.sh
 ok "the runner plans both macOS parts" test "$(grep -o '"os":"macos-latest"' "$REAL_OUT" | grep -c .)" = 2
+for p in tests/run-all.sh tests/isolation-suites.sh tests/isolation_lib.sh .github/workflows/ci.yml scripts/ci-plan.sh scripts/ci-touched-suites.sh; do
+  real_plan pull_request "$p"
+  ok "the real $p plans both macOS parts" test "$(grep -o '"os":"macos-latest"' "$REAL_OUT" | grep -c .)" = 2
+done
+for p in tests/suite-seconds.txt tests/suite-seconds.Linux.txt .github/workflows/pr-size.yml; do
+  real_plan pull_request "$p"
+  ok "the real $p plans one macOS part, not a full set" test "$(grep -o '"os":"macos-latest"' "$REAL_OUT" | grep -c .)" = 1
+done
 
 echo "-- the plan job"
 job() { awk -v head="  $1:" '$0 == head { on = 1; next } on && /^  [a-z][a-z-]*:/ { exit } on' "$WF"; }
