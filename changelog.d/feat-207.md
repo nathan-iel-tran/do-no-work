@@ -1,0 +1,1 @@
+`land.sh check` treats a single step's `env:` change as auto when it is not a gated or Claude step, secret or skip-style key, and OpenSpec markdown as not veto by its guard or gate name; every other change keeps its tier.

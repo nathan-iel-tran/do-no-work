@@ -141,6 +141,7 @@ tier_of() {
   esac
   hit "/$n" "$FLOOR_DEEP" && { echo veto; return; }
   is_workflow "$p" && [[ "$p" =~ \.ya?ml$ ]] && { echo auto; return; }
+  case "$n" in openspec/specs/*.md | openspec/changes/*.md) echo auto; return ;; esac
   case "/$n" in /hooks/* | /home/*) echo veto; return ;; esac
   hit "/$n" "$GUARD_DIRS_DEEP" && ! hit "/$n" "$CONTEXT_DEEP" && { echo veto; return; }
   hit "/$n" "$VETO_DEEP" && { echo veto; return; }
