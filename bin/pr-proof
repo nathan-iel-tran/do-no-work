@@ -7,7 +7,7 @@ Usage: pr-proof [-C DIR] [--sha SHA] -- CMD [ARG...]   run CMD in DIR and print 
        pr-proof [-C DIR] [--sha SHA] --file FILE       the same from a saved output file
 Counts come from the output: the result rows of a tests/run-all.sh table, else a pytest or jest summary,
 else the `ℹ pass N` / `ℹ fail N` blocks of node --test (summed over blocks), else `Results: N passed, M failed`
-or bare `N passed, M failed` lines (summed), else lines that begin with `ok`, `PASS:`, `FAIL`, `FAIL:` or `not ok`. The ok count comes from the first form found in that order; the FAIL count is the largest any form gives, so no summary hides a failure another form printed (`FAIL: 0` is ignored, any other `FAIL: N` is one failure). Prints `N ok, M FAIL, exit E, head SHA`, then the full output
+or bare `N passed, M failed` lines (summed), else `ok` and `PASS:` lines, with `FAIL`, `FAIL:` and `not ok` lines as failures. The ok count comes from the first form found in that order; the FAIL count is the largest any form gives, so no summary hides a failure another form printed (`FAIL: 0` is ignored, any other `FAIL: N` is one failure). Prints `N ok, M FAIL, exit E, head SHA`, then the full output
 folded in <details>, ending with a footer line that repeats the summary. With --file there is no command,
 so the summary has no `exit E` field. Exit: the command's status,
 2 when no counts are found, there is no head SHA or the arguments are wrong (no block is printed).
@@ -97,7 +97,7 @@ if [ -z "$COUNTS" ]; then
     echo "pr-proof: the command exited $RC; the last 40 lines of its output:" >&2
     tail -n 40 "$CLEAN" >&2
   fi
-  die "no counts found in the output (run-all table, pytest, jest or node --test summary, Results or N passed, M failed line, or ok/PASS:/FAIL lines)"
+  die "no counts found in the output (run-all table, pytest, jest or node --test summary, Results or N passed, M failed line, or ok/PASS:/FAIL/not ok lines)"
 fi
 OK="${COUNTS% *}"
 NFAIL="${COUNTS#* }"

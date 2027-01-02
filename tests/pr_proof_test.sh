@@ -166,6 +166,21 @@ done
 run -- bash -c 'printf "ok 1 - a\nnot ok 2 - b\n"'
 check "a TAP not ok line is a failure" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "1 ok, 1 FAIL, exit 0, head $SHA" ]'
 
+run -- bash -c 'printf "Tests: 1 failed, 2 passed in 0.5s\n"; exit 1'
+check "a jest Tests: line with a duration is counted once" '[ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 1 FAIL, exit 1, head $SHA" ]'
+
+run -- bash -c 'printf "Tests: 1 passed, 1 total\nTests: 2 passed, 2 total\n"'
+check "repeated jest summaries add their ok counts" '[ "$(printf "%s\n" "$out" | head -n 1)" = "3 ok, 0 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "=== 1 passed in 0.1s ===\n=== 4 passed in 0.1s ===\n"'
+check "repeated pytest summaries add their ok counts" '[ "$(printf "%s\n" "$out" | head -n 1)" = "5 ok, 0 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "PASS: a\nFAIL: 00\n"'
+check "FAIL: 00 is a zero total" '[ "$rc" = 0 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "1 ok, 0 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "nothing\n"'
+check "no-counts message names the recognised forms, not ok included" 'grep -q "not ok" "$TMP/err" && grep -q "N passed, M failed" "$TMP/err"'
+
 run -- bash -c 'printf "pass: lowercase\nPASSED\n"'
 check "unrecognised pass wording is not a count" '[ "$rc" = 2 ] && [ -z "$out" ]'
 
