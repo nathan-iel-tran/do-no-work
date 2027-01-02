@@ -84,6 +84,106 @@ check "Results wins over ok lines" '[ "$(printf "%s\n" "$out" | head -n 1)" = "4
 run -- bash -c 'printf "ℹ pass 9\nℹ fail 0\n5 passed in 0.10s\n"'
 check "pytest summary wins over node:test" '[ "$(printf "%s\n" "$out" | head -n 1)" = "5 ok, 0 FAIL, exit 0, head $SHA" ]'
 
+run -- bash -c 'printf "PASS: a\nPASS: b\nPASS: c\n"'
+check "PASS: lines count" '[ "$(printf "%s\n" "$out" | head -n 1)" = "3 ok, 0 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "PASS: a\nFAIL: b\nPASS: c\n"; exit 1'
+check "FAIL: line is a failure" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 1 FAIL, exit 1, head $SHA" ]'
+
+run -- bash -c 'printf "PASS: a\nok   b\nFAIL c\nFAIL: d\n"; exit 1'
+check "PASS: and ok lines add up" '[ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 2 FAIL, exit 1, head $SHA" ]'
+
+run -- bash -c 'printf "125 passed, 0 failed\n"'
+check "bare N passed, M failed summary" '[ "$(printf "%s\n" "$out" | head -n 1)" = "125 ok, 0 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "120 passed, 5 failed\n"; exit 1'
+check "bare summary failure is reported" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "120 ok, 5 FAIL, exit 1, head $SHA" ]'
+
+run -- bash -c 'printf "PASS: a\nPASS: b\n\n2 passed, 0 failed\n"'
+check "per-test PASS: lines and a summary are not counted twice" '[ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 0 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "PASS: a\nFAIL: b\n\n1 passed, 1 failed\n"; exit 1'
+check "per-test lines and a failing summary are not counted twice" '[ "$(printf "%s\n" "$out" | head -n 1)" = "1 ok, 1 FAIL, exit 1, head $SHA" ]'
+
+run -- bash -c 'printf "PASS: a\nFAIL: b\n\n2 passed, 0 failed\n"'
+check "a FAIL: line the summary missed still fails" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 1 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "PASS:a\nPASS:b\n"'
+check "PASS: with no space counts as a pass" '[ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 0 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "PASS: a\nPASS: b\nPASS: 2\nFAIL: 0\n"'
+check "totals-style PASS: N and FAIL: N lines are not test lines" '[ "$rc" = 0 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 0 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "PASS: a\nPASS: 1\nFAIL: 3\n"'
+check "a numbered FAIL: N line is a failure, exit 0 or not" '[ "$rc" = 1 ] && ! printf "%s\n" "$out" | head -n 1 | grep -q ", 0 FAIL,"'
+
+run -- bash -c 'printf "ok   setup\nFAIL: 2\n"'
+check "FAIL: N after an ok line is a failure" '[ "$rc" = 1 ] && ! printf "%s\n" "$out" | head -n 1 | grep -q ", 0 FAIL,"'
+
+run -- bash -c 'printf "FAIL: 2\n2 passed, 0 failed\n"'
+check "FAIL: N before a passing summary is a failure" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 1 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "ℹ pass 9\nℹ fail 0\nPASS: a\nFAIL: b\n"'
+check "node summary does not hide a FAIL: line; ok count stays the node one" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "9 ok, 1 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "5 passed in 0.10s\nFAIL: b\n"'
+check "pytest summary does not hide a FAIL: line" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "5 ok, 1 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "ℹ pass 9\nℹ fail 0\n1 passed, 2 failed\n"'
+check "node summary does not hide a failing N passed, M failed line" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "9 ok, 2 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "FAIL: x\nFAIL: x\n2 passed, 1 failed\n"; exit 1'
+check "the largest failure count of any form is reported" '[ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 2 FAIL, exit 1, head $SHA" ]'
+
+form_out() {
+  case "$1" in
+    tablefail) printf "name result seconds\na_test.sh  FAIL   1\n" ;;
+    tablepass) printf "name result seconds\nb_test.sh  pass   1\n" ;;
+    pytestfail) printf "=== 1 failed, 1 passed in 0.10s ===\n" ;;
+    pytestpass) printf "=== 3 passed in 0.10s ===\n" ;;
+    jestfail) printf "Tests:       1 failed, 1 passed, 2 total\n" ;;
+    jestpass) printf "Tests:       3 passed, 3 total\n" ;;
+    nodefail) printf "ℹ pass 1\nℹ fail 1\n" ;;
+    nodepass) printf "ℹ pass 3\nℹ fail 0\n" ;;
+    resfail) printf "Results: 1 passed, 1 failed\n" ;;
+    respass) printf "Results: 3 passed, 0 failed\n" ;;
+    linefail) printf "FAIL: b\n" ;;
+    linepass) printf "PASS: a\n" ;;
+  esac
+}
+export -f form_out
+FORMS="table pytest jest node res line"
+for f in $FORMS; do
+  check "pair table: form $f has a failing and a passing sample" '[ -n "$(form_out ${f}fail)" ] && [ -n "$(form_out ${f}pass)" ]'
+  for p in $FORMS; do
+    run -- bash -c "form_out ${f}fail; form_out ${p}pass"
+    check "pair: failing $f then passing $p reports a failure" '[ "$rc" = 1 ] && ! printf "%s\n" "$out" | head -n 1 | grep -q ", 0 FAIL,"'
+    run -- bash -c "form_out ${p}pass; form_out ${f}fail"
+    check "pair: passing $p then failing $f reports a failure" '[ "$rc" = 1 ] && ! printf "%s\n" "$out" | head -n 1 | grep -q ", 0 FAIL,"'
+  done
+done
+
+run -- bash -c 'printf "ok 1 - a\nnot ok 2 - b\n"'
+check "a TAP not ok line is a failure" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "1 ok, 1 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "Tests: 1 failed, 2 passed in 0.5s\n"; exit 1'
+check "a jest Tests: line with a duration is counted once" '[ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 1 FAIL, exit 1, head $SHA" ]'
+
+run -- bash -c 'printf "Tests: 1 passed, 1 total\nTests: 2 passed, 2 total\n"'
+check "repeated jest summaries add their ok counts" '[ "$(printf "%s\n" "$out" | head -n 1)" = "3 ok, 0 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "=== 1 passed in 0.1s ===\n=== 4 passed in 0.1s ===\n"'
+check "repeated pytest summaries add their ok counts" '[ "$(printf "%s\n" "$out" | head -n 1)" = "5 ok, 0 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "PASS: a\nFAIL: 00\n"'
+check "FAIL: 00 is a zero total" '[ "$rc" = 0 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "1 ok, 0 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "nothing\n"'
+check "no-counts message names the recognised forms, not ok included" 'grep -q "not ok" "$TMP/err" && grep -q "N passed, M failed" "$TMP/err"'
+
+run -- bash -c 'printf "pass: lowercase\nPASSED\n"'
+check "unrecognised pass wording is not a count" '[ "$rc" = 2 ] && [ -z "$out" ]'
+
 run -- bash -c 'printf "\033[32mok\033[0m   a\r\nok   b\r\n"'
 check "ANSI and CR are stripped" '[ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 0 FAIL, exit 0, head $SHA" ]'
 
