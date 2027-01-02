@@ -24,10 +24,10 @@ expected() {
     "perf-issue: sonnet $1" \
     "hillclimb: sonnet $1" \
     "judgment and prose: opus $1" \
-    "arena runners: fable $2, opus $2, inherit-parent" \
+    "arena runners: opus $2, inherit-parent" \
     "arena cross-judge pool: opus $2, inherit-parent" \
     "swarm workers: sonnet $2" \
-    "interrogate reviewers: fable $2, opus $2, inherit-parent"
+    "interrogate reviewers: opus $2, inherit-parent"
 }
 
 render() { printf '%s' "$1" | "$SCRIPT"; }
@@ -82,6 +82,13 @@ check "no temp files left" "$(ls "$tmp/rules" | wc -l | tr -d ' ')" "1"
 
 render '{"rate_limits":{"five_hour":{"used_percentage":90}}}' > /dev/null
 rule_is "tier change rewrites rule" small medium low low "small (medium)"
+
+for pct in 0 49 50 79 80 100; do
+  reset
+  render "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":$pct}}}" > /dev/null
+  check "no fable seat at $pct%" "$(grep -ci fable "$PSTACK_RULE" || true)" "0"
+  check "defaults header stays 3 at $pct%" "$(sed -n 's/^# defaults: //p' "$PSTACK_RULE")" "3"
+done
 
 rc=0
 printf 'not json' | "$SCRIPT" > /dev/null 2>&1 || rc=$?

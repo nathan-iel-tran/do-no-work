@@ -575,7 +575,7 @@ A failing run is never remembered.
 - A missing `tsc` or `ruff` skips that check with one stderr note. It is neither a failure nor silent.
 - A `tsc` that crashes (exit above 2, or non-zero with no `error TS` line) is reported in the stop's `systemMessage` and does not block, so a broken tool cannot trap the session. A crashed `HEAD` run counts as an empty baseline, so current findings still block.
 - `tsc` runs with `--incremental --tsBuildInfoFile` pointing into a temp dir, so a repo with `incremental` or `composite` gets no `.tsbuildinfo` written into it. The check never writes to your files.
-- The check has its own timeout, `CLAUDE_STOP_TYPECHECK_TIMEOUT` (default 90 s), on top of `CLAUDE_STOP_GATE_TIMEOUT` (120 s). Both limits use a perl watchdog (present on macOS and Linux; falls back to `timeout`/`gtimeout`) that kills the whole process group on timeout. The example Stop hook timeout is 240 s so both fit.
+- The check has its own timeout, `CLAUDE_STOP_TYPECHECK_TIMEOUT` (default 90 s), on top of `CLAUDE_STOP_GATE_TIMEOUT` (300 s). Both limits use a perl watchdog (present on macOS and Linux; falls back to `timeout`/`gtimeout`) that kills the whole process group on timeout. The Stop hook's own `timeout` in `settings.json` must be at least the sum of the limits that can run (390 s for the defaults). The example config ships 240 s, so until you raise `timeout` on the Stop hook in your `settings.json`, Claude Code ends the hook at 240 s and the 300 s default is never reached.
 - Findings are compared as a set of `file` + message. If `HEAD` already has an error with the same message in the same file, a second identical new error in that file does not block (known limit).
 - Loop breaker, intended: a failing edited-file check blocks once. If Claude stops again under `stop_hook_active` with the identical output, the stop is allowed with a message; a different failure blocks again.
 
@@ -594,7 +594,7 @@ Example: Claude edits a Go file and tries to finish with a failing test. The sto
 | Env | Meaning |
 |---|---|
 | `CLAUDE_STOP_GATE_CMD` | Check command; runs in any repo |
-| `CLAUDE_STOP_GATE_TIMEOUT` | Seconds, default 120 |
+| `CLAUDE_STOP_GATE_TIMEOUT` | Seconds, default 300 |
 | `CLAUDE_STOP_TYPECHECK_TIMEOUT` | Seconds for the edited-file check, default 90 |
 | `CLAUDE_STOP_GATE_OWNERS` | Space-separated GitHub users or orgs |
 
@@ -713,7 +713,7 @@ Lets the chief use `Edit`, `Write`, `MultiEdit` and `NotebookEdit` only inside y
 - `git` only for `status`, `log`, `show`, `diff`, `rev-parse`, `ls-files`, `ls-tree`, `describe` and `shortlog` with a fixed table of read flags spelled in full, and no absolute path or `..` segment as an argument. `team-status` takes `--json`, `--all`, `--coverage`; `team-knowledge` takes `status` or `search <query> [k]`; `team-mechanic` takes exactly `build --detach '<text>'` (one single-quoted argument) or `repair --detach` with an optional `--recent` or run key of `[A-Za-z0-9_.-]`, nothing else (no other flag, pipe, `$` or double quotes). An agent's `tools` field cannot scope Bash (`Bash(gh:*)` is not supported there), and permission rules live in `settings.json`, so this hook is the only layer.
 - Denies, with a reason, on any failure: unreadable input, no `tool_name` or path, the lib missing, a config that does not load, a path it cannot resolve, an empty `write_paths`. A path inside prints nothing, so your permission mode still decides whether you are asked.
 - Not covered: the chief posting text it has read into an issue with `--body`. Keep `after_write` and any script it runs outside `write_paths`.
-- Logs each deny with the shared guard log. Tests: `tests/team_chief_flags_test.sh` (the `gh` and `git` tables) and `tests/team_knowledge_test.sh`.
+- Logs each deny with the shared guard log. Tests: `tests/team_chief_flags_test.sh` (the `gh` and `git` tables), `tests/team_chief_guard_test.sh` (every command form the chief card prescribes, each forbidden class and the write tools, all run through this hook) and `tests/team_knowledge_test.sh`.
 
 </details>
 

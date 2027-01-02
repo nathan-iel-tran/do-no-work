@@ -34,10 +34,10 @@ bug-fix: sonnet $hi
 perf-issue: sonnet $hi
 hillclimb: sonnet $hi
 judgment and prose: opus $hi
-arena runners: fable $mid, opus $mid, inherit-parent
+arena runners: opus $mid, inherit-parent
 arena cross-judge pool: opus $mid, inherit-parent
 swarm workers: sonnet $mid
-interrogate reviewers: fable $mid, opus $mid, inherit-parent
+interrogate reviewers: opus $mid, inherit-parent
 EOF
 }
 
