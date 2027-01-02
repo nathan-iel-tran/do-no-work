@@ -63,7 +63,54 @@ printf '* filter=x\n' >"$(wt1)/.gitattributes"
 printf 'more\n' >>"$(wt1)/work.txt"
 tick
 check "bad config: the filter never ran" test ! -e "$canary"
-check "bad config: the worktree was not kept" test ! -f "$(wt1)/work.txt"
+check "bad config: safe-worktree-remove was not called" test ! -s "$FAKE/swr.calls"
+check "bad config: the run fails" eq "$(rec o__app__1 .status)" failed
+check "bad config: the worktree is left alone" test -f "$(wt1)/work.txt"
+
+echo "-- a worktree whose pointer is a link is never inspected"
+for status in failed blocked; do
+  new_env
+  trusted_issue o/app 1 ready
+  tick
+  settle_failed "$status"
+  commit_in_wt
+  cp -R "$TEAM_STATE_DIR/repos/o/app" "$T/other"
+  rm -f "$(wt1)/.git"
+  ln -s "$T/other/.git" "$(wt1)/.git"
+  tick
+  check "$status with a linked pointer: no second engineer" nclaude_is eng 1
+  check "$status with a linked pointer: safe-worktree-remove not called" test ! -s "$FAKE/swr.calls"
+  check "$status with a linked pointer: the run fails" eq "$(rec o__app__1 .status)" failed
+  check "$status with a linked pointer: the reason names the pointer" has "$(rec o__app__1 .reason)" pointer
+  rm -rf "$T/other"
+done
+
+echo "-- a worktree whose pointer is missing is never inspected"
+new_env
+trusted_issue o/app 1 ready
+tick
+settle_failed failed
+commit_in_wt
+rm -f "$(wt1)/.git"
+tick
+check "missing pointer: no second engineer" nclaude_is eng 1
+check "missing pointer: safe-worktree-remove not called" test ! -s "$FAKE/swr.calls"
+check "missing pointer: the run fails" eq "$(rec o__app__1 .status)" failed
+check "missing pointer: the reason names the pointer" has "$(rec o__app__1 .reason)" pointer
+check "missing pointer: the worktree is left alone" test -f "$(wt1)/work.txt"
+
+echo "-- a worktree directory that is itself a link is never inspected"
+new_env
+trusted_issue o/app 1 ready
+tick
+settle_failed failed
+commit_in_wt
+mv "$(wt1)" "$T/moved-wt"
+ln -s "$T/moved-wt" "$(wt1)"
+tick
+check "linked worktree directory: no second engineer" nclaude_is eng 1
+check "linked worktree directory: safe-worktree-remove not called" test ! -s "$FAKE/swr.calls"
+check "linked worktree directory: the reason names the pointer" has "$(rec o__app__1 .reason)" pointer
 
 echo "-- a clean worktree still gets a fresh run"
 new_env
