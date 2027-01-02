@@ -114,6 +114,52 @@ check "PASS: with no space counts as a pass" '[ "$(printf "%s\n" "$out" | head -
 run -- bash -c 'printf "PASS: a\nPASS: b\nPASS: 2\nFAIL: 0\n"'
 check "totals-style PASS: N and FAIL: N lines are not test lines" '[ "$rc" = 0 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 0 FAIL, exit 0, head $SHA" ]'
 
+run -- bash -c 'printf "PASS: a\nPASS: 1\nFAIL: 3\n"'
+check "a numbered FAIL: N line is a failure, exit 0 or not" '[ "$rc" = 1 ] && ! printf "%s\n" "$out" | head -n 1 | grep -q ", 0 FAIL,"'
+
+run -- bash -c 'printf "ok   setup\nFAIL: 2\n"'
+check "FAIL: N after an ok line is a failure" '[ "$rc" = 1 ] && ! printf "%s\n" "$out" | head -n 1 | grep -q ", 0 FAIL,"'
+
+run -- bash -c 'printf "FAIL: 2\n2 passed, 0 failed\n"'
+check "FAIL: N before a passing summary is a failure" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 1 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "ℹ pass 9\nℹ fail 0\nPASS: a\nFAIL: b\n"'
+check "node summary does not hide a FAIL: line; ok count stays the node one" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "9 ok, 1 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "5 passed in 0.10s\nFAIL: b\n"'
+check "pytest summary does not hide a FAIL: line" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "5 ok, 1 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "ℹ pass 9\nℹ fail 0\n1 passed, 2 failed\n"'
+check "node summary does not hide a failing N passed, M failed line" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "9 ok, 2 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "FAIL: x\nFAIL: x\n2 passed, 1 failed\n"; exit 1'
+check "the largest failure count of any form is reported" '[ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 2 FAIL, exit 1, head $SHA" ]'
+
+form_out() {
+  case "$1" in
+    tablefail) printf "name result seconds\na_test.sh  FAIL   1\n" ;;
+    tablepass) printf "name result seconds\nb_test.sh  pass   1\n" ;;
+    pytestfail) printf "1 passed, 1 failed in 0.10s\n" ;;
+    pytestpass) printf "3 passed in 0.10s\n" ;;
+    nodefail) printf "ℹ pass 1\nℹ fail 1\n" ;;
+    nodepass) printf "ℹ pass 3\nℹ fail 0\n" ;;
+    resfail) printf "Results: 1 passed, 1 failed\n" ;;
+    respass) printf "Results: 3 passed, 0 failed\n" ;;
+    linefail) printf "FAIL: b\n" ;;
+    linepass) printf "PASS: a\n" ;;
+  esac
+}
+export -f form_out
+for f in table pytest node res line; do
+  for p in table pytest node res line; do
+    [ "$f" = "$p" ] && continue
+    run -- bash -c "form_out ${f}fail; form_out ${p}pass"
+    check "pair: failing $f then passing $p reports a failure" '[ "$rc" = 1 ] && ! printf "%s\n" "$out" | head -n 1 | grep -q ", 0 FAIL,"'
+    run -- bash -c "form_out ${p}pass; form_out ${f}fail"
+    check "pair: passing $p then failing $f reports a failure" '[ "$rc" = 1 ] && ! printf "%s\n" "$out" | head -n 1 | grep -q ", 0 FAIL,"'
+  done
+done
+
 run -- bash -c 'printf "pass: lowercase\nPASSED\n"'
 check "unrecognised pass wording is not a count" '[ "$rc" = 2 ] && [ -z "$out" ]'
 

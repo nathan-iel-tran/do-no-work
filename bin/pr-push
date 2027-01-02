@@ -94,8 +94,8 @@ END {
     j = i + 1
     while (j < pe && L[j] ~ /^[ \t]*$/) j++
     if (L[j] !~ /^<summary>Full output<\/summary>[ \t]*$/) continue
-    for (k = j + 1; k < pe; k++) if (out[k] && L[k] ~ /^<\/details>[ \t]*$/) break
-    if (k >= pe) continue
+    for (k = j + 1; k < pe; k++) if (out[k] && L[k] ~ /^(<\/details>|<details>)[ \t]*$/) break
+    if (k >= pe || L[k] !~ /^<\/details>/) continue
     foot = ""
     for (m = j + 1; m < k; m++) if (is_footer(L[m])) foot = L[m]
     prev = i - 1

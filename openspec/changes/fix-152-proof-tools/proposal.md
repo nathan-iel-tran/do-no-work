@@ -7,7 +7,7 @@ fix-152. A replay on 2 Jan 2027 found two defects that forced hand repair of PR 
 ## What Changes
 
 - `pr-push` replaces only the blocks `pr-proof` wrote: the summary line and the `<details><summary>Full output</summary>` block. A details block is its own when it is outside any code fence, opens with the `Full output` summary, and either holds a footer line `pr-proof: <summary>` or directly follows a summary line (`N ok, M FAIL[, exit E], head SHA`). That covers bodies written by the current `pr-proof` and by earlier `pr-push` runs. The summary line replaced is the one directly above the block, else the one equal to the footer. Everything else in the Proof section and the body is untouched. With no such block it inserts the whole block under the `## Proof` heading. It still refuses when the body has no `## Proof` section.
-- `pr-proof` counts `PASS:` and `FAIL:` lines with the `ok` and `FAIL` lines, and bare `N passed, M failed` lines like `Results:` lines. A summary still wins over per-test lines, so nothing is counted twice, but a larger count of failing lines than the summary reports is the failure count. Output with no recognised result is still refused.
+- `pr-proof` counts `PASS:` and `FAIL:` lines with the `ok` and `FAIL` lines, and bare `N passed, M failed` lines like `Results:` lines. The ok count keeps the order of preference, so nothing is counted twice; the failure count is the largest any form gives, so no summary hides a failure another form printed (`FAIL: 0` is ignored). Output with no recognised result is still refused.
 
 ## Impact
 
