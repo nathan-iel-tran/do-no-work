@@ -120,7 +120,8 @@ resume_env() {
 resume_env
 clone_git="$TEAM_STATE_DIR/repos/o/app/.git"
 tick
-check "resume: the engineer started again" eq "$(nclaude)" 2
+engineers_are() { [ "$(nclaude)" = "$1" ]; }
+check "resume: the engineer started again" wait_for engineers_are 2
 check "resume: the clone git directory is writable" has_in '.sandbox.filesystem.allowWrite' "$(cd "$clone_git" && pwd -P)"
 check "resume: the worktree entry is not writable by config.worktree" has_in '.sandbox.filesystem.denyWrite' "$(cd "$clone_git/worktrees/o__app__1" && pwd -P)/config.worktree"
 
