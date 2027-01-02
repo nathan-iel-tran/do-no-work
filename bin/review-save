@@ -1,0 +1,185 @@
+#!/bin/bash
+# Save a PR's reviewer reports from the reviewer's own transcript, unchanged.
+#
+# Usage: review-save <owner/repo> <pr>
+#        review-save --check-report [--no-head]   (report on stdin; the hand-back format check)
+#
+# Reads reviewer transcripts under $REVIEW_SAVE_PROJECTS (default $HOME/.claude/projects): subagent
+# transcripts whose .meta.json says agentType reviewer, and headless sessions whose first record is
+# agent-setting reviewer. Every delivered report whose last line is the verdict, whose last
+# `Reviewed head:` line names a commit of the PR and whose `Reviewer model:` line (when present) names
+# a model the transcript used is written byte for byte to
+# $REVIEW_SAVE_VERDICTS (default $HOME/.claude/verdicts)/<repo-name>-<pr>-<sha7>-<agent-id>.md.
+# Never overwrites and never edits a report; a report already held word for word in any
+# <repo-name>-<pr>-<sha7>*.md file is skipped. An unknown transcript format exits 1.
+# This guards against mistakes: an agent running as the same user can still edit a transcript.
+set -uo pipefail
+
+SHA_RE='^[0-9a-f]{40}$'
+VERDICT_RE='^VERDICT: (PASS|BLOCK)$'
+HEAD_RE='^Reviewed head: [0-9a-f]{40}$'
+SCOPE_RE='^Review scope: (full|delta since [0-9a-f]{40})$'
+MODEL_RE='^Reviewer model: [][A-Za-z0-9._-]+$'
+PRIOR_RE='^Prior: [^[:space:]]+ (fixed|open|disputed)$'
+
+die() { echo "review-save: $*" >&2; exit "${2:-2}"; }
+
+check_report() {
+  local head_given="$1" text l n last i
+  local -a lines
+  text=$(cat)
+  lines=()
+  while IFS= read -r l; do lines+=("$l"); done <<<"$text"
+  n=${#lines[@]}
+  last=${lines[n - 1]}
+  [[ "$last" =~ $VERDICT_RE ]] || { echo "the last line must be exactly 'VERDICT: PASS' or 'VERDICT: BLOCK' (it is '$last'); hand the same report back with that line last"; return 1; }
+  if [ "$head_given" = yes ]; then
+    [ "$n" -ge 3 ] || { echo "the last three lines must be 'Review scope: ...', 'Reviewed head: <40 hex>' and the verdict; hand the same report back with them"; return 1; }
+    [[ "${lines[n - 2]}" =~ $HEAD_RE ]] || { echo "the line before the verdict must be 'Reviewed head: <40 hex characters of the full sha>' (it is '${lines[n - 2]}')"; return 1; }
+    [[ "${lines[n - 3]}" =~ $SCOPE_RE ]] || { echo "the line before 'Reviewed head' must be 'Review scope: full' or 'Review scope: delta since <40 hex>' (it is '${lines[n - 3]}')"; return 1; }
+    if [[ "${lines[n - 3]}" == "Review scope: delta since "* ]]; then
+      [ "$n" -ge 4 ] && [[ "${lines[n - 4]}" =~ $MODEL_RE ]] || { echo "a delta report needs a line 'Reviewer model: <your model id>' just before 'Review scope:'"; return 1; }
+    fi
+  fi
+  for ((i = 0; i < n; i++)); do
+    case "${lines[i]}" in
+      Prior:*) [[ "${lines[i]}" =~ $PRIOR_RE ]] || { echo "bad line '${lines[i]}': write 'Prior: <finding id> fixed', 'open' or 'disputed'"; return 1; } ;;
+    esac
+  done
+  return 0
+}
+
+last_line_matching() { grep -E "$2" "$1" | tail -n 1; }
+
+same_text() { [ "$(cat "$1")" = "$(cat "$2")" ]; }
+
+normalize_model() { printf '%s' "${1%%\[*}"; }
+
+EXTRACT_SUB='
+reduce inputs as $d ({uses: {}, ok: [], models: [], assistants: 0};
+  if $d.type == "assistant" then
+    .assistants += 1 | .models += [$d.message.model // empty]
+    | reduce (($d.message.content // [])[]? | select(type == "object" and .type == "tool_use" and .name == "SubagentHandback")) as $u (.; .uses[$u.id] = $u.input.message)
+  elif $d.type == "user" then
+    reduce (($d.message.content // [])[]? | select(type == "object" and .type == "tool_result")) as $r (.;
+      if ($r.is_error | not) and .uses[$r.tool_use_id] != null then .ok += [.uses[$r.tool_use_id]] else . end)
+  else . end)
+| {assistants, models: (.models | unique), reports: .ok}'
+
+EXTRACT_HEADLESS='
+reduce inputs as $d ({assistants: 0, models: [], text: null};
+  if $d.type == "assistant" then
+    .assistants += 1 | .models += [$d.message.model // empty]
+    | ([($d.message.content // [])[]? | select(type == "object" and .type == "text") | .text]) as $t
+    | if ($t | length) > 0 then .text = ($t | join("")) else . end
+  else . end)
+| {assistants, models: (.models | unique), reports: (if .text == null then [] else [.text] end)}'
+
+consider_report() {
+  local file="$1" agent="$2" models="$3" head line sha7 dest claimed found m existing ok
+  line=$(last_line_matching "$file" '^[[:space:]]*Reviewed head([: ]|$)')
+  [[ "$line" =~ $HEAD_RE ]] || { echo "skipped: $agent: no 'Reviewed head: <40 hex>' line"; return 0; }
+  head=${line#Reviewed head: }
+  [ -n "$(tr -d '[:space:]' <"$file")" ] || return 0
+  [[ "$(awk 'NF { l = $0 } END { print l }' "$file")" =~ $VERDICT_RE ]] || { echo "skipped: $agent ${head:0:7}: the last line is not a verdict line"; return 0; }
+  grep -qx "$head" "$COMMITS" || { echo "skipped: $agent ${head:0:7}: $head is not a commit of $REPO#$PR"; return 0; }
+  claimed=$(last_line_matching "$file" '^Reviewer model:')
+  if [ -n "$claimed" ]; then
+    claimed=$(normalize_model "${claimed#Reviewer model: }")
+    found=0
+    while IFS= read -r m; do
+      [ -n "$m" ] && [ "$(normalize_model "$m")" = "$claimed" ] && found=1
+    done <<<"$models"
+    [ "$found" = 1 ] || { echo "skipped: $agent ${head:0:7}: the model line '$claimed' is not a model the transcript used"; return 0; }
+  fi
+  FOUND=$((FOUND + 1))
+  sha7=${head:0:7}
+  dest="$VERDICTS/$NAME-$PR-$sha7-$agent.md"
+  if [ -e "$dest" ]; then
+    same_text "$file" "$dest" && { echo "already saved: $dest"; return 0; }
+    echo "review-save: $dest differs from the report in the transcript; not overwritten" >&2
+    FAILED=1
+    return 0
+  fi
+  ok=0
+  for existing in "$VERDICTS/$NAME-$PR-$sha7"*.md; do
+    [ -e "$existing" ] || continue
+    same_text "$file" "$existing" && { echo "already saved: $existing"; ok=1; break; }
+  done
+  [ "$ok" = 0 ] || return 0
+  cp "$file" "$dest" || die "cannot write $dest" 1
+  echo "saved: $dest"
+}
+
+scan_transcript() {
+  local jsonl="$1" agent="$2" metamodel="$3" program="$4" data count i seen head head_of tmp models
+  [ -r "$jsonl" ] || { echo "review-save: unknown transcript format: $jsonl is missing (reviewer $agent)" >&2; FAILED=1; return 0; }
+  data=$(jq -n -c "$program" <"$jsonl" 2>/dev/null) || data=""
+  if [ -z "$data" ] || [ "$(jq -r '.assistants' <<<"$data")" = 0 ]; then
+    echo "review-save: unknown transcript format: no assistant record in $jsonl (reviewer $agent)" >&2
+    FAILED=1
+    return 0
+  fi
+  models=$(jq -r '.models[]' <<<"$data")
+  [ -z "$metamodel" ] || models=$(printf '%s\n%s' "$models" "$metamodel")
+  count=$(jq -r '.reports | length' <<<"$data")
+  seen=" "
+  for ((i = count - 1; i >= 0; i--)); do
+    tmp="$TMPD/report.$i"
+    jq -j ".reports[$i]" <<<"$data" >"$tmp"
+    head_of=$(last_line_matching "$tmp" '^Reviewed head: [0-9a-f]{40}$')
+    head=${head_of#Reviewed head: }
+    case "$seen" in *" $head "*) [ -z "$head" ] || continue ;; esac
+    [ -z "$head" ] || seen="$seen$head "
+    consider_report "$tmp" "$agent" "$models"
+  done
+}
+
+main() {
+  local meta agent type mm jsonl f first
+  if [ "${1:-}" = "--check-report" ]; then
+    local given=yes
+    [ "${2:-}" != "--no-head" ] || given=no
+    check_report "$given"
+    exit $?
+  fi
+  [ $# -eq 2 ] || die "usage: review-save <owner/repo> <pr>"
+  REPO=$1 PR=$2
+  [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "bad repo: $REPO"
+  [[ "$PR" =~ ^[0-9]+$ ]] || die "bad PR number: $PR"
+  NAME=${REPO#*/}
+  PROJECTS=${REVIEW_SAVE_PROJECTS:-$HOME/.claude/projects}
+  VERDICTS=${REVIEW_SAVE_VERDICTS:-$HOME/.claude/verdicts}
+  command -v jq >/dev/null || die "jq is required"
+  TMPD=$(mktemp -d) || die "cannot make a temporary directory"
+  trap 'rm -rf "$TMPD"' EXIT
+  COMMITS="$TMPD/commits"
+  gh api --paginate "repos/$REPO/pulls/$PR/commits" --jq '.[].sha' >"$COMMITS" || die "cannot read the commits of $REPO#$PR"
+  grep -qE '[0-9a-f]{40}' "$COMMITS" || die "$REPO#$PR has no commits" 1
+  mkdir -p "$VERDICTS" || die "cannot create $VERDICTS"
+  FOUND=0 FAILED=0
+
+  while IFS= read -r meta; do
+    type=$(jq -r '.agentType // empty' "$meta" 2>/dev/null) || { echo "review-save: unreadable transcript metadata: $meta" >&2; FAILED=1; continue; }
+    [ "$type" = reviewer ] || continue
+    agent=${meta##*/agent-}
+    agent=${agent%.meta.json}
+    [[ "$agent" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "review-save: bad agent id in $meta" >&2; FAILED=1; continue; }
+    mm=$(jq -r '.model // empty' "$meta")
+    scan_transcript "${meta%.meta.json}.jsonl" "$agent" "$mm" "$EXTRACT_SUB"
+  done < <(find "$PROJECTS" -type f -name 'agent-*.meta.json' -path '*/subagents/*' 2>/dev/null | sort)
+
+  while IFS= read -r f; do
+    first=$(head -n 1 "$f" | jq -r 'select(.type == "agent-setting") | .agentSetting // empty' 2>/dev/null)
+    [ "$first" = reviewer ] || continue
+    agent=${f##*/}
+    agent=${agent%.jsonl}
+    [[ "$agent" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "review-save: bad session id in $f" >&2; FAILED=1; continue; }
+    scan_transcript "$f" "$agent" "" "$EXTRACT_HEADLESS"
+  done < <(find "$PROJECTS" -maxdepth 2 -type f -name '*.jsonl' 2>/dev/null | sort)
+
+  [ "$FAILED" = 0 ] || exit 1
+  [ "$FOUND" -gt 0 ] || die "no reviewer report of $REPO#$PR found under $PROJECTS" 1
+}
+
+main "$@"

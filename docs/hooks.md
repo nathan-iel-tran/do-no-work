@@ -28,6 +28,7 @@ Hooks are scripts Claude Code runs on events such as a Bash call or a stop. They
 | [`edit-accumulator`](#edit-accumulator) | PostToolUse: `Write\|Edit\|MultiEdit` | Record the files edited this session for `stop-gate` |
 | [`stop-gate`](#stop-gate) | Stop; PreToolUse with `--baseline` | Refuse to stop while the repo's fast check fails, or edited files have new type or lint errors (block) |
 | [`post-pr-create`](#post-pr-create) | PostToolUse: `Bash`, `if: Bash(gh pr create:*)` | Tell the session how the new PR gets reviewed |
+| [`review-handback`](#review-handback) | PreToolUse on `SubagentHandback`, wired in `reviewer.md` | Refuse a malformed reviewer report up to twice, with the line to write |
 | [`flip-todo-on-merge`](#flip-todo-on-merge) | PostToolUse: `Bash`, `if: Bash(gh pr merge:*)` | Tick the matching TODO.md line after a merge |
 | [`team-chief-context`](#team-chief-context) | SessionStart: `startup\|clear\|compact` | Load the team config, your chief notes and the issue board into a `chief` session |
 | [`team-chief-write-guard`](#team-chief-write-guard) | PreToolUse, wired in `chief.md` | Deny a chief file edit outside `knowledge.write_paths` and any Bash command off its short list |
@@ -599,6 +600,24 @@ Example: Claude edits a Go file and tries to finish with a failing test. The sto
 | `CLAUDE_STOP_GATE_OWNERS` | Space-separated GitHub users or orgs |
 
 Repo-defined checks (`.claude/stop-gate`, auto-detect) run only when `origin` is owned by one of those owners, so a cloned repo cannot run code. Keep the check fast.
+
+</details>
+
+### `review-handback`
+
+Refuses a malformed `reviewer` report before its caller sees it.
+
+| When it runs | PreToolUse on `SubagentHandback`, declared in the `hooks:` frontmatter of [`claude/agents/reviewer.md`](../claude/agents/reviewer.md), so no settings entry; it fires for the installed user-level card (a project card in an untrusted folder did not fire it) |
+|---|---|
+| **Disable** | Remove the `hooks:` block from the card |
+| **Source** | [`review-handback.sh`](../claude/hooks/review-handback.sh) |
+
+<details>
+<summary>Details and examples</summary>
+
+- Acts only on `agent_type` `reviewer`. The check is `review-save --check-report`: the last line is `VERDICT: PASS` or `VERDICT: BLOCK`, the two lines before it are `Reviewed head: <40 hex>` and `Review scope: full|delta since <40 hex>` (only when the reviewer's prompt holds a 40-character sha, or cannot be read), a delta has `Reviewer model: <id>` before the scope line, and every `Prior:` line is `Prior: <id> fixed|open|disputed`.
+- Refuses with exit 2 and the line to write on stderr. The third hand-back of one run goes through (the count is in `$TMPDIR/dnw-review-handback-<uid>/<agent-id>`).
+- Any failure of its own (bad input, no `review-save`, an unwritable state directory) lets the report through; `review-save` is the strict step.
 
 </details>
 

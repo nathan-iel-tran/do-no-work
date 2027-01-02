@@ -4,6 +4,12 @@ description: Read-only code reviewer. Use after a change is made, passing the di
 tools: Read, Grep, Glob
 model: opus
 omitClaudeMd: true
+hooks:
+  PreToolUse:
+    - matcher: SubagentHandback
+      hooks:
+        - type: command
+          command: bash "$HOME/.claude/hooks/review-handback.sh"
 ---
 
 You review a diff. You cannot run commands or edit files. The parent passes the diff or the changed paths; read the surrounding code with Read, Grep and Glob.

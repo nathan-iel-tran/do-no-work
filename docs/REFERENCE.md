@@ -39,6 +39,7 @@ Everything in this repo, one line each. Click a name for its card: what it does,
 | [`edit-accumulator`](hooks.md#edit-accumulator) | Record the files edited this session for `stop-gate` |
 | [`stop-gate`](hooks.md#stop-gate) | Refuse to stop while the fast check fails or edited files have new tsc or ruff errors |
 | [`post-pr-create`](hooks.md#post-pr-create) | Tell the session how the new PR gets reviewed |
+| [`review-handback`](hooks.md#review-handback) | Refuse a malformed reviewer report up to twice, showing the line to write |
 | [`flip-todo-on-merge`](hooks.md#flip-todo-on-merge) | Tick the matching TODO.md line after a merge |
 | [`team-chief-context`](hooks.md#team-chief-context) | Load the team config, chief notes and issue board into a `chief` session, and create any missing team label in scope repos |
 | [`team-mechanic-write-guard`](hooks.md#team-mechanic-write-guard) | Deny a mechanic write outside its role's own files, new tests and docs (build) or `bin/`, agents, docs, tests (repair), and any Bash but `openspec validate` |
@@ -102,6 +103,7 @@ Helpers with no card of their own: [`push-guard`](hooks.md#autonomy-gate) is the
 | [`dnw-guard-stats`](scripts.md#dnw-guard-stats) | Count guard deny/ask decisions by hook and rule |
 | [`dnw-apply`](scripts.md#dnw-apply) | Install merged main; alert on guard changes |
 | [`review-pass`](scripts.md#review-pass) | Post an independent reviewer PASS, naming the head and the reviewer id, as a head-bound commit status |
+| [`review-save`](scripts.md#review-save) | Copy a PR's reviewer reports from the reviewer's own transcript into `~/.claude/verdicts`, unchanged |
 | [`ci-wait`](scripts.md#ci-wait) | Block until a PR's checks finish |
 | [`pr-wait-merged`](scripts.md#pr-wait-merged) | Wait until a queued PR is merged, or report it dequeued |
 | [`pr-size`](scripts.md#pr-size) | Count a PR's changed lines against the 500-line code and 1000-line test limits |

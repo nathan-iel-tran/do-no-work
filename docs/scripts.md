@@ -254,6 +254,27 @@ Needs the `claude-notify` env file for DMs. Test: `tests/apply_test.sh`.
 
 </details>
 
+### `review-save`
+
+Saves a PR's reviewer reports from the reviewer's own transcript, so the builder never retypes one.
+
+| When it runs | By hand after `gh pr create` and after each later review |
+|---|---|
+| **Disable** | Don't run it |
+| **Source** | [`bin/review-save`](../bin/review-save) |
+
+<details>
+<summary>Details and examples</summary>
+
+- `review-save <owner/repo> <pr>` reads `$REVIEW_SAVE_PROJECTS` (default `~/.claude/projects`): subagent transcripts whose metadata says `reviewer`, and headless sessions whose first record is `agent-setting` `reviewer`.
+- Each delivered report (a refused hand-back is skipped) whose last line is the verdict, whose `Reviewed head:` is a commit of the PR and whose `Reviewer model:` line, when present, names a model the transcript used is written byte for byte to `~/.claude/verdicts/<repo-name>-<pr>-<sha7>-<agent-id>.md` (`$REVIEW_SAVE_VERDICTS`). A resumed reviewer with two heads gives two files.
+- Never overwrites a file (a report that differs from the saved file of the same name exits 1), never edits a report, and skips a report already held word for word in any `<repo-name>-<pr>-<sha7>*.md` file, so files saved by hand are not counted twice.
+- An unknown transcript format (no assistant record, unreadable metadata) exits 1 and names the file. No report of the PR found exits 1.
+- `review-save --check-report [--no-head]` is the format check used by [`review-handback`](hooks.md#review-handback).
+- It guards against mistakes, not an agent: a session running as your user can edit a transcript.
+
+</details>
+
 ### `review-pass`
 
 Records an independent reviewer PASS on a PR's head commit so `gate-self-merge` can allow a merge of a PR whose `REVIEWED` label did not come from CI.
