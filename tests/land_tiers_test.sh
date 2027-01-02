@@ -120,6 +120,7 @@ tiers veto claude/hooks/autonomy-gate.sh claude/hooks/worktree-guard.sh hooks/pr
   install.sh install.ps1 scripts/overlay-lib.sh scripts/install-manifest.sh bin/skills/land/evals/x .claude/skills/land/evals/x drive/skills/land/evals/x.mjs .github/skills/land/evals/run.sh src/skills/land/evals/handler.go
 tiers hold .github/actions/x/kubeconfig.yaml .github/actions/x/secrets.yml src/auth/token.ts migrations/001.sql alembic/versions/a.py db/migrate/1.rb schema.sql src/vault/x.go .env .github/actions/x/.env config/credentials.json \
   ci/runner-compose.yml com.x.plist id_rsa tests/.envrc secrets.test.yaml src/lib/auth.ts
+tiers ask openspec/specs/floor/spec.md openspec/specs/owner/spec.md
 tiers hold bin/team-authority.sh sandbox/credentials.json deploy/prod.env claude/hooks/token-refresh.sh bin/push-guard-secrets.py bin/team-gate-sandbox/token.sh githooks/auth.sh \
   claude/hooks/session-context.sh
 tiers auto bin/team-dispatch bin/team-mechanic bin/team-watch bin/ci-wait claude/commands/deploy.md claude/agents/eng.md claude/skills/other/SKILL.md \
@@ -620,6 +621,6 @@ tiers auto openspec/specs/code-guardrails/spec.md openspec/changes/archive/2026-
   openspec/changes/x-gate/proposal.md openspec/changes/x/specs/review-policy/spec.md openspec/changes/x/specs/land-skill/spec.md openspec/specs/pr-checks-gate/spec.md
 tiers veto openspec/specs/code-guardrails/check-guard.py openspec/changes/x/guardrail.sh openspec/changes/x/review-pass.yml
 tiers hold openspec/specs/secrets/spec.md openspec/changes/x/token-auth.md openspec/changes/x/specs/credentials/spec.md
-tiers ask openspec/specs/floor/spec.md openspec/specs/owner/spec.md deploy/openspec/changes/x/spec.md src/vault/openspec/specs/x/spec.md
+tiers ask deploy/openspec/changes/x/spec.md src/vault/openspec/specs/x/spec.md
 
 exit $fail
