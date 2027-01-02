@@ -189,6 +189,9 @@ bump no "a ref dropped" "$(step acme/x@v1)" "$(step acme/x)"
 bump no "a ref with an expression" "$(step acme/x@v1)" "$(step 'acme/x@${{ github.sha }}')"
 bump no "a trigger change beside the bump" "$(step acme/x@v1)" "${B2/on: push/on: pull_request_target}"
 bump no "a permissions change beside the bump" "$(step acme/x@v1)" "permissions: write-all"$'\n'"$(step acme/x@v2)"
+bump no "a dot segment in the name" "$(step acme/./x@v1)" "$(step acme/./x@v2)"
+bump no "a parent segment in the name" "$(step acme/x/../y@v1)" "$(step acme/x/../y@v2)"
+bump no "a uses that is not a string" "$(step 5)" "$(step 6)"
 bump err "a merge key" "$(step acme/x@v1)" $'on: push\nd: &d {if: false}\njobs:\n  a:\n    <<: *d\n    steps:\n      - uses: acme/x@v2\n'
 
 exit $fail

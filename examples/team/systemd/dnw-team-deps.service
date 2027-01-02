@@ -1,5 +1,5 @@
 [Unit]
-Description=do-no-work team deps: review the Dependabot PRs and post review-pass for the ones that pass
+Description=do-no-work team deps: review the Dependabot PRs and land the ones that pass
 
 [Service]
 Type=oneshot

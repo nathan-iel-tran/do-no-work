@@ -8,7 +8,7 @@ trap 'rm -rf "$tmp"' EXIT
 REAL_HOME="$HOME"
 export HOME="$tmp/home"
 mkdir -p "$HOME" "$tmp/bin" "$tmp/fake"
-[ ! -d "$REAL_HOME/.local/lib" ] || ln -s "$REAL_HOME/.local" "$HOME/.local"
+[ ! -d "$REAL_HOME/.local/lib" ] || { mkdir -p "$HOME/.local" && ln -s "$REAL_HOME/.local/lib" "$HOME/.local/lib"; }
 if ! python3 -E "$REPO/claude/skills/land/workflow_diff.py" --check 2>/dev/null; then
   echo "FAIL prerequisite: python3 with PyYAML is required (pip3 install pyyaml)"
   exit 1
@@ -29,6 +29,7 @@ esac
 case "$*" in
   *graphql*) cat "$FAKE_DIR/mq.json" ;;
   *pulls/*/files*) cat "$FAKE_DIR/files.json" ;;
+  *pulls/*/commits*) [ -f "$FAKE_DIR/apicommits.fail" ] && exit 1; cat "$FAKE_DIR/apicommits.json" ;;
   *issues/*/events*) echo '[]' ;;
   *issues/*/comments*) echo '[]' ;;
   *commits/*/statuses*) echo '[]' ;;
@@ -87,6 +88,10 @@ reset() {
   step taiki-e/install-action@2.91.11 > "$FAKE_DIR/base-ci.yml"
   step taiki-e/install-action@2.91.12 > "$FAKE_DIR/head-ci.yml"
   pr app/dependabot "$(commits '[["dependabot[bot]"]]')"
+  apicommits true dependabot[bot] web-flow
+}
+apicommits() {
+  jq -n --argjson v "$1" --arg a "$2" --arg c "$3" '[{commit:{verification:{verified:$v}},author:{login:$a},committer:{login:$c}}]' > "$FAKE_DIR/apicommits.json"
 }
 setwf() { printf '%s' "$2" > "$FAKE_DIR/base-$1"; printf '%s' "$3" > "$FAKE_DIR/head-$1"; }
 
@@ -100,6 +105,36 @@ printf 'Fine.\nReview scope: full\nReviewed head: %s\nVERDICT: PASS\n' "$SHA" > 
 run check o/r 7 --verdict "$tmp/verdict.md"
 last "dependabot action bump: READY on a PASS for the head" "READY $SHA"
 has "dependabot action bump: REVIEWED label step" "gh pr edit 7 -R o/r --add-label REVIEWED"
+
+reset
+apicommits false dependabot[bot] web-flow
+run check o/r 7
+tier "an unverified commit with a forged bot author: hold" hold
+
+reset
+apicommits true dependabot[bot] agent
+run check o/r 7
+tier "a commit committed by someone else: hold" hold
+
+reset
+apicommits true agent web-flow
+run check o/r 7
+tier "a verified commit by another author: hold" hold
+
+reset
+echo '[]' > "$FAKE_DIR/apicommits.json"
+run check o/r 7
+tier "no commits from the API: hold" hold
+
+reset
+touch "$FAKE_DIR/apicommits.fail"
+run check o/r 7
+tier "the commit API failing: hold" hold
+
+reset
+apicommits true dependabot[bot] dependabot[bot]
+run check o/r 7
+tier "a bot-committed verified commit: auto" auto
 
 reset
 pr agent "$(commits '[["dependabot[bot]"]]')"

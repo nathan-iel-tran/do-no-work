@@ -89,7 +89,7 @@ Label an issue `ready` and an unattended engineer builds it into a PR; a chief o
 
 `team-lander` merges the team repos' PRs that `land.sh check` prints READY for, every 10 minutes, for private repos where GitHub Pro features are missing. It runs under its own token and is never enabled by `team-schedule install`. Installing the token and enabling the timer are steps only you do: put the token in `~/.config/do-no-work/lander/token` (mode `600`), copy `examples/team/lander.json` next to your team `config.json`, copy `examples/team/systemd/dnw-team-lander.{service,timer}` to `~/.config/systemd/user/` and run `systemctl --user enable --now dnw-team-lander.timer`. Details and the evidence it accepts: [docs/team.md#lander](docs/team.md#lander).
 
-`team-deps` reviews the open Dependabot PRs overnight (patch and minor bumps whose head commit is 3 days old, green checks) with a fresh Opus reviewer and posts the `review-pass` the lander needs; it never merges. Like the lander it is enabled by you, with a systemd timer or launchd agent from `examples/team/`: [docs/team.md#dependabot-prs](docs/team.md#dependabot-prs).
+`team-deps` reviews the open Dependabot PRs overnight (patch and minor bumps whose head commit is 3 days old, green checks) with a fresh Opus reviewer and, after a PASS on the exact head and a READY from `land.sh`, runs the label and the pinned merge it printed. It uses the team config's scope and your own `gh` login, and you enable the systemd timer in `examples/team/systemd/` yourself: [docs/team.md#dependabot-prs](docs/team.md#dependabot-prs).
 
 ## Install
 

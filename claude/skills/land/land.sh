@@ -186,6 +186,13 @@ dependabot_pr() {
       and all((.commits // [])[]; ((.authors // []) | length) > 0 and all(.authors[]; .login == "dependabot[bot]"))' <<<"$1" >/dev/null 2>&1
 }
 
+dependabot_signed() {
+  local out
+  out=$(gh_q api --paginate "repos/$REPO/pulls/$PR/commits") || return 1
+  jq -se '[.[][]] as $c | ($c | length) > 0 and ($c | length) < 100
+    and all($c[]; .commit.verification.verified == true and ((.author.login // "") == "dependabot[bot]") and ((.committer.login // "") | IN("dependabot[bot]", "web-flow")))' <<<"$out" >/dev/null 2>&1
+}
+
 bump_files() {
   local rows f mb dir
   BUMP_FILES=""
@@ -602,7 +609,7 @@ cmd_check() {
 
   local lines tier=auto why f wf=0
   BUMP_FILES=""
-  ! dependabot_pr "$view" || bump_files "$fjson" "$base" "$sha"
+  ! dependabot_pr "$view" || ! dependabot_signed || bump_files "$fjson" "$base" "$sha"
   lines=$(tier_scan "$branch" "$files" "$fjson" "$base" "$sha") || die "cannot classify the files of $REPO#$PR"
   if jq -e 'any(.[]; (.filename, (.previous_filename // "")) | test("[\u0001-\u001f\u007f]"))' <<<"$fjson" >/dev/null; then
     lines="$lines

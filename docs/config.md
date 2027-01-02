@@ -322,7 +322,7 @@ Example: [`examples/team/miner.json`](../examples/team/miner.json).
 
 #### `lander.json`
 
-Next to `config.json`: the policy of [`team-lander`](scripts.md#team-lander), whose scope and token [`team-deps`](scripts.md#team-deps) reuses. It is required for the lander and for the engine's [lander gate](team.md#lander); a missing file stops the lander. Unknown keys, wrong types and bad JSON exit 2.
+Next to `config.json`: the policy of [`team-lander`](scripts.md#team-lander). It is required for the lander and for the engine's [lander gate](team.md#lander); a missing file stops the lander. Unknown keys, wrong types and bad JSON exit 2.
 
 | Key | Default | Meaning |
 |---|---|---|

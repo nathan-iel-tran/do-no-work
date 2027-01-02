@@ -8,7 +8,7 @@
 - [x] 2.2 `bin/team-deps`
 
 ## 3. Schedule and docs
-- [x] 3.1 `examples/team/systemd/dnw-team-deps.{service,timer}`, `examples/team/launchd/dev.do-no-work.team-deps.plist`
+- [x] 3.1 `examples/team/systemd/dnw-team-deps.{service,timer}`
 - [x] 3.2 README, `docs/team.md`, `docs/scripts.md`, `docs/REFERENCE.md`, `docs/config.md`
 - [x] 3.3 `changelog.d/chore-275.md`
 - [x] 3.4 `openspec validate chore-275-dependabot-autoland --strict`, `openspec validate --all --strict`, targeted suites, `pr-size local`

@@ -81,7 +81,7 @@ file. `run:` and `with:` changes are auto unless they hold one of the strings ab
 is tier auto, workflows included.
 
 A Dependabot action bump is the one exception to the workflow rules above: when the PR author is `app/dependabot`
-and every commit has `dependabot[bot]` as its only author, a modified workflow file whose parsed tree differs from
+and every commit is verified by GitHub, authored by `dependabot[bot]` alone and committed by `dependabot[bot]` or `web-flow`, a modified workflow file whose parsed tree differs from
 the merge base only in the ref of a third-party step `uses:` (same `owner/action[/path]`, not local, not a gate, review,
 merge or guard action) gets neither the policy's `owner_only` hold nor the `under uses:` veto. `human_floor` and every
 other file of the PR keep their tier, and the file still needs a PASS verdict or the `independent-review` status

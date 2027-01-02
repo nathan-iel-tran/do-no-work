@@ -19,12 +19,11 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin" "$TMP/home" "$TMP/cfg" "$TMP/fake"
 D="$TMP/fake"
-export FAKE_DIR="$D" HOME="$TMP/home" TEAM_CONFIG_DIR="$TMP/cfg" LANDER_LAND_SH="$TMP/land.sh"
+export FAKE_DIR="$D" HOME="$TMP/home" TEAM_CONFIG_DIR="$TMP/cfg" TEAM_LAND_SH="$TMP/land.sh"
 export PATH="$TMP/bin:$PATH"
 unset XDG_CONFIG_HOME GITHUB_TOKEN GH_ENTERPRISE_TOKEN GH_HOST TEAM_AGENTS_DIR CLAUDE_CONFIG_DIR
 export GH_TOKEN=the-owners-own-token
 export TEAM_NOW=2027-01-05T00:00:00Z
-TOKEN_FILE="$HOME/.config/do-no-work/lander/token"
 VERDICTS="$HOME/.claude/verdicts"
 
 SHA=0123456789abcdef0123456789abcdef01234567
@@ -51,6 +50,7 @@ case "$1 $2" in
     boom view
     n=$(($(cat "$D/view.reads" 2>/dev/null || echo 0) + 1))
     echo "$n" >"$D/view.reads"
+    [ "$n" -lt 2 ] || boom view2
     if [ "$n" -ge 2 ] && [ -f "$D/head2" ]; then printf '{"headRefOid":"%s"}\n' "$(cat "$D/head2")"; else printf '{"headRefOid":"%s"}\n' "$(cat "$D/head1")"; fi
     exit 0 ;;
   "pr diff") boom diff; cat "$D/diff-$k"; exit 0 ;;
@@ -62,8 +62,11 @@ case "$1 $2" in
     echo "WRITE $*" >>"$D/writes"
     cp "$body" "$D/comment.body"
     exit 0 ;;
-  "pr edit" | "pr merge") echo "WRITE $*" >>"$D/writes"; exit 0 ;;
+  "pr edit" | "pr merge") boom "$2"; echo "WRITE $*" >>"$D/writes"; exit 0 ;;
   "api user") echo '{"login":"lander-bot"}'; exit 0 ;;
+esac
+case "$*" in
+  *pulls/*/commits*) boom apicommits; cat "$D/apicommits.json"; exit 0 ;;
 esac
 echo "fake gh: unhandled $*" >&2
 exit 99
@@ -100,14 +103,24 @@ FAKE
 cat >"$TMP/land.sh" <<'FAKE'
 #!/bin/bash
 echo "land $*" >>"$FAKE_DIR/land.log"
+case "$1" in
+  after) [ ! -f "$FAKE_DIR/after.fail" ] || { echo "after: boom" >&2; exit 1; }; echo MERGED; exit 0 ;;
+  check) ;;
+  *) exit 2 ;;
+esac
 n=$3
-[ "$1" = check ] || exit 2
-cat "$FAKE_DIR/land-$n.out"
-exit "$(cat "$FAKE_DIR/land-$n.rc")"
+f=land
+case "$*" in *--verdict*) f=land2 ;; esac
+cat "$FAKE_DIR/$f-$n.out"
+exit "$(cat "$FAKE_DIR/$f-$n.rc")"
 FAKE
 
 BODY_PATCH=$'Bumps the actions group with 1 update: [taiki-e/install-action](https://github.com/taiki-e/install-action).\n\nUpdates `taiki-e/install-action` from 2.91.11 to 2.91.12\n<details>\n<summary>Release notes</summary>\n</details>\n'
 OLDDATE=2027-01-01T00:00:00Z
+
+apicommits() {
+  jq -n --argjson v "$1" --arg a "$2" --arg c "$3" '[{commit:{verification:{verified:$v}},author:{login:$a},committer:{login:$c}}]' >"$D/apicommits.json"
+}
 
 pr_list() {
   jq -n --arg sha "${4:-$SHA}" --arg body "$2" --arg date "$3" --arg au "${5:-app/dependabot}" --arg title "${6:-chore: bump taiki-e/install-action from 2.91.11 to 2.91.12}" \
@@ -117,19 +130,24 @@ pr_list() {
 PASS_REPLY=$'No findings.\nReview scope: full\nReviewed head: '"$SHA"$'\nVERDICT: PASS\n'
 BLOCK_REPLY=$'- high bin/x:1 the bump pulls in a postinstall script.\nReview scope: full\nReviewed head: '"$SHA"$'\nVERDICT: BLOCK\n'
 
+land_ready() {
+  printf 'head: %s\ntier: auto (x)\nrun: gh pr edit 7 -R o/app --add-label REVIEWED\nrun: gh pr merge 7 -R o/app --squash --match-head-commit %s\nrun: bash %s after o/app 7\nREADY %s\n' "$1" "$1" "$TMP/land.sh" "$1" >"$D/land2-7.out"
+  echo 0 >"$D/land2-7.rc"
+}
+
 reset() {
   rm -rf "$D" "$HOME/.claude" "$HOME/.config"
-  mkdir -p "$D" "$HOME/.config/do-no-work/lander" "$HOME/.claude/agents"
+  mkdir -p "$D" "$HOME/.claude/agents"
   cp "$REPO/claude/agents/reviewer.md" "$HOME/.claude/agents/reviewer.md"
-  printf 'lander-secret-token\n' >"$TOKEN_FILE"
-  chmod 600 "$TOKEN_FILE"
-  printf '{"enabled":true,"owners":["o"],"review_status_creators":["lander-bot"]}\n' >"$TEAM_CONFIG_DIR/lander.json"
+  printf '{"owners":["o"],"allow_repos":["o/*"],"label_actors":["bot"],"engine_repo":"nathan-iel-tran/do-no-work","allow_topic":"claude-team"}\n' >"$TEAM_CONFIG_DIR/config.json"
   printf '[{"fullName":"o/app","isArchived":false}]\n' >"$D/search-o.json"
   pr_list o__app "$BODY_PATCH" "$OLDDATE"
   printf '%s\n' "$SHA" >"$D/head1"
+  apicommits true dependabot[bot] web-flow
   printf 'diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml\n-      - uses: taiki-e/install-action@2.91.11\n+      - uses: taiki-e/install-action@2.91.12\n' >"$D/diff-o__app"
   printf 'head: %s\ntier: auto (no veto or hold path)\nNEEDS-REVIEW %s\n' "$SHA" "$SHA" >"$D/land-7.out"
   echo 3 >"$D/land-7.rc"
+  land_ready "$SHA"
   printf '%s' "$PASS_REPLY" >"$D/reply"
 }
 
@@ -142,7 +160,7 @@ nwrites() { if [ -f "$D/writes" ]; then grep -c . "$D/writes"; else echo 0; fi; 
 claude_calls() { if [ -f "$D/claude.log" ]; then grep -c '^--call--$' "$D/claude.log"; else echo 0; fi; }
 has() { case "$OUT" in *"$1"*) return 0 ;; esac; return 1; }
 
-echo "-- PASS: reviewed on the exact head, review-pass runs"
+echo "-- PASS: reviewed on the exact head, then landed as land.sh printed"
 reset
 run
 check "exit 0" "[ $RC -eq 0 ]"
@@ -151,15 +169,17 @@ check "the reviewer card runs with no tools and no mcp" "grep -qx 'arg=--agent' 
 check "the pass settings disable hooks" "grep -q 'settings={\"disableAllHooks\":true}' '$D/claude.log'"
 check "the card's Opus model is kept" "grep '^agents=' '$D/claude.log' | sed 's/^agents=//' | jq -e '.reviewer.model == \"opus\"' >/dev/null"
 check "the prompt names the exact head" "grep -q '$SHA' '$D/claude.log'"
-check "claude does not get the lander token" "grep -qx 'GH_TOKEN=unset' '$D/claude.log'"
+check "claude does not get the gh token" "grep -qx 'GH_TOKEN=unset' '$D/claude.log'"
 check "the fenced diff is on stdin" "head -n 1 '$D/claude.stdin' | grep -q '^<<<TEAMDATA-' && grep -q 'taiki-e/install-action@2.91.12' '$D/claude.stdin'"
 check "the verdict file is the reply byte for byte" "[ \"\$(cat '$VFILE')\" = \"\$(cat '$D/reply')\" ]"
-check "review-pass runs once for the head with the saved file" "[ \"\$(cat '$D/rp.log')\" = 'review-pass o/app 7 $SHA $VFILE team-deps' ]"
-check "no label, no merge, no comment" "! grep -Eq 'pr (edit|merge|comment)' '$D/writes'"
-check "every gh call ran under the lander token and no GITHUB_TOKEN" "! grep -qv '^lander-secret-token|unset\$' '$D/tokens'"
+check "the label then the merge pinned to the reviewed head, as two calls" "[ \"\$(writes)\" = \"\$(printf 'WRITE pr edit 7 -R o/app --add-label REVIEWED\nWRITE pr merge 7 -R o/app --squash --match-head-commit %s' $SHA)\" ]"
+check "land.sh check ran with the saved verdict and the reviewer id" "grep -q 'check o/app 7 --verdict $VFILE --reviewer team-deps' '$D/land.log'"
+check "land.sh after ran last" "[ \"\$(tail -n 1 '$D/land.log')\" = 'land after o/app 7' ]"
+check "no comment, no review-pass" "! grep -q 'pr comment' '$D/writes' && [ ! -f '$D/rp.log' ]"
+check "every gh call ran under the caller's own token" "! grep -qv '^the-owners-own-token|unset\$' '$D/tokens'"
 check "land.sh ran for the PR" "grep -q 'check o/app 7' '$D/land.log'"
 run
-check "a second run does not review the same head again" "[ \"\$(claude_calls)\" = 1 ] && has 'already has a verdict'"
+check "a second run does not review the same head again" "[ \"\$(claude_calls)\" = 1 ]"
 
 echo "-- exactly three days old is enough, a minor bump is fine"
 reset
@@ -175,15 +195,16 @@ check "BLOCK: exit 0" "[ $RC -eq 0 ]"
 check "BLOCK: verdict saved" "[ \"\$(cat '$VFILE')\" = \"\$(cat '$D/reply')\" ]"
 check "BLOCK: one comment on the PR" "[ \"\$(grep -c 'pr comment 7 -R o/app' '$D/writes')\" = 1 ] && [ \"\$(nwrites)\" = 1 ]"
 check "BLOCK: the comment carries the findings" "grep -q 'postinstall script' '$D/comment.body'"
-check "BLOCK: no review-pass" "[ ! -f '$D/rp.log' ]"
+check "BLOCK: no label, no merge, no land.sh with a verdict" "! grep -Eq 'pr (edit|merge)' '$D/writes' && ! grep -q -- '--verdict' '$D/land.log'"
 run
 check "BLOCK: the same head is not retried" "[ \"\$(claude_calls)\" = 1 ] && [ \"\$(nwrites)\" = 1 ] && has 'already has a verdict'"
 pr_list o__app "$BODY_PATCH" "$OLDDATE" "$OTHER"
 printf 'head: %s\ntier: auto (x)\nNEEDS-REVIEW %s\n' "$OTHER" "$OTHER" >"$D/land-7.out"
 printf '%s\n' "$OTHER" >"$D/head1"
+land_ready "$OTHER"
 printf '%s' "$PASS_REPLY" | sed "s/$SHA/$OTHER/" >"$D/reply"
 run
-check "BLOCK: a new head is reviewed" "[ \"\$(claude_calls)\" = 2 ] && grep -q 'review-pass o/app 7 $OTHER' '$D/rp.log'"
+check "BLOCK: a new head is reviewed" "[ \"\$(claude_calls)\" = 2 ] && grep -q 'match-head-commit $OTHER' '$D/writes'"
 
 echo "-- version skips"
 skip_case() {
@@ -230,6 +251,33 @@ commit_case "a commit with no author login" '.[0].commits[1].authors = [{}]' "a 
 commit_case "a commit with no authors" '.[0].commits[1].authors = []' "a commit is not authored by dependabot"
 commit_case "no commits listed" '.[0].commits = []' "the commit list cannot be verified"
 commit_case "a hundred commits, so the list may be cut" '.[0].commits = [range(100) | {committedDate:"2026-12-01T00:00:00Z",authors:[{login:"dependabot[bot]"}]}]' "the commit list cannot be verified"
+
+echo "-- the verified commits on GitHub's record"
+verified_case() {
+  reset
+  apicommits "$2" "$3" "$4"
+  run
+  check "$1: no claude, no land.sh, no write" "[ \"\$(claude_calls)\" = 0 ] && [ ! -f '$D/land.log' ] && [ \"\$(nwrites)\" = 0 ]"
+  check "$1: the reason is logged" "has 'not a verified commit by dependabot[bot]'"
+}
+verified_case "an unverified commit with a forged bot author" false dependabot[bot] web-flow
+verified_case "a verified commit with another author" true agent web-flow
+verified_case "a commit committed by another login" true dependabot[bot] agent
+reset
+echo '[]' >"$D/apicommits.json"
+run
+check "no commits from the API: skipped" "[ \"\$(claude_calls)\" = 0 ] && has 'the commit list cannot be verified'"
+reset
+touch "$D/fail.apicommits"
+run
+check "the commits API failing: exit 1, no claude" "[ $RC -eq 1 ] && [ \"\$(claude_calls)\" = 0 ] && has 'cannot read the commits'"
+
+echo "-- an ungrouped Dependabot body"
+reset
+pr_list o__app $'Bumps [actions/checkout](https://github.com/actions/checkout) from 4.1.1 to 4.1.2.\n<details>\n' "$OLDDATE"
+run
+check "Bumps [x](url) from A to B. is reviewed" "[ \"\$(claude_calls)\" = 1 ]"
+skip_case "an ungrouped major bump" $'Bumps [x](https://e.test/x) from 1.2.3 to 2.0.0.\n' "$OLDDATE" "$SHA" app/dependabot "major bump"
 
 echo "-- land.sh decides the rest"
 land_case() {
@@ -278,7 +326,7 @@ echo "-- the head moves while the reviewer runs"
 reset
 printf '%s\n' "$OTHER" >"$D/head2"
 run
-check "head moved: no review-pass" "[ ! -f '$D/rp.log' ] && has 'head moved'"
+check "head moved: no label, no merge" "[ \"\$(nwrites)\" = 0 ] && has 'head moved'"
 check "head moved: the verdict for the reviewed head stays on disk" "[ -e '$VFILE' ]"
 
 echo "-- the head moves before the review"
@@ -287,11 +335,72 @@ printf '%s\n' "$OTHER" >"$D/head1"
 run
 check "head moved before the review: no claude, no write" "[ \"\$(claude_calls)\" = 0 ] && [ \"\$(nwrites)\" = 0 ] && has 'moved before the review'"
 
-echo "-- review-pass refusing"
+echo "-- landing: only what land.sh printed, only for READY, stop at the first failure"
+unlanded() {
+  check "$1: exit 0, nothing labelled or merged, the reason logged" "[ $RC -eq 0 ] && [ \"\$(nwrites)\" = 0 ] && has 'not landed'"
+}
 reset
+printf 'REFUSED: red: test (failure)\n' >"$D/land2-7.out"
+echo 1 >"$D/land2-7.rc"
+run
+unlanded "a check that turns red after the review"
+check "the PASS verdict stays on disk" "[ -e '$VFILE' ]"
+land_ready "$SHA"
+run
+check "the next run lands from the saved verdict without a new review" "[ \"\$(claude_calls)\" = 1 ] && grep -q 'match-head-commit $SHA' '$D/writes'"
+reset
+printf 'NEEDS-CARD hold https://github.com/o/app/pull/7: no intent card\n' >"$D/land2-7.out"
+echo 4 >"$D/land2-7.rc"
+run
+unlanded "a PR that needs an owner card"
+reset
+land_ready "$OTHER"
+run
+unlanded "READY for another head"
+reset
+printf 'run: gh pr merge 7 -R o/app --squash --match-head-commit %s\nNEEDS-REVIEW %s\n' "$SHA" "$SHA" >"$D/land2-7.out"
+run
+unlanded "run lines without a READY last line"
+landing_refused() {
+  reset
+  printf '%b' "$2" >"$D/land2-7.out"
+  echo 0 >"$D/land2-7.rc"
+  run
+  check "$1: exit 1, nothing run, the command named" "[ $RC -eq 1 ] && [ \"\$(nwrites)\" = 0 ] && ! grep -q '^land after' '$D/land.log' && has '$3'"
+}
+M="gh pr merge 7 -R o/app --squash --match-head-commit $SHA"
+landing_refused "an extra flag" "run: gh pr merge 7 -R o/app --squash --admin --match-head-commit $SHA\nREADY $SHA\n" "does not run"
+landing_refused "a merge of another PR" "run: gh pr merge 8 -R o/app --squash --match-head-commit $SHA\nREADY $SHA\n" "does not run"
+landing_refused "a merge pinned to another head" "run: gh pr merge 7 -R o/app --squash --match-head-commit $OTHER\nREADY $SHA\n" "does not run"
+landing_refused "a merge of another repo" "run: gh pr merge 7 -R o/other --squash --match-head-commit $SHA\nREADY $SHA\n" "does not run"
+landing_refused "an unknown command" "run: rm -rf /tmp/x\nrun: $M\nREADY $SHA\n" "does not run"
+landing_refused "two merges" "run: $M\nrun: $M\nREADY $SHA\n" "2 merge commands"
+landing_refused "no merge" "run: gh pr edit 7 -R o/app --add-label REVIEWED\nREADY $SHA\n" "0 merge commands"
+reset
+printf 'run: gh pr merge 7 -R o/app --match-head-commit %s\nREADY %s\n' "$SHA" "$SHA" >"$D/land2-7.out"
+run
+check "a merge queue: the unsquashed pinned merge runs as printed" "[ \"\$(writes)\" = 'WRITE pr merge 7 -R o/app --match-head-commit $SHA' ]"
+reset
+touch "$D/fail.edit"
+run
+check "the label failing stops the run: no merge, no after" "[ $RC -eq 1 ] && [ \"\$(nwrites)\" = 0 ] && ! grep -q '^land after' '$D/land.log' && has 'stopped: gh pr edit'"
+reset
+touch "$D/fail.merge"
+run
+check "the merge failing stops the run: the label ran, no after" "[ $RC -eq 1 ] && [ \"\$(nwrites)\" = 1 ] && grep -q 'pr edit' '$D/writes' && ! grep -q '^land after' '$D/land.log' && has 'stopped: gh pr merge'"
+reset
+touch "$D/after.fail"
+run
+check "land.sh after failing: exit 1, label and merge already ran" "[ $RC -eq 1 ] && [ \"\$(nwrites)\" = 2 ] && has 'stopped: bash'"
+reset
+printf 'run: review-pass o/app 7 %s %s team-deps\nrun: %s\nREADY %s\n' "$SHA" "$VFILE" "$M" "$SHA" >"$D/land2-7.out"
 touch "$D/rp.fail"
 run
-check "review-pass refused: exit 1 and logged" "[ $RC -eq 1 ] && has 'review-pass failed'"
+check "a failing review-pass stops the run before the merge" "[ $RC -eq 1 ] && [ \"\$(nwrites)\" = 1 ] && ! grep -q 'pr merge' '$D/writes' && has 'stopped: review-pass'"
+reset
+printf 'run: review-pass o/app 7 %s %s team-deps\nrun: %s\nREADY %s\n' "$SHA" "$VFILE" "$M" "$SHA" >"$D/land2-7.out"
+run
+check "a printed review-pass runs before the merge" "[ \"\$(sed -n 1p '$D/writes')\" = 'WRITE review-pass o/app 7 $SHA $VFILE team-deps' ] && grep -q 'pr merge' '$D/writes'"
 
 echo "-- unreadable state fails closed"
 reset
@@ -313,7 +422,11 @@ reset
 printf '%s' "$BLOCK_REPLY" >"$D/reply"
 touch "$D/fail.comment"
 run
-check "a BLOCK comment that fails: exit 1 and logged" "[ $RC -eq 1 ] && has 'cannot comment the BLOCK'"
+check "a BLOCK comment that fails: exit 1, logged, the head is reviewed again next run" "[ $RC -eq 1 ] && has 'cannot comment the BLOCK' && [ ! -e '$VFILE' ]"
+reset
+touch "$D/fail.view2"
+run
+check "the head unreadable after a PASS: exit 1, no review-pass" "[ $RC -eq 1 ] && [ ! -f '$D/rp.log' ] && has 'cannot read the head'"
 reset
 echo 9 >"$D/land-7.rc"
 run
@@ -333,7 +446,15 @@ echo "-- dry run"
 reset
 run --dry-run
 check "dry run: exit 0 and says what it would do" "[ $RC -eq 0 ] && has 'would review o/app#7'"
-check "dry run: no claude, no verdict file, no review-pass, no gh write" "[ \"\$(claude_calls)\" = 0 ] && [ ! -e '$VFILE' ] && [ ! -f '$D/rp.log' ] && [ \"\$(nwrites)\" = 0 ]"
+check "dry run: no claude, no verdict file, no label or merge, no gh write" "[ \"\$(claude_calls)\" = 0 ] && [ ! -e '$VFILE' ] && [ ! -f '$D/rp.log' ] && [ \"\$(nwrites)\" = 0 ]"
+
+reset
+printf '%s' "$PASS_REPLY" >"$D/reply"
+run
+: >"$D/writes"
+rm -f "$D/land.log"
+run --dry-run
+check "dry run with a saved PASS: prints the commands it would run and runs none" "[ $RC -eq 0 ] && has 'would run: gh pr edit 7 -R o/app --add-label REVIEWED' && has 'would run: gh pr merge 7 -R o/app --squash --match-head-commit $SHA' && [ \"\$(nwrites)\" = 0 ] && ! grep -q '^land after' '$D/land.log'"
 
 echo "-- scope and config"
 reset
@@ -349,20 +470,20 @@ touch "$D/fail.list"
 run
 check "a failed PR list: exit 1, no claude" "[ $RC -eq 1 ] && [ \"\$(claude_calls)\" = 0 ]"
 reset
-chmod 644 "$TOKEN_FILE"
+printf 'not json' >"$TEAM_CONFIG_DIR/config.json"
 run
-check "a token open to others: exit 2, no gh call" "[ $RC -eq 2 ] && [ ! -f '$D/calls' ]"
+check "invalid config JSON: exit 2, no gh call" "[ $RC -eq 2 ] && [ ! -f '$D/calls' ] && has 'invalid JSON'"
 reset
-rm -f "$TOKEN_FILE"
+printf '[{"fullName":"o/app","isArchived":false},{"fullName":"o/other","isArchived":false}]\n' >"$D/search-o.json"
+printf '{"owners":["o"],"allow_repos":["o/app"],"label_actors":["bot"],"engine_repo":"nathan-iel-tran/do-no-work","allow_topic":"claude-team"}\n' >"$TEAM_CONFIG_DIR/config.json"
 run
-check "a missing token file: exit 2, no gh call" "[ $RC -eq 2 ] && [ ! -f '$D/calls' ]"
+check "allow_repos narrows the scope" "grep -q 'pr list -R o/app' '$D/calls' && ! grep -q 'pr list -R o/other' '$D/calls'"
 reset
-: >"$TOKEN_FILE"
-chmod 600 "$TOKEN_FILE"
+printf '{"owners":["o"],"allow_repos":["o/*"],"label_actors":["bot"],"engine_repo":"nathan-iel-tran/do-no-work"}\n' >"$TEAM_CONFIG_DIR/config.json"
 run
-check "an empty token file: exit 2, no gh call" "[ $RC -eq 2 ] && [ ! -f '$D/calls' ]"
+check "no allow_topic: exit 2, no repo listed" "[ $RC -eq 2 ] && ! grep -q 'pr list' '$D/calls'"
 reset
-LANDER_LAND_SH="$TMP/nowhere.sh" run
+TEAM_LAND_SH="$TMP/nowhere.sh" run
 check "no land.sh: exit 2, no gh call" "[ $RC -eq 2 ] && [ ! -f '$D/calls' ]"
 reset
 echo '{"not":"a list"}' >"$D/search-o.json"
@@ -373,13 +494,9 @@ pr_list o__app "$BODY_PATCH" "$OLDDATE" not-a-sha
 run
 check "a head that is not a sha: exit 1, no claude" "[ $RC -eq 1 ] && [ \"\$(claude_calls)\" = 0 ] && has 'no head sha'"
 reset
-printf '{"enabled":false,"owners":["o"]}\n' >"$TEAM_CONFIG_DIR/lander.json"
+rm -f "$TEAM_CONFIG_DIR/config.json"
 run
-check "disabled: exit 0, nothing runs" "[ $RC -eq 0 ] && [ ! -f '$D/calls' ]"
-reset
-rm -f "$TEAM_CONFIG_DIR/lander.json"
-run
-check "no lander.json: exit 2" "[ $RC -eq 2 ]"
+check "no config.json: exit 2" "[ $RC -eq 2 ]"
 reset
 run --bogus
 check "unknown flag: exit 2" "[ $RC -eq 2 ]"
