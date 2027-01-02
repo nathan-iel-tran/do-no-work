@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$REPO/tests/stub_lib.sh"
 LAND="$REPO/claude/skills/land/land.sh"
 fail=0
 tmp="$(mktemp -d)"
@@ -11,8 +12,7 @@ vd="$HOME/.claude/verdicts"
 export FAKE_DIR="$tmp/fake" PATH="$tmp/bin:$PATH"
 SHA=0123456789abcdef0123456789abcdef01234567
 
-cat > "$tmp/bin/gh" <<'GH'
-#!/bin/bash
+stub_install "$tmp/bin" gh <<'GH'
 case "$1 $2" in
   "pr view") cat "$FAKE_DIR/view-$3.json"; exit 0 ;;
 esac
@@ -25,7 +25,6 @@ case "$*" in
   *) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
 esac
 GH
-chmod +x "$tmp/bin/gh"
 
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1: $2"; fail=1; }

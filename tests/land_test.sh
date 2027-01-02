@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$REPO/tests/stub_lib.sh"
 LAND="$REPO/claude/skills/land/land.sh"
 fail=0
 tmp="$(mktemp -d)"
@@ -11,8 +12,7 @@ export FAKE_DIR="$tmp/fake" PATH="$tmp/bin:$PATH"
 SHA=0123456789abcdef0123456789abcdef01234567
 OLD=fedcba9876543210fedcba9876543210fedcba98
 
-cat > "$tmp/bin/gh" <<'GH'
-#!/bin/bash
+stub_install "$tmp/bin" gh <<'GH'
 echo "gh $*" >> "$FAKE_DIR/calls"
 [ -f "$FAKE_DIR/hint" ] && echo "hint: if you need to wait for this pull request, use gh event listen" >&2
 [ -f "$FAKE_DIR/gh.fail" ] && { echo "gh: boom (HTTP 500)" >&2; exit 1; }
@@ -57,21 +57,18 @@ case "$*" in
   *) echo "WRITE $*" >> "$FAKE_DIR/writes"; exit 1 ;;
 esac
 GH
-cat > "$tmp/bin/pr-wait-merged" <<'W'
-#!/bin/bash
+stub_install "$tmp/bin" pr-wait-merged <<'W'
 echo "pr-wait-merged $*" >> "$FAKE_DIR/calls"
 code=$(cat "$FAKE_DIR/wait.code" 2>/dev/null || echo 0)
 [ "$code" = 0 ] && echo "pr-wait-merged: $1#$2 merged" || echo "pr-wait-merged: $1#$2 was dequeued and is still open (not merged)" >&2
 exit "$code"
 W
-cat > "$tmp/bin/dnw-apply" <<'A'
-#!/bin/bash
+stub_install "$tmp/bin" dnw-apply <<'A'
 echo "dnw-apply $*" >> "$FAKE_DIR/calls"
 echo "fast-forwarded"
 echo "dnw-doctor: 41 ok, 0 fail"
 exit "$(cat "$FAKE_DIR/apply.code" 2>/dev/null || echo 0)"
 A
-chmod +x "$tmp/bin/gh" "$tmp/bin/pr-wait-merged" "$tmp/bin/dnw-apply"
 
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1: $2"; fail=1; }

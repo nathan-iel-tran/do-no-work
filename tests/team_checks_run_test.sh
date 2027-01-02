@@ -134,7 +134,7 @@ check "clone cache commondir to a bare repo with grafts: the run failed" eq "$(r
 check "clone cache commondir to a bare repo with grafts: the reason names grafts" has "$(rec $KEY '.reason')" 'grafts'
 handoff_with "$ALT_BARE"' && echo "$FAKE/remotes/o__app.git/objects" >"$FAKE/alt.git/objects/info/alternates" && mv .git .git.orig && mkdir .git && cp "$FAKE/alt.git/HEAD" .git/HEAD && echo "$FAKE/alt.git" >.git/commondir'
 check "worktree .git replaced by a directory with commondir: the run failed" eq "$(rec $KEY '.status')" failed
-check "worktree .git replaced by a directory with commondir: the reason names alternates" has "$(rec $KEY '.reason')" 'alternates'
+check "worktree .git replaced by a directory with commondir: the reason names the pointer" has "$(rec $KEY '.reason')" pointer
 handoff_with 'git config include.path /tmp/x'
 check "include: the run failed" eq "$(rec $KEY '.status')" failed
 handoff_with 'git config core.someUnknownKey 1'

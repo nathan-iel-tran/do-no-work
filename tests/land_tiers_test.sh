@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$REPO/tests/stub_lib.sh"
 LAND="${LAND_SH_UNDER_TEST:-$REPO/claude/skills/land/land.sh}"
 fail=0
 tmp="$(mktemp -d)"
@@ -12,16 +13,13 @@ SHA=0123456789abcdef0123456789abcdef01234567
 OLD=fedcba9876543210fedcba9876543210fedcba98
 BOT='ori-bot[bot]'
 
-cat > "$tmp/bin/date" <<'DATE'
-#!/bin/bash
+stub_install "$tmp/bin" date <<'DATE'
 [ "$*" = "+%s" ] || exec /bin/date "$@"
 echo "date: land must not read the clock" >&2
 exit 1
 DATE
-chmod +x "$tmp/bin/date"
 
-cat > "$tmp/bin/gh" <<'GH'
-#!/bin/bash
+stub_install "$tmp/bin" gh <<'GH'
 echo "gh $*" >> "$FAKE_DIR/calls"
 case "$1 $2" in
   "pr view") cat "$FAKE_DIR/view.json"; exit 0 ;;
@@ -44,7 +42,6 @@ case "$*" in
   *) exit 1 ;;
 esac
 GH
-chmod +x "$tmp/bin/gh"
 
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1: $2"; fail=1; }

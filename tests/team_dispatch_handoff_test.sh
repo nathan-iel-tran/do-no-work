@@ -328,17 +328,18 @@ trusted_issue o/app 1 ready
 mkdir -p "$TEAM_STATE_DIR/worktrees/o__app__1"
 echo stale >"$TEAM_STATE_DIR/worktrees/o__app__1/stale.txt"
 tick
-check "stale worktree of a re-labelled issue goes through safe-worktree-remove" has "$(cat "$FAKE/swr.calls")" 'o__app__1'
-check "stale worktree: fresh one is used" wait_for nclaude_is eng 1
-
-new_env
-trusted_issue o/app 1 ready
-mkdir -p "$TEAM_STATE_DIR/worktrees/o__app__1"
-: >"$FAKE/swr_refuse"
+check "a leftover directory that is not a worktree: safe-worktree-remove is not called" test ! -e "$FAKE/swr.calls"
+check "a leftover directory: the run fails" eq "$(rec o__app__1 .status)" failed
+check "a leftover directory: the reason names the pointer" has "$(rec o__app__1 .reason)" pointer
+check "a leftover directory: the reason says to delete it by hand" has "$(rec o__app__1 .reason)" 'delete the directory by hand'
+check "a leftover directory: no engineer" eq "$(nclaude eng)" 0
+check "a leftover directory: needs-human" has "$(labels_of o/app 1)" needs-human
+check "a leftover directory: the directory is left alone" test -f "$TEAM_STATE_DIR/worktrees/o__app__1/stale.txt"
+rm -rf "$TEAM_STATE_DIR/worktrees/o__app__1"
+set_labels o/app 1 ready
+add_events o/app 1 alice
 tick
-check "stale worktree that cannot be removed fails the run" eq "$(rec o__app__1 .status)" failed
-check "stale worktree refusal: no engineer" eq "$(nclaude eng)" 0
-check "stale worktree refusal: needs-human" has "$(labels_of o/app 1)" needs-human
+check "a leftover directory: once deleted, a fresh worktree is used" wait_for nclaude_is eng 1
 
 new_env
 trusted_issue o/missing 1 ready
@@ -433,6 +434,22 @@ check "gc keeps the record of a worktree with unpushed commits" test -f "$TEAM_S
 check "gc reports the worktree it kept" has "$ERR" "o__app__1: safe-worktree-remove refused"
 check "gc says why" has "$ERR" "commits that are not pushed"
 check "gc exits 1 so the timer unit shows the failure" eq "$RC" 1
+
+new_env
+trusted_issue o/app 1 ready
+tick
+wait_run o__app__1
+tick
+set_issue_state o/app 1 CLOSED
+wt="$TEAM_STATE_DIR/worktrees/o__app__1"
+cp -R "$TEAM_STATE_DIR/repos/o/app" "$T/other"
+rm -f "$wt/.git"
+ln -s "$T/other/.git" "$wt/.git"
+tick --gc
+check "gc leaves a worktree whose pointer is a link" test -d "$wt"
+check "gc does not call safe-worktree-remove for it" test ! -e "$FAKE/swr.calls"
+check "gc keeps its record" test -f "$TEAM_STATE_DIR/runs/o__app__1.json"
+check "gc reports the pointer" has "$ERR" "pointer"
 
 new_env
 export FAKE_CLAUDE_MODE=sleep

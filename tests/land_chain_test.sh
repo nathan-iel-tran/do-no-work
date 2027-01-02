@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$REPO/tests/stub_lib.sh"
 fail=0
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -19,8 +20,7 @@ F=$(printf 'f%.0s' $(seq 1 40))
 X=$(printf '1%.0s' $(seq 1 40))
 AGENT=agent-0001
 
-cat > "$tmp/bin/gh" <<'GH'
-#!/bin/bash
+stub_install "$tmp/bin" gh <<'GH'
 echo "gh $*" >> "$FAKE_DIR/calls"
 case "$1 $2" in
   "pr view") case "$*" in *" -q "*) jq -r .headRefOid "$FAKE_DIR/view.json" ;; *) cat "$FAKE_DIR/view.json" ;; esac; exit 0 ;;
@@ -40,7 +40,6 @@ case "$*" in
   *) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
 esac
 GH
-chmod +x "$tmp/bin/gh"
 
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1: $2"; fail=1; }
