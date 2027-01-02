@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$REPO/tests/stub_lib.sh"
 LAND="${LAND_SH_UNDER_TEST:-$REPO/claude/skills/land/land.sh}"
 fail=0
 tmp="$(mktemp -d)"
@@ -16,15 +17,12 @@ if ! python3 -E -c 'import yaml' 2>/dev/null; then
   exit 1
 fi
 
-cat > "$tmp/bin/date" <<'DATE'
-#!/bin/bash
+stub_install "$tmp/bin" date <<'DATE'
 [ "$*" = "+%s" ] || exec /bin/date "$@"
 echo 1798329600
 DATE
-chmod +x "$tmp/bin/date"
 
-cat > "$tmp/bin/gh" <<'GH'
-#!/bin/bash
+stub_install "$tmp/bin" gh <<'GH'
 case "$1 $2" in
   "pr view") cat "$FAKE_DIR/view.json"; exit 0 ;;
   "api user") echo owner; exit 0 ;;
@@ -58,7 +56,6 @@ case "$*" in
   *) exit 1 ;;
 esac
 GH
-chmod +x "$tmp/bin/gh"
 
 ok() { echo "ok   $1"; }
 bad() { echo "FAIL $1: $2"; fail=1; }
