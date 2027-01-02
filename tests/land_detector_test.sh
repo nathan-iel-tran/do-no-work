@@ -119,6 +119,7 @@ veto "a step env key SKIP_TESTS changed" $'on: push\njobs:\n  a:\n    steps:\n  
 veto "a step env change on a gate action" $'on: push\njobs:\n  a:\n    steps:\n      - uses: acme/review-gate@v1\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: acme/review-gate@v1\n        env:\n          A: 1\n'
 veto "a step env change on a merge action" $'on: push\njobs:\n  a:\n    steps:\n      - uses: acme/automerge@v1\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: acme/automerge@v1\n        env:\n          A: 1\n'
 veto "a step env change on a local action" $'on: push\njobs:\n  a:\n    steps:\n      - uses: ./.github/actions/x\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: ./.github/actions/x\n        env:\n          A: 1\n'
+auto "an env removed from a step that stays" "$DK"$'        env:\n          A: 1\n      - run: x\n' "$DK"$'      - run: x\n'
 veto "a step env that is an expression, not a mapping" "$DK" "$DK"$'        env: ${{ fromJSON(needs.a.outputs.e) }}\n'
 veto "a step env change on a nested local action" $'on: push\njobs:\n  a:\n    steps:\n      - uses: org/repo/./x@v1\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: org/repo/./x@v1\n        env:\n          A: 1\n'
 hold "a step env gaining a GITHUB_TOKEN key" "$DK" "$DK"$'        env:\n          GITHUB_TOKEN: x\n'
@@ -126,7 +127,7 @@ veto "a step env key ACTIONS_ALLOW_UNSECURE_COMMANDS" "$DK" "$DK"$'        env:\
 for u in anthropics/claude-code-action@v1 gitleaks/gitleaks-action@v2 acme/sandbox-run@v1 acme/egress-allowlist@v1 acme/claude-runner@v1; do
   veto "a step env change on $u" $'on: push\njobs:\n  a:\n    steps:\n      - uses: '"$u"$'\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: '"$u"$'\n        env:\n          A: 1\n'
 done
-veto "a step with an env removed" "$DK"$'        env:\n          A: 1\n      - run: x\n' "$DK"$'      - run: x\n'
+veto "a step with an env removed from the front" "$DK"$'        env:\n          A: 1\n      - run: x\n' $'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: x\n'
 veto "a step with an env removed from the end" $'on: push\njobs:\n  a:\n    steps:\n      - run: x\n      - run: y\n        env:\n          A: 1\n' $'on: push\njobs:\n  a:\n    steps:\n      - run: x\n'
 hold "a step env key GH_TOKEN" "$DK" "$DK"$'        env:\n          GH_TOKEN: x\n'
 hold "a step env with a secret" "$DK" "$DK"$'        env:\n          TOKEN: ${{ secrets.X }}\n'
