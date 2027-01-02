@@ -122,7 +122,7 @@ needs an independent reviewer PASS on this exact head.
   Give it the prior grades as read-only inputs, not Re-review inputs: the Notes of every earlier verdict and the PR's declared Open list (rows or `none`), in the same `Prior findings` field beside the findings.
   Every later review of the PR gets all earlier verdicts' findings and Notes and the PR's declared Open list; a finding keeps its grade while the code under it is unchanged, so the reviewer may not raise a low item again or move any item to a higher grade unless the code under it changed since that grade, and the Open list never excuses untested new or changed code (the card's `Sticky grades`).
   Only that verdict is the merge verdict.
-- Save its report verbatim to `~/.claude/verdicts/<repo-name>-<pr>-<sha7>.md` (sha7 is the first 7 characters of the reviewed head); `land.sh check` counts the BLOCK files there. You never write or edit a verdict beyond saving it as received.
+- Run `review-save <owner/repo> <pr>` after `gh pr create` and after each later review: it copies each reviewer report from the reviewer's own transcript, unchanged, to `~/.claude/verdicts/<repo-name>-<pr>-<sha7>-<agent-id>.md`; `land.sh check` counts the BLOCK files there (a report saved under two names counts once; `<repo-name>-<pr>-<sha7>.md` and `-delta.md` names still count). You never write or edit a verdict by hand, and `review-pass` refuses a file that is not a report a reviewer delivered.
 - A file the user or a hand-back already gave you counts only if its `Reviewed head:` line is the
   current head and its `Review scope:` line is `full`; `land.sh` checks the head and the scope.
 - BLOCK: stop and report the findings. Do not fix and land in the same run unless the user asked.

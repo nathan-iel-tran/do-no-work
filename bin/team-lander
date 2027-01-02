@@ -179,7 +179,7 @@ status_ok() {
     [.[][] | select(.context == "independent-review")] | sort_by(.id) | last
     | . != null and .state == "success" and .creator.type == "User"
       and ((.creator.login // "" | ascii_downcase) as $l | any($creators[]; . == $l))
-      and ((.description // "") | test("^independent reviewer PASS on " + $s12 + " by [A-Za-z0-9_-]{6,64}$"))' <<<"$GH_OUT" >/dev/null 2>&1 || rc=$?
+      and ((.description // "") | test("^independent reviewer PASS on " + $s12 + " by [A-Za-z0-9_-]{6,64}( report [0-9a-f]{16})?$"))' <<<"$GH_OUT" >/dev/null 2>&1 || rc=$?
   [ "$rc" -lt 2 ] || { err "$repo#$n: cannot parse the commit statuses"; return 2; }
   return "$rc"
 }

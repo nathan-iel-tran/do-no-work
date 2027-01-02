@@ -36,6 +36,7 @@ With no Agent tool, or a refused spawn, spawn nothing and edit nothing: put each
 Remove any read-only worktree you made with `safe-worktree-remove <path>` first, and name any you could not remove. Then your whole report, as three tables:
 - Findings: finding, evidence, saving, PR or `next`.
 - PRs: link, before -> after, CI, review verdict and head.
+- Reviewer reports are saved by `review-save <owner/repo> <PR>` from the transcript, never retyped; the implementers you hand fixes to run it.
 - Owner decisions, ranked by saving.
 
 ## Never

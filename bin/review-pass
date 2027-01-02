@@ -8,11 +8,13 @@
 # $HOME/.claude/skills/land/land.sh) judges it and review-pass posts nothing when it refuses.
 #
 # Posts the verdict file as a PR comment and a success commit status `independent-review` on <sha>.
+# Every verdict file must be a report a reviewer transcript delivered, the last one from the reviewer named by the id
+# (`review-save --verify`), else nothing is posted. The status description ends ` report <first 16 hex of sha256 of the report>`.
 # Refuses unless the file's last VERDICT line is PASS, its last `Review scope:` line is exactly
 # `Review scope: full` (a delta re-review never clears a merge), its last `Reviewed head: <sha>` line
 # names <sha>, and <sha> is the PR's current head. The reviewer agent id and the head go into the comment and the
-# status description. The id is an unverified label and the head line is editable text: this stops an
-# unedited verdict file being reused on a later head, and it does not prove a reviewer ran.
+# status description. The transcript check stops a retyped or edited report and a file reused
+# on a later head; an agent that edits its own transcript still passes it.
 # Never posts a failure: a missing status means unreviewed. Exit 1 refused, 2 usage or gh error.
 set -uo pipefail
 
@@ -78,6 +80,19 @@ require_head() {
   [ "$head" = "$SHA" ] || die "$SHA is not the head of $REPO#$PR (head is ${head:-unknown}): nothing posted" 1
 }
 
+require_transcript() {
+  local saver out rc=0
+  saver=$(dirname "$0")/review-save
+  [ -x "$saver" ] || die "review-save not found next to review-pass at $saver: install it (dnw-apply); nothing posted"
+  out=$("$saver" --verify "$AGENT" "${FILES[@]}" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || die "$out: nothing posted" 1
+}
+
+report_hash() {
+  local f=${FILES[${#FILES[@]} - 1]}
+  if command -v sha256sum >/dev/null; then printf '%s' "$(cat "$f")" | sha256sum; else printf '%s' "$(cat "$f")" | shasum -a 256; fi | cut -c1-16
+}
+
 cat_links() {
   local f n=0
   for f in "${FILES[@]}"; do
@@ -88,13 +103,13 @@ cat_links() {
 }
 
 post_comment() {
-  { printf 'Independent review PASS on %s by reviewer %s\n\n' "${SHA:0:12}" "$AGENT"; cat_links; } |
+  { printf 'Independent review PASS on %s by reviewer %s report %s\n\n' "${SHA:0:12}" "$AGENT" "$REPORT"; cat_links; } |
     gh pr comment "$PR" -R "$REPO" --body-file - >/dev/null || die "could not comment on $REPO#$PR"
 }
 
 post_status() {
   gh api "repos/$REPO/statuses/$SHA" -f state=success -f context=independent-review \
-    -f description="independent reviewer PASS on ${SHA:0:12} by $AGENT" >/dev/null || die "could not post the status on $SHA"
+    -f description="independent reviewer PASS on ${SHA:0:12} by $AGENT report $REPORT" >/dev/null || die "could not post the status on $SHA"
 }
 
 main() {
@@ -107,6 +122,9 @@ main() {
     require_reviewed_head
   fi
   require_head
+  require_transcript
+  REPORT=$(report_hash)
+  [[ "$REPORT" =~ ^[0-9a-f]{16}$ ]] || die "cannot hash the report"
   post_comment
   post_status
   echo "independent-review success on $REPO@${SHA:0:12} (#$PR) by reviewer $AGENT"

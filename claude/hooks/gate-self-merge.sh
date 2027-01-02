@@ -99,7 +99,7 @@ head_bound_review_ok() {
   [ -n "$me" ] || me=$(me_login) || return 1
   [ -n "$me" ] || return 1
   status=$(gh api "repos/$repo/commits/$head/statuses?per_page=100" 2>/dev/null) || return 1
-  printf '%s' "$status" | jq -e --arg me "$me" --arg desc "^independent reviewer PASS on ${head:0:12} by [A-Za-z0-9_-]{6,64}\$" '[.[] | select(.context=="independent-review")] | sort_by(.id) | last | (.state=="success" and .creator.login==$me and .creator.type=="User" and ((.description // "") | test($desc)))' >/dev/null 2>&1
+  printf '%s' "$status" | jq -e --arg me "$me" --arg desc "^independent reviewer PASS on ${head:0:12} by [A-Za-z0-9_-]{6,64}( report [0-9a-f]{16})?\$" '[.[] | select(.context=="independent-review")] | sort_by(.id) | last | (.state=="success" and .creator.login==$me and .creator.type=="User" and ((.description // "") | test($desc)))' >/dev/null 2>&1
 }
 [ -n "$rev" ] || decision ask "PR #$num lacks REVIEWED label" not-reviewed
 [ "${total:-0}" -gt 0 ] || decision ask "PR #$num has no CI checks" no-checks

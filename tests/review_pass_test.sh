@@ -1,5 +1,6 @@
 #!/bin/bash
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/stub_lib.sh"
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/transcript_lib.sh"
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0
@@ -24,7 +25,10 @@ AGENT=a1b2c3d4e5f6a7b8c
 export HEAD_SHA=$HEAD
 RP="$REPO/bin/review-pass"
 
-run() { : > "$GH_LOG"; rm -f "$TMP/comment"; rc=0; "$RP" "$@" > "$TMP/out" 2> "$TMP/err" || rc=$?; }
+export REVIEW_SAVE_PROJECTS="$TMP/projects"
+run_raw() { : > "$GH_LOG"; rm -f "$TMP/comment"; rc=0; "$RP" "$@" > "$TMP/out" 2> "$TMP/err" || rc=$?; }
+run() { rm -rf "$TMP/projects"; tr_deliver_args "$TMP/projects" "$@"; run_raw "$@"; }
+hash16() { printf '%s' "$(cat "$1")" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16; }
 verdict() { printf '%b' "$1" > "$TMP/v.md"; }
 nothing_posted() { ! grep -qE 'api|comment' "$GH_LOG"; }
 SL="Review scope: full"
@@ -38,7 +42,23 @@ check "posts a success status on the sha" "grep -q \"api repos/o/r/statuses/$HEA
 check "posts the verdict as a PR comment" "grep -q 'VERDICT: PASS' '$TMP/comment' && grep -q 'Looked fine' '$TMP/comment'"
 check "only success is ever posted" "! grep -qE 'state=(failure|error|pending)' '$GH_LOG'"
 check "status description names the head and the reviewer id" "grep -q \"description=independent reviewer PASS on ${HEAD:0:12} by $AGENT\" '$GH_LOG'"
-check "comment starts with the head and the reviewer id" "[ \"\$(head -n 1 '$TMP/comment')\" = 'Independent review PASS on ${HEAD:0:12} by reviewer $AGENT' ]"
+H16=$(hash16 "$TMP/v.md")
+check "status description ends with the report hash" "grep -q \"description=independent reviewer PASS on ${HEAD:0:12} by $AGENT report $H16\$\" '$GH_LOG'"
+check "comment starts with the head, the reviewer id and the report hash" "[ \"\$(head -n 1 '$TMP/comment')\" = 'Independent review PASS on ${HEAD:0:12} by reviewer $AGENT report $H16' ]"
+
+echo "-- the report is the one the reviewer delivered"
+run o/r 5 $HEAD "$TMP/v.md" $AGENT
+printf 'x' >> "$TMP/v.md"
+run_raw o/r 5 $HEAD "$TMP/v.md" $AGENT
+check "one changed byte is refused, nothing posted" "[ $rc -eq 1 ] && nothing_posted && grep -q 'not a report delivered' '$TMP/err'"
+verdict "Looked fine.\n$HL\nVERDICT: PASS\n"
+run o/r 5 $HEAD "$TMP/v.md" $AGENT
+rm -rf "$TMP/projects"
+run_raw o/r 5 $HEAD "$TMP/v.md" $AGENT
+check "a missing transcript is refused, nothing posted" "[ $rc -eq 1 ] && nothing_posted"
+run o/r 5 $HEAD "$TMP/v.md" $AGENT
+run_raw o/r 5 $HEAD "$TMP/v.md" other-agent-0001
+check "a report delivered by another reviewer id is refused" "[ $rc -eq 1 ] && nothing_posted"
 
 echo "-- BLOCK"
 verdict "Bug on line 3.\n$HL\nVERDICT: BLOCK\n"

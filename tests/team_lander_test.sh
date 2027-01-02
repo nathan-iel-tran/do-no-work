@@ -231,10 +231,17 @@ check "valid status: exit 0" "[ $RC -eq 0 ]"
 check "valid status: label and merge, two writes" "[ \"\$(nwrites)\" = 2 ]"
 check "valid status: label first" "[ \"\$(writes | sed -n 1p)\" = 'WRITE pr edit 7 -R o/app --add-label REVIEWED' ]"
 check "valid status: merge second, pinned, a separate call" "[ \"\$(writes | sed -n 2p)\" = 'WRITE pr merge 7 -R o/app --squash --match-head-commit $SHA' ]"
+reset
+pr_view o__app '[]'
+echo '[]' >"$D/events-o__app.json"
+status_json success the-owner User "independent reviewer PASS on $SHA12 by a1b2c3d4e5f6 report 0123456789abcdef" >"$D/statuses-o__app.json"
+run
+check "status with a report hash: exit 0 and two writes" "[ $RC -eq 0 ] && [ \"\$(nwrites)\" = 2 ]"
 for case_ in "unlisted creator|success|someone-else|User|independent reviewer PASS on $SHA12 by a1b2c3d4e5f6" \
   "a bot creator|success|the-owner|Bot|independent reviewer PASS on $SHA12 by a1b2c3d4e5f6" \
   "another head|success|the-owner|User|independent reviewer PASS on ${OLD:0:12} by a1b2c3d4e5f6" \
   "not success|pending|the-owner|User|independent reviewer PASS on $SHA12 by a1b2c3d4e5f6" \
+  "broken report hash|success|the-owner|User|independent reviewer PASS on $SHA12 by a1b2c3d4e5f6 report 0123abc" \
   "free text description|success|the-owner|User|looks good to me"; do
   IFS='|' read -r name state login type desc <<<"$case_"
   reset

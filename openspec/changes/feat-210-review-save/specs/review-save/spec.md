@@ -58,16 +58,23 @@ A verdict file SHALL be named `<repo-name>-<pr>-<sha7>.md`, `<repo-name>-<pr>-<s
 - **THEN** it counts once
 
 ### Requirement: Review pass checks the transcript
-`review-pass` SHALL refuse a verdict file whose report differs from the reviewer's delivered report in the transcript named by the reviewer agent id, and SHALL refuse when that transcript is missing. It SHALL replace the status description of `Review pass binds the reviewer and the head` (change fix-63-merge-guards) with `independent reviewer PASS on <first 12 characters of sha> by <reviewer id> report <first 16 hex characters of the sha256 of the report>`. `gate-self-merge.sh` and `team-lander` SHALL accept that description, replacing the text matched by `REVIEWED must come from CI or be backed by a review of the head` (change fix-63-merge-guards) and `Head-bound evidence only` (change feat-190-lander), and SHALL refuse a description whose hash is not 16 hex characters.
+`review-pass` SHALL run `review-save --verify <reviewer agent id> <verdict files>` and post nothing, exiting 1, unless every verdict file is a report that a reviewer transcript delivered (trailing newlines aside) and the last one was delivered by the reviewer named by the id; a missing transcript is a refusal. It SHALL post the status description `independent reviewer PASS on <first 12 characters of sha> by <reviewer id> report <first 16 hex characters of the sha256 of the last verdict file's text, trailing newlines removed>` and the same `report` hash on the first line of the PR comment. This replaces the status description of `Review pass binds the reviewer and the head` (change fix-63-merge-guards), narrows `Head-bound independent review status` (change feat-59-sha-bound-review), whose status carries only a short description, and narrows `Review chain in review-pass` (change feat-196-review-chain), which now also requires each link to be a delivered report. `gate-self-merge.sh` and `team-lander` SHALL accept the description with or without the ` report <16 hex>` ending (a status posted before this change keeps working) and SHALL refuse one whose ending is not exactly 16 lowercase hex characters. This replaces the description text matched by `REVIEWED must come from CI or be backed by a review of the head` (change fix-63-merge-guards) and `Head-bound evidence only` (change feat-190-lander).
 
 #### Scenario: Altered byte
 - **WHEN** the verdict file differs from the transcript report by one byte
 - **THEN** `review-pass` posts nothing and exits 1
 
-#### Scenario: Missing transcript
-- **WHEN** no transcript holds the reviewer id
+#### Scenario: Missing transcript or another reviewer
+- **WHEN** no transcript holds the reviewer id, or the id names a reviewer that did not deliver the last file
 - **THEN** `review-pass` posts nothing and exits 1
 
 #### Scenario: Gates read the new description
-- **WHEN** the status description ends ` report <16 hex>`
-- **THEN** both gates accept it, and refuse one with a broken hash
+- **WHEN** the status description ends ` report <16 hex>`, or has no such ending
+- **THEN** both gates accept it, and refuse one whose hash is shorter, longer or not hex
+
+### Requirement: Builders save reviews with review-save
+The land skill, the `post-pr-create` hook text and the implementer and investigator cards SHALL tell the builder to run `review-save <owner/repo> <pr>` after `gh pr create` and after each later review, and never to retype a report into `~/.claude/verdicts`. This replaces the instruction to save a report by hand to `<repo-name>-<pr>-<sha7>.md` in the land skill and the `post-pr-create` text of `Review path hint after PR creation` (changes docs-12-fleet-merge-grant, fix-63-merge-guards, fix-145-ci-wait-cap). `land.sh check --verdict` keeps its rules of `Head-bound reviewer verdict` (changes feat-69-land-skill, feat-183-land-tiers) and `Review chain verdict` (change feat-196-review-chain): the file it is given need not be in the verdicts directory.
+
+#### Scenario: Card text
+- **WHEN** the land skill, the hook text and the builder cards are read
+- **THEN** each names `review-save` and none says to write a verdict file by hand

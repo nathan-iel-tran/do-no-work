@@ -261,6 +261,8 @@ ctx_has "no ci: label is its own call" "$out" 'gh pr edit 42 --add-label REVIEWE
 ctx_has "no ci: merge pins the head" "$out" 'gh pr merge 42 --squash --match-head-commit <head>'
 ctx_has "no ci: never red, pending or blocked" "$out" 'Never merge red, pending or BLOCKed'
 ctx_has "no ci: agents never label or merge" "$out" 'Implementation agents never label or merge'
+ctx_has "no ci: saves the report with review-save, not by hand" "$out" 'run review-save <owner/repo> 42'
+ctx_lacks "no ci: no save by hand" "$out" 'save the verdict to a file'
 ctx_has "no ci: posts the review status first, with the reviewer id" "$out" 'review-pass <owner/repo> 42 <head> <verdict-file> <reviewer-agent-id>'
 ctx_lacks "no ci: review-pass is for every repo, not only do-no-work" "$out" 'in do-no-work'
 ctx_has "no ci: the verdict file names the reviewed head" "$out" 'Reviewed head: <head>'
@@ -601,6 +603,10 @@ ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review success owner Use
 ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review success owner User "independent reviewer PASS on ${HEADSHA:0:12} by abc"; ir_case status-reviewer-id-too-short ask
 ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review success owner User "independent reviewer PASS on ${HEADSHA:0:12} by $REVIEWER and more"; ir_case status-description-trailing-text ask
 ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review success owner User "independent reviewer PASS on ${HEADSHA:0:12} by $REVIEWER"; ir_case status-description-in-form allow
+ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review success owner User "independent reviewer PASS on ${HEADSHA:0:12} by $REVIEWER report 0123456789abcdef"; ir_case status-with-report-hash allow
+ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review success owner User "independent reviewer PASS on ${HEADSHA:0:12} by $REVIEWER report 0123456789abcde"; ir_case status-report-hash-too-short ask
+ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review success owner User "independent reviewer PASS on ${HEADSHA:0:12} by $REVIEWER report 0123456789abcdeg"; ir_case status-report-hash-not-hex ask
+ir_reset; ir_nostatus; ir_status "$HEADSHA" independent-review success owner User "independent reviewer PASS on ${HEADSHA:0:12} by $REVIEWER report 0123456789abcdef0"; ir_case status-report-hash-too-long ask
 echo "-- gate-self-merge: cancelled checks superseded by a later green run"
 sck() {
   local url="https://github.com/$IRREPO/actions/runs/$3/job/9"

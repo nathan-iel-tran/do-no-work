@@ -3,6 +3,7 @@
 #
 # Usage: review-save <owner/repo> <pr>
 #        review-save --check-report [--no-head]   (report on stdin; the hand-back format check)
+#        review-save --verify <reviewer-agent-id> <verdict-file>...   (exit 0 when each file is a delivered report)
 #
 # Reads reviewer transcripts under $REVIEW_SAVE_PROJECTS (default $HOME/.claude/projects): subagent
 # transcripts whose .meta.json says agentType reviewer, and headless sessions whose first record is
@@ -128,6 +129,10 @@ scan_transcript() {
   models=$(jq -r '.models[]' <<<"$data")
   [ -z "$metamodel" ] || models=$(printf '%s\n%s' "$models" "$metamodel")
   count=$(jq -r '.reports | length' <<<"$data")
+  if [ -n "${COLLECT:-}" ]; then
+    for ((i = 0; i < count; i++)); do jq -j ".reports[$i]" <<<"$data" >"$COLLECT/$agent.$i"; done
+    return 0
+  fi
   seen=" "
   for ((i = count - 1; i >= 0; i--)); do
     tmp="$TMPD/report.$i"
@@ -139,30 +144,8 @@ scan_transcript() {
   done
 }
 
-main() {
-  local meta agent type mm jsonl f first
-  if [ "${1:-}" = "--check-report" ]; then
-    local given=yes
-    [ "${2:-}" != "--no-head" ] || given=no
-    check_report "$given"
-    exit $?
-  fi
-  [ $# -eq 2 ] || die "usage: review-save <owner/repo> <pr>"
-  REPO=$1 PR=$2
-  [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "bad repo: $REPO"
-  [[ "$PR" =~ ^[0-9]+$ ]] || die "bad PR number: $PR"
-  NAME=${REPO#*/}
-  PROJECTS=${REVIEW_SAVE_PROJECTS:-$HOME/.claude/projects}
-  VERDICTS=${REVIEW_SAVE_VERDICTS:-$HOME/.claude/verdicts}
-  command -v jq >/dev/null || die "jq is required"
-  TMPD=$(mktemp -d) || die "cannot make a temporary directory"
-  trap 'rm -rf "$TMPD"' EXIT
-  COMMITS="$TMPD/commits"
-  gh api --paginate "repos/$REPO/pulls/$PR/commits" --jq '.[].sha' >"$COMMITS" || die "cannot read the commits of $REPO#$PR"
-  grep -qE '[0-9a-f]{40}' "$COMMITS" || die "$REPO#$PR has no commits" 1
-  mkdir -p "$VERDICTS" || die "cannot create $VERDICTS"
-  FOUND=0 FAILED=0
-
+walk_transcripts() {
+  local meta agent type mm f first
   while IFS= read -r meta; do
     type=$(jq -r '.agentType // empty' "$meta" 2>/dev/null) || { echo "review-save: unreadable transcript metadata: $meta" >&2; FAILED=1; continue; }
     [ "$type" = reviewer ] || continue
@@ -181,9 +164,75 @@ main() {
     [[ "$agent" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "review-save: bad session id in $f" >&2; FAILED=1; continue; }
     scan_transcript "$f" "$agent" "" "$EXTRACT_HEADLESS"
   done < <(find "$PROJECTS" -maxdepth 2 -type f -name '*.jsonl' 2>/dev/null | sort)
+}
 
+prepare() {
+  PROJECTS=${REVIEW_SAVE_PROJECTS:-$HOME/.claude/projects}
+  VERDICTS=${REVIEW_SAVE_VERDICTS:-$HOME/.claude/verdicts}
+  command -v jq >/dev/null || die "jq is required"
+  TMPD=$(mktemp -d) || die "cannot make a temporary directory"
+  trap 'rm -rf "$TMPD"' EXIT
+  FOUND=0 FAILED=0
+}
+
+verify() {
+  local agent=$1 f n=0 c hit last
+  shift
+  [[ "$agent" =~ ^[A-Za-z0-9_-]{6,64}$ ]] || die "bad reviewer agent id: $agent"
+  [ "$#" -ge 1 ] || die "usage: review-save --verify <reviewer-agent-id> <verdict-file>..."
+  prepare
+  COLLECT="$TMPD/all"
+  mkdir -p "$COLLECT"
+  walk_transcripts
+  [ "$FAILED" = 0 ] || exit 1
+  for f in "$@"; do
+    n=$((n + 1))
+    [ -r "$f" ] || die "cannot read verdict file $f" 1
+    hit=0
+    last=0
+    for c in "$COLLECT"/*; do
+      [ -e "$c" ] || continue
+      same_text "$f" "$c" || continue
+      hit=1
+      case "${c##*/}" in "$agent".*) last=1 ;; esac
+    done
+    [ "$hit" = 1 ] || die "$f is not a report delivered by any reviewer transcript under $PROJECTS" 1
+    [ "$n" -lt "$#" ] || [ "$last" = 1 ] || die "$f is not a report delivered by reviewer $agent (no such transcript, or a different report)" 1
+  done
+}
+
+save() {
+  REPO=$1 PR=$2
+  [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "bad repo: $REPO"
+  [[ "$PR" =~ ^[0-9]+$ ]] || die "bad PR number: $PR"
+  NAME=${REPO#*/}
+  prepare
+  COMMITS="$TMPD/commits"
+  gh api --paginate "repos/$REPO/pulls/$PR/commits" --jq '.[].sha' >"$COMMITS" || die "cannot read the commits of $REPO#$PR"
+  grep -qE '[0-9a-f]{40}' "$COMMITS" || die "$REPO#$PR has no commits" 1
+  mkdir -p "$VERDICTS" || die "cannot create $VERDICTS"
+  walk_transcripts
   [ "$FAILED" = 0 ] || exit 1
   [ "$FOUND" -gt 0 ] || die "no reviewer report of $REPO#$PR found under $PROJECTS" 1
+}
+
+main() {
+  case "${1:-}" in
+    --check-report)
+      local given=yes
+      [ "${2:-}" != "--no-head" ] || given=no
+      check_report "$given"
+      exit $?
+      ;;
+    --verify)
+      shift
+      verify "$@"
+      ;;
+    *)
+      [ $# -eq 2 ] || die "usage: review-save <owner/repo> <pr>"
+      save "$@"
+      ;;
+  esac
 }
 
 main "$@"

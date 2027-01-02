@@ -49,7 +49,19 @@ code() { [ "$RC" = "$2" ] && ok "$1" || bad "$1" "exit $RC, want $2: $OUT"; }
 last() { [ "$(printf '%s\n' "$OUT" | tail -n 1)" = "$2" ] && ok "$1" || bad "$1" "last line '$(printf '%s\n' "$OUT" | tail -n 1)', want '$2'"; }
 nowrite() { [ ! -s "$FAKE_DIR/writes" ] && ok "$1" || bad "$1" "wrote: $(cat "$FAKE_DIR/writes")"; }
 land() { RC=0; OUT="$(bash "$LAND" "$@" 2>&1)" || RC=$?; }
-rpass() { rm -f "$FAKE_DIR/writes" "$FAKE_DIR/comment"; RC=0; OUT="$("$RP" "$@" 2>&1)" || RC=$?; }
+. "$REPO/tests/transcript_lib.sh"
+export REVIEW_SAVE_PROJECTS="$tmp/projects"
+deliver_chain_links() {
+  local a l
+  for a in "$@"; do
+    [ "$(head -n 1 "$a" 2>/dev/null)" = "Review chain:" ] || continue
+    while IFS= read -r l; do
+      [ -f "$l" ] || l="$tmp/v/$l"
+      tr_deliver "$tmp/projects" "${!#}" "$l"
+    done < <(tail -n +2 "$a")
+  done
+}
+rpass() { rm -rf "$tmp/projects"; tr_deliver_args "$tmp/projects" "$@"; deliver_chain_links "$@"; rm -f "$FAKE_DIR/writes" "$FAKE_DIR/comment"; RC=0; OUT="$("$RP" "$@" 2>&1)" || RC=$?; }
 
 GREEN='[{"__typename":"CheckRun","name":"test","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS"}]'
 setup_pr() {

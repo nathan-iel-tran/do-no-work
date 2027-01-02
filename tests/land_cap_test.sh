@@ -43,7 +43,7 @@ pr() {
   jq '[.files[] | {filename:.path}]' "$FAKE_DIR/view-$n.json" > "$FAKE_DIR/files-$n.json"
 }
 current() { cp "$FAKE_DIR/files-$1.json" "$FAKE_DIR/files.json"; }
-block() { printf 'findings\nReviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$vd/r-$1-$2.md"; }
+block() { printf 'findings %s\nReviewed head: %s\nVERDICT: BLOCK\n' "$2" "$SHA" > "$vd/r-$1-$2.md"; }
 pass_hist() { printf 'Reviewed head: %s\nVERDICT: PASS\n' "$SHA" > "$vd/r-$1-$2.md"; }
 verdict() {
   { for p in "$@"; do echo "Prior: $p"; done; printf 'Review scope: full\nReviewed head: %s\nVERDICT: PASS\n' "$SHA"; } > "$tmp/verdict.md"
@@ -275,6 +275,42 @@ run check o/r 7 --verdict "$tmp/verdict.md"
 code "missing verdict directory" 0
 has "missing directory is stated" "ledger: no verdict directory"
 mkdir -p "$vd"
+
+reset
+pr 7 "[feat-5] thing" feat-5-thing 2026-12-20T00:00:00Z "a b c"
+current 7
+verdict
+printf 'first\nReviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$vd/r-7-aaaaaaa-agent0001.md"
+printf 'second\nReviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$vd/r-7-aaaaaaa-agent0002.md"
+printf 'third\nReviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$vd/r-7-bbbbbbb-delta.md"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "agent-id and delta names count as three BLOCKs" 1
+has "agent-id names are listed" "r-7-aaaaaaa-agent0001.md"
+has "delta name is listed" "r-7-bbbbbbb-delta.md"
+
+reset
+pr 7 "[feat-5] thing" feat-5-thing 2026-12-20T00:00:00Z "a b c"
+current 7
+verdict "f1 fixed" "f2 fixed"
+printf 'same text\nReviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$vd/r-7-aaaaaaa.md"
+printf 'same text\nReviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$vd/r-7-aaaaaaa-agent0001.md"
+printf 'same text\nReviewed head: %s\nVERDICT: BLOCK' "$SHA" > "$vd/r-7-aaaaaaa-agent0002.md"
+printf 'other text\nReviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$vd/r-7-bbbbbbb.md"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "one report saved under three names counts once" 0
+verdict "f1 fixed"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "the two distinct BLOCKs need two Prior lines" 1
+has "two earlier BLOCKs are named" "the change has 2 earlier BLOCK"
+
+reset
+pr 7 "[feat-5] thing" feat-5-thing 2026-12-20T00:00:00Z "a b c"
+current 7
+verdict
+printf 'x\nReviewed head: %s\nVERDICT: BLOCK\n' "$SHA" > "$vd/r-7-aaaaaaa-bad name.md"
+run check o/r 7 --verdict "$tmp/verdict.md"
+code "a name with a space is still refused" 1
+has "refusal lists the three forms" "<repo>-<pr>-<sha7>-<agent-id>.md"
 
 [ "$fail" = 0 ] || exit 1
 echo "land cap: all ok"

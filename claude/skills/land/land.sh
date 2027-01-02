@@ -326,7 +326,7 @@ chain_ledger_reason() {
     [ -f "$f" ] || continue
     [ "$(verdict_line "$f" '^[[:space:]]*VERDICT([: ]|$)')" = "VERDICT: BLOCK" ] || continue
     h=$(verdict_head "$f")
-    [[ "$h" =~ ^[0-9a-f]{40}$ ]] || { h=${f##*/}; h=${h%.md}; h=${h##*-}; }
+    [[ "$h" =~ ^[0-9a-f]{40}$ ]] || { h=${f##*/}; [[ "$h" =~ ^.*-[0-9]+-([0-9a-f]{7})(-[A-Za-z0-9_-]+)?\.md$ ]] && h=${BASH_REMATCH[1]}; }
     compare_pair "$h" "$1" || { echo "cannot compare the earlier BLOCK ${f##*/} ($h) with chain link 1"; return; }
     case "$CMP_STATUS" in
       ahead | identical) ;;
@@ -415,8 +415,12 @@ same_change() {
   [ "$rc" -eq 0 ]
 }
 
+report_fingerprint() {
+  if command -v sha256sum >/dev/null; then printf '%s' "$(cat "$1")" | sha256sum; else printf '%s' "$(cat "$1")" | shasum -a 256; fi | cut -c1-64
+}
+
 block_ledger() {
-  local dir=$HOME/.claude/verdicts name=${REPO#*/} f base rest n v vf skip seen=" "
+  local dir=$HOME/.claude/verdicts name=${REPO#*/} f base rest n v vf skip h seen=" " hashes=" "
   LEDGER_FILES=""
   LEDGER_COUNT=0
   [ -d "$dir" ] || { echo "ledger: no verdict directory at $dir, no earlier BLOCKs counted"; return 0; }
@@ -430,7 +434,7 @@ block_ledger() {
     [[ "$rest" =~ ^[0-9] ]] || continue
     v=$(grep -E '^[[:space:]]*VERDICT([: ]|$)' "$f" | tail -n 1)
     [ "$v" != "VERDICT: PASS" ] || continue
-    [[ "$rest" =~ ^([0-9]+)-[0-9a-f]{7}\.md$ ]] || { echo "REFUSED: $base is not named <repo>-<pr>-<sha7>.md and is not a PASS, so it cannot be attributed to a change; rename or remove it"; exit 1; }
+    [[ "$rest" =~ ^([0-9]+)-[0-9a-f]{7}(-[A-Za-z0-9_-]+)?\.md$ ]] || { echo "REFUSED: $base is not named <repo>-<pr>-<sha7>.md, <repo>-<pr>-<sha7>-delta.md or <repo>-<pr>-<sha7>-<agent-id>.md and is not a PASS, so it cannot be attributed to a change; rename or remove it"; exit 1; }
     n=${BASH_REMATCH[1]}
     if [ "$n" != "$PR" ]; then
       case "$seen" in
@@ -443,6 +447,9 @@ block_ledger() {
       echo "REFUSED: cannot parse the verdict in $base (last VERDICT line: '${v:-none}'); fix or remove the file"
       exit 1
     fi
+    h=$(report_fingerprint "$f")
+    case "$hashes" in *" $h "*) continue ;; esac
+    hashes="$hashes$h "
     LEDGER_FILES="$LEDGER_FILES${LEDGER_FILES:+, }$base"
     LEDGER_COUNT=$((LEDGER_COUNT + 1))
   done
