@@ -215,6 +215,11 @@ comment_block() {
   say "$repo#$n: BLOCK on $sha, commented"
 }
 
+head_is() {
+  ghq pr view "$2" -R "$1" --json headRefOid || return 2
+  [ "$(jq -r '.headRefOid // ""' <<<"$GH_OUT")" = "$3" ]
+}
+
 record_verdict() {
   local repo="$1" n="$2" sha="$3" file="$4" kind rc=0
   kind="$(verdict_of "$WORK/reply.txt" "$sha")" || {
@@ -226,8 +231,11 @@ record_verdict() {
     comment_block "$repo" "$n" "$sha"
     return
   fi
-  ghq pr view "$n" -R "$repo" --json headRefOid || { err "$repo#$n: cannot read the head: $GH_ERR"; return 1; }
-  [ "$(jq -r '.headRefOid // ""' <<<"$GH_OUT")" = "$sha" ] || { say "$repo#$n: skip: the head moved while the reviewer ran, no review-pass"; return 0; }
+  rc=0
+  head_is "$repo" "$n" "$sha" || rc=$?
+  [ "$rc" -ne 2 ] || { err "$repo#$n: cannot read the head: $GH_ERR"; return 1; }
+  [ "$rc" -eq 0 ] || { say "$repo#$n: skip: the head moved while the reviewer ran, no review-pass"; return 0; }
+  rc=0
   review-pass "$repo" "$n" "$sha" "$file" "$REVIEWER_ID" >"$WORK/rp.out" 2>&1 || rc=$?
   [ "$rc" -eq 0 ] || { err "$repo#$n: review-pass failed (exit $rc): $(tr '\n' ' ' <"$WORK/rp.out" | cut -c1-300)"; return 1; }
   say "$repo#$n: PASS on $sha, review-pass posted"
@@ -278,6 +286,10 @@ review_pr() {
   gh pr diff "$n" -R "$repo" >"$WORK/diff" 2>"$WORK/gh.err" || { err "$repo#$n: cannot read the diff: $(tr '\n' ' ' <"$WORK/gh.err" | cut -c1-300)"; return 1; }
   size="$(wc -c <"$WORK/diff" | tr -d ' ')"
   [ "$size" -le "$MAX_DIFF_BYTES" ] || { say "$repo#$n: skip: the diff is too large ($size bytes) for one review"; return 0; }
+  rc=0
+  head_is "$repo" "$n" "$sha" || rc=$?
+  [ "$rc" -ne 2 ] || { err "$repo#$n: cannot read the head: $GH_ERR"; return 1; }
+  [ "$rc" -eq 0 ] || { say "$repo#$n: skip: the head moved before the review"; return 0; }
   run_reviewer "$repo" "$n" "$sha" "$title" || return 1
   record_verdict "$repo" "$n" "$sha" "$file"
 }

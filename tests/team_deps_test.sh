@@ -49,7 +49,9 @@ case "$1 $2" in
   "pr list") boom list; cat "$D/list-$k.json" 2>/dev/null || echo '[]'; exit 0 ;;
   "pr view")
     boom view
-    if [ -f "$D/head2" ]; then printf '{"headRefOid":"%s"}\n' "$(cat "$D/head2")"; else printf '{"headRefOid":"%s"}\n' "$(cat "$D/head1")"; fi
+    n=$(($(cat "$D/view.reads" 2>/dev/null || echo 0) + 1))
+    echo "$n" >"$D/view.reads"
+    if [ "$n" -ge 2 ] && [ -f "$D/head2" ]; then printf '{"headRefOid":"%s"}\n' "$(cat "$D/head2")"; else printf '{"headRefOid":"%s"}\n' "$(cat "$D/head1")"; fi
     exit 0 ;;
   "pr diff") boom diff; cat "$D/diff-$k"; exit 0 ;;
   "pr comment")
@@ -279,6 +281,12 @@ run
 check "head moved: no review-pass" "[ ! -f '$D/rp.log' ] && has 'head moved'"
 check "head moved: the verdict for the reviewed head stays on disk" "[ -e '$VFILE' ]"
 
+echo "-- the head moves before the review"
+reset
+printf '%s\n' "$OTHER" >"$D/head1"
+run
+check "head moved before the review: no claude, no write" "[ \"\$(claude_calls)\" = 0 ] && [ \"\$(nwrites)\" = 0 ] && has 'moved before the review'"
+
 echo "-- review-pass refusing"
 reset
 touch "$D/rp.fail"
@@ -300,7 +308,7 @@ check "an unusable PR list: exit 1, nothing else" "[ $RC -eq 1 ] && [ \"\$(claud
 reset
 touch "$D/fail.view"
 run
-check "the head unreadable after the review: exit 1, no review-pass" "[ $RC -eq 1 ] && [ ! -f '$D/rp.log' ] && has 'cannot read the head'"
+check "the head unreadable: exit 1, no claude, no review-pass" "[ $RC -eq 1 ] && [ \"\$(claude_calls)\" = 0 ] && [ ! -f '$D/rp.log' ] && has 'cannot read the head'"
 reset
 printf '%s' "$BLOCK_REPLY" >"$D/reply"
 touch "$D/fail.comment"
