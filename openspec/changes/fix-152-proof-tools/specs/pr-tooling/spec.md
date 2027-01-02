@@ -12,7 +12,7 @@ This requirement SHALL replace the replace-from-heading-through-`</details>` and
 - **THEN** the block is inserted under the heading and the existing text is kept
 
 ### Requirement: Counting test results
-This requirement SHALL replace the count extraction rules of the requirement `Machine-made PR Proof` (change `feat-70-pr-proof`) where they differ. `pr-proof` SHALL take the ok count from the first of these forms found: the `tests/run-all.sh` table, a pytest or jest summary, `node --test` totals, `N passed, M failed` lines with or without a `Results:` prefix (summed), `ok` and `PASS:` lines. It SHALL take the failure count as the largest any form gives, in every case: `FAIL` and `FAIL:` lines count one each, a `FAIL: 0` line and a numeric `PASS: N` line are ignored, and no summary of one form hides a failure another form printed. The run-all table has no exception. Output with no recognised result SHALL exit 2 without printing a block, and a non-zero failure count SHALL make it exit 1 when the command exited 0.
+This requirement SHALL replace the count extraction rules of the requirement `Machine-made PR Proof` (change `feat-70-pr-proof`) where they differ. `pr-proof` SHALL take the ok count from the first of these forms found: the `tests/run-all.sh` table, a pytest or jest summary (summed when several), `node --test` totals, `N passed, M failed` lines with or without a `Results:` prefix (summed), `ok`, `PASS:` and TAP `not ok` lines. It SHALL take the failure count as the largest any form gives, in every case: `FAIL`, `FAIL:` and `not ok` lines count one each, a `FAIL: 0` line and a numeric `PASS: N` line are ignored, and no summary of one form hides a failure another form printed. The run-all table has no exception. Output with no recognised result SHALL exit 2 without printing a block, and a non-zero failure count SHALL make it exit 1 when the command exited 0.
 
 #### Scenario: Lines and a summary
 - **WHEN** a suite prints `PASS: a`, `PASS: b` and `2 passed, 0 failed`
@@ -21,6 +21,10 @@ This requirement SHALL replace the count extraction rules of the requirement `Ma
 #### Scenario: A failure the summary missed
 - **WHEN** a suite prints a `FAIL: b` line and `2 passed, 0 failed`, or a node summary with `fail 0`, or a pytest summary, or a passing run-all table
 - **THEN** the failure count is at least 1 and the exit status is 1
+
+#### Scenario: Same form twice
+- **WHEN** a pytest, jest, node, `N passed, M failed` or run-all table summary appears twice and the first reports a failure
+- **THEN** the counts are summed and the failure count is at least 1
 
 #### Scenario: Totals line
 - **WHEN** a suite prints `FAIL: 0`

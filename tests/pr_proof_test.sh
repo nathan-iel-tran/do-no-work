@@ -139,8 +139,10 @@ form_out() {
   case "$1" in
     tablefail) printf "name result seconds\na_test.sh  FAIL   1\n" ;;
     tablepass) printf "name result seconds\nb_test.sh  pass   1\n" ;;
-    pytestfail) printf "1 passed, 1 failed in 0.10s\n" ;;
-    pytestpass) printf "3 passed in 0.10s\n" ;;
+    pytestfail) printf "=== 1 failed, 1 passed in 0.10s ===\n" ;;
+    pytestpass) printf "=== 3 passed in 0.10s ===\n" ;;
+    jestfail) printf "Tests:       1 failed, 1 passed, 2 total\n" ;;
+    jestpass) printf "Tests:       3 passed, 3 total\n" ;;
     nodefail) printf "ℹ pass 1\nℹ fail 1\n" ;;
     nodepass) printf "ℹ pass 3\nℹ fail 0\n" ;;
     resfail) printf "Results: 1 passed, 1 failed\n" ;;
@@ -150,15 +152,19 @@ form_out() {
   esac
 }
 export -f form_out
-for f in table pytest node res line; do
-  for p in table pytest node res line; do
-    [ "$f" = "$p" ] && continue
+FORMS="table pytest jest node res line"
+for f in $FORMS; do
+  check "pair table: form $f has a failing and a passing sample" '[ -n "$(form_out ${f}fail)" ] && [ -n "$(form_out ${f}pass)" ]'
+  for p in $FORMS; do
     run -- bash -c "form_out ${f}fail; form_out ${p}pass"
     check "pair: failing $f then passing $p reports a failure" '[ "$rc" = 1 ] && ! printf "%s\n" "$out" | head -n 1 | grep -q ", 0 FAIL,"'
     run -- bash -c "form_out ${p}pass; form_out ${f}fail"
     check "pair: passing $p then failing $f reports a failure" '[ "$rc" = 1 ] && ! printf "%s\n" "$out" | head -n 1 | grep -q ", 0 FAIL,"'
   done
 done
+
+run -- bash -c 'printf "ok 1 - a\nnot ok 2 - b\n"'
+check "a TAP not ok line is a failure" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "1 ok, 1 FAIL, exit 0, head $SHA" ]'
 
 run -- bash -c 'printf "pass: lowercase\nPASSED\n"'
 check "unrecognised pass wording is not a count" '[ "$rc" = 2 ] && [ -z "$out" ]'

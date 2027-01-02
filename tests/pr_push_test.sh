@@ -205,7 +205,7 @@ run -- bash -c 'printf "ok   one\nok   two\n"'
 check "several details blocks: exit 0" '[ "$rc" = 0 ]'
 check "several details blocks: summary line restamped in place" '[ "$(grep -cxF "2 ok, 0 FAIL, exit 0, head $HEADSHA" "$FAKE_BODY")" = 1 ] && [ "$(sed -n 12p "$FAKE_BODY")" = "2 ok, 0 FAIL, exit 0, head $HEADSHA" ]'
 check "several details blocks: stale head and old output gone" '! grep -q aaaaaaaaaaaa "$FAKE_BODY" && ! grep -q "old output" "$FAKE_BODY"'
-check "several details blocks: table, receipts and foreign details kept" 'for k in HAND-TABLE RECEIPT-BEFORE RECEIPT-AFTER keep-notes keep-live keep-other "| Branch | File:line | Open: why |" "**Risk:** low"; do grep -qF -- "$k" "$FAKE_BODY" || exit 1; done'
+check "several details blocks: table, receipts and foreign details kept" '(for k in HAND-TABLE RECEIPT-BEFORE RECEIPT-AFTER keep-notes keep-live keep-other "| Branch | File:line | Open: why |" "**Risk:** low"; do grep -qF -- "$k" "$FAKE_BODY" || exit 1; done)'
 check "several details blocks: one Full output block" '[ "$(grep -cxF "<summary>Full output</summary>" "$FAKE_BODY")" = 1 ]'
 check "several details blocks: block order is kept" '[ "$(grep -n "RECEIPT-BEFORE\|keep-live\|Full output\|RECEIPT-AFTER\|keep-other" "$FAKE_BODY" | cut -d: -f2- | tr -d "\n")" = "verify: PASS RECEIPT-BEFOREkeep-live<summary>Full output</summary>verify: PASS RECEIPT-AFTERkeep-other" ]'
 cp "$FAKE_BODY" "$TMP/multi.once"
