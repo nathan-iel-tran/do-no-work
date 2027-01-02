@@ -1,6 +1,7 @@
 #!/bin/bash
 # shellcheck disable=SC2034,SC2153 # the suites that source this file read its variables and set REPO
 . "$REPO/tests/exec_cache_lib.sh"
+. "$REPO/tests/stub_lib.sh"
 
 export GIT_ALLOW_PROTOCOL=file:https:ssh GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com GIT_CONFIG_NOSYSTEM=1
 unset XDG_CONFIG_HOME XDG_STATE_HOME TEAM_TODAY TEAM_FENCE TEAM_CFG GH_TOKEN GITHUB_TOKEN
@@ -23,8 +24,7 @@ has() { case "$1" in *"$2"*) return 0 ;; esac; return 1; }
 lacks() { ! has "$1" "$2"; }
 
 fx_gh() {
-  cat >"$FAKEBIN/gh" <<'EOF'
-#!/bin/bash
+  stub_install "$FAKEBIN" gh <<'EOF'
 set -uo pipefail
 G="$FAKE/gh"
 all="$*"
@@ -151,8 +151,7 @@ EOF
 }
 
 fx_claude() {
-  cat >"$FAKEBIN/claude" <<'EOF'
-#!/bin/bash
+  stub_install "$FAKEBIN" claude <<'EOF'
 set -uo pipefail
 C="$FAKE/claude"
 agent="" prev=""
@@ -276,7 +275,7 @@ esac
 exec "$@"
 SBX
   printf '#!/bin/bash\nexit 0\n' >"$FAKEBIN/socat"
-  chmod +x "$FAKEBIN/gh" "$FAKEBIN/claude" "$FAKEBIN/swr" "$FAKEBIN/pre-commit" "$FAKEBIN/bwrap" "$FAKEBIN/uname" "$FAKEBIN/sandbox-exec" "$FAKEBIN/socat"
+  chmod +x "$FAKEBIN/swr" "$FAKEBIN/pre-commit" "$FAKEBIN/bwrap" "$FAKEBIN/uname" "$FAKEBIN/sandbox-exec" "$FAKEBIN/socat"
   BASE='{"owners":["o"],"allow_repos":["o/*"],"label_actors":["alice"],"engine_repo":"o/engine","eng_env":["FAKE*","GIT_*"],"allow_unsandboxed_checks":true}'
   # shellcheck source=tests/fixtures/team-app/setup.sh
   . "$REPO/tests/fixtures/team-app/setup.sh"
