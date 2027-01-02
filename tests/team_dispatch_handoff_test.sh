@@ -435,6 +435,22 @@ check "gc says why" has "$ERR" "commits that are not pushed"
 check "gc exits 1 so the timer unit shows the failure" eq "$RC" 1
 
 new_env
+trusted_issue o/app 1 ready
+tick
+wait_run o__app__1
+tick
+set_issue_state o/app 1 CLOSED
+wt="$TEAM_STATE_DIR/worktrees/o__app__1"
+cp -R "$TEAM_STATE_DIR/repos/o/app" "$T/other"
+rm -f "$wt/.git"
+ln -s "$T/other/.git" "$wt/.git"
+tick --gc
+check "gc leaves a worktree whose pointer is a link" test -d "$wt"
+check "gc does not call safe-worktree-remove for it" test ! -e "$FAKE/swr.calls"
+check "gc keeps its record" test -f "$TEAM_STATE_DIR/runs/o__app__1.json"
+check "gc reports the pointer" has "$ERR" "pointer"
+
+new_env
 export FAKE_CLAUDE_MODE=sleep
 trusted_issue o/app 1 ready
 tick

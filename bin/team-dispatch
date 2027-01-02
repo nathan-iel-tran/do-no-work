@@ -845,6 +845,10 @@ gate_pointer_ok() {
   fi
 }
 
+wt_pointer_verify() {
+  gate_find_gitdir "$1" "$2" && gate_pointer_ok "$1"
+}
+
 gate_ahead() {
   local n
   if ! n="$(gate_git "$1" rev-list --count "$DEFAULT_SHA..HEAD" 2>"$SCRATCH/git.err")"; then
@@ -1909,9 +1913,12 @@ prepare_worktree() {
   prepare_clone "$repo" || return 1
   if [ -e "$wt" ]; then
     git_cfg_check "$clone" || return 1
-    if [ "$RESUME_WT" = 1 ] && worktree_has_work "$wt"; then
-      KEEP_WT=1
-      return 0
+    if [ -e "$wt/.git" ] || [ -L "$wt/.git" ]; then
+      wt_pointer_verify "$wt" "$repo" || return 1
+      if [ "$RESUME_WT" = 1 ] && worktree_has_work "$wt"; then
+        KEEP_WT=1
+        return 0
+      fi
     fi
     if ! msg="$(env "${GIT_HARD_ENV[@]}" "$SWR" "$wt" 2>&1)"; then
       FAIL_REASON="stale worktree cannot be removed: $(clean "$msg" 300)"
@@ -2162,9 +2169,8 @@ read_deny_rules() {
 }
 
 eng_sandbox_json() {
-  local key="$1" wt="$2" common gitdir hide="" p
-  if ! common="$(git "${GIT_HARD[@]}" -C "$wt" rev-parse --path-format=absolute --git-common-dir)" ||
-    ! gitdir="$(git "${GIT_HARD[@]}" -C "$wt" rev-parse --absolute-git-dir)"; then
+  local key="$1" repo="$2" common gitdir="$GATE_GITDIR" hide="" p
+  if ! common="$(git_common_dir "$REPOS/$repo")" || ! common="$(cd "$common" && pwd -P)" || [ -z "$gitdir" ]; then
     FAIL_REASON="cannot find the git directories of the worktree"
     return 1
   fi
@@ -2183,8 +2189,8 @@ eng_sandbox_json() {
 }
 
 write_settings() {
-  local key="$1" wt="$2" sandbox=null reopen
-  if [ "$ENG_SANDBOXED" = true ]; then sandbox="$(eng_sandbox_json "$key" "$wt")" || return 1; fi
+  local key="$1" repo="$2" sandbox=null reopen
+  if [ "$ENG_SANDBOXED" = true ]; then sandbox="$(eng_sandbox_json "$key" "$repo")" || return 1; fi
   reopen="$(eng_reopen_paths)"
   jq -n --argjson deny "$DENY_RULES" --argjson sandbox "$sandbox" --arg reads "$(read_deny_rules)" --arg reopen "$reopen" '
     ($reopen | split(" ") | map(select(length > 0)) | map("Read(" + . + ")", "Read(" + . + "/**)")) as $open
@@ -2392,8 +2398,8 @@ launch_run() {
     conclude "$key" failed "$mode worktree is missing"
     return 1
   fi
-  if ! { load_team_checks "$key" "$repo" "$mode" && { [ "$mode" = new ] || git_cfg_check "$wt" "$repo"; } && { [ "$mode" != new ] || install_git_hooks "$key" "$wt"; } &&
-    write_issue_file "$io" && write_settings "$key" "$wt" && write_answers "$io" "$mode" && spawn_run "$key" "$repo" "$n" "$wt" "$mode"; }; then
+  if ! { load_team_checks "$key" "$repo" "$mode" && wt_pointer_verify "$wt" "$repo" && { [ "$mode" = new ] || git_cfg_check "$wt" "$repo"; } && { [ "$mode" != new ] || install_git_hooks "$key" "$wt"; } &&
+    write_issue_file "$io" && write_settings "$key" "$repo" && write_answers "$io" "$mode" && spawn_run "$key" "$repo" "$n" "$wt" "$mode"; }; then
     conclude "$key" failed "$FAIL_REASON"
     return 1
   fi
@@ -2624,7 +2630,7 @@ gc_one() {
   if alive "$pid"; then return 0; fi
   gc_done "$key" || rc=$?
   [ "$rc" -eq 0 ] || return 0
-  if ! git_cfg_check "$wt"; then
+  if ! wt_pointer_verify "$wt" "$(rec_get "$key" '.repo')" || ! git_cfg_check "$wt"; then
     err "$key: worktree left alone: $FAIL_REASON"
     return 0
   fi

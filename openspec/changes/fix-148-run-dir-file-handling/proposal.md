@@ -7,6 +7,9 @@ The dispatcher places files in a run directory and reads files from it, and a re
 - The run directory and its parents below the state directory must be real directories before the dispatcher places or reads in it.
 - Every dispatcher read and write of a run-directory file, and of the worktree pointer and worktree entry files, goes through these helpers; a test fails when a direct access is added.
 
+- The clone's `info/exclude` file is read and placed through the same helpers.
+- The worktree pointer is checked against the clone's worktree entry before any git command runs in a worktree: on a resume, when deciding to keep or remove an existing worktree, before `safe-worktree-remove`, and in cleanup. A failed check fails the run and leaves the worktree alone. The sandbox's writable git paths come from the clone and the checked entry.
+
 ## Impact
 - Spec: `software-team` gains one requirement.
-- Files: `bin/team-lib.sh`, `bin/team-dispatch`, `tests/team_run_files_test.sh`, `docs/scripts.md`, `changelog.d/fix-148.md`.
+- Files: `bin/team-lib.sh`, `bin/team-dispatch`, `tests/team_run_files_test.sh`, `tests/team_eng_sandbox_test.sh`, `tests/team_dispatch_keep_test.sh`, `tests/team_dispatch_handoff_test.sh`, `docs/scripts.md`, `changelog.d/fix-148.md`.

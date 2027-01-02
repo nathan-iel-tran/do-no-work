@@ -456,7 +456,7 @@ io_lines() {
   grep -nE 'io_dir|\$io\b|\$\{io\}' "$DISPATCH" |
     grep -vE '^[0-9]+:(io_dir\(\)|[[:space:]]*(local .*)?io="\$\(io_dir "\$key"\)"$)' |
     grep -E '\[ !? ?-[a-zA-Z] |\bcat\b|\bjq\b|\bhead\b|\btail\b|\bgrep\b|\bcp\b|\bmv\b|\brm\b|\bln\b|\btouch\b|clip_file|[0-9]?>>?[[:space:]]*"[^"]*(io_dir|\$io|\$dir)' |
-    grep -vE 'run_place|run_read|run_clear|run_dir_ok|rm -rf "\$io"|rm -rf "\$\(io_dir "\$key"\)"|rm -f "\$RUNS|--arg io "|^[0-9]+:Report the outcome in' || true
+    grep -vE 'run_read|run_clear|run_dir_ok|rm -rf "\$io"|rm -rf "\$\(io_dir "\$key"\)"|rm -f "\$RUNS|--arg io "|^[0-9]+:Report the outcome in' || true
 }
 check "team-dispatch: no read or write of a run directory path outside the helpers" eq "$(io_lines)" ""
 check "team-dispatch: result.json is read through the copy only" eq "$(grep -cE 'jq [^|]*"\$\(io_dir "\$key"\)/' "$DISPATCH")" 0
