@@ -108,8 +108,10 @@ if [ -f "$CARD" ]; then
   check "work: live check fixes a failure at its cause and never weakens the skill" section_says "$CARD" Work 'read the log paths it prints, fix the cause.*never weaken the skill'
   check "work: live check installs dependencies first and stays in the foreground under 270 s" section_says "$CARD" Work 'install the dependencies first as an ordinary step.*dnw-verify --feature.*270000.*never in the background'
   check "work: live check sets no --timeout below the runner default" not section_says "$CARD" Work 'dnw-verify --feature[^`]*--timeout'
-  check "work: live check that cannot finish in 270 s is reported under Proof and Open, not looped" section_says "$CARD" Work 'Bash timeout still fires.*exit 143, no receipt.*do not retry in a loop or background it.*## Proof. and .Open. with the log paths'
-  check "work: no skill or no app change is one Proof line and does not block" section_says "$CARD" Work 'no skill.*docs, tests, CI.*one line under .## Proof.*does not block'
+  check "work: live check that cannot finish in 270 s is reported under Proof and Open, not looped" section_says "$CARD" Work 'failure you cannot fix \(no Docker or Chrome, missing local keys, the Bash timeout firing with exit 143 and no receipt, its logs in .\.claude/team/verify/<timestamp>/.\).*reproduces once on a worktree of the base, in code your diff does not touch, is not a pass.*## Proof. and .Open. with the log paths, and never loop or background it'
+  check "work: the receipt goes after the pr-proof closing details, beside the declared-untested list, and survives regeneration" section_says "$CARD" Work 'receipt, or the no-skill line, goes after the .pr-proof. block.s closing .</details>., beside the declared-untested list, and is kept when Proof is regenerated'
+  check "work: pr-push keeps only text after the Proof closing details, which is why the receipt goes there" grep -qF 'Text after the Proof block'"'"'s closing </details> and every other section are kept' "$REPO/bin/pr-push"
+  check "work: a receipt marked uncommitted does not count" section_says "$CARD" Work 'receipt marked .\(uncommitted changes\). does not count'  check "work: no skill or no app change is one Proof line and does not block" section_says "$CARD" Work 'no skill.*docs, tests, CI.*one line under .## Proof.*does not block'
   check "work: the receipt is tied to a commit, so only an app-changing later fix reruns it" section_says "$CARD" Work 'receipt names its commit.*later fix that changes what the app does.*again.*other fixes keep the receipt'
 
   check "review: no push before a reviewer passes the local head" section_says "$CARD" 'Review before the first push' 'No .git push. until an independent reviewer has passed your local head'
@@ -341,6 +343,8 @@ check "branch table: the reviewer card has the class sweep it refers to" grep -q
 
 SPEC="$REPO/openspec/changes/feat-65-implementer-agent/specs/implementer-agent/spec.md"
 spec_says() { tr '\n' ' ' <"$SPEC" | grep -qE "$1"; }
+LIVE_SPEC="$REPO/openspec/changes/feat-205-implementer-live-check/specs/implementer-agent/spec.md"
+check "live-check spec: a failure the implementer cannot fix is reported, not looped, and the receipt survives pr-push" bash -c 'tr "\n" " " <"$1" | grep -qE "cannot fix \(no Docker or Chrome, missing local keys.*reproduces once on a worktree of the base.*never as a pass and never looped.*after the .pr-proof. block.s closing"' _ "$LIVE_SPEC"
 check "spec: needs review is neither the hand-back nor an early one" spec_says 'needs review. is neither the hand-back nor an early one: it is a hand-back before any push'
 check "spec: the PR body ends with a Lessons section" spec_says 'followed by a last .## Lessons. section of one or two bullets on what surprised it, or .- none.'
 check "spec: ci-wait runs under the 10-minute Bash timeout" spec_says 'under the Bash tool.s 10-minute timeout \(600000\)'

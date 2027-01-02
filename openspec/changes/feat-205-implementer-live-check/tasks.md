@@ -5,4 +5,4 @@
 - [x] 2.1 `claude/agents/implementer.md`: Work step 7
 
 ## 3. Docs
-- [x] 3.1 `docs/skills.md` implementer card, `changelog.d/feat-205.md`
+- [x] 3.1 `docs/skills.md` implementer card, `docs/scripts.md`, `docs/operations.md`, `docs/team.md`, `changelog.d/feat-205.md`

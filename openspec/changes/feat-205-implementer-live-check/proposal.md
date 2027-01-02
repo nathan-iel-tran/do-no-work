@@ -8,4 +8,4 @@
 
 ## Impact
 - Specs: `implementer-agent` (requirement added).
-- Code: `claude/agents/implementer.md`, `tests/implementer_agent_test.sh`, `docs/skills.md`, `changelog.d/feat-205.md`.
+- Code: `claude/agents/implementer.md`, `tests/implementer_agent_test.sh`, `docs/skills.md`, `docs/scripts.md`, `docs/operations.md`, `docs/team.md`, `changelog.d/feat-205.md`.
