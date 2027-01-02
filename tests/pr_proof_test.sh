@@ -84,6 +84,33 @@ check "Results wins over ok lines" '[ "$(printf "%s\n" "$out" | head -n 1)" = "4
 run -- bash -c 'printf "ℹ pass 9\nℹ fail 0\n5 passed in 0.10s\n"'
 check "pytest summary wins over node:test" '[ "$(printf "%s\n" "$out" | head -n 1)" = "5 ok, 0 FAIL, exit 0, head $SHA" ]'
 
+run -- bash -c 'printf "PASS: a\nPASS: b\nPASS: c\n"'
+check "PASS: lines count" '[ "$(printf "%s\n" "$out" | head -n 1)" = "3 ok, 0 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "PASS: a\nFAIL: b\nPASS: c\n"; exit 1'
+check "FAIL: line is a failure" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 1 FAIL, exit 1, head $SHA" ]'
+
+run -- bash -c 'printf "PASS: a\nok   b\nFAIL c\nFAIL: d\n"; exit 1'
+check "PASS: and ok lines add up" '[ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 2 FAIL, exit 1, head $SHA" ]'
+
+run -- bash -c 'printf "125 passed, 0 failed\n"'
+check "bare N passed, M failed summary" '[ "$(printf "%s\n" "$out" | head -n 1)" = "125 ok, 0 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "120 passed, 5 failed\n"; exit 1'
+check "bare summary failure is reported" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "120 ok, 5 FAIL, exit 1, head $SHA" ]'
+
+run -- bash -c 'printf "PASS: a\nPASS: b\n\n2 passed, 0 failed\n"'
+check "per-test PASS: lines and a summary are not counted twice" '[ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 0 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "PASS: a\nFAIL: b\n\n1 passed, 1 failed\n"; exit 1'
+check "per-test lines and a failing summary are not counted twice" '[ "$(printf "%s\n" "$out" | head -n 1)" = "1 ok, 1 FAIL, exit 1, head $SHA" ]'
+
+run -- bash -c 'printf "PASS: a\nFAIL: b\n\n2 passed, 0 failed\n"'
+check "a FAIL: line the summary missed still fails" '[ "$rc" = 1 ] && [ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 1 FAIL, exit 0, head $SHA" ]'
+
+run -- bash -c 'printf "pass: lowercase\nPASSED\n"'
+check "unrecognised pass wording is not a count" '[ "$rc" = 2 ] && [ -z "$out" ]'
+
 run -- bash -c 'printf "\033[32mok\033[0m   a\r\nok   b\r\n"'
 check "ANSI and CR are stripped" '[ "$(printf "%s\n" "$out" | head -n 1)" = "2 ok, 0 FAIL, exit 0, head $SHA" ]'
 

@@ -67,34 +67,65 @@ function fence_toggle(line,    s) {
   if (!infence) { infence = 1; flen = RLENGTH; return }
   if (line ~ /^`+[ \t]*$/ && RLENGTH >= flen) infence = 0
 }
+function is_sum(line) {
+  return line ~ /^[0-9]+ ok, [0-9]+ FAIL, (exit [0-9]+, )?head [^ ]+( \(dirty tree\))?[ \t]*$/
+}
+function is_footer(line) {
+  return line ~ /^pr-proof: / && is_sum(substr(line, 11))
+}
 {
-  line = $0
-  if (state == 1) {
-    wasfence = infence
-    fence_toggle(line)
-    if (!wasfence && !infence && line ~ /^## /) { missing = 1; exit }
-    if (!wasfence && line ~ /^<\/details>[ \t]*$/) {
-      while ((getline p < proof) > 0) print p
-      close(proof)
-      state = 2
-    }
-    next
-  }
-  if (state == 0) {
-    wasfence = infence
-    fence_toggle(line)
-    if (!wasfence && line ~ /^## Proof[ \t]*$/) { print line; print ""; state = 1; next }
-  }
-  print line
+  L[NR] = $0
+  wasfence = infence
+  fence_toggle($0)
+  out[NR] = !wasfence && !infence
 }
 END {
-  if (missing || state == 1) exit 4
-  if (state == 0) exit 3
+  n = NR
+  np = 0
+  while ((getline p < proof) > 0) P[++np] = p
+  close(proof)
+  for (i = 1; i <= n; i++) if (out[i] && L[i] ~ /^## Proof[ \t]*$/) { ps = i; break }
+  if (!ps) exit 3
+  pe = n + 1
+  for (i = ps + 1; i <= n; i++) if (out[i] && L[i] ~ /^## /) { pe = i; break }
+  for (i = ps + 1; i < pe && !bs; i++) {
+    if (!(out[i] && L[i] ~ /^<details>[ \t]*$/)) continue
+    j = i + 1
+    while (j < pe && L[j] ~ /^[ \t]*$/) j++
+    if (L[j] !~ /^<summary>Full output<\/summary>[ \t]*$/) continue
+    for (k = j + 1; k < pe; k++) if (out[k] && L[k] ~ /^<\/details>[ \t]*$/) break
+    if (k >= pe) continue
+    foot = ""
+    for (m = j + 1; m < k; m++) if (is_footer(L[m])) foot = L[m]
+    prev = i - 1
+    while (prev > ps && L[prev] ~ /^[ \t]*$/) prev--
+    adj = (prev > ps && out[prev] && is_sum(L[prev])) ? prev : 0
+    if (foot == "" && !adj) continue
+    bs = i; be = k; ss = adj
+  }
+  if (!bs) {
+    for (i = 1; i <= ps; i++) print L[i]
+    print ""
+    for (i = 1; i <= np; i++) print P[i]
+    print ""
+    for (i = ps + 1; i <= n; i++) { if (i == ps + 1 && L[i] ~ /^[ \t]*$/) continue; print L[i] }
+    exit 0
+  }
+  sub(/^pr-proof: /, "", foot); sub(/[ \t]+$/, "", foot)
+  if (!ss && foot != "") for (i = ps + 1; i < bs; i++) if (out[i] && L[i] == foot) { ss = i; break }
+  for (i = 1; i <= n; i++) {
+    if (i == ss) { print P[1]; continue }
+    if (i == bs) {
+      if (!ss) { print P[1]; print "" }
+      for (q = 3; q <= np; q++) print P[q]
+    }
+    if (i >= bs && i <= be) continue
+    print L[i]
+  }
 }' "$WORK/body" >"$WORK/new" || AWK_RC=$?
 case "$AWK_RC" in
   0) ;;
   3) die "the PR body has no ## Proof section; nothing edited or pushed" ;;
-  4) die "the ## Proof section has no closing </details> to replace; nothing edited or pushed" ;;
   *) die "could not rewrite the PR body (awk exit $AWK_RC)" ;;
 esac
 

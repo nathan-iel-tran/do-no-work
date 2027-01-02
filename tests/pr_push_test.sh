@@ -110,6 +110,7 @@ check "success: What section is untouched" '[ "$(sed -n "1,/^## Proof\$/p" "$FAK
 
 write_body
 git -C "$GIT" commit -q --allow-empty -m third
+HEADSHA="$(git -C "$GIT" rev-parse --short=12 HEAD)"
 OLDREMOTE="$(git -C "$ORIGIN" rev-parse feat-1)"
 printf 'x\n' >"$GIT/dirty.txt"
 run -- bash -c 'printf "ok   one\n"'
@@ -136,8 +137,89 @@ check "no Proof section: no edit, no push" '[ ! -s "$FAKE_LOG" ] && [ "$(git -C 
 
 printf '## Proof\n\nhand written\n\n## Risk\n\nlow\n' >"$FAKE_BODY"
 run -- bash -c 'printf "ok   one\n"'
-check "Proof without details: refuses" '[ "$rc" != 0 ] && grep -q "no closing </details>" <<<"$err"'
-check "Proof without details: body untouched" '[ ! -s "$FAKE_LOG" ] && grep -q "hand written" "$FAKE_BODY"'
+check "Proof without our block: inserts it under the heading" '[ "$rc" = 0 ] && [ "$(sed -n 3p "$FAKE_BODY")" = "1 ok, 0 FAIL, exit 0, head $HEADSHA" ]'
+check "Proof without our block: hand text and later sections are kept" 'grep -qxF "hand written" "$FAKE_BODY" && grep -qxF "## Risk" "$FAKE_BODY" && [ "$(grep -c "^## Proof\$" "$FAKE_BODY")" = 1 ]'
+cp "$FAKE_BODY" "$TMP/once"
+run -- bash -c 'printf "ok   one\n"'
+check "Proof without our block: a second run gives the same body" '[ "$rc" = 0 ] && cmp -s "$FAKE_BODY" "$TMP/once"'
+
+printf '## What\n\nx\n\n## Proof\n35 ok, 0 FAIL\n\n## Checklist\n\n- [x] y\n' >"$FAKE_BODY"
+run -- bash -c 'printf "ok   one\n"'
+check "typed summary and no details: inserts the block, keeps the typed line" '[ "$rc" = 0 ] && grep -qxF "35 ok, 0 FAIL" "$FAKE_BODY" && grep -qxF "<summary>Full output</summary>" "$FAKE_BODY" && grep -qxF "## Checklist" "$FAKE_BODY"'
+
+cat >"$FAKE_BODY" <<'BODY'
+## What
+
+<details>
+<summary>Notes</summary>
+
+keep-notes
+
+</details>
+
+## Proof
+
+1 ok, 0 FAIL, exit 0, head aaaaaaaaaaaa
+
+| Run | Result |
+|---|---|
+| HAND-TABLE | PASS |
+
+verify: PASS RECEIPT-BEFORE
+
+<details>
+<summary>Live check</summary>
+
+keep-live
+
+</details>
+
+<details>
+<summary>Full output</summary>
+
+```
+old output
+pr-proof: 1 ok, 0 FAIL, exit 0, head aaaaaaaaaaaa
+```
+
+</details>
+
+verify: PASS RECEIPT-AFTER
+
+<details>
+<summary>Other</summary>
+
+keep-other
+
+</details>
+
+| Branch | File:line | Open: why |
+none
+
+## Risk + rollback
+
+**Risk:** low
+BODY
+cp "$FAKE_BODY" "$TMP/multi"
+run -- bash -c 'printf "ok   one\nok   two\n"'
+check "several details blocks: exit 0" '[ "$rc" = 0 ]'
+check "several details blocks: summary line restamped in place" '[ "$(grep -cxF "2 ok, 0 FAIL, exit 0, head $HEADSHA" "$FAKE_BODY")" = 1 ] && [ "$(sed -n 12p "$FAKE_BODY")" = "2 ok, 0 FAIL, exit 0, head $HEADSHA" ]'
+check "several details blocks: stale head and old output gone" '! grep -q aaaaaaaaaaaa "$FAKE_BODY" && ! grep -q "old output" "$FAKE_BODY"'
+check "several details blocks: table, receipts and foreign details kept" 'for k in HAND-TABLE RECEIPT-BEFORE RECEIPT-AFTER keep-notes keep-live keep-other "| Branch | File:line | Open: why |" "**Risk:** low"; do grep -qF -- "$k" "$FAKE_BODY" || exit 1; done'
+check "several details blocks: one Full output block" '[ "$(grep -cxF "<summary>Full output</summary>" "$FAKE_BODY")" = 1 ]'
+check "several details blocks: block order is kept" '[ "$(grep -n "RECEIPT-BEFORE\|keep-live\|Full output\|RECEIPT-AFTER\|keep-other" "$FAKE_BODY" | cut -d: -f2- | tr -d "\n")" = "verify: PASS RECEIPT-BEFOREkeep-live<summary>Full output</summary>verify: PASS RECEIPT-AFTERkeep-other" ]'
+cp "$FAKE_BODY" "$TMP/multi.once"
+run -- bash -c 'printf "ok   one\nok   two\n"'
+check "several details blocks: a second run gives the same body" '[ "$rc" = 0 ] && cmp -s "$FAKE_BODY" "$TMP/multi.once"'
+check "several details blocks: sections outside Proof are byte-identical" '[ "$(sed -n 1,10p "$FAKE_BODY")" = "$(sed -n 1,10p "$TMP/multi")" ] && [ "$(sed -n "/^## Risk + rollback\$/,\$p" "$FAKE_BODY")" = "$(sed -n "/^## Risk + rollback\$/,\$p" "$TMP/multi")" ]'
+
+printf '## Proof\n\n<details>\n<summary>Full output</summary>\n\n```\nhand pasted\n```\n\n</details>\n\n## Risk\n\nlow\n' >"$FAKE_BODY"
+run -- bash -c 'printf "ok   one\n"'
+check "a hand-pasted Full output block without our footer is not replaced" '[ "$rc" = 0 ] && grep -qxF "hand pasted" "$FAKE_BODY" && grep -qxF "1 ok, 0 FAIL, exit 0, head $HEADSHA" "$FAKE_BODY"'
+
+write_body
+run -- bash -c 'printf "ok   one\n"'
+check "old-format body: block replaced, text after it kept" '[ "$rc" = 0 ] && grep -qxF "| Branch | File:line | Open: why |" "$FAKE_BODY" && ! grep -q "ok   old" "$FAKE_BODY"'
 
 write_body
 run -R o/r -- bash -c 'printf "ok   one\n"'
