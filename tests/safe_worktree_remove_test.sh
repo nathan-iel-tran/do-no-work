@@ -142,6 +142,53 @@ sweep "$M"
 check "a worktree that is a process's cwd is kept" "[ -d '$W/busy' ] && grep -q '^kept $W/busy: refusing: in use by process' '$W/out'"
 kill "$sleeper" 2>/dev/null || true
 
+if [ -d /proc/self ]; then
+  echo "-- process cwd forms (Linux /proc)"
+  fixture
+  git -C "$M" worktree add -q -b inuse "$W/inuse"
+  mkdir "$W/inuse/deep"
+  (cd "$W/inuse/deep" && exec sleep 60) &
+  sleeper=$!
+  sleep 1
+  rc=0; "$SWR" "$W/inuse" > "$W/out" 2> "$W/err" || rc=$?
+  check "a process in a subdirectory counts, reported as pid(comm)" "[ $rc -eq 1 ] && [ -d '$W/inuse' ] && grep -q '^safe-worktree-remove: refusing: in use by process(es): $sleeper(sleep)\$' '$W/err'"
+  rm -rf "$W/inuse/deep"
+  rc=0; "$SWR" "$W/inuse" > "$W/out" 2> "$W/err" || rc=$?
+  check "a process whose cwd was deleted under the worktree still counts" "[ $rc -eq 1 ] && [ -d '$W/inuse' ] && grep -q 'in use by process(es): $sleeper(sleep)' '$W/err'"
+  kill "$sleeper" 2>/dev/null || true
+  wait "$sleeper" 2>/dev/null || true
+  fixture
+  git -C "$M" worktree add -q -b pre "$W/pre"
+  mkdir "$W/pre-other"
+  (cd "$W/pre-other" && exec sleep 60) &
+  sleeper=$!
+  sleep 1
+  rc=0; "$SWR" "$W/pre" > "$W/out" 2> "$W/err" || rc=$?
+  check "a process in a directory that only shares the prefix does not count" "[ $rc -eq 0 ] && [ ! -d '$W/pre' ]"
+  kill "$sleeper" 2>/dev/null || true
+  wait "$sleeper" 2>/dev/null || true
+  fixture
+  NLWT="$W/nl"$'\n'"wt"
+  git -C "$M" worktree add -q -b nl "$NLWT"
+  (cd "$NLWT" && exec sleep 60) &
+  sleeper=$!
+  sleep 1
+  rc=0; "$SWR" "$NLWT" > "$W/out" 2> "$W/err" || rc=$?
+  check "a worktree path with a newline is still seen as in use" "[ $rc -eq 1 ] && [ -d \"\$NLWT\" ] && grep -q 'in use by process' '$W/err'"
+  kill "$sleeper" 2>/dev/null || true
+  wait "$sleeper" 2>/dev/null || true
+  fixture
+  git -C "$M" worktree add -q -b scanfail "$W/scanfail"
+  mkdir "$W/fakefind"
+  printf '#!/bin/bash\nexit 1\n' > "$W/fakefind/find"
+  chmod +x "$W/fakefind/find"
+  rc=0; PATH="$W/fakefind:$PATH" "$SWR" "$W/scanfail" > "$W/out" 2> "$W/err" || rc=$?
+  check "a find without -printf refuses and removes nothing" "[ $rc -eq 1 ] && [ -d '$W/scanfail' ] && grep -q 'find has no -printf' '$W/err'"
+  printf '#!/bin/bash\nexit 0\n' > "$W/fakefind/find"
+  rc=0; PATH="$W/fakefind:$PATH" "$SWR" "$W/scanfail" > "$W/out" 2> "$W/err" || rc=$?
+  check "a scan that finds no process at all refuses and removes nothing" "[ $rc -eq 1 ] && [ -d '$W/scanfail' ] && grep -q 'scan found no process' '$W/err'"
+fi
+
 echo "-- directory already deleted"
 fixture
 mkwt gone
