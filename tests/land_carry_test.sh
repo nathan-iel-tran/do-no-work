@@ -5,11 +5,9 @@ LAND_SRC="${LAND_UNDER_TEST:-$REPO/claude/skills/land}"
 fail=0
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-REAL_HOME=$HOME
 export HOME="$tmp/home"
 mkdir -p "$HOME/.claude/skills" "$HOME/.claude/verdicts" "$tmp/bin" "$tmp/fake" "$tmp/v"
 ln -s "$LAND_SRC" "$HOME/.claude/skills/land"
-[ ! -d "$REAL_HOME/.local/lib" ] || ln -s "$REAL_HOME/.local" "$HOME/.local"
 LAND="$HOME/.claude/skills/land/land.sh"
 RP="$REPO/bin/review-pass"
 export FAKE_DIR="$tmp/fake" PATH="$tmp/bin:$PATH"
@@ -137,7 +135,7 @@ rpass o/r 7 "$H1" "$(V v.md)" "$AGENT"
 code "review-pass, one clean merge" 0
 has "review-pass output names A and H" "PASS was for ${A:0:12}, carried over clean merges"
 [ "$(grep -c 'WRITE status' "$FAKE_DIR/writes")" = 1 ] && ok "review-pass posts one status" || bad "review-pass posts one status" "$(cat "$FAKE_DIR/writes")"
-grep -q "carried from ${A:0:12}" "$FAKE_DIR/calls" && ok "status description says carried" || bad "status description says carried" "$(grep statuses "$FAKE_DIR/calls")"
+grep -q "description=independent reviewer PASS on ${H1:0:12} by $AGENT\$" "$FAKE_DIR/calls" && ok "status description keeps its fixed form" || bad "status description keeps its fixed form" "$(grep statuses "$FAKE_DIR/calls")"
 grep -q "PASS was for $A, carried over clean merges of the base branch to $H1" "$FAKE_DIR/comment" && ok "comment says carried" || bad "comment says carried" "$(cat "$FAKE_DIR/comment")"
 
 echo "-- edits hidden in a merge commit"
@@ -180,6 +178,7 @@ reset_work; merge_in "$M2"; commit extra.txt x extra; HP=$(H)
 setup_pr "$HP"
 land check o/r 7 --verdict "$(V v.md)"
 refused "plain commit after the merge"
+has "plain commit reason" "not a two-parent merge"
 reset_work; commit extra.txt x extra; HP=$(H)
 setup_pr "$HP"
 land check o/r 7 --verdict "$(V v.md)"
@@ -188,6 +187,7 @@ g checkout -q -f -B rebased "$M3"; commit pr.txt pr f1-rebased; HR=$(H)
 setup_pr "$HR"
 land check o/r 7 --verdict "$(V v.md)"
 refused "rebased branch"
+has "rebase reason" "not a two-parent merge"
 reset_work
 TREE=$(g merge-tree --write-tree "$A" "$M3")
 HOCT=$(g commit-tree "$TREE" -p "$A" -p "$M2" -p "$M3" -m octopus)
@@ -202,6 +202,7 @@ HM=$(printf 'tree %s\nparent %s\nparent %s\nauthor t <t@t> 1 +0000\ncommitter t 
 setup_pr "$HM"
 land check o/r 7 --verdict "$(V v.md)"
 refused "merge with a missing parent object"
+has "missing object reason" "cannot fetch"
 
 echo "-- union merge driver"
 mkrepo "$tmp/union" union
@@ -223,6 +224,7 @@ setup_pr "$HH"
 export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.attributesFile GIT_CONFIG_VALUE_0="$tmp/attrs" GIT_CONFIG_KEY_1=merge.ours.driver GIT_CONFIG_VALUE_1=true
 land check o/r 7 --verdict "$(V vh.md)"
 refused "conflict settled by a driver from GIT_CONFIG_COUNT"
+has "GIT_CONFIG_COUNT reason" "conflict"
 unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1
 printf '[core]\n\tattributesFile = %s\n[merge "ours"]\n\tdriver = true\n' "$tmp/attrs" > "$HOME/.gitconfig"
 land check o/r 7 --verdict "$(V vh.md)"
@@ -247,6 +249,7 @@ g update-ref refs/heads/main "$LIE"
 echo "$M3" > "$FAKE_DIR/base-tip"
 land check o/r 7 --verdict "$(V v.md)"
 refused "remote serving a different base tip than the API"
+has "different base tip reason" "not the tip GitHub reports"
 g update-ref refs/heads/main "$M3"
 
 echo "-- failed reads"
@@ -258,6 +261,7 @@ has "failed fetch: reason" "cannot fetch"
 touch "$FAKE_DIR/no-ref"
 land check o/r 7 --verdict "$(V v.md)"
 refused "base tip unreadable"
+has "base tip unreadable reason" "cannot read the tip"
 rm -f "$FAKE_DIR/no-ref"
 cat > "$tmp/bin/git" <<'GIT'
 #!/bin/bash
@@ -268,6 +272,7 @@ GIT
 chmod +x "$tmp/bin/git"
 land check o/r 7 --verdict "$(V v.md)"
 refused "git older than 2.38"
+has "old git reason" "older than 2.38"
 rm -f "$tmp/bin/git"
 
 echo "-- tiers"
@@ -275,6 +280,7 @@ setup_pr "$H1" '[{"filename":"install.sh"}]'
 land chain o/r 7 "$H1" "$(V v.md)"
 code "veto PR" 1
 has "veto PR: another head" "verdict is for another head ($A)"
+has "veto PR: reason" "tier veto"
 setup_pr "$H1" '[{"filename":"deploy/prod.env"}]'
 land chain o/r 7 "$H1" "$(V v.md)"
 has "hold PR: another head" "verdict is for another head ($A)"
@@ -310,5 +316,37 @@ has "BLOCK verdict reason" "not VERDICT: PASS"
 rpass o/r 7 "$H1" "$(V delta.md)" "$AGENT"
 code "review-pass refuses a delta verdict" 1
 nowrite "review-pass posts nothing for a delta verdict"
+
+echo "-- limits"
+W=$CLEAN A=$CA
+reset_work; merge_in "$M2"; merge_in "$M3"
+g checkout -q -f main
+for i in 4 5 6 7 8; do commit "main$i.txt" "m$i" "m$i"; eval "M$i=\$(g rev-parse HEAD)"; done
+reset_work
+for c in "$M2" "$M3" "$M4" "$M5" "$M6"; do merge_in "$c"; done
+H5=$(H)
+setup_pr "$H5"
+land check o/r 7 --verdict "$(V v.md)"
+code "five merges" 0
+merge_in "$M7"; H6=$(H)
+setup_pr "$H6"
+land check o/r 7 --verdict "$(V v.md)"
+refused "six merges"
+has "six merges reason" "more than 5 merges"
+setup_pr "$H5"
+jq '.baseRefName="a..b"' "$FAKE_DIR/view.json" > "$FAKE_DIR/v2" && mv "$FAKE_DIR/v2" "$FAKE_DIR/view.json"
+land chain o/r 7 "$H5" "$(V v.md)"
+has "unusable base branch name" "unusable base branch name"
+setup_pr "$H5"
+cat > "$tmp/bin/git" <<'GIT'
+#!/bin/bash
+[ "$1" != version ] || { echo "git version 3.0.0"; exit 0; }
+GIT_REAL=$(PATH=${PATH#*:} command -v git)
+exec "$GIT_REAL" "$@"
+GIT
+chmod +x "$tmp/bin/git"
+land check o/r 7 --verdict "$(V v.md)"
+code "git 3.0 is new enough" 0
+rm -f "$tmp/bin/git"
 
 exit "$fail"

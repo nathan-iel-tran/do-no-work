@@ -375,7 +375,7 @@ chain_reason() {
 }
 
 CARRY_MAX=5
-CARRY_GIT_MIN=238
+CARRY_GIT_MIN=38
 CARRY_ATTR_RE='(^|[[:space:]])[-!]?merge([=[:space:]]|$)'
 CARRY_ENV=()
 
@@ -383,8 +383,9 @@ carry_git() { "${CARRY_ENV[@]}" GIT_DIR="$CARRY_DIR/repo" git -c core.hooksPath=
 
 carry_setup() {
   local v keep=() e
-  v=$(git version 2>/dev/null | sed -nE 's/^git version ([0-9]+)\.([0-9]+).*/\1\2/p') || return 1
-  [[ "$v" =~ ^[0-9]+$ ]] && [ "$v" -ge "$CARRY_GIT_MIN" ] || { echo "git is older than 2.38, so git merge-tree --write-tree is missing"; return 1; }
+  v=$(git version 2>/dev/null | sed -nE 's/^git version ([0-9]+)\.([0-9]+).*/\1 \2/p')
+  set -- $v
+  [ "$#" -eq 2 ] && { [ "$1" -gt 2 ] || { [ "$1" -eq 2 ] && [ "$2" -ge "$CARRY_GIT_MIN" ]; }; } || { echo "git is older than 2.38, so git merge-tree --write-tree is missing"; return 1; }
   for e in GH_TOKEN GITHUB_TOKEN GH_HOST GH_ENTERPRISE_TOKEN HTTPS_PROXY https_proxy ALL_PROXY all_proxy NO_PROXY no_proxy SSL_CERT_FILE SSL_CERT_DIR; do
     [ -z "${!e:-}" ] || keep+=("$e=${!e}")
   done
@@ -415,7 +416,6 @@ carry_inner() {
   local a=$1 h=$2 view head base tip r url cur line n=0 p1 p2 rc
   carry_setup || return
   view=$(gh_q pr view "$PR" -R "$REPO" --json headRefOid,headRefName,baseRefName,changedFiles) || { echo "cannot read $REPO#$PR"; return; }
-  [ "$(jq -r .headRefOid <<<"$view")" = "$h" ] || { echo "$h is not the current head of $REPO#$PR"; return; }
   base=$(jq -r .baseRefName <<<"$view")
   [[ "$base" =~ ^[A-Za-z0-9._/-]+$ ]] && [[ "$base" != -* ]] && [[ "$base" != *..* ]] || { echo "unusable base branch name"; return; }
   tip=$(gh_q api "repos/$REPO/git/ref/heads/$base" --jq .object.sha) || { echo "cannot read the tip of $base on GitHub"; return; }

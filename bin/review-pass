@@ -9,7 +9,7 @@
 #
 # A single full PASS written for an earlier head A is accepted on <sha> only when `land.sh chain` finds <sha>
 # is A plus clean merges of the PR's base branch (each redone and identical, PR not veto, hold or workflow);
-# the comment, the status and the output then say the PASS was for A and carried to <sha>.
+# the comment and the output then say the PASS was for A and carried to <sha>.
 #
 # Posts the verdict file as a PR comment and a success commit status `independent-review` on <sha>.
 # Refuses unless the file's last VERDICT line is PASS, its last `Review scope:` line is exactly
@@ -117,10 +117,8 @@ post_comment() {
 }
 
 post_status() {
-  local d="independent reviewer PASS on ${SHA:0:12} by $AGENT"
-  [ -z "$CARRIED_FROM" ] || d="$d, carried from ${CARRIED_FROM:0:12}"
   gh api "repos/$REPO/statuses/$SHA" -f state=success -f context=independent-review \
-    -f description="$d" >/dev/null || die "could not post the status on $SHA"
+    -f description="independent reviewer PASS on ${SHA:0:12} by $AGENT" >/dev/null || die "could not post the status on $SHA"
 }
 
 main() {
