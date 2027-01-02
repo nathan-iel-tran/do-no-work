@@ -152,4 +152,43 @@ auto "a script edit in a workflow with no review in its name or content" "$GS" "
 NAME=.github/workflows/review.yml veto "a script edit in a workflow named review" "$GS" "${GS/return 1/return 2}"
 auto "a nested unchanged tree" "$BASE" "$BASE"
 
+bump() {
+  local want=$1 label=$2 rc=0
+  printf '%s' "$3" > "$tmp/base.yml"
+  printf '%s' "$4" > "$tmp/head.yml"
+  python3 -E "$HELPER" --bump "$tmp/base.yml" "$tmp/head.yml" >/dev/null 2>&1 || rc=$?
+  case "$want:$rc" in
+    yes:0 | no:1 | err:2) ok "bump $label: $want" ;;
+    *) bad "bump $label" "want $want, exit $rc" ;;
+  esac
+}
+step() { printf 'on: push\njobs:\n  a:\n    steps:\n      - uses: %s\n%s      - run: x\n' "$1" "${2:-}"; }
+B2=$(step acme/x@v2)
+bump yes "a version bump" "$(step taiki-e/install-action@2.91.11)" "$(step taiki-e/install-action@2.91.12)"
+bump yes "a sha pin bump" "$(step actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)" "$(step actions/checkout@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb)"
+bump yes "a path action bump" "$(step acme/tools/setup@v1.2.3)" "$(step acme/tools/setup@v1.2.4)"
+bump yes "a bump beside an unchanged with" "$(step acme/x@v1 $'        with:\n          a: 1\n')" "$(step acme/x@v2 $'        with:\n          a: 1\n')"
+bump yes "two bumps in one file" "$(step acme/x@v1)"$'\n      - uses: acme/y@v1\n' "$(step acme/x@v2)"$'\n      - uses: acme/y@v3\n'
+bump yes "a comment-only edit" "$(step acme/x@v1)" "$(step acme/x@v1)"$'\n# note\n'
+bump no "an action name change" "$(step acme/x@v1)" "$(step evil/x@v2)"
+bump no "an action path change" "$(step acme/x/a@v1)" "$(step acme/x/b@v1)"
+bump no "a new uses step" "$(step acme/x@v1)" "$(step acme/x@v1)"$'\n      - uses: acme/y@v1\n'
+bump no "a removed uses step" "$(step acme/x@v1)"$'\n      - uses: acme/y@v1\n' "$(step acme/x@v1)"
+bump no "a with change beside the bump" "$(step acme/x@v1 $'        with:\n          a: 1\n')" "$(step acme/x@v2 $'        with:\n          a: 2\n')"
+bump no "a with key added beside the bump" "$(step acme/x@v1)" "$(step acme/x@v2 $'        with:\n          a: 2\n')"
+bump no "an extra step beside the bump" "$(step acme/x@v1)" "$B2"$'\n      - run: y\n'
+bump no "a run edit beside the bump" "$(step acme/x@v1)" "${B2/run: x/run: y}"
+bump no "a local action" "$(step ./.github/actions/setup@v1)" "$(step ./.github/actions/setup@v2)"
+bump no "a docker image" "$(step docker://alpine@sha256:aaa)" "$(step docker://alpine@sha256:bbb)"
+bump no "a gate action" "$(step acme/review-gate@v1)" "$(step acme/review-gate@v2)"
+bump no "a merge action" "$(step acme/automerge@v1)" "$(step acme/automerge@v2)"
+bump no "a guard action" "$(step acme/push-guard@v1)" "$(step acme/push-guard@v2)"
+bump no "a claude-review reusable workflow" $'on: push\njobs:\n  r:\n    uses: o/d/.github/workflows/claude-review.yml@aaa\n' $'on: push\njobs:\n  r:\n    uses: o/d/.github/workflows/claude-review.yml@bbb\n'
+bump no "a job-level reusable workflow" $'on: push\njobs:\n  r:\n    uses: o/d/.github/workflows/build.yml@aaa\n' $'on: push\njobs:\n  r:\n    uses: o/d/.github/workflows/build.yml@bbb\n'
+bump no "a ref dropped" "$(step acme/x@v1)" "$(step acme/x)"
+bump no "a ref with an expression" "$(step acme/x@v1)" "$(step 'acme/x@${{ github.sha }}')"
+bump no "a trigger change beside the bump" "$(step acme/x@v1)" "${B2/on: push/on: pull_request_target}"
+bump no "a permissions change beside the bump" "$(step acme/x@v1)" "permissions: write-all"$'\n'"$(step acme/x@v2)"
+bump err "a merge key" "$(step acme/x@v1)" $'on: push\nd: &d {if: false}\njobs:\n  a:\n    <<: *d\n    steps:\n      - uses: acme/x@v2\n'
+
 exit $fail

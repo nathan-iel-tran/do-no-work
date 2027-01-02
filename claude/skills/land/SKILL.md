@@ -80,6 +80,13 @@ mention of `reviewed`, `needs-human`, `review-pass`, `independent-review` or `cl
 file. `run:` and `with:` changes are auto unless they hold one of the strings above, the `with:` of a gate or local action changes, or a gate key reads a `matrix.` or `env.` value that changed. Everything else
 is tier auto, workflows included.
 
+A Dependabot action bump is the one exception to the workflow rules above: when the PR author is `app/dependabot`
+and every commit has `dependabot[bot]` as its only author, a modified workflow file whose parsed tree differs from
+the merge base only in the ref of a third-party step `uses:` (same `owner/action[/path]`, not local, not a gate, review,
+merge or guard action) gets neither the policy's `owner_only` hold nor the `under uses:` veto. `human_floor` and every
+other file of the PR keep their tier, and the file still needs a PASS verdict or the `independent-review` status
+(the CI `REVIEWED` label never counts for a workflow change); `team-deps` produces it.
+
 A failed `claude-review / review` check is not red when a full PASS verdict (or the `independent-review`
 status) covers the head and its failure annotations are only `not auto-approved, labelled needs-human:
 <codes>` (`t2`, `review_config`, `human_floor`, `unseen`, `size`); a finding such as `important`, an

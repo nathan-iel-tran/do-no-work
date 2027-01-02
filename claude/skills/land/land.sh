@@ -133,7 +133,7 @@ tier_of() {
   local p n
   p=$(lower "$1")
   n=$(norm "$1")
-  hit "/$n" "$OWNER_DEEP" && { echo hold; return; }
+  [ "${2:-}" = bump ] || ! hit "/$n" "$OWNER_DEEP" || { echo hold; return; }
   case "$p" in
     .github/workflows/*/*) hit "/$n" "$HOLD_DEEP" && { echo hold; return; } ;;
     .github/workflows/*.yml | .github/workflows/*.yaml | .github/actions/action.yml | .github/actions/action.yaml | .github/actions/*/action.yml | .github/actions/*/action.yaml) ;;
@@ -176,6 +176,32 @@ workflow_tier() {
   [ -z "$out" ] || printf '%s\n' "$out"
 }
 
+BUMP_FILES=""
+
+is_bump_file() { [ -n "$BUMP_FILES" ] && printf '%s\n' "$BUMP_FILES" | grep -qxF -- "$1"; }
+
+dependabot_pr() {
+  jq -e '((.commits // []) | length) as $n
+    | ((.author.login // "" | ascii_downcase) == "app/dependabot") and $n > 0 and $n < 100
+      and all((.commits // [])[]; ((.authors // []) | length) > 0 and all(.authors[]; .login == "dependabot[bot]"))' <<<"$1" >/dev/null 2>&1
+}
+
+bump_files() {
+  local rows f mb dir
+  BUMP_FILES=""
+  rows=$(jq -r --arg re "$DETECT_RE" '.[] | select(.status == "modified" and (.previous_filename // "") == "" and (.filename | test($re; "i"))) | .filename' <<<"$1") || return 0
+  [ -n "$rows" ] || return 0
+  python3 -E "$HELPER" --check 2>/dev/null || return 0
+  mb=$(merge_base "$2" "$3") || return 0
+  [[ "$mb" =~ ^[0-9a-f]{40}$ ]] || return 0
+  dir=$(mktemp -d) || return 0
+  while IFS= read -r f; do
+    fetch_file "$f" "$mb" "$dir/base.yml" && fetch_file "$f" "$3" "$dir/head.yml" || continue
+    python3 -E "$HELPER" --bump "$dir/base.yml" "$dir/head.yml" 2>/dev/null && BUMP_FILES="$BUMP_FILES$f"$'\n'
+  done <<<"$rows"
+  rm -rf "$dir"
+}
+
 weakening() {
   local rows f st prev mb="" dir t why lines stop
   rows=$(jq -r --arg re "$DETECT_RE" '.[] | select([.filename, (.previous_filename // "")] | any(test($re; "i"))) | [.filename, (.status // ""), (.previous_filename // "")] | join("\t")' <<<"$1") || return 1
@@ -189,6 +215,7 @@ weakening() {
     [[ "$mb" =~ ^[0-9a-f]{40}$ ]] || stop="cannot find the merge base"
   fi
   while IFS=$'\t' read -r f st prev; do
+    is_bump_file "$f" && continue
     if [ -n "$stop" ]; then
       lines=$(printf 'hold\t%s\n' "$stop")
     else
@@ -212,7 +239,7 @@ $POLICY_BRANCHES
 $POLICY_FLOOR" && printf 'hold\tpolicy has a ! entry, which land does not support\n'
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    t=$(tier_of "$f")
+    if is_bump_file "$f"; then t=$(tier_of "$f" bump); else t=$(tier_of "$f"); fi
     [ "$t" = auto ] || printf '%s\t%s path %s\n' "$t" "$t" "$f"
   done <<<"$2"
   weakening "$3" "$4" "$5"
@@ -547,7 +574,7 @@ cmd_check() {
   # GitHub computes mergeability in the background after the base moves: https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request
   local tries=${LAND_UNKNOWN_TRIES:-6} pause=${LAND_UNKNOWN_SLEEP:-10}
   while :; do
-    view=$(gh_q pr view "$PR" -R "$REPO" --json url,state,isDraft,headRefOid,headRefName,baseRefName,author,mergeStateStatus,labels,statusCheckRollup,changedFiles,title,createdAt) ||
+    view=$(gh_q pr view "$PR" -R "$REPO" --json url,state,isDraft,headRefOid,headRefName,baseRefName,author,mergeStateStatus,labels,statusCheckRollup,changedFiles,title,createdAt,commits) ||
       die "cannot read $REPO#$PR"
     [ "$(jq -r .mergeStateStatus <<<"$view")" = UNKNOWN ] || break
     tries=$((tries - 1))
@@ -574,6 +601,8 @@ cmd_check() {
   read_policy "$base" || { echo "REFUSED: cannot read .github/review-policy.json on $base"; exit 1; }
 
   local lines tier=auto why f wf=0
+  BUMP_FILES=""
+  ! dependabot_pr "$view" || bump_files "$fjson" "$base" "$sha"
   lines=$(tier_scan "$branch" "$files" "$fjson" "$base" "$sha") || die "cannot classify the files of $REPO#$PR"
   if jq -e 'any(.[]; (.filename, (.previous_filename // "")) | test("[\u0001-\u001f\u007f]"))' <<<"$fjson" >/dev/null; then
     lines="$lines

@@ -801,6 +801,31 @@ Exit: 0 done or nothing to do, 1 failure, 2 config or usage error. Test: `tests/
 
 </details>
 
+### `team-deps`
+
+Review the open Dependabot PRs of the lander's repos overnight and post the `review-pass` that lets [`team-lander`](#team-lander) merge them. See [Dependabot PRs](team.md#dependabot-prs).
+
+| When it runs | A nightly systemd user timer ([`examples/team/systemd/`](../examples/team/systemd)) or launchd agent ([`examples/team/launchd/`](../examples/team/launchd)) you enable yourself, or by hand |
+|---|---|
+| **Disable** | `systemctl --user disable --now dnw-team-deps.timer`, `launchctl bootout` of `dev.do-no-work.team-deps`, or `"enabled": false` in `lander.json` |
+| **Source** | [`bin/team-deps`](../bin/team-deps) |
+
+<details>
+<summary>Details and examples</summary>
+
+`team-deps [--dry-run]`
+
+- Scope and token: the same as [`team-lander`](#team-lander), from [`lander.json`](config.md#landerjson). The token's login must be in `review_status_creators`, because the status `review-pass` posts is created under it.
+- A PR is reviewed only when its author is `app/dependabot`, every commit has `dependabot[bot]` as its only author, every `Updates \`x\` from A to B` line of the body is a semver patch or minor step (a major, a `0.x` minor, a downgrade, a prerelease, a commit hash or no such line is skipped with the reason), the head commit is at least 3 days old, and `land.sh check` prints NEEDS-REVIEW (green checks, tier auto, no owner card). The head commit date stands in for the release date: GitHub does not give it reliably, and Dependabot renews the commit whenever it rewrites the PR.
+- The review is a fresh `claude -p --agent reviewer` run (the card's Opus, no tools) over the fenced PR title and full diff of the exact head; a diff over 300000 bytes is skipped. The reply is saved unedited to `~/.claude/verdicts/<repo>-<pr>-<sha7>.md`, only when its last three lines are `Review scope: full`, `Reviewed head: <head>` and `VERDICT: PASS` or `VERDICT: BLOCK`; any other reply fails the run and saves nothing.
+- PASS: when the head is still the reviewed head it runs `review-pass <repo> <pr> <head> <file> team-deps`; the lander merges on its next run. BLOCK: one PR comment with the findings; a head with a verdict file is never reviewed again, a new head is.
+- It never labels or merges. `--dry-run` prints `would review <repo>#<n> at <head>` and runs no `claude`, comment, verdict file or `review-pass`.
+- Needs `gh`, `jq`, `claude`, `review-pass` and the land skill (`~/.claude/skills/land/land.sh`, or `LANDER_LAND_SH`).
+
+Exit: 0 done, 1 a PR or call failed, 2 usage, policy or token error. Test: `tests/team_deps_test.sh`.
+
+</details>
+
 ### `team-lander`
 
 Merge the team repos' PRs that `land.sh check` prints READY for, under its own token, every 10 minutes. See [Lander](team.md#lander).

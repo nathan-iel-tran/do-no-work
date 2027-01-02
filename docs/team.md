@@ -290,6 +290,10 @@ On a private repo without GitHub Pro neither native auto-merge nor the protectio
 
 Owner steps: create a dedicated machine user (or use a fine-grained PAT of its own) with write access to the in-scope repos (contents, pull requests and statuses read), put the token in `~/.config/do-no-work/lander/token` with mode `600`, copy [`examples/team/lander.json`](../examples/team/lander.json) next to `config.json`, copy the two unit files from [`examples/team/systemd/`](../examples/team/systemd) to `~/.config/systemd/user/` and run `systemctl --user enable --now dnw-team-lander.timer`. Test it first with `team-lander --dry-run`. `team-schedule install` never enables it.
 
+### Dependabot PRs
+
+Dependabot PRs get no repo secrets in Actions, so the CI `claude-review` check never runs on them and nothing reviews them. [`team-deps`](scripts.md#team-deps) is the nightly review: it takes the open PRs by `app/dependabot` whose commits are all `dependabot[bot]`'s and whose every updated dependency is a patch or minor bump, waits until the head commit is 3 days old (the answer to a compromised upstream tag), lets `land.sh check` say the checks are green and the tier is auto, and then runs a fresh Opus `reviewer` with no tools over the full diff of the exact head. A PASS goes through `review-pass`, so the lander merges it on its next run; a BLOCK is commented once and the head is never retried. `land.sh` tiers a workflow diff that only changes the ref of a third-party step `uses:` as auto for such a PR (see the [land skill](skills.md#land)); anything else in the diff keeps its tier. Enable the timer like the lander's: copy [`examples/team/systemd/dnw-team-deps.{service,timer}`](../examples/team/systemd) to `~/.config/systemd/user/` and run `systemctl --user enable --now dnw-team-deps.timer`, or on macOS copy [`examples/team/launchd/dev.do-no-work.team-deps.plist`](../examples/team/launchd) to `~/Library/LaunchAgents/` and `launchctl bootstrap gui/$(id -u)` it. Test it first with `team-deps --dry-run`. `team-schedule install` never enables it.
+
 ## Security model
 
 Anyone can open an issue or add text to one in a public repo, so label presence is never trusted.
@@ -319,6 +323,7 @@ Copy the config directory, install this repo, run `claude setup-token` there and
 | Path | What |
 |---|---|
 | [`bin/team-dispatch`](../bin/team-dispatch), [`team-librarian`](../bin/team-librarian), [`team-miner`](../bin/team-miner), [`team-status`](../bin/team-status), [`team-schedule`](../bin/team-schedule) | The core commands, [cards](scripts.md#team-dispatch) |
+| [`bin/team-deps`](../bin/team-deps), [`examples/team/systemd/dnw-team-deps.*`](../examples/team/systemd), [`examples/team/launchd/`](../examples/team/launchd) | The nightly Dependabot review, [card](scripts.md#team-deps) |
 | [`bin/team-lander`](../bin/team-lander), [`examples/team/lander.json`](../examples/team/lander.json), [`examples/team/systemd/`](../examples/team/systemd) | The scheduled lander, its policy and its timer units, [card](scripts.md#team-lander) |
 | [`bin/dnw-verify`](../bin/dnw-verify) | The verify runner an engineer calls, [card](scripts.md#dnw-verify) |
 | [`bin/team-mechanic`](../bin/team-mechanic), [`claude/hooks/team-mechanic-write-guard.sh`](../claude/hooks/team-mechanic-write-guard.sh) | The mechanic command and its write guard, [cards](scripts.md#team-mechanic) |
