@@ -1,14 +1,14 @@
 #!/bin/bash
 set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$REPO/tests/stub_lib.sh"
 fail=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir "$TMP/bin" "$TMP/fake" "$TMP/scripts"
-cat > "$TMP/bin/gh" <<'FAKE'
-#!/bin/bash
+stub_install "$TMP/bin" gh <<'FAKE'
 echo "$*" >> "$FAKE/calls.log"
 [ "$1" = api ] || { echo "fake gh: unexpected call: $*" >&2; exit 64; }
 case "$2" in
@@ -37,7 +37,6 @@ case "$2" in
   *) echo "fake gh: unexpected path: $2" >&2; exit 64 ;;
 esac
 FAKE
-chmod +x "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH" FAKE="$TMP/fake"
 
 cp "$REPO/scripts/ci-tree-dedupe.sh" "$TMP/scripts/ci-tree-dedupe.sh"

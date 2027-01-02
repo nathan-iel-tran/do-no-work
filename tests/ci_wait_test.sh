@@ -1,20 +1,19 @@
 #!/bin/bash
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$REPO/tests/stub_lib.sh"
 fail=0
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
 TMP="$(mktemp -d)"
 mkdir "$TMP/bin" "$TMP/seq" "$TMP/hintbin"
-cat > "$TMP/bin/gh" <<'FAKE'
-#!/bin/bash
+stub_install "$TMP/bin" gh <<'FAKE'
 n=$(( $(cat "$FAKE_SEQ/count" 2>/dev/null || echo 0) + 1 ))
 echo "$n" > "$FAKE_SEQ/count"
 f="$FAKE_SEQ/$n.json"
 [ -f "$f" ] || f=$(ls "$FAKE_SEQ"/*.json | sort -V | tail -1)
 cat "$f"
 FAKE
-chmod +x "$TMP/bin/gh"
 unset CI_WAIT_BACKGROUND
 export PATH="$TMP/bin:$PATH" FAKE_SEQ="$TMP/seq" CI_WAIT_INTERVAL=0 CI_WAIT_EMPTY_GRACE=1
 
@@ -59,8 +58,7 @@ seq_reset; put 1 "$(wrap "$run")"
 rc=0; CI_WAIT_TIMEOUT=0 "$CW" 5 > "$TMP/out" 2>/dev/null || rc=$?
 check "exit 1 on timeout" "[ $rc -eq 1 ]"
 
-cat > "$TMP/hintbin/gh" <<'FAKE'
-#!/bin/bash
+stub_install "$TMP/hintbin" gh <<'FAKE'
 echo "hint: use gh event listen instead of polling" >&2
 [ -f "$FAKE_SEQ/fail" ] && { echo "gh: HTTP 502 from api" >&2; exit 1; }
 n=$(( $(cat "$FAKE_SEQ/count" 2>/dev/null || echo 0) + 1 ))
@@ -69,7 +67,6 @@ f="$FAKE_SEQ/$n.json"
 [ -f "$f" ] || f=$(ls "$FAKE_SEQ"/*.json | sort -V | tail -1)
 cat "$f"
 FAKE
-chmod +x "$TMP/hintbin/gh"
 
 echo "-- gh prints a hint on stderr each poll"
 seq_reset; put 1 "$(wrap "$run")"; put 2 "$(wrap "$run")"; put 3 "$(wrap "$ok")"
@@ -84,8 +81,7 @@ check "exit 2 on a failed fetch" "[ $rc -eq 2 ]"
 check "the failed fetch shows gh's error" "grep -q 'HTTP 502' '$TMP/err'"
 
 mkdir "$TMP/rlbin"
-cat > "$TMP/rlbin/gh" <<'FAKE'
-#!/bin/bash
+stub_install "$TMP/rlbin" gh <<'FAKE'
 if [ "$1" = api ]; then
   [ -f "$FAKE_SEQ/rl_fail" ] && { echo "gh: rate_limit lookup failed" >&2; exit 1; }
   echo "{\"resources\":{\"graphql\":{\"reset\":$(cat "$FAKE_SEQ/reset")}}}"
@@ -98,7 +94,6 @@ f="$FAKE_SEQ/$n.json"
 [ -f "$f" ] || f=$(ls "$FAKE_SEQ"/*.json | sort -V | tail -1)
 cat "$f"
 FAKE
-chmod +x "$TMP/rlbin/gh"
 
 primary='gh: API rate limit exceeded for user ID 1. (HTTP 403)'
 secondary='gh: You have exceeded a secondary rate limit. (HTTP 403)'
@@ -211,8 +206,7 @@ rc=0; CI_WAIT_TIMEOUT=08 CI_WAIT_INTERVAL=00 "$CW" 5 > "$TMP/out" 2> "$TMP/err" 
 check "a leading zero is read as decimal" "[ $rc -eq 0 ] && [ ! -s '$TMP/err' ]"
 
 mkdir "$TMP/clockbin"
-cat > "$TMP/clockbin/date" <<'FAKE'
-#!/bin/bash
+stub_install "$TMP/clockbin" date <<'FAKE'
 if [ "$1" = "+%s" ]; then
   t=$(( $(cat "$FAKE_SEQ/clock" 2>/dev/null || echo 1000000) + 100 ))
   echo "$t" > "$FAKE_SEQ/clock"
@@ -221,12 +215,10 @@ if [ "$1" = "+%s" ]; then
 fi
 exec /bin/date "$@"
 FAKE
-cat > "$TMP/clockbin/sleep" <<'FAKE'
-#!/bin/bash
+stub_install "$TMP/clockbin" sleep <<'FAKE'
 echo "$1" >> "$FAKE_SEQ/sleeps"
 exit 0
 FAKE
-chmod +x "$TMP/clockbin/date" "$TMP/clockbin/sleep"
 CAPMSG='ci-wait: capped CI_WAIT_TIMEOUT at 270s for a foreground call; run it with run_in_background and CI_WAIT_BACKGROUND=1 to wait longer'
 CLK() { PATH="$TMP/clockbin:$PATH" "$CW" 5 > "$TMP/out" 2> "$TMP/err"; }
 
