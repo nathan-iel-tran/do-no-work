@@ -14,7 +14,7 @@
 # Posts the verdict file as a PR comment and a success commit status `independent-review` on <sha>.
 # Refuses unless the file's last VERDICT line is PASS, its last `Review scope:` line is exactly
 # `Review scope: full` (a delta re-review never clears a merge), its last `Reviewed head: <sha>` line
-# names <sha>, and <sha> is the PR's current head. The reviewer agent id and the head go into the comment and the
+# names <sha> (or carries, see above), and <sha> is the PR's current head. The reviewer agent id and the head go into the comment and the
 # status description. The id is an unverified label and the head line is editable text: this stops an
 # unedited verdict file being reused on a later head, and it does not prove a reviewer ran.
 # Never posts a failure: a missing status means unreviewed. Exit 1 refused, 2 usage or gh error.

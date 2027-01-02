@@ -2,7 +2,7 @@
 name: land
 description: >
   Land one PR under the fleet merge rule: check the final head is green, mergeable and tiered
-  auto or ask, get a fresh independent reviewer PASS on that exact head when CI did not apply
+  auto or ask, get a fresh independent reviewer PASS on that head (or an earlier full PASS carried over clean merges of the base, see below) when CI did not apply
   REVIEWED, add REVIEWED as its own command, merge pinned with --match-head-commit (squash only
   without a merge queue), wait for MERGED and run dnw-apply for do-no-work. Use it for every merge
   a session does: when a hand-back reports CI green and Review PASS, or the user says "land #N",
@@ -95,7 +95,7 @@ that changes a workflow or local action file does not count that label either.
 ## 2. Fresh reviewer on the head (only on NEEDS-REVIEW)
 
 CI did not apply `REVIEWED` (a `needs-human` PR, or a repo with no CI review), so the owner's rule
-needs an independent reviewer PASS on this exact head.
+needs an independent reviewer PASS on this head, or an earlier full PASS carried over clean merges of the base branch (Carried PASS below).
 
 - Spawn one fresh `reviewer` agent, never one that reviewed an earlier round or wrote the code.
   Give it the PR number, the repo, the head sha and the acceptance (the change's `## Outcome` or the
