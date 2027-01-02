@@ -37,17 +37,31 @@ case "$*" in
   *contents/.github/review-policy.json*) cat "$FAKE_DIR/policy.json" ;;
   *git/commits/*)
     [ -f "$FAKE_DIR/fetch.fail" ] && exit 1
+    fault=$(cat "$FAKE_DIR/tree" 2>/dev/null || true)
+    [ "$fault" = badsha ] && { echo 'T0;x'; exit 0; }
     echo T0 ;;
   *git/trees/T*)
+    fault=$(cat "$FAKE_DIR/tree" 2>/dev/null || true)
+    [ "$fault" = treefail ] && exit 1
     level=${2##*/T}
     IFS=/ read -r -a segs <<<"$(cat "$FAKE_DIR/head.path")"
     mode=100644
     [ -f "$FAKE_DIR/mode" ] && mode=$(cat "$FAKE_DIR/mode")
+    trunc=false
+    [ "$fault" = truncated ] && trunc=true
     if [ "$((level + 1))" -eq "${#segs[@]}" ]; then
-      jq -n --arg p "${segs[$level]}" --arg m "$mode" '{truncated:false,tree:[{path:"other",mode:"100644",type:"blob",sha:"x"},{path:$p,mode:$m,type:"blob",sha:"x"}]}'
+      entry=$(jq -n --arg p "${segs[$level]}" --arg m "$mode" '{path:$p,mode:$m,type:"blob",sha:"x"}')
     else
-      jq -n --arg p "${segs[$level]}" --arg s "T$((level + 1))" '{truncated:false,tree:[{path:$p,mode:"040000",type:"tree",sha:$s}]}'
-    fi ;;
+      pmode=040000 ptype=tree
+      [ "$fault" = parentblob ] && { pmode=120000; ptype=blob; }
+      entry=$(jq -n --arg p "${segs[$level]}" --arg s "T$((level + 1))" --arg m "$pmode" --arg t "$ptype" '{path:$p,mode:$m,type:$t,sha:$s}')
+    fi
+    case "$fault" in
+      missing) list='[{"path":"other","mode":"100644","type":"blob","sha":"x"}]' ;;
+      ambiguous) list=$(jq -n --argjson e "$entry" '[$e,$e]') ;;
+      *) list=$(jq -n --argjson e "$entry" '[{"path":"other","mode":"100644","type":"blob","sha":"x"},$e]') ;;
+    esac
+    jq -n --argjson t "$list" --argjson r "$trunc" '{truncated:$r,tree:$t}' ;;
   *contents/*)
     [ -f "$FAKE_DIR/fetch.fail" ] && exit 1
     ref=${2##*\?ref=}
@@ -75,7 +89,7 @@ GREEN='[{"__typename":"CheckRun","name":"test","workflowName":"CI","status":"COM
 PATH_OK=gha-runner/docker-compose.org.yml
 
 setup() {
-  rm -f "$FAKE_DIR"/*.fail "$FAKE_DIR"/compare.nobase "$FAKE_DIR/mode" "$FAKE_DIR/refs" "$FAKE_DIR/policy.json"
+  rm -f "$FAKE_DIR"/*.fail "$FAKE_DIR"/compare.nobase "$FAKE_DIR/mode" "$FAKE_DIR/tree" "$FAKE_DIR/refs" "$FAKE_DIR/policy.json"
   echo '{"approvers":["ori-bot[bot]"]}' > "$FAKE_DIR/policy.json"
   jq -n --arg f "${3:-$PATH_OK}" --arg s "${4:-modified}" --arg p "${5:-}" \
     '[{filename:$f,status:$s} + (if $p == "" then {} else {previous_filename:$p} end)]' > "$FAKE_DIR/files.json"
@@ -127,6 +141,8 @@ cmp3 "a timing-named key in a deep x- child" $'x-a:\n  environment:\n    timeout
 cmp3 "a healthcheck block added" "$INLINE" "$INLINE"$'  other:\n    image: a\n    healthcheck:\n      interval: 5s\n' hold
 cmp3 "an interval that is not a duration" "$BASE" "$(sub 'interval: 30s' 'interval: $(id)')" hold
 cmp3 "an interval set to zero" "$BASE" "$(sub 'interval: 30s' 'interval: 0')" auto
+cmp3 "an interval with a trailing newline" "$BASE" "$(sub 'interval: 30s' 'interval: "30s\n"')" hold
+cmp3 "an interval as a block scalar" "$BASE" "$(sub 'interval: 30s' $'interval: |\n    30s')" hold
 cmp3 "an interval set to a bare number" "$BASE" "$(sub 'interval: 30s' 'interval: 30')" hold
 cmp3 "retries set to a boolean" "$BASE" "$(sub 'retries: 3' 'retries: true')" hold
 cmp3 "retries set to a negative number" "$BASE" "$(sub 'retries: 3' 'retries: -1')" hold
@@ -186,6 +202,24 @@ tier_is "the file is a symlink (tree mode 120000)" hold
 setup "$BASE" "$(sub 'interval: 30s' 'interval: 5m')"
 echo 100755 > "$FAKE_DIR/mode"
 tier_is "the file is executable" hold
+setup "$BASE" "$(sub 'interval: 30s' 'interval: 5m')"
+echo parentblob > "$FAKE_DIR/tree"
+tier_is "the parent directory is a symlink" hold
+setup "$BASE" "$(sub 'interval: 30s' 'interval: 5m')"
+echo truncated > "$FAKE_DIR/tree"
+tier_is "the tree listing is truncated" hold
+setup "$BASE" "$(sub 'interval: 30s' 'interval: 5m')"
+echo missing > "$FAKE_DIR/tree"
+tier_is "the tree entry is missing" hold
+setup "$BASE" "$(sub 'interval: 30s' 'interval: 5m')"
+echo ambiguous > "$FAKE_DIR/tree"
+tier_is "the tree entry is listed twice" hold
+setup "$BASE" "$(sub 'interval: 30s' 'interval: 5m')"
+echo badsha > "$FAKE_DIR/tree"
+tier_is "the commit tree sha is malformed" hold
+setup "$BASE" "$(sub 'interval: 30s' 'interval: 5m')"
+echo treefail > "$FAKE_DIR/tree"
+tier_is "the trees call fails" hold
 setup "$BASE" "$BASE" "$PATH_OK" changed
 tier_is "a status other than modified" hold
 
@@ -212,6 +246,19 @@ rm -f "$tmp/bin/python3"
 
 setup "$BASE" "$(sub 'interval: 30s' 'interval: 5m')" gha-runner/compose-runner.yaml
 tier_is "the compose-runner name pattern" auto
+
+HELPER_PY="$(dirname "$LAND")/compose_diff.py"
+printf '%s' "$BASE" > "$tmp/ok.yml"
+printf '? [a]\n: 1\nservices: {}\n' > "$tmp/complex.yml"
+RC=0
+python3 -E "$HELPER_PY" "$tmp/ok.yml" "$tmp/complex.yml" >/dev/null 2>&1 || RC=$?
+[ "$RC" = 2 ] && ok "compose_diff: an unhashable complex key is exit 2" || bad "compose_diff complex key" "exit $RC, want 2"
+RC=0
+python3 -E "$HELPER_PY" "$tmp/ok.yml" "$tmp/missing.yml" >/dev/null 2>&1 || RC=$?
+[ "$RC" = 2 ] && ok "compose_diff: an unreadable file is exit 2" || bad "compose_diff unreadable file" "exit $RC, want 2"
+RC=0
+python3 -E "$HELPER_PY" "$tmp/ok.yml" >/dev/null 2>&1 || RC=$?
+[ "$RC" = 2 ] && ok "compose_diff: a wrong argument count is exit 2" || bad "compose_diff usage" "exit $RC, want 2"
 
 setup "$BASE" "$BASE"
 RC=0

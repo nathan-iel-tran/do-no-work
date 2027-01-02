@@ -84,7 +84,7 @@ def timing_value(key, leaf):
         return kind == "int" and value >= 0
     if kind == "int":
         return value == 0
-    return bool(DURATION.match(value))
+    return bool(DURATION.fullmatch(value))
 
 
 def other_changes(path, old, new):
