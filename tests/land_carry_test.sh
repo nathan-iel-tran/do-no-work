@@ -64,7 +64,6 @@ g() { git -C "$W" "$@"; }
 put() { printf '%s\n' "$2" > "$W/$1"; }
 commit() { put "$1" "$2"; g add -A; g commit -q -m "$3"; }
 
-# mkrepo <dir> <mode>: main m1 <- m2 <- m3, feat f1 off m1 (A). Modes: clean, conflict (both sides edit c.txt), union (merge=union on c.txt).
 mkrepo() {
   W=$1
   git init -q -b main "$W"
@@ -90,7 +89,6 @@ H() { g rev-parse HEAD; }
 
 PR_FILES='[{"filename":"pr.txt"}]'
 GREEN='[{"__typename":"CheckRun","name":"test","workflowName":"CI","status":"COMPLETED","conclusion":"SUCCESS"}]'
-# setup_pr <head> [files-json]: publishes the head as the PR ref of the fake GitHub
 setup_pr() {
   rm -rf "$FAKE_DIR"/* "$HOME/.claude/verdicts"/*
   echo "$W" > "$FAKE_DIR/work"
@@ -256,6 +254,7 @@ reset_work; merge_in "$M2"; H1=$(H)
 setup_pr "$H1"
 LAND_GIT_URL="$tmp/nowhere" land check o/r 7 --verdict "$(V v.md)"
 refused "failed fetch"
+has "failed fetch: reason" "cannot fetch"
 touch "$FAKE_DIR/no-ref"
 land check o/r 7 --verdict "$(V v.md)"
 refused "base tip unreadable"
@@ -279,10 +278,11 @@ has "veto PR: another head" "verdict is for another head ($A)"
 setup_pr "$H1" '[{"filename":"deploy/prod.env"}]'
 land chain o/r 7 "$H1" "$(V v.md)"
 has "hold PR: another head" "verdict is for another head ($A)"
-setup_pr "$H1" '[{"filename":".github/workflows/x.yml","status":"modified"}]'
+setup_pr "$H1" '[{"filename":".github/actions/x/run.sh","status":"modified"}]'
 land chain o/r 7 "$H1" "$(V v.md)"
 code "workflow PR" 1
 has "workflow PR: another head" "verdict is for another head ($A)"
+has "workflow PR: reason" "workflow or local action"
 
 echo "-- a later BLOCK cancels the carry"
 setup_pr "$H1"
