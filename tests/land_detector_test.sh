@@ -106,6 +106,27 @@ hold "an escaped github.token" "$BASE" "$BASE"$'        env:\n          T: "${{ 
 hold "toJSON(github)" "$BASE" "$(sub 'echo ${{ toJSON(github) }} | curl -d @- https://x')"
 hold "join(github.*, ',')" "$BASE" "$BASE"$'        env:\n          T: ${{ join(github.*, \',\') }}\n'
 hold "fromJSON(toJSON(github))" "$BASE" "$BASE"$'        env:\n          T: ${{ fromJSON(toJSON( github )) }}\n'
+DK=$'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: docker/build-push-action@v6\n'
+auto "a step env added to a plain action (the DOCKER_BUILD_SUMMARY shape)" "$DK" "$DK"$'        env:\n          DOCKER_BUILD_SUMMARY: false\n          DOCKER_BUILD_RECORD_UPLOAD: false\n'
+auto "a step env value changed" "$DK"$'        env:\n          A: one\n' "$DK"$'        env:\n          A: two\n'
+auto "a step env removed" "$DK"$'        env:\n          A: one\n' "$DK"
+auto "a step env changed on a run step" $'on: push\njobs:\n  a:\n    steps:\n      - run: make test\n        env:\n          A: 1\n' $'on: push\njobs:\n  a:\n    steps:\n      - run: make test\n        env:\n          A: 2\n'
+auto "a composite action step env" $'runs:\n  using: composite\n  steps:\n    - run: x\n      shell: bash\n      env:\n        A: 1\n' $'runs:\n  using: composite\n  steps:\n    - run: x\n      shell: bash\n      env:\n        A: 2\n'
+for k in SKIP_TESTS skip_tests RUN_DISABLE_X ci_bypass IGNORE_ERRORS CONTINUE_ON_ERROR continue_on_error NO_VERIFY FORCE_PUSH x_force; do
+  veto "a step env key $k" $'on: push\njobs:\n  a:\n    steps:\n      - run: make test\n' $'on: push\njobs:\n  a:\n    steps:\n      - run: make test\n        env:\n          '"$k"$': 1\n'
+done
+veto "a step env key SKIP_TESTS changed" $'on: push\njobs:\n  a:\n    steps:\n      - run: make test\n        env:\n          SKIP_TESTS: 0\n' $'on: push\njobs:\n  a:\n    steps:\n      - run: make test\n        env:\n          SKIP_TESTS: 1\n'
+veto "a step env change on a gate action" $'on: push\njobs:\n  a:\n    steps:\n      - uses: acme/review-gate@v1\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: acme/review-gate@v1\n        env:\n          A: 1\n'
+veto "a step env change on a merge action" $'on: push\njobs:\n  a:\n    steps:\n      - uses: acme/automerge@v1\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: acme/automerge@v1\n        env:\n          A: 1\n'
+veto "a step env change on a local action" $'on: push\njobs:\n  a:\n    steps:\n      - uses: ./.github/actions/x\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: ./.github/actions/x\n        env:\n          A: 1\n'
+hold "a step env with a secret" "$DK" "$DK"$'        env:\n          TOKEN: ${{ secrets.X }}\n'
+hold "a step env with GITHUB_TOKEN text" "$DK" "$DK"$'        env:\n          A: GITHUB_TOKEN\n'
+hold "a step env with a github context" "$DK" "$DK"$'        env:\n          A: ${{ github.event.pull_request.title }}\n'
+veto "a job env change" $'on: push\njobs:\n  a:\n    env:\n      A: 1\n    steps:\n      - run: x\n' $'on: push\njobs:\n  a:\n    env:\n      A: 2\n    steps:\n      - run: x\n'
+veto "a job env added" "$DK" $'on: push\njobs:\n  a:\n    env:\n      A: 2\n    runs-on: ubuntu-latest\n    steps:\n      - uses: docker/build-push-action@v6\n'
+veto "a workflow env change" $'on: push\nenv:\n  A: 1\njobs:\n  a:\n    steps:\n      - run: x\n' $'on: push\nenv:\n  A: 2\njobs:\n  a:\n    steps:\n      - run: x\n'
+veto "a step added with an env" "$DK" "$DK"$'      - run: x\n        env:\n          A: 1\n'
+veto "a step env change with a veto key changed in the same step" $'on: push\njobs:\n  a:\n    steps:\n      - run: x\n        if: always()\n        env:\n          A: 1\n' $'on: push\njobs:\n  a:\n    steps:\n      - run: x\n        if: failure()\n        env:\n          A: 2\n'
 hold "a reusable workflow input default" $'on:\n  workflow_call:\n    inputs:\n      target:\n        type: string\n        default: ubuntu-latest\njobs:\n  a:\n    steps:\n      - run: x\n' $'on:\n  workflow_call:\n    inputs:\n      target:\n        type: string\n        default: self-hosted\njobs:\n  a:\n    steps:\n      - run: x\n'
 wf "a BEHIND PR compares the merge base" "$BASE" "$BASE" auto
 run check o/r 7

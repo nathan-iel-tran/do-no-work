@@ -59,8 +59,8 @@ The PR's tier is the strictest of its paths (hold over veto over auto), and a si
 is hold (`sandbox/credentials.json`, `deploy/prod.env`). A recognised test file (`*_test.sh`, `*_test.py`,
 `*_test.go`, `test_*.py`, `*.test.<js|ts>`, `*.spec.<js|ts>`) under a `tests/`, `test/` or `__tests__/`
 directory is not hold for a word like `auth` or `token` in its name; it still is when a directory of its path adds a hold match, or it
-is a hook, workflow, fixture, review, land, guard, gate, policy, sandbox or team test (the `land-skill` spec lists them all); a guard (veto) name, `owner_only` or `human_floor` path asks too. Tier hold is credentials, secrets,
-tokens, keys, auth, runner and launchd host config, data-deleting schema paths (`migrations/`,
+is a hook, workflow, fixture, review, land, guard, gate, policy, sandbox or team test (the `land-skill` spec lists them all); a guard (veto) name, `owner_only` or `human_floor` path asks too. Markdown under `openspec/specs/` and `openspec/changes/` is not veto for a guard, gate or review name (hold names, `owner_only`, `human_floor` and non-markdown files there keep their tier). Tier hold is credentials, secrets,
+tokens, keys, auth, runner and launchd host config (a runner compose file, `*runner*compose*` or `*compose*runner*`, is auto when the parsed YAML at the merge base and the head differ only in the healthcheck timing leaves `interval`, `start_period`, `start_interval`, `timeout` and `retries`, at `services.<name>.healthcheck` or directly under a top-level `x-*` key, with merge keys expanded; any other change, a duplicate key, a parse or fetch failure, no merge base, no PyYAML, or another hold or veto match keeps it hold; `compose_diff.py`), data-deleting schema paths (`migrations/`,
 `alembic/versions/`, `db/migrate/`, `*.sql`), the policy's `owner_only`, a `!` policy entry, an
 incomplete file list, and a workflow or local action whose parsed tree changes `permissions`, `secrets`,
 a reusable workflow's `inputs`, any string with `github.token`, `secrets`, `GITHUB_TOKEN` or a whole or
@@ -75,9 +75,9 @@ allowlist-named files, `bin/team-lib.sh`, `bin/repo-bootstrap`, `bin/dnw-apply`,
 `bin/team-security`, ruleset and CODEOWNERS files, the policy's `human_floor`, a team-mechanic
 branch, and a workflow or local action whose parsed tree differs from the merge base under `on`, `if`,
 `needs`, `environment`, `uses`, `runs-on`, `continue-on-error`, `paths*`, `branches*`, `types`,
-`tools-ref`, `strategy`, `env`, `ref` or `script` (the last two in a review workflow), a job added, removed or renamed, any
+`tools-ref`, `strategy`, a workflow-level or job-level `env`, `ref` or `script` (the last two in a review workflow), a job added, removed or renamed, any
 mention of `reviewed`, `needs-human`, `review-pass`, `independent-review` or `claude-review`, or a renamed
-file. `run:` and `with:` changes are auto unless they hold one of the strings above, the `with:` of a gate or local action changes, or a gate key reads a `matrix.` or `env.` value that changed. Everything else
+file. A change to one step's `env:` is auto (workflow-level and job-level `env:` stay veto) when the step's `uses:` is no gate, review, guard, merge or local action, no value mentions the hold strings above, and no changed key matches `*SKIP*`, `*DISABLE*`, `*BYPASS*`, `*IGNORE*`, `CONTINUE_ON_ERROR`, `*NO_VERIFY*` or `*FORCE*` (veto); a step added or removed with an `env:` is veto. `run:` and `with:` changes are auto unless they hold one of the strings above, the `with:` of a gate or local action changes, or a gate key reads a `matrix.` or `env.` value that changed. Everything else
 is tier auto, workflows included.
 
 A failed `claude-review / review` check is not red when a full PASS verdict (or the `independent-review`

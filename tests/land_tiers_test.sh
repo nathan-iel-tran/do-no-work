@@ -616,4 +616,10 @@ reset
 run check o/r 7 extra
 code "usage error" 2
 
+tiers auto openspec/specs/code-guardrails/spec.md openspec/changes/archive/2026-01-01-code-guardrails/specs/code-guardrails/spec.md \
+  openspec/changes/x-gate/proposal.md openspec/changes/x/specs/review-policy/spec.md openspec/changes/x/specs/land-skill/spec.md openspec/specs/pr-checks-gate/spec.md
+tiers veto openspec/specs/code-guardrails/check-guard.py openspec/changes/x/guardrail.sh openspec/changes/x/review-pass.yml
+tiers hold openspec/specs/secrets/spec.md openspec/changes/x/token-auth.md openspec/changes/x/specs/credentials/spec.md
+tiers ask deploy/openspec/changes/x/spec.md src/vault/openspec/specs/x/spec.md
+
 exit $fail

@@ -122,7 +122,7 @@ error "a head that is not a mapping" "$BASE" $'- a\n- b\n'
 error "an empty head" "$BASE" ""
 error "a tab-indented head" "$BASE" $'on: push\njobs:\n\ta: 1\n'
 error "an unknown tag in the head" "$BASE" $'on: push\njobs: !!python/object/apply:os.system [x]\n'
-veto "a step env edit" $'on: push\njobs:\n  a:\n    steps:\n      - run: x\n        env:\n          A: 1\n' $'on: push\njobs:\n  a:\n    steps:\n      - run: x\n        env:\n          A: 2\n'
+auto "a step env edit"$'on: push\njobs:\n  a:\n    steps:\n      - run: x\n        env:\n          A: 1\n' $'on: push\njobs:\n  a:\n    steps:\n      - run: x\n        env:\n          A: 2\n'
 veto "a job env key added" $'on: push\njobs:\n  a:\n    steps:\n      - run: x\n' $'on: push\njobs:\n  a:\n    env:\n      A: 1\n    steps:\n      - run: x\n'
 veto "a workflow env edit" $'on: push\nenv:\n  A: 1\njobs:\n  a:\n    steps:\n      - run: x\n' $'on: push\nenv:\n  A: 2\njobs:\n  a:\n    steps:\n      - run: x\n'
 veto "a matrix edit with no gate key reading it" $'on: push\njobs:\n  a:\n    strategy:\n      matrix:\n        v: [1]\n    steps:\n      - run: x\n' $'on: push\njobs:\n  a:\n    strategy:\n      matrix:\n        v: [1, 2]\n    steps:\n      - run: x\n'

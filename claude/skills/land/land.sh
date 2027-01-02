@@ -9,10 +9,11 @@ ROUTING_CODES='t2|review_config|human_floor|unseen|size'
 WORKFLOW_RE='^\.github/(actions|workflows)/|(^|/)action\.ya?ml$'
 DETECT_RE='^\.github/workflows/[^/]+\.ya?ml$|(^|/)action\.ya?ml$'
 HELPER="$(dirname "$SELF")/workflow_diff.py"
-
+COMPOSE_HELPER="$(dirname "$SELF")/compose_diff.py"
+words() { printf '%s\n' "$1" | tr -s '[:space:]' '\n'; }
+COMPOSE_NAMES=$(words '*runner*compose* *compose*runner*')
 OWNER_BRANCHES='mechanic-fix-*
 role-*'
-words() { printf '%s\n' "$1" | tr -s '[:space:]' '\n'; }
 VETO=$(words 'pre-commit-config.yaml lefthook.yml lefthook.yaml settings*.json managed-settings* *-guard* *_guard* *guardrail*
   *-gate* *_gate* *review-pass* *review-policy* *claude-review* *pr-size* *sandbox* *gitleaks*
   *allowlist* *allow-list* *allow_list* *egress* *firewall* pf.conf
@@ -79,6 +80,8 @@ parse_policy() {
   CONTEXT_DEEP=$(deep "$CONTEXT_HOOKS")
   LAND_SELF_DEEP=$(deep "$LAND_SELF")
   HOLD_DEEP=$(deep "$HOLD")
+  HOLD_NO_COMPOSE_DEEP=$(deep "$(printf '%s\n' "$HOLD" | grep -vxF "$COMPOSE_NAMES")")
+  COMPOSE_DEEP=$(deep "$COMPOSE_NAMES")
 }
 
 read_policy() {
@@ -141,6 +144,7 @@ tier_of() {
   esac
   hit "/$n" "$FLOOR_DEEP" && { echo veto; return; }
   is_workflow "$p" && [[ "$p" =~ \.ya?ml$ ]] && { echo auto; return; }
+  case "$n" in openspec/specs/*.md | openspec/changes/*.md) echo auto; return ;; esac
   case "/$n" in /hooks/* | /home/*) echo veto; return ;; esac
   hit "/$n" "$GUARD_DIRS_DEEP" && ! hit "/$n" "$CONTEXT_DEEP" && { echo veto; return; }
   hit "/$n" "$VETO_DEEP" && { echo veto; return; }
@@ -174,6 +178,26 @@ workflow_tier() {
   out=$(python3 -E "$HELPER" "$dir/base.yml" "$dir/head.yml" "$f" 2>/dev/null) || { printf 'hold\tcannot parse the workflow at the merge base or the head\n'; return; }
   [ "$st" != renamed ] || printf 'veto\tfile renamed\n'
   [ -z "$out" ] || printf '%s\n' "$out"
+}
+
+compose_timing_only() {
+  local f=$1 fjson=$2 base=$3 sha=$4 st mb dir rc=0
+  [[ "$(lower "$f")" =~ \.ya?ml$ ]] || return 1
+  hit "/$(norm "$f")" "$COMPOSE_DEEP" || return 1
+  st=$(jq -r --arg f "$f" '[.[] | select(.filename == $f)] | if length == 1 then (.[0].status // "") + (if .[0].previous_filename then "+prev" else "" end) else "" end' <<<"$fjson") || return 1
+  [ "$st" = modified ] || [ "$st" = changed ] || return 1
+  [ "$(HOLD_DEEP=$HOLD_NO_COMPOSE_DEEP tier_of "$f")" = auto ] || return 1
+  python3 -E "$COMPOSE_HELPER" --check 2>/dev/null || return 1
+  mb=$(merge_base "$base" "$sha") || return 1
+  [[ "$mb" =~ ^[0-9a-f]{40}$ ]] || return 1
+  dir=$(mktemp -d) || return 1
+  if fetch_file "$f" "$mb" "$dir/base.yml" && fetch_file "$f" "$sha" "$dir/head.yml"; then
+    python3 -E "$COMPOSE_HELPER" "$dir/base.yml" "$dir/head.yml" >/dev/null 2>&1 || rc=$?
+  else
+    rc=1
+  fi
+  rm -rf "$dir"
+  return "$rc"
 }
 
 weakening() {
@@ -213,6 +237,7 @@ $POLICY_FLOOR" && printf 'hold\tpolicy has a ! entry, which land does not suppor
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     t=$(tier_of "$f")
+    [ "$t" != hold ] || ! compose_timing_only "$f" "$3" "$4" "$5" || t=auto
     [ "$t" = auto ] || printf '%s\t%s path %s\n' "$t" "$t" "$f"
   done <<<"$2"
   weakening "$3" "$4" "$5"

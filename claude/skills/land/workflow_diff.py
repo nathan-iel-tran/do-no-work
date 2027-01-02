@@ -20,6 +20,7 @@ LINE_BREAKS = re.compile("[\u2028\u2029\u0085]")
 EXPR_OPEN = re.compile(r"\$\{\{")
 GITHUB_WORD = re.compile(r"github", re.I)
 DYNAMIC_READ = re.compile(r"matrix\.|\benv\.", re.I)
+UNSAFE_ENV = re.compile(r"skip|disable|bypass|ignore|no_verify|force", re.I)
 DYNAMIC = re.compile(r"\$\{\{|matrix\.|\benv\.", re.I)
 
 
@@ -88,15 +89,22 @@ def leaves(chain, value):
         yield chain, value
 
 
-def changes(chain, old, new):
+STEP_LISTS = (["runs", "steps"],)
+
+
+def is_steps_chain(chain):
+    return chain in STEP_LISTS or (len(chain) == 3 and chain[0] == "jobs" and chain[2] == "steps")
+
+
+def changes(chain, old, new, step=None):
     if old == new:
         return
     if isinstance(old, dict) and isinstance(new, dict):
         for k in list(old) + [k for k in new if k not in old]:
             if k not in new or k not in old:
-                yield (chain + [str(k)], old.get(k), new.get(k), True)
+                yield (chain + [str(k)], old.get(k), new.get(k), True, step)
             else:
-                yield from changes(chain + [str(k)], old[k], new[k])
+                yield from changes(chain + [str(k)], old[k], new[k], step)
     elif isinstance(old, list) and isinstance(new, list):
         a = [json.dumps(x, sort_keys=True, default=str) for x in old]
         b = [json.dumps(x, sort_keys=True, default=str) for x in new]
@@ -105,18 +113,33 @@ def changes(chain, old, new):
                 continue
             if op == "replace" and i2 - i1 == j2 - j1:
                 for x, y in zip(old[i1:i2], new[j1:j2]):
-                    yield from changes(chain, x, y)
+                    pair = (x, y, len(chain)) if is_steps_chain(chain) and isinstance(x, dict) and isinstance(y, dict) else step
+                    yield from changes(chain, x, y, pair)
                 continue
             for x in old[i1:i2]:
-                yield (chain, x, None, True)
+                yield (chain, x, None, True, step)
             for y in new[j1:j2]:
-                yield (chain, None, y, True)
+                yield (chain, None, y, True, step)
     else:
-        yield (chain, old, new, False)
+        yield (chain, old, new, False, step)
 
 
-def judge(chain, old, new, structural, review_ctx):
+def gated_uses(value):
+    return isinstance(value, str) and bool(USES_HOLD.search(value) or value.startswith("./") or "/./" in value)
+
+
+def step_env_exempt(chain, step):
+    if step is None or len(chain) <= step[2] or chain[step[2]] != "env":
+        return False
+    old, new, _ = step
+    if not all(isinstance(x.get("env", {}), dict) for x in (old, new)):
+        return False
+    return not gated_uses(old.get("uses")) and not gated_uses(new.get("uses"))
+
+
+def judge(chain, old, new, structural, review_ctx, step=None):
     veto, hold = set(), set()
+    env_exempt = step_env_exempt(chain, step)
     pairs = list(leaves(chain, old)) + list(leaves(chain, new))
     if len(chain) == 2 and chain[0] == "jobs" and structural:
         veto.add("job added or removed")
@@ -125,7 +148,11 @@ def judge(chain, old, new, structural, review_ctx):
     for path, value in pairs:
         keys = set(path)
         for k in keys & (TRIGGER_KEYS | SCOPE_KEYS):
+            if k == "env" and env_exempt:
+                continue
             veto.add("under " + k + ":")
+        if env_exempt and any(UNSAFE_ENV.search(str(n)) or str(n).upper() == "CONTINUE_ON_ERROR" for n in path[step[2] + 1:]):
+            veto.add("under env: a skip, disable, bypass, ignore, no-verify or force key")
         if review_ctx:
             for k in keys & REVIEW_KEYS:
                 veto.add("under " + k + ":")
@@ -186,8 +213,8 @@ def main():
     review_ctx = "review" in json.dumps([base, head], default=str).lower() or "review" in (sys.argv[3] if len(sys.argv) > 3 else sys.argv[2]).lower()
     veto, hold = set(), set()
     scope_changed = False
-    for chain, old, new, structural in changes([], base, head):
-        v, h = judge(chain, old, new, structural, review_ctx)
+    for chain, old, new, structural, step in changes([], base, head):
+        v, h = judge(chain, old, new, structural, review_ctx, step)
         veto |= v
         hold |= h
         scope_changed = scope_changed or bool(set(chain) & SCOPE_KEYS)
