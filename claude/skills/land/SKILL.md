@@ -114,6 +114,7 @@ needs an independent reviewer PASS on this exact head.
   line is `Review chain:` and then one path per line. `land.sh` refuses a gap or wrong base, a link head that is not an ancestor
   of the PR head, a BLOCK after the full link (a BLOCK restarts the chain: run a new full review), a delta that touches a veto, hold
   or workflow path, a non-Opus delta, and more than 5 links. `land.sh chain <repo> <pr> <sha> <files>...` runs the same check.
+- Carried PASS: when the only change since one full PASS (for head A) is the base branch merged into the PR branch with no conflict, pass that single verdict for the new head H. `land.sh` fetches from GitHub, redoes every merge itself and accepts only an identical tree; it refuses a plain commit, an octopus or hand-fixed merge, a merge of another branch, a `merge` attribute in a `.gitattributes`, a PR of tier veto or hold or one that changes a workflow, and a BLOCK after A, and then you run the fresh review of H as below. The output says the PASS was for A and carried to H: repeat that in the report. Main's new code is not reviewed in combination.
 - Without a chain, a re-review PASS clears that round only and is never passed to `land.sh check --verdict`. Before
   the merge, spawn one more fresh reviewer, with no `model` so it runs on the card's Opus, for a full-diff review of the final head, with no
   Re-review inputs (no delta file, so no delta scope). Always give it a `Prior findings` field: every finding of every earlier round of this PR,
@@ -124,7 +125,7 @@ needs an independent reviewer PASS on this exact head.
   Only that verdict is the merge verdict.
 - Save its report verbatim to `~/.claude/verdicts/<repo-name>-<pr>-<sha7>.md` (sha7 is the first 7 characters of the reviewed head); `land.sh check` counts the BLOCK files there. You never write or edit a verdict beyond saving it as received.
 - A file the user or a hand-back already gave you counts only if its `Reviewed head:` line is the
-  current head and its `Review scope:` line is `full`; `land.sh` checks the head and the scope.
+  current head (or passes the carried-PASS check above) and its `Review scope:` line is `full`; `land.sh` checks the head and the scope.
 - BLOCK: stop and report the findings. Do not fix and land in the same run unless the user asked.
 
 Then run the check again with the verdict:

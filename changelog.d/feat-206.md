@@ -1,0 +1,1 @@
+land.sh and review-pass carry one full reviewer PASS over clean merges of the base branch into the PR branch, redoing each merge from GitHub's objects and refusing any difference, guard or workflow PR, or later BLOCK.

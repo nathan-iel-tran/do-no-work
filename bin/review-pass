@@ -7,6 +7,10 @@
 # review chain: one full PASS then Opus delta PASS links up to <sha>. `land.sh chain` (installed at
 # $HOME/.claude/skills/land/land.sh) judges it and review-pass posts nothing when it refuses.
 #
+# A single full PASS written for an earlier head A is accepted on <sha> only when `land.sh chain` finds <sha>
+# is A plus clean merges of the PR's base branch (each redone and identical, PR not veto, hold or workflow);
+# the comment, the status and the output then say the PASS was for A and carried to <sha>.
+#
 # Posts the verdict file as a PR comment and a success commit status `independent-review` on <sha>.
 # Refuses unless the file's last VERDICT line is PASS, its last `Review scope:` line is exactly
 # `Review scope: full` (a delta re-review never clears a merge), its last `Reviewed head: <sha>` line
@@ -42,6 +46,21 @@ require_chain() {
   while IFS= read -r line; do FILES+=("${line#file: }"); done < <(grep '^file: ' <<<"$out")
 }
 
+CARRIED_FROM=""
+CARRIED_NOTE=""
+
+require_carry() {
+  local land=$HOME/.claude/skills/land/land.sh out rc=0 line
+  [ -r "$land" ] || die "$1, nothing posted" 1
+  out=$(bash "$land" chain "$REPO" "$PR" "$SHA" "$FILE" 2>&1) || rc=$?
+  [ "$rc" -eq 0 ] || die "$1; the clean-merge carry was refused (${out##*$'\n'}): nothing posted" 1
+  line=$(grep '^carried: ' <<<"$out" | head -n 1)
+  [ -n "$line" ] || die "$1, and land.sh did not confirm a carry: nothing posted" 1
+  CARRIED_NOTE=${line#carried: }
+  CARRIED_FROM=${CARRIED_NOTE#PASS was for }
+  CARRIED_FROM=${CARRIED_FROM%%,*}
+}
+
 last_verdict() {
   grep -E '^[[:space:]]*VERDICT([: ]|$)' "$FILE" | tail -n 1
 }
@@ -69,7 +88,10 @@ require_full_scope() {
 require_reviewed_head() {
   local l
   l=$(last_head_line)
-  [ "$l" = "Reviewed head: $SHA" ] || die "last 'Reviewed head' line is '${l:-missing}', not exactly 'Reviewed head: $SHA': the verdict was not written for this head, nothing posted" 1
+  [ "$l" = "Reviewed head: $SHA" ] && return
+  local m="last 'Reviewed head' line is '${l:-missing}', not exactly 'Reviewed head: $SHA': the verdict was not written for this head"
+  [[ "$l" =~ ^Reviewed\ head:\ [0-9a-f]{40}$ ]] || die "$m, nothing posted" 1
+  require_carry "$m"
 }
 
 require_head() {
@@ -88,13 +110,17 @@ cat_links() {
 }
 
 post_comment() {
-  { printf 'Independent review PASS on %s by reviewer %s\n\n' "${SHA:0:12}" "$AGENT"; cat_links; } |
+  { printf 'Independent review PASS on %s by reviewer %s\n\n' "${SHA:0:12}" "$AGENT"
+    [ -z "$CARRIED_NOTE" ] || printf '%s\n\n' "$CARRIED_NOTE"
+    cat_links; } |
     gh pr comment "$PR" -R "$REPO" --body-file - >/dev/null || die "could not comment on $REPO#$PR"
 }
 
 post_status() {
+  local d="independent reviewer PASS on ${SHA:0:12} by $AGENT"
+  [ -z "$CARRIED_FROM" ] || d="$d, carried from ${CARRIED_FROM:0:12}"
   gh api "repos/$REPO/statuses/$SHA" -f state=success -f context=independent-review \
-    -f description="independent reviewer PASS on ${SHA:0:12} by $AGENT" >/dev/null || die "could not post the status on $SHA"
+    -f description="$d" >/dev/null || die "could not post the status on $SHA"
 }
 
 main() {
@@ -109,7 +135,7 @@ main() {
   require_head
   post_comment
   post_status
-  echo "independent-review success on $REPO@${SHA:0:12} (#$PR) by reviewer $AGENT"
+  echo "independent-review success on $REPO@${SHA:0:12} (#$PR) by reviewer $AGENT${CARRIED_FROM:+ (PASS was for ${CARRIED_FROM:0:12}, carried over clean merges of the base branch)}"
 }
 
 main "$@"
