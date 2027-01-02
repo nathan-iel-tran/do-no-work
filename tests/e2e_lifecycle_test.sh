@@ -73,6 +73,27 @@ check "gc: the approved text, settings and run directory are dropped" none_exist
 check "gc: the log is kept" test -f "$TEAM_STATE_DIR/runs/$KEY.log"
 check "offline: no unhandled gh call and no network" e2e_offline
 
+echo "-- claims on: the claim is posted at the start and gone when the run ends"
+e2e_world
+mkdir -p "$E2E/claimbin"
+cp "$REPO/tests/team_claims_fake_gh.sh" "$E2E/claimbin/gh"
+chmod +x "$E2E/claimbin/gh"
+export FAKE_BASE_GH="$E2E/bin/gh" PATH="$E2E/claimbin:$PATH"
+e2e_cfg '. + {cross_host_claims: true}'
+e2e_queue eng "ship README.md 'hello world' 'add hello' '$LESSON'"
+file_issue 1 'Add hello'
+ready 1
+claims_left() { jq -r '[.[] | select(.body | startswith("<!-- dnw-claim:v1"))] | length' "$FAKE/gh/comments/$KEY.json"; }
+tick
+check "claims: one claim comment while the run is live" eq "$(claims_left)" 1
+check "claims: the issue is claimed:eng" eq "$(labels_of o/app 1)" claimed:eng
+wait_run $KEY
+tick
+check "claims: the run still ends as pr" eq "$(rec $KEY .status)" pr
+check "claims: the claim is released with the run" eq "$(claims_left)" 0
+check "claims: no claim file left" test ! -e "$TEAM_STATE_DIR/claims/$KEY"
+check "claims: no unhandled gh call and no network" e2e_offline
+
 echo "-- team-status --json at the running, question and pr stages"
 e2e_world
 e2e_cfg '.chief_answers = true'

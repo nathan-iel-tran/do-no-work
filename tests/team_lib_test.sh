@@ -80,6 +80,8 @@ check "allow_topic defaults to empty" eq "$(team_cfg .allow_topic)" ""
 check "reindex_command defaults to empty" eq "$(team_cfg .reindex_command)" ""
 check "chief_answers defaults to true" eq "$(team_cfg .chief_answers)" true
 check "reap_on_exit defaults to false" eq "$(team_cfg .reap_on_exit)" false
+check "cross_host_claims defaults to false" eq "$(team_cfg .cross_host_claims)" false
+check "claim_stale_minutes defaults to 45" eq "$(team_cfg .claim_stale_minutes)" 45
 check "chief_answer_seconds defaults to 300" eq "$(team_cfg .chief_answer_seconds)" 300
 check "librarian_timeout_seconds defaults to 1800" eq "$(team_cfg .librarian_timeout_seconds)" 1800
 check "given value kept" eq "$(team_cfg '.owners[0]')" o
@@ -237,6 +239,10 @@ reject "chief_answers string" "$(patch '.chief_answers = "yes"')" chief_answers
 reject "chief_answers number" "$(patch '.chief_answers = 1')" chief_answers
 reject "chief_answers null" "$(patch '.chief_answers = null')" chief_answers
 reject "reap_on_exit string" "$(patch '.reap_on_exit = "yes"')" reap_on_exit
+reject "cross_host_claims string" "$(patch '.cross_host_claims = "yes"')" cross_host_claims
+reject "claim_stale_minutes zero" "$(patch '.claim_stale_minutes = 0')" claim_stale_minutes
+reject "claim_stale_minutes fraction" "$(patch '.claim_stale_minutes = 1.5')" claim_stale_minutes
+reject "claim_stale_minutes string" "$(patch '.claim_stale_minutes = "45"')" claim_stale_minutes
 reject "chief_answer_seconds zero" "$(patch '.chief_answer_seconds = 0')" chief_answer_seconds
 reject "chief_answer_seconds fraction" "$(patch '.chief_answer_seconds = 1.5')" chief_answer_seconds
 reject "chief_answer_seconds string" "$(patch '.chief_answer_seconds = "300"')" chief_answer_seconds

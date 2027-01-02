@@ -1,0 +1,1 @@
+Run two team hosts against one GitHub account without taking the same issue: `cross_host_claims` makes each host post a hidden claim comment and the lowest live comment id win (off by default, see `docs/team.md`).
