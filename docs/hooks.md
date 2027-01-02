@@ -713,7 +713,7 @@ Lets the chief use `Edit`, `Write`, `MultiEdit` and `NotebookEdit` only inside y
 - `git` only for `status`, `log`, `show`, `diff`, `rev-parse`, `ls-files`, `ls-tree`, `describe` and `shortlog` with a fixed table of read flags spelled in full, and no absolute path or `..` segment as an argument. `team-status` takes `--json`, `--all`, `--coverage`; `team-knowledge` takes `status` or `search <query> [k]`; `team-mechanic` takes exactly `build --detach '<text>'` (one single-quoted argument) or `repair --detach` with an optional `--recent` or run key of `[A-Za-z0-9_.-]`, nothing else (no other flag, pipe, `$` or double quotes). An agent's `tools` field cannot scope Bash (`Bash(gh:*)` is not supported there), and permission rules live in `settings.json`, so this hook is the only layer.
 - Denies, with a reason, on any failure: unreadable input, no `tool_name` or path, the lib missing, a config that does not load, a path it cannot resolve, an empty `write_paths`. A path inside prints nothing, so your permission mode still decides whether you are asked.
 - Not covered: the chief posting text it has read into an issue with `--body`. Keep `after_write` and any script it runs outside `write_paths`.
-- Logs each deny with the shared guard log. Tests: `tests/team_chief_flags_test.sh` (the `gh` and `git` tables) and `tests/team_knowledge_test.sh`.
+- Logs each deny with the shared guard log. Tests: `tests/team_chief_flags_test.sh` (the `gh` and `git` tables), `tests/team_chief_guard_test.sh` (every command form the chief card prescribes, each forbidden class and the write tools, all run through this hook) and `tests/team_knowledge_test.sh`.
 
 </details>
 

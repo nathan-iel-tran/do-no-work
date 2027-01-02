@@ -1,0 +1,1 @@
+Add tests/team_chief_guard_test.sh, which drives the chief's guard hook with the command forms chief.md prescribes and with forbidden quoting, chaining, scope, label, body-file and gh routes, plus fail-closed and role gating.
