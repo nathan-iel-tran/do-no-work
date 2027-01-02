@@ -78,6 +78,13 @@ check "third hand-back passes" '[ "$rc" = 0 ]'
 run reviewer SubagentHandback ../../escape "$bad"
 check "an unsafe agent id passes and writes no state outside the state dir" '[ "$rc" = 0 ] && [ ! -e "$TMP/escape" ]'
 
+run reviewer SubagentHandback idempty0001 ""
+check "an empty message passes" '[ "$rc" = 0 ]'
+
+mkdir -p "$REVIEW_HANDBACK_STATE"; printf 'x' >"$REVIEW_HANDBACK_STATE/idstate0001"
+run reviewer SubagentHandback idstate0001 "$bad"
+check "a non-numeric state file counts as no refusals yet" '[ "$rc" = 2 ]'
+
 run general-purpose SubagentHandback idother0001 "$bad"
 check "another agent type is never refused" '[ "$rc" = 0 ]'
 

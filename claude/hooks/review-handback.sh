@@ -17,6 +17,7 @@ MESSAGE=$(field .tool_input.message)
 [ -n "$MESSAGE" ] || pass
 
 CHECKER=${REVIEW_SAVE_BIN:-$(command -v review-save 2>/dev/null || true)}
+[ -n "$CHECKER" ] || CHECKER=$HOME/.local/bin/review-save
 [ -n "$CHECKER" ] && [ -r "$CHECKER" ] || pass
 
 prompt_has_sha() {
@@ -35,7 +36,7 @@ prompt_has_sha || mode=(--no-head)
 reason=$(printf '%s' "$MESSAGE" | bash "$CHECKER" --check-report "${mode[@]+"${mode[@]}"}" 2>/dev/null)
 [ "$?" -eq 1 ] || pass
 
-STATE=${REVIEW_HANDBACK_STATE:-${TMPDIR:-/tmp}/dnw-review-handback-$(id -u)}
+STATE=${REVIEW_HANDBACK_STATE:-${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}/dnw-review-handback-$(id -u)}
 mkdir -p "$STATE" 2>/dev/null || pass
 count=0
 [ ! -r "$STATE/$AGENT" ] || count=$(cat "$STATE/$AGENT" 2>/dev/null || echo 0)

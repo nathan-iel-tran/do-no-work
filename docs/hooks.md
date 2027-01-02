@@ -616,7 +616,7 @@ Refuses a malformed `reviewer` report before its caller sees it.
 <summary>Details and examples</summary>
 
 - Acts only on `agent_type` `reviewer`. The check is `review-save --check-report`: the last line is `VERDICT: PASS` or `VERDICT: BLOCK`, the two lines before it are `Reviewed head: <40 hex>` and `Review scope: full|delta since <40 hex>` (only when the reviewer's prompt holds a 40-character sha, or cannot be read), a delta has `Reviewer model: <id>` before the scope line, and every `Prior:` line is `Prior: <id> fixed|open|disputed`.
-- Refuses with exit 2 and the line to write on stderr. The third hand-back of one run goes through (the count is in `$TMPDIR/dnw-review-handback-<uid>/<agent-id>`).
+- Refuses with exit 2 and the line to write on stderr. The third hand-back of one run goes through (the count is in `$XDG_RUNTIME_DIR` or `$TMPDIR`, under `dnw-review-handback-<uid>/<agent-id>`).
 - Any failure of its own (bad input, no `review-save`, an unwritable state directory) lets the report through; `review-save` is the strict step.
 
 </details>

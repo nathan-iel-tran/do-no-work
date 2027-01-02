@@ -110,6 +110,48 @@ report_ok aplain0008 claude-opus-5-5 "$(printf 'Looks fine.\nReviewed head: %s\n
 go o/r-name 7
 check "a report with no verdict line is skipped" '[ "$(files)" = "$before" ] && [[ "$out" == *"verdict line"* ]]'
 
+mk_sub ainterrupt1 reviewer claude-opus-5-5
+go o/r-name 7
+check "an interrupted reviewer (user record only) is skipped and does not fail the run" '[ "$rc" = 0 ] && [[ "$out" == *"ainterrupt1: no assistant record yet"* ]]'
+rm -f "$SUB/agent-ainterrupt1.jsonl"
+go o/r-name 7
+check "a reviewer with metadata and no transcript file is skipped, not a failure" '[ "$rc" = 0 ] && [[ "$out" == *"ainterrupt1: no transcript file"* ]]'
+rm -f "$SUB/agent-ainterrupt1.meta.json"
+
+mk_sub ahalf00014 reviewer claude-opus-5-5
+report_ok ahalf00014 claude-opus-5-5 "$(rep "$A" PASS half)"
+printf '{"type":"assistant","message":{"model":"claude-opus' >>"$SUB/agent-ahalf00014.jsonl"
+go o/r-name 7
+check "a half-written last line does not fail the run" '[ "$rc" = 0 ] && same "$REVIEW_SAVE_VERDICTS/r-name-7-aaaaaaa-ahalf00014.md" "$(rep "$A" PASS half)"'
+
+D1=$(rep "$C" BLOCK first)
+D2=$(rep "$C" PASS second)
+mk_sub adup000015 reviewer claude-opus-5-5
+report_ok adup000015 claude-opus-5-5 "$D1"
+report_ok adup000015 claude-opus-5-5 "$D2"
+go o/r-name 7
+check "two delivered reports on one head: the last is saved, the earlier skipped with a message" 'same "$REVIEW_SAVE_VERDICTS/r-name-7-ccccccc-adup000015.md" "$D2" && [[ "$out" == *"adup000015 ccccccc: a later report of the same run covers this head"* ]]'
+
+G1=$(rep "$B" BLOCK goodfirst)
+mk_sub abadlast16 reviewer claude-opus-5-5
+report_ok abadlast16 claude-opus-5-5 "$G1"
+report_ok abadlast16 claude-opus-5-5 "$(printf '%s\nthanks' "$G1")"
+go o/r-name 7
+check "a last report that is skipped does not hide the valid one before it" 'same "$REVIEW_SAVE_VERDICTS/r-name-7-bbbbbbb-abadlast16.md" "$G1"'
+
+mk_sub asuffix017 reviewer "claude-opus-5-5[1m]"
+report_ok asuffix017 "claude-opus-5-5[1m]" "$(printf 'Reviewer model: claude-opus-5-5\nReview scope: delta since %s\nReviewed head: %s\nVERDICT: PASS' "$A" "$C")"
+go o/r-name 7
+check "a model line matches the transcript model without its context suffix" '[ -e "$REVIEW_SAVE_VERDICTS/r-name-7-ccccccc-asuffix017.md" ]'
+
+mk_sub anohead018 reviewer claude-opus-5-5
+report_ok anohead018 claude-opus-5-5 $'Finding.\nVERDICT: PASS'
+go o/r-name 7
+check "a delivered report with no head line is skipped with the reason" '[[ "$out" == *"anohead018: no '"'"'Reviewed head: <40 hex>'"'"' line"* ]]'
+
+go o/r-name
+check "a missing pr argument is a usage error" '[ "$rc" = 2 ]'
+
 mk_sub aunknown09 reviewer claude-opus-5-5
 printf '%s\n' '{"kind":"something-new"}' >"$SUB/agent-aunknown09.jsonl"
 go o/r-name 7

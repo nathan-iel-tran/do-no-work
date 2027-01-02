@@ -235,7 +235,7 @@ CLI (`wl.py`) for Wanderlog's internal JSON API.
 
 ### `reviewer`
 
-Read-only review subagent that ends every report with `Review scope: full` or `Review scope: delta since <sha>`, `Reviewed head: <sha>` and `VERDICT: PASS` or `VERDICT: BLOCK`.
+Read-only review subagent (its `hooks:` frontmatter wires [`review-handback`](hooks.md#review-handback), which refuses a malformed hand-back twice) that ends every report with `Review scope: full` or `Review scope: delta since <sha>`, `Reviewed head: <sha>` and `VERDICT: PASS` or `VERDICT: BLOCK`.
 
 | When it runs | The parent delegates to it after a change, passing the diff or paths |
 |---|---|
