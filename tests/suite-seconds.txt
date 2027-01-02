@@ -127,12 +127,12 @@ team_status_checks_test.sh 1
 team_status_scope_json_test.sh 5
 team_status_test.sh 4
 team_symlink_test.sh 3
-test_isolation_2_test.sh 91
-test_isolation_3_test.sh 90
-test_isolation_4_test.sh 56
-test_isolation_5_test.sh 157
+test_isolation_2_test.sh 135
+test_isolation_3_test.sh 135
+test_isolation_4_test.sh 117
+test_isolation_5_test.sh 116
 test_isolation_6_test.sh 51
-test_isolation_test.sh 112
+test_isolation_test.sh 198
 tighten-preflight 0
 tighten-tier 0
 token_ledger_test.sh 4

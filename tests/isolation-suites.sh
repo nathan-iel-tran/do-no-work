@@ -6,7 +6,7 @@ UNTIMED_SHARDS=5
 SHARDS=6
 TIMED_SHARD=6
 DEFAULT_SECONDS=5
-WEIGHTS="${WEIGHTS:-team_hooks:99 team_librarian:61 team_mechanic:56 team_knowledge:30 apply:25 land:20 stop_typecheck:15 doctor:10 claude_review_floor:6 team_scope:6 merge_routes:6 team_chief_guard:80 team_chief_flags:20}"
+WEIGHTS="${WEIGHTS:-land:180 doctor:125 team_chief_guard:125 team_hooks:110 team_librarian:94 land_tiers:78 team_mechanic:70 apply:46 team_knowledge:38 team_chief_flags:30 merge_routes:22 claude_review_floor:22 stop_typecheck:21 team_scope:14 research_hooks:10}"
 
 usage() {
   cat <<'USAGE'
