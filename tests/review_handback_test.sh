@@ -85,6 +85,13 @@ mkdir -p "$REVIEW_HANDBACK_STATE"; printf 'x' >"$REVIEW_HANDBACK_STATE/idstate00
 run reviewer SubagentHandback idstate0001 "$bad"
 check "a non-numeric state file counts as no refusals yet" '[ "$rc" = 2 ]'
 
+mkdir -p "$HOME/.local/bin"; ln -s "$REPO/bin/review-save" "$HOME/.local/bin/review-save"
+err=$(jq -n '{agent_type:"reviewer",tool_name:"SubagentHandback",agent_id:"idlocal0001",tool_input:{message:"x"}}' | env -u REVIEW_SAVE_BIN bash "$HOOK" 2>&1 >/dev/null); rc=$?
+check "without REVIEW_SAVE_BIN or PATH the checker is found in ~/.local/bin" '[ "$rc" = 2 ]'
+
+err=$(jq -n '{agent_type:"reviewer",tool_name:"SubagentHandback",agent_id:"idxdg00001",tool_input:{message:"x"}}' | env -u REVIEW_HANDBACK_STATE XDG_RUNTIME_DIR="$TMP/xdg" bash "$HOOK" 2>&1 >/dev/null); rc=$?
+check "the refusal count lives under XDG_RUNTIME_DIR when no state dir is set" '[ "$rc" = 2 ] && [ -r "$TMP/xdg/dnw-review-handback-$(id -u)/idxdg00001" ]'
+
 run general-purpose SubagentHandback idother0001 "$bad"
 check "another agent type is never refused" '[ "$rc" = 0 ]'
 

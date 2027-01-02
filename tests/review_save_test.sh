@@ -152,6 +152,12 @@ check "a delivered report with no head line is skipped with the reason" '[[ "$ou
 go o/r-name
 check "a missing pr argument is a usage error" '[ "$rc" = 2 ]'
 
+mk_sub anonobj019 reviewer claude-opus-5-5
+report_ok anonobj019 claude-opus-5-5 "$(rep "$A" PASS nonobj)"
+printf '123\n' >>"$SUB/agent-anonobj019.jsonl"
+go o/r-name 7
+check "a JSON line that is not an object is ignored" '[ "$rc" = 0 ] && [ -e "$REVIEW_SAVE_VERDICTS/r-name-7-aaaaaaa-anonobj019.md" ]'
+
 mk_sub aunknown09 reviewer claude-opus-5-5
 printf '%s\n' '{"kind":"something-new"}' >"$SUB/agent-aunknown09.jsonl"
 go o/r-name 7

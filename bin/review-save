@@ -56,7 +56,7 @@ same_text() { [ "$(cat "$1")" = "$(cat "$2")" ]; }
 normalize_model() { printf '%s' "${1%%\[*}"; }
 
 EXTRACT_SUB='
-reduce (inputs | fromjson?) as $d ({uses: {}, ok: [], models: [], assistants: 0, records: 0};
+reduce (inputs | fromjson? | select(type == "object")) as $d ({uses: {}, ok: [], models: [], assistants: 0, records: 0};
   (if $d.type == "user" or $d.type == "assistant" then .records += 1 else . end) |
   if $d.type == "assistant" then
     .assistants += 1 | .models += [$d.message.model // empty]
@@ -68,7 +68,7 @@ reduce (inputs | fromjson?) as $d ({uses: {}, ok: [], models: [], assistants: 0,
 | {assistants, records, models: (.models | unique), reports: .ok}'
 
 EXTRACT_HEADLESS='
-reduce (inputs | fromjson?) as $d ({assistants: 0, records: 0, models: [], text: null};
+reduce (inputs | fromjson? | select(type == "object")) as $d ({assistants: 0, records: 0, models: [], text: null};
   (if $d.type == "user" or $d.type == "assistant" then .records += 1 else . end) |
   if $d.type == "assistant" then
     .assistants += 1 | .models += [$d.message.model // empty]
