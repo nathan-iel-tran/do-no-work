@@ -122,6 +122,8 @@ veto "a step env change on a local action" $'on: push\njobs:\n  a:\n    steps:\n
 veto "a step env that is an expression, not a mapping" "$DK" "$DK"$'        env: ${{ fromJSON(needs.a.outputs.e) }}\n'
 veto "a step env change on a nested local action" $'on: push\njobs:\n  a:\n    steps:\n      - uses: org/repo/./x@v1\n' $'on: push\njobs:\n  a:\n    steps:\n      - uses: org/repo/./x@v1\n        env:\n          A: 1\n'
 hold "a step env gaining a GITHUB_TOKEN key" "$DK" "$DK"$'        env:\n          GITHUB_TOKEN: x\n'
+veto "a step env key ACTIONS_ALLOW_UNSECURE_COMMANDS" "$DK" "$DK"$'        env:\n          ACTIONS_ALLOW_UNSECURE_COMMANDS: true\n'
+hold "a step env key GH_TOKEN" "$DK" "$DK"$'        env:\n          GH_TOKEN: x\n'
 hold "a step env with a secret" "$DK" "$DK"$'        env:\n          TOKEN: ${{ secrets.X }}\n'
 hold "a step env with GITHUB_TOKEN text" "$DK" "$DK"$'        env:\n          A: GITHUB_TOKEN\n'
 hold "a step env with a github context" "$DK" "$DK"$'        env:\n          A: ${{ github.event.pull_request.title }}\n'

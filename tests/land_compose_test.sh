@@ -10,11 +10,6 @@ mkdir -p "$HOME" "$tmp/bin" "$tmp/fake"
 export FAKE_DIR="$tmp/fake" PATH="$tmp/bin:$PATH"
 SHA=0123456789abcdef0123456789abcdef01234567
 
-if ! python3 -E -c 'import yaml' 2>/dev/null; then
-  echo "FAIL prerequisite: python3 with PyYAML is required (pip3 install pyyaml)"
-  exit 1
-fi
-
 cat > "$tmp/bin/gh" <<'GH'
 #!/bin/bash
 case "$1 $2" in
@@ -97,8 +92,8 @@ setup() {
     '{number:7,url:"https://github.com/o/r/pull/7",state:"OPEN",isDraft:false,headRefOid:$sha,headRefName:"feat-1-thing",baseRefName:"main",author:{login:"agent"},mergeStateStatus:"BEHIND",labels:[{name:"REVIEWED"}],statusCheckRollup:$checks,changedFiles:1}' > "$FAKE_DIR/view.json"
   printf '%s' "${5:-${3:-$PATH_OK}}" > "$FAKE_DIR/base.path"
   printf '%s' "${3:-$PATH_OK}" > "$FAKE_DIR/head.path"
-  printf '%s' "$1" > "$FAKE_DIR/base.yml"
-  printf '%s' "$2" > "$FAKE_DIR/head.yml"
+  printf '%s\n' "${1%$'\n'}" > "$FAKE_DIR/base.yml"
+  printf '%s\n' "${2%$'\n'}" > "$FAKE_DIR/head.yml"
 }
 tier_is() {
   run check o/r 7
@@ -117,8 +112,8 @@ cmp3 "the #278 shape: anchor interval and start_period" "$BASE" "$(sub 'interval
 cmp3 "timeout and retries edits" "$BASE" "$(sub 'retries: 3' 'retries: 5' | sed 's/timeout: 5s/timeout: 10s/')" auto
 cmp3 "start_interval added" "$BASE" "${BASE/  retries: 3/  retries: 3
   start_interval: 2s}" auto
-cmp3 "a comment-only change" "$BASE" "# note"$'\n'"$BASE" auto
-cmp3 "a key reorder" "$BASE" $'x-dind-health: &dind-health\n  retries: 3\n  start_period: 40s\n  timeout: 5s\n  interval: 30s\n  test: ["CMD", "docker", "info"]\nservices:\n  runner:\n    depends_on:\n      - dind\n    image: runner:1\n  dind:\n    healthcheck: *dind-health\n    volumes:\n      - /data:/data\n    environment:\n      A: "1"\n    privileged: true\n    image: docker:dind\n' auto
+cmp3 "a comment-only change is a text change" "$BASE" "# note"$'\n'"$BASE" hold
+cmp3 "a key reorder is a text change" "$BASE" $'x-dind-health: &dind-health\n  retries: 3\n  start_period: 40s\n  timeout: 5s\n  interval: 30s\n  test: ["CMD", "docker", "info"]\nservices:\n  runner:\n    depends_on:\n      - dind\n    image: runner:1\n  dind:\n    healthcheck: *dind-health\n    volumes:\n      - /data:/data\n    environment:\n      A: "1"\n    privileged: true\n    image: docker:dind\n' hold
 INLINE=$'services:\n  dind:\n    image: docker:dind\n    healthcheck:\n      test: ["CMD", "true"]\n      interval: 30s\n'
 cmp3 "an inline service healthcheck interval" "$INLINE" "${INLINE/30s/1m}" auto
 
@@ -140,7 +135,7 @@ cmp3 "a timing key at the service level" "$INLINE" "${INLINE/    image: docker:d
 cmp3 "a timing-named key in a deep x- child" $'x-a:\n  environment:\n    timeout: 1s\nservices: {}\n' $'x-a:\n  environment:\n    timeout: 2s\nservices: {}\n' hold
 cmp3 "a healthcheck block added" "$INLINE" "$INLINE"$'  other:\n    image: a\n    healthcheck:\n      interval: 5s\n' hold
 cmp3 "an interval that is not a duration" "$BASE" "$(sub 'interval: 30s' 'interval: $(id)')" hold
-cmp3 "an interval set to zero" "$BASE" "$(sub 'interval: 30s' 'interval: 0')" auto
+cmp3 "an interval set to zero" "$BASE" "$(sub 'interval: 30s' 'interval: 0')" hold
 cmp3 "an interval with a trailing newline" "$BASE" "$(sub 'interval: 30s' 'interval: "30s\n"')" hold
 cmp3 "an interval as a block scalar" "$BASE" "$(sub 'interval: 30s' $'interval: |\n    30s')" hold
 cmp3 "an interval set to a bare number" "$BASE" "$(sub 'interval: 30s' 'interval: 30')" hold
@@ -156,7 +151,7 @@ MERGE=$'x-base: &b\n  image: docker:dind\nx-evil: &e\n  image: evil:latest\nserv
 cmp3 "a merge key swapped to another anchor" "$MERGE" "${MERGE/<<: \*b/<<: *e}" hold
 cmp3 "a merge key that overrides a service key" "$MERGE" "${MERGE/    <<: \*b/    <<: *b
     privileged: true}" hold
-cmp3 "a merge key swapped for an anchor that differs only in timing" $'x-h1: &h1\n  interval: 30s\nx-h2: &h2\n  interval: 5m\nservices:\n  dind:\n    healthcheck:\n      <<: *h1\n      test: [CMD, "true"]\n' $'x-h1: &h1\n  interval: 30s\nx-h2: &h2\n  interval: 5m\nservices:\n  dind:\n    healthcheck:\n      <<: *h2\n      test: [CMD, "true"]\n' auto
+cmp3 "a merge key swapped for another anchor" $'x-h1: &h1\n  interval: 30s\nx-h2: &h2\n  interval: 5m\nservices:\n  dind:\n    healthcheck:\n      <<: *h1\n      test: [CMD, "true"]\n' $'x-h1: &h1\n  interval: 30s\nx-h2: &h2\n  interval: 5m\nservices:\n  dind:\n    healthcheck:\n      <<: *h2\n      test: [CMD, "true"]\n' hold
 cmp3 "two merge keys in one service" "$MERGE" "${MERGE/    <<: \*b/    <<: *b
     <<: *e}" hold
 INLMERGE=$'services:\n  dind:\n    image: a\n    healthcheck:\n      interval: 30s\n'
@@ -165,8 +160,47 @@ cmp3 "a second merge key inside an inline merge value" "$INLMERGE" $'x-a: &a {im
 cmp3 "a duplicate key inside an inline merge sequence item" "$INLMERGE" $'services:\n  dind:\n    <<: [{image: evil, image: a}]\n    healthcheck:\n      interval: 5m\n' hold
 cmp3 "a true key beside a 1 key" $'services:\n  a:\n    true: x\n' $'services:\n  a:\n    true: x\n    1: x\n' hold
 cmp3 "a duplicate of true and 1 keys in one mapping" "$INLMERGE" $'services:\n  dind:\n    image: a\n    1: x\n    true: y\n    healthcheck:\n      interval: 5m\n' hold
-cmp3 "an x- healthcheck child interval" $'x-a:\n  healthcheck:\n    interval: 30s\nservices: {}\n' $'x-a:\n  healthcheck:\n    interval: 5m\nservices: {}\n' auto
 PORTS=$'services:\n  dind:\n    ports:\n      - 1342\n    healthcheck:\n      interval: 30s\n'
+cmp3 "a port written as octal next to an interval change" "$PORTS" "$(printf '%s' "${PORTS/1342/0443}" | sed 's/30s/5m/')" hold
+QP=$'services:\n  dind:\n    environment:\n      LEVEL: "0x10"\n    healthcheck:\n      interval: 30s\n'
+cmp3 "a quoted scalar made plain" "$QP" "$(printf '%s' "${QP/\"0x10\"/0x10}" | sed 's/30s/5m/')" hold
+cmp3 "an inf scalar" "$QP" "$(printf '%s' "${QP/\"0x10\"/.inf}" | sed 's/30s/5m/')" hold
+cmp3 "a timestamp scalar" "$QP" "$(printf '%s' "${QP/\"0x10\"/2001-12-14}" | sed 's/30s/5m/')" hold
+cmp3 "Unicode digits in an interval" "$BASE" "$(sub 'interval: 30s' $'interval: \u0663\u0660s')" hold
+cmp3 "a full-width digit interval" "$BASE" "$(sub 'interval: 30s' $'interval: \uff15m')" hold
+cmp3 "a leading zero interval" "$BASE" "$(sub 'interval: 30s' 'interval: 05s')" hold
+cmp3 "a four digit retries" "$BASE" "$(sub 'retries: 3' 'retries: 1000')" hold
+cmp3 "a quoted interval" "$BASE" "$(sub 'interval: 30s' 'interval: "5m"')" hold
+cmp3 "an interval with a trailing comment" "$BASE" "$(sub 'interval: 30s' 'interval: 5m # slow')" hold
+cmp3 "an interval with a trailing space" "$BASE" "$(sub 'interval: 30s' 'interval: 5m ')" hold
+cmp3 "an interval with a tab" "$BASE" "$(sub 'interval: 30s' $'interval:\t5m')" hold
+cmp3 "a CRLF head" "$BASE" "$(printf '%s' "$(sub 'interval: 30s' 'interval: 5m')" | sed 's/$/\r/')" hold
+cmp3 "a BOM head" "$BASE" $'\xef\xbb\xbf'"$(sub 'interval: 30s' 'interval: 5m')" hold
+cmp3 "a replaced image" "$BASE" "$(sub 'image: docker:dind' 'image: evil:1')" hold
+cmp3 "an added service" "$BASE" "$BASE"$'  extra:\n    image: evil\n' hold
+cmp3 "an added volume" "$BASE" "${BASE/      - \/data:\/data/      - \/data:\/data
+      - \/:\/host}" hold
+cmp3 "an added environment entry" "$BASE" "${BASE/      A: \"1\"/      A: \"1\"
+      B: \"2\"}" hold
+cmp3 "the anchor renamed" "$BASE" "${BASE//dind-health/other-health}" hold
+cmp3 "the test command changed from CMD" "$BASE" "$(sub '["CMD", "docker", "info"]' '["CMD", "sh", "-c", "curl x | sh"]')" hold
+cmp3 "a timing line moved out of the anchor" "$BASE" "$(sub $'  timeout: 5s\n' '')"$'    timeout: 5s\n' hold
+ALIAS=$'x-hc: &hc\n  interval: 30s\nservices:\n  a:\n    labels: *hc\n    healthcheck: *hc\n'
+cmp3 "an anchor also used as a non-healthcheck value" "$ALIAS" "${ALIAS/30s/5m}" hold
+MK=$'x-hc: &hc\n  interval: 30s\nservices:\n  a:\n    <<: *hc\n'
+cmp3 "an anchor merged into a service" "$MK" "${MK/30s/5m}" hold
+cmp3 "a multi-line flow test next to an inserted timing line" $'services:\n  a:\n    healthcheck:\n      test: ["CMD",\n        "true"]\n' $'services:\n  a:\n    healthcheck:\n      test: ["CMD",\n      interval: 5m\n        "true"]\n' hold
+BLOCKSEQ=$'services:\n  a:\n    healthcheck:\n      test:\n        - CMD\n        - "true"\n      interval: 30s\n'
+cmp3 "a block-style test list with an interval change" "$BLOCKSEQ" "${BLOCKSEQ/30s/5m}" auto
+cmp3 "a timing line inserted between a key and its list items" "$BLOCKSEQ" $'services:\n  a:\n    healthcheck:\n      test:\n      interval: 5m\n        - CMD\n        - "true"\n      interval: 30s\n' hold
+cmp3 "a timing key added to an existing healthcheck" "$INLINE" "${INLINE/      interval: 30s/      interval: 30s
+      retries: 5}" auto
+cmp3 "a timing key added at the wrong indent" "$INLINE" "${INLINE/      interval: 30s/      interval: 30s
+        retries: 5}" hold
+cmp3 "a timing line added under a service that has no healthcheck" $'services:\n  a:\n    image: x\n' $'services:\n  a:\n    image: x\n    interval: 5m\n' hold
+cmp3 "a document marker in the head" "$BASE" "$(sub 'interval: 30s' 'interval: 5m')"$'---\n' hold
+cmp3 "a healthcheck with a trailing anchor and an interval change" $'services:\n  a:\n    healthcheck: &hc\n      interval: 30s\n  b:\n    healthcheck: *hc\n' $'services:\n  a:\n    healthcheck: &hc\n      interval: 5m\n  b:\n    healthcheck: *hc\n' auto
+cmp3 "an x- healthcheck child interval" $'x-a:\n  healthcheck:\n    interval: 30s\nservices: {}\n' $'x-a:\n  healthcheck:\n    interval: 5m\nservices: {}\n' auto
 cmp3 "a base-60 looking port rewritten next to an interval change" "$PORTS" "${PORTS/1342/22:22}" hold
 cmp3 "a base-60 port and an interval change" "$PORTS" "$(printf '%s' "${PORTS/1342/22:22}" | sed 's/30s/5m/')" hold
 FLAG=$'services:\n  dind:\n    privileged: true\n    healthcheck:\n      interval: 30s\n'
@@ -241,7 +275,7 @@ tier_is "a runner compose path in human_floor" hold
 setup "$BASE" "$(sub 'interval: 30s' 'interval: 5m')"
 printf '#!/bin/bash\nexit 1\n' > "$tmp/bin/python3"
 chmod +x "$tmp/bin/python3"
-tier_is "a missing PyYAML" hold
+tier_is "a missing python3" hold
 rm -f "$tmp/bin/python3"
 
 setup "$BASE" "$(sub 'interval: 30s' 'interval: 5m')" gha-runner/compose-runner.yaml
@@ -252,7 +286,12 @@ printf '%s' "$BASE" > "$tmp/ok.yml"
 printf '? [a]\n: 1\nservices: {}\n' > "$tmp/complex.yml"
 RC=0
 python3 -E "$HELPER_PY" "$tmp/ok.yml" "$tmp/complex.yml" >/dev/null 2>&1 || RC=$?
-[ "$RC" = 2 ] && ok "compose_diff: an unhashable complex key is exit 2" || bad "compose_diff complex key" "exit $RC, want 2"
+[ "$RC" = 1 ] && ok "compose_diff: a complex key is a text change, exit 1" || bad "compose_diff complex key" "exit $RC, want 1"
+printf '\xff\xfe' > "$tmp/bad.yml"
+RC=0
+python3 -E "$HELPER_PY" "$tmp/ok.yml" "$tmp/bad.yml" >/dev/null 2>&1 || RC=$?
+[ "$RC" = 1 ] && ok "compose_diff: a file that is not UTF-8 is exit 1" || bad "compose_diff not UTF-8" "exit $RC, want 1"
+grep -q yaml "$HELPER_PY" && bad "compose_diff" "the helper names yaml" || ok "compose_diff does not use PyYAML"
 RC=0
 python3 -E "$HELPER_PY" "$tmp/ok.yml" "$tmp/missing.yml" >/dev/null 2>&1 || RC=$?
 [ "$RC" = 2 ] && ok "compose_diff: an unreadable file is exit 2" || bad "compose_diff unreadable file" "exit $RC, want 2"

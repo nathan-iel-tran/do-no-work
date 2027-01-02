@@ -14,13 +14,13 @@ SCOPE_KEYS = {"strategy", "env"}
 HOLD_EVENTS = {"issue_comment", "workflow_run", "pull_request_target"}
 GATE_WORDS = re.compile(r"reviewed|needs-human|review-pass|independent-review|claude-review", re.I)
 USES_HOLD = re.compile(r"gate|review|merge|guard", re.I)
-TOKEN_TEXT = re.compile(r"github\s*[._]?\s*token|actions_\w*token|id-token|\bsecrets\b|write-all|extraheader|\.git/config", re.I)
+TOKEN_TEXT = re.compile(r"github\s*[._]?\s*token|actions_\w*token|gh_token|id-token|\bsecrets\b|write-all|extraheader|\.git/config", re.I)
 GITHUB_WHOLE = re.compile(r"(?<![\w.\-$'\"/])github(?!\s*\.\s*[A-Za-z_]|\w|-)", re.I)
 LINE_BREAKS = re.compile("[\u2028\u2029\u0085]")
 EXPR_OPEN = re.compile(r"\$\{\{")
 GITHUB_WORD = re.compile(r"github", re.I)
 DYNAMIC_READ = re.compile(r"matrix\.|\benv\.", re.I)
-UNSAFE_ENV = re.compile(r"skip|disable|bypass|ignore|no_verify|force", re.I)
+UNSAFE_ENV = re.compile(r"skip|disable|bypass|ignore|no_verify|force|actions_allow_unsecure_commands", re.I)
 DYNAMIC = re.compile(r"\$\{\{|matrix\.|\benv\.", re.I)
 
 
