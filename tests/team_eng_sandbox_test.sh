@@ -108,6 +108,34 @@ check "the granted directory's file is not denied" no_in '.permissions.deny' 'Re
 check "other credential files stay hidden" has_in '.sandbox.filesystem.denyRead' '~/.netrc'
 check "a sub-path grant keeps its parent hidden" has_in '.sandbox.filesystem.denyRead' '~/.config'
 
+echo "-- a resume takes the writable git paths from the clone, not from the worktree"
+resume_env() {
+  strict_env
+  : >"$TMPDIR/bwrap.on"
+  export FAKE_CLAUDE_MODE=handoff
+  tick --once o/app#1
+  wait_run o__app__1
+  unset FAKE_CLAUDE_MODE
+}
+resume_env
+clone_git="$TEAM_STATE_DIR/repos/o/app/.git"
+tick
+engineers_are() { [ "$(nclaude)" = "$1" ]; }
+check "resume: the engineer started again" wait_for engineers_are 2
+check "resume: the clone git directory is writable" has_in '.sandbox.filesystem.allowWrite' "$(cd "$clone_git" && pwd -P)"
+check "resume: the worktree entry is not writable by config.worktree" has_in '.sandbox.filesystem.denyWrite' "$(cd "$clone_git/worktrees/o__app__1" && pwd -P)/config.worktree"
+
+resume_env
+other="$T/other-clone"
+cp -R "$TEAM_STATE_DIR/repos/o/app" "$other"
+rm -f "$(wt1)/.git" "$TEAM_STATE_DIR/runs/o__app__1.settings"
+ln -s "$other/.git" "$(wt1)/.git"
+tick
+check "resume with a linked pointer: no second engineer" eq "$(nclaude)" 1
+check "resume with a linked pointer: the run fails" eq "$(rec $KEY '.status')" failed
+check "resume with a linked pointer: the reason names the pointer" has "$(rec $KEY '.reason')" 'pointer'
+check "resume with a linked pointer: no settings hold the other clone" test ! -e "$TEAM_STATE_DIR/runs/o__app__1.settings" -o -z "$(grep -F -- "$other" "$TEAM_STATE_DIR/runs/o__app__1.settings" 2>/dev/null || true)"
+
 echo "-- WSL: /mnt is hidden from the engineer too"
 strict_env
 : >"$TMPDIR/bwrap.on"
