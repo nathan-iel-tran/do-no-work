@@ -213,7 +213,7 @@ check "bad repo is a usage error" '[ "$rc" = 2 ]'
 
 go --verify
 check "--verify without arguments is a usage error" '[ "$rc" = 2 ]'
-go --verify bad
+go --verify bad "$TMP/commits-none"
 check "--verify with a bad agent id is a usage error" '[ "$rc" = 2 ]'
 go --verify goodid0001
 check "--verify with no file is a usage error" '[ "$rc" = 2 ]'
