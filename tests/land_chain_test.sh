@@ -178,6 +178,21 @@ for p in bin/review-pass claude/skills/land/land.sh claude/hooks/x.sh src/auth/l
   has "guard path reason for $p" "touches $p"
 done
 
+for p in openspec/specs/pr-checks-gate/spec.md openspec/changes/x/specs/code-guardrails/spec.md openspec/changes/archive/2026-01-01-review-policy/proposal.md; do
+  all_links_ok
+  cmp_ok "$B" "$C" "src/ok.sh $p"
+  land check o/r 7 --verdict "$(V f.md)" --verdict "$(V d1.md)" --verdict "$(V d2.md)"
+  code "delta touching openspec markdown $p" 0
+  last "openspec markdown $p does not force a full review" "READY $C"
+done
+for p in openspec/specs/x/check-guard.py openspec/specs/secrets/spec.md; do
+  all_links_ok
+  cmp_ok "$B" "$C" "src/ok.sh $p"
+  land check o/r 7 --verdict "$(V f.md)" --verdict "$(V d1.md)" --verdict "$(V d2.md)"
+  code "delta touching $p" 1
+  has "reason for $p" "touches $p"
+done
+
 all_links_ok
 many=$(seq 1 300 | sed 's#^#src/f#' | paste -sd' ' -)
 cmp_ok "$B" "$C" "$many"

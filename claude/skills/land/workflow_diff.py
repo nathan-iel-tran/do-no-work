@@ -20,6 +20,7 @@ LINE_BREAKS = re.compile("[\u2028\u2029\u0085]")
 EXPR_OPEN = re.compile(r"\$\{\{")
 GITHUB_WORD = re.compile(r"github", re.I)
 DYNAMIC_READ = re.compile(r"matrix\.|\benv\.", re.I)
+ENV_GATED_USES = re.compile(r"claude|anthropic|gitleaks|sandbox|egress|firewall|allowlist|allow-list", re.I)
 UNSAFE_ENV = re.compile(r"skip|disable|bypass|ignore|no_verify|force|actions_allow_unsecure_commands", re.I)
 DYNAMIC = re.compile(r"\$\{\{|matrix\.|\benv\.", re.I)
 
@@ -125,7 +126,9 @@ def changes(chain, old, new, step=None):
 
 
 def gated_uses(value):
-    return isinstance(value, str) and bool(USES_HOLD.search(value) or value.startswith("./") or "/./" in value)
+    return isinstance(value, str) and bool(
+        USES_HOLD.search(value) or ENV_GATED_USES.search(value) or value.startswith("./") or "/./" in value
+    )
 
 
 def step_env_exempt(chain, step):

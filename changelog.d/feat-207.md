@@ -1,1 +1,1 @@
-`land.sh check` treats a runner compose file as tier auto when only healthcheck timing keys differ from the merge base, a single step's `env:` change as auto when it is not a gate step, secret or skip-style key, and OpenSpec markdown as not veto by its guard or gate name; every other change keeps its tier.
+`land.sh check` treats a single step's `env:` change as auto when it is not a gated or Claude step, secret or skip-style key, and OpenSpec markdown as not veto by its guard or gate name; every other change keeps its tier.
