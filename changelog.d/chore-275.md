@@ -1,0 +1,1 @@
+Dependabot PRs that bump only the ref of a third-party workflow action tier auto in land.sh, and the new team-deps reviews the patch and minor ones nightly with a fresh Opus reviewer and lands them through land.sh.

@@ -121,6 +121,7 @@ Helpers with no card of their own: [`push-guard`](hooks.md#autonomy-gate) is the
 | [`team-librarian`](scripts.md#team-librarian) | Nightly lessons from merged PRs into the private config repo |
 | [`team-miner`](scripts.md#team-miner) | Weekly repeated corrections into draft `correction` issues |
 | [`team-lander`](scripts.md#team-lander) | Scheduled merge of the team repos' PRs that `land.sh` prints READY for, under its own token |
+| [`team-deps`](scripts.md#team-deps) | Nightly Opus review and landing of the open Dependabot PRs (patch and minor, 3 days old, green) |
 | [`team-mechanic`](scripts.md#team-mechanic) | Build a new engineer role or repair failing runs, as a PR the owner merges |
 | [`team-security`](scripts.md#team-security) | Weekly read-only security audit of the fleet, public-safe reporting |
 | [`team-status`](scripts.md#team-status) | Zero-token view of team runs (`--scope-json` for the scope as JSON) |

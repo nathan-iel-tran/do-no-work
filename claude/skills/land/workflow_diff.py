@@ -179,9 +179,56 @@ def reads_dynamic(tree):
     return False
 
 
+ACTION_NAME = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$")
+ACTION_REF = re.compile(r"^[A-Za-z0-9_.+/-]+$")
+
+
+def action_bump(old, new):
+    if not isinstance(old, str) or not isinstance(new, str):
+        return False
+    old_name, old_at, old_ref = old.partition("@")
+    new_name, new_at, new_ref = new.partition("@")
+    if not old_at or not new_at or old_name != new_name or old_ref == new_ref:
+        return False
+    if not ACTION_NAME.match(new_name) or {".", ".."} & set(new_name.split("/")):
+        return False
+    if USES_HOLD.search(new_name) or GATE_WORDS.search(new_name):
+        return False
+    return bool(ACTION_REF.match(old_ref) and ACTION_REF.match(new_ref))
+
+
+def bump_only(old, new, step=False):
+    if isinstance(old, dict) and isinstance(new, dict):
+        if set(old) != set(new):
+            return False
+        for k in old:
+            if k == "steps" and isinstance(old[k], list) and isinstance(new[k], list):
+                same = len(old[k]) == len(new[k]) and all(bump_only(x, y, True) for x, y in zip(old[k], new[k]))
+            elif step and k == "uses" and old[k] != new[k]:
+                same = action_bump(old[k], new[k])
+            else:
+                same = bump_only(old[k], new[k], False)
+            if not same:
+                return False
+        return True
+    if isinstance(old, list) and isinstance(new, list):
+        return len(old) == len(new) and all(bump_only(x, y, False) for x, y in zip(old, new))
+    return type(old) is type(new) and old == new
+
+
+def main_bump():
+    try:
+        base, head = load(sys.argv[2]), load(sys.argv[3])
+    except Exception:
+        return 2
+    return 0 if bump_only(base, head) else 1
+
+
 def main():
     if sys.argv[1:] == ["--check"]:
         return 0
+    if sys.argv[1:2] == ["--bump"] and len(sys.argv) == 4:
+        return main_bump()
     base, head = load(sys.argv[1]), load(sys.argv[2])
     review_ctx = "review" in json.dumps([base, head], default=str).lower() or "review" in (sys.argv[3] if len(sys.argv) > 3 else sys.argv[2]).lower()
     veto, hold = set(), set()
