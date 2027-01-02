@@ -349,4 +349,24 @@ land check o/r 7 --verdict "$(V v.md)"
 code "git 3.0 is new enough" 0
 rm -f "$tmp/bin/git"
 
+echo "-- unreadable files and a broken land.sh"
+setup_pr "$H5"
+rm -f "$FAKE_DIR/files.json"
+land chain o/r 7 "$H5" "$(V v.md)"
+has "unreadable PR files" "cannot classify the files"
+setup_pr "$H5"
+mv "$HOME/.claude/skills/land" "$HOME/.claude/skills/land.real"
+rpass o/r 7 "$H5" "$(V v.md)" "$AGENT"
+code "review-pass without land.sh" 1
+nowrite "review-pass without land.sh posts nothing"
+mkdir "$tmp/fakeland"
+printf '#!/bin/bash\necho "chain ok: 1 links"\n' > "$tmp/fakeland/land.sh"
+ln -s "$tmp/fakeland" "$HOME/.claude/skills/land"
+rpass o/r 7 "$H5" "$(V v.md)" "$AGENT"
+code "review-pass when land.sh confirms no carry" 1
+has "no carry confirmation reason" "did not confirm a carry"
+nowrite "review-pass posts nothing without a carry confirmation"
+rm -f "$HOME/.claude/skills/land"
+mv "$HOME/.claude/skills/land.real" "$HOME/.claude/skills/land"
+
 exit "$fail"
