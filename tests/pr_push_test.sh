@@ -217,6 +217,14 @@ printf '## Proof\n\n<details>\n<summary>Full output</summary>\n\n```\nhand paste
 run -- bash -c 'printf "ok   one\n"'
 check "a hand-pasted Full output block without our footer is not replaced" '[ "$rc" = 0 ] && grep -qxF "hand pasted" "$FAKE_BODY" && grep -qxF "1 ok, 0 FAIL, exit 0, head $HEADSHA" "$FAKE_BODY"'
 
+printf '## Proof\n\n<details>\n<summary>Full output</summary>\n\n```\nold\npr-proof: 1 ok, 0 FAIL, exit 0, head aaaaaaaaaaaa\n```\n\n</details>\n\n## Risk\n\nlow\n' >"$FAKE_BODY"
+run -- bash -c 'printf "ok   one\n"'
+check "footer but no summary line: block replaced and summary added above it" '[ "$rc" = 0 ] && [ "$(sed -n 3p "$FAKE_BODY")" = "1 ok, 0 FAIL, exit 0, head $HEADSHA" ] && ! grep -q aaaaaaaaaaaa "$FAKE_BODY" && [ "$(grep -c "^<details>\$" "$FAKE_BODY")" = 1 ]'
+
+printf '## Proof\n\n<details>\n<summary>Full output</summary>\n\n```\nold\npr-proof: 1 ok, 0 FAIL, exit 0, head aaaaaaaaaaaa\n```\n\n## Risk\n\nlow\n' >"$FAKE_BODY"
+run -- bash -c 'printf "ok   one\n"'
+check "unclosed details in Proof: a new block is inserted, the old text is kept" '[ "$rc" = 0 ] && grep -q aaaaaaaaaaaa "$FAKE_BODY" && grep -qxF "1 ok, 0 FAIL, exit 0, head $HEADSHA" "$FAKE_BODY"'
+
 write_body
 run -- bash -c 'printf "ok   one\n"'
 check "old-format body: block replaced, text after it kept" '[ "$rc" = 0 ] && grep -qxF "| Branch | File:line | Open: why |" "$FAKE_BODY" && ! grep -q "ok   old" "$FAKE_BODY"'
