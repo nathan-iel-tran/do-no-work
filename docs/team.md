@@ -191,7 +191,7 @@ The chief can look things up in your notes and record what you tell it. Nothing 
 
 ## Verify receipts
 
-Verification is the loop: an engineer that cannot run the app can only claim its PR works. [`dnw-verify`](scripts.md#dnw-verify) is how an engineer proves it.
+Verification is the loop: an engineer (or the `implementer`) that cannot run the app can only claim its PR works. [`dnw-verify`](scripts.md#dnw-verify) is how it proves it.
 
 - **Skill.** A repo opts in by carrying a verify skill: `.claude/skills/verify-<app>/` with a `SKILL.md` and `scripts/launch.sh`, `doctor.sh`, one or more `drive*.sh` and `cleanup.sh`, as pstack's `create-verification-skill` generates them. The skill writes its proof under `.verify-evidence/`; a run that leaves nothing there fails. This repo does not generate or maintain skills.
 - **Receipt.** Before it writes the result `pr`, and after its last commit, the engineer runs `dnw-verify --check`. With a skill it runs `dnw-verify --feature "<summary>"`: the runner moves earlier evidence aside, launches the app, runs the doctor and the drives, copies what is in `.verify-evidence/` out before cleanup runs, cleans up, and writes `.claude/team/verify/<timestamp>.json` with the feature, the commit, each step's exit code, the evidence paths and the overall exit. The engineer pastes the printed summary and the evidence paths under the PR's `## Proof`. A failure is fixed or ends the run `blocked`; a repo with no skill gets a `## Proof` that says so.
